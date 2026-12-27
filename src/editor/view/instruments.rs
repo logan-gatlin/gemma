@@ -369,7 +369,8 @@ mod tests {
             .register(
                 "corners",
                 r#"
-            export default { display: () => [instruments.screen(68, () => {})] }"#,
+            import { canvas } from "@gemma/ui";
+            export default { display: () => canvas(200, 68, p => p.rect(0, 0, 200, 68, "glass")) }"#,
             )
             .await
             .unwrap();
@@ -377,7 +378,7 @@ mod tests {
         let (_, display) = live.template("corners", &[]).unwrap();
         assert!(display["error"].is_null(), "{display}");
         let number = |v: &Value| v.as_f64().unwrap() as f32;
-        let canvas = &display["widgets"][0]["root"]["canvas"];
+        let canvas = &display["card"]["root"]["canvas"];
         for layer in canvas["commands"].as_array().unwrap() {
             for axis in ["x", "y"] {
                 assert_eq!(

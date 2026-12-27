@@ -109,6 +109,14 @@ export default {
 
 Choose a file, enter a line and switch Add on. Editing the text while Add stays on runs the node again. Checking the change from off to on ensures only one line is added per press.
 
+## Start Save or Tape from a cable
+
+During playback, send `true` to Save’s `save` input or Tape’s `record` input. If the node can’t start yet, it keeps the request while the input stays `true`. Send `false` to cancel a pending start.
+
+For example, set File on Save to `result.json`. If Data is still empty when you switch Save on, leave it on. As soon as a value arrives, Save writes it once. To save another value, switch Save off and on again.
+
+If Tape asks for a cable to Value, connect it while Record is still on. Recording starts when you connect the cable and ends when you turn Record off.
+
 ## Start a fresh file
 
 Start each recording with a write that replaces the file. Use `write(file, "")` for an empty file or write the opening characters of your format. This node writes a JSON list with one number per tick. An empty input gives a `null` in the list.

@@ -120,7 +120,7 @@ export function plates({ given, picture, field, flag, measure }) {
   const piece = (root, box, at, held, about = {}) => el("div", { class: "slot own", style: spot(box.at) }, part(root, { ...box, at: [0, 0, box.at[2], box.at[3]] }, at, held, about));
 
   function card({ id, layout, display, facts = {}, fault, stale, held, jacks }) {
-    const [{ root, face }] = display.widgets, [width, height] = layout.size, faces = new Map();
+    const { root, face } = display.card, [width, height] = layout.size, faces = new Map();
     const badge = fault ? el("button", { class: "badge", type: "button", "aria-label": "What is wrong" }, "!") : stale ? el("span", { class: "badge late", title: "The node keeps the last code that worked." }, "?") : undefined;
     const about = { icon: facts.icon?.trim(), accent: "#" + (facts.accent ?? 0xffffff).toString(16).padStart(6, "0"), badge, counts: display.counts, whole: layout.title === layout.whole ? undefined : layout.whole };
     if (face != null) (given(face).children ?? []).forEach((child, i) => faces.set(`~.${i}`, child));

@@ -1,7 +1,7 @@
 import { fileName } from "../libraries/core/internal.ts";
 import type { Sound, Table } from "../libraries/core/index.ts";
 import type { Heard, SoundFile } from "../libraries/core/internal.ts";
-import type { Fail, Played, RanAt, Reels, Spot } from "./types.ts";
+import type { Fail, Played, RanAt, Reels } from "./types.ts";
 
 type Level = number | null;
 type Hear = (rate: number, block: Uint8Array) => unknown;
@@ -16,9 +16,9 @@ interface Beat {
   heard?: Record<string, number[]>; tapped?: number[]; turn?: (readonly [voice: number, i: number, number: Level])[];
 }
 
-export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice" | "note" | "need">) => {
+export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice" | "note" | "need" | "place">) => {
   "use strict";
-  const { freezeTree, resolve, wall, useDevice, note, need } = api, fail: Fail = api.fail;
+  const { freezeTree, resolve, wall, useDevice, note, need, place } = api, fail: Fail = api.fail;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -35,8 +35,8 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   const HELD = 1 << 13, KEPT = 3000;
   const inside = new WeakMap<object, Voice | null>(), voices = new Map<string, Voice>(), taps = new Map<Voice, Tap>();
   const files = new Map<string, Clip>(), users = new Map<string, Map<string, number>>(), asked = new Map<string, boolean>();
-  const trail: (string | number)[] = [], turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>();
-  let owner: string | undefined, count = 0, serial = 0, afresh = true;
+  const turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>();
+  let count = 0, serial = 0, afresh = true;
   let playing = new Map<Voice, number>(), heard: (readonly [device: string, voice: Voice])[] = [], tapped: Voice[] = [], loose = false;
 
   const isSound = (value: unknown): value is Sound => inside.has(value as object);
@@ -46,22 +46,11 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return Object.freeze(value);
   }
 
-  function enter(id: string) {
-    owner = id;
-    if (trail.length) trail.length = 0;
-    taking();
-  }
-  function spot(depth: number, place: string | number) {
-    trail[depth] = place;
-    if (trail.length > depth + 1) trail.length = depth + 1;
-    return trail;
-  }
   function begin() { count = 0; }
   function taking() {
     drafts.clear();
     shapes.clear();
   }
-  const place = (): Spot | undefined => owner === undefined ? undefined : [owner, ...trail];
 
   function listOf(value: unknown, path: string): (Voice | null)[] {
     if (value === undefined) fail(path, "expected a sound");
@@ -74,8 +63,8 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
 
   function open(path: unknown): Clip | null {
     if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
-    if (owner === undefined) fail("openSound", "only execute can open a sound, and not in the background");
-    const file = resolve(fileName(path)), known = files.get(file), id = owner;
+    const [id] = place() ?? fail("openSound", "only execute can open a sound, and not in the background");
+    const file = resolve(fileName(path)), known = files.get(file);
     need(() => {
       const by = users.get(file) ?? new Map<string, number>();
       users.set(file, by.set(id, wall()));
@@ -134,7 +123,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   const opening = () => users.keys().reduce((count, file) => count + (files.get(file)?.whole ? 0 : 1), 0);
 
   function create(kind: string, { from, levels, key: name, loop, ...rest }: { readonly from?: unknown; readonly levels?: unknown; readonly key?: unknown; readonly loop?: unknown; readonly [name: string]: unknown } = {}): Sound | null {
-    if (owner === undefined) fail("sound", "only execute can make a sound, and not in the background");
+    const [owner, ...trail] = place() ?? fail("sound", "only execute can make a sound, and not in the background");
     const rules = rulesOf[kind] ?? fail("sound", "unknown kind " + kind);
     if (kind === "input") useDevice();
     const path = "sound." + kind, fixed: Fixed = { kind };
@@ -284,7 +273,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     const voice = voiceOf(sound);
     let tap = taps.get(voice);
     if (!tap) taps.set(voice, tap = { voice, ring: new Float32Array(4 * HELD), at: 0, rate: 0, owners: new Map() });
-    tap.owners.set(owner!, tick + 1);
+    tap.owners.set(place()![0], tick + 1);
     return tap;
   }
 
@@ -324,8 +313,5 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     loose = true;
   }
 
-  return { isSound, fromCard, asks: () => asked.size > 0, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() {
-    owner = undefined;
-    taking();
-  } };
+  return { isSound, fromCard, asks: () => asked.size > 0, taking, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0 };
 };

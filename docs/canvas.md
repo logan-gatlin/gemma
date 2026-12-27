@@ -76,7 +76,7 @@ p.show(0.5, 0, 0, 96, 56, { unit: "%", size: 22 });
 
 | Value | What appears |
 | --- | --- |
-| Text | Wrapped lines where space allows, then an ellipsis. Text starting with `<svg` draws the picture. |
+| Text | Wrapped lines where space allows, then an ellipsis. SVG markup appears as text. To draw the picture, use [`gp.svg(markup)`](boxes.md#gp-svg). |
 | Number | The number as in a field. |
 | Boolean | A lamp, on or off. |
 | `null` | A dash, or in a larger space the reason the node is waiting or failed. |

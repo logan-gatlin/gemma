@@ -1,9 +1,10 @@
-import { any, choice, gp, input, instruments, node, output, string, ui, setting } from "@gemma/core";
+import { any, choice, input, node, output, string, typeOf, setting } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { firstRow, formOf, forms, placeOf, read, type Form } from "./formats.ts";
-import { heightOf, linesOf, print, sheet, width } from "./page.ts";
+import { page, width } from "./page.ts";
 import { measure } from "./records.ts";
 
-const rows = 6, glass = heightOf(rows), height = glass + 32, titles = ["Auto", "First row", "None"] as const;
+const titles = ["Auto", "First row", "None"] as const;
 
 const examples = {
   JSON: '{\n  "city": "Oslo",\n  "hours": [9, 12, 15]\n}',
@@ -17,16 +18,16 @@ const tokens = {
 };
 
 function inks(line: string, form: Form | undefined, names: { readonly separator?: string; readonly titled: boolean }) {
-  const { mint, low, dim } = instruments, colors = Array<string>(line.length).fill(form ? dim : low);
+  const colors = Array<string>(line.length).fill(form ? "faint" : "quiet");
   const paint = (from: number, to: number, color: string) => colors.fill(color, from, to);
   if (form === "CSV") {
-    paint(0, line.length, names.titled ? low : mint);
+    paint(0, line.length, names.titled ? "quiet" : "cable");
     for (let i = 0, quoted = false; i < line.length; i++) {
       if (line[i] === '"') quoted = !quoted;
-      if (!quoted && line[i] === names.separator) colors[i] = dim;
+      if (!quoted && line[i] === names.separator) colors[i] = "faint";
     }
   } else if (form) for (const { index, 0: { length }, groups } of line.matchAll(tokens[form]))
-    paint(index, index + length, groups?.name ? low : groups?.value ? mint : dim);
+    paint(index, index + length, groups?.name ? "quiet" : groups?.value ? "cable" : "faint");
   return colors;
 }
 
@@ -38,32 +39,25 @@ export default node({
   async execute({ text, form, names }) {
     return text?.trim() ? { data: read(text, form, names) } : null;
   },
-  actions: {
-    title: ({ data }) => ({ names: data ? "First row" : "None" }),
-  },
-  display({ config, ports, outputs, error }) {
-    const preview = !ports.text.connected, text = preview ? examples[config.form === "Auto" ? "JSON" : config.form] : (ports.text.value ?? "").replace(/^\ufeff/, "");
-    const data = preview ? read(text, config.form, config.names) : outputs.data, filled = !!text.trim();
-    const wrong = filled && !!error, place = wrong && placeOf(error), form = config.form === "Auto" ? formOf(text) : config.form;
-    const csv = form === "CSV" ? firstRow(text) : null;
-    const titled = !!csv && (config.names === "Auto" ? csv.names : config.names === "First row");
-    const lines = filled ? linesOf(text, { rows, place, wraps: form !== "CSV",
-      inks: (words, line) => inks(words, form, { separator: csv?.separator, titled: titled && line === 1 }) }) : [];
-    const paper = instruments.face(width, height, p => {
-      const { mint, low, dim, red } = instruments, middle = (glass + 3 + height) / 2, ink = (color: string) => preview || !filled ? dim : color;
-      sheet(p, rows, !filled);
-      p.well(0, glass + 3, width, height - glass - 3);
-      if (!preview) p.lamp(wrong || data !== null, 16, middle, 5, wrong ? red : mint);
-      if (form || filled) p.text(form ?? "—", preview ? 12 : 30, middle + 4.5, wrong ? red : ink(low), 13, "start");
-      if (place) p.text("Line " + place.line, width - 10, middle + 4.5, red, 13, "end");
-      else if (data !== null) p.text(measure(data), width - 10, middle + 4.5, ink(mint), 13, "end", width - 90);
+  display({ text: source, form: chosen, names }, { data, error }) {
+    const preview = !typeOf("text"), text = preview ? examples[chosen === "Auto" ? "JSON" : chosen] : (source ?? "").replace(/^\ufeff/, "");
+    const form = chosen === "Auto" ? formOf(text) : chosen, csv = form === "CSV" && firstRow(text);
+    const titled = csv && (names === "Auto" ? csv.names : names === "First row");
+    const filled = !!text.trim(), wrong = filled && !!error, place = wrong && placeOf(error);
+    const value = preview ? read(text, chosen, names) : data;
+    const paper = page(filled ? text : "", {
+      rows: 6, place, preview, wraps: !csv,
+      inks: (words, line) => inks(words, form, { separator: csv ? csv.separator : undefined, titled: titled && line === 1 }),
+    }, (p, y) => {
+      const color = wrong ? "fault" : preview ? "faint" : "cable";
+      if (!preview) p.show(wrong || value != null, 6, y, 22, 31, { color });
+      if (form) p.show(form, preview ? 11 : 30, y, 52, 31, { align: "start", color: wrong || preview ? color : "quiet", size: 13 });
+      const result = place ? "Line " + place.line : wrong ? error : value != null ? measure(value) : "";
+      const left = form ? 82 : 30;
+      p.show(result, left, y, width - left - 12, 31, { align: "end", color, size: form ? 13 : 12 });
     });
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height, preview && glass));
-    return [
-      instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
-      ui.select("form"),
-      ui.select("names", { label: "First row", options: [false, true], labels: ["Values", "Names"], from: titled, action: "title", unused: !csv }),
-    ];
+    return plate(paper.ports({ input: "text", at: 0.39 }).ports({ output: "data", at: 0.90 }), field("form", { label: "" }),
+      csv && field("names", { label: "First row", names: ["Auto", "Names", "Values"] }));
   },
 
   description: "Read JSON, CSV or XML text into values",

@@ -1,4 +1,4 @@
-import type { Box, Press, Part } from "./face.ts";
+import type { Box } from "./face.ts";
 
 declare const holds: unique symbol;
 
@@ -149,19 +149,16 @@ type Of<I, K> = string extends keyof I ? Inputs extends I ? never : K : K;
 type Many = (i: number, count: number) => unknown;
 type Given<P> = [P] extends [undefined] ? unknown : P extends Many ? Given<ReturnType<P>> : P extends Input<infer T> ? T : P extends Output<infer T> ? T : P extends Setting<infer T> ? T : ValueOf<P>;
 type Each<P, One, All> = P extends undefined ? undefined : P extends Many ? All : One;
-type Name<I> = Of<I, true> extends never ? never : { [K in keyof I & string]: I[K] extends Many ? `${K}${number}` : K }[keyof I & string];
 type Several<K, V> = { readonly [N in `${K & string}${number}`]: V };
 export type Gappy<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Gappy<Item> | null)[] : T : T extends Table<unknown> ? { [K in keyof T]: Gappy<T[K]> } : T;
 type Taken<P> = Gappy<Given<P>> | null;
 export type Values<I> = { readonly [K in keyof I as Of<I, K>]: Each<I[K], Taken<I[K]>, Several<K, Taken<I[K]>>> };
 export type Filled<T, K extends keyof T = keyof T> = T & { readonly [N in K]: Exclude<T[N], null> };
-export type Names<I> = { readonly [K in keyof I as I[K] extends Many ? Of<I, K> : never]: readonly `${K & string}${number}`[] };
 type Own<T, V> = Exclude<T, undefined> | (null extends V ? null : never);
 type Free<T> = unknown extends T ? false : undefined extends T ? true : false;
 type Holds<P> = P extends Many ? false : P extends Input<infer T, infer V> ? null extends V ? Free<T> : true : Free<ValueOf<P>>;
 type Hold<P> = P extends Input<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, null>;
 type Held<I> = { readonly [K in keyof I as Holds<Exclude<I[K], undefined>> extends true ? Of<I, K> : never]-?: Hold<Exclude<I[K], undefined>> };
-type Results<O> = { readonly [K in keyof O]: Given<O[K]> | null };
 type Filling<T> = T | (() => T);
 type Cells<T> = [T] extends [string | undefined] ? readonly (string | null)[] : [T] extends [boolean | undefined] ? readonly (boolean | null)[] : ArrayLike<number | null>;
 type Loose<T> = T extends Numbers | Sound ? T
@@ -174,7 +171,6 @@ export type Made<O> = { readonly [K in keyof O]: Gappy<Loose<Given<O[K]>>> | nul
 type Chosen<S> = { readonly [K in keyof S]: S[K] extends Setting<infer T, infer V> ? Own<T, V> : Own<ValueOf<S[K]>, null> };
 export type Config<S, I> = Flat<Chosen<S> & Held<I>>;
 
-export interface Types { readonly data?: Table<unknown> }
 export type Arriving<S, I> = Flat<Gappy<Chosen<S>> & Values<I>>;
 type Kept<S, I, O> = { readonly [K in keyof Arriving<S, I> as string extends K ? never : K extends Of<O, keyof O> ? never : K]?: Arriving<S, I>[K] };
 export type Remembered = Table<any>;
@@ -182,67 +178,16 @@ export type Last<S, I, O> = Kept<S, I, O> & { readonly [K in keyof O]?: Taken<O[
 type Asked<S, I, O> = ((given: Arriving<S, I>, last: Last<S, I, O>) => unknown) | {} | null | undefined;
 export type Answer<S, I, O> = { readonly [K in keyof Kept<S, I, O>]?: never } & { readonly [K in keyof O]?: Gappy<Loose<Given<O[K]>>> | null } & { readonly error?: string | null } & Table<Asked<S, I, O>>;
 
-export interface Hand {
-  readonly x: number;
-  readonly y: number;
-  readonly dx: number;
-  readonly dy: number;
-  readonly from: { readonly x: number; readonly y: number };
-  readonly shift: boolean;
-  readonly gesture: "press" | "drag" | "type" | "paste" | "go";
-  readonly text: string;
-  readonly value: number;
-  readonly path: readonly (string | number)[];
-  moved(from: number, way: number, share: number | ((way: number) => number), limits?: { readonly min?: number; readonly max?: number; readonly stops?: number | readonly number[] }): number;
-  settled(value: number, share: number, stops?: number | readonly number[]): number;
-  turned(degrees: number, near: number): number;
-  taken(place: Vector2, reach: number): Vector2 | null;
-}
-type Started<C, V> = { readonly [K in keyof C | keyof V]-?: K extends keyof C ? C[K] | (K extends keyof V ? Exclude<V[K], undefined> : never) : K extends keyof V ? V[K] : never };
-export interface Action<C = unknown, I = {}, D = unknown> extends Hand {
-  readonly config: C;
-  readonly inputs: Values<I>;
-  readonly start: Started<C, Values<I>>;
-  readonly names: Names<I>;
-  readonly connected: readonly Name<I>[];
-  readonly data: D;
-}
-
-export interface Port<T = unknown> {
-  readonly name: string;
-  readonly connected: boolean;
-  readonly label: string;
-  readonly shape: Kind<T>;
-  readonly value: T | null;
-  readonly all: readonly (T | null)[];
-}
-export type Ports<I> = { readonly [K in keyof I as Of<I, K>]-?: Each<Exclude<I[K], undefined>, Port<Exclude<Given<I[K]>, undefined>>, readonly Port<Exclude<Given<I[K]>, undefined>>[]> };
 export interface Monitor extends Size { readonly id: string; readonly name: string; readonly place: Vector4; readonly gone?: boolean }
-export interface Face<C = Table<unknown>, P = Table<Port | readonly Port[]>> {
-  readonly config: C;
-  readonly ports: P;
-  readonly error: string | null;
-  readonly busy: boolean;
-  readonly item: number;
-  readonly windows: { readonly monitors: readonly Monitor[]; readonly open: string | null };
-  keep<T>(view: T, fits: (view: T) => boolean): T;
-  open(name: string, build: () => Part): Press;
-}
-interface Display<C, I, O> extends Face<C, Ports<I>> {
-  readonly outputs: Results<O>;
-  readonly allOutputs: { readonly [K in keyof O]: readonly (Given<O[K]> | null)[] };
-}
-
-type Only<T, K extends PropertyKey> = T & (T extends object ? { readonly [P in keyof T as string extends P ? never : P extends K ? never : P]: never } : null);
 type Execute<G, L, R> = { run(given: G, last: L): R }["run"];
 
-export interface Definition<S, I, O, T, R, A> {
+export interface Definition<S, I, O, R> {
   readonly name?: string | ((settings: Chosen<S>) => string | undefined);
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly icon?: string;
   readonly accent?: string;
-  readonly types?: T;
+
   readonly speaker?: boolean;
   readonly saves?: boolean;
   readonly ahead?: string;
@@ -252,6 +197,5 @@ export interface Definition<S, I, O, T, R, A> {
   readonly outputs?: O | ((values: Config<S, I>) => O);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
   execute?: Execute<Arriving<S, I>, Last<S, I, O>, R> | Execute<Arriving<S, I>, Last<S, I, O>, Promise<R>> | Execute<Arriving<S, I>, Last<S, I, O>, AsyncGenerator<R | void, R | void, Arriving<S, I>>>;
-  readonly actions?: { readonly [K in keyof A]: (event: Action<Config<S, I>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<S, I>> };
-  display?(given: Display<Config<S, I>, I, O> & Arriving<S, I>, last: Last<S, I, O>): Box | readonly Part[];
+    display?(given: Arriving<S, I>, last: Last<S, I, O>): Box;
 }

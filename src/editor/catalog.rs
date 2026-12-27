@@ -221,7 +221,7 @@ impl NodeKind {
         };
         let ports = live.recover_ports().unwrap_or_default();
         let name = serde_json::json!(live.name(stem).unwrap_or_else(|| split(stem).1));
-        let inert = format!("export default {{ ...{ports}, name: {name}, display: () => [] }}");
+        let inert = format!("export default {{ ...{ports}, name: {name} }}");
         let key = format!("#placeholder#{stem}");
         live.register_at(&key, &inert, None)
             .map_err(Self::diagnostic)?;
@@ -280,7 +280,7 @@ impl NodeKind {
             .map(|group| format!(", {}: () => ({row})", json!(group)))
             .collect();
         format!(
-            "export default {{ name: {}, settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
+            "export default {{ name: {}, settings: {}, inputs: {{ ...{}{rows} }}, outputs: {} }}",
             json!(name),
             json!(settings),
             json!(ports),
@@ -1137,7 +1137,7 @@ mod tests {
             cards: None,
         };
         let specs = kinds.interfaces(&graph);
-        let layout = crate::editor::CardLayout::new(&specs["b"], &[]);
+        let layout = crate::editor::CardLayout::new(&specs["b"], None);
         assert!(layout.ports.seat(true, 0).is_some());
     }
 
@@ -1148,15 +1148,16 @@ mod tests {
         let version = |name: &str, max: u32| {
             let mut next = files.clone();
             next.ui += &format!(
-                "numberProfiles.{name} = {{ ...numberProfiles.default, format: n => ({{ text: '{name} ' + n }}) }};"
+                "numberProfiles.default = {{ ...numberProfiles.default, format: n => ({{ text: '{name} ' + n }}) }};"
             );
             next.nodes.insert(
                 "meter".into(),
                 format!(
                     r#"
+                import {{ words }} from "@gemma/ui";
                 export default {{
                     settings: {{ count: setting(number({{ max: {max}, step: 1 }}), 0) }},
-                    display: ({{ config }}) => [ui.readout(config.count, {{ format: "{name}" }})],
+                    display: ({{ count }}) => gp.text(words(count)),
                 }}
             "#
                 ),
@@ -1169,7 +1170,7 @@ mod tests {
         doc.set(&id, Values::from([("count".into(), 3.into())]))
             .unwrap();
         let label = |doc: &mut Document| {
-            look(&mut doc.live, std::slice::from_ref(&id), None).displays[&id]["widgets"][0]["root"]
+            look(&mut doc.live, std::slice::from_ref(&id), None).displays[&id]["card"]["root"]
                 ["text"]
                 .clone()
         };
@@ -1600,11 +1601,11 @@ mod tests {
         for bad in [
             "export default {",
             "export default {outputs: () => ({p:'bad'})}",
-            "export default {display:()=>[ui.number('missing')]}",
+            "export default {display:()=>gp.text('missing').edit('missing')}",
             "export default {icon: '<svg><path></svg>'}",
-            "export default {display:()=>[ui.field(gp.svg('<svg><path></svg>'))]}",
-            "export default {display:()=>[ui.field(gp.svg('<svg/>', {width:0}))]}",
-            "export default {display:()=>[ui.field(gp.svg('<svg/>', {height:1025}))]}",
+            "export default {display:()=>gp.svg('<svg><path></svg>')}",
+            "export default {display:()=>gp.svg('<svg/>', {width:0})}",
+            "export default {display:()=>gp.svg('<svg/>', {height:1025})}",
         ] {
             assert!(
                 catalog
@@ -1650,7 +1651,7 @@ mod tests {
               name: "Message", tags: ["Caption", "Sign"],
               icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
               description: "Edit labels", accent: "#abcdef", settings: { code: setting(string(), "1") },
-              display: () => [ui.textEditor("code", { language: "javascript" })]
+              display: () => gp.div().edit("code", { language: "javascript" })
             }"##;
             catalog
                 .apply(&mut doc, Destination::New, source.into())
@@ -1696,11 +1697,16 @@ mod tests {
         assert_eq!(custom.metadata.accent, 0xabcdef);
         assert!(custom.source.contains(&custom.metadata.icon));
         assert!(custom.metadata.icon.contains("M0 0H8V8Z"));
-        assert!(matches!(
-            &custom.display.widgets[0],
-            crate::editor::display::Widget::TextEditor(sheet)
-                if sheet.language == crate::editor::display::Language::JavaScript
-        ));
+        let code = custom
+            .display
+            .card
+            .as_ref()
+            .unwrap()
+            .root
+            .words
+            .as_ref()
+            .unwrap();
+        assert_eq!(code.language, crate::editor::display::Language::JavaScript);
     }
 
     #[test]

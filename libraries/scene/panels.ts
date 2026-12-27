@@ -1,4 +1,4 @@
-import { gp, instruments, ui, type Port, type Size, type Vector2 } from "@gemma/core";
+import { gp, type Table, type Size, type Vector2 } from "@gemma/core";
 import { readout } from "@gemma/ui";
 import { plural } from "@gemma/core/internal.ts";
 import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
@@ -18,11 +18,10 @@ export const countsOf = (rows: Wired) => rows.map(things => {
 export const thingRows = (object: Readonly<Record<string, Wired[number]>>, counts?: readonly (string | null)[] | null) =>
   Object.entries(object).map(([input, value], i) => readout(value && counts?.[i], { color: "cable" }).ports({ input }));
 
-const titled = (forces: readonly (Force | null)[] | null) => forces?.filter(force => force !== null).map(({ push }) => program(push).title ?? "Force").join(" · ") || null;
-export const forceRows = (rows: readonly Port<readonly (Force | null)[]>[], alone: string | null = null) => ui.column([
-  ...rows.map(({ name, value }) => ui.ports(ui.readout(titled(value)), { input: name })),
-  rows.length || !alone ? instruments.addInput("force") : ui.ports(ui.readout(alone), { input: "force" }),
-]);
+export const forceRows = (force: Table<readonly (Force | null)[] | null | undefined>) => Object.entries(force).map(([input, forces]) => {
+  const title = forces?.filter(force => force !== null).map(({ push }) => program(push).title ?? "Force").join(" · ");
+  return readout(title || null, { color: "cable" }).ports({ input });
+});
 
 export function mount(camera: Pick<View, "frame">, { x = 0, y = 0, width, height, margin = 12 }: Room) {
   const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { x, y, width, height }, margin);

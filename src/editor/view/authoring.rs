@@ -60,7 +60,8 @@ export default node({
     ),
     (
         "Animated",
-        r#"import { node, number, output, ui } from "@gemma/core";
+        r#"import { node, number, output } from "@gemma/core";
+import { plate, readout } from "@gemma/ui";
 
 export default node({
   name: "New node",
@@ -68,7 +69,7 @@ export default node({
   execute() {
     return { value: Math.sin(performance.now() / 1000) };
   },
-  display: () => [ui.readout({ output: "value" })],
+  display: (_, { value }) => plate(readout(value)),
 });
 "#,
     ),

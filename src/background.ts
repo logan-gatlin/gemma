@@ -541,7 +541,7 @@ export default (api: Surroundings) => {
         const returned = Object.freeze(kept(await perform(task, received, previous, draft), previous?.outputs));
         step = draft.step ?? step;
         const local = step?.def.background;
-        const face = !step?.def.background || step.def.display || Object.keys(step.def.actions).length;
+        const face = !step?.def.background || step.def.display;
         const { value, media, handles: all } = pack([returned, face ? draft.state : null], { known: handles, cuts: true, numberOf: numbered });
         if (local && !draft.skipped && !task.closing && task.ticking !== false && !current.controller.signal.aborted) memory = { inputs: received, outputs: returned, state: draft.state };
         held = holding(all) ? all : [];

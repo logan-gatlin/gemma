@@ -56,7 +56,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
     core(file) {
       const core = this.modules.get(main);
-      if (!this.cores.has(file)) this.cores.set(file, Object.create(core, Object.fromEntries(["ui", "gp", "instruments"].map(name => [name, { value: traces.watched(core[name], file), enumerable: true }]))));
+      if (!this.cores.has(file)) this.cores.set(file, Object.create(core, { gp: { value: traces.watched(core.gp, file), enumerable: true } }));
       return this.cores.get(file);
     }
 
@@ -154,12 +154,11 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       } catch (error) { fail(error); }
     } });
     if (typeof display !== "function") return own;
-    own.display = function (context, held) {
+    own.display = function (given, current) {
       traces.kept(core.gp);
       note.fell = undefined;
       try {
-        const given = Object.create(context, { config: { value: read(context.config) }, ...Object.getOwnPropertyDescriptors(context) });
-        return traces.displayed(note, display.call(this, read(given), held));
+        return traces.displayed(note, display.call(this, read(given), current));
       } catch (error) { fail(error); }
     };
     return own;
@@ -311,10 +310,10 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   const homesOf = new Map(), layouts = new Map(), told = new Map(), panelViews = new Map();
 
-  function laid(stage, ids, titles, sizes) {
+  function laid(stage, ids, titles) {
     const fresh = {};
     for (const id of ids) {
-      const layout = ask("card", stage, id, titles[id] ?? id, sizes?.[id] ?? null), key = stage + ":" + id, text = JSON.stringify(layout);
+      const layout = ask("card", stage, id, titles[id] ?? id), key = stage + ":" + id, text = JSON.stringify(layout);
       if (layouts.get(key) !== text) {
         layouts.set(key, text);
         fresh[id] = layout;
@@ -365,7 +364,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (Object.keys(wrong).length) return { stage, faults: wrong };
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };
     },
-    async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, sizes, patience = 2000 } = {}) {
+    async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, patience = 2000 } = {}) {
       if (whole) for (const known of [layouts, told, panelViews]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const [home] = homesOf.get(stage), until = wall() + patience;
       let went = ask(mode, stage, time, limit);
@@ -375,13 +374,21 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         if (mode !== "advance") break;
       }
       let frame = framed(stage, ids, whole);
-      for (let rest = 0; frame.late && !went.pending && wall() < until; rest = 50) {
-        await stirred(rest);
-        went = { ...ask(mode === "step" ? "live" : mode, stage, mode === "step" ? went.time : time, limit), steps: went.steps };
+      function refresh() {
         const more = framed(stage, ids, false);
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };
       }
-      return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), panelView: boarded(stage, titles), windows: windowed(home) };
+      for (let rest = 0; frame.late && !went.pending && wall() < until; rest = 50) {
+        await stirred(rest);
+        went = { ...ask(mode === "step" ? "live" : mode, stage, mode === "step" ? went.time : time, limit), steps: went.steps };
+        refresh();
+      }
+      const cards = laid(stage, Object.keys(frame.displays), titles);
+      if (Object.keys(frame.displays).length && ask("settle", stage)) {
+        refresh();
+        Object.assign(cards, laid(stage, Object.keys(frame.displays), titles));
+      }
+      return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: cards, panelView: boarded(stage, titles), windows: windowed(home) };
     },
     async knock(stage, page) { return homesOf.get(stage)[0].around.pages.get(page)?.(); },
     turn(stage, control, value) {

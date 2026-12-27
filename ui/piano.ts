@@ -18,14 +18,3 @@ function pianoKeys(width: number, held: Iterable<number>, color?: string) {
   }) as Element;
   return face.size(width, high);
 }
-
-function pianos() {
-  const { high, keyAt, noteName } = current().keyboard;
-  const piano: Instruments["piano"] = (width, lit, { ink = instruments.amber, play, idle } = {}) => {
-    const face = pianoKeys(width, lit, ink);
-    if (idle) face.opacity(0.4);
-    return ui.fixed(width, high, play ? face.cursor("pointer").onDrag(play, { follows: true }) : face);
-  };
-
-  return { piano, keyAt, noteName };
-}

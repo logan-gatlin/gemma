@@ -42,20 +42,6 @@ function materials({ draw, path, line }: Pick<Tools, "draw" | "path" | "line">) 
     draw.rect(x, y, width, height, { radius, fill: linear("#5e686b", "#ffffff") });
     draw.rect(x + 1, y + 1, width - 2, height - 2, { radius: radius - 1, fill });
   };
-  const lip: Tools["lip"] = (x, y, width, height, { ends = 0 } = {}) => {
-    draw.rect(x + 1, y + 1, width - 2, 9, { radius: corners.detail, fill: linear("#060b0db0", "#060b0d00") });
-    if (!ends) return;
-    draw.rect(x + 1, y + 1, ends, height - 2, { fill: linear("#060b0dc0", "#060b0d00", 90) });
-    draw.rect(x + width - 1 - ends, y + 1, ends, height - 2, { fill: linear("#060b0d00", "#060b0dc0", 90) });
-  };
-  const tape: Tools["tape"] = (x, y, width, height, { pitch = 12, origin = x + 9, locked } = {}) => {
-    draw.rect(x, y, width, height, { fill: locked ? linear("#101a1e", "#243537") : linear("#f7f3e4", "#ebe6d2") });
-    let holes = "";
-    for (let at = origin + pitch * Math.ceil((x - 2 - origin) / pitch); at < x + width + 2; at += pitch)
-      for (const edge of [y + 5, y + height - 5])
-        holes += `M${Math.round(100 * (at - 2)) / 100} ${edge}a2 2 0 0 1 4 0a2 2 0 0 1-4 0Z`;
-    draw.path(holes, { fill: locked ? "#070c0e" : "#1a2123" });
-  };
   const still = { edge: "#0c1517", fill: "#17302f" };
   const driven: Tools["driven"] = (d) => {
     draw.path(d, { stroke: still.edge, strokeWidth: 3.6, round: true });
@@ -77,5 +63,5 @@ function materials({ draw, path, line }: Pick<Tools, "draw" | "path" | "line">) 
     if (locked && color) draw.circle(x, y, 0.32 * r, { fill: ink });
     return ink;
   };
-  return { cast, rod, wire, disc, screw, opening, lip, tape, driven, handle, bead };
+  return { cast, rod, wire, disc, screw, opening, driven, handle, bead };
 }

@@ -306,12 +306,10 @@ impl Editor {
         let controls = &mut self.controls;
         let grasp = super::controls::Grasp {
             drag: self.drag.take(),
-            pressed: controls.pressed.take(),
             sliding: controls.sliding.take(),
         };
         let other = controls.others.insert(id, grasp).unwrap_or_default();
         self.drag = other.drag;
-        controls.pressed = other.pressed;
         controls.sliding = other.sliding;
         controls.lent = lent;
         if !lent && !controls.grasps(id) {
@@ -332,8 +330,7 @@ impl Editor {
 
     fn let_press_go(&mut self) -> bool {
         let held = &self.controls;
-        let operates = held.pressed.is_some()
-            || held.sliding.is_some()
+        let operates = held.sliding.is_some()
             || self.panel_view.carries()
             || match &self.drag {
                 Some(Drag::Control(drag)) => {

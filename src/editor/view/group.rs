@@ -274,14 +274,14 @@ impl Editor {
         let lines = lines.filter_map(|(i, (end, item))| {
             let sign = data.sign;
             let own = self.card_data(&end.node);
-            let widget = own.display?.line(&end.port)?;
-            self.widget(
+            let surface = own.display?.line(&end.port)?;
+            Some(self.surface_part(
                 CardData { sign, ..own },
-                widget,
+                surface,
                 item,
                 &format!("{spot}.{i}"),
                 cx,
-            )
+            ))
         });
         let lines = div().absolute().inset_0().children(lines);
         written(lines, data.scale)

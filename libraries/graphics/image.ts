@@ -1,8 +1,8 @@
-import { input, instruments, node, output, texture, ui, address, signal } from "@gemma/core";
-import { fileName, watchFile } from "@gemma/core/internal.ts";
+import { input, node, output, texture, address, signal } from "@gemma/core";
+import { busy, fileName, watchFile } from "@gemma/core/internal.ts";
+import { field, plate } from "@gemma/ui";
+import { videoPanel } from "./video-panel.ts";
 import { readImage } from "./image-file.ts";
-
-const height = 148;
 
 export default node({
   name: "Image",
@@ -13,15 +13,9 @@ export default node({
     const { brightest = 1, ...image } = await readImage(watchFile(fileName(file)), signal(), file.trim());
     return { image, brightest };
   },
-  display(context, { brightest = 1 }: { readonly brightest?: number }) {
-    const above = !context.busy && brightest > 1 && context.outputs.image;
-    return [
-      instruments.mount(instruments.picturePanel(context.outputs.image, {
-        width: 212, height, sized: true,
-        paint: p => above && p.text(`Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, 10, height - 7.5, instruments.amber, 11, "start"),
-      }), {}, { image: height / 2 }),
-      ui.textLine("file"),
-    ];
+  display(_, { image, brightest = 1 }) {
+    const above = image && brightest > 1 && !busy() ? `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white` : undefined;
+    return plate(videoPanel(image, above).ports({ output: "image" }), field("file"));
   },
 
   description: "A picture from a file, such as a JPEG, PNG or EXR",

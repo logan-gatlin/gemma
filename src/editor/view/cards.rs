@@ -167,13 +167,13 @@ impl Shown {
         prints.map(|print| print.weight()).sum()
     }
 
-    fn keeps(&mut self, now: Option<Source>, spec: &gemma::Interface) -> [bool; 2] {
+    fn keeps(&mut self, now: Option<Source>) -> [bool; 2] {
         let old = std::mem::replace(&mut self.source, now);
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
             return [false; 2];
         };
         let same = old.sign == new.sign && old.display.parts == new.display.parts;
-        let faces = self.runs.follow(&old.display.changed(&new.display, spec)) && same;
+        let faces = self.runs.follow(&old.display.changed(&new.display)) && same;
         [faces, old.display.same_card(&new.display)]
     }
 
@@ -961,9 +961,8 @@ impl Editor {
             let clean = std::mem::replace(&mut shown.lit, lit) == lit && same && !owed;
             let same = shown.jacks == jacks;
             let before = shown.case.stand;
-            let spec = &self.worker.snapshot.interfaces[id];
             let [kept, still] = match worn {
-                true => shown.keeps(self.source(id), spec).map(|same| same && !owed),
+                true => shown.keeps(self.source(id)).map(|same| same && !owed),
                 false => [true; 2],
             };
             let clean = clean && still;

@@ -68,7 +68,7 @@ export default node({
         if (!wired(i)) return;
         p.rect(split + 3, y + 3, words - 6, pitch - 6, "glass");
         const value = given[key(field)];
-        p.show(typeof value === "string" ? value.replace(/^<svg/, "\u200b<svg") : value, split + 10, y + 8, words - 20, pitch - 16, { align: "end" });
+        p.show(value, split + 10, y + 8, words - 20, pitch - 16, { align: "end" });
       });
       p.show("+", 2, height - last, gutter - 4, last, { size: 21, onPress: { fields: () => roomy([...fields, { id: freeIn(fields), name: "", text: "" }]) } });
     });

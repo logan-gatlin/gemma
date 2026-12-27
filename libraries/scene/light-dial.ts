@@ -16,10 +16,10 @@ function seat([x, y, z]: Vector3): Vector2 {
   return flat > 1e-9 ? [middle + x / flat * reach, middle - y / flat * reach] : [middle, middle - reach];
 }
 
-function aim(at: Vector2, rotation: number): Sets {
+function aim(at: Vector2, rotation: number, elevation: number): Sets {
   const under = memo(({ from, dx, dy }: Pull) => {
     const held = Math.hypot(from.x - at[0], from.y - at[1]) <= knob + 3;
-    if (held && !dx && !dy) return {};
+    if (held && !dx && !dy) return { rotation, tilt: elevation };
     const px = (held ? at[0] : from.x) + dx - middle, py = middle - (held ? at[1] : from.y) - dy, reach = Math.hypot(px, py);
     const away = reach <= ball ? Math.asin(reach / ball) : (90 + behind * Math.min(1, (reach - ball) / ring)) * radians;
     const side = reach && Math.sin(away) / reach;
@@ -63,7 +63,7 @@ function dial({ rotation, tilt, color, intensity, cone }: Aimed) {
     sphere(p, [middle, middle], ball, seen, t => rgb(color, intensity * (around + (1 - around) * t)));
     p.circle(middle, middle, ball + 0.5, { stroke: "#12191b", width: 1.8 });
     if (round) return;
-    const at = seat(seen), onDrag = aim(at, rotation ?? 0);
+    const at = seat(seen), onDrag = aim(at, rotation ?? 0, tilt ?? 0);
     p.circle(middle, middle, middle, { cursor: "crosshair", onDrag });
     handle(p, at, { r: knob, hitRadius: knob + 3, dot: typeOf("rotation") && typeOf("tilt") ? "cable" : "hand", onDrag });
   }).ports({ output: "light" });

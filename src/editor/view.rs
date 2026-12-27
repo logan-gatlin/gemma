@@ -834,9 +834,7 @@ impl Editor {
 
     fn plate(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let display = data.display?;
-        let [display::Widget::Card { root, .. }] = &display.widgets[..] else {
-            return None;
-        };
+        let root = &display.card.as_ref()?.root;
         let path = format!("{}.0", self.spot(data.id));
         let tree = surface::Tree {
             base: path.len(),

@@ -95,7 +95,7 @@ export default node({
         const place = places[i];
         const change = memo((pull: Pull) => {
           const { dx, dy } = pull;
-          if (!dx && !dy) return {};
+          if (!dx && !dy) return { position, rotation, scale, stops: kept };
           const [x, y] = minus(place, middle), spin = angular ? turn(atan2(x + dx, y + dy) - atan2(x, y)) : 0;
           const [forward, aside] = angular ? [spin * arm, 0] : radial ? [dx, dy] : [dx * way[0] - dy * way[1], dx * way[1] + dy * way[0]];
           const held = grabbed(places, stops, i, forward, aside);

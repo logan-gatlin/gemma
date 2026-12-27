@@ -75,7 +75,8 @@ export default node({
       });
       const slide = (i: number) => (pull: Pull) => {
         const { dx } = pull;
-        if (!dx || selected(pull) !== i) return;
+        if (!dx) return given[keys[i]];
+        if (selected(pull) !== i) return;
         const at = low + places[i] * unit;
         if (i !== 1) return moved(at, dx, unit, { min: low, max: high });
         const part = (at + dx * unit - black) / span;

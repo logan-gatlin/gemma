@@ -84,9 +84,8 @@ export default node({
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, onDrag: { depth: ({ dx, dy }) => {
-      if (dx || dy) return moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 });
-    } } })) : [], p => { if (ruler) measured(p, ruler); });
+    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, onDrag: { depth: ({ dx, dy }) =>
+      moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } })) : [], p => { if (ruler) measured(p, ruler); });
     return plate(glass, field("depth"), field("curveSteps"));
   },
 });

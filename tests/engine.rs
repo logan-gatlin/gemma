@@ -764,14 +764,14 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
 #[tokio::test]
 async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
     let mut engine = Engine::new().unwrap();
-    let source = "let tries = 0;
+    let source = "import { screen, plate } from '@gemma/ui'; let tries = 0;
         export default { outputs: { tries: number() },
             execute() {
                 const { card } = globalThis[Symbol.for('gemma.media')];
                 if (tries++ < 9) throw card.trouble('late');
                 return { tries };
             },
-            display: ({ outputs }) => [instruments.screen(100, p => p.note(outputs.tries === null ? '—' : 'here'), 480)],
+            display: (_, {tries}) => plate(screen(tries === null ? null : 'here', {width:480, height:100})),
         };";
     engine.register("shy", source).await.unwrap();
     let mut live = engine.live(&single("shy")).unwrap();
@@ -784,10 +784,10 @@ async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
         cards.push(frame.displays.remove("n").unwrap());
     }
     assert_eq!(live.results()["n"]["tries"], 10);
-    let last = cards.pop().unwrap()["widgets"].to_string();
+    let last = cards.pop().unwrap()["card"].to_string();
     assert!(cards.len() > 4 && last.contains("here"), "{last}");
     for card in cards {
-        let words = card["widgets"].to_string();
+        let words = card["card"].to_string();
         assert!(
             card["error"].is_null() && card["busy"] == true && words.contains("still at work"),
             "{card}"
@@ -958,10 +958,10 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     export default {
         inputs: { image: texture() }, outputs: { text: string() },
         execute: ({ image }) => ({ text: show(image) }),
-        display: ({ ports: { image } }) => [ui.field(gp.text(image.all.map(one => {
+        display: () => gp.text(all()[0].image.map(one => {
             const data = glance(one)?.data ?? [];
             return data.constructor.name + ' ' + Array.from(data, n => Math.round(1000 * n) / 1000).join();
-        }).join(' ')))],
+        }).join(' ')),
     }";
     engine.register("make", make).await.unwrap();
     engine.register("read", read).await.unwrap();
@@ -2085,7 +2085,6 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
             };
           },
           outputs:{value:any()},
-          display:() => [ui.number("radius"), ui.number("rows")],
           execute:({ radius = 2, at = [1], extra }) => ({value:[radius, at[0], extra ?? null]}),
         }"#,
         )
@@ -2143,7 +2142,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         assert_eq!(names.join(" "), unused, "{config} {cabled:?}");
         assert_eq!(spec.inputs.len(), 6);
         let shown = &look(&mut live, &["n".into()], None).displays["n"];
-        assert_eq!(shown["widgets"].as_array().unwrap().len(), 2, "{shown}");
+        assert!(shown["card"]["root"].is_object(), "{shown}");
         let sum: Vec<_> = live.results()["n"]["value"]
             .as_array()
             .unwrap()
@@ -2178,13 +2177,11 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
         export default {
           settings: { gain: setting(number(), 2) }, inputs: () => ({ pos:vector() }),
           outputs: () => ({scaled:vector(2)}),
-          display({ config, ports: {pos}, pos: value }) {
-            if (!Object.isFrozen(config) || !Object.isFrozen(pos.shape)) throw Error("mutable");
-            return [
-              ui.field(gp.text([pos.connected, pos.shape.length, value?.[0] ?? "empty"].join("/"))),
-              ui.row([ui.readout({ input: "pos" }),ui.readout({ output: "scaled" })]),
-              ui.number("gain",{min:0,max:1})
-            ];
+          display(given) {
+            const shape = typeOf("pos");
+            if (!Object.isFrozen(given) || !Object.isFrozen(shape)) throw Error("mutable");
+            return gp.text([!!shape, shape?.length, given.pos?.[0] ?? "empty"].join("/"))
+                .child(gp.text(given.gain).edit("gain"));
           },
           execute({ pos, gain }) {return {scaled:pos?.map(v=>v*gain) ?? null}}
         }"#,
@@ -2198,23 +2195,23 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     let mut live = engine.live(&g).unwrap();
     let ids = ["v".into()];
     let before = look(&mut live, &ids, None).displays;
-    assert_eq!(before["v"]["widgets"][0]["root"]["text"], "true/2/empty");
-    assert_eq!(before["v"]["widgets"][2]["binding"], "gain");
+    assert_eq!(before["v"]["card"]["root"]["text"], "true/2/empty");
+    assert_eq!(
+        before["v"]["card"]["root"]["children"][0]["edit"]["binding"],
+        "gain"
+    );
     for label in ["true/2/0", "true/2/empty", "true/2/2"] {
         live.step().unwrap();
         let frame = look(&mut live, &ids, None);
         assert!(frame.errors.is_empty());
         let d = &frame.displays["v"];
-        assert_eq!(d["widgets"][0]["root"]["text"], label);
+        assert_eq!(d["card"]["root"]["text"], label);
     }
     g.connections.clear();
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
     let frame = look(&mut live, &ids, None);
-    assert_eq!(
-        frame.displays["v"]["widgets"][0]["root"]["text"],
-        "false//empty"
-    );
+    assert_eq!(frame.displays["v"]["card"]["root"]["text"], "false//empty");
 }
 
 #[tokio::test]
@@ -2239,7 +2236,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         export default {
           inputs: () => ({ value: number() }),
           outputs: () => ({ echo: number() }),
-          display: ({ outputs }) => [ui.field(gp.text(outputs.echo))],
+          display: (_, {echo}) => gp.text(echo),
           execute: ({ value }) => ({ echo: value })
         }"#,
         )
@@ -2256,10 +2253,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         let frame = look(&mut live, &["r".into()], Some(output));
         assert_eq!(frame.sample, Some(i.to_string()));
         assert!(frame.flowing.contains(output));
-        assert_eq!(
-            frame.displays["r"]["widgets"][0]["root"]["text"],
-            i.to_string()
-        );
+        assert_eq!(frame.displays["r"]["card"]["root"]["text"], i.to_string());
         assert!(!frame.displays.contains_key("t"));
     }
     let frame = look(&mut live, &[], Some(output));
@@ -2338,7 +2332,7 @@ async fn wire_samples_count_what_is_large() {
 }
 
 #[tokio::test]
-async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
+async fn display_errors_are_local_and_the_other_cards_keep_updating() {
     let limit = std::time::Duration::from_secs(2);
     let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), limit).unwrap();
     engine
@@ -2348,7 +2342,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
         let calls = 0;
         export default {
           outputs: () => ({unused:number(),level:number()}),
-          display() { return [ui.field(gp.text(++calls)), ui.readout({ output: "level" })]; },
+          display() { return gp.text(++calls); },
           execute() { return {unused:42, level:performance.now()}; }
         }"#,
         )
@@ -2360,7 +2354,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
             r#"
         export default {
           outputs: () => ({}),
-          display(){return [ui.number("missing")]}, execute(){return {}}
+          display(){return gp.text("x").edit("missing")}, execute(){return {}}
         }"#,
         )
         .await
@@ -2369,7 +2363,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
     let mut live = engine.live(&g).unwrap();
     let ids = ["p".into(), "b".into()];
     look(&mut live, &ids, None);
-    for i in 0..3 {
+    for _ in 0..3 {
         live.step().unwrap();
         let frame = look(&mut live, &ids, None);
         assert!(frame.errors.is_empty());
@@ -2379,11 +2373,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
                 .unwrap()
                 .contains("missing")
         );
-        assert_eq!(frame.displays["p"]["widgets"][0]["root"]["text"], "1");
-        assert_eq!(
-            frame.displays["p"]["widgets"][1]["widget"]["root"]["text"],
-            i.to_string()
-        );
+        assert_eq!(frame.displays["p"]["card"]["root"]["text"], "1");
     }
 }
 
@@ -2439,7 +2429,7 @@ async fn a_node_tells_which_words_name_its_choices() {
 }
 
 #[tokio::test]
-async fn a_widget_can_align_both_ports() {
+async fn a_box_can_align_both_ports() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -2447,7 +2437,7 @@ async fn a_widget_can_align_both_ports() {
             r#"
         export default {
           inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
-          display: () => [ui.ports(ui.readout({ output: "x" }), { input: "x", output: "x" })],
+          display: (_, {x}) => gp.text(x).ports({ input: "x", output: "x" }),
           execute: () => ({ x: [1, 2] })
         }"#,
         )
@@ -2457,32 +2447,32 @@ async fn a_widget_can_align_both_ports() {
     live.refresh(&["n".into()]).unwrap();
     let frame = look(&mut live, &["n".into()], None);
     let display = &frame.displays["n"];
-    let widget = &display["widgets"][0];
-    assert_eq!(widget["ends"][0]["input"], "x");
-    assert_eq!(widget["ends"][0]["output"], "x");
+    let root = &display["card"]["root"];
+    assert_eq!(root["anchors"][0]["input"], "x");
+    assert_eq!(root["anchors"][0]["output"], "x");
 }
 
 #[tokio::test]
-async fn invalid_widgets_only_affect_the_display() {
-    for (kind, widgets, error) in [
+async fn invalid_anchors_only_affect_the_display() {
+    for (kind, parts, error) in [
         (
             "position",
-            r#"ui.ports(ui.field(gp.text("X")), { input: "x", at: 1.5 })"#,
+            r#"gp.text("X").ports({ input: "x", at: 1.5 })"#,
             "expected a position from 0 to 1",
         ),
         (
             "missing",
-            r#"ui.ports(ui.field(gp.text("X")), {})"#,
+            r#"gp.text("X").ports({})"#,
             "expected an input or output",
         ),
         (
             "unknown",
-            r#"ui.ports(ui.field(gp.text("X")), { output: "y" })"#,
+            r#"gp.text("X").ports({ output: "y" })"#,
             "unknown output y",
         ),
         (
             "duplicate",
-            r#"ui.ports(ui.field(gp.text("X")), { input: "x" }), ui.ports(ui.field(gp.text("Y")), { input: "x" })"#,
+            r#"gp.text("X").ports({ input: "x" }), gp.text("Y").ports({ input: "x" })"#,
             "duplicate input anchor x",
         ),
     ] {
@@ -2490,7 +2480,7 @@ async fn invalid_widgets_only_affect_the_display() {
             r#"
             export default {{
               inputs: () => ({{ x: number() }}), outputs: () => ({{ x: number() }}),
-              display: () => [{widgets}], execute: () => ({{ x: 0 }})
+              display: () => gp.row().children([{parts}]), execute: () => ({{ x: 0 }})
             }}"#
         );
         let mut engine = Engine::new().unwrap();
@@ -2542,14 +2532,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
     }
     let mut live = engine.live(&single("stub")).unwrap();
     let display = look(&mut live, &["n".into()], None).displays;
-    let widgets = display["n"]["widgets"].as_array().unwrap();
-    assert_eq!(
-        widgets
-            .iter()
-            .map(|w| w["type"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["card"]
-    );
+    assert!(display["n"]["card"]["root"].is_object());
 }
 
 #[tokio::test]
@@ -2762,7 +2745,7 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
             settings: { slow: setting(boolean(), true) },
             outputs: () => ({ a: number() }),
             execute({ slow }) { while(slow) {} return {a:3}; },
-            display({ config: {slow} }) { while(slow) Bun.sleepSync(1); return []; }
+            display({ slow }) { while(slow) Bun.sleepSync(1); return gp.div(); }
         }"#,
         )
         .await
@@ -2954,33 +2937,6 @@ async fn a_check_reaches_every_input_of_a_group_and_of_a_function() {
     }
 }
 
-#[tokio::test]
-async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "preview",
-            r#"export default {
-        outputs: { a: number(), b: number(), c: number() },
-        display: () => [
-            ui.readout({ output: "a" }), ui.readout({ output: "a" }),
-            ui.readout({ output: "b" }), ui.ports(ui.field(gp.text("label")), { output: "b" }),
-            ui.row([ui.readout({ output: "c" })]),
-        ]
-    }"#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&single("preview")).unwrap();
-    let displays = look(&mut live, &["n".into()], None).displays;
-    let widgets = &displays["n"]["widgets"];
-    for i in 0..3 {
-        assert_eq!(widgets[i]["type"], "readout");
-    }
-    assert_eq!(widgets[3]["ends"][0]["output"], "b");
-    assert_eq!(widgets[4]["children"][0]["ends"][0]["output"], "c");
-}
-
 async fn counted() -> (Engine, Graph) {
     let mut engine = Engine::for_editor(
         include_str!("../src/prelude.ts"),
@@ -2997,7 +2953,7 @@ async fn counted() -> (Engine, Graph) {
                     if (die) process.exit(3);
                     return {v:Array(n).fill(n), asked, runs:(last.runs ?? 0) + 1};
                 },
-                display: () => [ui.readout({ output: "runs" })],
+                display: (_, {runs}) => gp.text(runs),
             }"#,
         ),
         (
@@ -3006,7 +2962,7 @@ async fn counted() -> (Engine, Graph) {
                 inputs: { v:vector() },
                 outputs() { asked++; return {v:typeOf("v"), asked:number()} },
                 execute: ({ v }) => (performance.now(), ({v:v, asked})),
-                display: ({ports}) => [ui.field(gp.text(JSON.stringify([ports.v.shape, ports.v.value])))],
+                display: ({v}) => gp.text(JSON.stringify([typeOf("v"), v])),
             }"#,
         ),
     ] {
@@ -3085,7 +3041,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
             let preview = live.prepare_preview(&ids, None, false)(&mut rare).unwrap();
             assert_eq!(preview.displays, drawn);
         }
-        drawn["b"]["widgets"][0]["root"]["text"]
+        drawn["b"]["card"]["root"]["text"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -3173,7 +3129,7 @@ async fn a_face_sees_no_type_after_the_cable_comes_out() {
     let mut live = engine.live(&g).unwrap();
     let mut shown = |g: &Graph| {
         live.update(g).unwrap();
-        look(&mut live, &["f".into()], None).displays["f"]["widgets"][0]["root"]["text"].clone()
+        look(&mut live, &["f".into()], None).displays["f"]["card"]["root"]["text"].clone()
     };
     assert_eq!(shown(&g), "number");
     g.connections.clear();

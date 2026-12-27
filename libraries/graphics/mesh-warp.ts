@@ -187,7 +187,7 @@ export default node({
       });
       const onDrag: Sets = { selected: at, points: pull => {
         const i = at(pull);
-        if (i !== undefined && (pull.dx || pull.dy)) return replace(i, pulled(points[i], homes[i], 1 / frame.scale, pull));
+        if (i !== undefined) return pull.dx || pull.dy ? replace(i, pulled(points[i], homes[i], 1 / frame.scale, pull)) : given;
       } };
       const reset: Sets = { selected: at, points: pull => {
         const i = at(pull);

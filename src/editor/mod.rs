@@ -600,9 +600,6 @@ impl Editor {
                 this.held_key = Default::default();
                 this.hands_off(cx);
                 this.all_let_go(cx);
-                if matches!(&this.drag, Some(Drag::Control(drag)) if drag.relative()) {
-                    this.drag = None;
-                }
             } else if !this.hidden {
                 this.rescan_stash(cx);
             }
@@ -961,7 +958,9 @@ impl Editor {
         }
         let early = matches!(reply, Reply::Ready { .. }) && std::mem::take(&mut self.look.early);
         let save = match &reply {
-            Reply::Edited(edited) => edited.layout.is_none() && edited.error.is_none(),
+            Reply::Edited(edited) => {
+                edited.layout.is_none() && edited.error.is_none() && !self.worker.dragged_edit()
+            }
             _ => first_run || early,
         };
         let works = matches!(reply, Reply::Edited(_)) && !self.worker.reloading();
@@ -1264,8 +1263,9 @@ impl Editor {
             change = Change::All;
         }
         self.meet_entry();
-        if save && (!package || library_changed) {
-            if works {
+        let released = works && self.settle_drags();
+        if released || save && (!package || library_changed) {
+            if works && !released {
                 self.worker.worked();
             }
             self.save_as_it_is(cx);
@@ -1340,7 +1340,7 @@ impl Editor {
             }
             let layout = CardLayout::measured(
                 &t.interface,
-                &t.display.widgets,
+                t.display.card.as_ref(),
                 &t.metadata.name,
                 &|label, role| self.typography.width(label, role),
             );
@@ -1384,8 +1384,8 @@ impl Editor {
                 continue;
             };
             let title = self.worker.title(snapshot, node);
-            let widgets = displays.get(id).map_or(&[][..], |display| &display.widgets);
-            let layout = CardLayout::measured(spec, widgets, title, &width);
+            let card = displays.get(id).and_then(|display| display.card.as_ref());
+            let layout = CardLayout::measured(spec, card, title, &width);
             layouts.push((id.clone(), layout));
         }
         for group in &snapshot.graph.groups {
@@ -1883,8 +1883,11 @@ impl Editor {
 
     fn finish(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.act_at(e.position);
-        if e.button == MouseButton::Left {
-            self.release_button(cx);
+        if e.button == MouseButton::Left && self.controls.sliding.take().is_some() {
+            if self.settle_drags() {
+                self.save_as_it_is(cx);
+            }
+            cx.notify();
         }
         if self.authoring.editing() {
             return;
@@ -1923,6 +1926,9 @@ impl Editor {
         let drag = match drag {
             Drag::Control(control) => {
                 self.finish_control(*control, e.position, e.modifiers.shift);
+                if self.settle_drags() {
+                    self.save_as_it_is(cx);
+                }
                 cx.notify();
                 return;
             }

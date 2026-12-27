@@ -8,9 +8,9 @@ use super::{
 use crate::editor::{
     Drag,
     controls::{Entry, Input, Target},
-    display::{self, Face as Alone, Widget},
+    display::{Face as Alone, Surface},
     fit::{Fit, HEAD, HEADING, LEAST_SMALL, NAME, NAME_HIGH, NAME_TOP, columns, room},
-    layout::{self, CardLayout, WidgetLayout},
+    layout::{self, CardLayout},
     motion::{self, Slide},
     names::{Name, told_apart},
     panel::{Cell, Control, Landing, Panel, Stroke, UNIT, Zone},
@@ -350,10 +350,10 @@ impl Render for Piece {
     }
 }
 
-fn sight(widget: &Widget, scale: f32) -> Option<[u32; 2]> {
+fn sight(surface: &Surface, scale: f32) -> Option<[u32; 2]> {
     const MOST: f32 = 2048.;
     let mut sight = None;
-    widget.visit_surfaces(&mut |part| {
+    surface.root.visit(&mut |part| {
         if let Some(image) = &part.image {
             let [width, height] = sight.unwrap_or_default();
             let shown = |side: u32| (side as f32 * scale).ceil().min(MOST) as u32;
@@ -366,31 +366,11 @@ fn sight(widget: &Widget, scale: f32) -> Option<[u32; 2]> {
     sight
 }
 
-fn part_bounds(card: &CardLayout, part: &display::Control) -> Option<Bounds<Pixels>> {
-    if let Some(bounds) = card.parts.get(&part.key) {
-        return Some(*bounds);
-    }
-    let (widgets, path) = (&card.widgets, &part.path);
-    let (first, rest) = path.split_first()?;
-    let mut part = widgets.get(*first)?;
-    let mut corner = part.bounds.origin;
-    for at in rest {
-        part = part.children.get(*at)?;
-        corner += part.bounds.origin;
-    }
-    Some(Bounds::new(corner, part.bounds.size))
-}
-
-fn part_of<'a>(widgets: &'a [Widget], path: &[usize]) -> Option<&'a Widget> {
-    let (first, rest) = path.split_first()?;
-    let widget = widgets.get(*first)?.content();
-    if rest.is_empty() {
-        return Some(widget);
-    }
-    match widget {
-        Widget::Row { children, .. } | Widget::Column { children, .. } => part_of(children, rest),
-        _ => None,
-    }
+fn part_bounds(card: &CardLayout, key: &str) -> Option<Bounds<Pixels>> {
+    card.parts
+        .iter()
+        .filter_map(|(name, rect)| (name == key).then_some(*rect))
+        .reduce(|a, b| a.union(&b))
 }
 
 fn corners(bounds: Bounds<Pixels>, scale: f32, pen: &mut Pen) {
@@ -550,6 +530,10 @@ impl Editor {
                 && !spec.gone.is_empty()
             {
                 asks.entry(node.clone()).or_insert_with(|| json!({}))["gone"] = json!(spec.gone);
+            }
+            if !card.layers.is_empty() {
+                asks.entry(node.clone()).or_insert_with(|| json!({}))["layers"] =
+                    json!(card.layers);
             }
             if !card.places.is_empty() {
                 asks.entry(node.clone()).or_insert_with(|| json!({}))["places"] =
@@ -751,11 +735,10 @@ impl Editor {
         Some(Fit::of(&layout).rows(wide))
     }
 
-    fn piece_layout(&self, node: &str, face: &Alone) -> Option<WidgetLayout> {
-        let spec = self.worker.snapshot.interfaces.get(node)?;
+    fn piece_layout(&self, node: &str, face: &Alone) -> Option<Bounds<Pixels>> {
         let card = self.layouts.get(node);
-        let own = card.and_then(|card| Some(card.parts.get(&face.key)?.size));
-        layout::piece(spec, &face.widget, face.room, own)
+        let own = card.and_then(|card| Some(part_bounds(card, &face.key)?.size));
+        layout::piece(&face.surface, own)
     }
 
     fn panel_most(&self) -> [u16; 2] {
@@ -1247,12 +1230,10 @@ impl Editor {
         let corner = pos(0., HEAD) * *scale;
         let scale = scale * grown;
         let bounds = Bounds::new(corner, size(fit.whole, fit.high).map(|v| px(v * scale)));
-        let sight = sight(&face.widget, scale * window.scale_factor());
+        let sight = sight(&face.surface, scale * window.scale_factor());
         let own = CardData { scale, ..data };
-        let widget = self
-            .widget(own, &face.widget, &layout, "0", cx)
-            .unwrap_or_else(div);
-        let whole = area.child(place(written(widget, scale), bounds));
+        let element = self.surface_part(own, &face.surface, &layout, "0", cx);
+        let whole = area.child(place(written(element, scale), bounds));
         let whole = targets::Targets::default().apply(whole, Default::default());
         (Some(whole), sight, low)
     }
@@ -1303,7 +1284,7 @@ impl Editor {
     fn part_of(&self, target: &Target) -> Option<Bounds<Pixels>> {
         let display = self.worker.previews.displays.get(&target.node)?;
         let part = display.control(&target.key)?;
-        part_bounds(self.layouts.get(&target.node)?, part)
+        part_bounds(self.layouts.get(&target.node)?, &part.key)
     }
 
     pub(super) fn closed_part(&self, id: &str) -> Option<Target> {
@@ -1312,16 +1293,11 @@ impl Editor {
         let part = parts.find(|part| {
             let mut closed = false;
             let mut turns = |part: &Primitive| closed |= part.right_press.is_some();
-            for widget in &display.widgets {
-                widget.visit_surfaces(&mut |own| {
-                    if own.part.as_ref() == Some(&part.key) {
-                        own.visit(&mut turns);
-                    }
-                });
-            }
-            if let Some(widget) = part_of(&display.widgets, &part.path) {
-                widget.visit_surfaces(&mut turns);
-            }
+            display.visit(&mut |own| {
+                if own.part.as_ref() == Some(&part.key) {
+                    own.visit(&mut turns);
+                }
+            });
             closed
         })?;
         Some(Target::new(id, &part.key))
@@ -1338,20 +1314,18 @@ impl Editor {
         let at = self.camera.unproject(at);
         let local = at - self.positions[id];
         let mut doors = self.layouts[id].lines();
-        if let Some((end, _)) = doors.find(|(_, item)| item.bounds.contains(&local)) {
+        if let Some((end, _)) = doors.find(|(_, item)| item.contains(&local)) {
             let display = self.worker.previews.displays.get(&end.node)?;
             let mut parts = display.parts.iter();
             let part = parts.find(|part| part.key == end.port || part.sets.contains(&end.port))?;
             return Some(Target::new(&end.node, &part.key));
         }
         let display = self.worker.previews.displays.get(id)?;
-        let card = &self.layouts[id];
-        let mut parts = display.parts.iter();
-        let part = parts.find(|part| {
-            let bounds = part_bounds(card, part);
-            bounds.is_some_and(|bounds| bounds.contains(&local))
-        })?;
-        Some(Target::new(id, &part.key))
+        let (key, _) = self.layouts[id]
+            .parts
+            .iter()
+            .find(|(_, rect)| rect.contains(&local))?;
+        display.control(key).map(|part| Target::new(id, &part.key))
     }
 
     pub(super) fn node_under(&self, at: Pos) -> Option<&str> {
@@ -1375,7 +1349,7 @@ impl Editor {
         let chosen = controls.filter(|control| control.node == card.id);
         let bounds = chosen.filter_map(|control| {
             let part = display.control(&control.key)?;
-            part_bounds(card.layout, part)
+            part_bounds(card.layout, &part.key)
         });
         let marks = bounds.map(|bounds| {
             let marks = drawing(card.scale, corners);

@@ -1,5 +1,6 @@
 import { input, node, number, delta } from "@gemma/core";
-import { bent, chase, draw, follow, followed, followedOf, stretch } from "./follow.ts";
+import { plate } from "@gemma/ui";
+import { bent, chase, follow, followed, followedOf } from "./follow.ts";
 
 const settle = Math.log(100);
 const left = (elapsed: number, time: number) => time > 0 ? Math.exp(-settle * elapsed / time) : 0;
@@ -21,13 +22,9 @@ export default node({
     const time = (gap: number) => (gap < 0 ? given.rise : given.fall) ?? 0, rest = gap * left(delta(), time(gap)) + shift;
     return { gap: time(rest) > 0 ? rest : 0 };
   }),
-  display: (context, last) => [chase(context, last), ...["rise", "fall"].map(key => bent(key, (p, plot) => {
-    const reach = stretch(plot.value), up = key === "rise";
-    draw(p, plot, t => {
-      const s = left(t, reach);
-      return up ? 1 - s : s;
-    });
-    const x = plot.x + plot.w * reach, y = up ? plot.y : plot.y + plot.h;
-    p.draw.circle(x, y, 3.6, { fill: plot.color });
-  }))],
+  display: ({ value, rise, fall }, last) => plate(
+    chase(value, last),
+    bent("rise", rise, (t, reach) => 1 - left(t, reach)),
+    bent("fall", fall, left),
+  ),
 });

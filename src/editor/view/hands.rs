@@ -163,8 +163,7 @@ impl Editor {
         }
         let position = e.position;
         cx.defer_in(window, move |this, window, _| {
-            if this.turning() || this.controls.pressed.is_some() || this.controls.learning.is_some()
-            {
+            if this.turning() || this.controls.learning.is_some() {
                 return;
             }
             this.hands.buttons |= bit;

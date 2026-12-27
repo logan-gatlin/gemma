@@ -297,7 +297,7 @@ async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick(
 }
 
 const FACE: &str = r#"export default {
-    display: () => [ui.field(gp.text(performance.now() + " " + performance.now()))],
+    display: () => gp.text(performance.now() + " " + performance.now()),
 }"#;
 
 #[tokio::test]
@@ -313,12 +313,7 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         let nodes = json!({"n":{"kind":"face"},"run":{"kind":"now"}});
         let mut live = engine.live(&graph(hz, nodes)).unwrap();
         let mut presenter = Presenter::default();
-        let shown = |display: &Value| {
-            display["widgets"][0]["root"]["text"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        };
+        let shown = |display: &Value| display["card"]["root"]["text"].as_str().unwrap().to_owned();
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), "0 0");
         let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
         assert_eq!(shown(&frame.displays["n"]), "0 0");
@@ -374,7 +369,7 @@ async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
                     yield { before, after: read() };
                 }
             },
-            display: () => [ui.field(gp.text(read()))],
+            display: () => gp.text(read()),
         }"#;
     engine.register("span", source).await.unwrap();
     let ids = ["s".to_owned()];
@@ -397,7 +392,7 @@ async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
         }
         assert_eq!((progress.tick, progress.steps), (Some(i as u64), 1));
         let face = look(&mut live, &ids, None);
-        assert_eq!(face.displays["s"]["widgets"][0]["root"]["text"], expected);
+        assert_eq!(face.displays["s"]["card"]["root"]["text"], expected);
         live.refresh_at(&ids, time).unwrap();
         assert_eq!(live.results()["s"]["before"], expected);
         assert_eq!(live.results()["s"]["after"], expected);
@@ -419,12 +414,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
         let ids: Vec<_> = ids.iter().map(|id| id.to_string()).collect();
         let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
         let face = frame.displays.get("face");
-        let text = face.map(|face| {
-            face["widgets"][0]["root"]["text"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        });
+        let text = face.map(|face| face["card"]["root"]["text"].as_str().unwrap().to_owned());
         (text, live.shows_clock())
     };
     let next = |live: &mut LiveGraph, ms| {

@@ -1,40 +1,32 @@
-import { instruments, ui, type Remembered, type Tools } from "@gemma/core";
-import { report } from "@gemma/core/internal.ts";
+import type { Remembered } from "@gemma/core";
+import { busy, report } from "@gemma/core/internal.ts";
+import { canvas, travel } from "@gemma/ui";
 import { megabytes, type Part } from "./onnx-files.ts";
-
-const { amber, ivory, low, mint } = instruments;
 
 export interface About { readonly what: string; readonly by: string; readonly licence: string }
 export interface Progress { readonly stage: string; readonly done?: number; readonly total?: number }
 
 export type Tell = (progress: Progress | null) => void;
-export interface Working extends Remembered { readonly progress?: Progress | null }
+export interface Working extends Remembered { readonly progress?: Progress | null; readonly error?: string | null }
 
 export const told: Tell = progress => report({ progress });
-export const workHeight = 48;
 
-export function offer(p: Tools, { what, by, licence }: About) {
-  ([[what, mint, 14], [`${by}, ${licence}`, low, 12.5], ["Download once, then it works offline", low, 12.5]] as const)
-    .forEach(([line, color, size], i) => p.text(line, p.width / 2, p.height / 2 - 16 + 21 * i, color, size, "middle", p.width - 20));
-}
-
-function counted({ stage, done = 0, total = 0 }: Progress) {
-  if (stage === "Downloading") return `${Math.floor(done)} of ${Math.round(total)} MB`;
-  return total ? `${done} of ${total}` : "";
-}
-
-const gauge = (width: number, state: Progress | null, done: boolean) => instruments.screen(workHeight, p => {
-  const bar = width - 16, color = state ? amber : mint, share = instruments.travel("share", state ? Math.min(1, (state.done ?? 0) / (state.total ?? 0) || 0) : done ? 1 : 0);
-  p.draw.text(state ? state.stage : done ? "Done" : "", 8, 16, { color, size: 11.5, maxWidth: bar });
-  p.draw.rect(8, 22, bar, 6, { fill: "#30464a", radius: 2 });
-  if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: color, radius: 2 });
-  if (state) p.draw.text(counted(state), width - 8, 41, { color: ivory, size: 11.5, align: "end", maxWidth: bar });
-}, width);
-
-export function work({ progress = null }: Working, { error,  files, idle, running, done = false, width }: {
-  readonly error: string | null; readonly files: readonly Part[]; readonly idle: boolean; readonly running: boolean; readonly done?: boolean; readonly width: number;
-}) {
-  if (!idle) return gauge(width, running ? progress ?? { stage: "Starting" } : null, done);
-  const label = error ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
-  return instruments.springKeys([[ui.again(), label]], { width, height: workHeight });
+export function work(width: number, height: number, { what, by, licence }: About, files: readonly Part[], { progress, error }: Working) {
+  const running = busy(), bar = width - 24, foot = running && !files.length ? (height - 42) / 2 : height - 47;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (error && !running) p.show(null, 5, 5, width - 10, foot - 8);
+    else if (files.length) {
+      const top = (foot - 65) / 2;
+      p.show(what, 8, top, width - 16, 25, { color: "cable", size: 16 });
+      p.show(by, 8, top + 27, width - 16, 19, { color: "quiet", size: 13 });
+      p.show(licence, 8, top + 46, width - 16, 19, { color: "quiet", size: 13 });
+    }
+    if (!running) return p.show(error ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start", 8, foot, width - 16, 38, { fill: "key", onPress: {} });
+    const { stage = "Starting", done = 0, total = 0 } = progress ?? {}, share = travel("share", total ? Math.min(1, done / total) : 0);
+    p.show(stage, 12, foot - 2, bar, 19, { color: "hand", size: 13 });
+    p.rect(12, foot + 20, bar, 5, { fill: "faint", radius: 2 });
+    if (share) p.rect(12, foot + 20, bar * share, 5, { fill: "hand", radius: 2 });
+    if (total) p.show(`${Math.floor(done)} / ${Math.round(total)}${stage === "Downloading" ? " MB" : ""}`, 12, foot + 26, bar, 16, { size: 11.5, align: "end" });
+  });
 }

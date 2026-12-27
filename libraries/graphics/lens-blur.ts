@@ -41,7 +41,7 @@ export default node({
       guide(p, path + gp.trail([middle, tip]), !!typeOf("radius") && !!typeOf("rotation"), middle);
       const old = minus(tip, middle), way = ({ dx, dy }: Pull) => polar(old, plus(old, [dx, dy]));
       grip(p, tip, {
-        radius: pull => { const { grown } = way(pull); return grown ? iris.radius(long + grown) : undefined; },
+        radius: pull => { const { grown } = way(pull); return grown ? iris.radius(long + grown) : radius; },
         rotation: pull => moved(rotation, -way(pull).angle * 180 / PI, 1, { stops: 45 }),
       });
     }).ports({ input: "image", at: 0.3 }).ports({ input: "radiusMap", at: 0.7 }).ports({ output: "image" });

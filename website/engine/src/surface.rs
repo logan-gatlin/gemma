@@ -60,12 +60,6 @@ pub struct Surface {
     pub width: f32,
     #[serde(default)]
     pub height: f32,
-    #[serde(default)]
-    pub grow: bool,
-    #[serde(default)]
-    pub unused: bool,
-    pub binding: Option<String>,
-    pub label: Option<String>,
     pub root: Root,
 }
 

@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { signal, array, choice, gp, input, instruments, node, output, string, ui, setting, address, read } from "@gemma/core";
-import { endings, fileAddress, fileName, filled, unescapeName, keysOf, plural } from "@gemma/core/internal.ts";
+import { signal, array, choice, input, node, output, string, setting, address, read } from "@gemma/core";
+import { busy, endings, fileAddress, fileName, unescapeName, keysOf } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 
-const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
+const width = 304, pitch = 20, height = 8 * pitch, kinds = ["All", ...keysOf(endings)] as const;
 const nameOf = (path: string) => unescapeName(path.split(/[\\/]/).findLast(Boolean) ?? path);
 type Kind = "All" | keyof typeof endings;
 const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
@@ -30,27 +31,27 @@ export default node({
     }
     return { files, folders };
   },
-  display(context) {
-    const { outputs, busy, error } = context, path = (instruments.sample(context, "folder") ?? "").trim(), known = filled(outputs), { files, folders } = known ? outputs : { files: [], folders: [] };
-    const face = instruments.face(width, height, p => {
-      const { mint, amber, red, low, dim } = instruments, middle = (glass + 3 + height) / 2;
-      const names = [...files.slice(0, rows).map(path => [nameOf(path), mint] as const), ...folders.slice(0, rows).map(path => [nameOf(path) + "/", low] as const)].slice(0, rows);
-      p.well(0, 0, width, glass);
-      p.well(0, glass + 3, width, height - glass - 3);
-      if (error) instruments.complain(p, error, width, glass);
-      else p.note(!names.length && !busy && "—", { y: glass / 2 });
-      const more = files.length + folders.length > rows;
-      names.forEach(([name, ink], i) => p.text(name, 12, 20 + i * pitch, more && i === rows - 1 ? gp.fade(ink, 0.4) : ink, 13, "start", width - 24));
-      if (path) p.lamp(busy || !!error || known, 16, middle, 5, error ? red : busy ? amber : mint);
-      if (!known) return;
-      p.text([plural(files.length, "file"), ...folders.length ? [plural(folders.length, "folder")] : []].join(", "), 30, middle + 4.5, files.length || folders.length ? mint : dim, 13, "start");
-      p.text("on change", width - 10, middle + 4.5, low, 13, "end");
+  display(_, { files, folders }) {
+    const waiting = busy(), split = 5 * pitch;
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!files || !folders) return void p.show(null, 0, 0, width, height);
+      p.path([[9, split], [width - 9, split]], { stroke: "faint" });
+      const list = (names: NonNullable<typeof files>, top: number, bottom: number, folder: boolean) => {
+        const rows = (bottom - top) / pitch - 1, y = (top + bottom) / 2, color = folder ? "quiet" : "cable";
+        names.slice(0, rows).forEach((path, i) => {
+          const name = path && nameOf(path);
+          p.show(folder ? name + "/" : name, 12, top + 10 + i * pitch, width - 98, pitch,
+            { align: "start", size: 13, color, opacity: i === rows - 1 && names.length > rows ? 0.55 : 1 });
+        });
+        p.path(folder ? `M222 ${y + 6}v-12h6l2 3h8v9Z` : `M224 ${y + 7}v-14h7l5 5v9ZM231 ${y - 7}v5h5`, { stroke: color, width: 1.3 });
+        p.show(names.length, 240, y - 12, 52, 24, { align: "end", color: waiting ? "hand" : color, size: 17 });
+      };
+      list(files, 0, split, false);
+      list(folders, split, height, true);
     });
-    return [
-      instruments.mount(ui.fixed(width, height, face), {}, { files: glass / 2, folders: (glass + 3 + height) / 2 }),
-      ui.textLine("folder"),
-      ui.select("kind", { width }),
-    ];
+    return plate(panel.ports({ output: "files", at: split / 2 / height }).ports({ output: "folders", at: (height + split) / 2 / height }),
+      field("folder"), field("kind", { label: "" }));
   },
 
   description: "The files and folders in a folder, always up to date",

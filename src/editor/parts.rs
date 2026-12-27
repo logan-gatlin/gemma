@@ -164,7 +164,7 @@ impl Displays {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{display::Widget, surface::Drawing};
+    use crate::editor::surface::Drawing;
     use serde_json::json;
 
     fn raw(value: Value) -> Arc<RawValue> {
@@ -172,13 +172,11 @@ mod tests {
     }
 
     fn display(root: Value) -> Arc<RawValue> {
-        raw(json!({"widgets":[{"type":"surface","width":10,"height":10,"root":root}]}))
+        raw(json!({"card":{"root":root}}))
     }
 
     fn drawing(display: &Display) -> &Drawing {
-        let Widget::Surface(surface) = &display.widgets[0] else {
-            panic!("no surface")
-        };
+        let surface = display.card.as_ref().unwrap();
         surface.root.canvas.as_ref().unwrap()
     }
 

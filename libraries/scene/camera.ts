@@ -44,16 +44,18 @@ const free = (place: Given["position"]): place is Vector3 => !!place && !("origi
 function slide({ position, target, orbit }: Given, key: Key, along: readonly number[], square: number): Sets {
   return { [key]({ dx, dy }: Pull) {
     const from = key === "position" ? position : target, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && !!orbit;
-    if (!dx && !dy || !free(from)) return;
+    if (!free(from)) return;
+    if (spins && !dx && !dy) return from;
     const place: [number, number, number] = [...spins ? turned(from, orbit, target) : from];
     for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
     return spins ? tidy(turned(place, -orbit, target), square) : place;
   } };
 }
 
-function around({ position, target, up, orbit }: Settings): Sets {
+function around({ position, target, up, orbit }: Settings, initial: Given["position"]): Sets {
   return { position({ dx, dy }) {
-    if (!dx && !dy || !position || !target) return;
+    if (!position || !target) return;
+    if (!dx && !dy) return initial;
     const offset = minus(position, target), distance = Math.hypot(...offset), level = aim(origo, up, [0, 0, -1]);
     if (!distance || !level) return;
     const { right, up: ahead } = level, limit = 89.5 * Math.PI / 180;
@@ -164,7 +166,7 @@ export default node({
           if (plumb) p.path(plumb, { stroke: "hand", width: 1.2, opacity: 0.6 });
           p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, { stroke: "hand", width: 1.6 });
         });
-        if (camera) p.rect(0, 0, width, glass, { cursor: "grab", onDrag: around(settings) });
+        if (camera) p.rect(0, 0, width, glass, { cursor: "grab", onDrag: around(settings, given.position) });
       }).ports({ output: "camera" }),
       canvas(width, 34, p => readout(p, settings)).ports({ input: "lens" }),
       canvas(width, board, p => table(p, given, settings, camera, square)).ports({ input: "position", at: jacks.position / board }).ports({ input: "target", at: jacks.target / board }),

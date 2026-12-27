@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Press, Pull, Shade } from "./face.ts";
-import type { Color, Filled, Kind, Monitor, Numbers, Picture, Placed, Points, Port, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { Color, Filled, Kind, Monitor, Numbers, Picture, Placed, Points, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -54,9 +54,7 @@ export function plural(count: number, thing: string) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }
 
-type Clocked = { readonly time?: number | null } | { readonly ports: { readonly time: Port<number> } };
-export function momentOf(given: Clocked) {
-  if ("ports" in given) return given.ports.time.connected ? given.ports.time.value : performance.now() / 1000;
+export function momentOf(given: { readonly time?: number | null }) {
   return given.time === undefined ? performance.now() / 1000 : given.time;
 }
 export function wrapped(position: number, length: number): number;
@@ -367,6 +365,18 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
 }
 
 const toolkit = () => Reflect.get(globalThis, Symbol.for("gemma.ui"));
+
+export function filePicker({ endings, refresh, ...options }: Writing & { readonly endings?: readonly string[]; readonly refresh?: boolean }) {
+  return { ...options, [Symbol.for("gemma.picker")]: { endings, refresh } };
+}
+
+export function busy(): boolean {
+  return toolkit().busy();
+}
+
+export function recordKey(x: number, y: number, on: boolean, down: boolean): Box {
+  return toolkit().recordKey(x, y, on, down);
+}
 
 export function windows(): { readonly monitors: readonly Monitor[]; readonly open: string | null } {
   return toolkit().windows();

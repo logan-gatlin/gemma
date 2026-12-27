@@ -11,7 +11,7 @@ import { rhythm, unfold } from "./unfolding.ts";
 type Sheet = ReturnType<typeof arrange>;
 interface Mat {
   readonly preview: boolean; readonly mesh: Mesh | null; readonly spot: Seat | null; readonly rotation: number | null; readonly net: Drawing | null | undefined;
-  readonly unit: number; readonly bare: boolean; readonly u: number | null; readonly v: number | null;
+  readonly unit: number; readonly bare: boolean; readonly face: number | null; readonly u: number | null; readonly v: number | null;
 }
 const { hypot, max, min } = Math, { plus, times } = vectors;
 const table = { width: 300, height: 230, margin: 27 }, arm = 24;
@@ -27,8 +27,8 @@ function planted(faces: Faces, spot: Seat, { places, scale }: Sheet): { readonly
   return { foot: [held(x, table.width), held(y, table.height)], ways: [a, b, c, d] };
 }
 
-function slide(faces: Faces, spot: Seat, sheet: Sheet, { foot, ways }: ReturnType<typeof planted>, u: number, v: number) {
-  return pin(({ dx, dy }, anywhere) => {
+function slide(faces: Faces, spot: Seat, sheet: Sheet, { foot, ways }: ReturnType<typeof planted>, face: number | null, u: number, v: number) {
+  return pin({ face, across: u, up: v }, ({ dx, dy }, anywhere) => {
     const { cells, sheets, index } = plan(faces), by: Vector2 = [dx / sheet.scale, -dy / sheet.scale];
     const place = (point: Vector2, { size }: { readonly size: Vector2 }) => point.map((n, i) => fraction(n / size[i], size[i] * sheet.scale));
     if (anywhere) {
@@ -52,7 +52,7 @@ function pointer(ways: Vector4, angle: number) {
   return times(tip, arm / length);
 }
 
-export function mat({ preview, mesh, spot, rotation, net, unit, bare, u, v }: Mat) {
+export function mat({ preview, mesh, spot, rotation, net, unit, bare, face, u, v }: Mat) {
   const { width, height } = table, faces = mesh && about(mesh).faces, sheet = faces?.length ? arrange(faces) : null, opacity = preview ? 0.48 : 1;
   const board = gp.div().size(width, height).relative().overflowHidden().child(canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
@@ -94,6 +94,6 @@ export function mat({ preview, mesh, spot, rotation, net, unit, bare, u, v }: Ma
       p.path([[x, y], end], { stroke: "steel", width: 3.4 });
       grip(p, end, turn(rotation, place.ways, tip));
     }
-    grip(p, [x, y], slide(faces, spot, sheet, place, u, v), true);
+    grip(p, [x, y], slide(faces, spot, sheet, place, face, u, v), true);
   }).absolute().inset(0));
 }

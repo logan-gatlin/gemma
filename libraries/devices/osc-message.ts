@@ -2,7 +2,7 @@ import { words as written } from "@gemma/ui";
 
 type Argument = string | number | boolean;
 export const words = (value: unknown): string => Array.isArray(value) ? value.map(words).join("  ")
-  : typeof value === "number" ? written(value) : String(value).replace(/^<svg/, "\u200b<svg");
+  : typeof value === "number" ? written(value) : String(value);
 
 function text(value: string) {
   const bytes = Buffer.from(value.replaceAll("\0", ""));

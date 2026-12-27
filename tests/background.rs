@@ -1011,7 +1011,7 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
         late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";
     let source = format!("{port} export default {{ outputs: port, execute: () => late(5) }}");
     for (reads, shown) in [
-        ("x(ports.given.value)", ["true:5", "false:5"]),
+        ("x(given)", ["true:5", "false:5"]),
         ("x(outputs.mesh)", ["true:none", "false:6"]),
         (
             "outputs.mesh && Object.hasOwn(outputs.mesh, 'x') ? 1 : undefined",
@@ -1022,9 +1022,9 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
         let job = format!(
             "{port} export default {{ inputs: {{ given: port.mesh }}, outputs: port,
                 async execute() {{ await file('go'); return late(6); }},
-                display({{ ports, outputs, busy }}) {{
+                display({{ given }}, outputs) {{
                     const x = mesh => mesh ? mesh.x[0] : 'none';
-                    return [ui.field(gp.text(busy + ':' + ({reads})))];
+                    return gp.text(String({reads}));
                 }} }}"
         );
         let graph = json!({"nodes":{
@@ -1036,7 +1036,15 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
         let mut show = |live: &mut Live, text: &str| {
             let draw = live.graph.prepare_preview(&["job".into()], None, false);
             let display = &draw(&mut presenter).unwrap().displays["job"];
-            assert!(display.to_string().contains(text), "{reads}: {display}");
+            assert_eq!(
+                format!(
+                    "{}:{}",
+                    display["busy"] == true,
+                    display["card"]["root"]["text"].as_str().unwrap()
+                ),
+                text,
+                "{reads}: {display}"
+            );
             assert_eq!(display.get("busy").is_some(), live.busy("job"));
         };
         live.begin();
@@ -1059,11 +1067,17 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
             }
             throw RangeError('no luck');
         },
-        display: ({ error, busy }, { done }) => [ui.field(gp.text(
-            [busy, done, error].join(':')))] }";
+        display: (_, { done, error }) => gp.text([done, error].join(':')) }";
     let node = |go| json!({"nodes":{"job":{"kind":"job","settings":{"go":go}}}});
     let mut live = lab.live(&[("job", job)], node(0));
     let mut presenter = Presenter::default();
+    let describe = |display: &Value| {
+        format!(
+            "{}:{}",
+            display["busy"] == true,
+            display["card"]["root"]["text"].as_str().unwrap()
+        )
+    };
     let mut card = String::new();
     let mut await_card = |live: &mut Live, text: &str| {
         let mut changed = false;
@@ -1071,11 +1085,11 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
             changed |= live.look().io_changed;
             let draw = live.graph.prepare_preview(&["job".into()], None, false);
             if let Some(display) = draw(&mut presenter).unwrap().displays.get("job") {
-                card = display.to_string();
+                card = describe(display);
             }
             let frame = look(&mut live.graph, &["job".into()], None);
-            let shown = frame.displays["job"].to_string();
-            if changed && card.contains(text) && shown.contains(text) {
+            let shown = describe(&frame.displays["job"]);
+            if changed && card.starts_with(text) && shown.starts_with(text) {
                 Ok(())
             } else {
                 Err(format!("{changed} {text}: {card}"))
@@ -1089,7 +1103,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
     lab.create("go500");
     await_card(&mut live, "false:500:no luck");
     live.update(node(1));
-    await_card(&mut live, "false::\"");
+    await_card(&mut live, "false::");
 }
 
 #[test]
@@ -1104,7 +1118,7 @@ fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
                     return `${++made} ${n} ${side} ${way}`;
                 } };
             },
-            display: ({ error }, { note }) => [ui.field(gp.text(note + ':' + error))] }";
+            display: (_, { note, error }) => gp.text(note + ':' + error) }";
     let graph = |side: &str| json!({"nodes":{"n":{"kind":"node","settings":{"side":side}}}});
     let mut live = lab.live(&[("node", node)], graph("left"));
     for (steps, side, text) in [
@@ -1135,7 +1149,7 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
             if (x === 5) throw RangeError('no luck');
             return { n: x };
         },
-        display: ({ error }, { seen, preview }) => [ui.field(gp.text(seen?.[0] + ':' + error + ':' + (preview && glance(preview)?.data[0])))] }";
+        display: (_, { seen, preview, error }) => gp.text(seen?.[0] + ':' + error + ':' + (preview && glance(preview)?.data[0])) }";
     let graph = json!({"nodes":{
         "list":{"kind":"list"},
         "job":{"kind":"job","inputs":{"x":"list.all","image":"list.image"}}
@@ -1650,7 +1664,7 @@ fn an_edit_during_native_work_waits_for_the_same_thread() {
                 if (n === 0) {{ report({{ state: 'old' }}); log('<'); block('go'); await 0; log('>'); }}
                 return {{ n }};
             }},
-            display: (_, {{ state }}) => [ui.field(gp.text(state ?? 'new'))] }}"
+            display: (_, {{ state }}) => gp.text(state ?? 'new') }}"
     );
     let graph = |n: u32| json!({"nodes":{"job":{"kind":"job","settings":{"n":n}}}});
     let mut live = lab.live(&[("job", &job)], graph(0));

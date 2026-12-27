@@ -32,12 +32,16 @@ const WORK: &str = "let runs = 0;
 export default {
     settings: { runs: setting(number(), 0) }, inputs: { n: number() }, outputs: { n: number() },
     execute({ n }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; },
-    actions: { count: () => ({ runs }) },
+    display: () => gp.text(runs),
 };";
 
-fn runs(live: &mut LiveGraph, id: &str) -> u64 {
-    let counted = live.ui_action(id, "count", &json!({})).unwrap().values;
-    counted["runs"].as_u64().unwrap()
+fn runs(live: &mut LiveGraph) -> u64 {
+    let (_, face) = live.template("work", &[]).unwrap();
+    face["card"]["root"]["text"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
 }
 
 #[test]
@@ -91,14 +95,14 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
     let ids = ["w".to_owned()];
     let mut live = live(100, &[("value", VALUE), ("work", WORK)], &with(5));
     live.advance_to(ms(0), 1).unwrap();
-    let mut before = runs(&mut live, "w");
+    let mut before = runs(&mut live);
     for (tick, (n, fails)) in (1..).zip([(5000, true), (6, false), (5000, true), (4999, true)]) {
         for new in [true, false, false] {
             live.update(&with(n)).unwrap();
             live.advance_to(ms(10 * tick), 100).unwrap();
             let frame = look(&mut live, &ids, None);
             assert_eq!(frame.errors.contains_key("w"), fails, "{n}");
-            let after = runs(&mut live, "w");
+            let after = runs(&mut live);
             assert_eq!(after > before, new, "{n}");
             before = after;
         }
@@ -114,11 +118,11 @@ fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_st
     let mut live = live(100, &kinds, &graph(nodes));
     let start = Instant::now();
     live.advance_to(ms(0), 1).unwrap();
-    let (mut tick, first) = (0, runs(&mut live, "w"));
+    let (mut tick, first) = (0, runs(&mut live));
     until(|| {
         tick += 10;
         assert!(live.advance_to(ms(tick), 100).unwrap().next.is_some());
-        runs(&mut live, "w") > first
+        runs(&mut live) > first
     });
     assert!(start.elapsed() > ms(600));
     let at = tick.next_multiple_of(100) + 100;
@@ -142,10 +146,10 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         execute: (_, last) => (performance.now(), ({ n: (last.n ?? 0) + 1 })) };";
     let block = "export default { settings: { on: setting(boolean(), true) }, outputs: { n: number() },
         execute({ on }) { if (on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
-        display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
+        display({ on }) { if (on) Bun.sleepSync(60_000); return gp.div(); } };";
     let long = "export default { settings: { n: setting(number(), 0) }, outputs: { list: array(array(number())) },
         execute: ({ n }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
-        display: ({ outputs }) => [ui.field(gp.text(String(outputs.list[199][0])))] };";
+        display: (_,outputs) => gp.text(String(outputs.list[199][0])) };";
     let nodes = [
         ("count", count),
         ("block", block),
@@ -233,7 +237,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
         graph(nodes)
     };
     let view = "export default { inputs: { n: number() },
-        display({ ports }) { if (ports.n.value > 1000) for (;;) Bun.sleepSync(1); return [ui.field(gp.text(String(ports.n.value)))]; } };";
+        display({ n }) { if (n > 1000) for (;;) Bun.sleepSync(1); return gp.text(String(n)); } };";
     let mut live = live(100, &[("value", VALUE), ("view", view)], &with(5));
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {

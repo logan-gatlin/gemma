@@ -51,7 +51,7 @@ function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, 
   for (const ends of clip([a, b], sheet)) p.path(ends, { stroke: "steel", width: 3.4 });
   spots.forEach((place, i) => {
     const change = memo(({ dx, dy }: Pull) => {
-      if (!dx && !dy) return {};
+      if (!dx && !dy) return { ends: brush[line], stops: brush.stops };
       const forward = dx * x + dy * y, held = grabbed(spots, stops, i, forward, dx * y - dy * x);
       if (held && held < last) {
         const at = moved(stops[held], forward / length, 1 / length, { min: stops[held - 1], max: stops[held + 1] });

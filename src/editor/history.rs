@@ -1,6 +1,5 @@
 use super::{
     catalog::{Catalog, Library, Rewrite},
-    display::Display,
     document::Document,
     panel::Panel,
     worker::{Edited, Snapshot, Worker},
@@ -92,7 +91,6 @@ impl Parts {
         graph: &Graph,
         brought: &BTreeMap<String, String>,
         library: &Library,
-        displays: &BTreeMap<String, Arc<Display>>,
         like: Option<&Self>,
     ) -> Self {
         let known = like.into_iter().flat_map(|like| &like.nodes);
@@ -110,8 +108,7 @@ impl Parts {
             }
             let mut node = node.clone();
             if let Some(definition) = definition {
-                let display = displays.get(&node.id).map(|display| &**display);
-                workspace::make_portable(&mut node, definition, display);
+                node.kind.clone_from(&definition.stem);
             }
             share(old, &node)
         });
@@ -248,12 +245,10 @@ impl State {
     }
 
     fn leads_to(&self, next: &Snapshot, worker: &Worker) -> bool {
-        let (library, displays) = (&worker.library, &worker.previews.displays);
         let next = Parts::of(
             &next.graph,
             &next.brought,
-            library,
-            displays,
+            &worker.library,
             Some(&self.parts),
         );
         self.parts != next
@@ -496,6 +491,7 @@ pub struct History {
     future: Vec<Step>,
     kept: Vec<Step>,
     open: Option<u64>,
+    drag: Option<(u64, State)>,
     trip: Option<Trip>,
 }
 
@@ -515,7 +511,6 @@ impl History {
                 &snapshot.graph,
                 &snapshot.brought,
                 &view.worker.library,
-                &view.worker.previews.displays,
                 like.map(|like| &like.parts),
             ),
         };
@@ -533,6 +528,12 @@ impl History {
         let Some((step, name)) = view.worker.step_made() else {
             return;
         };
+        if let Some((started, _)) = &self.drag {
+            if *started == step {
+                return;
+            }
+            self.finish_drag(view.worker);
+        }
         if let Some(code) = code {
             let aside = Aside {
                 code: Some(code.clone()),
@@ -544,9 +545,21 @@ impl History {
             return;
         }
         let before = self.state(view);
-        if before.leads_to(next, view.worker) {
+        if view.worker.dragged_edit() {
+            self.drag = Some((step, before));
+        } else if before.leads_to(next, view.worker) {
             self.record(step, name, before);
         }
+    }
+
+    pub(super) fn finish_drag(&mut self, worker: &Worker) -> bool {
+        if let Some((step, before)) = self.drag.take()
+            && before.leads_to(&worker.snapshot, worker)
+        {
+            self.record(step, "setting", before);
+            return true;
+        }
+        false
     }
 
     pub fn lay_aside(&mut self) {

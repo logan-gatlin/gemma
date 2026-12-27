@@ -9,7 +9,7 @@ use crate::editor::{
     projects::USUAL,
     surface::Press,
     tabs::TabEvent,
-    workspace::{MISSING, NO_PROJECT, Workspace, visit_presses},
+    workspace::{MISSING, NO_PROJECT, Workspace},
 };
 use futures::{
     FutureExt as _,
@@ -68,8 +68,8 @@ impl Found {
 
 fn presses(kind: &NodeKind) -> Vec<Press> {
     let mut found = vec![];
-    visit_presses(&kind.display.widgets, &mut |press| {
-        if let Press::File { .. } | Press::Folder { .. } = press {
+    kind.display.visit(&mut |part| {
+        if let Some(press @ (Press::File { .. } | Press::Folder { .. })) = &part.press {
             found.push(press.clone());
         }
     });

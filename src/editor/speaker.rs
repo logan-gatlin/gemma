@@ -49,6 +49,9 @@ impl Speaker {
         }
         for beat in beats {
             let due = due(beat.time);
+            if pace.is_some() && gemma::profiler::recording().is_some() {
+                gemma::profiler::record("sound: tick to queue", due.elapsed());
+            }
             session.beat(beat, due);
         }
     }

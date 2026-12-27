@@ -160,7 +160,7 @@ const VIEW: &str = "
     export default {
         settings: { swaps: setting(boolean(), false) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: ({ image, swaps }) => ({ image: image && swaps ? swapped(image) : image }),
-        display: ({ ports, outputs }) => ['in ' + text(ports.image.value), 'out ' + text(outputs.image)].map(line => ui.field(gp.text(line))),
+        display: ({image}, outputs) => gp.text('in ' + text(image)).child(gp.text('out ' + text(outputs.image))),
     };";
 const NARROW: &str = "
     import { readFileSync } from 'node:fs';
@@ -198,7 +198,7 @@ const TURNS: &str = "
     export default {
         settings: { times: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: (given) => ({ image: Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) }),
-        display: ({ outputs: { image } }) => [ui.field(gp.text(image && (instruments.faultOf(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
+        display(_, { image }) { try { return gp.text(image && glance(image)?.data.slice(0, 4).join() || 'nothing'); } catch (error) { return gp.text(error.message); } },
     };";
 const AGAIN: &str = "
     import 'DIR/door.js';
@@ -876,7 +876,7 @@ impl Narrow {
             let frame = draw(&mut self.presenter).unwrap();
             for (id, card) in &frame.displays {
                 let card: Value = serde_json::from_str(card.get()).unwrap();
-                shown[id] = card["widgets"][0]["root"]["text"].clone();
+                shown[id] = card["card"]["root"]["text"].clone();
             }
             let now = json!([shown, frame.errors]);
             if now == wanted { Ok(()) } else { Err(now) }

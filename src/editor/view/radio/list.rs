@@ -353,14 +353,10 @@ impl Editor {
     fn value_face(&self, sender: &str, cx: &mut Context<Self>) -> Option<Div> {
         let display = self.worker.previews.displays.get(sender)?;
         let tree = Tree::plain(sender, display, SMALL);
-        let mut face = None;
-        for widget in &display.widgets {
-            widget.visit_surfaces(&mut |part| {
-                face.get_or_insert_with(|| tree.root(part, sender, cx));
-            });
-        }
+        let part = display.card.as_ref()?.face.as_ref()?.children.first()?;
+        let face = tree.root(part, sender, cx);
         let [width, height, glass] = [FACE.width, FACE.height, GLASS].map(|v| px(v * SMALL));
-        let face = face?.w(width).h(height);
+        let face = face.w(width).h(height);
         let glass = div().w(width).h(glass).overflow_hidden();
         Some(glass.child(face))
     }

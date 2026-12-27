@@ -1,7 +1,5 @@
-use super::{
-    layout::WidgetLayout,
-    panel::{Cell, PITCH},
-};
+use super::panel::{Cell, PITCH};
+use gpui::{Bounds, Pixels};
 
 pub(super) const LEAST_SMALL: f32 = 0.72;
 pub(super) const HEADING: f32 = 20.;
@@ -33,10 +31,10 @@ pub(super) struct Fit {
 }
 
 impl Fit {
-    pub fn of(layout: &WidgetLayout) -> Self {
+    pub fn of(layout: &Bounds<Pixels>) -> Self {
         Self {
-            whole: f32::from(layout.bounds.size.width).max(1.),
-            high: f32::from(layout.bounds.size.height).max(1.),
+            whole: f32::from(layout.size.width).max(1.),
+            high: f32::from(layout.size.height).max(1.),
         }
     }
 

@@ -113,7 +113,7 @@ function strip(values: readonly (Color | number | null)[]) {
   });
 }
 
-function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean) {
+function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean, initial: Look["move"] | null) {
   const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.[from.length - 1];
   const base = (p: { draw: Draw }, size: Size) => {
     blank(p, size);
@@ -136,7 +136,7 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
     p.path([[width - 26, height - 14], [width - 26, height - 29]], { stroke: "y", width: 2 });
     const [a, b] = [last.position, vectors.plus(last.position, by.position)].map(([x, y]) => at.at([x, y]));
     const onDrag: Sets = { move: ({ dx, dy }) => {
-      if (!dx && !dy) return;
+      if (!dx && !dy) return initial;
       const move = [dx, -dy].map((delta, i) => {
         const half = ([width, height][i] / 2 - 8) / at.scale, center = at.center[i] - last.position[i];
         return drag(by.position[i], delta, 1 / at.scale, { min: center - half, max: center + half });
@@ -210,7 +210,7 @@ export default node({
     if (drawn && input && ready(given, settings.filter(key => typeOf(key)))) {
       try { made = arrange({ ...given, items: input }, true); } catch (e) { made = { fault: String(e) }; }
     }
-    const view = drawn ? flat(made, strength, !kind) : preview(picture, false, error);
+    const view = drawn ? flat(made, strength, !kind, given.move) : preview(picture, false, error);
     if (drawn) view.ports({ output: "drawing", at: single ? 0.5 : 0.4 });
     if (!single) view.ports({ output: "items", at: drawn ? 0.6 : 0.5 });
     const vector = (name: "move" | "scale", step: number) => kind && drawn && Array.isArray(given[name]) && given[name].length > 2

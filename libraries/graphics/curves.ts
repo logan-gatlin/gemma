@@ -149,7 +149,7 @@ export default node({
       p.path(line, { stroke: inks[key], width: 2, ...!locked && { cursor: "DragCopy", onDrag: added(key, points) } });
       points.forEach((point, i) => {
         const [x, y] = held(point);
-        const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : undefined };
+        const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : given[key] };
         const remove = points.length > 2 ? { [key]: points.toSpliced(i, 1), selected: i > chosen ? chosen : max(0, chosen - 1) } : {};
         if (i === chosen) p.circle(x, y, 11, { stroke: locked ? "cable" : "hand", width: 2 });
         handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, dot: i === chosen ? "hand" : "bright" });

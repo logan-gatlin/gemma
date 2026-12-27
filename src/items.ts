@@ -1,6 +1,6 @@
 import { mustMatch } from "../libraries/core/internal.ts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Draft, Effects, Everything, List, Lists, Memory, Outside, Packed, Pictures, Reading, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Draft, Effects, Everything, List, Lists, Memory, Outside, Packed, Pictures, Reading, Results, Run, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -35,14 +35,14 @@ type Turn = readonly [at: number, count: number];
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "sameValue" | "emptyOutputs" | "admit" | "Handed" | "bundler"> {
   readonly proofs: { holder(): { proofs?: Set<object> } | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
-  readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold">; readonly spot: Sounds["spot"];
+  readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold">;
   excuse(draft: Effects, error: unknown, clock: Clock | null): string | undefined;
   now(): Clock | null; arrange(draft: Draft, positions: readonly Position[], changed?: () => boolean): Promise<void>;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, pack, gather, adopt, at, matches, open }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, spot, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
+  const { lists: { isPacked, pack, gather, adopt, at, matches, open }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
   let picks: readonly number[] = [];
 
   function selected(one?: Draft) {
@@ -319,7 +319,7 @@ export default (api: Surroundings) => {
     function execute(group: Group, wholes: NonNullable<Draft["whole"]>, { proved, proofsOf }: Round): Results | Promise<Results> {
       const { first, inputs, count, ids, places, previous, draft, trail, errors } = group;
       const old = previous?.state as Items | null, known = old?.count ?? 0;
-      for (let j = 0; j < trail.length; j++) spot(j, trail[j]);
+      const path = [...trail, 0];
       draft.whole = wholes;
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port]);
       const reusable = !def.speaker && !def.saves && !draft.fresh && old?.by === structure;
@@ -387,7 +387,8 @@ export default (api: Surroundings) => {
       }
       function begin(i: number, place: number) {
         const one = def.background ? blank() : only;
-        spot(depth, idAt(ids, i));
+        path[depth] = idAt(ids, i);
+        one.trail = def.background ? path.slice() : path;
         one.inputs = pick(i);
         one.effects = looks ? { drawn: looks[place] } : undefined;
         one.at = i;
@@ -478,8 +479,7 @@ export default (api: Surroundings) => {
       async function wait(i: number, sent: Results, place: number, one: Draft) {
         try {
           one.slot = first + i;
-          one.trail = [...trail, idAt(ids, i)];
-          await outside().within(one, one.trail, () => call(i, sent, place, one));
+          await outside().within(one, one.trail!, () => call(i, sent, place, one));
           finish(i, one);
         } catch (error) { fail(i, one, error); }
         return i + 1;
@@ -501,7 +501,6 @@ export default (api: Surroundings) => {
               group.resume = () => {
                 holder = proofs.holder();
                 reads.row = row;
-                for (let j = 0; j < trail.length; j++) spot(j, trail[j]);
                 visit(i);
                 return collect();
               };

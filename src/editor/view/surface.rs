@@ -434,9 +434,9 @@ impl<'a> Tree<'a> {
                     let Some(spec) = this.worker.snapshot.interfaces.get(&target.node) else {
                         return;
                     };
-                    let Some(old) = spec.config.get(&target.key) else {
+                    if !spec.config.contains_key(&target.key) {
                         return;
-                    };
+                    }
                     if matches!(
                         action,
                         Press::File { .. } | Press::Folder { .. } | Press::Target { .. }
@@ -456,18 +456,16 @@ impl<'a> Tree<'a> {
                         this.choose_device(target.clone(), choices.clone(), window, cx);
                         return;
                     }
-                    let next = match &action {
+                    match &action {
                         Press::Set { value, .. } => {
+                            this.worker.begin_drag(&target.node);
                             this.controls.sliding = Some((target.clone(), Instant::now()));
-                            value.clone()
-                        }
-                        Press::Flip { .. } => (!old.as_bool().unwrap_or_default()).into(),
-                        Press::Hold { .. } => {
-                            this.controls.pressed = Some(target.clone());
-                            true.into()
+                            this.worker
+                                .drag_field(&target.node, &target.key, value.clone());
                         }
                         Press::Window { monitor, .. } => {
-                            this.worker.windows.press(&target.node, monitor).into()
+                            let next = this.worker.windows.press(&target.node, monitor).into();
+                            this.worker.set_field(&target.node, &target.key, next);
                         }
                         Press::File { .. }
                         | Press::Folder { .. }
@@ -482,7 +480,6 @@ impl<'a> Tree<'a> {
                             unreachable!()
                         }
                     };
-                    this.worker.set_field(&target.node, &target.key, next);
                     cx.notify();
                 }),
             );
@@ -551,11 +548,6 @@ impl<'a> Tree<'a> {
         }
         if let Some(style) = &part.active {
             let style = style.project(scale);
-            if let (Some(Press::Hold { binding }), Some(controls)) = (&part.press, self.controls)
-                && controls.holds(self.node, binding)
-            {
-                gpui::Refineable::refine(el.style(), &style);
-            }
             let key = part
                 .id
                 .as_ref()
@@ -703,7 +695,15 @@ fn rounded(room: Bounds<Pixels>, radius: f32) -> Option<Rc<[Pos]>> {
             hub + pos(along * radius, up * radius)
         };
         (0..4)
-            .flat_map(|quarter| (0..=PARTS).map(move |part| corner(quarter, part)))
+            .flat_map(|quarter| {
+                let span = if quarter % 2 == 0 {
+                    room.size.height
+                } else {
+                    room.size.width
+                };
+                let start = usize::from(span == px(2. * radius));
+                (start..=PARTS).map(move |part| corner(quarter, part))
+            })
             .collect()
     })
 }

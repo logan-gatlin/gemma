@@ -1,4 +1,4 @@
-import { gp, instruments, type Box, type Drawing as Draw, type Sets, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { gp, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
 import { clamp, rangeOf } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
 import { data, markup, once, type Drawing, type Sheet } from "./drawing.ts";
@@ -42,7 +42,7 @@ export const kept = (n: number, limit: number, from = 0) => ({ min: Math.min(n, 
 export function slide(position: Vector2, size: Ruled): Sets {
   const most = limits(size, size.square);
   const shift = (way: number, axis: 0 | 1) => moved(position[axis], way, size.square / pitch, kept(position[axis], most[axis]));
-  return { position: ({ dx, dy }) => dx || dy ? [shift(dx, 0), shift(-dy, 1)] : undefined };
+  return { position: ({ dx, dy }) => [shift(dx, 0), shift(-dy, 1)] };
 }
 
 interface Surface { readonly draw: Draw }
@@ -122,14 +122,6 @@ export function outline({ draw }: Surface, path: Path | null, { matrix }: Pick<V
     for (let i = 0; i < line.length - 1; i += 4000) draw.path(gp.trail(line.slice(i, i + 4001)), stroke);
 }
 
-export function pin({ draw, line, bead }: Pick<Tools, "draw" | "line" | "bead">, [x, y]: Vector2, { r = 6.5, locked = false, cross = false, dot = instruments.ivory }: { readonly r?: number; readonly locked?: boolean; readonly cross?: boolean; readonly dot?: string } = {}) {
-  const ink = bead(x, y, r, locked), color = locked ? ink : dot;
-  if (cross) {
-    line(x - r * 0.5, y, x + r * 0.5, y, color, 1.5);
-    line(x, y - r * 0.5, x, y + r * 0.5, color, 1.5);
-  } else draw.circle(x, y, r * 0.33, { fill: color });
-}
-
 interface Handle extends Pick<Look, "onDrag" | "onPress" | "onRightPress" | "cursor" | "id"> {
   readonly cross?: boolean; readonly dot?: Look["color"]; readonly r?: number; readonly hitRadius?: number; readonly driven?: boolean;
 }
@@ -147,12 +139,19 @@ export function apart(places: readonly Vector2[]) {
   return gaps[gaps.length >> 1] ?? Infinity;
 }
 
+const magnitudes: readonly (readonly [number, string])[] = [[1e9, "G"], [1e6, "M"], [1e3, "k"]];
+function markText(n: number) {
+  const [size, unit] = magnitudes.find(([size]) => Math.abs(n) >= size) ?? [1, ""];
+  const text = n && Math.abs(n) < 0.01 ? n.toExponential() : String(Number((n / size).toPrecision(12)));
+  return text.replace("-", "−") + unit;
+}
+
 function ruler({ draw }: Surface, width: number, height: number, square: number) {
-  const color = instruments.mint, marks = Math.floor((width / 2 - 38) / pitch);
+  const color = "#78edcb", marks = Math.floor((width / 2 - 38) / pitch);
   draw.rect(0, height, width, scaleHeight, { fill: "#39454a", shadow: { y: -1, blur: 2, color: "#0b101360" } });
   draw.rect(0, height + 1, width, scaleHeight - 1, { fill: gp.linear("#101a1e", "#243537") });
   for (let i = -marks; i <= marks; i++) draw.path(`M${width / 2 + i * pitch} ${height + 2}v${i % 2 ? 4 : 7}`, { stroke: color, strokeWidth: 1, round: true });
-  for (const i of [-2, 0, 2]) draw.text(instruments.markText(i * square), width / 2 + i * pitch, height + 20, { color, size: 11, align: "middle", bold: true });
+  for (const i of [-2, 0, 2]) draw.text(markText(i * square), width / 2 + i * pitch, height + 20, { color, size: 11, align: "middle", bold: true });
 }
 
 interface Plot extends Size {

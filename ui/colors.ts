@@ -1,10 +1,10 @@
-type Dial = Instruments["smallDial"];
+type Dial = { readonly side: number; readonly rim: number; readonly disc: number };
 type Wired = Partial<Record<keyof Shade, boolean>>;
 type Pull = Pick<Hand, "from" | "taken" | "settled">;
 interface Swatch extends Size { readonly code: number; readonly free: boolean }
-interface Coded extends Size { readonly color?: Color | null; readonly action?: string; readonly alpha?: boolean; readonly opens?: boolean; readonly connected?: boolean; readonly path?: Path }
+interface Coded extends Size { readonly color?: Color | null; readonly alpha?: boolean; readonly opens?: boolean; readonly connected?: boolean; readonly path?: Path }
 const colors = (() => {
-  const sized = (side: number, rim: number): Dial => ({ side, rim, disc: side - 2 * rim }), large = sized(188, 16), small = sized(112, 9), { rim, disc, side } = large, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7, knob = 9.5;
+  const sized = (side: number, rim: number): Dial => ({ side, rim, disc: side - 2 * rim }), large = sized(188, 16), { rim, disc, side } = large, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7, knob = 9.5;
   const { linear } = gp, { min, max, hypot, PI } = Math, unit = (n: number) => max(0, min(1, n));
 
   const { split, join, read } = current().shades;
@@ -140,11 +140,11 @@ const colors = (() => {
   }
 
   const end = 14, thumb = 20;
-  const slid: Instruments["slid"] = ({ from, taken, settled }, held, { width: span = width, min: low = 0, max: high = 1, stops } = {}) => {
+  const slid = ({ from, taken, settled }: Pull, held: number, { width: span = width, min: low = 0, max: high = 1, stops }: { width?: number; min?: number; max?: number; stops?: number | Numbers } = {}) => {
     const travel = span - 2 * end, long = high - low, at = taken([end + travel * unit((held - low) / long), from.y], thumb / 2);
     return at && max(low, min(high, settled(low + long * (at[0] - end) / travel, long / travel, stops)));
   };
-  type Slider = Parameters<Instruments["slider"]>;
+  type Slider = [number, (draw: Paper, x: number, y: number, width: number, height: number) => void, { width?: number; off?: boolean; wired?: boolean; middle?: number }?];
   function slider(share: number, ground: Slider[1], { width: span = width, off = false, wired = false, middle }: Slider[2] = {}): Element {
     const travel = span - 2 * end;
     return instruments.face(span, 40, p => {
@@ -197,7 +197,6 @@ const colors = (() => {
       held("value", "ns-resize", wired.value, stripFace(color, wired.value).size(strip, side)),
     ];
   }
-  const seeThrough = (shape?: Kind): boolean => members(shape).some(({ length }) => length === 4);
 
   function picker(held: Color | null, drag: (part: string) => Press | Sets | Off, { alpha, code }: { readonly alpha?: boolean; readonly code?: Box } = {}): Surface {
     const margin = 14, [round, strip] = mixing(held && split(held), drag), rows: [number, Box][] = [];
@@ -209,7 +208,7 @@ const colors = (() => {
       face.child(place(row.size(width, height), margin, high + gap));
       high += gap + height;
     }
-    return ui.fixed(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
+    return surface(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
   }
   function palette(name: string, color: Color | null, binding: string, change: (color: Color) => unknown) {
     return currentCard().context.open(name, () => picker(color, part => ({
@@ -220,13 +219,13 @@ const colors = (() => {
     }), { alpha: true }));
   }
   const shownAs = (color: Color | null, alpha?: boolean) => color ? (color as Numbers).slice(0, alpha ? 4 : 3).map(unit) as Numbers as Color : null;
-  function popup(context: Face, key: string, { alpha, coded, path }: { readonly alpha?: boolean; readonly coded: boolean; readonly path?: Path }) {
+  function popup(context: Card["context"], key: string, { alpha, coded, path }: { readonly alpha?: boolean; readonly coded: boolean; readonly path?: Path }) {
     const at = path && writePath(path), color = (valueAt(context.config[key], at) ?? null) as Color | null, held = shownAs(color, true);
-    return picker(held, part => ui.action("$gemma.color", given({ binding: key, part, path: at })), { alpha, code: coded ? box(context, key, { width, height: bar, alpha, path, color }) : undefined });
+    return picker(held, part => press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at }) }), { alpha, code: coded ? box(context, key, { width, height: bar, alpha, path, color }) : undefined });
   }
 
-  function box(context: Face, key: string, { width, height, action, alpha, opens, path, connected = portNamed(context, key)?.connected ?? false, color = (connected ? portNamed(context, key)?.value : context.config[key]) as Color | null }: Coded): Element {
-    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held, alpha && (!!action || !connected || held?.[3] !== 1)), text = hex(shown);
+  function box(context: Card["context"], key: string, { width, height, alpha, opens, path, connected = false, color = context.config[key] as Color | null }: Coded): Element {
+    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held, alpha && (!connected || held?.[3] !== 1)), text = hex(shown);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
@@ -234,31 +233,10 @@ const colors = (() => {
     if (code) {
       const print = gp.text(text).absolute().right(3).top(3).size(code, height - 6).center()
         .fontSize(14).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);
-      box.child(free ? print.edit(key, { text: held ? text : "", action, path }) : print);
+      box.child(free ? print.edit(key, { text: held ? text : "", path }) : print);
     }
     return connected ? box.locked() : box;
   }
 
-  function field(context: Face, key: string, { width = fieldSize.width, height = fieldSize.height, alpha = seeThrough(portNamed(context, key)?.shape) }: Partial<Size> & { readonly alpha?: boolean } = {}): Surface {
-    return ui.fixed(width, height, box(context, key, { width, height, alpha, opens: true }));
-  }
-
-  const list: Instruments["colorList"] = (context, group, { width = fieldSize.width, min = 0, cover = () => null } = {}) => {
-    const rows = context.ports[group] as readonly Port[], { height } = fieldSize, cross = rows.length > min ? 24 : 0, span = width - cross;
-    return ui.column([...rows.map(({ name, value, shape }) => {
-      const row = gp.div().relative().size(width, height), covered = cover(value as Color | null);
-      row.child(covered ? covered.absolute().left(0).top(0).size(span, height)
-        : box(context, name, { width: span, height, alpha: seeThrough(shape), opens: true }));
-      if (cross) row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0));
-      return ui.ports(ui.fixed(width, height, row), { input: name });
-    }), instruments.addInput(group)]);
-  };
-
-  const wheel: Instruments["colorWheel"] = (context, key, { color, code, action, type, wired }) => {
-    const [round, strip] = mixing(color, part => !!color && ui.action(action, part), wired);
-    return gp.div().relative().size(width, side + gap + bar).child(place(round, 0, 0)).child(place(strip, side + gap, 0))
-      .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
-  };
-
-  return { side, gap, strip, box, mixing, seeThrough, read, split, join, moved, typed, turn, turned, picker, palette, field, list, wheel, dial: dialFace, small, opacity, slider, slid };
+  return { side, gap, strip, box, mixing, read, split, typed, turn, palette, slider, dial: dialFace };
 })();

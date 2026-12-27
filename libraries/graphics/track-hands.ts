@@ -1,15 +1,16 @@
-import { array, input, instruments, node, number, output, points, texture, ui, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
+import { array, choice, input, node, number, output, points, setting, texture, vector, type Numbers, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { fromRecord } from "./pass.ts";
 import { dense } from "@gemma/core/internal.ts";
-import { path, type Path } from "./knots.ts";
+import { path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
-import { board, gap, glass, hint, page, picture, rack, wide, type Joints } from "./tracked-card.ts";
+import { board, glass, picture, strip, type Joints } from "./tracked-card.ts";
 import { modelOf, tracked, type Followed, type Tracking } from "./tracked.ts";
-import type { Working } from "./model-card.ts";
+import { work, type Working } from "./model-card.ts";
 
 const model = modelOf({
-  name: "Track Hands", what: "Finds hands with MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
+  name: "Track Hands", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
   file: {
     resume: true, url: "https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b/hand_landmarker.task",
     size: 7819105, sha256: "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1", file: folder("models", "hand-landmarker-74806d5.task"),
@@ -21,22 +22,14 @@ const model = modelOf({
 });
 
 type Side = typeof sides[number];
-type Found = Joints | Vector2 | Path | readonly (Joints | null)[] | null;
 interface Finding extends Tracking { readonly picks: readonly string[] }
-interface Known { readonly sides?: readonly (Side | null)[] }
-interface Card extends Face<{ readonly picks: readonly string[] }, { readonly image: Port<Picture>; readonly count: Port<number> }> {
-  readonly outputs: { readonly [name: string]: Found; readonly hands: readonly (Joints | null)[] | null };
-}
+interface Known extends Working { readonly sides?: readonly (Side | null)[]; readonly hands?: readonly (Joints | null)[] | null }
 const joint = { position: vector(3) }, sides = ["Left", "Right"] as const;
 const joints = ["wrist", "thumb base", "thumb knuckle", "thumb joint", "thumb tip",
   ...["index", "middle", "ring", "little"].flatMap(finger => ["knuckle", "first joint", "second joint", "tip"].map(place => `${finger} ${place}`))];
 const bones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [0, 17, 18, 19, 20], [5, 9, 13, 17]];
 const picks = sides.flatMap(side => [`${side} hand`, ...joints.map(name => `${side} ${name}`)]);
 const sideOf = ({ right }: { readonly right: number }) => sides[right > 0.5 ? 1 : 0];
-
-const height = 172, tall = glass.height + gap + height;
-const back = [[72, 134], [92, 122], [107, 107], [118, 91], [125, 76], [90, 75], [97, 50], [101, 35], [103, 20], [72, 70], [73, 43], [73, 25.5], [73, 9.5], [54, 74], [50, 49], [48, 34], [45, 20], [38, 84], [31, 66], [25.5, 53.5], [20.5, 42]].map(([x, y]): Vector2 => [x - 6, y + 3]);
-const drawn = [back, back.map(([x, y]): Vector2 => [wide - x, y])];
 
 function placed({ places }: { readonly places: readonly Vector3[] }, { width, height }: Size) {
   return fromRecord(points(joint), { length: places.length, position: Float64Array.from({ length: 3 * places.length }, (_, i) => {
@@ -58,30 +51,21 @@ export async function find(given: Finding, last: Followed, from = model) {
   };
 }
 
-export function card(context: Card, last: Working & Known, from = model) {
-  const { ports, outputs, config: { picks } } = context, image = ports.image.value, files = from.missing();
-  const mounted = (panel: Slot) => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
-  const count = ui.number("count", { min: 1, max: 20 });
-  if (files.length) {
-    const [panel, key] = page(tall, context, last, from, files);
-    return [ui.column([mounted(panel), key], { gap }), count];
-  }
-  const seen = last.sides ?? [], hands = outputs.hands ?? [];
-  const figures = hands.flatMap((list, i) => list && seen[i] ? {
-    list, tag: seen[i][0], lit: joints.flatMap((name, k) => picks.includes(`${seen[i]} ${name}`) && seen.indexOf(seen[i]) === i ? k : []),
-  } : []);
-  return [
-    ui.column([
-      mounted(picture(image, figures, bones, { fault: context.error ?? undefined })),
-      board(height, sides.map((side, i) => ({
-        at: drawn[i], names: joints.map(name => `${side} ${name}`), seen: seen.includes(side), picked: picks,
-        title: { x: drawn[i][0][0], y: height - 9.5, words: side, name: `${side} hand` },
-      })), bones),
-      hint("Click a joint to give it a port"),
-    ], { gap }),
-    ...picks.length ? [ui.column(rack(picks, outputs as Table<Joints | Vector2 | null>), { gap: "tight" })] : [],
-    count,
-  ];
+export function card({ image, picks }: Tracking & { readonly picks: readonly (string | null)[] }, last: Known, from = model) {
+  const files = from.missing(), picked = dense(picks), seen = last.sides ?? [];
+  const hands = sides.map(side => ({ side, names: joints.map(name => `${side} ${name}`), seen: seen.includes(side) }));
+  const figures = last.hands?.flatMap((list, i) => {
+    const side = seen[i];
+    if (!list || !side) return [];
+    const lit = joints.flatMap((name, k) => picked.includes(`${side} ${name}`) && seen.indexOf(side) === i ? k : []);
+    return { list, tag: side[0], lit };
+  }) ?? [];
+  const view = files.length ? work(glass.width, glass.height, from, files, last) : picture(last.error ? null : image, figures, bones);
+  return plate(
+    view.ports({ input: "image" }).ports({ output: "hands", at: 1 / 3 }).ports({ output: "bones", at: 2 / 3 }),
+    board(hands, bones, picked), field("count", { min: 1, max: 20 }),
+    ...picked.map(name => strip(name, last[name], picked)),
+  );
 }
 
 export default node({
@@ -91,7 +75,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 9.4V3.6a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.8a1.2 1.2 0 0 1 2.4 0V8M10.8 8.2V4a1.2 1.2 0 0 1 2.4 0v6.4c0 3.4-1.8 5.6-4.6 5.6-2.3 0-3.3-1-4.4-2.9L2.6 10.4c-.8-1.5 1-2.6 2-1.3L6 11"/>
   </svg>`,
-  types: {} as { data: { toggle: string } },
   downloads: model.parts,
   settings: {
     picks: setting(array(choice(...picks)), [], "", { check(list) { if (new Set(list).size < list.length) throw "Every joint is picked once"; } }),
@@ -106,8 +89,5 @@ export default node({
   async execute(given, last) {
     return find({ ...given, picks: dense(given.picks) }, last);
   },
-  actions: {
-    toggle: ({ config: { picks }, data: name }) => ({ picks: picks.includes(name) ? picks.filter(other => other !== name) : [...picks, name] }),
-  },
-  display: (context, last) => card(context, last),
+  display: (given, last) => card(given, last),
 });

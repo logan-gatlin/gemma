@@ -455,7 +455,7 @@ impl Worker {
             &self.snapshot.graph,
             &self.library,
             &self.snapshot.interfaces,
-            &self.previews.displays,
+            &self.unfinished,
             layout,
         );
         workspace.brought.clone_from(&self.snapshot.brought);

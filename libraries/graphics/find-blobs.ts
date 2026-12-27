@@ -1,4 +1,6 @@
-import { gp, input, instruments, node, number, output, points, texture, ui, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, input, node, number, output, points, texture, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { field, knob, plate, row } from "@gemma/ui";
+import { guide, preview } from "./ring.ts";
 import { keysOf, light, vectors } from "@gemma/core/internal.ts";
 import { compute, fromRecord, kindOf, order } from "./pass.ts";
 import { columnOf } from "./internal.ts";
@@ -38,7 +40,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(small, id.xy, sum / count);
 }`;
 
-const { ceil, hypot, max, min, PI, sqrt } = Math, { minus, plus, times } = vectors;
+const { ceil, hypot, max, PI, sqrt } = Math, { minus, plus, times } = vectors;
 const least = 0.125, most = 200, late = 2, memory = 0.25, patient = 0.8, near = 1e-9;
 const blob = { position: vector(2), size: number(), id: number() };
 
@@ -121,7 +123,6 @@ const none: State = { looks: [], known: [], seen: null };
 const listed = (blobs: readonly Known[]) => fromRecord(points(blob), { length: blobs.length,
   position: blobs.flatMap(({ position }) => position), size: blobs.map(({ size }) => size), id: blobs.map(({ id }) => id),
 });
-const face = { width: 266, height: 154 }, rim = 5;
 
 export default node({
   name: "Find Blobs",
@@ -154,30 +155,25 @@ export default node({
     }
     return { blobs: blobs ?? listed([]), looks, known, seen, size };
   },
-  display({ ports, outputs }, { seen: found = null }: Partial<State>) {
-    const seen = ports.image.value ? found : null, blobs = seen && outputs.blobs;
-    const { at, scale } = gp.fit(seen ? seen.size : face, face, rim);
-    const { position, size, id } = blobs ?? {};
-    const rings = position && size && id ? Array.from({ length: size.length }, (_, i) => {
-      const [x, y] = at([position[2 * i], position[2 * i + 1]]);
-      return { size: size[i], x, y, r: max(3, size[i] * scale / 2), id: id[i] };
-    }) : [];
-    const named = [...rings].sort((a, b) => b.size - a.size).slice(0, 30);
-    const panel = instruments.picturePanel(seen && seen.picture, { ...face, paint({ draw, text }) {
-      const { amber, ink } = instruments;
-      for (const { x, y, r } of rings) {
-        draw.circle(x, y, r + 2, { stroke: "#0b1013c0", strokeWidth: 3.6 });
-        draw.circle(x, y, r + 2, { stroke: amber, strokeWidth: 1.8 });
+  display({ image }, { blobs, seen }: { blobs?: ReturnType<typeof listed> | null; seen?: Seen | null }) {
+    const panel = preview(image && seen?.picture, (p, { box: [left, top], scale }) => {
+      if (!seen || !blobs) return;
+      const [width, height] = seen.size, step = scale / ceil(max(width, height) / finest), { position, size, id } = blobs;
+      const dot = blobs.length > 30 ? 3 : 0, tags: Vector3[] = [];
+      const rings = Array.from(size, (d, i) => {
+        const x = left + (position[2 * i] + width / 2) * step, y = top + (height / 2 - position[2 * i + 1]) * step, r = d * step / 2;
+        if (r < dot) p.circle(x, y, 1.6, "hand");
+        else guide(p, gp.oval([x, y], r + 2), false);
+        return { x, y, r, label: String(id[i]) };
+      });
+      for (const { x, y, r, label } of rings.sort((a, b) => b.r - a.r).slice(0, 30)) {
+        if (r < dot) break;
+        const w = 9 + 7 * label.length, [cx, cy] = gp.within([x + 0.7 * r + w / 2, y - 0.7 * r - 9], { width: 266, height: 154 }, w / 2 + 5);
+        if (tags.some(([u, v, span]) => Math.abs(u - cx) < (span + w) / 2 + 1 && Math.abs(v - cy) < 17)) continue;
+        tags.push([cx, cy, w]);
+        p.show(label, cx - w / 2, cy - 8, w, 16, { fill: "hand", color: "#101c20", radius: 8, size: 12 });
       }
-      for (const { x, y, r, id } of named) {
-        const wide = 9 + 7 * `${id}`.length, left = max(rim, min(face.width - rim - wide, x + 0.7 * r)), top = max(rim, y - 0.7 * r - 14);
-        draw.rect(left, top, wide, 15, { radius: 7.5, fill: amber });
-        text(`${id}`, left + wide / 2, top + 11.5, ink, 11.5);
-      }
-    } });
-    return [
-      ui.ports(panel, { input: "image", output: "blobs" }),
-      ui.number("smallest", { step: 1 }),
-    ];
+    }).ports({ input: "image", output: "blobs" });
+    return plate(panel, row(knob("smallest"), field("smallest", { step: 1, label: "" }).size(212, 43).fontSize(19)));
   },
 });

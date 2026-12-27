@@ -1001,7 +1001,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
             const time = performance.now() / 1000;
             return {time,tick: performance.now(),delta: delta(),samples:(last.samples ?? 0)+1};
         },
-        display:({outputs}) => [ui.field(gp.text(outputs.time))]
+        display:(_,outputs) => gp.text(outputs.time)
     }"#,
         )
         .await
@@ -1027,7 +1027,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         assert_eq!(live.results(), &shown);
         let view = look(&mut live, &ids, Some(&endpoint));
         assert_eq!(view.sample.as_deref(), Some("0.04"));
-        assert_eq!(view.displays["probe"]["widgets"][0]["root"]["text"], "0.04");
+        assert_eq!(view.displays["probe"]["card"]["root"]["text"], "0.04");
     }
     let w = g.nodes.iter_mut().find(|n| n.id == "signal").unwrap();
     w.config.insert("width".into(), json!(1.5));

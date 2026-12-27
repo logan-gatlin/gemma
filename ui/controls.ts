@@ -55,7 +55,7 @@ function seated(groups: readonly Group[], left: number, top: number, width: numb
 function keyboard(w: Select, value: unknown, driven: boolean) {
   const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width = fieldSize.width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
-  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch, w.tall), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, undefined, w.tall), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
   const put = (element: Element, x: number, y: number, w: number, h: number) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
   const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
     let rules = "";
@@ -77,10 +77,10 @@ function keyboard(w: Select, value: unknown, driven: boolean) {
   for (const seat of seats) {
     const key = put(gp.row().justifyCenter().rounded(corners.control), seat.x, seat.y, seat.w, pitch)
       .child(word(seat.print, seat.wrong ? wrongInk : !driven ? ink : seat === chosen ? mint : low));
-    if (!driven && !seat.wrong) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.sets ? w.sets(seat.option) : w.action ? ui.action(w.action, seat.option) : ui.set(binding, w.path ? replaceAt(w.whole, w.path, seat.option) : seat.option));
+    if (!driven && !seat.wrong) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.sets ? w.sets(seat.option) : press("set", { binding, value: w.path ? replaceAt(w.whole, w.path, seat.option) : seat.option }));
     board.child(key);
   }
-  const bare = { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
+  const bare = surface(width, height, driven ? board.locked() : board);
   const framed = ([x, y, w]: Numbers): Surface => {
     const frame = put(gp.div().child(choiceFrame(driven, chosen?.wrong)), x, y, w, pitch).build(width, height);
     return { ...bare, root: { ...bare.root, children: [...bare.root.children ?? [], frame] } };
@@ -134,7 +134,7 @@ function openEdit(element: Data, config: Table<unknown>, refused: Table<Refused>
 }
 
 interface Changed {
-  readonly config: Table<unknown>; readonly start: Table<unknown>; readonly binding: string; readonly path: string; readonly rules: Measure; readonly gesture: Hand["gesture"];
+  readonly config: Table<unknown>; readonly start: Table<unknown>; readonly binding: string; readonly path: string; readonly rules: Measure; readonly gesture: string;
   readonly text: string; readonly at?: number; readonly pixels?: number; readonly room?: number; readonly fine?: number; readonly first?: unknown;
 }
 const knobTurn = 150;
@@ -171,39 +171,4 @@ function editSetting(event: Changed & { readonly kind?: Kind }) {
   const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.typed(text, held as Color | null);
   return { [binding]: replaceAt(config[binding], path, next) };
 }
-interface Step { readonly binding: string; readonly values: Numbers; readonly by: number; readonly from: number }
-function stepSetting({ config, data: { binding, values, by, from } }: { readonly config: Table<unknown>; readonly data: Step }) {
-  const held = config[binding] as number, at = values.includes(held) ? held : from, next = by > 0 ? values.find(n => n > at) : values.findLast(n => n < at);
-  return next === undefined ? {} : { [binding]: next };
-}
-const settingActions = { "$gemma.color": colors.turn, "$gemma.step": stepSetting };
-
-interface Env { readonly config: Table<unknown>; readonly refused: Table<Refused>; readonly driven: Table<unknown>; readonly read: (source: Source) => unknown; readonly shape: (source: Source) => Kind | undefined }
-const tied = (face: Surface, { binding, label }: Seat): Surface => ({ ...face, binding, ...(label && { label }) });
-function lower(w: Widget, env: Env, at: string): Widget {
-  if (w.type === "ports") return { ...w, widget: lower(w.widget, env, at) };
-  if (isStack(w)) return { ...w, children: w.children.map((child, i) => lower(child, env, at + "/" + i)) };
-  const key = w.binding ?? "";
-  const live = Object.hasOwn(env.driven, key), held = live ? env.driven[key] : env.config[key];
-  const fault = live || "action" in w && w.action ? undefined : faultIn(env.refused, key), wrong = !!fault;
-  switch (w.type) {
-    case "readout":
-      return pane(w.source ? env.read(w.source) : w.value, undefined, { ...w, key: at, shape: w.source && env.shape(w.source) });
-    case "number": {
-      const { path, rules, action } = w, part = Number.isFinite(held) ? held : valueAt(held, path);
-      const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
-      const value = fault ? inFigures(heldAt(fault, path)) : rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
-      const unused = w.unused || Array.isArray(list) && Number(path.slice(cut + 1)) >= list.length;
-      const peers = Array.isArray(list) && list.length < 5 && list.every(Number.isFinite) ? list : [];
-      return tied(pane(value, field, { ...w, key: at, unused, peers, wrong, format: rules.profile, unit: rules.unit, sign: w.sign as readonly Command[] | undefined }), w);
-    }
-    case "textLine": {
-      const text = printedText(held, textOf(key));
-      return tied(pane(fault ? said(fault.value) : text, live ? null : { binding: key, path: "" }, { ...w, press: w.press && press(w.press.type, w.press), wrong }), w);
-    }
-    case "select":
-      return tied(select(w, w.from === undefined ? held : w.from, live, fault), w);
-    default:
-      return w;
-  }
-}
+const settingActions = { "$gemma.color": colors.turn };

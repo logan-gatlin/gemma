@@ -75,7 +75,7 @@ function screen(values: Record<Name, number | null>, state: Partial<State>) {
       const from = stretch(values[name]), cursor = name === "decay" ? "grab" : "ew-resize";
       const onDrag: Sets = {
         [name]: ({ dx }) => {
-          if (!dx) return;
+          if (!dx) return values[name];
           const share = Math.max(0, Math.min(Math.max(from, farthest), from + dx / lane));
           return Number((middle * share / (1 - share)).toPrecision(4));
         },

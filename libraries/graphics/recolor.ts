@@ -70,10 +70,10 @@ export default node({
         const at = x(clamp(place)), limits = { min: 0, max: 1 };
         p.path([[at, 19], [at, bar + 20]], { stroke: "bright", width: 1.6 });
         p.rect(0, 0, width, bar - 4, { cursor: "ew-resize", onDrag: { place: ({ from, dx }) => moved(0, from.x - rim + dx, 1 / span, limits) } });
-        grip(at, 19, "hand", { place: ({ dx }) => moved(clamp(place), dx, 1 / span, limits) });
+        grip(at, 19, "hand", { place: ({ dx }) => dx ? moved(clamp(place), dx, 1 / span, limits) : place });
       }
       positions.forEach((at, i) => grip(x(at), bar + 10, colors[i].slice(0, 3), { stops: ({ dx }) => {
-        if (!dx) return;
+        if (!dx) return stops;
         const held = dx > 0 ? positions.lastIndexOf(at) : positions.indexOf(at);
         const next = moved(at, dx, 1 / span, { min: positions[held - 1] ?? 0, max: positions[held + 1] ?? 1 });
         return { ...stops, [used[held]]: next };

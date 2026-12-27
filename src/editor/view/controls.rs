@@ -6,8 +6,7 @@ use crate::editor::controls::{
     ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
 };
 use crate::editor::digits::Digits;
-use crate::editor::display::{Display, LongText, Widget, legible};
-use crate::editor::layout::WidgetLayout;
+use crate::editor::display::{Display, LongText, Surface, legible};
 use crate::editor::pull::{Draw, Flick, Scrub};
 use crate::editor::surface::Area;
 use gpui::ContentMask;
@@ -58,8 +57,13 @@ pub(super) fn draggable(
         let mut drag = ControlDrag {
             travel: Default::default(),
             gesture: gesture.clone(),
+            last: (e.position, e.modifiers.shift),
             bounds,
         };
+        let held = drag.gesture.button().is_none();
+        if held {
+            this.worker.begin_drag(&drag.gesture.target().node);
+        }
         match &mut drag.gesture {
             Gesture::Scrub { scrub, .. } => {
                 *scrub = Scrub::at(e.position);
@@ -68,7 +72,7 @@ pub(super) fn draggable(
             Gesture::Flick { flick, .. } => *flick = Flick::at(e.position),
             _ => this.update_control(&mut drag, e.position, e.modifiers.shift),
         }
-        if drag.gesture.button().is_none() {
+        if held {
             this.drag = Some(Drag::Control(Box::new(drag)));
         }
         cx.notify();
@@ -391,7 +395,9 @@ impl Editor {
                 }
                 let numeric = field.rules.is_some();
                 if numeric {
+                    this.worker.begin_drag(&field.target.node);
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {
+                        last: (e.position, e.modifiers.shift),
                         travel: this.cursor.begin(window, cx),
                         gesture: Gesture::Draw {
                             field: field.clone(),
@@ -423,112 +429,48 @@ impl Editor {
         let Some(display) = card.display else {
             return div();
         };
-        let spot = card.pick.is_none().then(|| self.spot(card.id));
-        let spot = spot.unwrap_or_default();
+        let spot = if card.pick.is_none() {
+            self.spot(card.id)
+        } else {
+            String::new()
+        };
+        let path = format!("{spot}.0");
+        let mut tree = self.tree(card, display);
+        tree.base = path.len();
+        let mut parts = vec![];
+        let mut places = card.layout.pieces.iter();
+        if let Some(face) = display.card.as_ref().and_then(|card| card.face.as_ref()) {
+            face.parts("~", &mut |part, place| {
+                let bounds = places.next();
+                if card.pick.is_none_or(Pick::takes)
+                    && let Some(bounds) = bounds
+                {
+                    let part = tree.root(part, &format!("{path}{place}"), cx);
+                    parts.push(super::cards::place(part, scaled(*bounds, card.scale)));
+                }
+            });
+        }
         div()
             .absolute()
             .inset_0()
-            .children(
-                display
-                    .widgets
-                    .iter()
-                    .zip(&card.layout.widgets)
-                    .enumerate()
-                    .filter_map(|(i, (widget, layout))| {
-                        self.widget(card, widget, layout, &format!("{spot}.{i}"), cx)
-                    }),
-            )
+            .children(parts)
             .when(card.pick.is_none_or(Pick::last), |s| {
                 s.children(self.chosen_marks(card))
             })
     }
 
-    fn blank(&self, card: CardData<'_>, widget: &Widget, layout: &WidgetLayout) -> Div {
-        use Widget::*;
-        let scale = card.scale;
-        let bounds = Bounds::new(
-            layout.bounds.origin * scale,
-            layout.bounds.size.map(|n| n * scale),
-        );
-        let area = super::cards::place(div(), bounds);
-        match widget {
-            Row { children, .. } | Column { children, .. } => {
-                let parts = children.iter().zip(&layout.children);
-                area.children(parts.map(|(child, rect)| self.blank(card, child.content(), rect)))
-            }
-            Surface(s) if s.root.empty() => area,
-            _ => {
-                let key = widget.binding();
-                let key = key.filter(|key| !card.spec.inputs.contains_key(*key));
-                let word = key.map(|key| {
-                    widget
-                        .label()
-                        .map_or_else(|| words::capital(key), str::to_owned)
-                });
-                area.child(instruments::blank(word, scale))
-            }
-        }
-    }
-
-    pub(super) fn widget(
+    pub(super) fn surface_part(
         &self,
         card: CardData<'_>,
-        widget: &Widget,
-        layout: &WidgetLayout,
+        surface: &Surface,
+        bounds: &Bounds<Pixels>,
         path: &str,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        use Widget::*;
-        let unused = widget.unused(card.spec);
-        let whole = unused || matches!(widget, Surface(_) | TextEditor(_));
-        if whole && card.pick.is_some_and(|pick| !pick.takes()) {
-            return None;
-        }
-        if unused {
-            return Some(self.blank(card, widget.content(), layout));
-        }
-        let display = card.display.expect("widget has a display");
-        let scale = card.scale;
-        let bounds = Bounds::new(
-            layout.bounds.origin * scale,
-            layout.bounds.size.map(|n| n * scale),
-        );
-        let content = match widget {
-            Ports { widget, .. } => {
-                return self.widget(card, widget, layout, path, cx);
-            }
-            Surface(s) => self.tree(card, display).root(&s.root, path, cx),
-            Card { face, .. } => {
-                let mut tree = self.tree(card, display);
-                tree.base = path.len();
-                let mut parts = vec![];
-                let mut places = layout.children.iter();
-                if let Some(face) = face {
-                    face.parts("~", &mut |part, place| {
-                        let bounds = places.next().map(|place| scaled(place.bounds, scale));
-                        if card.pick.is_none_or(Pick::takes)
-                            && let Some(bounds) = bounds
-                        {
-                            let part = tree.root(part, &format!("{path}{place}"), cx);
-                            parts.push(super::cards::place(part, bounds));
-                        }
-                    });
-                }
-                div().children(parts)
-            }
-            Row { children, .. } | Column { children, .. } => div().relative().children(
-                children
-                    .iter()
-                    .zip(&layout.children)
-                    .enumerate()
-                    .filter_map(|(i, (child, rect))| {
-                        self.widget(card, child, rect, &format!("{path}.{i}"), cx)
-                    }),
-            ),
-            TextEditor(sheet) => self.long_text(card, sheet, cx),
-        };
-        let element = super::cards::place(column(), bounds).child(content.size_full().flex_none());
-        Some(element)
+    ) -> Div {
+        let display = card.display.expect("a surface has a display");
+        let content = self.tree(card, display).root(&surface.root, path, cx);
+        super::cards::place(column(), scaled(*bounds, card.scale))
+            .child(content.size_full().flex_none())
     }
 
     pub(super) fn long_text(

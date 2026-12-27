@@ -1,5 +1,6 @@
-import { input, instruments, node, number, delta } from "@gemma/core";
-import { bent, chase, draw, follow, followed, followedOf, stretch, type Step } from "./follow.ts";
+import { input, node, number, delta } from "@gemma/core";
+import { plate } from "@gemma/ui";
+import { bent, chase, follow, followed, followedOf, type Step } from "./follow.ts";
 
 function dampingOf(bounce: number) {
   const loss = -Math.log(bounce);
@@ -36,21 +37,13 @@ export default node({
     const next = swing(state, bounce, delta() / settle);
     return { gap: next.gap + shift, speed: next.speed };
   }),
-  display(context, last) {
-    return [
-      chase(context, last),
-      bent("settle", (p, plot) => {
-        const reach = stretch(plot.value);
-        draw(p, plot, t => 1 - swing({ gap: 1, speed: 0 }, 0, t / reach).gap);
-        p.draw.circle(plot.x + plot.w * reach, plot.y, 3.6, { fill: plot.color });
-      }),
-      bent("bounce", (p, plot) => {
-        const { x, y, w, h, value, color } = plot, turns = 2.5, middle = y + h / 2;
-        p.line(x, middle, x + w, middle, instruments.dim);
-        draw(p, plot, t => 0.5 - 0.5 * swing({ gap: 1, speed: 0 }, value, turns * t).gap);
-        const peak = Math.min(1, 0.5 / Math.sqrt(1 - dampingOf(value) ** 2));
-        p.draw.circle(x + w * peak / turns, middle - h / 2 * value, 3.6, { fill: color });
-      }),
-    ];
+  display({ value, settle, bounce }, last) {
+    const start = { gap: 1, speed: 0 }, turns = 2.5;
+    return plate(
+      chase(value, last),
+      bent("settle", settle, (t, reach) => 1 - swing(start, 0, t / reach).gap),
+      bent("bounce", bounce, (t, b) => 0.5 - 0.5 * swing(start, b, turns * t).gap,
+        b => Math.min(1, 0.5 / Math.sqrt(1 - dampingOf(b) ** 2)) / turns),
+    );
   },
 });

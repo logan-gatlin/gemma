@@ -27,14 +27,14 @@ mod tone;
 #[path = "../../../src/editor/widget.rs"]
 mod widget;
 
-use layout::{Asked, CardLayout, Found, Pushes, Type, WidgetLayout};
+use layout::{Asked, CardLayout, Pushes, Type};
 pub use panel::PanelView;
 use path::{Lane, Look, WirePath};
 use ports::*;
 use pull::{Draw, Flick, Grip, Scrub, Slide};
 pub use surface::{Parts, Primitive};
 use tone::{CHOOSE, DEAD, tone};
-use widget::Widget;
+use widget::Card;
 
 type Pos = Point<Pixels>;
 
@@ -78,19 +78,6 @@ fn sides(tell: &dyn Fn(bool) -> f32) -> [f32; 2] {
     [true, false].map(tell)
 }
 
-fn tree(spec: &Interface, widget: &Widget, item: &WidgetLayout) -> Value {
-    let inner = widget.content();
-    let children = match inner {
-        Widget::Row { children, .. } | Widget::Column { children, .. } => &children[..],
-        _ => &[],
-    };
-    let children = children.iter().zip(&item.children);
-    let children: Vec<_> = children
-        .map(|(widget, item)| tree(spec, widget, item))
-        .collect();
-    json!({ "at": told(item.bounds), "unused": widget.unused(spec), "children": children })
-}
-
 pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
     let hex = |color: u32| format!("#{color:06x}");
     let sign = |(id, spec): (&String, &std::sync::Arc<Interface>)| {
@@ -131,55 +118,17 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Shown {
-    widgets: Vec<Widget>,
+    card: Option<Card>,
 }
 
-#[derive(Default, Deserialize)]
-pub struct Measured {
-    size: [f32; 2],
-    rects: HashMap<String, [f32; 4]>,
-}
-
-impl From<Measured> for Found {
-    fn from(measured: Measured) -> Self {
-        let [w, h] = measured.size;
-        let rects = measured.rects.into_iter();
-        let rects =
-            rects.map(|(path, [x, y, w, h])| (path, Bounds::new(pos(x, y), size(px(w), px(h)))));
-        Self {
-            size: size(px(w), px(h)),
-            rects: rects.collect(),
-        }
-    }
-}
-
-pub fn card(
-    spec: &Interface,
-    display: &str,
-    parts: &Parts,
-    title: &str,
-    measured: Option<Vec<Measured>>,
-) -> Result<Value, String> {
-    let Shown { widgets } = surface::read(display, parts)?;
+pub fn card(spec: &Interface, display: &str, parts: &Parts, title: &str) -> Result<Value, String> {
+    let Shown { card } = surface::read(display, parts)?;
     let title = spec.title(title);
-    let mut layout = CardLayout::measured(spec, &widgets, title, &advance);
-    if let [Widget::Card { root, face }] = &widgets[..] {
-        return Ok(plate(spec, title, layout, root, face.as_deref()));
-    }
-    let mut asks = layout.needs_measurement();
-    if let Some(measured) = measured {
-        let mut measured = measured.into_iter();
-        layout.resolve_nested(spec, &advance, |_| {
-            measured.next().unwrap_or_default().into()
-        });
-        asks = false;
-    }
-    let trees = widgets.iter().zip(&layout.widgets);
-    let trees = trees.map(|(widget, item)| tree(spec, widget, item));
-    let mut told = laid(spec, title, &layout);
-    told["asks"] = json!(asks);
-    told["widgets"] = trees.collect();
-    Ok(told)
+    let layout = CardLayout::measured(spec, card.as_ref(), title, &advance);
+    Ok(match card {
+        Some(card) => plate(spec, title, layout, &card.root, card.face.as_deref()),
+        None => laid(spec, title, &layout),
+    })
 }
 
 fn boxed(root: &Primitive, room: gpui::Size<Pixels>) -> Value {
@@ -208,7 +157,6 @@ fn plate(
     layout.resolve_nested(spec, &advance, |asked| boxes::measure(&asked));
     if layout.empty {
         let mut card = laid(spec, title, &layout);
-        card["widgets"] = json!([]);
         card["error"] = json!("The card needs a width and a height.");
         return card;
     }
@@ -227,7 +175,7 @@ fn plate(
     let mut pieces = vec![];
     if let Some(face) = face {
         face.parts("~", &mut |part, path| {
-            let bounds = layout.widgets[0].children[pieces.len()].bounds;
+            let bounds = layout.pieces[pieces.len()];
             let made = boxed_at(part, bounds.size, path, &layout.pushes);
             pieces.push(json!({ "path": path, "at": told(bounds), "made": made }));
         });
@@ -235,6 +183,9 @@ fn plate(
     let mut told = laid(spec, title, &layout);
     told["root"] = boxes::tell(&whole, &layout.riders);
     told["pieces"] = json!(pieces);
+    if !layout.layers.is_empty() {
+        told["layers"] = json!(layout.layers);
+    }
     told
 }
 

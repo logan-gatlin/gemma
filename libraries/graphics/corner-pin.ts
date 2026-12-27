@@ -98,7 +98,7 @@ export default node({
       const spots = points.map(frame.at), middle = spots.reduce<Vector2>((sum, at) => plus(sum, at, 0.25), [0, 0]);
       p.rect(...frame.box, { stroke: "bright", width: 1.4 });
       p.rect(0, 0, face.width, face.height, { cursor: "grab", onDrag: { corners: ({ dx, dy }) => {
-        if (!dx && !dy) return;
+        if (!dx && !dy) return corners;
         const by = [moved(0, dx, unit), moved(0, -dy, unit)];
         return [...points.map(point => plus(point, by)), ...corners?.slice(4) ?? []];
       } } });
@@ -111,7 +111,7 @@ export default node({
           const away = minus(spot, middle), length = hypot(...away);
           const at = gp.within(length && length < 26 ? plus(middle, away, 26 / length) : spot, face, 15);
           if (hypot(...minus(at, spot)) > 1) p.path([spot, at], { stroke: ink, opacity: 0.65 });
-          const onDrag: Sets = { selected: i, corners: pull => pull.dx || pull.dy ? replace(i, pulled(points[i], own(image)[i], unit, pull)) : undefined };
+          const onDrag: Sets = { selected: i, corners: pull => pull.dx || pull.dy ? replace(i, pulled(points[i], own(image)[i], unit, pull)) : corners };
           if (i === chosen) p.circle(...at, 10.5, { stroke: ink, width: 2 });
           handle(p, at, { r: 8, hitRadius: 13, dot: i === chosen ? ink : "bright", onDrag, cursor: locked ? "pointer" : "grab" });
           if (locked) p.circle(...at, 7, { stroke: "cable", width: 1.4 });

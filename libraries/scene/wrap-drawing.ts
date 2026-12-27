@@ -76,7 +76,7 @@ export default node({
     return plate(row(
       column(board, ...["face", "across", "up", "rotation", "scale"].map(key => field(key, { label: "", ...key === "rotation" && { step: 1 } }))).width(width),
       column(
-        mat({ preview, mesh, spot, rotation, net: flatNet, unit, bare: sheet === "Clear", u, v }),
+        mat({ preview, mesh, spot, rotation, net: flatNet, unit, bare: sheet === "Clear", face, u, v }),
         readout(error ?? covered(faces, preview ? null : drawingPieces), { color: error ? "fault" : "cable" }).ports({ output: "drawingPieces" }),
         readout(size, { color: "cable" }).ports({ output: "flatNet" }), field("sheet", { label: "Backing" }),
       ).width(width),

@@ -33,7 +33,7 @@ export default node({
       p.show(detail, 119, 0, 93, 40, { type: "detail", fill: "#00000000" });
     }).ports({ input: "detail" });
     return plate(
-      terrain(positionOf(place), value, start, { size: size === undefined ? start : size, detail, seed }),
+      terrain(place, value, start, { size: size === undefined ? start : size, detail, seed }),
       size === undefined ? canvas(212, 28, p => p.show(start, 0, 0, 212, 28, {
         id: "size", type: number({ min: smallest }), onPress: { size: ({ value }) => value },
       })).ports({ input: "size" }) : field("size"),

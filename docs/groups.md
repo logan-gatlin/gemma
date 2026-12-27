@@ -50,7 +50,9 @@ The mark changes which groups wait. It leaves every node on its usual thread. A 
 
 ### independent
 
-Right-click the group and choose “Run independently”. A small clock appears on the closed group. To do the same in `workspace.json`, put `"independent": true` on the group, beside `"name": "Pulse"` in this example.
+Right-click Pulse and choose “Run independently”. A small clock appears on the group’s card. To switch back, right-click Pulse and choose “Run with parent”.
+
+In `workspace.json`, put `"independent": true` beside `"name": "Pulse"`. Remove `independent` to run Pulse with its parent again.
 
 The group has no separate rate setting. During [live playback](time.md#live-playback), its clock follows the time that passes between its own ticks.
 
@@ -59,7 +61,9 @@ The group has no separate rate setting. During [live playback](time.md#live-play
 - A short pulse can come and go between two ticks of the receiving node. To catch every press, [count the presses](execute.md) inside the group and send the total.
 - Each block of [sound](sound.md) crosses the boundary exactly once.
 
-When you press [Step](time.md#live-playback), each independent group starts with the last complete inputs available to it, even on the first step. Gemma ignores the mark when you [save a film](time.md#exact-runs).
+[Step](time.md#live-playback) follows the same rule as Play. Each group reads the latest complete values from the others at the start of its tick.
+
+Try stepping from the start with Pulse marked. On the first step, Wave has no value from Speed yet. On the second, Wave gets 12 and gives its first number. Echo gets that number on the third step. When you [save a film](time.md#exact-runs), Gemma ignores the mark. Speed, Wave and Echo run in cable order from the first picture.
 
 ## Control panel
 

@@ -1,6 +1,7 @@
-import { gp, type Numbers, type Vector3, typeOf } from "@gemma/core";
+import { gp, type Numbers, typeOf } from "@gemma/core";
 import { canvas, moved } from "@gemma/ui";
 import { filled } from "@gemma/core/internal.ts";
+import { positionOf } from "./elements.ts";
 import { perlin } from "./perlin.ts";
 
 const width = 212, height = 92, middle = width / 2, unit = 48, pitch = 2;
@@ -15,8 +16,8 @@ export const startOf = (place: unknown) => place !== null && typeof place === "o
 export const level = (place: Numbers, { size, detail, seed }: Look) =>
   perlin(place.map(n => n / size), detail, Math.floor(seed));
 
-export function terrain(place: Vector3 | null, value: number | null, start: number, look: Read) {
-  const [at = 0, ...rest] = place ?? [], locked = !!typeOf("place"), needle = locked ? "cable" : "fault";
+export function terrain(place: unknown, value: number | null, start: number, look: Read) {
+  const [at = 0, ...rest] = positionOf(place) ?? [], locked = !!typeOf("place"), needle = locked ? "cable" : "fault";
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, locked ? "glass" : "paper");
     for (let x = middle - at / start % 1 * unit - 4 * unit; x < width - 4; x += unit / 4) {
@@ -32,5 +33,5 @@ export function terrain(place: Vector3 | null, value: number | null, start: numb
     p.path(line, { stroke: "cable", width: 2.2 });
     p.path([[middle, 4], [middle, height - 4]], { stroke: needle, width: 1.4 });
     p.circle(middle, y(value), 4.8, { fill: needle, stroke: "#172322" });
-  }).onDrag({ place: ({ dx }) => moved(at, -dx, start / unit) }).cursor("grab").ports({ input: "place", output: "value" });
+  }).onDrag({ place: ({ dx }) => dx ? moved(at, -dx, start / unit) : place }).cursor("grab").ports({ input: "place", output: "value" });
 }

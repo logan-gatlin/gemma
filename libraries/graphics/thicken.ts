@@ -44,7 +44,7 @@ export default node({
       guide(p, `M${at(reach, -open).join(" ")}A${arc(reach, 1)}`, locked);
       grip(p, [x + reach, y], { amount: ({ dx }) => {
         const way = reach + dx - still;
-        return !dx ? undefined : abs(way) < 3 ? 0 : moved(0, way, amountOf(still + way, image) / way);
+        return !dx ? amount : abs(way) < 3 ? 0 : moved(0, way, amountOf(still + way, image) / way);
       } });
     }).ports({ input: "image", output: "image" });
     return plate(face, field("amount", { step: 1 }));

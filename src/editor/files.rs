@@ -627,8 +627,11 @@ mod tests {
             for step in steps {
                 let x = f64::from(step) / 4.;
                 let event = json!({"gesture":"drag", "begin":step == 0,
-                    "x":x, "y":0.5, "dx":x, "dy":0});
-                assert!(self.worker.action("d", "turn", event));
+                    "binding":"at", "pixels":x, "rules":{"step":1}});
+                assert!(
+                    self.worker
+                        .action("d", crate::editor::worker::EDIT_ACTION, event)
+                );
             }
         }
 
@@ -696,12 +699,9 @@ mod tests {
             root.join("nodes/dial.js"),
             r#"export default {
                 settings: { at: setting(number(), 0) },
-                actions: { turn: ({ start, dx }) => ({ at: start.at + dx }) },
                 outputs: { at: number() },
                 execute: ({ at }) => ({ at: at }),
-                display: ({ config }) => [
-                    ui.field(gp.text("at " + config.at).onDrag(ui.action("turn"))),
-                ],
+                display: ({at}) => gp.text("at " + at).edit("at"),
             }"#,
         )
         .unwrap();

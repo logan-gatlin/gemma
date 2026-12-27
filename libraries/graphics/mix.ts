@@ -56,7 +56,7 @@ export default node({
       const at = left + span * share, equal = 1 / known;
       p.path(`M${left + span * equal} 26v7`, { stroke: "quiet", width: 1.5 });
       if (editable) {
-        const grip = { cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, { min: 0, max: 1, stops: [equal] })) : undefined } } satisfies Look;
+        const grip = { cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, { min: 0, max: 1, stops: [equal] })) : faders } } satisfies Look;
         p.rect(left - 12, 0, span + 24, 42, grip);
         p.rect(at - 9, 4, 18, 28, { ...grip, fill: "handle", radius: 4 });
         p.path(`M${at} 9v18`, { stroke: "bright", width: 2 });

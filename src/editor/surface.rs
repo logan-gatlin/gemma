@@ -20,12 +20,6 @@ pub struct Surface {
     pub width: f32,
     #[serde(default, deserialize_with = "dimension")]
     pub height: f32,
-    #[serde(default)]
-    pub grow: bool,
-    #[serde(default)]
-    pub unused: bool,
-    pub binding: Option<String>,
-    pub label: Option<String>,
     pub root: Root,
 }
 
@@ -104,13 +98,6 @@ impl Primitive {
             .find(|area| area.is_shape())
     }
 
-    pub fn empty(&self) -> bool {
-        self.canvas.is_none()
-            && self.image.is_none()
-            && self.text.is_none()
-            && self.children.is_empty()
-    }
-
     pub fn corner(&self) -> f32 {
         match self.style.corner_radii.top_left {
             Some(AbsoluteLength::Pixels(radius)) => radius.into(),
@@ -122,16 +109,41 @@ impl Primitive {
         self.locked || self.press.is_some() || self.drag.is_some() || self.edit.is_some()
     }
 
+    pub(super) fn clips(&self) -> bool {
+        let overflow = &self.style.overflow;
+        [overflow.x, overflow.y]
+            .into_iter()
+            .any(|axis| axis.unwrap_or_default() != gpui::Overflow::Visible)
+    }
+
+    pub(super) fn inner_mask(
+        &self,
+        bounds: gpui::Bounds<gpui::Pixels>,
+    ) -> gpui::Bounds<gpui::Pixels> {
+        if self.style.border_color.is_none() {
+            return bounds;
+        }
+        let mut style = gpui::Style::default();
+        gpui::Refineable::refine(&mut style, &self.style);
+        style
+            .overflow_mask(bounds, gpui::px(16.))
+            .map_or(bounds, |mask| mask.bounds)
+    }
+
     pub fn same_layout(&self, other: &Self) -> bool {
-        let holds_ports = |part: &Self| part.children.iter().any(Self::has_ports);
-        self.anchors == other.anchors
+        let has_positions = |part: &Self| part.children.iter().any(Self::has_positions);
+        self.part == other.part
+            && self.anchors == other.anchors
             && self.port == other.port
             && self.shows == other.shows
             && self.holds == other.holds
             && self.rides == other.rides
             && self.opens() == other.opens()
+            && (!self.clips()
+                || self.style.corner_radii == other.style.corner_radii
+                    && self.style.border_color == other.style.border_color)
             && self.style.same_layout(&other.style)
-            && (self.style.fixed() && ![self, other].into_iter().any(holds_ports)
+            && (self.style.fixed() && ![self, other].into_iter().any(has_positions)
                 || self.text == other.text
                     && self.children.len() == other.children.len()
                     && (self.children.iter())
@@ -167,12 +179,6 @@ pub enum Press {
     Set {
         binding: String,
         value: Value,
-    },
-    Hold {
-        binding: String,
-    },
-    Flip {
-        binding: String,
     },
     File {
         binding: String,
@@ -289,8 +295,6 @@ impl Press {
     pub fn binding(&self) -> Option<&str> {
         match self {
             Self::Set { binding, .. }
-            | Self::Hold { binding }
-            | Self::Flip { binding }
             | Self::Learn { binding, .. }
             | Self::Channel { binding }
             | Self::Device { binding, .. }

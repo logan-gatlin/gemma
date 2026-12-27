@@ -1,14 +1,16 @@
-import { array, gp, input, instruments, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Transform, type Vector2, type Vector3, address, signal } from "@gemma/core";
-import { again, fileName, plural, vectors, watchFile } from "@gemma/core/internal.ts";
+import { array, input, mesh, node, optional, output, string, struct, vector, type Kind, type Mesh, type Transform, address, signal } from "@gemma/core";
+import { canvas, field, plate, readout, words } from "@gemma/ui";
+import { again, busy, fileName, plural, watchFile } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { readModel, stampOf } from "./model-file.ts";
-import { lookAround, orbit, scaleBar, viewSetting } from "./orbit.ts";
-import { portrait } from "./portrait.ts";
+import { preview } from "./copies-screen.ts";
+import { viewSetting } from "./orbit.ts";
+import { height, portrait, width } from "./portrait.ts";
 import { rigShape } from "./rig.ts";
 import { materialShape, placement } from "./shapes.ts";
 import type { Solid } from "./model-plain.ts";
 
-const { max } = Math, { minus } = vectors, pane = { width: 290, height: 254, rim: 24 }, { width, height } = pane;
+const pane = { width, height, rim: 26 };
 type Piece = Solid & { readonly geometry: Mesh; readonly placement: Transform };
 interface Known { readonly file?: string | null; readonly objects?: readonly Piece[] | null; readonly files?: readonly (readonly [path: string, stamp: string])[]; readonly lacks?: readonly unknown[]; readonly parts?: number; readonly moves?: number; readonly triangles?: number }
 const part = struct({ name: string(), geometry: mesh({ position: vector(3), normal: vector(3) }), placement, material: optional(materialShape), rig: optional(rigShape) }, "object") as Kind<Piece>;
@@ -35,29 +37,17 @@ export default node({
       picture: ({ view }, { objects }) => objects && portrait(objects.filter(object => object !== null), view, pane),
     };
   },
-  actions: { look: lookAround },
-  display({ outputs: { objects }, busy, error }, { picture, lacks = [], parts = 0, moves = 0, triangles = 0 }) {
-    const seen: ReturnType<typeof portrait> | null = objects && picture, fault = busy ? null : error ?? (seen && instruments.faultOf(seen.picture));
-    const panel = instruments.face(width, height, p => {
-      const { mint, low } = instruments;
-      p.well(0, 0, width, height);
-      if (fault) return instruments.complain(p, fault);
-      if (!seen) return p.note("—");
-      const { center, half, scale, view } = seen, eye = orbit(view);
-      const px = (point: Vector3): Vector2 => { const [x, y] = eye.look(minus(point, center)); return [width / 2 + scale * x, height / 2 - scale * y]; };
-      const base = center[1] - half[1], reach = max(half[0], half[2]);
-      p.path([-1, 0, 1].flatMap(n => [[[n, -1], [n, 1]], [[-1, n], [1, n]]]).map(line =>
-        gp.trail(line.map(([x, z]) => px([center[0] + x * reach, base, center[2] + z * reach])))).join(""), "#3a5a58", 0.8);
-      p.picture(seen.picture, 0, 0, width, height);
-      scaleBar(p, scale);
-      p.text(half.map(n => instruments.numberText(2 * n, { digits: 4 })).join(" × "), 12, 20, mint, 11, "start");
-      p.text([plural(parts, "part"), plural(triangles, "triangle"), ...(moves ? [plural(moves, "animation")] : [])].join(", "), width - 12, height - 11, low, 11, "end");
-      if (lacks.length) p.text(String(lacks[0]) + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), 12, 36, instruments.amber, 11, "start", width - 24);
-    });
-    if (seen) panel.onDrag(ui.action("look"), { follows: true });
-    return [
-      ui.ports(ui.fixed(width, height, panel), { output: "objects" }),
-      ui.textLine("file"),
-    ];
+  display(_, { objects, picture, lacks = [], parts = 0, moves = 0, triangles = 0, error }) {
+    const seen: ReturnType<typeof portrait> = objects && picture;
+    const board = preview(seen, false, busy() ? null : error, { base: seen ? seen.center[1] - seen.half[1] : 0 });
+    const counts = [plural(parts, "part"), plural(triangles, "triangle"), moves && plural(moves, "animation")];
+    if (seen) board.child(canvas(width, height, p => {
+      p.show(seen.half.map(n => words(2 * n)).join(" × "), 12, 6, width - 24, 18, { color: "#63edcd", size: 12, align: "start" });
+    }).absolute().inset(0));
+    return plate(
+      field("file"), board.ports({ output: "objects" }),
+      seen && readout(counts.filter(Boolean).join(" · "), { size: 13, color: "quiet" }),
+      !!lacks.length && readout(String(lacks[0]) + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), { color: "hand", size: 13 }),
+    );
   },
 });

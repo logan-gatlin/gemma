@@ -31,7 +31,7 @@ function handles(way: NonNullable<ReturnType<typeof guides>>, { at, right, up }:
     const [from, to] = key === "start" ? [0, ends.end] : [ends.start, 1], count = 400;
     let now = ends[key];
     return ({ dx, dy }: Pull) => {
-      if (!dx && !dy) return;
+      if (!dx && !dy) return ends[key];
       const hand = vectors.plus(spots[key], [dx, dy]);
       const points = Array.from({ length: count + 1 }, (_, i) => spot(from + (to - from) * i / count));
       const strides = points.slice(1).map(([x, y], i) => hypot(x - points[i][0], y - points[i][1])), long = strides.reduce((sum, n) => sum + n, 0);
@@ -53,7 +53,10 @@ function handles(way: NonNullable<ReturnType<typeof guides>>, { at, right, up }:
     return [{ at: spots.start, onDrag: { start } }, { at: spots.end, way: arrow, onDrag: { end } }];
   if (typeOf("end")) return [{ at: spots.start, onDrag: { start } }];
   if (typeOf("start")) return [{ at: spots.end, way: arrow, onDrag: { end } }];
-  const choose = memo((p: Pull) => vectors.dot([p.dx, p.dy], tangent) > 0 === ends.end - ends.start > 0.5 ? { start: start(p) } : { end: end(p) });
+  const choose = memo((p: Pull) => {
+    if (!p.dx && !p.dy) return ends;
+    return vectors.dot([p.dx, p.dy], tangent) > 0 === ends.end - ends.start > 0.5 ? { start: start(p) } : { end: end(p) };
+  });
   const onDrag: Sets = { start: p => choose(p).start, end: p => choose(p).end };
   return [{ at: spots.end, onDrag }];
 }

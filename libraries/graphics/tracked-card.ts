@@ -1,83 +1,57 @@
-import { gp, instruments, ui, type Face, type Numbers, type Picture, type Points, type Size, type Table, type Vector2, type Vector3 } from "@gemma/core";
-import { offer, work, workHeight, type About, type Working } from "./model-card.ts";
-import type { Part } from "./onnx-files.ts";
-
-const { amber, dim, ink, ivory, low, mint } = instruments, dark = "#0b1013c0", rim = 5, strip = 46;
-const { max, min, round } = Math;
-
-export const wide = 266, gap = 7, glass = { width: wide, height: 154 };
+import { gp, type Numbers, type Picture, type Points, type Vector2, type Vector3 } from "@gemma/core";
+import { canvas } from "@gemma/ui";
 
 export type Joints = Points<{ readonly position: Vector3 }>;
-export interface Figure { readonly list: Joints; readonly lit: Numbers; readonly tag: string }
-export interface Sheet {
-  readonly at: readonly Vector2[]; readonly names: readonly string[]; readonly seen: boolean; readonly picked: readonly string[];
-  readonly title: { readonly x: number; readonly y: number; readonly words: string; readonly name: string };
-}
+const wide = 304;
+export const glass = { width: wide, height: 176 };
+const back: Vector2[] = [[77, 152], [101, 138], [118, 120], [131, 102], [139, 84], [98, 84], [106, 56], [111, 38], [114, 20], [77, 78], [78, 49], [78, 30], [78, 12], [56, 83], [51, 55], [48, 37], [44, 20], [37, 94], [29, 74], [22, 58], [15, 42]];
+const drawn = [back, back.map(([x, y]): Vector2 => [wide - x, y])], dark = "#0b1013c0";
+const line = (chains: readonly Numbers[], at: readonly Vector2[]) => chains.map(chain => gp.trail(chain.map(i => at[i]))).join("");
 
-const spots = (list: Joints, size: Size) => {
-  const place = list.position, { at } = gp.fit(size, glass, rim);
-  return Array.from({ length: list.length }, (_, i) => at([place[3 * i], place[3 * i + 1]]));
-};
-const line = (chain: Numbers, at: readonly Vector2[]) => "M" + chain.map(i => at[i].map(n => n.toFixed(1)).join(" ")).join("L");
+interface Hand { readonly side: string; readonly names: readonly string[]; readonly seen: boolean }
+interface Figure { readonly list: Joints; readonly lit: Numbers; readonly tag: string }
 
-export function picture(image: Picture | null, figures: readonly Figure[], chains: readonly Numbers[], options: { readonly fault?: string }) {
-  return instruments.picturePanel(image, { ...glass, ...options, paint({ draw, path, text }) {
+export function picture(image: Picture | null, figures: readonly Figure[], chains: readonly Numbers[]) {
+  return canvas(wide, glass.height, p => {
+    p.rect(0, 0, wide, glass.height, "glass");
+    const frame = p.show(image, 5, 5, wide - 10, glass.height - 10);
     if (!image) return;
-    for (const { list, lit, tag } of figures) {
-      const at = spots(list, image), bones = chains.map(chain => line(chain, at)).join("");
-      path(bones, dark, 4);
-      path(bones, mint, 1.6);
-      for (const i of lit) {
-        draw.circle(...at[i], 4.6, { fill: dark });
-        draw.circle(...at[i], 3.4, { fill: amber });
+    p.rect(4, 4, wide - 8, glass.height - 8, {}, () => {
+      for (const { list, lit, tag } of figures) {
+        const at = Array.from({ length: list.length }, (_, i) => frame.at([list.position[3 * i], list.position[3 * i + 1]])), path = line(chains, at);
+        p.path(path, { stroke: dark, width: 4 });
+        p.path(path, { stroke: "cable", width: 1.6 });
+        for (const i of lit) p.circle(...at[i], 4.5, { fill: "hand", stroke: dark, width: 1.5 });
+        const [x, y] = gp.within([at[0][0], at[0][1] + 12], glass, 14);
+        p.circle(x, y, 8, "cable");
+        p.show(tag, x - 8, y - 8, 16, 16, { color: "#101c20", size: 12 });
       }
-      const [x, y] = at[0], left = max(rim, min(wide - rim - 16, x - 8)), top = max(rim, min(glass.height - rim - 15, y + 3));
-      draw.rect(left, top, 16, 15, { radius: 7.5, fill: mint });
-      text(tag, left + 8, top + 11.5, ink, 11.5);
-    }
-  } });
+    });
+  });
 }
 
-export function board(height: number, figures: readonly Sheet[], chains: readonly Numbers[]) {
-  const paper = instruments.face(wide, height, p => {
-    p.well(0, 0, wide, height);
-    for (const { at, names, title, seen, picked } of figures) {
-      p.path(chains.map(chain => line(chain, at)).join(""), seen ? low : dim, 1.8);
-      at.forEach(([x, y], i) => picked.includes(names[i]) ? p.lamp(true, x, y, 4.5, amber) : p.draw.circle(x, y, 3.6, { fill: "#20343a", stroke: seen ? ivory : low, strokeWidth: 1.4 }));
-      const whole = picked.includes(title.name);
-      p.draw.rect(title.x - 28, title.y - 14.5, 56, 20, { radius: 10, ...whole ? { fill: amber } : { stroke: dim, strokeWidth: 1.2 } });
-      p.text(title.words, title.x, title.y, whole ? ink : seen ? ivory : low, 13);
-    }
+export function board(hands: readonly Hand[], chains: readonly Numbers[], picked: readonly string[]) {
+  const toggle = (name: string) => ({ picks: picked.includes(name) ? picked.filter(other => other !== name) : [...picked, name] });
+  return canvas(wide, 198, p => {
+    p.rect(0, 0, wide, 198, "glass");
+    hands.forEach(({ side, names, seen }, i) => {
+      const at = drawn[i], name = side + " hand";
+      p.path(line(chains, at), { stroke: seen ? "cable" : "faint", width: 2 });
+      at.forEach(([x, y], j) => {
+        const lit = picked.includes(names[j]);
+        p.circle(x, y, 5, { fill: lit ? "hand" : "#101c20", stroke: lit ? "hand" : seen ? "bright" : "quiet", width: 1.6 });
+        p.circle(x, y, 9, { onPress: toggle(names[j]), cursor: "pointer" });
+      });
+      p.show(side, at[0][0] - 46, 162, 92, 29, { fill: picked.includes(name) ? "down" : "key", onPress: toggle(name) });
+    });
   });
-  const sheet = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
-  const key = (x: number, y: number, w: number, h: number, name: string) => sheet.child(gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(h / 2)
-    .hover(look => look.bg("#ffffff2b")).cursor("pointer").onPress(ui.action("toggle", name)));
-  for (const { at, names, title } of figures) {
-    at.forEach(([x, y], i) => key(x, y, 16, 16, names[i]));
-    key(title.x, title.y - 4.5, 56, 20, title.name);
-  }
-  return ui.fixed(wide, height, sheet);
 }
 
-const signed = (n: number) => `${round(n)}`.replace("-", "−");
-const words = (value: Joints | Vector2 | null) => value === null ? "—" : "position" in value ? `${value.length} points` : value.map(signed).join(", ");
-
-export const rack = (names: readonly string[], outputs: Table<Joints | Vector2 | null>) => names.map(name => {
-  const value = outputs[name], plate = instruments.face(wide, strip - 3, p => {
-    p.well(0, 0, wide, strip - 3);
-    p.cross(16, strip / 2 - 1.5, low, 4);
-    p.text(name, 32, 17, low, 12, "start", wide - 42);
-    p.text(words(value), 32, 34.5, value === null ? dim : mint, 14, "start", wide - 42);
-  });
-  const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
-    .hover(look => look.bg("#ffffff17")).cursor("pointer").onPress(ui.action("toggle", name)));
-  return instruments.mount(ui.fixed(wide, strip, row), {}, { [name]: (strip - 3) / 2 });
-});
-
-export const hint = (words: string) => ui.fixed(wide, 24, gp.row().sizeFull().justifyCenter().child(gp.text(words).fontSize(13).color(ink)));
-
-export function page(height: number, { busy, error }: Pick<Face, "busy" | "error">, last: Working, about: About, files: readonly Part[]) {
-  const running = busy && !!last.progress;
-  const panel = instruments.picturePanel(null, { width: wide, height: height - gap - workHeight, note: "", fault: !running && error || null, paint: p => offer(p, about) });
-  return [panel, work(last, { error, files, idle: !running, running, width: wide })];
+export function strip(name: string, value: Joints | Vector2 | null, picked: readonly string[]) {
+  return canvas(wide, 46, p => {
+    p.rect(0, 0, wide, 46, "glass");
+    p.show("×", 6, 6, 34, 34, { size: 20, fill: "key", onPress: { picks: picked.filter(other => other !== name) } });
+    p.show(name, 50, 4, wide - 60, 17, { color: "quiet", size: 12, align: "start" });
+    p.show(value && ("position" in value ? `${value.length} points` : value.map(Math.round).join(", ")), 50, 21, wide - 60, 21, { color: "cable", align: "start" });
+  }).ports({ output: name });
 }

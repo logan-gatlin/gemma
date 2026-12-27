@@ -1,7 +1,8 @@
-import { boolean, input, instruments, node, number, output, texture, ui, optional, address } from "@gemma/core";
+import { boolean, input, node, number, output, texture, optional, address } from "@gemma/core";
 import { clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 
-const width = 266, height = 172, rim = 10, foot = 22;
+const width = 266, height = 184, rim = 10, rail = height - 28;
 
 export default node({
   name: "Video", accent: "#7fb7e8",
@@ -27,21 +28,21 @@ export default node({
     const { seconds } = film, at = wrapped(momentOf(given), seconds, loop);
     return { image: at === null ? null : film.show(at), duration: seconds };
   },
-  display(context) {
-    const { error, outputs: { image, duration } } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const seconds = path && !error && duration || undefined;
-    const at = seconds === undefined ? null : wrapped(momentOf(context), seconds, loop);
-    const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
-      instruments.reelFoot(p, { width, base: height - 8, seconds, at });
-      if (at === null || !seconds || seconds < 0) return;
-      const long = width - 2 * rim, part = clamp(at / seconds), y = height - foot - 0.5;
-      p.line(rim, y, rim + long, y, "#3a4548", 2);
-      if (part) p.line(rim, y, rim + long * part, y, instruments[loop ? "amber" : "mint"], 2);
-    } });
-    return [
-      instruments.mount(panel, { time: height / 2 }, { image: height / 2, duration: height - 12 }),
-      ui.textLine("file"),
-      ui.select("loop"),
-    ];
+  display({ file, time, loop }, { image, duration, error }) {
+    const length = file && !error && duration, at = length ? wrapped(momentOf({ time }), length, loop) : null;
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      p.show(image, 5, 5, width - 10, length ? rail - 10 : height - 10);
+      if (!length) return;
+      p.show(length, width / 2, rail, width / 2 - rim, 26, { unit: "s", align: "end", color: "quiet", size: 13 });
+      if (at === null || length < 0) return;
+      const x = rim + (width - 2 * rim) * clamp(at / length), color = loop ? "hand" : "cable";
+      p.path([[rim, rail], [width - rim, rail]], { stroke: "faint", width: 2 });
+      p.path([[rim, rail], [x, rail]], { stroke: color, width: 2 });
+      p.circle(x, rail, 3, color);
+      p.show(clamp(at, 0, length), rim, rail, width / 2 - rim, 26, { unit: "s", align: "start", size: 13 });
+    });
+    return plate(panel.ports({ input: "time", output: "image", at: rail / 2 / height }).ports({ output: "duration", at: 1 - 15 / height }),
+      field("file"), field("loop"));
   },
 });

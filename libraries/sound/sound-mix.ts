@@ -23,7 +23,7 @@ function strip(name: string, lit: number, level?: number, levels?: Table<number>
     if (level === undefined) return;
     const from = placeOf(level), x = rim + from * span, change = (value: number) => ({ ...levels, [name]: value });
     const grip = { cursor: "ew-resize", onDrag: { levels({ dx }) {
-      if (!dx) return;
+      if (!dx) return levels;
       const at = moved(from, dx, 1 / span, { min: 0, max: 1, stops: [whole] });
       return change(at === whole ? 1 : Number(levelAt(at).toPrecision(4)));
     } } } satisfies Look;

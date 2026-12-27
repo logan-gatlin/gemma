@@ -46,7 +46,14 @@ impl Editor {
     pub(in crate::editor) fn end_drag(&mut self) {
         match self.drag.take() {
             Some(Drag::Move(carry)) => self.land(&carry),
-            Some(Drag::Control(_)) => _ = self.worker.begin_step(),
+            Some(Drag::Control(drag)) => {
+                self.drop_control(*drag);
+                self.worker.begin_step();
+                if self.settle_drags() {
+                    let layout = self.layout();
+                    self.worker.save_workspace(layout);
+                }
+            }
             _ => {}
         }
     }

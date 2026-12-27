@@ -29,6 +29,79 @@ pub use refusal::{Misplaced, Refusal};
 pub const NODE_GONE: &str = "That node is gone.";
 const GROUP_GONE: &str = "That group is gone.";
 
+#[derive(Clone)]
+enum Original {
+    Stored(Value),
+    Omitted(Option<Value>),
+}
+
+impl Original {
+    fn saved(&self) -> Option<&Value> {
+        match self {
+            Self::Stored(value) => Some(value),
+            Self::Omitted(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Starting(Arc<BTreeMap<String, BTreeMap<String, Original>>>);
+
+impl Starting {
+    fn remember(&mut self, node: &Node, key: &str, specs: &Interfaces) {
+        if self
+            .0
+            .get(&node.id)
+            .is_some_and(|keys| keys.contains_key(key))
+        {
+            return;
+        }
+        let original = match node.config.get(key) {
+            Some(value) => Original::Stored(value.clone()),
+            None => Original::Omitted(
+                specs
+                    .get(&node.id)
+                    .and_then(|spec| spec.written(key))
+                    .cloned(),
+            ),
+        };
+        let entries = Arc::make_mut(&mut self.0)
+            .entry(node.id.clone())
+            .or_default();
+        entries.insert(key.to_owned(), original);
+    }
+
+    fn write(&mut self, node: &mut Node, key: String, value: Value, specs: &Interfaces) {
+        self.remember(node, &key, specs);
+        if matches!(&self.0[&node.id][&key], Original::Omitted(Some(old)) if old == &value) {
+            node.config.shift_remove(&key);
+        } else {
+            node.config.insert(key, value);
+        }
+    }
+
+    pub fn restore(&self, node: &mut Node) {
+        if let Some(keys) = self.0.get(&node.id) {
+            for (key, first) in keys {
+                if let Some(value) = first.saved() {
+                    node.config.insert(key.clone(), value.clone());
+                } else {
+                    node.config.shift_remove(key);
+                }
+            }
+        }
+    }
+
+    pub fn changed(&self, snapshot: &super::worker::Snapshot) -> bool {
+        self.0.iter().any(|(id, keys)| {
+            snapshot.node(id).is_some_and(|node| {
+                keys.iter()
+                    .any(|(key, first)| node.config.get(key) != first.saved())
+            })
+        })
+    }
+}
+
 pub struct Document {
     pub live: LiveGraph,
     pub graph: Graph,
@@ -671,10 +744,15 @@ impl Document {
 
     pub fn set(&mut self, id: &str, values: Values) -> Result<Vec<String>, Refusal> {
         let free = vec![];
-        self.change(id, gemma::Deed { values, free })
+        self.change(id, gemma::Deed { values, free }, None)
     }
 
-    pub fn change(&mut self, id: &str, deed: gemma::Deed) -> Result<Vec<String>, Refusal> {
+    pub(super) fn change(
+        &mut self,
+        id: &str,
+        deed: gemma::Deed,
+        mut start: Option<&mut Starting>,
+    ) -> Result<Vec<String>, Refusal> {
         let gemma::Deed { values, free } = deed;
         if values.is_empty() && free.is_empty() {
             return Ok(vec![]);
@@ -696,13 +774,25 @@ impl Document {
                 let misfits = self.live.misfits(&node.kind, &config);
                 let misfits = misfits.map_err(|error| self.failure(error))?;
                 if !misfits.contains(&end.port) {
-                    node.config = config;
+                    if let Some(start) = start.as_deref_mut() {
+                        start.write(
+                            node,
+                            end.port.clone(),
+                            value.clone(),
+                            self.live.interfaces(),
+                        );
+                    } else {
+                        node.config = config;
+                    }
                     changed.push(end.node.clone());
                 }
             }
         }
         let node = &mut graph.nodes[at];
         for name in free {
+            if let Some(start) = start.as_deref_mut() {
+                start.remember(node, &name, self.live.interfaces());
+            }
             node.config.shift_remove(&name);
             let mut groups = self.live.interfaces()[id].groups.values();
             let Some(group) = groups.find(|group| group.members.contains(&name)) else {
@@ -713,7 +803,13 @@ impl Document {
             }
             node.open.remove(&name);
         }
-        node.config.extend(values);
+        for (key, value) in values {
+            if let Some(start) = start.as_deref_mut() {
+                start.write(node, key, value, self.live.interfaces());
+            } else {
+                node.config.insert(key, value);
+            }
+        }
         self.commit_with(graph, &changed, &[])?;
         Ok(changed)
     }

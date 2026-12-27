@@ -8,7 +8,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   type Sort = "color" | "choice" | "number" | "vector" | "text" | "screen" | "words";
   type Spot = ReturnType<typeof spotOf>;
   type Making = (spot: Spot, label: string, width: number, height: number | undefined, own: Writing, dress: Dress) => Made;
-  const line = fieldSize.height, tall = 22, usual = fieldSize.width;
+  const leastPane = 56, line = fieldSize.height, tall = 22, usual = fieldSize.width;
 
   const inside = (kinds: readonly Kind[], [step, ...rest]: readonly string[]): readonly Kind[] =>
     step === undefined ? kinds : inside(kinds.flatMap(kind => kind.type === "vector" ? [{ ...kind, type: "number", names: undefined } as Kind] : members(kind.fields?.[step] ?? kind.items)), rest);
@@ -73,11 +73,11 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
         if (label) paintLabel(p.draw, paneEdge, height / 2 + 0.364 * labelSize, label);
         p.lamp(value, width - 17, height / 2);
       }).build(width, height));
-      const keys = ui.select(output ? ">" + key : key, { options, labels, label, width });
+      const keys = stripOf(output ? ">" + key : key, { options, labels, label, width });
       return select({ ...keys, ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
     },
     text(spot, label, width, height, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {
-      const { rows, language, help } = { ...spot.kinds.find(({ type }) => type === "string"), ...given(own) } as Shape, press = spot.output || spot.path ? undefined : chosen(spot.key);
+      const { rows, language, help } = { ...spot.kinds.find(({ type }) => type === "string"), ...given(own) } as Shape, press = spot.output || spot.path ? undefined : chosen(spot.key, Reflect.get(own, Symbol.for("gemma.picker")));
       if ((rows || language || help) && !spot.output && !spot.path) {
         const shows = Reflect.get(own, Symbol.for("gemma.clipboard"));
         const words = writing(spot.key, shows ? label : label || currentCard().label(spot.key), { rows, language, help, hint });
@@ -86,7 +86,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       }
       const single = singleAddress(spot.kinds[0]);
       if (single) {
-        const keys = ui.select(spot.key, { ...single, label, width });
+        const keys = stripOf(spot.key, { ...single, label, width });
         return select({ ...keys, inset: besides(keys, width) }, spot.value ?? "", spot.driven) as Made;
       }
       const made = pane(printedText(spot.value, spot.kinds[0]) ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") });
@@ -194,7 +194,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     const { side, gap, strip } = colors, usual = side + gap + strip;
     return elastic(usual, (width, height) => {
       const scale = Math.min(width / usual, (height ?? Infinity) / side), high = side * scale, left = (width - usual * scale) / 2;
-      const [dial, bar] = colors.mixing(shade, part => !driven && ui.action("$gemma.color", given({ binding: key, part, path: at || undefined, scale })), wired);
+      const [dial, bar] = colors.mixing(shade, part => !driven && press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at || undefined, scale }) }), wired);
       return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
     }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
   };

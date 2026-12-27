@@ -941,7 +941,7 @@ impl Board {
 
     fn press(&mut self, row: usize, key: usize) -> Option<Value> {
         let face = self.face();
-        let keys = controls(&face["widgets"][0]["face"]["children"][row], "press");
+        let keys = controls(&face["card"]["face"]["children"][row], "press");
         let (name, _) = *keys.get(key)?;
         Some(self.act(name, json!({"gesture":"press","begin":true})))
     }
@@ -977,13 +977,13 @@ const STILL: [f64; 2] = [0., 0.];
 async fn quick_presses_on_the_scale_of_a_board_all_count() {
     let graph = json!({"nodes":{"n":{"kind":"shape"}}});
     let mut hand = Board::new(&["shape"], graph, STILL).await;
-    let press = |by: i32| {
-        let data = json!({"binding":"square","values":[100, 200, 500],"by":by,"from":100});
-        let event = json!({"gesture":"press","begin":true,"data":data});
-        hand.act("$gemma.step", event);
+    let face = hand.face();
+    let keys = controls(&face["card"]["face"]["children"][0], "press");
+    let press = |index: usize| {
+        hand.act(keys[index].0, json!({"gesture":"press","begin":true}));
         hand.setting("square").clone()
     };
-    assert_eq!([1, 1, 1, -1].map(press), [200, 500, 500, 200]);
+    assert_eq!([0, 0, 0, 1].map(press), [200, 500, 1000, 500]);
 }
 
 #[tokio::test]

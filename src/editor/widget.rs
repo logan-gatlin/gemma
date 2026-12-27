@@ -1,6 +1,6 @@
 use super::{
-    layout::{Anchor, FIELD, PREVIEW_ROWS},
-    surface::{Primitive, Root, Surface},
+    layout::{FIELD, PREVIEW_ROWS},
+    surface::{Primitive, Root},
 };
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -111,31 +111,6 @@ impl Language {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Align {
-    Start,
-    Center,
-    End,
-}
-
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Justify {
-    Start,
-    Center,
-    End,
-    Between,
-}
-
-#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Packing {
-    pub gap: Option<u16>,
-    pub align: Option<Align>,
-    pub justify: Option<Justify>,
-}
-
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct LongText {
     pub binding: String,
@@ -149,162 +124,43 @@ pub struct LongText {
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Widget {
-    Surface(Surface),
-    Card {
-        root: Root,
-        face: Option<Root>,
-    },
-    TextEditor(LongText),
-    Ports {
-        widget: Box<Widget>,
-        ends: Vec<Anchor>,
-    },
-    Row {
-        children: Vec<Widget>,
-        #[serde(flatten)]
-        packing: Packing,
-    },
-    Column {
-        children: Vec<Widget>,
-        #[serde(flatten)]
-        packing: Packing,
-    },
+#[serde(deny_unknown_fields)]
+pub struct Card {
+    pub root: Root,
+    pub face: Option<Root>,
 }
 
-impl Widget {
-    pub fn content(&self) -> &Self {
-        let mut inner = self;
-        while let Self::Ports { widget, .. } = inner {
-            inner = widget;
-        }
-        inner
-    }
-
-    pub fn unused(&self, spec: &gemma::Interface) -> bool {
-        let mut inner = self;
-        let mut ports = 0;
-        while let Self::Ports { widget, ends } = inner {
-            let used = |end: &Anchor| {
-                let input = end.input.as_ref();
-                end.output.is_some() || input.is_some_and(|key| !spec.covers(true, key))
-            };
-            if ends.iter().any(used) {
-                return false;
-            }
-            ports += ends.len();
-            inner = widget;
-        }
-        ports > 0
-            || matches!(inner, Self::Surface(surface) if surface.unused)
-            || self.binding().is_some_and(|key| spec.unused.contains(key))
-    }
-
-    pub fn parts(&self) -> Option<&[Self]> {
-        match self.content() {
-            Self::Row { children, .. } | Self::Column { children, .. } => Some(children),
-            _ => None,
-        }
-    }
-
-    pub fn binding(&self) -> Option<&str> {
-        use Widget::*;
-        match self {
-            Surface(s) => s.binding.as_deref(),
-            TextEditor(sheet) => Some(&sheet.binding),
-            _ => None,
-        }
-    }
-
-    pub fn label(&self) -> Option<&str> {
-        match self {
-            Self::Surface(s) => s.label.as_deref(),
-            Self::TextEditor(sheet) => sheet.label.as_deref(),
-            _ => None,
-        }
-    }
-
-    pub fn visit_surfaces(&self, f: &mut impl FnMut(&Primitive)) {
-        match self {
-            Self::Surface(s) => s.root.visit(f),
-            Self::Card { root, face } => {
-                root.visit(f);
-                face.iter().for_each(|face| face.visit(f));
-            }
-            Self::Ports { widget, .. } => widget.visit_surfaces(f),
-            Self::Row { children, .. } | Self::Column { children, .. } => {
-                children.iter().for_each(|child| child.visit_surfaces(f));
-            }
-            _ => {}
+impl Card {
+    pub fn visit(&self, f: &mut impl FnMut(&Primitive)) {
+        self.root.visit(f);
+        if let Some(face) = &self.face {
+            face.visit(f);
         }
     }
 
     pub fn holds(&self, input: &str) -> bool {
-        let here = |anchors: &[Anchor]| anchors.iter().any(|a| a.input.as_deref() == Some(input));
-        let inside = |root: &Primitive| {
-            let mut held = false;
-            root.visit(&mut |element| {
-                let port = element.port.as_ref();
-                held |= here(&element.anchors);
-                held |= port.is_some_and(|port| port.input && port.name == input);
-            });
-            held
-        };
-        match self {
-            Self::Surface(s) => inside(&s.root),
-            Self::Card { root, face } => inside(root) || face.iter().any(|face| inside(face)),
-            Self::Ports { widget, ends } => here(ends) || widget.holds(input),
-            Self::Row { children, .. } | Self::Column { children, .. } => {
-                children.iter().any(|child| child.holds(input))
-            }
-            Self::TextEditor(_) => false,
-        }
+        let mut held = false;
+        self.visit(&mut |part| {
+            held |= part
+                .anchors
+                .iter()
+                .any(|a| a.input.as_deref() == Some(input))
+                || part
+                    .port
+                    .as_ref()
+                    .is_some_and(|port| port.input && port.name == input);
+        });
+        held
     }
 
     pub fn same_layout(&self, next: &Self) -> bool {
-        use Widget::*;
-        match (self, next) {
-            (Surface(a), Surface(b)) => {
-                a.width == b.width
-                    && a.height == b.height
-                    && a.grow == b.grow
-                    && ((!a.root.has_ports() && !b.root.has_ports()) || a.root.same_layout(&b.root))
-            }
-            (Card { root: a, face: x }, Card { root: b, face: y }) => {
-                a.corner() == b.corner()
-                    && a.same_layout(b)
-                    && x.is_some() == y.is_some()
-                    && x.iter().zip(y).all(|(x, y)| x.same_layout(y))
-            }
-            (Ports { widget: a, ends: x }, Ports { widget: b, ends: y }) => {
-                x == y && a.same_layout(b)
-            }
-            (
-                Row {
-                    children: a,
-                    packing: x,
-                },
-                Row {
-                    children: b,
-                    packing: y,
-                },
-            )
-            | (
-                Column {
-                    children: a,
-                    packing: x,
-                },
-                Column {
-                    children: b,
-                    packing: y,
-                },
-            ) => x == y && same_layout(a, b),
-            _ => self == next,
-        }
+        self.root.corner() == next.root.corner()
+            && self.root.same_layout(&next.root)
+            && self.face.is_some() == next.face.is_some()
+            && self
+                .face
+                .iter()
+                .zip(&next.face)
+                .all(|(a, b)| a.same_layout(b))
     }
-}
-
-pub(super) fn same_layout(a: &[Widget], b: &[Widget]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(left, right)| left.same_layout(right))
 }

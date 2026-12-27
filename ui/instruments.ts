@@ -1,3 +1,33 @@
+type Metal = "steel" | "brass";
+interface Figure { readonly key?: string; readonly x?: number; readonly y?: number; readonly width?: number; readonly size?: number; readonly color?: string; readonly digits?: number }
+interface Tools extends Size {
+  readonly draw: Paper;
+  text(words: string | number, x: number, y: number, color?: string, size?: number, align?: Align, room?: number, bold?: boolean): void;
+  note(words: string | Off, options?: { readonly x?: number; readonly y?: number; readonly room?: number; readonly color?: string }): void;
+  number(value: number | null, options?: Figure & { readonly format?: Limits["format"]; readonly unit?: string; readonly label?: string; readonly align?: Align; readonly peers?: readonly number[] }): void;
+  value(value: unknown, options: Figure & { readonly x: number; readonly y: number; readonly width: number; readonly height?: number; readonly shape?: Kind }): void;
+  picture(picture: PictureSource, x: number, y: number, width: number, height: number, look?: { readonly align?: Align; readonly opacity?: number; readonly backed?: boolean }): void;
+  swatch(color: Color, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number; readonly shadow?: Shadow }): void;
+  wave(shape: (at: number) => number, x: number, y: number, width: number, height: number, color: string, weight?: number): void;
+  path(d: string, color: string, width?: number, fill?: string): void;
+  line(x1: number, y1: number, x2: number, y2: number, color: string, width?: number): void;
+  cross(x: number, y: number, color: string, r?: number): void;
+  head(x: number, y: number, angle: number, color: string): void;
+  ways(x: number, y: number, r: number, color: string): void;
+  lamp(value: unknown, x: number, y: number, radius?: number, color?: string): void;
+  well(x: number, y: number, width: number, height: number, radius?: number): void;
+  slip(x: number, y: number, width: number, height: number, radius?: number): void;
+  opening(x: number, y: number, width: number, height: number, look?: { readonly radius?: number; readonly fill?: Paint }): void;
+  cast(lift: number): Shadow;
+  rod(x1: number, y1: number, x2: number, y2: number, width: number, metal?: Metal): void;
+  wire(d: string, width: number, metal?: Metal): void;
+  disc(x: number, y: number, r: number, metal?: Metal, look?: { readonly shadow?: boolean }): void;
+  screw(x: number, y: number, r?: number): void;
+  driven(d: string): void;
+  handle(x: number, y: number, width: number, height: number, radius: number, locked: boolean, color?: string): string;
+  bead(x: number, y: number, r: number, locked: boolean, color?: string): string;
+}
+
 interface PaneLook extends Pane, Digits {
   readonly key?: string; readonly sign?: readonly Command[]; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly hint?: string; readonly press?: Press; readonly format?: string;
   readonly peers?: Numbers; readonly shape?: Kind; readonly wrong?: boolean; readonly bare?: boolean; readonly color?: string; readonly align?: Align;
@@ -8,13 +38,13 @@ interface Row extends Omit<PaneLook, "color"> {
 }
 const knobSize = 82;
 const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace } = (() => {
-  const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00", wrongInk = "#b92a1a";
+  const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red } = host, paper = "#f1ecdb", odd = "#b04e00", wrongInk = "#b92a1a";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
-  type Axes = Instruments["axisInk"];
+  type Axes = readonly [string, string, string];
   const axisInk: Axes = ["#a53527", "#17623a", "#19538e"], axisGlow: Axes = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
   const clamp = (n: number) => Math.max(0, Math.min(1, n));
-  const travel: Instruments["travel"] = (key, target, ms = 300, state = target) => {
+  const travel = (key: string, target: number, ms = 300, state: unknown = target) => {
     if (!Number.isFinite(target) || !Number.isFinite(ms) || ms < 0)
       throw RangeError("Expected a finite position and nonnegative travel time");
     const frame = current().motion;
@@ -40,12 +70,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
   };
 
   const tint = (color: string, fraction: number) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
-  const sample = (context: Face, key: string) => {
-    const port = portNamed(context, key);
-    return port?.connected ? port.value : context.config[key] ?? null;
-  };
-  const samples = (context: Face, keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, sample(context, key)]));
-
   function well(draw: Paper, x: number, y: number, w: number, h: number, r = corners.display) {
     draw.rect(x, y, w, h, { radius: r, fill: linear("#676d6e", "#ffffff") });
     draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: r - 1, fill: linear("#090f10", "#323c3d") });
@@ -87,46 +111,15 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     const text: Tools["text"] = (value, x, y, color = ivory, size = 14, align = "middle", space, bold = true) => {
       draw.text(value, x, y, { size, color, align, bold, ...(space && { maxWidth: space }) });
     };
-    const rail: Tools["rail"] = (x, y, w, h, share, at, [groove, thumb] = ["#0b1416", "#8fa3a6"]) => {
-      const long = Math.max(w, h), part = Math.max(18, long * share), start = (long - part) * at;
-      draw.rect(x, y, w, h, { radius: 4, fill: groove });
-      const place: Vector4 = h > w ? [x + 1, y + start, w - 2, part] : [x + start, y + 1, part, h - 2];
-      draw.rect(...place, { radius: 3, fill: thumb });
-    };
     const note: Tools["note"] = (words, { x = width / 2, y = height / 2, room = width - 16, color } = {}) => {
       if (!words || words === "—" && x === width / 2 && waits(p, y, room, color ?? low)) return;
       text(words, x, y + 4.5, color ?? (words === "—" ? dim : low), 13, "middle", room);
     };
-    const veil: Tools["veil"] = ({ y = 0, height: h = height, ground = glass } = {}) =>
-      draw.rect(1, y + 1, width - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
     const path: Tools["path"] = (d, stroke, strokeWidth = 2, fill) => draw.path(d, {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
     });
     const line: Tools["line"] = (x1, y1, x2, y2, color, width = 1) => draw.line(x1, y1, x2, y2, { color, width, round: true });
     const cross: Tools["cross"] = (x, y, color, r = 3) => path(`M${x - r} ${y - r}l${2 * r} ${2 * r}M${x + r} ${y - r}l${-2 * r} ${2 * r}`, color, 1.6);
-    const plus: Tools["plus"] = (x, y, color, r = 5) => path(`M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`, color, 1.8);
-    const guide: Tools["guide"] = (d, color, weight = 1.6) => {
-      path(d, "#0b1013b0", weight + 2);
-      path(d, color, weight);
-    };
-    const trace: Tools["trace"] = (d, color, weight = 2) => {
-      path(d, color + "25", weight + 3);
-      path(d, color, weight);
-    };
-    const graticule: Tools["graticule"] = (x1, y1, x2, y2, cols, rows) => {
-      let lines = "";
-      for (let i = 0; i <= cols; i++) lines += `M${x1 + (x2 - x1) * i / cols} ${y1}V${y2}`;
-      for (let i = 0; i <= rows; i++) lines += `M${x1} ${y1 + (y2 - y1) * i / rows}H${x2}`;
-      path(lines, grid, 0.8);
-    };
-    const span: Tools["span"] = (x1, y1, x2, y2, color, hole = 0) => {
-      const long = Math.hypot(x2 - x1, y2 - y1), half = (long - hole) / 2;
-      if (long <= 14) return;
-      const at = (along: number, out: number) => `${x1 + (along * (x2 - x1) - out * (y2 - y1)) / long} ${y1 + (along * (y2 - y1) + out * (x2 - x1)) / long}`;
-      const tips = [3, long - 3].map(tip => [-2.5, 0, 2.5].map((out): Vector2 => [out ? tip + (tip === 3 ? 3 : -3) : tip, out]));
-      const lines: Vector2[][] = [[[3, 0], [half, 0]], [[long - half, 0], [long - 3, 0]], ...tips];
-      path(lines.map(points => "M" + points.map(point => at(...point)).join("L")).join(""), color, 1.2);
-    };
     const head: Tools["head"] = (x, y, angle, color) => {
       const [c, s] = [Math.cos(angle), Math.sin(angle)], at = (along: number, out: number) => `${(x + along * c - out * s).toFixed(2)} ${(y + along * s + out * c).toFixed(2)}`;
       const shape = `M${at(0, -3.6)}L${at(5, 0)}L${at(0, 3.6)}Z`;
@@ -135,7 +128,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     };
     const ways: Tools["ways"] = (x, y, r, color) => [1, -1].forEach(side => head(x + side * (r + 2.5), y, side > 0 ? 0 : Math.PI, color));
     const tools = {
-      draw, width, height, text, note, rail, veil, path, line, cross, plus, guide, trace, graticule, span, head, ways,
+      draw, width, height, text, note, path, line, cross, head, ways,
       number: (value: number | null, options?: Parameters<Tools["number"]>[1]) => paintNumber({ draw, width, height }, value, options),
       lamp: (...args: Parameters<Tools["lamp"]>) => lamp(draw, ...args),
       well: (...args: Parameters<Tools["well"]>) => well(draw, ...args),
@@ -158,18 +151,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       line(9.8, 14, 18.2, 14, "#252c30", 2.5);
     }).build(28, 28).canvas;
   }
-
-  const screen = (height: number, paint: (p: Tools) => void, width = fieldSize.width) => ui.fixed(width, height, face(width, height, p => {
-    p.well(0, 0, width, height);
-    paint(p);
-  }));
-
-  const mount: Instruments["mount"] = (slot, inputs, outputs = {}) => {
-    let part = slot as Widget;
-    for (const [input, y] of Object.entries(inputs)) part = ui.ports(part, { input, at: y / slot.height });
-    for (const [output, y] of Object.entries(outputs)) part = ui.ports(part, { output, at: y / slot.height });
-    return part;
-  };
 
   function round(min?: number, max?: number, x = 41, y = x) {
     const ends = min != null && max != null ? { min, long: max - min } : null, bounded = !!ends, size = 2 * x, { PI } = Math;
@@ -228,14 +209,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       p.line(...point(angle, bounded ? r - 9 : 6), ...point(angle, r - 4), mint, 2.6);
     }).locked();
   }
-  const knob = (binding: string, value: number | null, [min, max]: Span, rules: Limits) => knobFace(value, [min, max]).cursor("ns-resize").onDrag(press("scrub", { binding, rules: numberRules({ ...rules, min, max }) }));
-  function grip([x, y]: Vector2, action?: string | Off, data?: unknown, size: number | Vector2 = 24) {
-    const [w, h] = typeof size === "number" ? [size, size] : size;
-    const spot = gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(w === h ? w / 2 : 4)
-      .hover(look => look.bg(gp.fade(amber, 0.25)));
-    return action === undefined ? spot.cursor("grab") : spot.onDrag(action && ui.action(action, data));
-  }
-
   function gauge({ draw, line }: Tools, x: number, y: number, w: number, h: number, share: number, from = 0) {
     const tall = h > w;
     draw.rect(x, y, w, h, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
@@ -248,27 +221,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     const place: Vector4 = tall ? [x + 4, y + 2 + full * (1 - Math.max(share, from)), 7, long] : [x + 2 + full * Math.min(share, from), y + 3, long, 5];
     if (long) draw.rect(...place, { radius: 1.5, fill: mint });
   }
-
-  const hexColor = (value: unknown) => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite)
-    ? gp.hex(value.slice(0, 3)) : null;
-  const track = { width: 264, height: 44, x: 16, y: 15, w: 176, meter: 34 };
-  const fader: Instruments["fader"] = ({ at, text = "—", live = false, off = false, mark, meter, drag }) => {
-    const { width, height, x, y, w } = track, wide = 15, tall = 23, color = live ? mint : amber;
-    const panel = face(width, height, p => {
-      const { draw, line } = p;
-      p.well(0, 0, width, height);
-      draw.rect(x - 3, y - 2.5, w + 6, 5, { radius: 2.5, fill: "#070c0d" });
-      for (const t of [0, 0.25, 0.5, 1, ...(mark ? [mark] : [])]) line(x + w * t, y + 8, x + w * t, y + (t === mark ? 13 : 11), t === mark ? low : dim, t === mark ? 1.6 : 1);
-      meter?.(p, track);
-      if (at === undefined) return;
-      p.text(text, width - 13, height / 2 + 5, off ? low : color, 14, "end");
-      const middle = x + w * at;
-      if (live) return draw.rect(x - 2, y - 1.5, w * at + 2, 3, { radius: 1.5, fill: mint });
-      draw.rect(middle - wide / 2, y - tall / 2, wide, tall, { radius: 3, fill: linear("#fbfaf3", "#a9afaa"), shadow: p.cast(2) });
-      draw.rect(middle - 1.2, y - tall / 2 + 2, 2.4, tall - 4, { fill: color });
-    });
-    return ui.fixed(width, height, at === undefined ? panel : panel.cursor("ew-resize").onDrag(!live && drag));
-  };
 
   const edge = paneEdge, grounds = {
     glass: { cut: well, ink: mint, quiet: low, axes: axisGlow, marks: ["#48605e", low], needle: mint },
@@ -342,48 +294,17 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
           position: "Absolute", inset: { left: 100 * from / width + "%", top: length(0), bottom: length(0) },
           size: { width: 100 * (to - from) / width + "%" }, mouse_cursor: "ResizeLeftRight",
         },
-        drag: { ...ui.slide(field.binding, { min, max, step: field.rules?.step ?? (whole ? 1 : (max - min) / 100), format: whole ? "integer" : "default" }), path: field.path },
+        drag: { type: "slide", binding: field.binding, rules: rulesOf(field.binding, { min, max, step: field.rules?.step ?? (whole ? 1 : (max - min) / 100), format: whole ? "integer" : "default" }), path: field.path },
       });
     }
-    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...back, ...text, children, ...(field === null && { locked: true }) } };
-  }
-  const ledger: Instruments["ledger"] = (edits, width, height, { strip, rules, paint }) => {
-    const touched = "#292e3212", sheet = face(width, height, p => {
-      p.slip(0, 0, width, height);
-      p.draw.rect(...strip, { fill: paper });
-      for (const at of rules) p.line(...at, "#d3cdb8");
-      paint(p);
-    });
-    const whole = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
-    const put = (element: Box, x: number, y: number, w: number, h: number) => whole.child(element.absolute().left(x).top(y).size(w, h));
-    const cell: Ledger["cell"] = (box, text, edit, { color = ink, size = 14, side, format } = {}) => put(gp.text(text).paddingX(7).rounded(3).fontSize(size).color(color).truncate()
-      .style({ ...(color === odd && { bg: gp.fade(amber, 0.25) }), text: { line_height: length(box[3]), ...(side && { text_align: side }) } })
-      .hover(look => look.bg(touched)).edit(edits.binding, { ...edit, action: edits.action, ...format && { format, words: true } }), ...box);
-    return {
-      whole, put, cell,
-      name: (box, name, title, edit, look) => cell(box, name || title, edit, { ...look, color: !name ? "#7b8584" : name === title ? ink : odd }),
-      key: (box, press) => put(gp.div().rounded(3).hover(look => look.bg(touched)).onPress(press), ...box),
-    };
-  };
-  const inlay: Instruments["inlay"] = (key, value, look) =>
-    new Element(pane(value, { binding: key, path: "", rules: rulesOf(key, {}) }, { ...look, key }).root).size(look.width, look.height);
-  function encoder(context: Face, key: string, { value = sample(context, key) as number | null, span, ...rules }: Parameters<Instruments["encoder"]>[2] = {}) {
-    const { min, max } = rulesOf(key, rules), ends = span ?? numeric(key)?.span ?? [min, max], held = { ...rules, from: isNumber(value) ? value : undefined };
-    return ui.row([
-      ui.fixed(knobSize, knobSize, portNamed(context, key)?.connected ? dialFace(value, ends) : knob(key, value, ends, held)),
-      ui.number(key, { ...held, label: "", width: 123, height: 43, size: 22 }),
-    ]);
-  }
-  function addInput(input: string): Ported {
-    return ui.ports(ui.field(gp.row()), { input });
+    return { width, height, root: { ...back, ...text, children, ...(field === null && { locked: true }) } };
   }
   function crossKey(press: Press | Sets, width: number, height: number) {
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
       .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
-  type Ledger = ReturnType<Instruments["ledger"]>;
   return { pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace, instruments: Object.freeze({
-    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample: sample as Instruments["sample"], samples: samples as Instruments["samples"], travel, glow, colorHex: hexColor,
-    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
-  } satisfies Instruments) };
+    ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, travel, glow,
+    face, numberText, crossKey, gauge, ...panels, ...prints,
+  }) };
 })();

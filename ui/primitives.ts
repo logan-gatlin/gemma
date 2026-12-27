@@ -213,11 +213,8 @@ class Element implements Box {
     this.data.press = joins ? { ...action, joins } : action;
     return this;
   }
-  onRightPress(action: Press | Sets) {
-    if (!isPress(action)) return this.#answers("rightPress", action);
-    if (action.type !== "action") throw TypeError("Right presses require a named action");
-    this.data.rightPress = action;
-    return this;
+  onRightPress(action: Sets) {
+    return this.#answers("rightPress", action);
   }
   onDrag(action: Press | Sets | Off, { follows }: { readonly follows?: boolean } = {}) {
     if (!action) return this.locked();
@@ -225,11 +222,11 @@ class Element implements Box {
     this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
-  edit(name: string, { path, below, next, previous, action, text, hint, rows, help, language, ...own }: Edit = {}) {
+  edit(name: string, { path, below, next, previous, text, hint, rows, help, language, ...own }: Edit = {}) {
     const place = placeOf(name), { key: binding } = place;
     path ??= place.path;
     below ??= belowOf(place);
-    if (!path && !action && (rows || language || help)) {
+    if (!path && (rows || language || help)) {
       this.data.words = writing(binding, currentCard().label(binding), { rows, language, help, hint });
       delete this.data.text;
       return this;
@@ -239,9 +236,9 @@ class Element implements Box {
       this.color(host.legend);
       text = "";
     }
-    const to = (path?: Path) => path && writePath(path), ruled = Object.keys(given(own)).length || text === undefined && !action && numeric(named(binding), path);
+    const to = (path?: Path) => path && writePath(path), ruled = Object.keys(given(own)).length || text === undefined && numeric(named(binding), path);
     this.data.edit = given({
-      binding, path: to(path), below: to(below), next: to(next), previous: to(previous), action, text,
+      binding, path: to(path), below: to(below), next: to(next), previous: to(previous), text,
       rules: ruled ? rulesOf(named(binding), { path, ...own }) : undefined,
     });
     return this;

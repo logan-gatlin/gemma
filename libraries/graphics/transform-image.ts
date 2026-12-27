@@ -88,6 +88,7 @@ export default node({
       const knob = inside(on(angle)), [u, v] = minus(knob, middle), rail = locked ? "cable" : "bright";
       const move: Sets = { transform: ({ dx, dy }) => ({ ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] }) };
       const turn: Sets = { transform: ({ dx, dy }) => {
+        if (!dx && !dy) return through;
         const by = atan2(-v - dy, u + dx) - atan2(-v, u);
         return rotated(through, moved(rotation, by * 180 / PI, 1, { stops: 45 }));
       } };
@@ -102,7 +103,7 @@ export default node({
           if (reach < 20 || hypot(...minus(pin, knob)) < 18) return;
           if (hypot(...minus(corners[i], origin)) < near) p.path([pin, corners[i]], { stroke: rail, opacity: 0.65 });
           grip(p, pin, { transform: ({ dx, dy }) => scale && (dx || dy)
-            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : undefined });
+            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : through });
         });
         if (!tiny) grip(p, middle, move, true);
         p.path(`M${gp.point(on(angle + 0.65))}A${ring} ${ring} 0 0 1 ${gp.point(on(angle - 0.65))}`, { stroke: locked ? "cable" : "fault", width: 2.5 });

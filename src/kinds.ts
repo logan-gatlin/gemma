@@ -46,7 +46,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "actions", "execute", "speaker", "saves", "downloads", "ahead", "instead", "types",
+    "display", "execute", "speaker", "saves", "downloads", "ahead", "instead",
   ];
 
   function checkKey(key: string) {
@@ -363,10 +363,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     const generator = Object.prototype.toString.call(execute) === "[object AsyncGeneratorFunction]", background = generator || isAsync(execute);
     if (background) for (const flag in barred) if ((definition as Table<unknown>)[flag]) fail(flag, barred[flag]);
     if (display !== null && typeof display !== "function") fail("display", "expected a function that gives the card");
-    const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
-      if (typeof handler !== "function") fail(path, "expected an action handler");
-      return handler;
-    });
     const open = typeof settings === "function" || typeof inputs === "function";
     function declaring<T>(given: Config | ((values: Config) => Config), form: Form): (values: Config) => T {
       const whole = (ports: Config) => portsOf(ports, form, slotOf) as T;
@@ -380,7 +376,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, display, actions, accent, speaker, saves, ahead,
+      execute, display, accent, speaker, saves, ahead,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;

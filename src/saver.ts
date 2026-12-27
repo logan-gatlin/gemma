@@ -117,6 +117,7 @@ export default (api: Surroundings) => {
   }
 
   function tend(take: Take) {
+    if (take.finished) return false;
     let begun = false;
     for (let [flight] = take.flights; flight && (flight.ticket?.done() ?? true); [flight] = take.flights) {
       take.flights.shift();
@@ -130,7 +131,7 @@ export default (api: Surroundings) => {
       take.told = passed(take);
       tell(take, { wait: take.told / 1000 });
     }
-    if (take.ended === null || take.finished) return begun;
+    if (take.ended === null) return begun;
     const late = fixed === undefined && wall() - take.ended > (take.shown ? LONG : 10 * LONG);
     if (late) take.wanted = null;
     if (!take.wanted && (!take.flights.length || take.left && late)) {
@@ -202,9 +203,13 @@ export default (api: Surroundings) => {
     }
   }
 
-  function news() {
+  function collect() {
     for (const saver of savers.values()) for (const take of saver.takes) hear(saver, take);
     leave();
+  }
+
+  function news() {
+    collect();
     const news = new Set(touched);
     touched.clear();
     return news;
@@ -384,27 +389,31 @@ export default (api: Surroundings) => {
     });
   }
 
-  async function end(flush: () => void) {
-    each(finish);
+  async function drain(flush: () => void) {
     const until = wall() + CLOSING;
     for (;;) {
       let pending = false, begun = false;
       each(take => {
-        if (!take.finished) begun = tend(take) || begun;
+        begun = tend(take) || begun;
         pending ||= !take.finished || !take.stage;
       });
       if (!pending) break;
       if (begun) flush();
       if (wall() >= until) break;
       await Bun.sleep(1);
-      news();
+      collect();
     }
     close();
+  }
+
+  async function end(flush: () => void) {
+    play(false);
+    await drain(flush);
     channel.leave();
   }
 
   return {
-    here, ran, news, play, reset, move, flush, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
+    here, ran, news, play, reset, move, flush, drain, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
     fault(id: string) {
       for (const saver of savers.values()) if (saver.id === id && faultOf(saver)) return faultOf(saver);
     },

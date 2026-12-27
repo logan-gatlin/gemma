@@ -513,7 +513,7 @@ impl Cables {
             .returning
             .iter()
             .filter_map(|r| r.unplug.as_ref())
-            .filter(|u| u.reserve && u.target.node == node && layout.widgets.is_empty())
+            .filter(|u| u.reserve && u.target.node == node && layout.doors.is_empty())
             .map(|u| u.local.at.y)
             .collect::<Vec<_>>();
         rows.sort_by(|a, b| f32::from(*a).total_cmp(&f32::from(*b)));

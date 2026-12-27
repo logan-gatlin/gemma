@@ -51,7 +51,7 @@ export default node({
       try { placed = standing(mesh, spot, face, rotation).transform; } catch (error) { fault = String(error); }
     }
     return plate(
-      solid({ mesh, view, height, placed, preview, chosen: spot?.face, face, rotation }).ports({ input: "mesh" }),
+      solid({ mesh, view, height, placed, preview, chosen: spot?.face, face, across: u, up: v, rotation }).ports({ input: "mesh" }),
       spotted(mesh?.faces, spot, u, v, fault).ports({ output: "transform" }),
       field("face"), field("across"), field("up"), field("rotation", { step: 1 }),
     );

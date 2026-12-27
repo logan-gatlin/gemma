@@ -1,10 +1,10 @@
-import { any, boolean, gp, input, instruments, node, output, sound, string, texture, ui, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
-import { mediaIn, saver as openSaver, type Saver } from "@gemma/core/internal.ts";
+import { any, boolean, input, node, output, sound, string, texture, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
+import { filePicker, mediaIn, recordKey, saver as openSaver, type Saver } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 import { written } from "./formats.ts";
 
 type Thing = "image" | "sound" | "data";
 const uses: Table<readonly Thing[]> = { png: ["image"], jpg: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things: readonly Thing[] = ["image", "sound", "data"];
-const width = 246, pitch = instruments.jack, height = 4 * pitch, glass = width - 74, at = width - 34;
 const endings = Object.keys(uses), rows = [...things, "save"];
 
 const endingOf = (file: string | null) => /\.(\w+)$/.exec(file?.trim() ?? "")?.[1].toLowerCase() ?? "";
@@ -43,7 +43,7 @@ function begin(given: Given, saver: Saver) {
   if (!lasts(ending)) saver.finish();
 }
 
-const pitched = 24, rowAt = (i: number) => height / 2 + (i - (endings.length - 1) / 2) * pitched;
+const width = 266, glass = width - 76, pitch = 27, height = 14 + pitch * endings.length, middle = height / 2;
 
 export default node({
   name: "Save",
@@ -71,35 +71,33 @@ export default node({
     const { seconds, busy, name, saved } = saver;
     return { savedFile: saved, seconds: seconds === null ? null : Math.floor(seconds), busy, name };
   },
-  display({ config: { savePressed }, ports, outputs, error }, { seconds = null, busy = false, name = null }: { readonly seconds?: number | null; readonly busy?: boolean; readonly name?: string | null }) {
-    const saved = outputs.savedFile !== null, on = seconds !== null;
-    const { mint, red, amber, ivory, low } = instruments, middle = height / 2, file = ports.file, chosen = endingOf(file.value);
-    const has = (thing: Thing) => !!ports[thing].connected, first = usual(has);
-    const trouble = error && (file.connected || !file.value && !things.some(has) || uses[chosen]?.some(has));
-    const panel = instruments.face(width, height, p => {
-      p.well(0, 0, glass, height);
-      if (trouble) instruments.complain(p, error, glass, height);
-      else if (on) {
-        p.lamp(true, 22, middle - 8, 5, red);
-        p.text(instruments.clockText(seconds), 36, middle - 1, ivory, 22, "start", glass - 46);
-        p.text(name ?? "", 16, middle + 22, mint, 13, "start", glass - 28);
-      } else endings.forEach((ending, i) => {
-        const y = rowAt(i), own = ending === chosen, done = own && endingOf(name) === ending && (busy || saved);
-        p.text("." + ending, 16, y, own ? mint : low, 13, "start");
-        if (done) p.text(busy ? "Saving" : name ?? "", 60, y, busy ? amber : ivory, 13, "start", glass - 72);
-        else p.text(uses[ending].map(named).join(" + "), 60, y, own ? error ? red : mint : low, 13, "start");
+  display(given, { savedFile, error, seconds = null, busy = false, name = null }) {
+    const { file, savePressed, save } = given, chosen = endingOf(file), wired = has("file"), first = usual(has);
+    const trouble = error && (wired || !file && !things.some(has) || uses[chosen]?.some(has));
+    const on = seconds !== null, down = savePressed || save === true && !on && busy;
+    const title = name ?? "";
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, glass, height, "glass");
+      if (trouble) return void p.show(null, 0, 0, glass, height);
+      if (on) {
+        p.show(true, 12, middle - 24, 22, 32, { color: "fault" });
+        p.show(seconds, 40, middle - 24, glass - 50, 32, { unit: "s", size: 22, color: "bright", align: "start" });
+        p.show(title, 13, middle + 10, glass - 26, 20, { size: 13, color: "cable" });
+        return;
+      }
+      endings.forEach((ending, i) => {
+        const y = 7 + i * pitch, own = chosen === ending, color = own ? "cable" : "quiet";
+        const done = own && endingOf(name) === ending && (busy || savedFile);
+        const label = done ? busy ? "Saving" : title : uses[ending].map(named).join(" + ");
+        p.show("." + ending, 14, y, 47, pitch, { align: "start", color, size: 14 });
+        p.show(label, 64, y, glass - 76, pitch, { align: "start", size: 13, color: done ? busy ? "hand" : "bright" : own && error ? "fault" : color });
+        if (!wired) p.rect(5, y, glass - 10, pitch, { cursor: "pointer", onPress: { file: `${stemOf(file)}.${ending}` } });
       });
-      instruments.recordKey(p, at, middle, on, savePressed || ports.save.value === true && !on && busy);
     });
-    const press = instruments.recordSpot(at, middle).onPress(ui.hold("savePressed"));
-    const kinds = trouble || on || file.connected ? [] : endings.map((ending, i) =>
-      gp.div().absolute().left(6).top(rowAt(i) - pitched / 2).size(glass - 12, pitched).rounded(4)
-        .hover(look => look.bg("#ffffff17")).cursor("pointer").onPress(ui.set("file", `${stemOf(file.value)}.${ending}`)));
-    const face = ui.fixed(width, height, gp.div().relative().size(width, height).children([panel, ...kinds, press]));
-    return [
-      instruments.mount(face, Object.fromEntries(rows.map((row, i) => [row, (i + 0.5) * pitch]).reverse()), { savedFile: middle }),
-      ui.textLine("file", { hint: "Name, such as take.mp4", press: ui.target("file", [first, ...endings.filter(ending => ending !== first)]) }),
-    ];
+    const key = recordKey(width - 34, middle, on, down).onDrag({ savePressed: ({ held }) => held }).cursor("pointer");
+    rows.forEach((input, i) => { if (input in given) panel.ports({ input, at: (i + 0.5) / rows.length }); });
+    const picker = filePicker({ hint: "Name, such as take.mp4", endings: [first, ...endings.filter(ending => ending !== first)] });
+    return plate(panel.relative().child(key).ports({ output: "savedFile" }), field("file", picker));
   },
 
   description: "Write a picture, film, sound or table to a file",

@@ -1,9 +1,10 @@
-import { array, boolean, gp, input, instruments, node, number, optional, output, string, struct, ui, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { array, boolean, input, node, number, optional, output, string, struct, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 import { dense, clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
-import { solidScreen } from "./copies-screen.ts";
+import { preview } from "./copies-screen.ts";
 import { reachOf } from "./copies.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
-import { height, portrait, width } from "./portrait.ts";
+import { viewSetting } from "./orbit.ts";
+import { portrait, width } from "./portrait.ts";
 import { pose, posed, rigShape, type Pose, type Rig } from "./rig.ts";
 import { objectShape, type Thing } from "./shapes.ts";
 import { around } from "./surface.ts";
@@ -11,7 +12,7 @@ import { around } from "./surface.ts";
 type Actor = Thing & { readonly rig?: Rig };
 type Actors = readonly (Actor | null)[];
 const { max, min, round } = Math;
-const rows = 4, pitch = 24, rim = 12, glass = 8 + rows * pitch, lane = 14, bar = [152, 84];
+const rows = 4, pitch = 28, glass = 8 + rows * pitch;
 const thing = struct({ ...objectShape.fields, rig: optional(rigShape) }, "object") as Kind<Actor>;
 
 function animationsOf(objects: Actors) {
@@ -54,7 +55,6 @@ export default node({
     time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
     loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
   },
-  types: {} as { data: { scroll: number } },
   outputs: () => ({
     objects: output(typeOf<typeof things>("objects") ?? things, "The objects as they stand at this moment."),
     duration: output(number(), "How long it lasts, in seconds."),
@@ -69,39 +69,37 @@ export default node({
         objects && given && animation !== null ? portrait(objects.filter(thing => thing !== null), view, { box: boxOf(given, nameOf(given, animation)) }) : null,
     };
   },
-  actions: {
-    look: lookAround,
-    scroll: ({ start, dy, data: most }) => ({ top: max(0, min(most, round(start.top + dy * (most + rows) / glass))) }),
-  },
-  display(context, { picture }) {
-    const { config, ports, error } = context, { mint, low, ivory, amber } = instruments;
-    const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
-    const loop = instruments.sample(context, "loop"), time = objects ? momentOf(context) : null, longest = max(...found.map(([, seconds]) => seconds));
-    const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
-    const all: readonly (readonly [string, number?])[] = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(Math.floor(config.top), most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
-    const paper = instruments.face(width, glass, p => {
-      p.well(0, 0, width, glass);
-      if (!all.length) p.note(objects ? "No animations" : "—");
-      seen.forEach(([name, seconds], i) => {
-        const y = 4 + i * pitch, on = name === chosen, [x, wide] = bar, long = longest > 0 ? max(2, wide * (seconds ?? 0) / longest) : 2;
-        if (on) p.draw.rect(4, y, right - 4, pitch, { radius: 4, fill: "#ffb45c26" });
-        if (seconds === undefined) return p.text(`There is no “${name}”`, rim, y + 16, amber, 13, "start", right - rim - 8);
-        p.text(name, rim, y + 16, on ? ivory : low, 13, "start", x - rim - 8);
-        p.draw.rect(x, y + 9, long, 6, { radius: 2, fill: "#2c4a48" });
-        const share = on && time !== null && seconds > 0 ? clamp((wrapped(time, seconds, loop) ?? 0) / seconds) : 0;
-        if (share) p.draw.rect(x, y + 9, long * share, 6, { radius: 2, fill: loop ? amber : mint });
-        p.text(seconds.toFixed(2) + " s", right - 8, y + 16, on ? mint : low, 11, "end");
+  display({ objects, animation, loop, time, top: start }, { picture, error }) {
+    const found = objects && animationsOf(objects), all: [string, number?][] = [...found ?? []], chosen = animation === "" ? all[0]?.[0] : animation;
+    const at = objects && momentOf({ time }), longest = max(...found?.values() ?? []);
+    if (found?.size && animation && !found.has(animation)) all.unshift([animation]);
+    const most = max(0, all.length - rows), top = min(Math.floor(start), most), right = width - (most ? 28 : 4);
+    const clips = canvas(width, glass, p => {
+      p.rect(0, 0, width, glass, "glass");
+      if (!all.length) p.show(objects ? "No animations" : null, 0, 0, width, glass, { color: "quiet" });
+      all.slice(top, top + rows).forEach(([name, seconds], i) => {
+        const y = 4 + i * pitch, on = name === chosen, long = seconds && longest > 0 ? max(2, 82 * seconds / longest) : 2;
+        if (on) p.rect(4, y, right - 4, pitch, { radius: 4, fill: "#ffb45c26" });
+        if (seconds === undefined) return p.show(`There is no “${name}”`, 12, y, right - 20, pitch, { color: "hand", size: 13, align: "start" });
+        p.show(name, 12, y, right - 174, pitch, { color: on ? "bright" : "quiet", size: 14, align: "start" });
+        p.rect(right - 152, y + 11, long, 6, { radius: 2, fill: "#2c4a48" });
+        const share = on && at !== null && seconds > 0 ? clamp((wrapped(at, seconds, loop) ?? 0) / seconds) : 0;
+        if (share) p.rect(right - 152, y + 11, long * share, 6, { radius: 2, fill: loop ? "hand" : "cable" });
+        p.show(seconds.toFixed(2) + " s", right - 68, y, 60, pitch, { color: on ? "cable" : "quiet", size: 12, align: "end" });
+        p.rect(4, y, right - 4, pitch, { onPress: { animation: name } });
       });
-      if (most) p.rail(width - lane - 2, 6, 8, glass - 12, rows / all.length, top / most);
+      if (most) {
+        const track = glass - 54, span = max(18, track * rows / all.length);
+        p.rect(right + 8, 27, 9, track, "hole");
+        p.rect(right + 9, 27 + top / most * (track - span), 7, span, { radius: 3, fill: "steel" });
+        p.rect(right, 27, 24, track, { cursor: "ns-resize", onDrag: { top: ({ dy }) => clamp(round(top + dy * most / (track - span)), 0, most) } });
+        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", right, dir < 0 ? 3 : glass - 27, 24, 24, { color: "quiet", size: 18, onPress: { top: clamp(top + dir, 0, most) } });
+      }
     });
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
-    if (!wired) seen.forEach(([name], i) => face.child(gp.div().absolute().left(4).top(4 + i * pitch).size(right - 4, pitch).rounded(4)
-      .hover(look => look.bg("#ffffff10")).onPress(ui.set("animation", name))));
-    if (most) face.child(gp.div().absolute().left(width - lane - 6).top(0).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
-    return [ui.column([
-      instruments.mount(solidScreen(picture, { error }), { objects: height / 2 }, { objects: height / 2 }),
-      instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, time: glass / 2 + 23 }, { duration: glass / 2 }),
-      ui.select("loop", { width }),
-    ])];
+    return plate(
+      preview(picture, false, error).ports({ input: "objects", output: "objects" }),
+      clips.ports({ input: "time", output: "duration" }),
+      field("animation", { hint: chosen ?? "" }), field("loop"),
+    );
   },
 });

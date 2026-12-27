@@ -1,15 +1,16 @@
-import { array, input, instruments, node, number, optional, output, points, ui, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { array, input, node, number, optional, output, points, typeOf, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { field, plate, readout } from "@gemma/ui";
 import { atMost, simulated, filled, keysOf, plural, spaces } from "@gemma/core/internal.ts";
 import { about, fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
-import { solidScreen } from "./copies-screen.ts";
+import { preview } from "./copies-screen.ts";
 import { told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { lookAround, orbit, viewSetting } from "./orbit.ts";
+import { orbit, viewSetting } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
 import { placesOf, spotsShape, whole, withoutGaps, type Listed } from "./places.ts";
-import { calmed, frameOf, height, portrait } from "./portrait.ts";
+import { calmed, frameOf, portrait } from "./portrait.ts";
 import { boxFrom, foreseeMoved, moved, pushed, reached } from "./pushes.ts";
 import { forceShape, type Force } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -21,7 +22,7 @@ type Given = { readonly [K in keyof Flow]: Flow[K] | null };
 interface Fresh { readonly at: readonly number[]; readonly own: Readonly<Record<"id" | "born" | "life", readonly number[]>>; readonly rows: Float32Array }
 interface State { readonly living: Listed | null; readonly reach: Points | null; readonly frame: Bounds | null; readonly step: number; readonly time: number; readonly serial: number; readonly owed: number }
 const { cos, floor, hypot, max, min, PI, sin, sqrt } = Math;
-const wide = 254, most = 1_000_000;
+const most = 1_000_000;
 const looks = { rotation: [0, 0, 0], scale: [1, 1, 1], color: [0, 0, 0, 0], opacity: [1] }, { position: placed, ...dress } = whole;
 const spots = { position: placed, id: number(), rotation: optional(dress.rotation), scale: optional(dress.scale), color: optional(dress.color), opacity: optional(dress.opacity) };
 const origin = placesOf([[0, 0, 0]]);
@@ -172,25 +173,15 @@ export default node({
       picture: ({ view }, { places, frame }) => places?.length ? portrait([places], view, frame ? { box: frame } : undefined) : null,
     };
   },
-  actions: { look: lookAround },
-  display(context, { picture, begun }) {
-    const { config: { view }, ports: { places, force }, error } = context;
-    const veiled = !places.connected && !begun, made = context.outputs.places;
-    return [ui.row([
-      ui.column([
-        ui.ports(ui.readout(places.value && plural(withoutGaps(places.value).length, "place"), { width: wide }), { input: "places" }),
-        forceRows(force),
-        ui.number("rate", { step: 1 }),
-        ui.number("life"),
-        ui.vector("velocity", ["X", "Y", "Z"], { step: 1 }),
-        ui.number("spread", { step: 1 }),
-        ui.number("variation"),
-        ui.number("seed"),
-      ]),
-      ui.column([
-        instruments.mount(solidScreen(veiled ? cloud(instruments.samples(context, ["rate", "life", "velocity", "spread", "variation", "seed"]), view) : picture, { veiled, error }), {}, { places: height / 2 - 40, age: height / 2 + 40 }),
-        ui.readout(made && plural(made.length, "particle")),
-      ], { gap: "tight" }),
-    ], { gap: "section", align: "start" })];
+  display({ places: start, force, view, rate, life, velocity, spread, variation, seed }, { places, picture, begun, error }) {
+    const veiled = !typeOf("places") && !begun;
+    const face = preview(veiled ? cloud({ rate, life, velocity, spread, variation, seed }, view) : picture, veiled, error);
+    return plate(
+      face.ports({ input: "places", output: "places", at: 0.33 }).ports({ input: "force", output: "age", at: 0.67 }),
+      readout(places && (start ? plural(withoutGaps(start).length, "place") + " → " : "") + plural(places.length, "particle"), { color: "cable" }),
+      ...forceRows(force),
+      field("rate", { step: 1 }), field("life"), field("velocity", { step: 1 }),
+      field("spread", { step: 1 }), field("variation"), field("seed"),
+    );
   },
 });

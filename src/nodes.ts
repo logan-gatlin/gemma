@@ -701,7 +701,7 @@ export default (given: Given) => {
   }
 
   const radio = make.radio({ ...values, watch, core: given.core, using: given.using });
-  const addresses = make.addresses({ ...given, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: sound.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
+  const addresses = make.addresses({ ...given, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
   const background = make.background({
     plan: () => graph.live.plan, addresses, clocks, probe, sameValue, Reading, kept, emptyOutputs, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, pictures, items, watch, stopped: steps.stopped, requested: id => pressed === id, again,
@@ -948,10 +948,12 @@ export default (given: Given) => {
       case "windows": return JSON.stringify(pages.arrange(arg));
       case "webcams": return JSON.stringify(cameras.lines());
       case "listens": return String(devices.listens);
-      case "perform":
+      case "perform": {
         cameras.play(arg);
         if (!arg) pace.rest();
-        return String([addresses.perform(arg), ...[eyes, savers].map(devices => devices.play(arg))].some(Boolean));
+        const changed = String([addresses.perform(arg), eyes.play(arg), savers.play(arg)].some(Boolean));
+        return arg ? changed : savers.drain(pictures.flush).then(() => changed);
+      }
       case "move":
         pending = undefined;
         return background.shutdown().then(() => {

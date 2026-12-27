@@ -69,7 +69,7 @@ export function tracer() {
     };
   }
 
-  function told(widgets) {
+  function told(card) {
     const found = {};
     const put = (at, thing) => {
       const lines = thing && typeof thing === "object" && made.get(thing);
@@ -80,14 +80,9 @@ export function tracer() {
       data.canvas?.commands.forEach((command, i) => put(`${at}#${i}`, command));
       data.children?.forEach((child, i) => part(child, `${at}.${i}`));
     };
-    const widget = (thing, path) => {
-      put(path, thing);
-      if (thing?.type === "ports") return widget(thing.widget, path);
-      if (thing?.root) part(thing.root, path + ":");
-      if (thing?.face) part(thing.face, path + ":~");
-      thing?.children?.forEach?.((child, i) => widget(child, `${path}/${i}`));
-    };
-    widgets.forEach((thing, i) => widget(thing, String(i)));
+    put("0", card);
+    part(card.root, "0:");
+    if (card.face) part(card.face, "0:~");
     return found;
   }
 
@@ -100,15 +95,14 @@ export function tracer() {
   }
 
   function displayed(note, face) {
-    if (Array.isArray(face)) note.parts = told(face);
-    else if (face && typeof face === "object") faces.set(face, note);
+    if (face && typeof face === "object") faces.set(face, note);
     return face;
   }
 
   function toolkit(kit) {
     return { ...kit, whole(face) {
       const card = kit.whole(face), note = faces.get(face);
-      if (card && note) note.parts = told([card]);
+      if (card && note) note.parts = told(card);
       return card;
     } };
   }

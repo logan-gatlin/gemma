@@ -1,5 +1,5 @@
 import type { deserialize, serialize } from "bun:jsc";
-import type { Ends, Format, Kind, Mesh, Part, Picture, Samples as Formats, Size, Sound, Table, Toward } from "../libraries/core/index.ts";
+import type { Ends, Format, Kind, Mesh, Picture, Samples as Formats, Size, Sound, Table, Toward, Vector4 } from "../libraries/core/index.ts";
 import type { Curve, Saver } from "../libraries/core/internal.ts";
 import type { Column } from "../libraries/graphics/pass.ts";
 import type { Slot as Crate, Stored } from "../libraries/graphics/pass-worker.ts";
@@ -200,7 +200,7 @@ export interface Def {
   readonly title?: string; readonly accent: string; readonly open: boolean; first: Ports; known: Known; readonly heard: Read; readonly verdicts: Map<string, Verdict>; name?(settings: Config): unknown;
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
   execute(given: Results, last: Results): unknown;
-  readonly display: ((context: object, held: Results) => unknown) | null; readonly actions: Table<(event: object) => unknown>;
+  readonly display: ((given: Results, current: Results) => unknown) | null;
   readonly ahead?: string; readonly request: Registering;
   readonly speaker: boolean; readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
 }
@@ -328,32 +328,23 @@ export interface Body {
   readonly id?: string; anchors?: Ends[]; port?: { readonly name: string; readonly toward?: Toward; readonly input?: boolean }; readonly press?: Act; readonly drag?: Act; readonly rightPress?: Act; edit?: Act; readonly children?: readonly Body[];
   readonly image?: { readonly pixels?: unknown }; readonly canvas?: Size & { readonly commands: readonly unknown[]; readonly open?: number }; shows?: { readonly what: string; readonly port?: string; readonly input?: boolean }; readonly [look: string]: unknown;
 }
-export interface Widget extends Part {
-  readonly binding?: string; readonly action?: string; readonly press?: Act; readonly language?: string; readonly source?: { readonly kind: "input" | "output"; readonly key: string };
-  readonly ends?: readonly Ends[]; readonly widget?: Widget; readonly children?: Widget[]; readonly root?: Body; readonly face?: Body;
-}
+export interface Card { readonly root: Body; readonly face?: Body }
 export interface Asked { readonly key: string; readonly room: number }
-export interface FaceRequest { readonly gone?: readonly string[]; readonly parts?: readonly Asked[]; readonly places?: readonly Size[] }
-export interface Face extends Asked { readonly least: number; readonly widget: Widget }
-export interface Line { readonly port: string; readonly widget: Widget }
-export interface Titled { readonly key: string; readonly path?: readonly number[] }
+export interface FaceRequest { readonly gone?: readonly string[]; readonly parts?: readonly Asked[]; readonly places?: readonly Size[]; readonly layers?: readonly (readonly [number, Vector4, { readonly full: Vector4; readonly rounds: readonly (readonly [number, number, number, number, number])[] } | null][])[] }
+export interface Face extends Asked { readonly least: number; readonly surface: Card }
+export interface Line { readonly port: string; readonly surface: Card }
+export interface Titled { readonly key: string }
 export interface Drawing {
-  readonly serial: number; readonly hands: ReadonlyMap<string, Results>; readonly widgets: readonly Widget[]; readonly surface?: Widget; readonly parts?: readonly Titled[]; readonly asked?: FaceRequest; readonly faces?: readonly Face[]; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
+  readonly serial: number; readonly hands: ReadonlyMap<string, Results>; readonly card: Card; readonly surface?: Card; readonly parts?: readonly Titled[]; readonly asked?: FaceRequest; readonly faces?: readonly Face[]; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
   readonly moving?: boolean; readonly until?: number;
   readonly reads: readonly (readonly [string, unknown])[]; readonly results: readonly (readonly [string, unknown])[]; readonly recalls: readonly (readonly [string, unknown])[]; readonly wholes: readonly (readonly [keyof Omit<Everything, "at">, string, unknown])[];
 }
-type Naming = (key: string) => string;
-export interface CardFacts { readonly config: Table<unknown>; readonly inputs: Table<unknown>; readonly labels: Table<string>; readonly groups: Table<unknown>; readonly words: Naming; readonly several: boolean; readonly out: Naming }
-type Alone = { readonly widget: Widget; readonly least: number };
-export interface Pieces { readonly parts: readonly Titled[]; piece(key: string, room: number): Alone | undefined; line(port: string): Widget }
-export interface Toolkit extends Pick<Core, "ui"> {
-  readonly gp: unknown; readonly instruments: { addInput(name: string): Widget }; readonly settingActions: Table<(event: object) => unknown>;
+type Alone = { readonly surface: Card; readonly least: number };
+export interface Pieces { readonly parts: readonly Titled[]; piece(key: string, room: number): Alone | undefined; line(port: string): Card }
+export interface Toolkit {
+  readonly gp: unknown; readonly settingActions: Table<(event: object) => unknown>;
   press(type: string, more: object): object; portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(element: Body, config: Config, refused: Table<Refused>): void;
-  standard(): unknown; expand(widget: Widget, context: object, words: Naming): Widget; compose(whole: readonly Widget[], context: object, beside?: readonly Widget[]): Widget[]; lower(widget: Widget, env: object, at: string): Widget;
-  line(widgets: readonly Widget[], key: string, context: object, words: Naming): Widget; within(widgets: readonly Widget[], path: readonly number[]): Widget; alone(widget: Widget, room: number, context: object): Alone;
-  partsOf(widgets: readonly Widget[], facts: CardFacts): readonly Titled[];
-  whole(face: unknown): Widget | null;
-  pieces(card: Widget): Pieces;
+  standard(): unknown; whole(face: unknown): Card | null; pieces(card: Card, layers?: FaceRequest["layers"]): Pieces;
 }
 export interface Makes {
   readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;

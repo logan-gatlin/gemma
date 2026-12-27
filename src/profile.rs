@@ -244,6 +244,15 @@ impl fmt::Display for Report {
             writeln!(f, "Window: nothing was drawn")?;
         }
 
+        if let Some(queue) = whole("sound: tick to queue") {
+            writeln!(
+                f,
+                "Sound reached the queue in {:.1} ms on average, 95% within {:.1} ms, longest {:.1} ms",
+                queue.avg_ms,
+                queue.p95_ms.unwrap_or(queue.max_ms),
+                queue.max_ms
+            )?;
+        }
         if let Some(block) = whole("sound: block") {
             let lost = recording.counters.get("sound: lost blocks").unwrap_or(&0);
             writeln!(

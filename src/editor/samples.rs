@@ -14,7 +14,7 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Button",
     settings: { pressed: setting(boolean(), false) }, outputs: { pressed: boolean() },
     execute: ({ pressed }) => ({ pressed }),
-    display: () => [ui.ports(ui.fixed(60, 60, gp.div().sizeFull().onPress(ui.hold("pressed"))), { output: "pressed" })],
+    display: () => gp.div().size(60).onDrag({ pressed: ({ held }) => held }).ports({ output: "pressed" }),
 };"#,
     ),
     (
@@ -23,7 +23,7 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Clock",
     outputs: { elapsed: number() },
     execute: () => ({ elapsed: performance.now() / 1000 }),
-    display: () => [ui.field(gp.text(String(performance.now())))],
+    display: () => gp.text(String(performance.now())),
 };"#,
     ),
     (
@@ -41,9 +41,9 @@ pub const NODES: &[(&str, &str)] = &[
         });
         return { color: alpha ? [...color, 1] : color };
     },
-    display({ outputs }) {
-        const code = instruments.colorHex(outputs.color)?.toUpperCase() ?? "";
-        return [ui.field(gp.text(code).edit("hue", { text: code })), ui.number("hue"), ui.number("saturation"), ui.number("brightness")];
+    display(_, outputs) {
+        const code = outputs.color ? gp.hex(outputs.color).toUpperCase() : "";
+        return gp.text(code).edit("hue", { text: code });
     },
     description: "A color that you pick",
     accent: "#ff927d",
@@ -63,7 +63,7 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Counter",
     inputs: { trigger: boolean(), reset: input(optional(boolean()), false, "") }, outputs: { total: number() },
     execute: (given, last) => ({ total: given.reset ? 0 : (last.total ?? 0) + (given.trigger && last.trigger === false ? 1 : 0) }),
-    display: ({ outputs }) => [ui.readout(outputs.total)],
+    display: (_, outputs) => gp.text(outputs.total),
 };"#,
     ),
     (
@@ -78,7 +78,6 @@ pub const NODES: &[(&str, &str)] = &[
         while (next.length && next[0].due <= now) last = next.shift().value;
         return { value: last, came: value, queue: next };
     },
-    display: () => [ui.number("delay", { min: 0 })],
 };"#,
     ),
     (
@@ -95,7 +94,7 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Hold",
     inputs: { value: union(any(), array(any())), open: input(boolean(), false) }, outputs: () => ({ value: typeOf("value") }),
     execute: ({ open, value }, last) => ({ value: open ? value : last.value ?? null }),
-    display: () => [ui.fixed(20, 20, gp.div().sizeFull().onPress(ui.flip("open")))],
+    display: ({ open }) => gp.div().size(20).onPress({ open: !open }),
 };"#,
     ),
     (
@@ -110,7 +109,6 @@ export default {
         const bytes = await Bun.file(watchFile(file)).bytes();
         return { image: { width: 1, height: 1, data: bytes.slice(0, 4) } };
     },
-    display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pictures", ["png"]]] }) })],
 };"#,
     ),
     (
@@ -148,9 +146,10 @@ export default {
         const weights = Object.entries(color).map(([name, color]) => color ? known[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
         return total ? { mixed: [0, 1, 2].map(i => Object.values(color).reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
     },
-    display({ ports, outputs }) {
-        const color = instruments.colorHex(ports.color.length ? outputs.mixed : null);
-        return [ui.fixed(20, 20, instruments.face(20, 20, ({ draw }) => color && draw.rect(0, 0, 20, 20, { fill: color })))];
+    display(_, { mixed }) {
+        return gp.canvas(({ draw }) => {
+            if (mixed) draw.rect(0, 0, 20, 20, { fill: gp.hex(mixed) });
+        }, { width: 20, height: 20 });
     },
 };"#,
     ),
@@ -160,7 +159,6 @@ export default {
     name: "Number",
     settings: { value: setting(number(), 0) }, outputs: { value: number() },
     execute: ({ value }) => ({ value }),
-    display: () => [ui.ports(ui.number("value"), { output: "value" })],
 };"#,
     ),
     (
@@ -203,7 +201,6 @@ export default {
     inputs: ({ text }) => Object.fromEntries(names(text).map(name => [name, input(optional(union(number(), string(), boolean())), null, "")])),
     outputs: { text: string() },
     execute: (given) => ({ text: given.text.replace(/\{([^{}]+)\}/g, (whole, name) => given[name] ?? whole) }),
-    display: () => [ui.textLine("text")],
 };"#,
     ),
     (
@@ -212,7 +209,7 @@ export default {
     name: "Toggle",
     settings: { on: setting(boolean(), false) }, outputs: { on: boolean() },
     execute: ({ on }) => ({ on }),
-    display: () => [ui.fixed(20, 20, gp.div().sizeFull().onPress(ui.flip("on")))],
+    display: ({ on }) => gp.div().size(20).onPress({ on: !on }),
 };"#,
     ),
 ];

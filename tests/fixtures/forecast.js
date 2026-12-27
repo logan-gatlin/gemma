@@ -1,12 +1,9 @@
-import { input, instruments, number, string, ui, setting, signal } from "@gemma/core";
+import { gp, input, number, string, setting, signal } from "@gemma/core";
 
 export default {
   name: "Forecast",
   settings: { address: setting(string(), "http://localhost:8000/forecast") },
-  display: () => [
-    instruments.springKeys([[ui.again(), "Refresh"]]),
-    ui.readout({ output: "text" }, { label: "Forecast" }),
-  ],
+  display: (_, { text }) => gp.text(text).onPress({}),
   inputs: { day: input(number(), 0) },
   outputs: { text: string() },
   async execute({ day, address }) {

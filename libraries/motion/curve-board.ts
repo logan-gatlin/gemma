@@ -36,7 +36,7 @@ function arms({ keys, selected, stretch }: Shown) {
     .filter(([key, side], i, all) => curve.active(keys, key, side) && all.findIndex(([k, s]) => k === key && s === side) === i)
     .map(([key, side]) => {
       const { at, value } = keys[key], [ahead, level] = curve.arm(keys, key, side), sets: Sets = {
-        keys: ({ dx, dy }) => dx || dy ? curve.bend(keys, key, side, [moved(ahead, dx, 1 / time), moved(level, -dy, 1 / unit, { stops: [0] })], time / unit, 15 / unit) : undefined,
+        keys: ({ dx, dy }) => dx || dy ? curve.bend(keys, key, side, [moved(ahead, dx, 1 / time), moved(level, -dy, 1 / unit, { stops: [0] })], time / unit, 15 / unit) : keys,
       };
       return { from: place([at, value]), to: place([at + ahead, value + level]), sets, level: { keys: curve.align(keys, key, side, time / unit) } };
     });

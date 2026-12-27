@@ -85,9 +85,9 @@ export default node({
       if (!point) return;
       show(point, result, false);
       const [u, v] = solid ? project([1, 0, 0]) : [1, 0], sy = solid ? project([0, 1, 0])[1] : -1;
-      const onDrag: Sets = { point: ({ dx, dy }) => [
+      const onDrag: Sets = { point: ({ dx, dy }) => dx || dy ? [
         moved(point[0], dx / u, unit), moved(point[1], (dy - dx / u * v) / sy, unit), point[2] ?? given?.[2] ?? 0,
-      ] };
+      ] : given };
       handle(p, at(point), { dot: "hand", onDrag });
     });
     const step = vector ? 0.01 : 1;

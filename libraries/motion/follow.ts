@@ -1,5 +1,6 @@
-import { any, boolean, typeOf, color, gp, instruments, number, output, ui, union, vector, type Kind, type Numbers, type Port, type Table, type Remembered, type Tools, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
+import { any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
 import { dense, clamp, memo, kindsOf, oneOf, traceOf, traced } from "@gemma/core/internal.ts";
+import { canvas, moved, travel, type Pen } from "@gemma/ui";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
 
@@ -71,70 +72,75 @@ export function scaleOf(low: number, high: number): Vector2 {
   return [Math.floor(low / step + 1e-6) * step, Math.ceil(high / step - 1e-6) * step];
 }
 
-type Row = readonly [at: number, target: Numbers, value: Numbers];
-interface Chase {
-  readonly ports: { readonly value: Port<Followed> };
-  readonly outputs: { readonly result: Followed | null };
+export function grid(p: Pen, left: number, top: number, right: number, bottom: number) {
+  const across = Array.from({ length: 5 }, (_, i) => `M${left} ${top + (bottom - top) * i / 4}H${right}`);
+  const up = Array.from({ length: 9 }, (_, i) => `M${left + (right - left) * i / 8} ${bottom}V${top}`);
+  p.path(across.join("") + up.join(""), { stroke: "faint", opacity: 0.4 });
 }
 
-export function chase({ ports, outputs }: Chase, last: Remembered) {
-  const target = ports.value.value, value = outputs.result;
-  const { mint, amber, travel, screen, dim, axisGlow } = instruments;
-  const { now: time, span, points } = traceOf(last);
-  const end: Row | null = target === null || value === null ? null : [time, parts(target), parts(value)], count = end ? end[2].length : 1;
-  const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span)), tick = (now - edge) / span;
-  const x = (at: number) => gp.round(Math.max(edge, now - (time - at) * tick));
-  const seen = (points.slice(first) as readonly (readonly [number, Followed, Followed])[]).flatMap(([at, a, b]): Row[] => parts(b).length !== count ? [] : [[at, parts(a), parts(b)]]);
-  if (end && Array.isArray(value) && colored(ports.value.shape)) return ui.ports(screen(height, ribbon([...seen, end], x), width), { input: "value", output: "result" });
-  const levels = [...seen, ...end ? [end] : []].flatMap(([, a, b]) => [...a, ...b]);
-  const range = levels.length ? scaleOf(Math.min(...levels), Math.max(...levels)) : [0, 1];
-  const [low, high] = range.map((n, i) => travel("scale" + i, n));
-  const y = (n: number) => gp.round(Math.max(8, Math.min(height - 8, height - 14 - (n - low) / (high - low) * (height - 28))));
+type Row = readonly [x: number, target: Numbers, value: Numbers];
 
-  return ui.ports(screen(height, p => {
-    p.graticule(edge, 14, width - edge, height - 14, 8, 4);
-    if (!end) return p.line(width / 2 - 7, height / 2, width / 2 + 7, height / 2, dim, 2.4);
-    const rows = [...seen, end], us = rows.map(([at]) => x(at));
-    const path = (side: 1 | 2, k: number) => rows.map((row, i) => {
-      const u = us[i], v = y(row[side][k]);
-      return i && u - us[i - 1] > 6 ? `H${u}V${v}` : `${i ? "L" : "M"}${u} ${v}`;
-    }).join("");
-    const inks = count > 1 ? [...axisGlow, "#d9b3ff"].map(ink => [gp.fade(ink, 0.5), ink]) : [[amber, mint]];
-    for (let k = 0; k < count; k++) p.path(path(1, k), inks[k][0], 1.4);
-    for (let k = 0; k < count; k++) p.trace(path(2, k), inks[k][1], 2.4);
-    for (let k = 0; k < count; k++) {
-      p.draw.circle(now, y(end[1][k]), 3, { fill: inks[k][0] });
-      p.draw.circle(now, y(end[2][k]), 4.4, { fill: inks[k][1] });
-    }
-  }, width), { input: "value", output: "result" });
-}
-
-function ribbon(rows: readonly Row[], x: (at: number) => number) {
-  const { colorHex } = instruments, us = rows.map(([at]) => x(at)), fillOf = (color: Numbers) => gp.fade(colorHex(color) ?? "#000000", clamp(color[3] ?? 1));
-  return (p: Tools) => {
+function ribbon(rows: readonly Row[]) {
+  return gp.canvas(({ draw }) => {
     for (const [side, top, tall] of [[1, 12, 16], [2, 32, height - 44]] as const) {
-      if (rows.some(row => row[side][3] < 1)) p.draw.checks(edge, top, width - 2 * edge, tall, 6);
+      if (rows.some(row => row[side][3] < 1)) draw.checks(edge, top, width - 2 * edge, tall, 6);
       for (let i = 0, from = edge; i < rows.length; i++) {
-        const fill = fillOf(rows[i][side]), last = i === rows.length - 1;
-        if (!last && fillOf(rows[i + 1][side]) === fill) continue;
-        const to = last ? width - edge : us[i + 1];
-        p.draw.rect(from, top, to - from, tall, { fill });
+        const fill = gp.hex(rows[i][side]), next = rows[i + 1];
+        if (next && gp.hex(next[side]) === fill) continue;
+        const to = next ? next[0] : width - edge;
+        draw.rect(from, top, to - from, tall, { fill });
         from = to;
       }
     }
-  };
+  }, { width, height }).absolute().inset(0);
 }
 
-interface Plot { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly value: number; readonly color: string }
-
-export function bent(key: string, paint: (p: Tools, plot: Plot) => void) {
-  const height = 40, plot = { x: 10, y: 8, w: 104, h: height - 16 };
-  return ui.number(key, { width, height, inset: 118, sign(p, { value, color }) {
-    if (value !== null) paint(p, { ...plot, value, color });
-  } });
+export function chase(target: Followed | null, last: Remembered) {
+  const { now: time, span, points } = traceOf(last), type = typeOf("value");
+  const end: Row | null = target === null || last.result == null ? null : [now, parts(target), parts(last.result)];
+  const colors = end && type && colored(type) && Array.isArray(target), x = (at: number) => gp.round(Math.max(edge, now - (time - at) * (now - edge) / span));
+  const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span));
+  const rows: Row[] = points.slice(first).map(([at, a, b]): Row => [x(at), parts(a as Followed), parts(b as Followed)]).filter(row => row[2].length === end?.[2].length);
+  if (end) rows.push(end);
+  const panel = canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (colors) return;
+    grid(p, edge, 14, width - edge, height - 14);
+    if (!end) return void p.show(null, 0, 0, width, height);
+    const levels = rows.flatMap(([, a, b]) => [...a, ...b]);
+    const [low, high] = scaleOf(Math.min(...levels), Math.max(...levels)).map((n, i) => travel("scale" + i, n));
+    const y = (n: number) => gp.round(clamp(height - 14 - (high > low ? (n - low) / (high - low) : 0.5) * (height - 28), 8, height - 8));
+    for (const side of [1, 2] as const) end[side].forEach((n, k) => {
+      const out = side === 2, many = end[2].length > 1, stroke = many ? ["x", "y", "z", "#d9b3ff"][k] : out ? "cable" : "hand";
+      const path = rows.map(([x, a, b], i) => {
+        const v = y((out ? b : a)[k]);
+        return i && x - rows[i - 1][0] > 6 ? `H${x}V${v}` : `${i ? "L" : "M"}${x} ${v}`;
+      }).join("");
+      p.path(path, { stroke, width: out ? 2.4 : 1.4, glow: out ? 3 : 0, opacity: many && !out ? 0.5 : 1 });
+      p.path(gp.oval([now, y(n)], out ? 4.4 : 3), { fill: stroke });
+    });
+  }).ports({ input: "value", output: "result" });
+  return colors ? panel.relative().child(ribbon(rows)) : panel;
 }
-export const stretch = (seconds: number) => seconds / (seconds + 0.5);
 
-export function draw(p: Tools, { x, y, w, h, color }: Omit<Plot, "value">, sample: (at: number) => number) {
-  p.trace(gp.trail(Array.from({ length: 41 }, (_, i): Vector2 => [x + w * i / 40, y + h * (1 - sample(i / 40))])), color, 2);
+export function bent(name: string, value: number | null, sample: (t: number, amount: number) => number, peak?: (bounce: number) => number) {
+  const wired = !!typeOf(name), wide = 102, tall = 24, x = (t: number) => 10 + wide * t;
+  return canvas(width, 44, p => {
+    p.rect(0, 0, width, 44, wired ? "glass" : "paper");
+    p.show(value, 119, 0, 93, 44, { type: name, fill: "#00000000" });
+    if (value === null) return;
+    const amount = peak ? value : value / (value + 0.5), at = peak ? peak(value) : amount;
+    const y = (t: number) => 34 - tall * sample(t, amount);
+    if (peak) p.path([[x(0), 22], [x(1), 22]], { stroke: "faint" });
+    p.path(Array.from({ length: 51 }, (_, i) => [x(i / 50), y(i / 50)] as const), { stroke: wired ? "cable" : "bright", width: 2 });
+    const cursor = peak ? "ns-resize" : "ew-resize";
+    const onDrag: Sets = { [name]: ({ dx, dy }) => {
+      if (peak) return moved(value, -dy, 2 / tall, { min: 0, max: 1 });
+      if (!dx || dx > 0 && amount >= 0.99) return value;
+      const part = clamp(amount + dx / wide, 0, Math.max(amount, 0.99));
+      return Number((0.5 * part / (1 - part)).toPrecision(4));
+    } };
+    p.rect(0, 0, 119, 44, { cursor, onDrag });
+    p.circle(x(at), y(at), 7, { fill: "handle", color: "hand", cursor, onDrag });
+  }).ports({ input: name });
 }

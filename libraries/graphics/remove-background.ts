@@ -25,5 +25,5 @@ export default node({
   async execute(given) {
     return cutOut(given, models);
   },
-  display: (context, last) => face(context, last, models),
+  display: (given, last) => face(given, last, models),
 });

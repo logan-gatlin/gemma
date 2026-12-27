@@ -1,5 +1,5 @@
 import type { Kind, Sound, Table } from "../libraries/core/index.ts";
-import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Owner, Values, Wire } from "./types.ts";
+import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Ticking { readonly scope?: string; resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
@@ -144,12 +144,17 @@ export default (api: Shared & Values & Kinds & Media) => {
     note(() => { devices.listens = true; });
   }
 
-  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note, need });
+  function place(): Spot | undefined {
+    const frame = watch.node;
+    if (frame?.raw && frame.draft?.runner && !frame.step.def.background) return [frame.id, ...frame.draft.trail ?? []];
+  }
+
+  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note, need, place });
   const { makeReaders, channel } = make.helper({ sharing, office, need, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } });
-  const reels = { fail, freezeTree, graphics, resolve, useDevice, note, need, wall: clocks.wall, place: sound.place, makeReaders };
+  const reels = { fail, freezeTree, graphics, resolve, useDevice, note, need, wall: clocks.wall, place, makeReaders };
   const viewer = {
     name: "live", program: programs.live,
     missing: "PipeWire was not found on this computer",
@@ -704,7 +709,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ arrange, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, spot: sound.spot, outside, clocks, bundler, now: () => watch.moment ?? null });
+  const items = make.items({ arrange, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, outside, clocks, bundler, now: () => watch.moment ?? null });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample | (() => Sample | undefined) {
     const required = strict && (graph.compiled?.required?.has(step.id) ?? true);
@@ -731,7 +736,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       const { media } = step, { reads, last: before } = media, frame = media.last = enter(step, raw, { clock, draft }), runs = !refused.length && !timeout;
       let whole = true;
       if (runs && !draft.resume) reads.begin();
-      if (!step.def.background) sound.enter(step.id);
+      sound.taking();
       clocks.enter(clock);
       try {
         if (refused.length) throw refused[0];
@@ -790,7 +795,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       } finally {
         reads.end(whole);
         if (probe.on && !answer) probe.add("execute", step.id, start);
-        sound.leave();
+        sound.taking();
         frame.draft = undefined;
         leave(null);
       }

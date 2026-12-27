@@ -19,6 +19,7 @@ struct Stage {
     graph: Graph,
     specs: Interfaces,
     panel: Option<PanelView>,
+    layers: BTreeMap<String, Value>,
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
     sent: HashSet<u32>,
@@ -89,9 +90,22 @@ impl Stage {
         });
         let wrong: BTreeMap<_, _> = wrong.filter(|(_, wrong)| !wrong.is_empty()).collect();
         let signs = editor::signs(graph, &routes, &specs);
+        self.layers.retain(|id, _| specs.contains_key(id));
         self.specs = specs;
         self.graph = graph.clone();
         Ok(json!({"interfaces": self.specs, "wrong": wrong, "signs": signs}))
+    }
+
+    fn ask_faces(&mut self) -> bool {
+        let mut asks = self.panel.as_ref().map_or(Value::Null, PanelView::asks);
+        for (id, layers) in &self.layers {
+            asks[id]["layers"] = layers.clone();
+        }
+        if *self.presenter.faces == asks {
+            return false;
+        }
+        self.presenter.faces = Arc::new(asks);
+        true
     }
 
     fn frame(&mut self, ids: &[String], whole: bool) -> Answer {
@@ -158,6 +172,7 @@ impl Page {
             graph: Graph::default(),
             specs: Interfaces::default(),
             panel: None,
+            layers: BTreeMap::new(),
             presenter: Presenter::default(),
             shown: BTreeMap::new(),
             sent: HashSet::new(),
@@ -233,21 +248,24 @@ impl Page {
             }
             "card" => {
                 let (id, title): (String, String) = (read(given, 2)?, read(given, 3)?);
-                let measured = read(given, 4)?;
                 let stage = self.stage(given)?;
                 let spec = stage.specs.get(&id).ok_or("no such node")?;
                 let display = stage.shown.get(&id).map_or("{}", |display| display.get());
-                editor::card(spec, display, &stage.parts, &title, measured)
+                let mut card = editor::card(spec, display, &stage.parts, &title)?;
+                if let Some(layers) = card.as_object_mut().and_then(|card| card.remove("layers")) {
+                    stage.layers.insert(id, layers);
+                } else {
+                    stage.layers.remove(&id);
+                }
+                Ok(card)
             }
+            "settle" => Ok(json!(self.stage(given)?.ask_faces())),
             "panel" => {
                 let (panel, across): (Option<Vec<Zone>>, _) = (read(given, 2)?, read(given, 3)?);
                 let stage = self.stage(given)?;
                 let panel = panel.map(|panel| PanelView::of(panel, across, &stage.graph));
                 stage.panel = panel.transpose()?;
-                let asks = stage.panel.as_ref().map_or(Value::Null, PanelView::asks);
-                if *stage.presenter.faces != asks {
-                    stage.presenter.faces = Arc::new(asks);
-                }
+                stage.ask_faces();
                 Ok(Value::Null)
             }
             "windows" => {

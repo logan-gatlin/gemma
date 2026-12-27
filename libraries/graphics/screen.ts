@@ -43,14 +43,14 @@ export default node({
       p.rect(0, 0, width, height, "glass");
       if (!shown.length || error) return void p.show(null, 0, 0, width, height);
       for (const { id, name, gone, x, y, w, h, width: across, height: tall } of shown) {
-        const live = id === open, label = name.replace(/^<svg/, "\u200b<svg");
+        const live = id === open;
         if (gone) p.path(dashes(x, y, w, h), { stroke: "hand", width: 1.5 });
         else p.rect(x, y, w, h, { fill: live ? "#000000" : "key", radius: 5 });
         if (live && !gone) {
           if (image) p.show(image, x + 2, y + 2, w - 4, h - 4);
         } else {
           const color = gone ? "hand" : "bright";
-          p.show(label, x + 4, y + h / 2 - 17, w - 8, 16, { size: 12, color });
+          p.show(name, x + 4, y + h / 2 - 17, w - 8, 16, { size: 12, color });
           p.show(gone ? "Disconnected" : `${across} × ${tall}`, x + 4, y + h / 2 - 1, w - 8, 16, { size: 11, color });
         }
         if (!gone && (live || name === addressName(saved))) p.rect(x + 1, y + 1, w - 2, h - 2, { stroke: "hand", width: 2, radius: 4 });

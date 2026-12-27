@@ -3,7 +3,7 @@ import { canvas } from "@gemma/ui";
 const width = 236, tray = 122, bar = 32, height = bar + 4 + tray, room = width - 14, high = 21;
 export const words = (value: unknown) => typeof value !== "number" || Number.isInteger(value) ? String(value) : Number.isFinite(value) ? String(Number(value.toPrecision(15))) : "—";
 const line = (text: string) => text.slice(0, 80).toWellFormed().replaceAll(/\r\n?|\n/g, "↵").replaceAll("\t", "⇥")
-  .replaceAll(/^ +| +$/g, spaces => "␣".repeat(spaces.length)).replace(/^<svg/, "\u200b<svg");
+  .replaceAll(/^ +| +$/g, spaces => "␣".repeat(spaces.length));
 
 export function slips(text: string | null | undefined, parts: readonly unknown[] | null | undefined, preview: boolean, mark?: string) {
   const joining = mark !== undefined, top = joining ? 0 : height - tray, y = joining ? height - bar : 0;

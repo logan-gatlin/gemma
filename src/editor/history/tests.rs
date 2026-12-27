@@ -235,7 +235,7 @@ impl Desk {
             &self.worker.snapshot.graph,
             &self.worker.library,
             &self.worker.snapshot.interfaces,
-            &self.worker.previews.displays,
+            &self.worker.unfinished,
             Layout::default(),
         );
         (json!(saved.graph), self.positions.clone())
@@ -497,31 +497,49 @@ async fn undo_brings_back_which_card_lies_on_top() {
 
 #[tokio::test]
 async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
+    let value = |value: i64| Values::from([("value".into(), json!(value))]);
     let mut desk = Desk::new().await;
     let number = desk.add("number").await;
     let button = desk.add("button").await;
-    let value = |value: i64| Values::from([("value".into(), json!(value))]);
 
     desk.worker.begin_step();
+    desk.worker.begin_drag(&number);
     for n in 1..=30 {
-        desk.worker.set(&number, value(n));
+        desk.worker.drag_field(&number, "value", json!(n));
         if n % 10 == 0 {
             desk.settle().await;
         }
     }
+    assert!(desk.worker.end_drags(&[]));
+    assert!(desk.history.finish_drag(&desk.worker));
     assert_eq!(desk.steps(), [3, 0]);
     desk.worker.begin_step();
+    desk.worker.begin_drag(&number);
     for n in [31, 32, 30] {
-        desk.worker.set(&number, value(n));
+        desk.worker.drag_field(&number, "value", json!(n));
         desk.settle().await;
     }
+    assert!(!desk.worker.end_drags(&[]));
+    assert!(!desk.history.finish_drag(&desk.worker));
     desk.worker.begin_step();
-    desk.worker.set_field(&button, "pressed", json!(true));
+    desk.worker.begin_drag(&button);
+    desk.worker.drag_field(&button, "pressed", json!(true));
     desk.settle().await;
     assert_eq!(desk.setting(&button, "pressed"), json!(true));
-    desk.worker.release_button(&button, "pressed");
+    desk.worker.drag_field(&button, "pressed", json!(false));
     desk.settle().await;
-    assert_eq!(desk.steps(), [4, 0]);
+    assert!(!desk.worker.end_drags(&[]));
+    assert!(!desk.history.finish_drag(&desk.worker));
+    assert!(
+        !desk
+            .worker
+            .snapshot
+            .node(&button)
+            .unwrap()
+            .config
+            .contains_key("pressed")
+    );
+    assert_eq!(desk.steps(), [3, 0]);
 
     desk.go(Way::Undo).await;
     assert_ne!(desk.setting(&number, "value"), json!(30));
@@ -733,7 +751,6 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     let source = r#"export default {
         name: "Page", settings: { file: setting(address(".txt"), "") }, outputs: { file: string() },
         execute: ({ file }) => ({ file }),
-        display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pages", ["txt"]]] }) })],
     }"#;
     desk.write("page.js", source);
     desk.until(|desk| desk.kind("page").is_some()).await;
@@ -770,7 +787,7 @@ fn changing_the_sign_of_zero_is_not_an_edit() {
     let parts = |zero: f64, like: Option<&Parts>| {
         let node = json!({"nodes": {"n": {"kind": "number", "settings": {"value": [zero]}}}});
         let graph: Graph = serde_json::from_value(node).unwrap();
-        Parts::of(&graph, &[].into(), &library, &[].into(), like)
+        Parts::of(&graph, &[].into(), &library, like)
     };
     let below = parts(-0., None);
     assert!(below == parts(-0., Some(&below)));

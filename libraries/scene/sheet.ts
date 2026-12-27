@@ -10,11 +10,11 @@ const width = 264, height = 206, radius = 52, room = [width / 2, height / 2].map
 const screen = ([x, y]: Vector2): Vector2 => [x, -y];
 const ticks = Array.from({ length: 24 }, (_, i) => screen(transforms.from({ rotation: i * 15 }).x));
 
-function pin(frame: Transform<2>, result: Vector2, slide: Sets, unit: number): Sets {
+function pin(frame: Transform<2>, result: Vector2, slide: Sets, unit: number, initial: Pick<Given, "position" | "pivot">): Sets {
   const inverse = transforms.inverse(frame);
   if (!inverse || ["position", "rotation", "scale", "pivot"].some(name => typeOf(name))) return slide;
   const shift = memo(({ dx, dy }: Pull) => {
-    if (!dx && !dy) return {};
+    if (!dx && !dy) return initial;
     const position = each(result, (n, i) => moved(n, i ? -dy : dx, unit, kept(n, room[i] * unit)));
     const pivot = transforms.join(inverse, transforms.from({ position })).origin;
     const tidy = (n: number) => Number(n.toPrecision(12));
@@ -35,7 +35,7 @@ function turn(p: Pen, center: Vector2, rotation: number, axis: Vector2, side: nu
   const arm = times(axis, radius * side), at = plus(center, arm);
   let near = rotation;
   const onDrag: Sets = { rotation: ({ dx, dy }) => {
-    if (!dx && !dy) return;
+    if (!dx && !dy) return rotation;
     const [x, y] = plus(arm, [dx, dy]);
     const angle = Math.atan2(-y * side, x * side) * 180 / Math.PI;
     near = angle + 360 * Math.round((near - angle) / 360);
@@ -68,15 +68,13 @@ function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, valu
     const side = pivot[i] < 0 ? 1 : -1, grip = plus(center, axes[i], side), factor = side * step - pivot[i] * zoom;
     if (!clear(grip) || showCorner && hypot(...minus(grip, corner)) < 14) continue;
     occupied.push(grip);
-    const onDrag: Sets = { scale: ({ dx, dy }) => {
-      if (dx || dy) return scale.with(i, moved(scale[i], dot([dx, dy], directions[i]), 1 / factor));
-    } };
+    const onDrag: Sets = { scale: ({ dx, dy }) => dx || dy ? scale.with(i, moved(scale[i], dot([dx, dy], directions[i]), 1 / factor)) : value };
     handle(p, grip, { dot: color, onDrag, r: 5.5, hitRadius: 10 });
   }
   const main = abs(scale[0]) >= abs(scale[1]) ? scale[0] : scale[1], far = hypot(...arm), way = vectors.unit(arm);
   if (!way || !showCorner) return;
   const onDrag: Sets = { scale: ({ dx, dy }) => {
-    if (!dx && !dy) return;
+    if (!dx && !dy) return value;
     const next = moved(main, dot([dx, dy], way), main / far);
     return typeof value === "number" ? next : each(scale, n => Number((n * next / main).toPrecision(12)));
   } };
@@ -92,7 +90,6 @@ export function sheet({ square: chosen, position, rotation, scale, pivot }: Give
     const hub = at(result), [x, y] = hub, origin = at(transform.origin);
     const slide = (key: "pivot" | "position", axis?: number): Sets => ({
       [key]: ({ dx, dy }: Pull) => {
-        if (!dx && !dy) return;
         const [place, offset] = key === "pivot" ? [pivot, position] : [position, pivot];
         return each(place, (n, i) => axis === 1 - i ? n : moved(n, i ? -dy : dx, unit, kept(n, room[i] * unit, offset[i])));
       },
@@ -106,7 +103,7 @@ export function sheet({ square: chosen, position, rotation, scale, pivot }: Give
     }
     dial(p, hub);
     sample(p, origin, hub, transform, scale, rotation, pivot, zoom);
-    const onDrag = pin(transform, result, slide("pivot"), unit);
+    const onDrag = pin(transform, result, slide("pivot"), unit, { position, pivot });
     p.circle(x, y, 9, { fill: "brass", lift: 1 });
     handle(p, hub, { cross: true, onDrag, cursor: "crosshair" });
   }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });

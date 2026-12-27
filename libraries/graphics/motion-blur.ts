@@ -45,7 +45,7 @@ export default node({
       const away = times(way, long), tip = plus(middle, away);
       guide(p, gp.trail([plus(middle, away, -1), tip]), !!typeOf("motion"), middle);
       grip(p, tip, { motion: ({ dx, dy }) => {
-        if (!dx && !dy) return;
+        if (!dx && !dy) return motion;
         const [x, y] = plus(away, [dx, dy]), arm = hypot(x, y), unit = arm && scale.radius(arm) / arm;
         return [moved(0, x, unit, { stops: [0] }), moved(0, -y, unit, { stops: [0] })];
       } });

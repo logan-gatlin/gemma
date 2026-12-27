@@ -1,11 +1,9 @@
-import { signal, gp, input, instruments, node, number, output, string, ui, typeOf, address, read, keep } from "@gemma/core";
-import { response, report, warn } from "@gemma/core/internal.ts";
-import { heightOf, linesOf, print, sheet, width } from "./page.ts";
+import { signal, input, node, number, output, string, typeOf, address, read, keep } from "@gemma/core";
+import { busy, filePicker, response, report, warn } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
+import { page, width } from "./page.ts";
 import { decode, holdsKey, isAddress, shortAddress } from "./texts.ts";
 
-const rows = 5, glass = heightOf(rows), height = glass + 32;
-
-interface Status { readonly at?: number | null; readonly since?: number | null; readonly now?: number; readonly trouble?: string | null }
 interface Saved { readonly at: number; readonly text: string }
 
 function clock(at: number, now: number) {
@@ -45,32 +43,23 @@ export default node({
     if (trouble) warn(`The text of ${shortAddress(file)} is from ${clock(saved.at, now)}. ${trouble}`);
     return { text: saved.text };
   },
-  display(context, { at = null, since = null, now = 0, trouble = context.error }: Status) {
-    const { ports, busy, outputs } = context, { mint, amber, red, low } = instruments;
-    const file = (instruments.sample(context, "file") ?? "").trim(), text = outputs.text, web = isAddress(file), typed = !ports.file.connected;
-    const failed = !!file && !busy && !!trouble;
-    const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array<string>(line.length).fill(mint) });
-    const paper = instruments.face(width, height, p => {
-      const middle = glass + 3 + (height - glass - 3) / 2, time = !file ? "" : old ? at && "from " + clock(at, now) : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
-      sheet(p, rows, text === "" || !file && text === null);
-      if (failed && text === null) instruments.complain(p, trouble, width, glass);
-      p.well(0, glass + 3, width, height - glass - 3);
-      if (file) p.lamp(busy || failed || text !== null, 16, middle, 5, busy ? amber : failed ? red : mint);
-      if (old) p.text(trouble, 30, middle + 4.5, red, 13, "start", width - 40);
-      else if (file && !web && !failed) p.text("on change", 30, middle + 4.5, low, 13, "start");
-      if (time) p.text(time, width - 10, old ? glass - 10 : middle + 4.5, failed ? red : mint, 13, "end");
+  display({ file }, { text, error, at, since, now, trouble = error }) {
+    const path = file?.trim() ?? "", web = isAddress(path), wired = !!typeOf("file"), waiting = busy();
+    const failed = path && !waiting && trouble, old = failed && text != null;
+    const paper = page(text ?? "", { rows: 5 }, (p, y) => {
+      if (!path) return;
+      const color = waiting ? "hand" : failed ? "fault" : "cable";
+      p.show(waiting || !!failed || text != null, 6, y, 22, 31, { color });
+      const time = old ? "from " + clock(at, now) : failed && since ? "since " + clock(since, now) : at ? clock(at, now) : "";
+      if (old) p.show(trouble, 30, y + 1, width - 41, 16, { align: "start", color, size: 12 });
+      p.show(time, 30, old ? y + 15 : y, width - 41, old ? 15 : 31, { align: "end", color, size: 13 });
     });
-    const warning = instruments.face(width, 26, p => {
-      p.well(0, 0, width, 26);
-      p.text("This key gets saved with the project", width / 2, 17.5, amber, 12.5, "middle");
+    const warning = !wired && holdsKey(path) && canvas(width, 28, p => {
+      p.rect(0, 0, width, 28, "glass");
+      p.show("This key gets saved with the project", 0, 0, width, 28, { color: "hand", size: 13 });
     });
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
-    return [
-      instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
-      ui.textLine("file", { hint: "File or https://…", press: web ? ui.again() : ui.file("file") }),
-      ...typed && holdsKey(file) ? [ui.fixed(width, 26, warning)] : [],
-      ui.number("every"),
-    ];
+    return plate(paper.ports({ output: "text", at: 0.38 }), field("file", filePicker({ hint: "File or https://…", refresh: web })),
+      warning, (wired || web) && field("every"));
   },
 
   description: "The text of a file or a web address, always up to date",

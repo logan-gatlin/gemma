@@ -25,7 +25,7 @@ function barrel(key: "viewHeight" | "viewAngle", value: number | null) {
       if (!(tick % 5) && Math.abs(a) < 1.05) p.show(n, x - 16, 9, 32, 16, { color: ink, unit: angle ? "°" : "", size: 11 });
     }
     p.path(`M${width / 2 - 5} 3h10l-5 7Z`, locked ? ink : "#ff6c4e");
-    p.rect(0, 0, width, height, { cursor: "ew-resize", onDrag: { [key]: ({ dx }) => moved(value ?? 0, -dx, step / (radius * turn), limits) } });
+    p.rect(0, 0, width, height, { cursor: "ew-resize", onDrag: { [key]: ({ dx }) => dx ? moved(value ?? 0, -dx, step / (radius * turn), limits) : value } });
   }).ports({ output: "lens" });
 }
 

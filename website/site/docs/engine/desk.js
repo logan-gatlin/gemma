@@ -12,7 +12,7 @@ export default {
 
 export class Desk {
   constructor(call, { source, nodes, cables = [], files = {}, groups = [], panel, across }) {
-    Object.assign(this, { call, source, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, panel, across, time: 0, sizes: {} });
+    Object.assign(this, { call, source, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, panel, across, time: 0 });
     this.clear();
   }
 
@@ -88,7 +88,7 @@ export class Desk {
   }
 
   async play(limit = 8, mode = "advance") {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, panelView, windows } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, mode, whole, sizes: this.sizes });
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, panelView, windows } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, mode, whole });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);

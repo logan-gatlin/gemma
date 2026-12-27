@@ -1,5 +1,6 @@
-pub(super) use super::widget::{Blank, Language, LongText, Page, Piece, Widget, single_line};
-use super::{parts::Part, surface::Surface, widget::same_layout};
+pub(super) use super::surface::Surface;
+pub(super) use super::widget::{Blank, Card, Language, LongText, Page, Piece, single_line};
+use super::{parts::Part, surface::Primitive};
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
 use std::{
@@ -38,7 +39,7 @@ pub struct Popup {
 pub struct Display {
     #[serde(skip)]
     pub source: Option<Arc<serde_json::value::RawValue>>,
-    pub widgets: Vec<Widget>,
+    pub card: Option<Card>,
     pub popup: Option<Popup>,
     pub parts: Vec<Control>,
     pub faces: Vec<Face>,
@@ -55,8 +56,6 @@ pub struct Display {
 #[serde(deny_unknown_fields)]
 pub struct Control {
     pub key: String,
-    #[serde(default)]
-    pub path: Vec<usize>,
     pub name: Option<String>,
     pub sets: Vec<String>,
 }
@@ -67,20 +66,20 @@ pub struct Face {
     pub key: String,
     pub room: f32,
     pub least: f32,
-    pub widget: Widget,
+    pub surface: Surface,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Line {
     pub port: String,
-    pub widget: Widget,
+    pub surface: Surface,
 }
 
 impl Display {
-    pub fn line(&self, port: &str) -> Option<&Widget> {
+    pub fn line(&self, port: &str) -> Option<&Surface> {
         let line = self.lines.iter().find(|line| line.port == port)?;
-        Some(&line.widget)
+        Some(&line.surface)
     }
 
     pub fn control(&self, key: &str) -> Option<&Control> {
@@ -108,59 +107,51 @@ impl Display {
     }
 
     pub fn same_layout(&self, other: &Self) -> bool {
-        same_layout(&self.widgets, &other.widgets)
+        self.card.is_some() == other.card.is_some()
+            && self
+                .card
+                .iter()
+                .zip(&other.card)
+                .all(|(a, b)| a.same_layout(b))
             && self.lines.len() == other.lines.len()
             && self.lines.iter().zip(&other.lines).all(|(a, b)| {
-                let same = a.widget.same_layout(&b.widget);
-                same && a.port == b.port
+                a.port == b.port
+                    && a.surface.width == b.surface.width
+                    && a.surface.height == b.surface.height
             })
     }
 
     pub fn same_card(&self, next: &Self) -> bool {
-        match (&self.widgets[..], &next.widgets[..]) {
-            ([Widget::Card { root: a, .. }], [Widget::Card { root: b, .. }]) => a == b,
-            _ => true,
+        self.card.as_ref().map(|c| &c.root) == next.card.as_ref().map(|c| &c.root)
+    }
+
+    pub fn changed(&self, next: &Self) -> Vec<bool> {
+        fn children(display: &Display) -> &[Primitive] {
+            display
+                .card
+                .as_ref()
+                .and_then(|c| c.face.as_ref())
+                .map_or(&[], |face| &face.children)
         }
+        let old = children(self);
+        children(next)
+            .iter()
+            .enumerate()
+            .map(|(i, part)| old.get(i) != Some(part))
+            .collect()
     }
 
-    pub fn changed(&self, next: &Self, spec: &gemma::Interface) -> Vec<bool> {
-        let mut changed = vec![];
-        self.compare(next, spec, (&self.widgets, &next.widgets), &mut changed);
-        changed
-    }
-
-    fn compare(
-        &self,
-        next: &Self,
-        spec: &gemma::Interface,
-        (old, new): (&[Widget], &[Widget]),
-        changed: &mut Vec<bool>,
-    ) {
-        for (a, b) in old.iter().zip(new) {
-            if let (Widget::Card { face: a, .. }, Widget::Card { face: b, .. }) = (a, b) {
-                let old = a.iter().flat_map(|face| &face.children).collect::<Vec<_>>();
-                let new = b.iter().flat_map(|face| &face.children).collect::<Vec<_>>();
-                changed.extend((0..new.len()).map(|i| old.get(i) != new.get(i)));
-                continue;
-            }
-            if let Some(parts) = a.parts().zip(b.parts())
-                && !b.unused(spec)
-            {
-                self.compare(next, spec, parts, changed);
-                continue;
-            }
-            let driven = |display: &Self| display.driven.get(b.binding()?).cloned();
-            changed.push(a != b || driven(self) != driven(next));
+    pub fn visit(&self, f: &mut impl FnMut(&Primitive)) {
+        if let Some(card) = &self.card {
+            card.visit(f);
         }
     }
 
     pub fn lamps(&self, node: &str) -> Vec<String> {
         let mut lamps = vec![];
-        for widget in &self.widgets {
-            widget.visit_surfaces(&mut |part| {
-                lamps.extend(part.sent.as_ref().map(|sent| sent.control(node).to_owned()));
-            });
-        }
+        self.visit(&mut |part| {
+            lamps.extend(part.sent.as_ref().map(|sent| sent.control(node).to_owned()));
+        });
         lamps
     }
 }
@@ -274,11 +265,8 @@ mod tests {
     #[test]
     fn only_the_parts_that_look_different_count_as_changed() {
         let display = |left: &str, right: &str, note: &str| -> Display {
-            let part =
-                |text: &str| json!({"type":"surface","width":9,"height":9,"root":{"text":text}});
-            let row = json!({"type":"row","children":[part(left), part(right)]});
-            let field = json!({"type":"textEditor","binding":"note"});
-            let shown = json!({"widgets":[row, part("same"), field],"driven":{"note":note}});
+            let part = |text: &str| json!({"text":text});
+            let shown = json!({"card":{"root":{},"face":{"children":[part(left), part(right), part("same"), part(note)]}}});
             serde_json::from_value(shown).unwrap()
         };
         let old = display("1", "2", "a");
@@ -287,7 +275,7 @@ mod tests {
             (display("1", "3", "a"), [false, true, false, false]),
             (display("1", "2", "b"), [false, false, false, true]),
         ] {
-            assert_eq!(old.changed(&next, &gemma::Interface::default()), expected);
+            assert_eq!(old.changed(&next), expected);
         }
     }
 

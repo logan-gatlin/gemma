@@ -435,7 +435,7 @@ fn groups_are_saved_with_the_graph() {
 fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(5)).unwrap();
-    let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {}, display: () => [ui.select('on')] }";
+    let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {} }";
     engine.register_at("switch", switch, None).unwrap();
     let mut graph = graph(json!({
         "g":{"inputs":{"on":null},"nodes":{

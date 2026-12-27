@@ -1,7 +1,6 @@
 use super::buffer::{Buffer, Selection};
 use super::clipboard::Transfer;
 use super::digits::{self, Digits};
-use super::display::{Display, Language, Widget};
 use super::document::LONGEST_NAME;
 use super::history::Way;
 use super::pull::{Draw, Flick, Grip, Scrub, Slide};
@@ -9,6 +8,10 @@ use super::surface;
 use super::typing::Typist;
 use super::worker::EDIT_ACTION;
 use super::*;
+use super::{
+    display::{Display, Language},
+    surface::Primitive,
+};
 use gpui::{ClipboardItem, KeyDownEvent, TouchId};
 use serde_json::{Value, json};
 use std::{
@@ -564,27 +567,18 @@ impl Series {
 #[derive(Default)]
 pub(super) struct Grasp {
     pub drag: Option<Drag>,
-    pub pressed: Option<Target>,
     pub sliding: Option<(Target, std::time::Instant)>,
 }
 
 impl Grasp {
     pub fn target(&self) -> Option<&Target> {
         let turned = self.drag.as_ref().and_then(Drag::control);
-        turned.or_else(|| touched(self.pressed.as_ref(), self.sliding.as_ref()))
+        turned.or_else(|| self.sliding.as_ref().map(|(target, _)| target))
     }
-}
-
-fn touched<'a>(
-    pressed: Option<&'a Target>,
-    sliding: Option<&'a (Target, std::time::Instant)>,
-) -> Option<&'a Target> {
-    pressed.or(sliding.map(|(target, _)| target))
 }
 
 #[derive(Default)]
 pub struct Controls {
-    pub pressed: Option<Target>,
     pub(super) sliding: Option<(Target, std::time::Instant)>,
     pub(super) others: HashMap<TouchId, Grasp>,
     pub(super) lent: bool,
@@ -610,22 +604,13 @@ impl Controls {
 
     pub(super) fn busy(&self) -> bool {
         let typing = self.typed.is_some_and(|at| at.elapsed() < PAUSE);
-        self.pressed.is_some()
-            || self.sliding.is_some()
-            || self.shared()
-            || self.entry.is_some() && typing
+        self.sliding.is_some() || self.shared() || self.entry.is_some() && typing
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn grasps(&self, id: TouchId) -> bool {
         let grasp = self.others.get(&id);
         grasp.is_some_and(|grasp| grasp.target().is_some())
-    }
-
-    pub(super) fn holds(&self, node: &str, key: &str) -> bool {
-        let others = self.others.values().map(|grasp| &grasp.pressed);
-        let mut pressed = others.chain([&self.pressed]).flatten();
-        pressed.any(|held| held.node == node && held.key == key)
     }
 
     pub(super) fn shared(&self) -> bool {
@@ -678,6 +663,7 @@ pub enum Gesture {
 #[derive(Clone)]
 pub struct ControlDrag {
     pub(super) travel: wrap::Travel,
+    pub(super) last: (Pos, bool),
     pub gesture: Gesture,
     pub bounds: Bounds<Pixels>,
 }
@@ -723,38 +709,6 @@ impl Gesture {
     }
 }
 
-struct Fields<'a> {
-    node: &'a str,
-    display: &'a Display,
-    spec: &'a gemma::Interface,
-    found: Vec<(Field, String)>,
-}
-
-impl Fields<'_> {
-    fn add(&mut self, field: Field, text: &str) {
-        if !self.display.driven.contains_key(&field.target.key) {
-            self.found.push((field, text.into()));
-        }
-    }
-
-    fn collect(&mut self, widget: &Widget) {
-        if widget.unused(self.spec) {
-            return;
-        }
-        match widget {
-            Widget::Ports { widget, .. } => self.collect(widget),
-            Widget::Row { children, .. } | Widget::Column { children, .. } => {
-                children.iter().for_each(|child| self.collect(child));
-            }
-            _ => widget.visit_surfaces(&mut |part| {
-                if let Some(edit) = &part.edit {
-                    self.add(Field::placed(self.node, edit), &edit.text);
-                }
-            }),
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Move {
     Below,
@@ -779,21 +733,46 @@ impl Worker {
 }
 
 impl Editor {
-    pub(super) fn release_button(&mut self, cx: &mut Context<Self>) {
-        self.controls.sliding = None;
-        if let Some(target) = self.controls.pressed.take() {
-            self.worker.release_button(&target.node, &target.key);
-            cx.notify();
+    pub(super) fn settle_drags(&mut self) -> bool {
+        if self.worker.unfinished.is_empty() {
+            return false;
         }
+        let held = self
+            .held_targets()
+            .map(|target| target.node.clone())
+            .collect::<Vec<_>>();
+        let changed = self.worker.end_drags(&held);
+        let finished = self.worker.unfinished.is_empty() && self.history.finish_drag(&self.worker);
+        if changed || finished {
+            self.worker.worked();
+        }
+        changed || finished
     }
 
     pub(super) fn all_let_go(&mut self, cx: &mut Context<Self>) {
-        for (_, mut grasp) in std::mem::take(&mut self.controls.others) {
-            if let Some(target) = grasp.pressed.take() {
-                self.worker.release_button(&target.node, &target.key);
+        for grasp in std::mem::take(&mut self.controls.others).into_values() {
+            if let Some(Drag::Control(drag)) = grasp.drag {
+                self.drop_control(*drag);
             }
         }
-        self.release_button(cx);
+        self.controls.sliding = None;
+        if matches!(self.drag, Some(Drag::Control(_)))
+            && let Some(Drag::Control(drag)) = self.drag.take()
+        {
+            self.drop_control(*drag);
+            self.worker.begin_step();
+        }
+        if self.settle_drags() {
+            self.save_as_it_is(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn drop_control(&mut self, drag: ControlDrag) {
+        if matches!(drag.gesture, Gesture::Hand { .. } | Gesture::Flick { .. }) {
+            let (pointer, shift) = drag.last;
+            self.finish_control(drag, pointer, shift);
+        }
     }
 
     pub(super) fn turning(&self) -> bool {
@@ -807,7 +786,7 @@ impl Editor {
     pub(super) fn held_target(&self) -> Option<&Target> {
         let controls = &self.controls;
         let turned = self.drag.as_ref().and_then(Drag::control);
-        turned.or_else(|| touched(controls.pressed.as_ref(), controls.sliding.as_ref()))
+        turned.or_else(|| controls.sliding.as_ref().map(|(target, _)| target))
     }
 
     #[cfg(target_os = "linux")]
@@ -847,7 +826,7 @@ impl Editor {
                 let on = spec.and_then(|spec| spec.config.get(&target.key)?.as_bool());
                 if let Some(value) = flick.end(pointer, drag.bounds, on) {
                     self.worker
-                        .set_field(&target.node, &target.key, value.into());
+                        .drag_field(&target.node, &target.key, value.into());
                 }
             }
             Gesture::Hand { target, grip, .. } => {
@@ -860,6 +839,7 @@ impl Editor {
     }
 
     pub fn update_control(&mut self, drag: &mut ControlDrag, pointer: Pos, shift: bool) {
+        drag.last = (pointer, shift);
         let node = &drag.gesture.target().node;
         let elsewhere = |entry: &Entry| entry.target.target().node != *node;
         self.controls.handed.retain(elsewhere);
@@ -871,7 +851,7 @@ impl Editor {
         match &mut drag.gesture {
             Gesture::Flick { target, flick } => {
                 if let Some(value) = flick.to(pointer, part) {
-                    worker.set_field(&target.node, &target.key, value.into());
+                    worker.drag_field(&target.node, &target.key, value.into());
                 }
             }
             Gesture::Action {
@@ -1004,40 +984,35 @@ impl Editor {
     }
 
     fn fields(&self, node: &str) -> Option<Vec<(Field, String)>> {
-        let shown = |node| {
-            let display = self.worker.previews.displays.get(node)?;
-            Some((&**display, self.worker.snapshot.interfaces.get(node)?))
+        let displays = &self.worker.previews.displays;
+        let Some(display) = displays.get(node) else {
+            return Some(vec![]);
         };
         let mut found = vec![];
-        let mut add = |node, widget: &Widget| {
-            let Some((display, spec)) = shown(node) else {
-                return;
-            };
-            let mut fields = Fields {
-                node,
-                display,
-                spec,
-                found: std::mem::take(&mut found),
-            };
-            fields.collect(widget);
-            found = fields.found;
-        };
-        let Some((display, _)) = shown(node) else {
-            return Some(vec![]);
+        let mut add = |node: &str, display: &Display, part: &Primitive| {
+            if let Some(edit) = &part.edit
+                && !display.driven.contains_key(&edit.binding)
+            {
+                found.push((Field::placed(node, edit), edit.text.clone()));
+            }
         };
         let card = self.layouts.get(self.holder(node));
         let doors = card.map_or(&[][..], |card| &card.doors);
         if self.panel_up() {
-            display
-                .faces
-                .iter()
-                .for_each(|face| add(node, &face.widget));
+            for face in &display.faces {
+                face.surface
+                    .root
+                    .visit(&mut |part| add(node, display, part));
+            }
         } else if doors.is_empty() {
-            display.widgets.iter().for_each(|widget| add(node, widget));
+            display.visit(&mut |part| add(node, display, part));
         } else {
             for end in doors {
-                let line = shown(&end.node).and_then(|(display, _)| display.line(&end.port));
-                line.into_iter().for_each(|widget| add(&end.node, widget));
+                if let Some(display) = displays.get(&end.node)
+                    && let Some(line) = display.line(&end.port)
+                {
+                    line.root.visit(&mut |part| add(&end.node, display, part));
+                }
             }
         }
         display.error.is_none().then_some(found)

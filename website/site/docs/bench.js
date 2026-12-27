@@ -88,7 +88,7 @@ const lacking = desk => [...Object.values(desk.errors), ...Object.values(desk.di
 
 export class Bench {
   constructor(root) {
-    Object.assign(this, { root, scale: 1, clock: 0, playing: !still.matches, edits: new Map(), cards: new Map(), leads: new Map(), stretched: new Map(), lines: {} });
+    Object.assign(this, { root, scale: 1, clock: 0, playing: !still.matches, edits: new Map(), cards: new Map(), leads: new Map(), lines: {} });
     this.stand();
     hands(this, this.fit);
     this.linked();
@@ -179,7 +179,6 @@ export class Bench {
     this.showing = this.example;
     this.root.classList.remove("empty");
     before?.close().catch(() => {});
-    this.stretched.clear();
     this.dead = false;
     this.lines = {};
     this.heard = undefined;
@@ -387,7 +386,7 @@ export class Bench {
       const layout = desk.layouts[id], display = desk.displays[id], node = desk.node(id), { kind } = node;
       if (!layout || !display) continue;
       const card = this.cards.get(id) ?? this.cards.set(id, {}).get(id), spot = this.spots?.(id) ?? fit;
-      const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stretched: this.stretched });
+      const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints });
       const error = desk.errors[id] ?? display.error, wires = { ...this.wires?.[id], ...Object.fromEntries(Object.keys(node.given).map(port => [">" + port, [this.leads.get(port)?.angle ?? 0]])) };
       const draw = () => paint({ id, layout: desk.layouts[id], display, facts: desk.facts[kind], wires, fault: error, stale: this.staleOf(id), sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...node.config } } });
       const now = draw();
@@ -400,15 +399,9 @@ export class Bench {
       const shape = JSON.stringify(layout.size) + kind;
       if (card.shape !== shape) {
         card.shape = shape;
-        if (this.spread(id, card)) {
-          const again = draw();
-          card.dom = patch(card.dom, card.tree, again);
-          card.tree = again;
-        }
         this.fitted();
       }
-      if (layout.asks) this.sized(id, card);
-    }
+          }
     const { window: shown } = this;
     if (shown && shown.of !== desk) shown.close();
     else if (shown && shown.id in desk.windows) {
@@ -446,35 +439,6 @@ export class Bench {
   }
 
   staleOf() { return !!this.stale; }
-
-  spread(id, { dom }) {
-    let changed = false;
-    for (const part of dom.querySelectorAll(".part[data-canvas]")) {
-      const key = id + part.dataset.at, size = [part.offsetWidth, part.offsetHeight], old = this.stretched.get(key);
-      if (old && old[0] === size[0] && old[1] === size[1]) continue;
-      this.stretched.set(key, size);
-      changed = true;
-    }
-    return changed;
-  }
-
-  sized(id, { dom }) {
-    const found = [];
-    for (const slot of dom.querySelectorAll(".slot")) {
-      const rects = {}, room = slot.getBoundingClientRect();
-      for (const part of slot.querySelectorAll(".part")) {
-        const box = part.getBoundingClientRect(), { anchors, port } = part.$part;
-        if (anchors?.length || port) rects[part.dataset.at.split(":")[1]] = [box.left - room.left, box.top - room.top, box.width, box.height].map(at => at / this.scale);
-      }
-      if (Object.keys(rects).length) found.push({ size: [room.width / this.scale, room.height / this.scale], rects });
-    }
-    const text = JSON.stringify(found);
-    if (!found.length || this.asked === text) return;
-    this.asked = text;
-    this.desk.sizes[id] = found;
-    this.desk.whole = true;
-    this.dirty = true;
-  }
 
   fitted() {
     const node = this.fit.querySelector(".node");

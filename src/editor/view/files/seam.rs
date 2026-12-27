@@ -801,6 +801,7 @@ impl Editor {
 
     fn lay_down(&mut self, cx: &mut Context<Self>) {
         self.remark = None;
+        self.all_let_go(cx);
         if self.drag.is_some() {
             self.end_drag();
             self.save_workspace(cx);

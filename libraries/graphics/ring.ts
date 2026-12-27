@@ -50,6 +50,6 @@ export function ring(image: Picture | null | undefined, radius: number | Vector2
     const [a, b] = typeof radius === "number" ? [radius, radius] : radius, across = beam.arm(a), up = beam.arm(b);
     const oval = across && up ? gp.oval(middle, across, up) : "";
     guide(p, oval + `M${x + across} ${y}H${x}` + (a === b ? "" : `V${y - up}`), !!typeOf("radius"), middle);
-    grip(p, [x + across, y], { radius: ({ dx }) => dx && typeof radius === "number" ? beam.radius(across + dx) : undefined });
+    grip(p, [x + across, y], { radius: ({ dx }) => dx && typeof radius === "number" ? beam.radius(across + dx) : radius });
   }).ports({ input: "image", output: "image" });
 }

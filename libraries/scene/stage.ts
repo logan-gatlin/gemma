@@ -34,7 +34,7 @@ function turning(rotation: Vector3, i: number, trace: (angle: number) => Vector2
   const start = rotation[i], grip = trace(start);
   let near = start;
   return { rotation: ({ dx, dy }) => {
-    if (!dx && !dy) return;
+    if (!dx && !dy) return rotation;
     const hand = plus(grip, [dx, dy]), away = (angle: number) => distance(trace(angle), hand);
     let best = near, least = away(near);
     for (let delta = -180; delta < 180; delta += 5) {
@@ -55,7 +55,6 @@ function turning(rotation: Vector3, i: number, trace: (angle: number) => Vector2
 function slide(position: Vector3, pivot: Vector3, square: number, second: 1 | 2): Sets {
   const [a, b] = [0, second].map(i => project(axis(i))), area = a[0] * b[1] - a[1] * b[0];
   return { position: ({ dx, dy }) => {
-    if (!dx && !dy) return;
     const shift = (i: number, by: number) => moved(position[i], by / area, square / pitch, kept(position[i], (i === 1 ? 3 : 4) * square, pivot[i]));
     return position.with(0, shift(0, dx * b[1] - dy * b[0])).with(second, shift(second, dy * a[0] - dx * a[1]));
   } };
@@ -131,7 +130,6 @@ export function stage({ square: chosen, position, rotation, scale, pivot }: Give
         if (!end) continue;
         p.path([tip, end], { stroke: key, width: 2 });
         grip(end, { scale: ({ dx, dy }) => {
-          if (!dx && !dy) return;
           const next = moved(values[i], dot([dx, dy], way) * Math.sign(values[i] || 1), 1 / (unit * length));
           return typeof scale === "number" ? next : scale.with(i, next);
         } }, key, true);

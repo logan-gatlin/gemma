@@ -150,10 +150,10 @@ const { kit, whole, standard } = (() => {
       if (h !== undefined && size?.height === "100%") face.height(h);
     }
     const root = standing({}, () => face.build()), { children = [] } = root, at = children.findIndex(child => child.holds === "face"), body = children[at], { shell } = face;
-    if (!shell || !body) return { type: "card", root };
+    if (!shell || !body) return { root };
     const untouched = root.style === shell.look && Object.keys(root).length === 2 && children.length === shell.before.length + 1 + shell.after.length;
     const cut = (): Data => ({ ...root, children: children.with(at, shell.body) });
-    return { type: "card", root: untouched ? shell.root ??= currentCard().still(cut()) : cut(), face: body };
+    return { root: untouched ? shell.root ??= currentCard().still(cut()) : cut(), face: body };
   }
 
   return {

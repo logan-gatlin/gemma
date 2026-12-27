@@ -36,7 +36,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
-    document::{Document, Misplaced, Radio, Refusal},
+    document::{Document, Misplaced, Radio, Refusal, Starting},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -159,7 +159,7 @@ const ROOM: Duration = Duration::from_millis(8);
 
 enum Submission {
     Discrete,
-    Release,
+    Held,
     Scrub(Instant),
 }
 
@@ -207,6 +207,7 @@ pub enum Edit {
 
 #[derive(Clone, Copy)]
 struct Stamp {
+    drag: bool,
     at: Instant,
     step: u64,
 }
@@ -215,6 +216,7 @@ struct Stamp {
 enum Trace {
     None,
     Step(u64, &'static str),
+    Drag(u64),
     Travel,
 }
 
@@ -347,7 +349,7 @@ enum Job {
         Vec<(String, Values)>,
         mpsc::Receiver<()>,
     ),
-    Edit(Instant, Edit),
+    Edit(Instant, Edit, Option<Starting>),
     Layout(Option<Vec<String>>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
@@ -396,6 +398,7 @@ pub(super) struct Replacement {
 
 #[derive(Default)]
 pub struct Edited {
+    pub(super) start: Option<Starting>,
     pub package: Option<Box<(Result<String, String>, bool)>>,
     pub layout: Option<(Layout, Box<Previews>)>,
     pub checked: Vec<String>,
@@ -542,7 +545,12 @@ fn layouts(
     preview(doc, &ids, None, true)
 }
 
-fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
+fn evaluate(
+    doc: &mut Document,
+    catalog: &mut Catalog,
+    edit: Edit,
+    mut start: Option<Starting>,
+) -> Reply {
     let _span = gemma::profiler::span("edit");
     let (edit, wires) = match edit {
         Edit::Plug(edit, wires) => (*edit, wires),
@@ -675,7 +683,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             Radio::Wire(id) => doc.wire_channel(&id),
         },
         Edit::Set { id, values, .. } => {
-            doc.set(&id, values).map(|changed| edited.checked = changed)
+            let free = vec![];
+            doc.change(&id, gemma::Deed { values, free }, start.as_mut())
+                .map(|changed| edited.checked = changed)
         }
         Edit::Action { id, name, event } => doc
             .live
@@ -684,7 +694,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 cards: vec![id.clone()],
                 ..doc.failure(error)
             })
-            .and_then(|deed| doc.change(&id, deed))
+            .and_then(|deed| doc.change(&id, deed, start.as_mut()))
             .map(|changed| edited.checked = changed),
         Edit::Travel(way, goal) => goal
             .map_or(Ok(vec![]), |goal| goal.reach(doc, catalog, &mut edited))
@@ -726,6 +736,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     edited.library = changed.then(|| catalog.entries.clone());
     edited.snapshot = Snapshot::new(doc, catalog);
     edited.note = doc.note.take().map(Box::new);
+    if result.is_ok() {
+        edited.start = start;
+    }
     edited.error = result.err();
     Reply::Edited(edited)
 }
@@ -976,13 +989,7 @@ struct Restart {
 
 impl Restart {
     fn run(mut self, paths: Paths, replies: &Replies) -> Result<(), Box<dyn std::error::Error>> {
-        let saved = Parts::of(
-            &self.graph,
-            &self.brought,
-            &self.catalog.entries,
-            &Default::default(),
-            None,
-        );
+        let saved = Parts::of(&self.graph, &self.brought, &self.catalog.entries, None);
         let doubtful = self.files.doubtful();
         let (mut doc, mut catalog) = Catalog::open(self.files)?;
         for (key, entry) in &catalog.entries {
@@ -1312,8 +1319,9 @@ fn serve(
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Rehearse { .. } | Command::Overflow),
+                _,
             ) => None,
-            Job::Edit(at, _) => Some(*at),
+            Job::Edit(at, ..) => Some(*at),
             _ => Some(Instant::now()),
         };
         if at.is_some_and(|at| clock.due(at)) {
@@ -1406,7 +1414,7 @@ fn serve(
             }
             notified = true;
             continue;
-        } else if let Job::Edit(at, Edit::Transport(command)) = job {
+        } else if let Job::Edit(at, Edit::Transport(command), _) = job {
             let late = clock.command(&mut doc.live, command, at);
             let late = late.unwrap_or_else(|error| {
                 clock.fault(error);
@@ -1604,7 +1612,7 @@ fn serve(
             }
             continue;
         } else {
-            let Job::Edit(at, edit) = job else {
+            let Job::Edit(at, edit, start) = job else {
                 unreachable!()
             };
             let travel = matches!(edit, Edit::Travel(..));
@@ -1612,7 +1620,7 @@ fn serve(
             let known = ports(&doc);
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
-            let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit));
+            let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit, start));
             doc.tend_windows();
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
@@ -1820,6 +1828,7 @@ pub struct Worker {
     stale_preview: bool,
     passing: bool,
     hand: Vec<String>,
+    pub(super) unfinished: HashMap<String, Starting>,
     popup: Option<Target>,
     needs_layout: bool,
     commanded: Option<bool>,
@@ -1985,6 +1994,7 @@ impl Worker {
                 stale_preview: false,
                 passing: false,
                 hand: vec![],
+                unfinished: HashMap::new(),
                 popup: None,
                 needs_layout: true,
                 commanded: None,
@@ -2252,6 +2262,10 @@ impl Worker {
     }
 
     pub fn queue(&mut self, edit: Edit) {
+        self.enqueue(edit, false);
+    }
+
+    fn enqueue(&mut self, edit: Edit, drag: bool) {
         if !matches!(
             edit,
             Edit::Set { .. } | Edit::Action { .. } | Edit::Transport(_)
@@ -2264,7 +2278,7 @@ impl Worker {
         }
         let step = self.step;
         self.deeds += u64::from(edit.lasts());
-        self.pending.push_back((Stamp { at, step }, edit));
+        self.pending.push_back((Stamp { at, step, drag }, edit));
         self.dispatch_controls();
     }
 
@@ -2286,6 +2300,7 @@ impl Worker {
     pub fn step_made(&self) -> Option<(u64, &'static str)> {
         match self.trace {
             Trace::Step(step, name) => Some((step, name)),
+            Trace::Drag(step) => Some((step, "setting")),
             _ => None,
         }
     }
@@ -2430,17 +2445,21 @@ impl Worker {
             self.deeds += 1;
             return true;
         }
-        if self.pending.len() >= MAX_PENDING {
+        if self.pending.len() >= MAX_PENDING && event["held"] != false {
             if !self.input_queue_full() {
                 self.queue(Edit::Transport(Command::Overflow));
             }
             return false;
         }
-        self.queue(Edit::Action {
-            id: id.into(),
-            name: name.into(),
-            event,
-        });
+        let drag = event["gesture"] == "drag";
+        self.enqueue(
+            Edit::Action {
+                id: id.into(),
+                name: name.into(),
+                event,
+            },
+            drag,
+        );
         true
     }
 
@@ -2450,12 +2469,35 @@ impl Worker {
             .any(|(_, edit)| matches!(edit, Edit::Transport(Command::Overflow)))
     }
 
-    pub fn release_button(&mut self, id: &str, key: &str) {
-        self.submit(
-            id,
-            Values::from([(key.into(), Value::Bool(false))]),
-            Submission::Release,
-        );
+    pub fn begin_drag(&mut self, id: &str) {
+        self.unfinished.entry(id.to_owned()).or_default();
+    }
+
+    pub(super) fn dragged_edit(&self) -> bool {
+        matches!(self.trace, Trace::Drag(_))
+    }
+
+    pub fn end_drags(&mut self, held: &[String]) -> bool {
+        let mut changed = false;
+        let dragging = self.dragged_edit();
+        self.unfinished.retain(|id, before| {
+            let pending = dragging && self.making.as_ref() == Some(id)
+                || self.pending.iter().any(|(stamp, edit)| {
+                    stamp.drag
+                        && matches!(edit,
+                    Edit::Set {id: node, ..} | Edit::Action {id: node, ..} if node == id)
+                });
+            if held.contains(id) || pending {
+                return true;
+            }
+            changed |= before.changed(&self.snapshot);
+            false
+        });
+        changed
+    }
+
+    pub fn drag_field(&mut self, id: &str, key: &str, value: Value) {
+        self.submit(id, Values::from([(key.into(), value)]), Submission::Held);
     }
 
     pub fn set(&mut self, id: &str, values: Values) {
@@ -2511,18 +2553,21 @@ impl Worker {
             self.deeds += 1;
             return;
         }
-        if !matches!(source, Submission::Release) && self.pending.len() >= MAX_PENDING {
+        if self.pending.len() >= MAX_PENDING {
             if !self.input_queue_full() {
                 self.queue(Edit::Transport(Command::Overflow));
             }
             return;
         }
         Arc::make_mut(spec).write(values.clone());
-        self.queue(Edit::Set {
-            id: id.into(),
-            scrub,
-            values,
-        });
+        self.enqueue(
+            Edit::Set {
+                id: id.into(),
+                scrub,
+                values,
+            },
+            !matches!(source, Submission::Discrete),
+        );
     }
 
     fn listen(&mut self, interrupt: gemma::Interrupt) {
@@ -2723,7 +2768,7 @@ impl Worker {
             let left = nodes.map(|node| (node.id.clone(), self.left_behind(node, &from, &to)));
             let left = left.filter(|(_, values)| !values.is_empty()).collect();
             Job::Move(from, to, copied, left, stop)
-        } else if let Some((Stamp { at, step }, edit)) = self.pending.pop_front() {
+        } else if let Some((Stamp { at, step, drag }, edit)) = self.pending.pop_front() {
             self.editing = edit.lasts();
             self.making = match &edit {
                 Edit::Set { id, .. } | Edit::Action { id, .. } => {
@@ -2755,7 +2800,15 @@ impl Worker {
             });
             self.passing &= self.state == State::Validating;
             self.idle_frame = None;
-            Job::Edit(at, edit)
+            let start = self
+                .making
+                .as_ref()
+                .filter(|_| drag)
+                .and_then(|id| self.unfinished.get(id));
+            if start.is_some() {
+                trace = Trace::Drag(step);
+            }
+            Job::Edit(at, edit, start.cloned())
         } else if let Some(checks) = self.dirty.take() {
             self.state = State::Reloading;
             Job::Reload(checks)
@@ -2998,6 +3051,7 @@ impl Worker {
                 self.install();
             }
             Reply::Edited(Edited {
+                start,
                 package,
                 layout,
                 checked,
@@ -3008,6 +3062,12 @@ impl Worker {
                 library,
                 ..
             }) => {
+                if let Some(start) = start
+                    && let Some(id) = &self.making
+                    && let Some(ongoing) = self.unfinished.get_mut(id)
+                {
+                    *ongoing = start;
+                }
                 if !setting || error.is_some() {
                     self.lead.end();
                 }
@@ -3022,6 +3082,7 @@ impl Worker {
                 }
                 let restored = layout.is_some();
                 if let Some((_, controls)) = layout {
+                    self.unfinished.clear();
                     self.previews = *controls;
                     self.workspace_error = None;
                     self.file.iter_mut().for_each(file::File::restored);
@@ -3193,23 +3254,21 @@ mod tests {
     fn lamp(display: &Display) -> Option<[u8; 3]> {
         use crate::editor::surface::{Command, Fill};
         let mut lamp = None;
-        for widget in &display.widgets {
-            widget.visit_surfaces(&mut |part| {
-                let last = part
-                    .canvas
-                    .as_ref()
-                    .and_then(|drawing| drawing.commands.last());
-                if let Some(Command::Rect {
-                    fill: Some(Fill::Solid(color)),
-                    ..
-                }) = last.map(|command| &**command)
-                {
-                    let color = gpui::Rgba::from(*color);
-                    let color = [color.r, color.g, color.b].map(|n| (n * 255.).round() as u8);
-                    lamp = lamp.or(Some(color));
-                }
-            });
-        }
+        display.visit(&mut |part| {
+            let last = part
+                .canvas
+                .as_ref()
+                .and_then(|drawing| drawing.commands.last());
+            if let Some(Command::Rect {
+                fill: Some(Fill::Solid(color)),
+                ..
+            }) = last.map(|command| &**command)
+            {
+                let color = gpui::Rgba::from(*color);
+                let color = [color.r, color.g, color.b].map(|n| (n * 255.).round() as u8);
+                lamp = lamp.or(Some(color));
+            }
+        });
         lamp
     }
 
@@ -3244,9 +3303,7 @@ mod tests {
 
     fn readout(worker: &Worker, node: &str) -> String {
         let mut last = None;
-        for widget in &worker.previews.displays[node].widgets {
-            widget.visit_surfaces(&mut |part| last = part.text.clone().or(last.take()));
-        }
+        worker.previews.displays[node].visit(&mut |part| last = part.text.clone().or(last.take()));
         last.unwrap()
     }
 
@@ -3435,7 +3492,7 @@ mod tests {
               settings: { word: setting(string(), "good", "", { check }) },
               outputs: { value: number() },
               execute: ({ word }) => ({ value: word.length }),
-              display: () => [ui.readout({ output: "value" })] }"#,
+              display: (_, {value}) => gp.text(value) }"#,
         )
         .unwrap();
         let file = folder.path().join("workspace.json");
@@ -3462,17 +3519,15 @@ mod tests {
 
     #[tokio::test]
     async fn workspace_reload_keeps_live_cards_and_skips_temporary_defaults() {
-        use crate::editor::display::Widget;
         use std::fs;
         let (folder, paths) = Paths::fixture();
         fs::write(
             folder.path().join("nodes/marker.js"),
             r#"export default {
-              inputs: { value: input(number(), 0) },
-              outputs: { value: number() },
-              execute: ({ value }) => ({ value: value }),
-              display: ({config}) => [ui.field(gp.text(String(config.value))),
-                ui.readout({ output: "value" })]
+              settings: { value: setting(number(), 0) },
+              outputs: { actual: number() },
+              execute: ({ value }) => ({ actual: value }),
+              display: ({value}, {actual}) => gp.text(value).child(gp.text(actual))
             }"#,
         )
         .unwrap();
@@ -3487,8 +3542,16 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         let ids = ["n".to_string()];
         worker.receive(next(&mut events).await).unwrap();
-        assert!(matches!(&worker.previews.displays["n"].widgets[0],
-            Widget::Surface(s) if s.root.text.as_deref() == Some("7")));
+        assert_eq!(
+            worker.previews.displays["n"]
+                .card
+                .as_ref()
+                .unwrap()
+                .root
+                .text
+                .as_deref(),
+            Some("7")
+        );
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(reading(&worker, "n"), 7.);
@@ -3507,8 +3570,16 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.request(ids.to_vec(), None);
         worker.receive(next(&mut events).await).unwrap();
-        assert!(matches!(&worker.previews.displays["n"].widgets[0],
-            Widget::Surface(s) if s.root.text.as_deref() == Some("9")));
+        assert_eq!(
+            worker.previews.displays["n"]
+                .card
+                .as_ref()
+                .unwrap()
+                .root
+                .text
+                .as_deref(),
+            Some("9")
+        );
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(reading(&worker, "n"), 9.);
@@ -3663,15 +3734,14 @@ mod tests {
 
     #[tokio::test]
     async fn new_nodes_come_with_the_faces_of_their_own_settings() {
-        use crate::editor::display::Widget;
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("nodes/marker.js"),
             r#"export default {
-              inputs: { value: input(number(), 0) },
-              outputs: { value: number() },
-              execute: ({ value }) => ({ value: value }),
-              display: ({config}) => [ui.field(gp.text(String(config.value)))]
+              settings: { value: setting(number(), 0) },
+              outputs: { actual: number() },
+              execute: ({ value }) => ({ actual: value }),
+              display: ({value}) => gp.text(value)
             }"#,
         )
         .unwrap();
@@ -3696,10 +3766,7 @@ mod tests {
                 if pasted.is_some() == (id == "marker-4"))
             );
             worker.receive(reply).unwrap();
-            let face = &worker.previews.displays[id].widgets;
-            assert!(
-                matches!(&face[0], Widget::Surface(s) if s.root.text.as_deref() == Some(shown))
-            );
+            assert_eq!(readout(&worker, id), shown);
         }
         let before = worker.library.clone();
         worker.queue(Edit::Delete(HashSet::from(["marker-4".to_owned()])));
@@ -3759,7 +3826,7 @@ mod tests {
                 display() {
                     const held = existsSync("hold");
                     while (existsSync("hold")) Bun.sleepSync(2);
-                    return [ui.field(gp.text(held ? "late" : "early"))];
+                    return gp.text(held ? "late" : "early");
                 }
             }
         "#,
@@ -3772,10 +3839,7 @@ mod tests {
         worker.queue(Edit::Add("slow".into(), Pos::default()));
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
-        let text = |worker: &Worker| match &worker.previews.displays["slow-4"].widgets[0] {
-            crate::editor::display::Widget::Surface(s) => s.root.text.clone().unwrap(),
-            _ => unreachable!(),
-        };
+        let text = |worker: &Worker| readout(worker, "slow-4");
         assert_eq!(text(&worker), "early");
         std::fs::remove_file(hold).unwrap();
         drain(&mut worker, &mut events, &["slow-4".into()]).await;
@@ -3819,7 +3883,7 @@ mod tests {
                 ("ear", "createSound('input',{device:''})"),
             ] {
                 let source = format!(
-                    "export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>[]}}"
+                    "export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>gp.div()}}"
                 );
                 std::fs::write(folder.path().join(format!("nodes/{name}.js")), source).unwrap();
             }
@@ -3849,7 +3913,8 @@ mod tests {
         worker.set_field("image-4", "file", Value::String("a.png".into()));
         drain(&mut worker, &mut events, &ids).await;
         let position = worker.status.position;
-        while !worker.previews.flowing.contains(&port("image-4", "image")) {
+        let image = port("image-4", "image");
+        while !worker.drawn() || !worker.previews.flowing.contains(&image) {
             worker.request(ids.to_vec(), None);
             worker.receive(next(&mut events).await).unwrap();
             drain(&mut worker, &mut events, &ids).await;
@@ -3945,6 +4010,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_save_keeps_the_starting_settings_until_the_last_grip_is_released() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Pause));
+        let ids = ["color-1", "color-2"].map(str::to_owned);
+        drain(&mut worker, &mut events, &ids).await;
+        let mut before = worker.written().nodes[0].config.clone();
+        worker.begin_drag(&ids[0]);
+        worker.drag_field(&ids[0], "hue", 100.into());
+        drain(&mut worker, &mut events, &ids).await;
+        worker.begin_drag(&ids[0]);
+        worker.drag_field(&ids[0], "brightness", 0.3.into());
+        worker.set_field(&ids[1], "hue", 47.into());
+        worker.set_field(&ids[0], "saturation", 0.8.into());
+        before.insert("saturation".into(), 0.8.into());
+        drain(&mut worker, &mut events, &ids).await;
+        assert!(!worker.end_drags(&ids[..1]));
+        let saved = worker.written();
+        assert_eq!(saved.nodes[0].config, before);
+        assert_eq!(saved.nodes[1].config["hue"], 47);
+        worker.drag_field(&ids[0], "hue", 120.into());
+        assert!(!worker.end_drags(&[]));
+        assert_eq!(worker.written().nodes[0].config, before);
+        drain(&mut worker, &mut events, &ids).await;
+        assert!(worker.end_drags(&[]));
+        let saved = worker.written();
+        assert_eq!(saved.nodes[0].config["hue"], 120);
+        assert_eq!(saved.nodes[0].config["brightness"], 0.3);
+    }
+
+    #[tokio::test]
     async fn a_saturated_input_queue_still_accepts_a_button_release_and_reset() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -3953,9 +4050,21 @@ mod tests {
         worker.queue(Edit::Add("button".into(), Pos::default()));
         let ids = ["button-4".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        worker.set_field("button-4", "pressed", Value::Bool(true));
+        let root = &worker.previews.displays["button-4"]
+            .card
+            .as_ref()
+            .unwrap()
+            .root;
+        let Some(crate::editor::surface::Drag::Hand { name, .. }) = &root.drag else {
+            panic!()
+        };
+        let name = name.clone();
+        let event =
+            |held| serde_json::json!({"gesture":"drag","begin":held,"held":held,"x":0,"y":0});
+        worker.action("button-4", &name, event(true));
         let reply = next(&mut events).await;
         let now = Stamp {
+            drag: false,
             at: Instant::now(),
             step: 0,
         };
@@ -3967,12 +4076,8 @@ mod tests {
         }
         assert!(worker.input_queue_full());
         assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 8);
-        worker.release_button("button-4", "pressed");
+        assert!(worker.action("button-4", &name, event(false)));
         assert_eq!(worker.pending.len(), MAX_PENDING + 2);
-        assert_eq!(
-            worker.snapshot.interfaces["button-4"].config["pressed"],
-            false
-        );
         worker.pending.drain(..MAX_PENDING);
         worker.receive(reply).unwrap();
         drain(&mut worker, &mut events, &ids).await;
@@ -4003,7 +4108,7 @@ mod tests {
                 r#"export default {
                     settings: { pressed: setting(boolean(), false) }, outputs: { on: boolean() },
                     execute: ({ pressed }) => ({ on: pressed }),
-                    display: ({ outputs }) => [ui.field(gp.text(Number(outputs.on)))],
+                    display: (_, outputs) => gp.text(Number(outputs.on)),
                 }"#,
             ),
             (
@@ -4011,7 +4116,7 @@ mod tests {
                 r#"export default {
                     inputs: { on: boolean() }, outputs: { n: number() },
                     execute: ({ on }, { on: before, n = 0 }) => ({ n: n + (on && !before ? 1 : 0) }),
-                    display: () => [ui.readout({ output: "n" })],
+                    display: (_, {n}) => gp.text(n),
                 }"#,
             ),
         ] {
@@ -4059,7 +4164,7 @@ mod tests {
         }
         for _ in 0..taps {
             worker.set_field("b", "pressed", true.into());
-            worker.release_button("b", "pressed");
+            worker.set_field("b", "pressed", false.into());
         }
         for (stamp, _) in &mut worker.pending {
             stamp.at = start;
@@ -4103,7 +4208,7 @@ mod tests {
         for n in 1..=3 {
             let before = reading(worker, "c");
             worker.set_field("b", "pressed", true.into());
-            worker.release_button("b", "pressed");
+            worker.set_field("b", "pressed", false.into());
             drain(worker, events, &ids).await;
             settle_taps(worker, events, &ids).await;
             assert_eq!(
@@ -4173,7 +4278,7 @@ mod tests {
               if (ticks === 5) writeFileSync("fifth", "");
               return {ticks};
             },
-            display: () => [ui.readout({ output: "ticks" })]
+            display: (_, {ticks}) => gp.text(ticks)
           }
         "#,
         )
@@ -4201,7 +4306,7 @@ mod tests {
         let source = r#"export default {
             outputs:{ticks:number()},
             execute:(_, last) => (performance.now(), ({ticks:(last.ticks ?? 0) + 1})),
-            display: () => [ui.readout({ output: "ticks" })],
+            display: (_, {ticks}) => gp.text(ticks),
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4253,10 +4358,7 @@ mod tests {
                 worker.receive(reply).unwrap();
             }
         }
-        let shown = |worker: &Worker| match &worker.previews.displays["dial-4"].widgets[0] {
-            super::super::display::Widget::Surface(s) => s.root.text.clone().unwrap(),
-            _ => unreachable!(),
-        };
+        let shown = |worker: &Worker| readout(worker, "dial-4");
         let check_time = |worker: &Worker| {
             let ms = shown(worker).parse::<f64>().unwrap();
             assert!((ms - worker.status.position * 1000.).abs() < 1e-9);
@@ -4266,7 +4368,7 @@ mod tests {
             folder.path().join("nodes/dial.js"),
             r#"export default {
               name:"Dial", inputs: { off:boolean() },
-              display:({ports}) => [ui.field(gp.text(ports.off.value ? "off" : String(performance.now())))],
+              display:({off}) => gp.text(off ? "off" : String(performance.now())),
             }"#,
         )
         .unwrap();
@@ -4338,7 +4440,7 @@ mod tests {
             r#"import {read} from "@gemma/core"; export default {
               settings: { control: setting(string(), "KeyA") }, outputs: { value: number() },
               execute: ({ control }) => ({ value: Number(!!read("key:")?.includes(control)) }),
-              display: ({ outputs }) => [ui.field(gp.text(String(outputs.value)))],
+              display: (_, outputs) => gp.text(String(outputs.value)),
             }"#,
         )
         .unwrap();
@@ -4347,12 +4449,7 @@ mod tests {
             r#"{"nodes":{"k":{"kind":"knob"}}}"#,
         )
         .unwrap();
-        let shows = |text: &'static str| {
-            move |worker: &Worker| {
-                matches!(&worker.previews.displays["k"].widgets[0],
-                    super::super::display::Widget::Surface(s) if s.root.text.as_deref() == Some(text))
-            }
-        };
+        let shows = |text: &'static str| move |worker: &Worker| readout(worker, "k") == text;
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let listens = |worker: &Worker| worker.devices.takes("key:") && !worker.status.active;
@@ -4402,7 +4499,7 @@ mod tests {
                 while (!existsSync("done" + depth));
                 return { depth: depth };
               },
-              display: ({ busy, outputs }) => [ui.field(gp.text(busy + " " + outputs.depth))],
+              display: (_, {depth}) => gp.text(String(depth)),
             }"#,
         )
         .unwrap();
@@ -4411,7 +4508,7 @@ mod tests {
             r#"export default {
               settings: { value: setting(number(), 0) }, outputs: { value: number() },
               execute: ({ value }) => ({ value: value }),
-              display: ({ config }) => [ui.field(gp.text(String(config.value)))],
+              display: config => gp.text(String(config.value)),
             }"#,
         )
         .unwrap();
@@ -4431,8 +4528,7 @@ mod tests {
                 loop {
                     let display = &worker.previews.displays["dig"];
                     if readout(&worker, "n") == depth.to_string()
-                        && matches!(&display.widgets[0],
-                        super::super::display::Widget::Surface(s) if s.root.text.as_ref() == Some(&text))
+                        && format!("{} {}", display.busy, readout(&worker, "dig")) == text
                     {
                         assert_eq!(display.busy, text.starts_with("true"));
                         break;
@@ -4465,13 +4561,13 @@ mod tests {
                     if (existsSync("drawing") && ++ticks === 5) writeFileSync("moving", "");
                     return {seconds:performance.now() / 1000};
                 },
-                display({outputs}) {
+                display(_,outputs) {
                     const seconds = outputs.seconds;
                     if (seconds !== null && !existsSync("release")) {
                         writeFileSync("drawing", "started");
                         while (!existsSync("release")) Bun.sleepSync(2);
                     }
-                    return [ui.field(gp.text(seconds))];
+                    return gp.text(seconds);
                 }
             }
         "#,
@@ -4547,50 +4643,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn drawn_widgets_render_and_edit_a_live_node() {
-        use crate::editor::CardLayout;
-        let prelude = include_str!("../prelude.ts");
-        let mut engine = gemma::Engine::for_editor(prelude, Duration::from_secs(2)).unwrap();
-        for (kind, source) in [
-            ("gain", include_str!("../../tests/fixtures/gain.js")),
-            ("pair", include_str!("../../tests/fixtures/pair.js")),
-            ("spacing", include_str!("../../tests/fixtures/spacing.js")),
-            ("style", include_str!("../../tests/fixtures/style.js")),
-        ] {
-            engine.register(kind, source).await.unwrap();
-        }
-        let graph = serde_json::from_value(serde_json::json!({"nodes":{
-            "n":{"kind":"gain","settings":{"gain":1.5}},
-            "style":{"kind":"style"},
-            "pair":{"kind":"pair"},
-            "spacing":{"kind":"spacing"}
-        }}))
+    async fn a_hand_on_a_drawn_card_edits_the_live_node() {
+        let mut engine =
+            gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
+                .unwrap();
+        engine
+            .register("gain", include_str!("../../tests/fixtures/gain.js"))
+            .await
+            .unwrap();
+        let graph = serde_json::from_value(
+            serde_json::json!({"nodes":{"n":{"kind":"gain","settings":{"gain":1.5}}}}),
+        )
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
-        let ids = live.interfaces().keys().cloned().collect::<Vec<_>>();
+        let ids = ["n".to_owned()];
         live.refresh(&ids).unwrap();
         let frame = look(&mut live, &ids, None);
         let views = previews(frame.displays, frame.errors);
-        for display in views.displays.values() {
-            assert_eq!(display.error, None);
-        }
-        let meter = &views.displays["n"];
-        let spec = &live.interfaces()["n"];
-        let card = CardLayout::new(spec, &meter.widgets);
-        let column = &card.widgets[1];
-        let strip = &column.children[0];
-        let top = column.bounds.top() + strip.bounds.top();
-        let gain = spec.inputs.get_index_of("gain").unwrap();
+        let mut reset = None;
+        views.displays["n"].visit(&mut |part| {
+            if let Some(crate::editor::surface::Press::Hand { name, .. }) = &part.press {
+                reset = Some(name.clone());
+            }
+        });
         assert_eq!(
-            card.ports.offset(true, gain).y,
-            top + strip.children[0].bounds.center().y
-        );
-        assert_eq!(
-            card.ports.offset(false, 0).y,
-            top + strip.children[1].bounds.center().y
-        );
-        assert_eq!(
-            live.ui_action("n", "reset", &serde_json::json!({"shift":true}))
+            live.ui_action("n", &reset.unwrap(), &serde_json::json!({"shift":true}))
                 .unwrap()
                 .values["gain"],
             0
@@ -4599,27 +4676,24 @@ mod tests {
 
     #[tokio::test]
     async fn toolkit_saves_refresh_the_picker_and_live_instances_as_a_unit() {
-        use super::super::display::Widget;
         use std::fs;
         let (_folder, paths) = Paths::bare();
         let root = paths.root.clone();
         copy_program(&root);
         let badge = root.join("ui/badge.ts");
-        let original = r#"numberProfiles.badge = { ...numberProfiles.default,
+        let original = r#"numberProfiles.default = { ...numberProfiles.default,
             format: n => ({ text: "first " + n }) };"#;
         fs::write(&badge, original).unwrap();
         fs::write(
             root.join("nodes/meter.js"),
             r#"
+            import { words } from "@gemma/ui";
             let executions = 0;
             export default {
                 settings: { count: setting(number({ min:0, step: 1 }), 0) },
                 outputs:{value:number()}, execute:()=>({value:++executions}),
-                actions:{
-                    bump:({config})=>({count:config.count+1}),
-                    invalid:()=>({count:"many"}),
-                },
-                display:({config})=>[ui.readout(config.count,{format:"badge"}),ui.readout({ output: "value" },{label:"Calls"})],
+                display: ({count}, {value}) => gp.text(words(count)).child(gp.text(value))
+                    .onPress({count: count + 1}).onRightPress({count: "many"}),
             }
         "#,
         )
@@ -4635,16 +4709,23 @@ mod tests {
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::Transport(Command::Step));
         drain(&mut worker, &mut events, &ids).await;
-        let label = |d: &Display| {
-            let Widget::Surface(s) = &d.widgets[0] else {
-                panic!("expected a readout")
+        let label = |d: &Display| d.card.as_ref().unwrap().root.text.clone().unwrap();
+        let pressed = |worker: &Worker, right: bool| {
+            let root = &worker.previews.displays["n"].card.as_ref().unwrap().root;
+            let action = if right {
+                &root.right_press
+            } else {
+                &root.press
             };
-            s.root.text.clone().unwrap()
+            let Some(crate::editor::surface::Press::Hand { name, .. }) = action else {
+                panic!()
+            };
+            name.clone()
         };
         assert_eq!(label(&worker.library["meter"].display), "first 0");
         assert_eq!(label(&worker.previews.displays["n"]), "first 1");
         for _ in 0..2 {
-            worker.action("n", "bump", serde_json::json!({}));
+            worker.action("n", &pressed(&worker, false), serde_json::json!({}));
         }
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(label(&worker.previews.displays["n"]), "first 3");
@@ -4654,7 +4735,7 @@ mod tests {
         let bad_instance = original.replace(r#""first " + n"#, r#"n ? 0 : "bad 0""#);
         for (source, expected, valid) in [
             (original.replace("first ", "second "), "second", true),
-            ("numberProfiles.badge = ???".to_owned(), "second", false),
+            ("numberProfiles.default = ???".to_owned(), "second", false),
             (bad_instance, "second", false),
             (original.replace("first ", "fixed "), "fixed", true),
         ] {
@@ -4688,7 +4769,7 @@ mod tests {
         );
         let error = refused(&mut worker, &mut events).await;
         assert_eq!(error.text, "Enter a time, for example 1.5s or 1:30.");
-        worker.action("n", "invalid", serde_json::json!({}));
+        worker.action("n", &pressed(&worker, true), serde_json::json!({}));
         let error = refused(&mut worker, &mut events).await;
         assert!(error.text.contains("needs a number"), "{error:?}");
         drain(&mut worker, &mut events, &ids).await;
@@ -4934,11 +5015,11 @@ mod tests {
             ("src/bun.ts", &*wired),
             (
                 "ui/fresh.ts",
-                "numberProfiles.fresh = { ...numberProfiles.default, format: () => ({ text: String(fresh) }) };",
+                "numberProfiles.default = { ...numberProfiles.default, format: () => ({ text: String(fresh) }) };",
             ),
             (
                 "nodes/fresh.js",
-                r#"export default {name: "Fresh", display: () => [ui.readout(1, {format: "fresh"})]}"#,
+                r#"import { words } from "@gemma/ui"; export default {name: "Fresh", display: () => gp.text(words(1))}"#,
             ),
         ] {
             fs::write(root.join(path), text).unwrap();
@@ -5136,11 +5217,11 @@ mod tests {
             worker.library["mix"].interface
         );
         let display = &worker.previews.displays[&id];
-        let count = display.widgets.len();
+        assert!(display.card.is_some());
         assert_eq!(lamp(display), None);
         worker.request(vec![id.clone()], None);
         worker.receive(next(&mut events).await).unwrap();
-        assert_eq!(worker.previews.displays[&id].widgets.len(), count);
+        assert!(worker.previews.displays[&id].card.is_some());
     }
 
     #[tokio::test]
@@ -5188,8 +5269,6 @@ mod tests {
             r#"export default {
                 settings: { x: setting(number(), 0), at: setting(array(number()), [0, 0, 0]) }, outputs: { x: number() },
                 execute: ({ x }) => ({ x: x }),
-                actions: { move: ({ start, dx }) => ({ x: start.x + dx }), jump: ({ x }) => ({ x }) },
-                display: () => [ui.number("x"), ui.readout({ output: "x" })],
             }"#,
         )
         .unwrap();
@@ -5206,9 +5285,8 @@ mod tests {
     }
 
     fn pull(node: &str, worker: &mut Worker, dx: usize) {
-        let event =
-            serde_json::json!({"gesture":"drag","begin":dx == 0,"x":0,"y":0,"dx":dx,"dy":0});
-        assert!(worker.action(node, "move", event));
+        let event = serde_json::json!({"gesture":"drag","begin":dx == 0,"binding":"x","pixels":dx,"rules":{"step":1}});
+        assert!(worker.action(node, EDIT_ACTION, event));
     }
 
     #[tokio::test]
@@ -5220,8 +5298,8 @@ mod tests {
             }
         }
         for x in [100, 200] {
-            let event = serde_json::json!({"gesture":"press","begin":true,"x":x});
-            worker.action("m", "jump", event);
+            let event = serde_json::json!({"gesture":"type","begin":true,"binding":"x","text":x.to_string(),"rules":{}});
+            worker.action("m", EDIT_ACTION, event);
         }
         assert_eq!(worker.pending.len(), 7);
         assert!(!worker.input_queue_full());
@@ -5308,7 +5386,7 @@ mod tests {
                     }
                 }
                 let mut next = 0;
-                worker.previews.displays["n"].widgets[0].visit_surfaces(&mut |part| {
+                worker.previews.displays["n"].visit(&mut |part| {
                     if let Some(edit) = &part.edit {
                         next = edit.text.parse::<usize>().unwrap();
                     }
@@ -5335,7 +5413,7 @@ mod tests {
             r#"export default {
                 settings: { k: setting(number(), 2) }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
                 execute: ({ x, k }) => ({ x: x * k }),
-                display: () => [ui.number("k"), ui.readout({ output: "x" })],
+                display: ({k}, {x}) => gp.text(k).edit("k").child(gp.text(x)),
             }"#,
         )
         .unwrap();
@@ -5428,7 +5506,7 @@ mod tests {
                 if (bad) throw Error("bad");
                 return { tick: performance.now() };
             },
-            display: () => [ui.readout({ output: "tick" })],
+            display: (_, {tick}) => gp.text(tick),
         }"#;
         std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
         let workspace = r#"{"nodes":{
@@ -5553,12 +5631,12 @@ mod tests {
         fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
             root.join("nodes/rail.js"),
-            r#"export default {
+            r#"let runs = 0;
+        export default {
           settings: { at: setting(number(), 0), from: setting(number(), 0), runs: setting(number(), 0) },
-          actions:{
-            pull:({config,start,from,dx})=>({at:start.at+dx,from:from.x,runs:config.runs+1}),
-          },
-          display:({config})=>[ui.field(gp.text("at " + config.at).onDrag(ui.action("pull")))],
+          display: ({at}) => gp.text("at " + at).onDrag({
+            at: ({x}) => x, from: ({from}) => from.x, runs: () => ++runs,
+          }),
         }"#,
         )
         .unwrap();
@@ -5574,18 +5652,23 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
         drain(&mut worker, &mut events, &ids).await;
-        let event = |x: f64, begin: bool| json!({"gesture":"drag","begin":begin,"x":x,"y":0.5,"dx":x,"dy":0});
+        let event = |x: f64, begin: bool| json!({"gesture":"drag","begin":begin,"x":x,"y":0.5});
         let config = |worker: &Worker| worker.snapshot.interfaces["n"].config.clone();
 
-        worker.action("n", "pull", event(0.25, true));
+        let root = &worker.previews.displays["n"].card.as_ref().unwrap().root;
+        let Some(crate::editor::surface::Drag::Hand { name, .. }) = &root.drag else {
+            panic!()
+        };
+        let pull = name.clone();
+        worker.action("n", &pull, event(0.25, true));
         assert!(worker.state == State::Validating);
         for step in 1..=50 {
-            worker.action("n", "pull", event(0.25 + f64::from(step) / 100., false));
+            worker.action("n", &pull, event(0.25 + f64::from(step) / 100., false));
         }
         assert_eq!(worker.pending.len(), 1);
-        worker.action("n", "pull", event(0.5, true));
-        worker.action("n", "pull", event(0.625, false));
-        worker.action("n", "pull", event(0.75, false));
+        worker.action("n", &pull, event(0.5, true));
+        worker.action("n", &pull, event(0.625, false));
+        worker.action("n", &pull, event(0.75, false));
         assert_eq!(worker.pending.len(), 3);
 
         worker.request_view(ids.clone(), None, vec!["n".into()]);
@@ -5593,7 +5676,7 @@ mod tests {
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Rendering);
-        worker.action("n", "pull", event(0.875, false));
+        worker.action("n", &pull, event(0.875, false));
         assert_eq!(worker.pending.len(), 3);
         let drawn = next_from_graph(&mut worker, &mut events).await;
         assert!(matches!(drawn, Reply::Layout { .. }));
@@ -5656,13 +5739,11 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let sample = |worker: &Worker| {
             let mut code = None;
-            for widget in &worker.previews.displays["color-1"].widgets {
-                widget.visit_surfaces(&mut |part| {
-                    code = code
-                        .take()
-                        .or(part.edit.as_ref().map(|edit| edit.text.clone()));
-                });
-            }
+            worker.previews.displays["color-1"].visit(&mut |part| {
+                code = code
+                    .take()
+                    .or(part.edit.as_ref().map(|edit| edit.text.clone()));
+            });
             code.unwrap()
         };
         let initial = sample(&worker);
@@ -5751,7 +5832,7 @@ mod tests {
             r#"let runs = 0;
             export default {
                 outputs:{value:number()}, execute:()=>({value:++runs}),
-                display: () => [ui.readout({ output: "value" },{label:"Runs"})],
+                display: (_, {value}) => gp.text(value),
             }"#,
         )
         .unwrap();
@@ -5822,7 +5903,7 @@ mod tests {
         for name in ["a", "b"] {
             fs::write(library.join(format!("{name}.ts")),r#"
                import {n} from "./helper.ts";
-               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display: () => [ui.readout({ output: "value" },{label:"Result"})]};
+               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display: (_, {value}) => gp.text(value)};
             "#).unwrap();
         }
         fs::write(

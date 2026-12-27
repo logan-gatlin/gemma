@@ -204,7 +204,7 @@ fn files(folder: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
+fn a_recording_ends_when_the_project_sleeps_or_closes() {
     let mut desk = Desk::new();
     desk.live.perform(true).unwrap();
     desk.name("take.mp4");
@@ -212,14 +212,16 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
     let start = Instant::now();
     desk.press();
     desk.runs(0.3);
-    desk.press();
+    desk.live.perform(false).unwrap();
     let lasted = start.elapsed().as_secs_f64();
+    let film = desk.folder.path().join("take 2.mp4");
+    until(|| film.exists());
+    desk.live.perform(true).unwrap();
     desk.arrives("take 2.mp4");
     assert_eq!(
         fs::read(desk.folder.path().join("take.mp4")).unwrap(),
         b"mine"
     );
-    let film = desk.folder.path().join("take 2.mp4");
     let told = Command::new("ffprobe")
         .args([
             "-v",

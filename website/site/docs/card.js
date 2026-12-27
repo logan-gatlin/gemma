@@ -176,7 +176,7 @@ function drawing(canvas, given, [sx, sy], measure) {
   return el("b", { class: "drawing" }, layers);
 }
 
-const share = (text, whole) => text === undefined ? whole : typeof text === "number" ? text : text.endsWith("%") ? whole * parseFloat(text) / 100 : text.endsWith("px") ? parseFloat(text) : whole;
+ (text, whole) => text === undefined ? whole : typeof text === "number" ? text : text.endsWith("%") ? whole * parseFloat(text) / 100 : text.endsWith("px") ? parseFloat(text) : whole;
 
 const inks = new Map();
 export function inked(markup, color) {
@@ -188,7 +188,7 @@ export function inked(markup, color) {
 const flag = ({ name, icon, color, ink, lost, arrow }) => el("span", { class: "sign", "data-lost": lost ? "" : undefined, style: `background:${color};color:${ink}` },
   el("i", null, icon ? el("img", { alt: "", src: inked(icon, "#14161b") }) : "?"), el("b", null, name), el("img", { alt: "", src: inked(arrow, ink) }));
 
-export function painter({ measure, cap, parts = {}, prints = {}, stills, stretched = new Map() } = {}) {
+export function painter({ measure, cap, parts = {}, prints = {}, stills } = {}) {
   const given = part => typeof part === "number" ? parts[part] : part;
   const sheets = new Map();
   const print = ({ pixels, columns, rows }) => {
@@ -198,35 +198,6 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     return el("canvas", { "aria-hidden": "true", $print: sheets.get(pixels) });
   };
   const picture = image => image.markup ? el("img", { alt: "", src: inked(image.markup, "#f1f4fa") }) : print(image);
-
-  function element(part, room, at, held, root) {
-    const style = given(part.style), size = style?.size, own = [share(size?.width, room[0]), share(size?.height, room[1])];
-    const inset = style?.position === "Absolute" ? style.inset ?? {} : {};
-    for (const [way, side, from, to] of [[0, "width", "left", "right"], [1, "height", "top", "bottom"]])
-      if ((size?.[side] ?? "auto") === "auto" && inset[from] !== undefined && inset[to] !== undefined) own[way] = room[way] - share(inset[from], room[way]) - share(inset[to], room[way]);
-    const { canvas } = part, seen = stretched.get(held.id + at);
-    const [wide, high] = seen ?? own;
-    const locked = held.locked(part);
-    const text = part.text === undefined ? null : held.writing?.(part, at) ?? part.text;
-    return el("span", {
-      style: (root && !size?.width ? "width:100%;" : "") + (root && !size?.height ? "height:100%;" : "") + css(style) + (locked ? ";cursor:default" : ""),
-      class: "part", "data-at": at, "data-canvas": canvas ? "" : undefined, "data-live": !locked && (part.press || part.drag || part.edit || part.rightPress) ? "" : undefined, "data-free": !locked && part.drag?.type === "action" ? "" : undefined, $part: part, $held: held,
-    },
-    part.image && picture(given(part.image)),
-    canvas && drawing(canvas, given, [wide / canvas.width, high / canvas.height], measure),
-    text,
-    held.sign && part.press?.type === "channel" && flag(held.sign),
-    (part.children ?? []).map((child, i) => element(child, [wide, high], `${at}.${i}`, held)));
-  }
-
-  function blank(widget, item, held) {
-    const inner = content(widget), [x, y, width, height] = item.at, style = `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
-    if (inner.children) return el("div", { class: "widget", style }, inner.children.map((child, i) => blank(child, item.children[i], held)));
-    const { canvas, text, children } = given(inner.root) ?? {};
-    if (inner.type === "surface" && !canvas && !text && !children?.length) return el("div", { class: "widget", style });
-    const key = inner.binding, named = key && !held.inputs.has(key);
-    return el("div", { class: "widget", style }, el("span", { class: "unused" }, named ? inner.label ?? key[0].toUpperCase() + key.slice(1) : el("i")));
-  }
 
   function field({ language = "text", page = {} }, value) {
     const code = !["text", "wgsl"].includes(language), { rows = 5, sheet, monospace, size, wrap = true, hint = "", shows = [] } = page;
@@ -240,14 +211,6 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
   }
 
   const plate = plates({ given, picture, field, flag, measure });
-  function widget(shown, item, at, held) {
-    if (item.unused) return blank(shown, item, held);
-    if (item.made) return plate.piece(given(shown.root), item.made, at + ":", held);
-    const inner = content(shown), [x, y, width, height] = item.at, style = `left:${fine(x)}px;top:${fine(y)}px;width:${fine(width)}px;height:${fine(height)}px`;
-    if (inner.children) return el("div", { class: "widget", "data-path": at, style }, inner.children.map((child, i) => widget(child, item.children[i], `${at}/${i}`, held)));
-    if (inner.type === "surface") return el("div", { class: "widget slot", "data-path": at, style }, element(given(inner.root), [width, height], at + ":", held, true));
-    return el("div", { class: "widget", "data-path": at, "data-field": inner.binding, style }, field(inner, String(held.values[inner.binding] ?? "")));
-  }
 
   function panel({ size: [width, height], lines, titles, pieces, names, print: [top, high, font] }, desk) {
     const at = ([x, y, wide, high]) => `left:${fine(x)}px;top:${fine(y)}px;width:${fine(wide)}px;height:${fine(high)}px`;
@@ -259,7 +222,7 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
         const display = desk.displays[node], held = holding(node, Object.keys(desk.interfaces[node].inputs), display, { ...desk.interfaces[node].config, ...desk.node(node).config }, { sign: desk.sign(node), grown: made?.scale ?? 1 });
         return el("div", { class: "piece", "data-node": node, "data-piece": i, style: at(place), $held: held },
           el("strong", { style: `top:${top}px;height:${high}px;font-size:${font}px;line-height:${high}px` }, names[i]),
-          el("div", { class: "made", style: `top:${head}px` }, made ? el("div", { style: `position:relative;width:${fine(made.size[0])}px;height:${fine(made.size[1])}px;zoom:${fine(made.scale)}` }, widget(display.faces[made.face].widget, made.item, "~" + key, held)) : el("span", { class: "unused" }, el("i"))));
+          el("div", { class: "made", style: `top:${head}px` }, made ? el("div", { style: `position:relative;width:${fine(made.size[0])}px;height:${fine(made.size[1])}px;zoom:${fine(made.scale)}` }, plate.piece(given(display.faces[made.face].surface.root), made.item, "~" + key + ":", held)) : el("span", { class: "unused" }, el("i"))));
       }));
   }
 
@@ -291,7 +254,6 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
         el("strong", { style: `left:${left}px;right:${layout.hubs[1] + 20.5}px`, title: layout.title === layout.whole ? undefined : layout.whole }, layout.title),
         fault ? el("button", { class: "badge", type: "button", style: `right:${layout.hubs[1]}px`, "aria-label": "What is wrong" }, "!") : stale ? el("span", { class: "badge late", style: `right:${layout.hubs[1]}px`, title: "The node keeps the last code that worked." }, "?") : el("i", { class: "grip", style: `right:${layout.hubs[1]}px` })),
       layout.window && el("i", { class: "window", style: ["left", "top", "width", "height"].map((side, i) => `${side}:${fine(layout.window[i])}px`).join(";") }),
-      (display?.widgets ?? []).map((shown, i) => layout.widgets[i] && widget(shown, layout.widgets[i], String(i), held)),
       layout.legends.map(({ input, index, lines, at: [x, y, w, h] }) => {
         const port = layout[input ? "inputs" : "outputs"][index];
         return el("span", { class: "legend", "data-port": port?.name, "data-side": input ? "input" : "output", style: `left:${fine(x)}px;top:${fine(y)}px;width:${w}px;height:${h}px`, $held: held }, lines.map(line => el("span", null, line)),
@@ -301,7 +263,6 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
   };
 }
 
-export const content = widget => widget.type === "ports" ? content(widget.widget) : widget;
 export const boundTo = ({ press, drag, edit }) => [press?.binding, drag?.binding, edit?.binding].filter(key => key !== undefined);
 
 export function plug(input, angles) {

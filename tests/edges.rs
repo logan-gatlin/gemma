@@ -23,7 +23,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     let half = r#"export default {
         settings: { on: setting(boolean(), true, "", { check(on) { if (!on) JSON.parse("😀"); } }) }, outputs: { half: string(), text: string() },
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
-        display: ({ outputs }) => [ui.field(gp.text(outputs.half)), ui.field(gp.text(outputs.text))],
+        display: (_, {half,text}) => gp.text(half).child(gp.text(text)),
     };"#;
     let nodes = json!({
         "t":{"kind":"text"},
@@ -39,7 +39,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     live.advance_to(ms(5), 100).unwrap();
     let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert!(frame.errors["p"].contains("Unrecognized token '\u{fffd}'"));
-    let shown = frame.displays["h"]["widgets"].to_string();
+    let shown = frame.displays["h"]["card"].to_string();
     assert!(
         shown.contains('\u{fffd}') && shown.contains(r"C:\\ud83d"),
         "{shown}"

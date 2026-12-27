@@ -5,7 +5,7 @@ const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
 pub(in crate::editor) struct Door<'a> {
     pub input: &'a str,
     pub end: gemma::Endpoint,
-    pub widget: &'a Widget,
+    pub surface: &'a Surface,
 }
 
 impl CardLayout {
@@ -15,35 +15,42 @@ impl CardLayout {
         doors: Vec<Door<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
+        let mut card = Self::terminals(spec, title, Some(WINDOW), None, width);
         if doors.is_empty() {
-            return Self::terminals(spec, title, Some(WINDOW), None, width);
+            return card;
         }
-        let map = Widget::Surface(Surface {
-            width: WINDOW.width.into(),
-            height: WINDOW.height.into(),
-            grow: true,
-            unused: false,
-            binding: None,
-            label: None,
-            root: Default::default(),
-        });
-        let lines = doors.iter().map(|door| Widget::Ports {
-            widget: Box::new(door.widget.clone()),
-            ends: vec![Anchor {
-                input: Some(door.input.to_owned()),
-                output: None,
-                at: None,
-            }],
-        });
-        let widgets: Vec<_> = std::iter::once(map).chain(lines).collect();
-        Self {
-            doors: doors.into_iter().map(|door| door.end).collect(),
-            ..Self::measured(spec, &widgets, title, width)
+        let mut ports = PortLayout::new(card.bounds.size.width.into(), feet(&card.legends));
+        let left = card.inner(true);
+        let body = card.bounds.size.width - left - card.inner(false);
+        let mut top = px(BODY_TOP) + WINDOW.height;
+        let mut bottom = px(0.);
+        for door in doors {
+            let Some(index) = row_of(spec, door.input, true) else {
+                continue;
+            };
+            let height = px(door.surface.height);
+            let gap = if card.doors.is_empty() {
+                SECTION_GAP
+            } else {
+                GAP
+            };
+            let y = (top + px(gap) + height * 0.5).max(bottom + px(PORT_RADIUS));
+            ports.wish(true, index, y.into());
+            bottom = y + px(ports.foot(true, index));
+            top = y + height * 0.5;
+            card.pieces.push(Bounds::new(
+                point(left, y - height * 0.5),
+                size(body, height),
+            ));
+            card.doors.push(door.end);
         }
+        card.bounds.size.height = px(ports.finish(f32::from(top) + BODY_MARGIN));
+        card.ports = ports;
+        card
     }
 
-    pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &WidgetLayout)> {
-        self.doors.iter().zip(self.widgets.iter().skip(1))
+    pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &Bounds<Pixels>)> {
+        self.doors.iter().zip(&self.pieces)
     }
 
     pub fn terminals(
@@ -63,18 +70,17 @@ impl CardLayout {
             empty: false,
             short_title: None,
             ports,
-            widgets: vec![],
+            pieces: vec![],
             text_fields: vec![],
             legends,
             doors: vec![],
-            pending: vec![],
+            pending: None,
             title: String::new(),
             riders: HashMap::new(),
             pushes: HashMap::new(),
-            parts: HashMap::new(),
+            parts: vec![],
+            layers: vec![],
             places: vec![],
-            face: None,
-            original: None,
         };
         let heading = width(title, Type::Title).min(px(MAX_TITLE));
         let least = window.unwrap_or_default();
@@ -111,11 +117,12 @@ impl CardLayout {
     }
 
     pub fn window(&self) -> Bounds<Pixels> {
-        if let Some(map) = self.widgets.first() {
-            return map.bounds;
-        }
         let (left, right) = (self.inner(true), self.inner(false));
-        let height = self.bounds.size.height - px(BODY_TOP + BODY_MARGIN);
+        let height = if self.doors.is_empty() {
+            self.bounds.size.height - px(BODY_TOP + BODY_MARGIN)
+        } else {
+            WINDOW.height
+        };
         let width = self.bounds.size.width - left - right;
         Bounds::new(point(left, px(BODY_TOP)), size(width, height))
     }

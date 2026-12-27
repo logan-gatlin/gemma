@@ -1,9 +1,10 @@
 import { mkdirSync } from "node:fs";
-import { any, boolean, input, instruments, node, number, output, ui, type Table, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
+import { any, boolean, input, node, number, output, type Table, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
 import { clamp, mediaIn, period, saver as openSaver, wrapped, type Saver } from "@gemma/core/internal.ts";
+import { field, plate, readout } from "@gemma/ui";
 import { between, media } from "./past.ts";
 import { blank, drawn, open, step, type Kept, type Strip, type Take } from "./take.ts";
-import { deck, height, type Cut, type Report, type Trim } from "./tape-face.ts";
+import { deck, type Cut } from "./tape-face.ts";
 
 const longest = 600, largest = 64e6, patience = 0.5, near = 1e-9;
 const others = "Tape records numbers, positions, colors and texts. For pictures and sounds there is Save.";
@@ -82,7 +83,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="5" cy="8" r="3.2"/><circle cx="13" cy="8" r="3.2"/><path d="M5 11.2h8"/>
   </svg>`,
-  types: {} as { data: { trim: Trim } },
   saves: true,
   instead: { file: ["value", "record"] },
   settings: {
@@ -143,24 +143,9 @@ export default node({
       shown: { strip: take.strip, seconds: take.seconds, of: take.count, cut, full, at: moment && clamp(moment, 0, length) },
     };
   },
-  actions: {
-    trim({ dx, dy, moved, data: { key, cut, seconds, unit, of } }) {
-      if (!dx && !dy) return {};
-      const least = seconds / of, limits = key === "start" ? { min: 0, max: cut.end - least } : { min: cut.start + least, max: seconds };
-      return { trim: { ...cut, of, [key]: moved(cut[key], dx, unit, limits) } };
-    },
-  },
-  display(context, { shown: report = null }: { readonly shown?: Report | null }) {
-    const { config, ports, error } = context, file = instruments.sample(context, "file")?.trim();
-    const face = deck({
-      report, error, file, ejects: !!file && !ports.file.connected, live: ports.value.connected,
-      down: config.recordPressed || ports.record.value === true,
-    });
-    return [
-      instruments.mount(face, { value: 25, record: 75, time: 125 }, { value: 50, duration: height - 25 }),
-      ui.readout({ input: "progress" }, { format: "percentage" }),
-      ui.ports(ui.textLine("file"), { input: "file" }),
-      ui.select("loop"),
-    ];
-  },
+  display: ({ file, recordPressed, record, progress, trim }, last) => plate(
+    deck(last, file?.trim(), recordPressed || record === true, trim),
+    readout(progress ?? null, { unit: "%" }).ports({ input: "progress" }),
+    field("file"), !typeOf("progress") && field("loop"),
+  ),
 });

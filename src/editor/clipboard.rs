@@ -112,13 +112,12 @@ impl Editor {
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {
-        let (library, displays) = (&self.worker.library, &self.worker.previews.displays);
         let layout = self.layout_of(graph);
         let mut workspace = Workspace::capture(
             graph,
-            library,
+            &self.worker.library,
             &self.worker.snapshot.interfaces,
-            displays,
+            &self.worker.unfinished,
             layout,
         );
         let brought = &self.worker.snapshot.brought;

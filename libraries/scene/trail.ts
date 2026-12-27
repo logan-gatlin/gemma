@@ -1,8 +1,9 @@
-import { input, node, number, output, points, typeOf, ui, vector } from "@gemma/core";
+import { input, node, number, output, points, typeOf, vector } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { period } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
-import { solidScreen } from "./copies-screen.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { preview } from "./copies-screen.ts";
+import { viewSetting } from "./orbit.ts";
 import { spotsShape } from "./places.ts";
 import { portrait } from "./portrait.ts";
 import { linesShape, type Lines } from "./shapes.ts";
@@ -51,12 +52,10 @@ export default node({
       },
     };
   },
-  actions: { look: lookAround },
-  display({ ports: { points }, error }, { picture }) {
-    return [ui.column([
-      ui.ports(solidScreen(picture, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
-      ui.number("life"),
-      ui.number("thickness"),
-    ])];
+  display(_, { picture, error }) {
+    return plate(
+      preview(picture, !typeOf("points"), error).ports({ input: "points", output: "lines" }),
+      field("life"), field("thickness"),
+    );
   },
 });

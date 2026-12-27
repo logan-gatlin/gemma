@@ -21,9 +21,11 @@ Save as `nodes/root.js`. Try 9, −1 and 0. You should see 3, then an empty outp
 
 ## Stop or keep going
 
-A **fault** stops the current run of the node. Throw a sentence the user can act on. To include the location in your code, use `throw Error("Expected a positive width")`.
+A **fault** in `execute` stops the current run of the node. Throw a sentence the user can act on. To include the location in your code, use `throw Error("Expected a positive width")`.
 
-The outputs go empty on the cables. The failed call leaves [`last` and memory](execute.md#execute) as they were before it ran. Other nodes keep running. On a list, the failure affects just that item. When [saving a film](time.md#exact-runs), follow the cables to see whether the film needs the failed node. Only a fault on a branch it needs stops the film.
+The outputs go empty on the cables. The failed call leaves [`last` and memory](execute.md#execute) as they were before it ran. On a list, the failure affects just that item. When [saving a film](time.md#exact-runs), follow the cables to see whether the film needs the failed node. Only a fault on a branch it needs stops the film.
+
+If [`display`](display.md#display) fails, the card shows the name of the node kind and the fault that stopped it from drawing. In live playback, other nodes keep running after either kind of fault.
 
 ### error
 

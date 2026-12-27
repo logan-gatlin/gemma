@@ -5,18 +5,10 @@ import type * as parts from "../libraries/ui/index.ts";
 
 declare global {
   type Box = gemma.Box;
-  type CardFacts = engine.CardFacts;
   type Color = gemma.Color;
-  type Choices = gemma.Choices;
   type Edit = gemma.Edit;
   type Ends = gemma.Ends;
-  type Face = gemma.Face;
-  type Field = gemma.Field;
   type Frame = gemma.Frame;
-  type Good = gemma.Good;
-  type Instruments = gemma.Instruments;
-  type Hand = gemma.Hand;
-  type Key = gemma.Key;
   type Kind = gemma.Kind;
   type Kit = parts.Kit;
   type Laid = parts.Place;
@@ -26,9 +18,7 @@ declare global {
   type Look = gemma.Look;
   type Numbers = gemma.Numbers;
   type Off = gemma.Off;
-  type Outlet = gemma.Outlet;
   type Paint = gemma.Paint;
-  type Pane = gemma.Pane;
   type Paper = gemma.Drawing;
   type Mesh = gemma.Mesh;
   type Align = gemma.Align;
@@ -38,29 +28,23 @@ declare global {
   type Writing = parts.Writing;
   type Given = Box | null | false | undefined;
   type Shape = gemma.Shape;
-  type Part = gemma.Part;
   type Path = gemma.Path;
   type Picture = gemma.Picture;
   type PictureSource = gemma.PictureSource;
-  type Port = gemma.Port;
   type Press = gemma.Press;
   type Room = gemma.Room;
   type Sets = gemma.Sets;
   type Shade = gemma.Shade;
   type Shadow = gemma.Shadow;
   type Size = gemma.Size;
-  type Slot = gemma.Slot;
   type Sound = gemma.Sound;
   type Surfaces = gemma.Surfaces;
   type Toward = gemma.Toward;
   type Table<T> = gemma.Table<T>;
-  type Tone = gemma.Tone;
-  type Tools = gemma.Tools;
   type Vector2 = gemma.Vector2;
   type Vector3 = gemma.Vector3;
   type Vector4 = gemma.Vector4;
   type View = gemma.View;
-  type Widgets = gemma.Widgets;
 
   interface Print { readonly number?: number }
   interface Media {
@@ -108,7 +92,12 @@ declare global {
     still<T extends object>(data: T): T;
     readonly at: string;
     count: number;
-    readonly context: Face;
+    readonly context: {
+      readonly config: Table<unknown>; readonly busy: boolean;
+      readonly windows: { readonly monitors: readonly gemma.Monitor[]; readonly open: string | null };
+      keep<T>(value: T, fits: (former: T) => boolean): T;
+      open(name: string, build: () => { readonly root: object }): Press;
+    };
     readonly serial: number;
     readonly hands: Map<string, Sets>;
     wired(name: string): boolean;

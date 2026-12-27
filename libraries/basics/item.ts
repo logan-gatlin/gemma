@@ -33,7 +33,7 @@ export default node({
       belt(p, top, { list: values, kind, place, pitch, preview, color: driven ? "cable" : "hand", taken, lift: low - high });
     }).ports({ input: "list", at: low / height }).ports({ output: "item", at: high / height });
     if (count > 1 && index !== null && !driven) panel.cursor("ew-resize").onDrag({
-      index: ({ dx }) => !dx ? undefined : Math.max(0, Math.min(count - 1, Math.round(index - dx / pitch))),
+      index: ({ dx }) => !dx ? index : Math.max(0, Math.min(count - 1, Math.round(index - dx / pitch))),
     });
     return plate(panel, field("index"));
   },

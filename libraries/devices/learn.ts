@@ -13,7 +13,7 @@ export function listen(binding: string, wish?: { readonly part?: string; readonl
 }
 
 export function binding(name: string) {
-  const [part, device] = parted(name).map(word => word.replace(/^<svg/, "\u200b<svg"));
+  const [part, device] = parted(name);
   return canvas(width, 50, p => {
     p.rect(0, 0, width, 50, "glass");
     p.show(part || null, 8, device ? 4 : 10, width - 16, device ? 23 : 30, { color: "cable", size: 15 });

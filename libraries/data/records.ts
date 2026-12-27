@@ -1,5 +1,6 @@
-import { any, array, boolean, color, instruments, number, string, type Color, type Kind, type Table } from "@gemma/core";
+import { any, array, boolean, color, number, string, type Color, type Kind, type Table } from "@gemma/core";
 import { plural, kindsOf, mediaIn } from "@gemma/core/internal.ts";
+import { words } from "@gemma/ui";
 
 const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
 export type Type = keyof typeof types;
@@ -10,7 +11,7 @@ interface Tint extends Sort { readonly type: "color" }
 export interface Picked { readonly port: string; readonly path: Path; readonly type: Type; readonly lists: number }
 type Found = Omit<Picked, "port">;
 
-const words: Table<string> = { number: "a number", string: "a text", boolean: "true or false", color: "a color", object: "a record" };
+const labels: Table<string> = { number: "a number", string: "a text", boolean: "true or false", color: "a color", object: "a record" };
 const own = Object.hasOwn, known = (value: unknown) => value !== null && value !== undefined;
 export const isColor = (value: unknown): value is Color => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite);
 const fits = (value: unknown, type: Type) => type === "any" || (type === "color" ? isColor(value) : typeof value === type);
@@ -130,14 +131,14 @@ export function shapeOf(shape: Kind | undefined, pick: Picked) {
 function odd(value: unknown, type: Type, lists: number): string | null {
   if (!known(value)) return null;
   if (lists) {
-    if (!Array.isArray(value)) return words[typeof value] + ", not a list";
+    if (!Array.isArray(value)) return labels[typeof value] + ", not a list";
     for (const item of value.slice(0, 200)) {
       const wrong = odd(item, type, lists - 1);
       if (wrong) return wrong;
     }
     return null;
   }
-  return fits(value, type) ? null : `${Array.isArray(value) ? "a list" : words[typeof value]}, not ${words[type]}`;
+  return fits(value, type) ? null : `${Array.isArray(value) ? "a list" : labels[typeof value]}, not ${labels[type]}`;
 }
 
 export function trouble(data: unknown, { path, type, lists }: Found) {
@@ -155,7 +156,9 @@ export function measure(value: unknown, names?: number) {
     const first = value.find(known), count = isRecord(first) ? names ?? Object.keys(first).length : 0;
     return count ? `${value.length} × ${count}` : plural(value.length, "item");
   }
-  return isRecord(value) ? plural(Object.keys(value).length, "name") : instruments.caption(value, { digits: 6, letters: 24 });
+  if (isRecord(value)) return plural(Object.keys(value).length, "name");
+  const text = words(value);
+  return (text.length > 24 ? text.slice(0, 24) + "…" : text || "“”").toWellFormed();
 }
 
 const holds = (value: unknown) => Array.isArray(value) && value.some(item => isRecord(item) || Array.isArray(item));

@@ -91,7 +91,7 @@ export default node({
     const [inputs, results] = all(), spot = place && spotOf(place);
     const weights = results.weight, places = Array.isArray(weights) ? placesOf(inputs.place) : [positionOf(spot)];
     const scope = radar({
-      field: zone, places, weights: Array.isArray(weights) ? weights : [weight], chosen: results.item,
+      field: zone, position: given.position, places, weights: Array.isArray(weights) ? weights : [weight], chosen: results.item,
       weightAt: at => zone ? weightAt(zone, at) : 0, rotation: rotation ?? 0, tilt: tilt ?? 0,
       angle: shape === "Line" && !typeOf("rotation") && !typeOf("tilt"),
     });

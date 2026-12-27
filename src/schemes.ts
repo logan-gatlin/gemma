@@ -1,9 +1,10 @@
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
 import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
-import type { Outlet, Picture } from "../libraries/core/index.ts";
+import type { Picture } from "../libraries/core/index.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
+type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial" | "pad" | "screen" | "screenOutput" | "window";
 export type Kind = "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page";
 export type Message = Buffer | string;
 export type Value = Buffer | readonly Message[] | Picture;

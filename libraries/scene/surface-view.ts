@@ -22,7 +22,7 @@ type Corners = readonly [Corner, Corner, Corner];
 interface Struck { readonly away: number; readonly depth: number; readonly id: number; readonly size: Vector2; readonly uv: Vector2 }
 interface Solid {
   readonly mesh: Mesh | null; readonly view: Vector2; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
-  readonly preview: boolean; readonly face?: number | null; readonly rotation?: number | null;
+  readonly preview: boolean; readonly face?: number | null; readonly across?: number | null; readonly up?: number | null; readonly rotation?: number | null;
 }
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const degree = PI / 180, arm = 40;
@@ -210,9 +210,9 @@ export function tag(p: Pen, [x, y]: Vector2, id: number, chosen: boolean, ink: s
   p.show(String(id), x - 16, y - 9, 32, 18, { color: chosen ? "#1a2023" : ink, size });
 }
 
-export function pin(move: (pull: Pull, anywhere: boolean) => { readonly face?: number; readonly across: number; readonly up: number } | undefined): Sets {
+export function pin(initial: Pick<Solid, "face" | "across" | "up">, move: (pull: Pull, anywhere: boolean) => { readonly face?: number; readonly across: number; readonly up: number } | undefined): Sets {
   const free = (["across", "up"] as const).filter(key => !typeOf(key)), anywhere = free.length === 2 && !typeOf("face");
-  const pick = memo((p: Pull) => p.dx || p.dy ? move(p, anywhere) : undefined);
+  const pick = memo((p: Pull) => p.dx || p.dy ? move(p, anywhere) : initial);
   const keys = anywhere ? ["face", ...free] as const : free.length ? free : ["across", "up"] as const;
   return Object.fromEntries(keys.map(key => [key, (p: Pull) => pick(p)?.[key]]));
 }
@@ -220,7 +220,7 @@ export function pin(move: (pull: Pull, anywhere: boolean) => { readonly face?: n
 export function turn(rotation: number, ways: Vector4, tip: Vector2): Sets {
   let near = rotation;
   return { rotation: ({ dx, dy }) => {
-    if (!dx && !dy && near === rotation) return;
+    if (!dx && !dy) return rotation;
     const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;
     if (!Number.isFinite(degrees)) return;
     near = degrees + 360 * round((near - degrees) / 360);
@@ -232,7 +232,7 @@ export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
   handle(p, at, { cross, dot: cross ? "#fffdf3" : "#ff7a66", onDrag });
 }
 
-export function solid({ mesh, view, height, chosen, pieces, placed, preview, face, rotation }: Solid) {
+export function solid({ mesh, view, height, chosen, pieces, placed, preview, face, across, up, rotation }: Solid) {
   const [cx, cy] = [width / 2, height / 2], faces = mesh ? about(mesh).faces : [], scene = mesh && faces.length ? stage(mesh, view, height) : null;
   const board = gp.div().size(width, height).relative().overflowHidden().child(canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
@@ -261,7 +261,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, fac
       const flat = (i: number) => c * x[i] - s * y[i], up = (i: number) => s * x[i] + c * y[i];
       grip(p, end(x), turn(rotation, [flat(0), flat(1), up(0), up(1)], [x[0], x[1]]));
     }
-    grip(p, spot, pin(({ dx, dy }, anywhere) => {
+    grip(p, spot, pin({ face, across, up }, ({ dx, dy }, anywhere) => {
       const best = struck(scene, faces, [stand.foot[0] + dx, stand.foot[1] - dy], anywhere ? undefined : face);
       if (!best) return;
       const [across, up] = best.uv.map((n, i) => fraction(n, best.size[i] * scene.scale));

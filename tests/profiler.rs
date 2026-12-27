@@ -12,12 +12,12 @@ async fn a_recording_tells_which_node_is_slow() {
         format!(
             "export default {{ outputs:{{n:number()}},
               execute() {{ Bun.sleepSync({ms}); return {{n:performance.now()}}; }},
-              display: ({{outputs}}) => [ui.field(gp.text(String(outputs.n)))] }}"
+              display: (_,outputs) => gp.text(String(outputs.n)) }}"
         )
     };
     engine.register("slow", source(3)).await.unwrap();
     engine.register("quick", source(0)).await.unwrap();
-    let picture = "export default { outputs:{image:texture()}, display: ({outputs}) => (glance(outputs.image), []),
+    let picture = "export default { outputs:{image:texture()}, display: (_, outputs) => (glance(outputs.image), gp.div()),
         execute: () => (performance.now(), ({ image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } })) }";
     let reader = "export default { inputs: { image:texture() }, outputs:{n:number()},
         execute: ({ image }) => ({n:image.data[0]}) }";

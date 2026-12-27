@@ -408,7 +408,7 @@ async fn a_face_reads_the_memory_and_work_that_only_it_needs() {
         execute({ list }) {
             return { sum: list?.length ?? 0, note: `took ${list?.length}`, bars: ({ list }, { sum, note }) => `bars ${list} of ${sum}, ${note}` };
         },
-        display: (_, { sum, note, bars, error }) => [ui.readout(`${sum} ${note} ${bars} ${error}`)]",
+        display: (_, { sum, note, bars, error }) => gp.text(`${sum} ${note} ${bars} ${error}`)",
     );
     let nodes = json!({
         "n": {"kind": "shows", "inputs": {"list": "g.value"}},
@@ -428,7 +428,7 @@ async fn what_a_node_does_not_read_does_not_run_it() {
         "reads",
         "settings: { shown: setting(number(), 1) }, inputs: { a: input(number(), 1), b: input(number(), 1) }, outputs: { runs: number() },
         execute: ({ a }, { runs = 0 }) => ({ runs: runs + 1 }),
-        display: ({ config, ports }) => [ui.readout(`${config.shown} ${ports.b.value}`)]",
+        display: ({ shown, b }) => gp.text(`${shown} ${b}`)",
     );
     let nodes = json!({"n": {"kind": "reads"}});
     let mut lab = Lab::new(&[kind], nodes).await;

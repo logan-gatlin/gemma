@@ -13,6 +13,7 @@ export interface Zone { readonly center: Vector3; readonly reach: number; readon
 type Places = readonly (Vector3 | null)[];
 type Weights = readonly (number | null)[];
 interface Radar {
+  readonly position: Vector2 | Vector3 | null;
   readonly rotation: number;
   readonly tilt: number;
   readonly angle: boolean;
@@ -193,7 +194,7 @@ export function radar(data: Radar) {
   }).ports({ output: "weight", at: (height - 14) / height });
 }
 
-function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rotation, tilt }: Radar) {
+function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rotation, tilt, position }: Radar) {
   const hub = view.screen(section.center), way = section.way ?? (field.normal ? null : [1, 0]), unit = 1 / view.scale;
   const distance = section.at(field.reach), shown = Math.abs(distance) * view.scale < 18 ? 18 / view.scale : Math.abs(distance);
   const side = distance < 0 && shown === -distance ? -1 : 1;
@@ -214,8 +215,8 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
   if (square && direction) {
     const onDrag: Sets = { fadeWidth: ({ dx, dy }) => {
       const shift = dot([dx, -dy], direction);
-      if (!shift) return;
       if (field.normal) return moved(field.soft, shift, slope * unit, { min: 0 });
+      if (!shift) return field.soft;
       return Math.max(0, Math.hypot(Math.max(0, outer + shift * unit), below) - field.reach);
     } };
     p.rect(square[0] - 6, square[1] - 6, 12, 12, { radius: 2, fill: "handle", color: "#d6ffff", onDrag, cursor: "grab" });
@@ -225,14 +226,16 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
   const [x, y] = seat;
   p.path(`M${x - 10} ${y}h20M${x} ${y - 10}v20`, { stroke: typeOf("position") ? "#80efd6" : "#ffb45c", width: 1.4 });
   grip(seat, { position: ({ dx, dy }) => {
-    const position = [...field.center];
-    for (const [[axis, sign], way] of [[right, dx], [up, -dy]] as const) if (way) position[axis] = moved(position[axis], sign * way, unit);
-    return position;
+    if (!dx && !dy) return position;
+    const next = [...field.center];
+    for (const [[axis, sign], way] of [[right, dx], [up, -dy]] as const) next[axis] = moved(next[axis], sign * way, unit);
+    return next;
   } });
   if (!tip || !lever) return;
   const initial = Math.hypot(...lever), turn = (dx: number, dy: number) => {
     const pulled = plus(lever, [dx * unit, -dy * unit]), length = Math.hypot(...pulled);
-    if (!length || !dx && !dy) return {};
+    if (!dx && !dy) return { rotation, tilt };
+    if (!length) return {};
     const normal = [0, 0, 0], degrees = (radians: number, from: number) => {
       const target = radians * 180 / Math.PI;
       return moved(from, target - from + 360 * Math.round((from - target) / 360), 1, { stops: 45 });
@@ -246,7 +249,7 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
   };
   grip(tip, {
     reach: ({ dx, dy }) => {
-      if (!dx && !dy) return;
+      if (!dx && !dy) return field.reach;
       const by = [dx * unit, -dy * unit], difference = Math.hypot(...plus(lever, by)) - initial;
       if (!field.normal) return Math.hypot(Math.max(0, distance + difference), below);
       return moved(field.reach, side * (angle ? difference : dot(by, lever) / initial) / unit, slope * unit);

@@ -275,15 +275,10 @@ mod tests {
         std::fs::write(
             root.join("nodes/dial.js"),
             r#"export default {
-              settings: { more: setting(boolean(), false) }, outputs: { twice: number() },
+              settings: { more: setting(number(), 0) }, outputs: { twice: number() },
               inputs: ({ more }) => ({ at: input(number(), 0.2), ...(more && { extra: number() }) }),
               execute: ({ at }) => ({ twice: at * 2 }),
-              actions: {
-                turn: ({ start, dx }) => ({ at: start.at + dx }),
-                open: () => ({ more: true }),
-              },
-              display: ({ ports, outputs }) => [ui.field(
-                gp.text(ports.at.value + " " + outputs.twice).onDrag(ui.action("turn")))],
+              display: ({at}, {twice}) => gp.text(at + " " + twice).size(120, 28).edit("at"),
             }"#,
         )
         .unwrap();
@@ -297,15 +292,11 @@ mod tests {
         let text = |worker: &Worker| {
             let display = &worker.previews.displays["n"];
             assert_eq!(display.error, None);
-            let crate::editor::display::Widget::Surface(surface) = display.widgets[0].content()
-            else {
-                panic!("expected a surface")
-            };
-            surface.root.text.clone().unwrap()
+            display.card.as_ref().unwrap().root.text.clone().unwrap()
         };
         let pull = |worker: &mut Worker, id: &str, name: &str, begin: bool, dx: f64| {
-            let event = json!({"gesture":"drag","begin":begin,"x":0.5,"y":0.5,"dx":dx,"dy":0});
-            assert!(worker.action(id, name, event));
+            let event = json!({"gesture":"drag","begin":begin,"binding":name,"path":"","pixels":dx,"rules":{"step":1}});
+            assert!(worker.action(id, EDIT_ACTION, event));
         };
         let drag = |worker: &mut Worker, name: &str, begin: bool, dx: f64| {
             pull(worker, "n", name, begin, dx);
@@ -321,7 +312,7 @@ mod tests {
 
         worker.lag = Duration::ZERO;
         worker.refresh.cost = Duration::ZERO;
-        drag(&mut worker, "turn", true, 0.);
+        drag(&mut worker, "at", true, 0.);
         assert!(worker.lead.node.is_none());
         worker.lag = Duration::from_secs(1);
         while !worker.drawn() {
@@ -333,7 +324,7 @@ mod tests {
         let mut late = vec![];
         for (step, expected) in [(0, "0.2 0.4"), (1, "0.7 1.4"), (2, "0.9 1.8")] {
             if step < 2 {
-                drag(&mut worker, "turn", step == 0, 0.5 * f64::from(step));
+                drag(&mut worker, "at", step == 0, 0.5 * f64::from(step));
             } else {
                 let typed =
                     json!({"gesture":"type","begin":true,"text":"0.9","binding":"at","rules":{}});
@@ -348,7 +339,7 @@ mod tests {
             assert_eq!(text(&worker), expected);
             assert_eq!(worker.snapshot.interfaces["n"].config["at"], 0.2);
         }
-        pull(&mut worker, "other", "turn", true, 0.);
+        pull(&mut worker, "other", "at", true, 0.);
         assert_eq!(worker.lead.node.as_deref(), Some("other"));
         let mut late = late.into_iter();
         while !worker.drawn() {
@@ -365,7 +356,7 @@ mod tests {
         assert!(worker.lead.ahead.is_empty());
 
         worker.lag = Duration::from_secs(1);
-        drag(&mut worker, "open", true, 0.);
+        drag(&mut worker, "more", true, 1.);
         assert!(worker.lead.node.is_some());
         while !worker.drawn() || worker.lead.in_flight.is_some() {
             worker.receive(events.next().await.unwrap()).unwrap();

@@ -67,8 +67,8 @@ const NODES: &[(&str, &str)] = &[
     ("gaps", "inputs: { list: array(number()) }, outputs: { list: array(number()) },
         execute: ({ list }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ x }) => ({ y: x * 2 }),
-        display: ({ ports, outputs, allOutputs, item }) => [ui.field(gp.text(ports.x.value + ' to ' + outputs.y +
-            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + allOutputs.y[i]).join(' ')))]"),
+        display({x}, {y}) { const [given, current] = all();
+            return gp.text(x + ' to ' + y + ', ' + (current.item + 1) + ' of ' + [given.x].flat().map((x, i) => x + '-' + [current.y].flat()[i]).join(' ')); }"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ v }) => v === null ? null : { v: v.toReversed() }"),
     ("before", r#"inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }),
@@ -800,7 +800,7 @@ fn a_card_shows_one_item_and_can_read_them_all() {
     ] {
         let card = card(&picks, id);
         assert_eq!(card["item"], item);
-        assert!(card["widgets"].to_string().contains(text), "{card}");
+        assert!(card["card"].to_string().contains(text), "{card}");
     }
     assert_eq!(card(&[0], "source")["counts"], json!([{}, {"out": 3}]));
     assert_eq!(card(&[0], "sum")["counts"], json!([{"list": 3}, {}]));

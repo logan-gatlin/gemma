@@ -54,7 +54,7 @@ function grips(now: Setting & { layout: Layout }, square: number, middle: Vector
   const boxOf = (settings: typeof now) => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }), plane));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
   const move: Sets = { position: ({ dx, dy }) => {
-    if (!dx && !dy) return;
+    if (!dx && !dy) return now.position;
     const box = boxOf(now), position: [number, number, number] = [...originOf(now.position, plane)];
     const [x, y] = middle.map((n, axis) => {
       const delta = axis ? -dy : dx;
@@ -70,7 +70,7 @@ function grips(now: Setting & { layout: Layout }, square: number, middle: Vector
   let near = rotation;
   const change = memo(({ dx, dy }: Pull) => {
     const next: { spacing?: Vector2; radius?: number; rotation?: number } = {};
-    if (!arm || !dx && !dy) return next;
+    if (!arm || !dx && !dy) return now;
     const to = arm.map((n, axis) => {
       const most = room[axis] - abs(middle[axis]), next = n + (axis ? -dy : dx) * unit;
       return most > 0 ? max(-most, min(most, next)) : next;

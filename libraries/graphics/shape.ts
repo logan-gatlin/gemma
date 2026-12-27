@@ -24,12 +24,12 @@ function endpoint(side: number, position: Vector2, width: number, height: number
     const end = position[axis] + side * (axis ? height : width) / 2;
     return locked[axis] ? 0 : moved(end, way, square / pitch, kept(end, most[axis])) - end;
   };
-  const tidy = (n: number) => Number(n.toFixed(6));
+  const tidy = (from: number, by: number) => by ? Number((from + by).toFixed(6)) : from;
   return {
     ...!fixed && !locked.every(Boolean) && { position: ({ dx, dy }) =>
-      [tidy(position[0] + shift(0, dx) / 2), tidy(position[1] + shift(1, -dy) / 2)] },
-    width: ({ dx }) => dx ? tidy(width + side * shift(0, dx) * (fixed ? 2 : 1)) : undefined,
-    height: ({ dy }) => dy ? tidy(height + side * shift(1, -dy) * (fixed ? 2 : 1)) : undefined,
+      [tidy(position[0], shift(0, dx) / 2), tidy(position[1], shift(1, -dy) / 2)] },
+    width: ({ dx }) => tidy(width, side * shift(0, dx) * (fixed ? 2 : 1)),
+    height: ({ dy }) => tidy(height, side * shift(1, -dy) * (fixed ? 2 : 1)),
   };
 }
 

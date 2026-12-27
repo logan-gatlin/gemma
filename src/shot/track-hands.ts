@@ -22,7 +22,7 @@ const steps: Steps = {
   next: ([[x]]) => boxes[which(x)],
   mend: () => ({}),
 };
-const here: Model = { name: "Track Hands", what: "Finds hands with MediaPipe", by: "By Google", licence: "Apache 2.0 licence", missing: () => [], parts: () => [], open: async () => steps };
+const here: Model = { name: "Track Hands", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence", missing: () => [], parts: () => [], open: async () => steps };
 const away: Model = { ...here, missing: () => [{ file: "hands", size: 123210416 }] };
 
 export default {
@@ -30,5 +30,5 @@ export default {
   async execute(given: Parameters<typeof find>[0], last: Parameters<typeof find>[1]) {
     return find(given, last, here);
   },
-  display: (context: Parameters<typeof card>[0], last: Parameters<typeof card>[1]) => card(context, last, context.ports.image.connected ? here : away),
+  display: (given: Parameters<typeof card>[0], last: Parameters<typeof card>[1]) => card(given, last, given.image ? here : away),
 };

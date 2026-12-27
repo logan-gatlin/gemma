@@ -333,8 +333,7 @@ impl Editor {
             }
         };
         if let Some(display) = self.worker.previews.displays.get(&target.node) {
-            let widgets = display.widgets.iter();
-            widgets.for_each(|widget| widget.visit_surfaces(&mut find));
+            display.visit(&mut find);
         }
         if let Some(popup) = self.held_popup(target) {
             popup.root.visit(&mut find);

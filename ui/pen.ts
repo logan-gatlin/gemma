@@ -251,7 +251,7 @@ const { painted, inWords } = (() => {
       if (onPress && choices.options.length) {
         const wired = locked({ onPress }), sets = (value: Literal): Sets => Object.fromEntries(Object.entries(onPress).map(([name, set]) => [name, typeof set === "function" ? (pull: object) => (set as (pull: object) => unknown)({ ...pull, value }) : set]));
         const keys = choices.options.map((option, i) => ({ option, print: choices.labels[i] }));
-        const { root } = select({ type: "select", binding: name ?? id ?? `${x},${y}`, groups: [{ keys }], width, tall: height, sets }, value, wired);
+        const { root } = select({ binding: name ?? id ?? `${x},${y}`, groups: [{ keys }], width, tall: height, sets }, value, wired);
         return mount(new Element({ children: [root as Data] }));
       }
       if (name !== undefined || type && (typeof value === "number" || typeof value === "string")) {
@@ -293,7 +293,7 @@ const { painted, inWords } = (() => {
         const [x, y, width, height] = box, [mx, my] = [x + width / 2, y + height / 2], tone = over(mx, my) ?? under, color = own.fill === "key" || own.fill === "down" || own.fill === "handle" ? undefined : pairs(look.color, color => ink(color as string, mx, my));
         const whole = place(view), fitted = (size: Size, middle: Vector2 = [0, 0]) => gp.fit(size, { x, y, width, height }, 0, middle);
         if (value === null || value === undefined) {
-          const fault = instruments.faultOf(null), roomy = width >= 120 && height >= 50;
+          const fault = media().nodeError(), roomy = width >= 120 && height >= 50;
           if (!roomy) return write("—", box, { ...look, color: color ?? "faint" }), whole;
           put(placed(instruments.face(width, height, p => fault ? instruments.complain(p, fault) : p.note("—", given({ color, x: look.align && !currentCard().context.busy ? 10 + (width - 20) * spread(look.align) : undefined }))), box) as Element);
           return whole;
@@ -302,10 +302,6 @@ const { painted, inWords } = (() => {
         if (isNumber(value)) {
           const shade = color ?? (tone === "glass" ? mint : tones[tone].bright);
           return p.number(value, { x, y: my, width, align: paneAlign(look.align), size: look.size, color: shade, ...formatOf(look), ...look.id !== undefined && { key: look.id } }), whole;
-        }
-        if (typeof value === "string" && value.startsWith("<svg")) {
-          const share = min(1, 1024 / max(width, height)), [w, h] = [width, height].map(n => max(1, Math.round(n * share)));
-          return put(placed(gp.svg(value, { width: w, height: h }), box)), whole;
         }
         if (typeof value === "string") return write(value, box, look), whole;
         if (isColored(value, kind)) return p.swatch(value, x, y, width, height), whole;

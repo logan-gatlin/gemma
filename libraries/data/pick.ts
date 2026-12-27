@@ -22,7 +22,7 @@ function portFor(path: Path, taken: readonly string[]) {
   }
 }
 
-const plain = (text: string) => text.slice(0, 100).toWellFormed().replace(/^<svg/, "\u200b<svg");
+const plain = (text: string) => text.slice(0, 100).toWellFormed();
 const wide = (p: Pen, text: string, size: number) => p.show(plain(text), 0, 0, undefined, 18, { size, opacity: 0 }).box[2];
 
 function route(p: Pen, path: Path, size: number, room: number) {

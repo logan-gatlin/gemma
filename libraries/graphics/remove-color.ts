@@ -149,8 +149,8 @@ export default node({
       const line = `M${x(0)} ${foot}H${x(tolerance)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       p.path(line + `V${room.y}H${x(0)}Z`, { fill: "#0b1013a0" });
       p.path(line, { stroke: "hand", width: 1.6 });
-      for (const [key, part, y, zero] of [["tolerance", tolerance, foot, 0], ["softness", cut, top, tolerance]] as const) {
-        const onDrag: Sets = { [key]: ({ dx }) => moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) };
+      for (const [key, part, y, zero, initial] of [["tolerance", tolerance, foot, 0, tolerance], ["softness", cut, top, tolerance, softness]] as const) {
+        const onDrag: Sets = { [key]: ({ dx }) => dx ? moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) : initial };
         p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag, cursor: "ew-resize" }));
       }
     }).ports({ output: "mask" });

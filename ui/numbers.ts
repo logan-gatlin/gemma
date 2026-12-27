@@ -1,3 +1,13 @@
+interface Hand {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly from: { readonly x: number; readonly y: number };
+  moved(from: number, way: number, share: number | ((way: number) => number), limits?: { readonly min?: number; readonly max?: number; readonly stops?: number | readonly number[] }): number;
+  settled(value: number, share: number, stops?: number | readonly number[]): number;
+  taken(place: Vector2, reach: number): Vector2 | null;
+}
 interface Digits { readonly digits?: number; readonly whole?: number; readonly places?: number; readonly fixed?: number; readonly held?: string; readonly unit?: string }
 interface Printed { readonly text: string; readonly edit: string; readonly unit: string }
 const exponent = (value: number, places: number) => value.toExponential(places).replace(/\.?0*e\+?/, "e");
@@ -38,7 +48,7 @@ function drawn(initial: number, pixels: number, { step, unit, integer, span, fin
   if (unit === "°" && stop !== initial && Math.abs(stop - value) < 3 * pixel) return stop;
   return rounded(Math.round(value / by) * by, decimals(by));
 }
-function hand({ fine = 1, zoom = 1, from, dx, dy }: Pick<Hand, "from" | "dx" | "dy"> & { readonly fine?: number; readonly zoom?: number }): Pick<Hand, "settled" | "moved" | "turned" | "taken"> {
+function hand({ fine = 1, zoom = 1, from, dx, dy }: Pick<Hand, "from" | "dx" | "dy"> & { readonly fine?: number; readonly zoom?: number }): Pick<Hand, "settled" | "moved" | "taken"> {
   const pixel = fine / zoom;
   const settled: Hand["settled"] = (value, unit, stops = []) => {
     const least = unit * pixel, near = typeof stops === "number" ? [stops * Math.round(value / stops) || 0] : stops;
@@ -54,12 +64,8 @@ function hand({ fine = 1, zoom = 1, from, dx, dy }: Pick<Hand, "from" | "dx" | "
     const unit = Math.max(Math.abs(at(way + 1) - value), Math.abs(value - at(way - 1)));
     return Math.max(min, Math.min(max, settled(value, unit, stops)));
   };
-  const turned: Hand["turned"] = (degrees, near) => {
-    const at = settled(degrees, 1, 45);
-    return rounded(at + 360 * Math.round((near - at) / 360), decimals(at));
-  };
   const taken: Hand["taken"] = ([x, y], reach) => Math.hypot(from.x - x, from.y - y) > reach ? [from.x + dx, from.y + dy] : dx || dy ? [x + dx, y + dy] : null;
-  return { settled, moved, turned, taken };
+  return { settled, moved, taken };
 }
 
 function parseScalar(text: string) {
@@ -155,13 +161,6 @@ function numberText(value: number | null, { format, ...options }: Digits & Pick<
   const { text, unit } = free ? { text: written(value), unit: options.unit } : formatNumber(format, value, options);
   return unit ? text + " " + unit : text;
 }
-const magnitudes: readonly (readonly [number, string])[] = [[1e9, "G"], [1e6, "M"], [1e3, "k"]];
-function markText(n: number) {
-  const [size, unit] = magnitudes.find(([size]) => Math.abs(n) >= size) ?? [1, ""];
-  const text = n && Math.abs(n) < 0.01 ? n.toExponential() : String(Number((n / size).toPrecision(12)));
-  return text.replace("-", "−") + unit;
-}
-
 const unitShare = 0.73, unitGap = 3;
 const cellWidth = (ch: string) => ".,: ".includes(ch) ? 0.269 : ch === "e" ? 0.583 : 0.648;
 const numberWidth = (text: string) => Array.from(text).reduce((sum, ch) => sum + cellWidth(ch), 0);

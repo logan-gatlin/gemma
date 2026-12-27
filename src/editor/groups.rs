@@ -435,8 +435,12 @@ pub(super) fn doors<'a>(
         let fed = graph.fed(group, input);
         let needy = fed.iter().find(|end| !holds(end));
         let end = (*needy.or(fed.first())?).clone();
-        let widget = displays.get(&end.node)?.line(&end.port)?;
-        Some(Door { input, end, widget })
+        let surface = displays.get(&end.node)?.line(&end.port)?;
+        Some(Door {
+            input,
+            end,
+            surface,
+        })
     });
     doors.collect()
 }
@@ -1071,7 +1075,7 @@ mod tests {
             ["h/in.x", "c.value"],
         ];
         let (graph, _) = nested(&wires);
-        let line = json!({"port": "value", "widget": {"type": "row", "children": []}});
+        let line = json!({"port": "value", "surface": {"width":212,"height":28,"root":{}}});
         let display: Display = serde_json::from_value(json!({"lines": [line]})).unwrap();
         let display = Arc::new(display);
         let displays = ["b", "c"].map(|id| (id.to_owned(), display.clone()));
@@ -1218,7 +1222,7 @@ mod tests {
             let deal = |&[x, y, width, height]: &[f32; 4]| {
                 let id = self.doc.add("number").unwrap();
                 let spec = &self.doc.live.interfaces()[&id];
-                let mut layout = CardLayout::new(spec, &[]);
+                let mut layout = CardLayout::new(spec, None);
                 layout.bounds.size = size(px(width), px(height));
                 self.layouts.insert(id.clone(), layout);
                 self.positions.insert(id.clone(), pos(x, y));

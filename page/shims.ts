@@ -354,6 +354,10 @@ export function sources({ asset, webgpu, mode, memory = { totalmem: () => 2 ** 3
     const found = asset(file(path), true) ?? gone();
     return Array.isArray(found) ? found.map(([name, folder]: Entry) => ({ name, ...about(folder ? [] : new ArrayBuffer(0)) })) : absent("This is not a folder", "ENOTDIR");
   };
+  const statSync = (path: string | URL, { throwIfNoEntry = true }: { readonly throwIfNoEntry?: boolean } = {}) => {
+    const found = asset(file(path));
+    return found ? about(found) : throwIfNoEntry ? gone() : undefined;
+  };
   const fs = hollow("files", {
     constants: {}, existsSync: (path: string | URL) => !!asset(file(path)),
     fstatSync: (file?: Handle) => ({ ino: file, size: file?.bytes?.length ?? gone() }),
@@ -370,10 +374,7 @@ export function sources({ asset, webgpu, mode, memory = { totalmem: () => 2 ** 3
     },
     promises: hollow("files", { readFile: async (from: string | URL, kind?: Encoding) => read(from, kind), stat: async (path: string | URL) => about(asset(file(path)) ?? gone()), readdir: async (path: string | URL) => list(path) }),
     readFileSync: read, readdirSync: list,
-    statSync(path: string | URL, { throwIfNoEntry = true }: { readonly throwIfNoEntry?: boolean } = {}) {
-      const found = asset(file(path));
-      return found ? about(found) : throwIfNoEntry ? gone() : undefined;
-    },
+    statSync, lstatSync: statSync,
   });
   const known: Readonly<Record<string, unknown>> = {
     fs, "fs/promises": fs.promises, path, os: { availableParallelism: () => 2, homedir: () => "/home", ...memory, tmpdir: () => "/tmp", setPriority() {} },

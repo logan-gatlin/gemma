@@ -85,7 +85,7 @@ function pulling(config: Written, known: ReturnType<typeof present>, selected: n
     const travel = ([x, y]: Vector2, [left, up]: Numbers = [0, 0]): Vector2 => [along(x, dx, 0, left), along(y, -dy, 1, up)];
 
     if (held.side !== undefined) {
-      if (!dx && !dy) return {};
+      if (!dx && !dy) return { bends: config.bends, handles: config.handles };
       const i = start.selected, [, , ...set] = contour.knots[i], k = 2 * held.side, other = 2 - k;
       const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
       [set[k], set[k + 1]] = travel([set[k], set[k + 1]], contour.knots[i]);

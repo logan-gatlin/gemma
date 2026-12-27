@@ -1,13 +1,14 @@
-import { array, boolean, input, instruments, node, number, output, points, ui, type Bounds, type Port, type Table, type Vector3, optional, typeOf, type Vector2 } from "@gemma/core";
+import { array, boolean, input, node, number, output, points, type Bounds, type Table, type Vector3, optional, typeOf, type Vector2 } from "@gemma/core";
+import { field, plate, readout } from "@gemma/ui";
 import { clamp, simulated, memo, plural, record, recorded as worldOf } from "@gemma/core/internal.ts";
 import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered } from "./bodies.ts";
 import { posesAt, recalled, runOf, worked, write, type Fall, type Fallen } from "./bodies-run.ts";
 import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.ts";
 import { copied, reachOf } from "./copies.ts";
-import { lifted, solidScreen } from "./copies-screen.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { preview } from "./copies-screen.ts";
+import { viewSetting } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
-import { calmed, height, portrait } from "./portrait.ts";
+import { calmed, portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
 import { foreseePushed } from "./pushes.ts";
 import { forceShape, objectShape, sizesOf, thingsOf, thingsShape, type Wired } from "./shapes.ts";
@@ -16,7 +17,7 @@ import type { Objects } from "./things.ts";
 
 type Group = Table<Wired[number]>;
 interface Report { readonly obstacles: readonly number[]; readonly frame: Bounds | null; readonly count?: number; readonly objects?: readonly number[]; readonly moving?: number; readonly driven?: number; readonly share?: number }
-const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, pace = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
+const { max, min, round } = Math, deepest = 8, restless = 60, pace = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
 
 const filled = (rows: Group = {}) => Object.values(rows).some(row => !!row) ? rows : null;
 
@@ -53,7 +54,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
     <path d="M1.5 16.2h15"/><path d="M2.6 10.4h5.8v5.8H2.6Z" fill="currentColor"/><path d="m9.5 5.6 4.9-2.5 2.5 4.9-4.9 2.5Z"/><path d="M4.2 2.4v3.4M7 1.6v2.6"/>
   </svg>`,
-  types: {} as { data: { lift: { unit: number } } },
   settings: { view: viewSetting },
   ahead: "progress",
   inputs: () => ({
@@ -119,31 +119,22 @@ export default node({
       told: { ...about, frame, moving: list.count - calm, driven: next.driven },
     };
   },
-  actions: { look: event => lookAround(event), lift: event => lifted(event) },
-  display(context, { picture, told: report }: { readonly picture?: ReturnType<typeof pictured>; readonly told?: Report | null }) {
-    const { ports: { object, obstacle, force, floor, progress }, error, keep } = context;
-    const told = (input: string, text?: string | false | null) => ui.ports(ui.readout(text || null, { width: span }), { input });
-    const many = (count = 0, words: string) => count > 0 && count.toLocaleString("en") + words;
-    const rows = (ports: readonly Port[], counts: readonly number[] | undefined, thing: string) => ports.map(({ name, value }, i) => told(name, !!value && !!counts && counts[i] >= 0 && plural(counts[i], thing)));
-    const level = instruments.sample(context, "floor"), screen = solidScreen(picture ?? null, { veiled: ![...object, ...obstacle].some(({ connected }) => connected), error, keep, floor: level === null ? undefined : { level, locked: floor.connected } });
-    return [ui.row([
-      ui.column([
-        ...rows(object, report?.objects, "object"),
-        instruments.addInput("object"),
-        ...rows(obstacle, report?.obstacles, "obstacle"),
-        instruments.addInput("obstacle"),
-        forceRows(force, "Gravity"),
-        ui.number("floor", { step: 1 }),
-        ui.number("bounce", { max: 1 }),
-        ui.number("friction", { max: 1 }),
-        ui.readout({ input: "reset" }),
-        ui.readout({ input: "progress" }, { format: "percentage" }),
-        ui.number("duration", { min: 0.1 }),
-      ]),
-      ui.column([
-        instruments.mount(screen, {}, { objects: height / 2 - 40, places: height / 2 + 40 }),
-        ui.readout(report?.share !== undefined && report.share < 1 ? `${Math.floor(100 * report.share)} % worked out` : report?.count ? many(report.driven, " held by the input") || many(report.moving, " moving") || (progress.connected ? plural(report.count, "object") : "At rest") : null),
-      ], { gap: "tight" }),
-    ], { gap: "section", align: "start" })];
+  display({ object, obstacle, force, floor, reset, progress }, { picture, told, error }) {
+    const rows = (group: Group, counts: readonly number[] | undefined, noun: string) => Object.entries(group).map(([input, value], i) =>
+      readout(value && counts && counts[i] >= 0 ? plural(counts[i], noun) : null, { color: "cable" }).ports({ input }));
+    const veiled = isFree(Object.values(object)) && isFree(Object.values(obstacle)), ahead = typeOf("progress") !== undefined;
+    const { count, driven, moving, share } = told ?? {};
+    const status = share !== undefined && share < 1 ? Math.floor(100 * share) + " % worked out" : !count ? null
+      : driven ? driven.toLocaleString("en") + " held by the input" : moving ? moving.toLocaleString("en") + " moving" : ahead ? plural(count, "object") : "At rest";
+    const gravity = !Object.values(force).some(item => item !== undefined);
+    return plate(
+      preview(picture, veiled, error, { floor }).ports({ input: "object", output: "objects", at: 0.2 })
+        .ports({ input: "obstacle", output: "places", at: 0.5 }).ports({ input: "force", at: 0.8 }),
+      readout([gravity && "Gravity", status].filter(Boolean).join(" · ") || null, { color: "cable" }),
+      ...rows(object, told?.objects, "object"), ...rows(obstacle, told?.obstacles, "obstacle"), ...forceRows(force),
+      field("floor", { step: 1 }), field("bounce", { max: 1 }), field("friction", { max: 1 }),
+      readout(reset).ports({ input: "reset" }), readout(progress, { unit: "%" }).ports({ input: "progress" }),
+      ahead && field("duration", { min: 0.1 }),
+    );
   },
 });

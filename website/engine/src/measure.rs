@@ -197,6 +197,12 @@ pub struct Bounds<T> {
 }
 
 impl Bounds<Pixels> {
+    pub fn intersect(&self, other: &Self) -> Self {
+        let start = self.origin.max(&other.origin);
+        let end = self.bottom_right().min(&other.bottom_right()).max(&start);
+        Self::from_corners(start, end)
+    }
+
     pub fn new(origin: Point<Pixels>, size: Size<Pixels>) -> Self {
         Self { origin, size }
     }

@@ -1,6 +1,8 @@
-import { delta, glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Vector2 } from "@gemma/core";
+import { delta, gp, input, node, number, output, texture, typeOf, type Glance, type Picture, type Vector2 } from "@gemma/core";
+import { canvas, field, moved, plate, row, screen, words } from "@gemma/ui";
 import { clamp, period, vectors } from "@gemma/core/internal.ts";
-import { pin } from "./board.ts";
+import { sampled } from "./monitor.ts";
+import { grip, guide } from "./ring.ts";
 import { budget, paintedOf, pixelsAs, roomOf } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -80,9 +82,8 @@ function sheets(shelf: readonly Kept[], tick: number, span: number) {
   return marks;
 }
 
-const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
-const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way: Vector2 = [64, -50], long = hypot(...way), ahead: Vector2 = [way[0] / long, way[1] / long];
-const time = (seconds: number) => instruments.numberText(seconds < 60 ? Number(seconds.toPrecision(3)) : seconds, { format: "duration" });
+const well = { width: 214, height: 172 };
+const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way: Vector2 = [64, -50], long = hypot(...way);
 const share = (length: number) => min(1, log(1 + 20 * length) / log(201));
 
 export default node({
@@ -111,52 +112,34 @@ export default node({
       kept: shelf.length, every, sheets: span ? sheets(seen, tick, span) : [],
     };
   },
-  actions: {
-    stretch({ start: { delay }, dx, dy, moved }) {
-      if (delay === null) return {};
-      const part = (pull: number) => clamp(share(delay) + pull / long);
-      return { delay: moved(delay, (dx * way[0] + dy * way[1]) / long, pull => (201 ** part(pull) - 1) / 20) };
-    },
-  },
-  display(context, { kept = 0, every = 0, sheets = [] }: { readonly kept?: number; readonly every?: number; readonly sheets?: readonly Sheet[] }) {
-    const { ports, outputs } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
-    const delay = instruments.sample(context, "delay"), locked = ports.delay.connected, fault = instruments.faultOf(result);
-    const shown = image && map && delay !== null && kept > 0, part = shown ? share(delay) : 0;
-    const [, , w, h] = shown ? gp.fit(image, box).box : [0, 0, 0, 0];
-    const back = (age: number): Vector2 => [box.left + age * part * way[0], box.bottom - h + age * part * way[1]];
-    const corner = (age: number) => plus(back(age), [w, h]), knob = corner(1);
-    const face = instruments.face(width, well.height, p => {
-      const { amber, dim, ivory, low, mint } = instruments, second = well.width + gap;
-      p.well(0, 0, well.width, well.height);
-      p.well(second, 0, well.width, well.height);
-      if (result) p.picture(result, second + 6, 6, well.width - 12, well.height - 12, { backed: true });
-      else p.note("—", { x: second + well.width / 2, room: well.width });
-      if (!shown) return p.note("—", { x: well.width / 2, room: well.width });
-      for (const { age, image } of [...sheets].reverse()) {
-        if (image) p.draw.image(image, ...back(age), w, h, { opacity: 0.6 });
-        p.draw.rect(...back(age), w, h, { stroke: image ? "#0b1013" : dim, strokeWidth: 1 });
+  display({ image, map, delay }, last) {
+    const { image: result, kept = 0, every = 0, sheets = [] }: { image?: Picture | null; kept?: number; every?: number; sheets?: readonly Sheet[] } = last;
+    const seen = map && sampled(map), stack = canvas(well.width, well.height, p => {
+      p.rect(0, 0, well.width, well.height, "glass");
+      if (!image || !kept || delay === null || seen === undefined)
+        return p.show(seen === undefined ? map : image, 5, 5, well.width - 10, well.height - 10);
+      const part = share(delay), [x, , w, h] = gp.fit(image, box).box;
+      const back = (age: number): Vector2 => [box.left + x + age * part * way[0], box.bottom - h + age * part * way[1]];
+      for (const { age, image: frame } of [...sheets].reverse()) {
+        if (frame) p.show(frame, ...back(age), w, h, { opacity: 0.6 });
+        p.rect(...back(age), w, h, { stroke: frame ? "#0b1013" : "faint" });
       }
-      p.draw.image(image, ...back(0), w, h, { opacity: 0.6 });
-      p.draw.rect(...back(0), w, h, { stroke: ivory, strokeWidth: 1.2 });
-      p.guide(lines(map, ([x, y], age) => plus(back(age), [x * w, y * h])), mint, 1.2);
-      const color = locked ? mint : amber, far = part * long, aside = (along: number, out: number) => plus(plus(corner(0), ahead, along), [-ahead[1], ahead[0]], out);
-      for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
-      p.span(...aside(0, 8), ...aside(far, 8), color);
-      pin(p, knob, { locked, dot: amber });
-      p.text(`${kept} ${kept === 1 ? "picture" : "pictures"}, every ${time(every)}`, 12, well.height - 9, low, 11, "start", well.width - 24);
-    });
-    return [
-      instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
-        : ui.fixed(width, well.height, face.children(shown ? [instruments.grip(knob, !locked && "stretch")] : [])),
-      { image: 56, map: 116 }, { image: well.height / 2 }),
-      ui.number("delay"),
-    ];
+      p.show(image, ...back(0), w, h, { opacity: 0.6 });
+      p.rect(...back(0), w, h, { stroke: "bright" });
+      if (seen) guide(p, lines(seen, ([x, y], age) => plus(back(age), [x * w, y * h])), true);
+      const corner = (age: number) => plus(back(age), [w, h]);
+      p.path([corner(0), corner(1)], { stroke: typeOf("delay") ? "cable" : "hand", width: 2 });
+      grip(p, corner(1), { delay: ({ dx, dy }) => {
+        const pull = (dx * way[0] + dy * way[1]) / long;
+        return pull ? Number(((201 ** clamp(moved(part, pull, 1 / long)) - 1) / 20).toPrecision(3)) : delay;
+      } });
+      p.show(`${kept} × ${words(every < 60 ? Number(every.toPrecision(3)) : every, "s")}`, 12, well.height - 22, well.width - 24, 18, { size: 12, align: "start", color: "quiet" });
+    }).ports({ input: "image", at: 1 / 3 }).ports({ input: "map", at: 2 / 3 });
+    return plate(row(stack, screen(result, well).ports({ output: "image" })), field("delay").height(36));
   },
 });
 
-function lines(map: Picture, place: (at: Vector2, age: number) => Vector2) {
-  const seen = glance(map);
-  if (!seen) return "M0 0";
+function lines(seen: Glance, place: (at: Vector2, age: number) => Vector2) {
   const tones = pixelsAs(seen, "r8"), level = (x: number, y: number) => tones[min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width))] / 255;
   const line = (spot: (t: number) => Vector2) => gp.trail(Array.from({ length: 33 }, (_, i) => {
     const at = spot(i / 32);

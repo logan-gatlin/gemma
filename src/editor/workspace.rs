@@ -1,9 +1,8 @@
 use super::{
     Camera, Drag, Editor, GRID, LEAST_ZOOM, Pos, Socket,
-    catalog::{Catalog, Library, NodeKind},
+    catalog::{Catalog, Library},
     controls::{Input, Target},
     disk::{Seen, blank, pace, rights, same_file},
-    display::{Display, Widget},
     document::Document,
     files::{Failure, Put},
     panel::Panel,
@@ -11,7 +10,6 @@ use super::{
     pos,
     projects::home,
     sources::{Code, Paths},
-    surface::Press,
 };
 use gemma::{
     Endpoint, FileRole, FileSlot, Form, Graph, Interfaces, LEAVING, Node, NodeGroup, Sheet, Spot,
@@ -233,22 +231,6 @@ impl Viewport {
     }
 }
 
-pub(super) fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
-    for widget in widgets {
-        widget.visit_surfaces(&mut |part| part.press.iter().for_each(&mut *visit));
-    }
-}
-
-fn clear_presses(widgets: &[Widget], config: &mut gemma::Settings) {
-    visit_presses(widgets, &mut |press| {
-        if let Press::Hold { binding } = press
-            && config.contains_key(binding)
-        {
-            config.shift_remove(binding);
-        }
-    });
-}
-
 pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &Path)) -> Values {
     let mut left = Values::new();
     for file in files.iter().filter(|file| file.role != FileRole::Target) {
@@ -275,14 +257,6 @@ pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &
     left
 }
 
-pub(super) fn make_portable(node: &mut Node, definition: &NodeKind, display: Option<&Display>) {
-    node.kind.clone_from(&definition.stem);
-    clear_presses(&definition.display.widgets, &mut node.config);
-    if let Some(display) = display {
-        clear_presses(&display.widgets, &mut node.config);
-    }
-}
-
 pub(super) fn find_kinds(
     graph: &mut Graph,
     doc: &mut Document,
@@ -298,7 +272,6 @@ pub(super) fn find_kinds(
     let mut next_id = 1;
     for node in &mut graph.nodes {
         let key = kinds[&*node.kind];
-        clear_presses(&catalog.entries[key].display.widgets, &mut node.config);
         node.kind.clone_from(key);
     }
     let nodes = graph.nodes.iter().map(|node| &node.id);
@@ -442,7 +415,7 @@ impl Workspace {
         graph: &Graph,
         library: &Library,
         interfaces: &Interfaces,
-        displays: &BTreeMap<String, Arc<Display>>,
+        unfinished: &HashMap<String, super::document::Starting>,
         layout: Layout,
     ) -> Self {
         let mut workspace = Self {
@@ -453,10 +426,14 @@ impl Workspace {
             files: vec![],
             code: Code::new(),
         };
+        for node in &mut workspace.graph.nodes {
+            for before in unfinished.values() {
+                before.restore(node);
+            }
+        }
         workspace.find_files(library, interfaces);
         for node in &mut workspace.graph.nodes {
-            let display = displays.get(&node.id).map(|display| &**display);
-            make_portable(node, &library[&node.kind], display);
+            node.kind.clone_from(&library[&node.kind].stem);
         }
         workspace
     }
@@ -1411,10 +1388,7 @@ fn create(
 mod tests {
     use super::*;
     use crate::editor::{disk::rounds::Rounds, sources::Paths};
-    use crate::{
-        patience::{arrives, until},
-        shown::look,
-    };
+    use crate::patience::{arrives, until};
     use serde_json::json;
     use std::sync::Barrier;
 
@@ -1560,7 +1534,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_after_a_library_reload_uses_portable_names_and_releases_buttons() {
+    fn saving_after_a_library_reload_uses_portable_names_and_keeps_settings() {
         let (folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         let mut workspace = Workspace::bare();
@@ -1603,7 +1577,7 @@ mod tests {
         assert_eq!(page["ticks"], 125);
         assert!(page["nodes"].as_object().unwrap().keys().eq(&order));
         assert_eq!(page["nodes"]["color-1"]["kind"], "color");
-        assert!(page["nodes"]["button-4"].get("settings").is_none());
+        assert_eq!(page["nodes"]["button-4"]["settings"]["pressed"], true);
         assert_eq!(doc.graph.nodes[3].config["pressed"], true);
         let (mut fresh, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         let reloaded = Workspace::parse(encoded.as_bytes()).unwrap();
@@ -1617,55 +1591,9 @@ mod tests {
             layout,
         );
         assert_eq!(again.text(), encoded);
-        assert_eq!(fresh.live.interfaces()[&button].config["pressed"], false);
+        assert_eq!(fresh.live.interfaces()[&button].config["pressed"], true);
         library.ensure(&mut fresh, "button").unwrap();
         assert_eq!(fresh.add("button").unwrap(), "button-5");
-    }
-
-    #[test]
-    fn a_hold_inside_a_conditional_slot_is_never_autosaved_as_pressed() {
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let paths = Paths {
-            root: folder.path().to_owned(),
-        };
-        fs::create_dir(folder.path().join("nodes")).unwrap();
-        fs::write(
-            folder.path().join("nodes/hold.js"),
-            r#"
-            export default {
-              settings: { advanced: setting(boolean(), false), held: setting(boolean(), false), sticky: setting(boolean(), false) },
-              display:({config}) => config.advanced ? [ui.column([ui.field(gp.row().children([
-                gp.text("Hold").onPress(ui.hold("held")),
-                gp.text("Toggle").onPress(ui.flip("sticky")),
-              ]))])] : [],
-            }
-        "#,
-        )
-        .unwrap();
-        let (mut doc, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
-        catalog.ensure(&mut doc, "hold").unwrap();
-        let id = doc.add("hold").unwrap();
-        doc.set(
-            &id,
-            serde_json::from_value(json!({"advanced":true,"held":true,"sticky":true})).unwrap(),
-        )
-        .unwrap();
-        let raw = look(&mut doc.live, std::slice::from_ref(&id), None)
-            .displays
-            .remove(&id)
-            .unwrap();
-        let displays = [(id, serde_json::from_value(raw).unwrap())].into();
-        let saved = Workspace::capture(
-            &doc.graph,
-            &catalog.entries,
-            doc.live.interfaces(),
-            &displays,
-            Layout::default(),
-        );
-        let config = &saved.graph.nodes[0].config;
-        assert!(!config.contains_key("held"));
-        assert_eq!(config["sticky"], true);
-        assert_eq!(doc.graph.nodes[0].config["held"], true);
     }
 
     #[test]
