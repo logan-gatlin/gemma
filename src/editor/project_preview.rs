@@ -1,18 +1,30 @@
 mod cards;
 mod store;
 
-use super::{Editor, tabs::TabEvent, view::pictures, worker::Snapshot, workspace::Workspace};
-pub(super) use cards::{Cards, last};
+use super::{
+    Editor,
+    catalog::{Kinds, Library},
+    tabs::TabEvent,
+    view::{
+        Faces, pictures,
+        sketch::{Matter, Plan},
+    },
+    worker::Snapshot,
+    workspace::Workspace,
+};
+pub(super) use cards::{Cards, Named, last};
 #[cfg(test)]
 pub(super) use cards::{pack, unpack};
-use gemma::{Node, Picture, Shape};
+use gemma::{Picture, Shape};
 use gemma_shared::Real as _;
 use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use image::{ExtendedColorType, ImageEncoder as _, RgbaImage, codecs::png, imageops};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use store::Store;
@@ -52,8 +64,31 @@ pub(super) fn forget_preview(project: &Path) {
     }
 }
 
-pub(super) fn contents(project: &Path) -> Option<Workspace> {
-    Workspace::parse(&bounded(project, LARGEST)?).ok()
+pub(super) fn plan(project: &Path, faces: &Faces) -> Option<Arc<Plan>> {
+    let bytes = bounded(project, LARGEST)?;
+    let workspace = Workspace::parse(&bytes).ok()?;
+    let kept = cards::kept(project);
+    let cards = kept
+        .as_ref()
+        .and_then(|kept| cards::unpack(kept, &workspace.graph));
+    let mut mark = DefaultHasher::new();
+    bytes.hash(&mut mark);
+    let library = if cards.is_some() {
+        kept.hash(&mut mark);
+        Library::new()
+    } else {
+        let library = faces.shipped(&workspace.graph)?;
+        let sources = library.iter().map(|(kind, own)| (kind, &own.source));
+        sources.for_each(|own| own.hash(&mut mark));
+        library
+    };
+    let kinds = Kinds {
+        library,
+        port_cap: Arc::default(),
+        project: Arc::default(),
+        cards: cards.map(Arc::new),
+    };
+    Plan::of(mark.finish(), || Matter::of(workspace, kinds, faces))
 }
 
 fn pictured(shape: &Shape) -> bool {
@@ -63,31 +98,53 @@ fn pictured(shape: &Shape) -> bool {
     }
 }
 
-fn results(snapshot: &Snapshot) -> Vec<&str> {
-    let mut feeds: HashMap<&str, Vec<&str>> = HashMap::new();
-    for wire in &snapshot.graph.connections {
-        if let Some(from) = snapshot.routes.source(&wire.from) {
-            feeds.entry(&wire.to.node).or_default().push(&from.node);
+pub(super) struct Feeds(Vec<Vec<usize>>);
+
+impl Feeds {
+    pub fn of(snapshot: &Snapshot, cards: &[&str]) -> Self {
+        let places: HashMap<_, _> = cards.iter().copied().zip(0..).collect();
+        let place = |id: &str| {
+            let mut around = std::iter::successors(Some(id), |id| snapshot.routes.home(id));
+            around.find_map(|id| places.get(id).copied())
+        };
+        let wires = snapshot.graph.connections.iter().filter_map(|wire| {
+            let from = snapshot.routes.source(&wire.from)?;
+            Some([&*from.node, &*wire.to.node])
+        });
+        let mut feeds = vec![vec![]; cards.len()];
+        for [from, to] in wires.chain(snapshot.graph.calls(&snapshot.interfaces)) {
+            if let Some((from, to)) = place(from).zip(place(to)) {
+                feeds[to].push(from);
+            }
         }
+        Self(feeds)
     }
-    let behind = |id: &&str| {
-        let mut found = HashSet::from([*id]);
-        let mut next = vec![*id];
-        while let Some(id) = next.pop() {
-            let feeds = feeds.get(id).into_iter().flatten();
-            next.extend(feeds.filter(|id| found.insert(id)));
+
+    pub fn behind(&self, card: usize) -> usize {
+        let mut found = vec![false; self.0.len()];
+        let (mut count, mut next) = (0, vec![card]);
+        while let Some(card) = next.pop() {
+            if !std::mem::replace(&mut found[card], true) {
+                count += 1;
+                next.extend(&self.0[card]);
+            }
         }
-        Reverse(found.len())
-    };
-    let drawn = |node: &&Node| {
-        let interface = snapshot.interfaces.get(&node.id);
+        count
+    }
+}
+
+fn results(snapshot: &Snapshot) -> Vec<&str> {
+    let nodes = &snapshot.graph.nodes;
+    let ids: Vec<_> = nodes.iter().map(|node| &*node.id).collect();
+    let feeds = Feeds::of(snapshot, &ids);
+    let drawn = |at: &usize| {
+        let interface = snapshot.interfaces.get(ids[*at]);
         let mut outputs = interface.into_iter().flat_map(|face| face.outputs.values());
         outputs.any(pictured)
     };
-    let nodes = snapshot.graph.nodes.iter().filter(drawn);
-    let mut nodes: Vec<_> = nodes.map(|node| &*node.id).collect();
-    nodes.sort_by_cached_key(behind);
-    nodes
+    let mut drawn: Vec<_> = (0..ids.len()).filter(drawn).collect();
+    drawn.sort_by_cached_key(|at| Reverse(feeds.behind(*at)));
+    drawn.into_iter().map(|at| ids[at]).collect()
 }
 
 fn encode(picture: Picture) -> Option<(Vec<u8>, RgbaImage)> {
@@ -115,7 +172,6 @@ fn encode(picture: Picture) -> Option<(Vec<u8>, RgbaImage)> {
 pub(super) struct Camera {
     changed: Option<Instant>,
     task: Option<Task<()>>,
-    edition: u64,
 }
 
 impl Editor {
@@ -156,13 +212,14 @@ impl Editor {
     fn keep_cards(&self) -> Option<impl FnOnce() + Send + use<>> {
         let file = self.kept_file()?;
         let interfaces = self.worker.snapshot.interfaces.clone();
-        let written = self.worker.written();
+        let (written, kinds) = (self.worker.written(), self.worker.named());
         let frame = self.worker.cards();
         Some(move || {
             if let Ok(file) = file.real()
                 && let Ok(frame) = frame.recv_timeout(PATIENCE)
+                && let Some(page) = cards::pack(&written, kinds, &interfaces, &frame)
             {
-                cards::keep(&file, &written, &interfaces, &frame);
+                cards::keep(&file, &page);
             }
         })
     }
@@ -199,10 +256,6 @@ impl Editor {
             cards.into_iter().for_each(|keep| keep());
             kept
         }))
-    }
-
-    pub(super) fn edition(&self) -> u64 {
-        self.album.edition
     }
 
     pub(super) fn part_with_picture(&mut self, cx: &mut Context<Self>) {
@@ -243,7 +296,6 @@ impl Editor {
                 let Some(keep) = keep else { continue };
                 let kept = keep.await;
                 let changed = editor.update(cx, |editor, cx| {
-                    editor.album.edition += u64::from(kept);
                     cx.notify();
                     editor.album.changed.is_some()
                 });
@@ -257,5 +309,55 @@ impl Editor {
             let _ = editor.update(cx, |editor, _| editor.album.task = None);
         };
         self.album.task = Some(cx.spawn(work));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gemma::Interface;
+    use serde_json::json;
+
+    #[test]
+    fn a_card_counts_what_leads_to_it_through_groups_and_channels() {
+        let workspace = json!({"nodes": {
+            "source": {"kind": "own"},
+            "group": {
+                "inputs": {"a": "source.out"},
+                "outputs": {"b": "inner.out"},
+                "nodes": {"inner": {"kind": "own", "inputs": {"in": "in.a"}}},
+            },
+            "shown": {"kind": "own", "inputs": {"in": "group.b"}},
+            "sender": {"kind": "own"},
+        }});
+        let graph = Workspace::parse(workspace.to_string().as_bytes())
+            .unwrap()
+            .graph;
+        let spec = |id: &str| {
+            let (key, sends) = if id == "sender" {
+                ("out", true)
+            } else {
+                ("inbox", false)
+            };
+            let channels = matches!(id, "sender" | "shown").then(|| (key.to_owned(), sends));
+            let ports = |port: &str| [(port.to_owned(), Shape::Any)].into();
+            Interface {
+                channels: channels.into_iter().collect(),
+                config: [(key.to_owned(), json!("channel:Wall"))].into(),
+                inputs: ports("in"),
+                outputs: ports("out"),
+                ..Interface::default()
+            }
+        };
+        let nodes = graph.nodes.iter();
+        let nodes = nodes
+            .map(|node| (node.id.clone(), Arc::new(spec(&node.id))))
+            .collect();
+        let snapshot = Snapshot::of(graph, nodes, Arc::default(), Arc::default())
+            .ok()
+            .unwrap();
+        let cards = ["source", "group", "shown", "sender"];
+        let feeds = Feeds::of(&snapshot, &cards);
+        assert_eq!([0, 1, 2, 3].map(|card| feeds.behind(card)), [1, 2, 4, 1]);
     }
 }

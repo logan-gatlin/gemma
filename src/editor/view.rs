@@ -8,6 +8,7 @@ mod colors;
 mod controls;
 mod device;
 mod diagnostics;
+pub(super) mod ear;
 pub(super) mod files;
 mod flower;
 pub(super) mod frame;
@@ -17,7 +18,6 @@ mod hands;
 mod haul;
 mod instruments;
 mod kit;
-pub(super) mod leaf;
 mod lettering;
 mod library;
 mod loads;
@@ -30,6 +30,7 @@ pub(super) mod offer;
 mod palette;
 pub(super) mod paper;
 pub(super) mod passage;
+pub(super) mod peek;
 pub(super) mod pictures;
 mod plant;
 mod player;
@@ -38,6 +39,7 @@ mod print;
 mod radio;
 mod remark;
 mod sights;
+pub(super) mod sketch;
 mod stash;
 mod strip;
 mod surface;
@@ -375,6 +377,23 @@ impl Editor {
         let jacks = self.sockets(data, None).into_iter();
         let jacks = jacks.chain(self.spares(data, None));
         card.children(jacks.map(|jack| jack.draw(self.camera.scale())))
+    }
+
+    fn stocked(&self, id: &str, cut: Cut<'_>, cx: &mut Context<Self>) -> Option<Div> {
+        let data = self.card_data(id);
+        let guise = match cut {
+            Cut::Whole => Guise::Stocked,
+            _ => Guise::Case,
+        };
+        match self.place_of(id)? {
+            Place::Node(node) => Some(self.render_card(data, &node.kind, guise, cx)),
+            Place::Group(group) => {
+                let lines = self.door_lines(data, cx);
+                let card = self.group_card(data, group, cx).child(lines);
+                Some(self.with_jacks(card, data))
+            }
+            _ => None,
+        }
     }
 
     fn held_card(
@@ -1414,7 +1433,7 @@ impl Render for Editor {
                 Self::library_shortcuts(s, cx)
             })
             .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
-            .when(!self.sheer, |s| s.bg(rgb(palette::INK)))
+            .bg(rgb(palette::INK))
             .text_color(rgb(palette::CHALK))
             .text_size(px(14.))
             .on_action(cx.listener(Self::asked_to_write))

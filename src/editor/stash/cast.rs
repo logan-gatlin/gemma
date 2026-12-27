@@ -1,5 +1,6 @@
 use super::*;
 use crate::editor::{
+    catalog,
     display::Display,
     plan::Tracked,
     plugs::{Want, Whole},
@@ -7,6 +8,7 @@ use crate::editor::{
 };
 use gemma::Graph;
 use serde::Deserialize as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub struct Cast {
     snapshot: Snapshot,
@@ -15,6 +17,7 @@ pub struct Cast {
     layouts: Tracked<HashMap<String, CardLayout>>,
     node: String,
     card: String,
+    library: Option<Library>,
 }
 
 fn held(id: &str) -> String {
@@ -115,11 +118,111 @@ impl Cue {
             layouts: Tracked::default(),
             node,
             card,
+            library: None,
         })
     }
 }
 
 impl Cast {
+    pub fn sketch(workspace: Workspace, mut kinds: catalog::Kinds) -> Option<Self> {
+        let Workspace {
+            graph, mut layout, ..
+        } = workspace;
+        layout.complete(&graph);
+        let mut positions = Tracked::<HashMap<_, _>>::default();
+        positions.extend(layout.places());
+        kinds.meet(&graph);
+        let snapshot = Snapshot::sketch(graph, &kinds)?;
+        Some(Self {
+            previews: Previews::of(kinds.faces(&snapshot.graph)),
+            snapshot,
+            positions,
+            layouts: Tracked::default(),
+            node: String::new(),
+            card: String::new(),
+            library: Some(kinds.library),
+        })
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    pub fn dress(&mut self, editor: &Editor) {
+        let own = &editor.worker.snapshot;
+        self.snapshot.port_cap = own.port_cap.clone();
+        self.snapshot.project = own.project.clone();
+    }
+
+    pub fn level(&self, home: Option<&str>) -> Vec<(&str, Option<&str>)> {
+        let graph = &self.snapshot.graph;
+        let nodes = graph.nodes.iter();
+        let nodes = nodes.map(|node| (&*node.id, Some(&*node.kind)));
+        let groups = graph.groups.iter().map(|group| (&*group.id, None));
+        let own = nodes.chain(groups);
+        own.filter(|(id, _)| self.snapshot.routes.home(id) == home)
+            .collect()
+    }
+
+    pub fn corner(&self, id: &str) -> Pos {
+        self.positions.get(id).copied().unwrap_or_default()
+    }
+
+    pub fn extent(&self, id: &str) -> Option<gpui::Size<Pixels>> {
+        Some(self.layouts.get(id)?.bounds.size)
+    }
+
+    pub fn parts(&self, id: &str) -> Vec<String> {
+        let graph = &self.snapshot.graph;
+        let Some(group) = graph.group(id) else {
+            return vec![];
+        };
+        let fed = group.inputs.iter().flat_map(|port| graph.fed(group, port));
+        let ends = [group.inlet(), group.outlet()].into_iter();
+        let inside = group.members.iter().cloned().chain(ends);
+        inside.chain(fed.map(|end| end.node.clone())).collect()
+    }
+
+    pub fn cables(&self, cards: &HashMap<&str, Bounds<Pixels>>) -> Vec<[Berth; 2]> {
+        let seat = |end: &Endpoint, input| {
+            let own = cards.get(&*end.node)?;
+            let Some(layout) = self.layouts.get(&end.node) else {
+                let side = if input { own.left() } else { own.right() };
+                return Some(Berth {
+                    at: point(side, own.center().y),
+                    way: Way::of(input),
+                    bare: false,
+                });
+            };
+            let row = row_of(self.snapshot.interfaces.get(&end.node)?, &end.port, input)?;
+            Some(layout.ports.seat(input, row)?.moved(own.origin))
+        };
+        let wires = self.snapshot.graph.connections.iter();
+        let ends = wires.filter_map(|wire| Some([seat(&wire.from, false)?, seat(&wire.to, true)?]));
+        ends.collect()
+    }
+
+    pub fn lay(&mut self, editor: &mut Editor, id: &str) {
+        let only = HashSet::from([id.to_owned()]);
+        self.play(editor, |editor| {
+            let worker = &editor.worker;
+            let displays = &worker.previews.displays;
+            let layouts = editor.laid_out(&worker.snapshot, displays, Some(&only));
+            editor.layouts.extend(layouts);
+        });
+    }
+
+    pub fn play<T>(
+        &mut self,
+        editor: &mut Editor,
+        draw: impl FnOnce(&mut Editor) -> T,
+    ) -> Option<T> {
+        self.trade(editor);
+        let drawn = catch_unwind(AssertUnwindSafe(|| draw(editor)));
+        self.trade(editor);
+        drawn.ok()
+    }
+
     fn id(&self, alone: bool) -> &str {
         if alone { &self.node } else { &self.card }
     }
@@ -184,12 +287,9 @@ impl Cast {
         editor: &mut Editor,
         alone: bool,
         draw: impl FnOnce(&mut Editor, &str) -> T,
-    ) -> T {
+    ) -> Option<T> {
         let id = self.id(alone).to_owned();
-        self.trade(editor);
-        let drawn = draw(editor, &id);
-        self.trade(editor);
-        drawn
+        self.play(editor, |editor| draw(editor, &id))
     }
 
     fn trade(&mut self, editor: &mut Editor) {
@@ -197,5 +297,8 @@ impl Cast {
         std::mem::swap(&mut self.previews, &mut editor.worker.previews);
         std::mem::swap(&mut self.positions, &mut editor.positions);
         std::mem::swap(&mut self.layouts, &mut editor.layouts);
+        if let Some(library) = &mut self.library {
+            std::mem::swap(library, &mut editor.worker.library);
+        }
     }
 }

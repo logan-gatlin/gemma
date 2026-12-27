@@ -115,7 +115,7 @@ impl Editor {
             cables.absolute().size_full()
         });
         let layer = || div().absolute().size_full();
-        let laid = self.film.is_none() && !self.sheer;
+        let laid = self.film.is_none();
         let paper = layer().when(laid, |s| s.child(paper));
         [paper.child(resting), layer().child(floating)]
     }

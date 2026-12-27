@@ -131,7 +131,7 @@ impl Authoring {
     }
 }
 
-fn filled(pieces: &[Piece]) -> StyledText {
+fn filled(pieces: &[Piece]) -> gpui::AnyElement {
     let mut text = String::new();
     let mut marks = Vec::new();
     for piece in pieces {
@@ -144,7 +144,11 @@ fn filled(pieces: &[Piece]) -> StyledText {
         };
         marks.push((start..text.len(), gpui::Hsla::from(rgb(color)).into()));
     }
-    StyledText::new(text).with_highlights(marks)
+    if print::plain() {
+        return text.into_any_element();
+    }
+    let text = StyledText::new(text).with_highlights(marks);
+    text.into_any_element()
 }
 
 type Place = (usize, usize);
@@ -621,6 +625,7 @@ impl Editor {
                         .when(!page.wrap, |s| s.whitespace_nowrap())
                         .map(|s| match (&page.shows[..], preview) {
                             (pieces @ [_, ..], _) if fault.is_none() => s.child(filled(pieces)),
+                            (_, Some(Excerpt { text, mark: None })) => s.child(text),
                             (_, Some(Excerpt { text, mark })) => {
                                 let line = gpui::HighlightStyle {
                                     underline: Some(gpui::UnderlineStyle {

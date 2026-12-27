@@ -1,58 +1,43 @@
 use super::{
     super::{
-        Tabs, projects,
+        Tabs,
+        projects::{self, tints},
         tabs::{Naming, Tab},
-        ways::{Pose, Seen, Stage, bar_name},
+        ways::{Stage, bar_name},
     },
+    ear::{self, CROSS, EDGE, Ear, LEAN, MIDDLE},
     files::margin,
     frame::{grip, keys_width, window_keys},
     kit::written_line,
     lettering::Name,
-    look::{Face, INSET, LABEL, Look, SMALL, START},
-    palette::{CREAM, INK, ORANGE, SKY},
-    pictures::{self, Likeness, Pictures},
+    look::{Face, Said},
+    palette::{CREAM, INK, blend},
     *,
 };
-use gpui::{App, ContentMask, Entity, Stateful};
+use gpui::{App, Entity, Stateful};
 use gpui_component::input::Input;
 use std::path::Path;
 
 pub(super) const DROP: f32 = 7.;
 pub(super) const TEXT: f32 = 15.;
 pub(super) const PATCH: u32 = 0xead9b8;
-const PRESSED: u32 = 0xdfcb9f;
 const TALL: f32 = 34.;
 const BROAD: f32 = 1100.;
-const WHITE: u32 = 0xffffff;
-const CROSS: f32 = 24.;
-const LETTERS: f32 = 1.6;
+const MARK: f32 = 10.;
+const LABEL: f32 = 16.;
+const BASE: f32 = 28.;
+const PAD: f32 = 7.;
+const SHORT: f32 = 4.5;
+const DIM: f32 = 0.09;
 const KEY: f32 = 142.;
 const SEARCH: f32 = 220.;
-const MOST: f32 = 220.;
+const MOST: f32 = 204.;
 const FRONT: f32 = 150.;
-const LEAST: f32 = SMALL.width + 2. * INSET;
-const APART: f32 = 10.;
-const EDGE: f32 = 4.;
-
-type Tool = Stateful<gpui::Div>;
+const LEAST: f32 = 44.;
+const APART: f32 = 2. * LEAN - 2.;
 
 pub(super) fn broad(window: &Window) -> bool {
     window.viewport_size().width >= px(BROAD)
-}
-
-impl Editor {
-    fn ground(&self, bounds: Bounds<Pixels>, by: Pos, window: &mut Window) {
-        let pan = cards::whole(self.camera.pan + by, window) - bounds.origin;
-        let inside = self.open_group().is_some();
-        paper::paint(pan, self.camera.scale(), inside, bounds, window);
-        let library = self.library_travel(Instant::now());
-        let over = rgb(palette::INSIDE).opacity(library);
-        window.paint_quad(fill(bounds, over));
-    }
-}
-
-fn small(path: &Path, _: &u64, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
-    pictures::project(path, faces, room, 1.)
 }
 
 struct Row {
@@ -60,20 +45,59 @@ struct Row {
     most: f32,
 }
 
-struct Label {
-    look: Look,
-    face: Face,
-    short: bool,
+pub(in crate::editor) struct Flap {
+    pub ear: Ear,
+    pub tint: u32,
+    said: Vec<Said>,
+    room: [f32; 2],
+    dim: f32,
+    calls: bool,
+    closes: Option<bool>,
+    pub short: bool,
 }
 
-impl Label {
-    fn paint(&self, ink: u32, window: &mut Window, cx: &mut App) {
-        self.face.paint(self.look.picture, window, cx);
-        if ink == WHITE && self.face.bare() {
-            let ring = fill(self.look.picture, rgb(WHITE).opacity(0.)).corner_radii(px(3.));
-            window.paint_quad(ring.border_widths(px(1.)).border_color(rgba(0xffffff70)));
+impl Flap {
+    fn card(&self, room: Bounds<Pixels>, window: &mut Window) {
+        let face = blend(self.tint, INK, self.dim);
+        let rim = blend(tints::rim(self.tint), INK, self.dim);
+        self.ear.paint(room, 0., [face, rim], window);
+    }
+
+    fn under(&self, [from, till]: [f32; 2]) -> bool {
+        self.said.iter().any(|(word, at, size)| {
+            let left = f32::from(at.x);
+            left < till && left + word.reach * size > from
+        })
+    }
+
+    fn write(&self, window: &mut Window, cx: &mut App) {
+        self.write_at(self.ear, 1., window, cx);
+    }
+
+    pub fn write_at(&self, ear: Ear, clear: f32, window: &mut Window, cx: &mut App) {
+        let by = pos(ear.from - self.ear.from, ear.up - self.ear.up);
+        let ink = blend(INK, self.tint, self.dim * 2.);
+        let [from, till] = self.room.map(|x| x + f32::from(by.x));
+        let room = Bounds::from_corners(pos(from, ear.up), pos(till, ear.edge));
+        ear::within(room, window, |window| {
+            for (word, at, size) in &self.said {
+                let clear = clear * if word.aside() { 0.55 } else { 1. };
+                word.paint(*at + by, *size, rgb(ink).opacity(clear).into(), window, cx);
+            }
+        });
+        if let Some(lit) = self.closes {
+            let key = ear.cross();
+            if lit {
+                window.paint_quad(fill(key, rgb(ink).opacity(clear)).corner_radii(px(5.)));
+            }
+            let cross = Bounds::centered_at(key.center(), size(px(MARK), px(MARK)));
+            let color = rgb(if lit { self.tint } else { ink }).opacity(clear);
+            let whole = gpui::TransformationMatrix::default();
+            let _ = window.paint_svg(cross, "close.svg".into(), None, whole, color.into(), cx);
         }
-        self.look.write(rgb(ink).into(), window, cx);
+        if self.calls {
+            ear::calls(pos(ear.from + 1., ear.up + 4.), clear, window);
+        }
     }
 }
 
@@ -86,26 +110,10 @@ fn measured(seat: Gap) -> impl IntoElement {
     canvas(measure, |_, (), _, _| ()).absolute().inset_0()
 }
 
-fn cross(ink: u32, paper: u32) -> Div {
-    row()
-        .group("close")
-        .absolute()
-        .top(px((BAR - CROSS) / 2.))
-        .size(px(CROSS))
-        .justify_center()
-        .rounded(px(INSET))
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(ink)))
-        .child(
-            symbol("close.svg", px(10.), ink)
-                .group_hover("close", move |s| s.text_color(rgb(paper))),
-        )
-}
-
 impl Tabs {
     pub(in crate::editor) fn strip(&self, window: &Window, cx: &App) -> [f32; 2] {
         let edge = margin(window.viewport_size().width.into());
-        [edge + KEY + 22., self.till(window, cx)]
+        [edge + KEY + 18. + LEAN, self.till(window, cx) - LEAN]
     }
 
     fn named(&self) -> Option<usize> {
@@ -216,212 +224,245 @@ impl Tabs {
         left - 18.
     }
 
-    pub(in crate::editor) fn photo(&self, path: &Path, cx: &App) -> Face {
-        if let Some((Some(likeness), _)) = self.pictures.get(path) {
-            return Face::of(Some(likeness));
-        }
-        match self.gallery(cx).map(|gallery| gallery.read(cx).face(path)) {
-            Some(Face::Coming) | None => Face::Blank,
-            Some(face) => face,
-        }
+    pub(in crate::editor) fn photo(&self, path: &Path, cx: &App) -> (Face, f32) {
+        self.gallery(cx).map_or((Face::Blank, 1.), |gallery| {
+            let gallery = gallery.read(cx);
+            (gallery.face(path), gallery.shape(path))
+        })
+    }
+
+    pub(in crate::editor) fn tint(&self, path: &Path, cx: &App) -> u32 {
+        let gallery = self.gallery(cx);
+        let known = gallery.map(|gallery| gallery.read(cx).tint(path));
+        known.unwrap_or_else(|| tints::of(&[path]))
     }
 
     fn gone(&self, tab: &Tab) -> bool {
         self.ghosts.iter().any(|ghost| ghost.id == tab.id)
     }
 
-    fn label(
+    pub(in crate::editor) fn flap(
         &self,
         tab: &Tab,
-        [left, wide]: [f32; 2],
-        closes: bool,
+        [left, own]: [f32; 2],
+        closes: Option<bool>,
         window: &Window,
         cx: &App,
-    ) -> Label {
-        let wide = if self.gone(tab) { MOST } else { wide };
+    ) -> Flap {
+        let rise = self.ways.risen(tab.id);
+        let ear = Ear::seated([left, own], rise);
+        let named = self.named() == Some(tab.id);
+        let wide = if self.gone(tab) { MOST } else { own };
         let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
         let known = gallery.and_then(|gallery| gallery.known(&tab.path));
         let origin = known.and_then(|project| project.origin.as_deref());
         let name = Name::of(&projects::title(&tab.path), origin, window);
-        let till = wide - if closes { 32. } else { 10. };
-        let room = (till - START) / LABEL;
-        let row = if room > LETTERS {
-            name.set(room, 1, window).pop().unwrap_or_default()
+        let clear = wide - closes.map_or(0., |_| CROSS + 5.);
+        let till = if self.on_paper(tab) {
+            clear
         } else {
-            vec![]
+            wide - PAD
         };
+        let room = (till - PAD) / LABEL;
+        let row = match () {
+            () if named || room <= 0. => vec![],
+            () if room > SHORT => name.set(room, 1, window).pop().unwrap_or_default(),
+            () => name.first(room, window),
+        };
+        let base = BASE + ear.up - Ear::seated([left, own], 1.).up;
         let said = row.into_iter().map(|(word, x)| {
-            let at = pos(left + START + x * LABEL, look::BASE);
+            let at = pos(left + PAD + x * LABEL, base);
             (word, at, LABEL)
         });
-        let picture = size(
-            px(SMALL.width.min(wide - 2. * INSET).max(0.)),
-            px(SMALL.height),
-        );
-        Label {
-            look: Look {
-                picture: Bounds::new(pos(left + INSET, (BAR - SMALL.height) / 2.), picture),
-                said: said.collect(),
-                patch: None,
-                till: left + wide,
-            },
-            face: self.photo(&tab.path, cx),
-            short: name.width() > room,
+        Flap {
+            ear,
+            tint: self.tint(&tab.path, cx),
+            said: said.collect(),
+            room: [left, left + clear.min(own)],
+            dim: DIM * (1. - rise.clamp(0., 1.)),
+            calls: tab.calls,
+            closes,
+            short: name.width() > (till.min(clear) - PAD) / LABEL,
         }
     }
 
-    fn close_key(&self, id: usize, ink: u32, paper: u32, cx: &mut Context<Self>) -> Div {
-        cross(ink, paper).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.close_tab(id, window, cx);
-            }),
-        )
+    pub(in crate::editor) fn crossed(wide: f32) -> bool {
+        wide > 60.
     }
 
-    fn tab(&self, tab: &Tab, seat: [f32; 2], window: &Window, cx: &mut Context<Self>) -> Tool {
-        let (id, [left, wide]) = (tab.id, seat);
-        let front = self.on_paper(tab);
-        let named = self.naming.as_ref().filter(|naming| naming.id == id);
-        let covered = front && self.paper().read(cx).authoring.editing();
-        let takes = self.takes(id);
-        let over = self.under == Some(id) && !takes;
-        let leaf = front && !covered;
-        let rests = !self.ways.turns();
-        let face = match () {
-            () if takes => SKY,
-            () if covered || over => PRESSED,
-            () => PATCH,
-        };
-        let closes = named.is_none() && (front || over) && wide > 60.;
-        let label = self.label(tab, seat, closes, window, cx);
-        let short = label.short;
-        let written = named.is_none() || leaf;
-        let calls = tab.calls;
-        let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-            let by = bounds.origin - pos(left, 0.);
-            if leaf && rests {
-                return;
-            }
-            let area = Bounds::new(pos(left, DROP), size(px(wide), px(TALL))) + by;
-            window.paint_quad(fill(area, rgb(face)).corner_radii(px(DROP)));
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                let look = label.look.moved(by);
-                let label = Label { look, ..label };
-                match written {
-                    true => label.paint(INK, window, cx),
-                    false => label.face.paint(label.look.picture, window, cx),
+    fn closes(&self, tab: &Tab, wide: f32) -> Option<bool> {
+        let under = self
+            .under
+            .filter(|(id, _)| *id == tab.id && !self.takes(*id));
+        let shown = self.on_paper(tab) || under.is_some();
+        let shown = shown && self.named() != Some(tab.id) && !self.gone(tab);
+        (shown && Self::crossed(wide)).then(|| under.is_some_and(|(_, cross)| cross))
+    }
+
+    fn heap(&self) -> Vec<&Tab> {
+        let front = self.open.iter().position(|tab| self.on_paper(tab));
+        let (left, right) = self.open.split_at(front.unwrap_or(self.open.len()));
+        left.iter().chain(right.iter().rev()).collect()
+    }
+
+    pub(in crate::editor) fn hides(
+        &self,
+        id: usize,
+        flap: &Flap,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        let front = self.open.iter().find(|tab| self.on_paper(tab));
+        let front = front.filter(|front| front.id != id);
+        let front = front.and_then(|front| self.ways.seat(front.id));
+        let front = front.map(|[left, wide]| [left - LEAN, left + wide + LEAN]);
+        let [from, till] = self.room(window, cx);
+        let around = [[f32::MIN, from], [till, f32::MAX]];
+        around.into_iter().chain(front).any(|by| flap.under(by))
+    }
+
+    fn room(&self, window: &Window, cx: &App) -> [f32; 2] {
+        let [from, till] = self.strip(window, cx);
+        [from - 2. * LEAN, till + 2. * LEAN]
+    }
+
+    pub(in crate::editor) fn tab_at(
+        &self,
+        at: Pos,
+        window: &Window,
+        cx: &App,
+    ) -> Option<(usize, bool)> {
+        let [from, till] = self.room(window, cx).map(px);
+        let mut heap = self.heap().into_iter().rev();
+        heap.find_map(|tab| {
+            let seat = self.ways.seat(tab.id)?;
+            let ear = Ear::seated(seat, self.ways.risen(tab.id));
+            let on = point(at.x, at.y.max(px(ear.up)));
+            let own = (from..till).contains(&at.x) && ear.holds(on);
+            let closes = || self.closes(tab, seat[1]).is_some() && ear.cross().contains(&at);
+            own.then(|| (tab.id, closes()))
+        })
+    }
+
+    fn tabs(&self, window: &Window, cx: &App) -> gpui::Canvas<()> {
+        let [from, till] = self.room(window, cx);
+        let covered = self.ways.stage() == Stage::Sheet;
+        let tabs = self.ghosts.iter().chain(self.heap());
+        let tabs = tabs.filter(|tab| !covered || !self.on_paper(tab));
+        let flaps = tabs.filter_map(|tab| {
+            let seat = self.ways.seat(tab.id)?;
+            let shown = seat[0] - LEAN < till && seat[0] + seat[1] + LEAN > from && seat[1] > 0.5;
+            shown.then(|| self.flap(tab, seat, self.closes(tab, seat[1]), window, cx))
+        });
+        let flaps: Vec<_> = flaps.collect();
+        let paint = move |_, (), window: &mut Window, cx: &mut App| {
+            let room = Bounds::from_corners(pos(from, 0.), pos(till, EDGE));
+            ear::within(room, window, |window| {
+                for flap in &flaps {
+                    flap.card(flap.ear.alone(), window);
+                    flap.write(window, cx);
                 }
             });
-            if calls {
-                let at = area.origin + pos(3., 1.);
-                let dot = Bounds::centered_at(at, size(px(11.), px(11.)));
-                let dot = fill(dot, rgb(ORANGE)).corner_radii(px(5.5));
-                window.paint_quad(dot.border_widths(px(2.)).border_color(rgb(CREAM)));
-            }
         };
-        let hint = (short && named.is_none()).then(|| {
-            let area = div().absolute().inset_0();
-            tipped(area, format!("tab:{id}"), &projects::title(&tab.path))
-        });
-        let cross = (closes && !leaf).then(|| self.close_key(id, INK, CREAM, cx).right(px(6.)));
-        let field = named.filter(|_| !leaf).map(Self::naming);
-        let place = gpui::div()
-            .id(("tab", id))
+        canvas(|_, _, _| (), paint).absolute().inset_0()
+    }
+
+    fn grasp(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
+        let [from, till] = self.room(window, cx);
+        gpui::div()
+            .id("tabs")
             .absolute()
             .top_0()
-            .left(px(left))
-            .w(px(wide))
-            .h(px(BAR))
-            .child(canvas(|_, _, _| (), paint).absolute().size_full());
-        if self.gone(tab) {
-            return place;
-        }
-        place
-            .children(hint)
-            .children(cross)
-            .children(field)
-            .on_hover(cx.listener(move |this, enters, window, cx| {
-                this.hover(id, *enters, window, cx);
+            .left(px(from))
+            .w(px(till - from))
+            .h(px(EDGE))
+            .when(self.under.is_some(), |s| s.cursor_pointer())
+            .on_hover(cx.listener(|this, over, window, cx| {
+                this.pointed = *over;
+                this.point(window, cx);
             }))
-            .when(named.is_none(), |s| s.cursor_pointer())
+            .on_mouse_move(cx.listener(|this, _, window, cx| this.point(window, cx)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    this.press_tab(id, e.position.x, window, cx);
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    let Some((id, closes)) = this.tab_at(e.position, window, cx) else {
+                        return;
+                    };
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    if closes {
+                        this.close_tab(id, window, cx);
+                    } else {
+                        this.press_tab(id, e.position.x, window, cx);
+                    }
                 }),
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)),
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if let Some((id, _)) = this.tab_at(e.position, window, cx) {
+                        cx.stop_propagation();
+                        this.close_tab(id, window, cx);
+                    }
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.ask_tab(id, e.position, window, cx);
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if let Some((id, _)) = this.tab_at(e.position, window, cx) {
+                        cx.stop_propagation();
+                        this.ask_tab(id, e.position, window, cx);
+                    }
                 }),
             )
     }
 
-    fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let [from, till] = self.strip(window, cx);
-        let front = self.open.iter().position(|tab| self.on_paper(tab));
-        let front = front.map(|at| (at, &self.open[at]));
-        let seat = front.and_then(|(_, tab)| self.ways.seat(tab.id));
-        let seat = seat.filter(|_| !front.is_some_and(|(_, tab)| self.lifts(tab)));
-        let before = seat.map_or(till, |[left, _]| left - APART);
-        let after = seat.map_or(from, |[left, wide]| left + wide + APART);
-        let cut = |tab: &Tab, room: [f32; 2], cx: &mut Context<Self>| {
-            let [left, wide] = self.ways.seat(tab.id)?;
-            let [from, till] = [room[0] - EDGE, room[1] + EDGE];
-            let shown = left < till && left + wide > from;
-            let room = div()
-                .absolute()
-                .top_0()
-                .left(px(from))
-                .w(px(till - from))
-                .h(px(BAR))
-                .overflow_x_hidden();
-            shown.then(|| room.child(self.tab(tab, [left, wide], window, cx).ml(px(-from))))
+    fn cards(&self, window: &Window, cx: &App) -> gpui::Canvas<()> {
+        let wide = f32::from(window.viewport_size().width);
+        let desks = self.ways.desks().into_iter().filter_map(|desk| {
+            let own = desk.editor.entity_id();
+            let tab = self
+                .open
+                .iter()
+                .chain(&self.ghosts)
+                .find(|tab| tab.of(own))?;
+            let seat = self.ways.seat(tab.id)?;
+            let mut flap = self.flap(tab, seat, self.closes(tab, seat[1]), window, cx);
+            flap.ear.up = flap.ear.up.min(EDGE);
+            Some((desk.by, flap))
+        });
+        let desks: Vec<_> = desks.collect();
+        let paint = move |_, (), window: &mut Window, cx: &mut App| {
+            for (by, flap) in &desks {
+                let side = [by.max(0.), (by + wide).min(wide)];
+                let room = Bounds::from_corners(pos(side[0], 0.), pos(side[1], BAR + 1.));
+                ear::within(room, window, |window| {
+                    ear::behind(side, window);
+                    flap.card(flap.ear.across(window), window);
+                    flap.write(window, cx);
+                    ear::lip(side, BAR, window);
+                });
+            }
         };
-        let ghosts = self.ghosts.iter();
-        let mut tabs: Vec<_> = ghosts
-            .filter_map(|tab| cut(tab, [from, till], cx))
-            .map(IntoElement::into_any_element)
-            .collect();
-        for (at, tab) in self.open.iter().enumerate() {
-            let room = match front {
-                Some((front, _)) if at < front => [from, before],
-                Some((front, _)) if at > front => [after, till],
-                Some(_) => continue,
-                None => [from, till],
-            };
-            tabs.extend(cut(tab, room, cx).map(IntoElement::into_any_element));
-        }
-        let front = front.and_then(|(_, tab)| Some((tab, self.ways.seat(tab.id)?)));
-        let front = front.map(|(tab, seat)| self.tab(tab, seat, window, cx));
-        tabs.extend(front.map(IntoElement::into_any_element));
-        tabs
+        canvas(|_, _, _| (), paint).absolute().inset_0()
     }
 
     fn naming(naming: &Naming) -> Div {
-        let high = px(SMALL.height + 2.);
+        let high = px(25.);
         let look = |line: Input| {
             let line = line.p_0().text_size(px(LABEL)).text_color(rgb(INK));
             line.line_height(high).min_h(high)
         };
         let line = written_line(&naming.field, look);
         let trouble = naming.trouble.clone().map(|text| {
-            let place = div().absolute().left_0().top(px(BAR - DROP));
+            let place = div().absolute().left_0().top(px(BAR - 7.));
             place.child(tip().whitespace_nowrap().child(text))
         });
         row()
             .absolute()
-            .left(px(START - 5.))
-            .right(px(INSET))
-            .top(px((BAR - SMALL.height) / 2. - 1.))
+            .left(px(PAD - 5.))
+            .right(px(PAD - 5.))
+            .top(px(MIDDLE - 12.5))
             .h(high)
             .px(px(5.))
             .rounded(px(3.))
@@ -435,20 +476,19 @@ impl Tabs {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
     }
 
-    fn front_tools(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let tab = self.open.iter().find(|tab| self.on_paper(tab))?;
-        let [left, wide] = self.ways.seat(tab.id)?;
+    fn named_field(&self) -> Option<Div> {
+        let naming = self.naming.as_ref()?;
+        let tab = self.open.iter().find(|tab| tab.id == naming.id)?;
+        let seat = self.ways.seat(tab.id)?;
+        let sunk = Ear::seated(seat, self.ways.risen(tab.id)).up - Ear::seated(seat, 1.).up;
+        let [left, wide] = seat;
         let place = div()
             .absolute()
-            .top_0()
+            .top(px(sunk))
             .left(px(left))
             .w(px(wide))
             .h(px(BAR));
-        let naming = self.naming.as_ref().filter(|naming| naming.id == tab.id);
-        Some(match naming {
-            Some(naming) => place.child(Self::naming(naming)),
-            None => place.child(self.close_key(tab.id, WHITE, INK, cx).right(px(6.))),
-        })
+        Some(place.child(Self::naming(naming)))
     }
 
     fn home_key(
@@ -471,16 +511,16 @@ impl Tabs {
             .id("home")
             .absolute()
             .left(px(edge - 10.))
-            .top(px(6.))
+            .top(px(MIDDLE - 16.))
             .w(px(KEY + 10.))
-            .h(px(36.))
+            .h(px(32.))
             .rounded(px(DROP))
             .when(!here, |s| s.cursor_pointer().hover(|s| s.bg(rgb(PATCH))))
             .child(
                 image(&crate::icons::TAB_LOGO)
                     .absolute()
                     .left(px(10.))
-                    .top(px(8.))
+                    .top(px(6.))
                     .size(px(20.)),
             )
             .child(canvas(|_, _, _| (), word).absolute().inset_0())
@@ -495,24 +535,6 @@ impl Tabs {
                     this.ask_about(e.position, window, cx);
                 }),
             )
-    }
-
-    fn develop(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let pixels = window.scale_factor();
-        let side = |side: f32| (side * pixels).round() as u32;
-        let room = (side(SMALL.width), side(SMALL.height));
-        let wanted = self.open.iter();
-        let wanted: Vec<_> = wanted
-            .map(|tab| (tab.path.clone(), tab.edition(cx), room))
-            .collect();
-        let faces = self.faces.clone();
-        self.pictures
-            .develop(&wanted, &faces, small, Self::developed, cx);
-    }
-
-    fn developed<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<u64> {
-        cx.notify();
-        &mut this.pictures
     }
 
     pub(in crate::editor) fn uncovered(
@@ -542,7 +564,6 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.develop(window, cx);
         let (broad, side) = (broad(window), Self::side(window, cx));
         let gallery = self.gallery(cx);
         let scrolled = home
@@ -556,7 +577,10 @@ impl Tabs {
                 editor.state_of_things(broad, cx)
             })
         };
-        let line = || row().absolute().right(px(side)).h(px(BAR)).gap(px(18.));
+        let line = || {
+            let line = row().absolute().right(px(side)).gap(px(18.));
+            line.h(px(2. * MIDDLE))
+        };
         let rest = home.then(|| {
             let seat = gallery.and_then(|gallery| gallery.read(cx).seat());
             let seat = seat.map(|seat| {
@@ -570,6 +594,9 @@ impl Tabs {
         });
         let tools = (!home).then(|| {
             let tabs = self.tabs(window, cx);
+            let flat = self.ways.stage() != Stage::Sheet;
+            let cards = flat.then(|| self.cards(window, cx));
+            let named = flat.then(|| self.named_field()).flatten();
             let opening = self.ways.stage() == Stage::Sheet && !self.at_home();
             let notes = (!opening).then(|| state(self, self.paper(), cx).flex_none());
             let offer = (self.ways.stage() != Stage::Sheet).then(|| {
@@ -588,7 +615,10 @@ impl Tabs {
                 .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                     this.roll(e, window, cx);
                 }))
-                .children(tabs)
+                .child(tabs)
+                .children(cards)
+                .child(self.grasp(window, cx))
+                .children(named)
                 .child(end)
         });
         let keys = window_keys(INK, window, cx, Self::quit);
@@ -613,96 +643,5 @@ impl Tabs {
             .children(keys.map(|keys| keys.absolute().right_0().top_0()))
             .when(scrolled, |s| s.child(mark.bg(rgb(INK))))
             .into_any_element()
-    }
-
-    fn labels(&self, pose: &Pose, window: &Window, cx: &App) -> Vec<Label> {
-        let turns = pose.stage == Stage::Turn;
-        let named = self.naming.as_ref().map(|naming| naming.id);
-        let gone = self.ghosts.iter().filter(|_| turns);
-        let tabs = self.open.iter().filter(|tab| turns || self.on_paper(tab));
-        let labels = gone.chain(tabs).filter_map(|tab| {
-            let seat = self.ways.seat(tab.id)?;
-            let closes = self.on_paper(tab) && seat[1] > 60.;
-            let mut label = self.label(tab, seat, closes, window, cx);
-            if named == Some(tab.id) {
-                label.look.said.clear();
-            }
-            label.look.till = seat[0] + seat[1];
-            Some(label)
-        });
-        labels.collect()
-    }
-
-    fn papers(&self) -> Vec<Seen> {
-        let desks = self.ways.desks();
-        let last = |seen: &Seen| seen.editor == self.front;
-        let (last, first): (Vec<_>, Vec<_>) = desks.into_iter().partition(last);
-        first.into_iter().chain(last).collect()
-    }
-
-    pub(in crate::editor) fn under_leaf(&self, pose: &Pose) -> gpui::AnyElement {
-        let (leaf, papers) = (pose.leaf, self.papers());
-        let paint = move |_, (), window: &mut Window, cx: &mut App| {
-            let cx = &*cx;
-            let paper = |bounds: Bounds<Pixels>, window: &mut Window| {
-                for (at, seen) in papers.iter().enumerate() {
-                    let clear = if at == 0 { 1. } else { seen.clear };
-                    window.with_element_opacity(Some(clear), |window| {
-                        seen.editor.read(cx).ground(bounds, Pos::default(), window);
-                    });
-                }
-            };
-            leaf.lay(true, &paper, window);
-        };
-        canvas(|_, _, _| (), paint)
-            .absolute()
-            .inset_0()
-            .into_any_element()
-    }
-
-    pub(in crate::editor) fn on_leaf(
-        &self,
-        pose: &Pose,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
-        let way = pose.stage == Stage::Turn;
-        if !way && self.paper().read(cx).authoring.editing() {
-            return vec![];
-        }
-        let leaf = pose.leaf;
-        let labels = self.labels(pose, window, cx);
-        let front = self.paper().clone();
-        let paint = move |view: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-            if !leaf.open() {
-                return;
-            }
-            if !way {
-                let app = &*cx;
-                let paper = |bounds: Bounds<Pixels>, window: &mut Window| {
-                    front.read(app).ground(bounds, Pos::default(), window);
-                };
-                leaf.lay(false, &paper, window);
-            }
-            leaf.rim(1., window);
-            let tab = ContentMask { bounds: leaf.tab() };
-            if leaf.stands() {
-                window.with_content_mask(Some(tab), |window| {
-                    for label in &labels {
-                        let mut bounds = view;
-                        bounds.size.width = px(label.look.till);
-                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                            label.paint(WHITE, window, cx);
-                        });
-                    }
-                });
-            }
-        };
-        let canvas = canvas(|_, _, _| (), paint).absolute().inset_0();
-        let mut layers = vec![canvas.into_any_element()];
-        if !way {
-            layers.extend(self.front_tools(cx).map(IntoElement::into_any_element));
-        }
-        layers
     }
 }

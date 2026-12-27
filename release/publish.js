@@ -5,6 +5,8 @@ const site = "https://gemma.logan.md", made = "target/shipped", bucket = "gemma-
 const put = (from, to) => $`wrangler r2 object put ${`${bucket}/${to}`} --file ${`${made}/${from}`} --remote`;
 const next = await Bun.file(`${made}/latest.json`).json(), commit = (await Bun.file(`${made}/commit`).text()).trim();
 if (next.version !== version) throw new Error(`${made} holds ${next.version}. Run just release first.`);
+const passed = await Bun.file("target/installed/passed").text().catch(() => "");
+if (passed.trim() !== next.files[system].sha256) throw new Error(`${archive} has not passed the check of an installed Gemma. Run just installed first.`);
 const answer = await fetch(`${site}/latest.json`);
 if (!answer.ok && answer.status !== 404) throw new Error(`${site} answers ${answer.status}`);
 const known = answer.ok ? (await answer.json()).version : "0.0.0";

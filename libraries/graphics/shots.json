@@ -3927,6 +3927,60 @@
       "nodes": { "cel": { "kind": "cel", "settings": { "size": [1280, 720] } } }
     }
   },
+  "fluid": {
+    "nodes": {
+      "clock": { "kind": "@gemma/motion#clock" },
+      "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "clock.elapsed" } },
+      "jet": {
+        "kind": "shader",
+        "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
+        "settings": {
+          "source": "input time: f32;\ninput before: f32;\noutput push: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let q = at - size * vec2f(0.32 + 0.03 * sin(4 * time), 0.12);\n  push = vec2f(-300, -900) * (time - before) * smoothstep(80, 50, length(q));\n  return vec4f(0);\n}",
+          "size": [1280, 720]
+        }
+      },
+      "posts": {
+        "kind": "shader",
+        "settings": {
+          "source": "fn draw(at: vec2f) -> vec4f {\n  let p = (at - size * vec2f(0.55, 0.62)) / size.y;\n  let near = min(length(p) - 0.13, max(abs(p.x + 0.75), abs(p.y + 0.02)) - 0.1);\n  return vec4f(saturate(0.5 - near * size.y));\n}",
+          "size": [1280, 720]
+        }
+      }
+    },
+    "stirred": { "inputs": { "push": "jet.push" }, "after": 1.5 },
+    "walls": { "inputs": { "push": "jet.push", "walls": "posts.image" }, "after": 1.5 },
+    "rest": {},
+    "calm": { "inputs": { "push": "jet.push" }, "settings": { "swirl": 1, "fade": 0 }, "after": 0.5 },
+    "tall": {
+      "inputs": { "push": "high.push" },
+      "after": 1.5,
+      "nodes": {
+        "high": {
+          "kind": "shader",
+          "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
+          "settings": {
+            "source": "input time: f32;\ninput before: f32;\noutput push: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let q = at - size * vec2f(0.32 + 0.03 * sin(4 * time), 0.12);\n  push = vec2f(-300, -900) * (time - before) * smoothstep(80, 50, length(q));\n  return vec4f(0);\n}",
+            "size": [720, 1280]
+          }
+        }
+      }
+    },
+    "size": { "settings": { "size": [12345, 54] } },
+    "silent": { "inputs": { "push": "none.image" }, "nodes": { "none": { "kind": "video-input" } } },
+    "waiting": {
+      "inputs": { "push": "jet.push", "swirl": "list.value" },
+      "after": 0.5,
+      "nodes": { "list": { "kind": "@gemma/basics#list" } }
+    },
+    "mismatch": {
+      "inputs": { "swirl": "two.numbers", "fade": "three.numbers" },
+      "nodes": {
+        "two": { "kind": "@gemma/basics#number-series", "settings": { "count": 2 } },
+        "three": { "kind": "@gemma/basics#number-series", "settings": { "count": 3 } }
+      },
+      "error": "Fade has 3 items"
+    }
+  },
   "find-blobs": {
     "spots": {
       "inputs": { "image": "spots.image" },

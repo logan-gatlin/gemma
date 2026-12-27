@@ -246,7 +246,7 @@ pub fn print(
     let shown = |(likeness, since): (&Likeness, Instant)| {
         let shown = match likeness {
             Likeness::Picture(picture) => print(picture).into_any_element(),
-            Likeness::Map(map) => map.show().size_full().into_any_element(),
+            Likeness::Drawn(plan) => sketch::show(plan).size_full().into_any_element(),
         };
         div()
             .absolute()

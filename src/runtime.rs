@@ -1360,10 +1360,6 @@ impl LiveGraph {
         .live(&Graph::default())
     }
 
-    pub fn core(&self) -> &str {
-        &self.engine.runtime.core
-    }
-
     pub fn interrupt_handle(&self) -> Interrupt {
         self.engine.runtime.interrupt.clone()
     }

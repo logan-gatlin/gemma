@@ -179,7 +179,7 @@ impl Entry {
         } = *kind;
         let rows = self.name.set(room / size, kind.lines, window);
         let count = rows.len().max(1) as f32;
-        let end = |(word, at): &(Rc<Word>, f32)| (at + word.width) * size;
+        let end = |(word, at): &(Rc<Word>, f32)| (at + word.reach) * size;
         let ends = rows.iter().filter_map(|row| row.last().map(end));
         let long = ends.fold(0., f32::max).min(room);
         let picture = size_of(kind.picture, cell.size.height.into());
@@ -282,7 +282,7 @@ impl Poster {
         };
         for (row, band) in bands.iter().enumerate() {
             let below = bands.get(row + 1).map_or(f32::INFINITY, |next| {
-                let tab = gallery::tab_height(next.high, 1.);
+                let tab = gallery::above(next.high);
                 next.top - band.top - band.high - tab - (gap * 0.3).round()
             });
             for (at, entry) in shown[band.from..band.till].iter().enumerate() {

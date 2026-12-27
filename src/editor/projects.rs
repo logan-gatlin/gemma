@@ -1,4 +1,5 @@
 pub(super) mod home;
+pub(super) mod tints;
 
 use super::{
     disk::{PATIENCE, blank, each},

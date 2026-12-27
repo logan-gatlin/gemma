@@ -422,6 +422,9 @@ pub fn load_project(
     file: std::path::PathBuf,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf, gemma::Graph), String> {
     let (file, paths, workspace) = workspace::Workspace::project(file)?;
+    if let Err(error) = gemma::Project::restore(&paths.root) {
+        eprintln!("{error}");
+    }
     Ok((file, paths.root, workspace.graph))
 }
 
@@ -494,7 +497,6 @@ pub struct Editor {
     faces: Arc<view::Faces>,
     shows_faces: bool,
     hidden: bool,
-    sheer: bool,
     hand: Option<clipboard::Handful>,
 }
 
@@ -731,7 +733,6 @@ impl Editor {
             faces: Default::default(),
             shows_faces: false,
             hidden: false,
-            sheer: false,
             hand: None,
         }
     }

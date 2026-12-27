@@ -21,10 +21,22 @@ type Steps = Rc<dyn Fn(Bounds<Pixels>) -> Vec<(PaintQuad, Step)>>;
 
 thread_local! {
     static PRINTING: Cell<bool> = const { Cell::new(false) };
+    static PLAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn plainly<T>(print: impl FnOnce() -> T) -> T {
+    let before = PLAIN.replace(true);
+    let made = print();
+    PLAIN.set(before);
+    made
 }
 
 pub(super) fn printing() -> bool {
     PRINTING.get()
+}
+
+pub(super) fn plain() -> bool {
+    printing() && PLAIN.get()
 }
 
 pub(super) struct Part<E> {

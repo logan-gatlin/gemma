@@ -1,6 +1,6 @@
 use super::store::Store;
 use crate::editor::{display::Display, parts::Displays, sources::program};
-use gemma::{Graph, Interface, Interfaces, Ports, PreviewFrame};
+use gemma::{Graph, Interface, Interfaces, Metadata, Ports, PreviewFrame};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
@@ -10,7 +10,10 @@ use std::{
     sync::Arc,
 };
 
+pub type Named = BTreeMap<String, Metadata>;
+
 pub struct Cards {
+    pub kinds: Named,
     pub interfaces: Interfaces,
     pub displays: BTreeMap<String, Arc<Display>>,
 }
@@ -26,6 +29,7 @@ struct Card {
 struct Page {
     program: String,
     written: [u8; 32],
+    kinds: Named,
     cards: BTreeMap<String, Card>,
     displays: BTreeMap<String, Arc<RawValue>>,
     parts: HashMap<u32, Arc<RawValue>>,
@@ -36,13 +40,18 @@ fn digest(graph: &Graph) -> Option<[u8; 32]> {
     Some(Sha256::digest(serde_json::to_vec(graph).ok()?).into())
 }
 
-pub fn keep(project: &Path, written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) {
-    if let (Some(store), Some(bytes)) = (Store::cards(), pack(written, interfaces, frame)) {
-        let _ = store.save(project, Some(&bytes));
+pub fn keep(project: &Path, page: &[u8]) {
+    if let Some(store) = Store::cards() {
+        let _ = store.save(project, Some(page));
     }
 }
 
-pub fn pack(written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) -> Option<Vec<u8>> {
+pub fn pack(
+    written: &Graph,
+    kinds: Named,
+    interfaces: &Interfaces,
+    frame: &PreviewFrame,
+) -> Option<Vec<u8>> {
     let card = |(id, interface): (&String, &Arc<Interface>)| {
         let card = Card {
             kept: interface.kept.clone(),
@@ -54,6 +63,7 @@ pub fn pack(written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) -> O
     let page = Page {
         program: program().into(),
         written: digest(written)?,
+        kinds,
         cards: interfaces.iter().map(card).collect(),
         displays: frame.displays.clone(),
         parts: HashMap::clone(&frame.parts),
@@ -68,8 +78,12 @@ pub fn pack(written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) -> O
     Some(bytes)
 }
 
+pub fn kept(project: &Path) -> Option<Vec<u8>> {
+    Store::cards()?.load(project)
+}
+
 pub fn last(project: &Path, written: &Graph) -> Option<Cards> {
-    unpack(&Store::cards()?.load(project)?, written)
+    unpack(&kept(project)?, written)
 }
 
 pub fn unpack(bytes: &[u8], written: &Graph) -> Option<Cards> {
@@ -96,10 +110,16 @@ pub fn unpack(bytes: &[u8], written: &Graph) -> Option<Cards> {
     });
     let displays = Displays::default().decode(page.displays, page.parts.into(), prints.into());
     let cards = Cards {
+        kinds: page.kinds,
         interfaces: interfaces.collect(),
         displays,
     };
     let known = |id| cards.interfaces.contains_key(id) && cards.displays.contains_key(id);
     let whole = written.nodes.iter().all(|node| known(&node.id));
-    whole.then_some(cards)
+    let mut groups = written.groups.iter();
+    let framed = groups.all(|group| {
+        let ends = [&group.id, &group.inlet(), &group.outlet()];
+        ends.iter().all(|id| cards.interfaces.contains_key(*id))
+    });
+    (whole && framed).then_some(cards)
 }

@@ -1,11 +1,8 @@
 use super::{
-    BAR, Editor, Pos,
+    Editor, Pos,
     motion::{self, Clock, Glide},
     pos,
-    view::{
-        files::{BAR_NAME, Fold, NamePlace, Plan, Stack, margin, name_top},
-        leaf::Leaf,
-    },
+    view::files::{BAR_NAME, Fold, NamePlace, Plan, Stack, margin, name_top},
 };
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, Entity, Global, GlobalElementId,
@@ -22,9 +19,6 @@ const LONGEST: Duration = Duration::from_secs(1);
 pub(super) const LONG: f32 = 480.;
 pub(super) const SHORT: f32 = 260.;
 const LIFT: f32 = 200.;
-const TALL: f32 = 41.;
-const LEAN: f32 = 5.;
-const ROUND: f32 = 9.;
 
 struct Lead(Option<Instant>);
 
@@ -56,21 +50,17 @@ pub(super) enum Stage {
 
 pub(super) struct Seen {
     pub editor: Entity<Editor>,
-    pub by: Pos,
-    pub clear: f32,
+    pub by: f32,
 }
 
 pub(super) struct Pose {
     pub stage: Stage,
-    pub leaf: Leaf,
     pub sheet: f32,
     pub stack: Stack,
     pub headed: bool,
 }
 
 pub(super) struct Ways {
-    left: Glide,
-    wide: Glide,
     sheet: Glide,
     headed: bool,
     travel: motion::Slide,
@@ -79,6 +69,7 @@ pub(super) struct Ways {
     folders: [Glide; 3],
     lifts: [Glide; 2],
     seats: HashMap<usize, [Glide; 2]>,
+    rises: HashMap<usize, Glide>,
     desks: Vec<Desk>,
     way: Option<usize>,
     home: bool,
@@ -101,8 +92,6 @@ impl Ways {
         let home = front.read(cx).at_home();
         let rest = Glide::rest;
         let mut ways = Self {
-            left: rest(0.),
-            wide: rest(0.),
             sheet: rest(0.),
             headed: false,
             travel: motion::Slide::rest(if home { 0. } else { 1. }),
@@ -111,6 +100,7 @@ impl Ways {
             folders: [rest(0.); 3],
             lifts: [rest(0.); 2],
             seats: HashMap::new(),
+            rises: HashMap::new(),
             desks: vec![],
             way: None,
             home,
@@ -142,14 +132,22 @@ impl Ways {
     }
 
     pub fn tick(&mut self, now: Instant) {
-        let moves = self.moving();
+        let moves = self.stirs();
         self.clock.tick(now, moves);
+        if !moves {
+            self.clock.stop();
+        }
+    }
+
+    pub fn stirs(&self) -> bool {
+        let now = self.clock.time;
+        self.moving() || self.rises.values().any(|rise| rise.moving(now))
     }
 
     pub fn moving(&self) -> bool {
         let now = self.clock.time;
         self.travel.moving(now)
-            || [&self.left, &self.wide, &self.sheet]
+            || [&self.sheet]
                 .into_iter()
                 .chain(&self.folders)
                 .chain(&self.lifts)
@@ -202,6 +200,19 @@ impl Ways {
         if let Some([_, wide]) = self.seats.get_mut(&tab) {
             send(wide, 0., SHORT, 0., self.clock.time);
         }
+        self.raise(tab, -1., SHORT);
+    }
+
+    pub fn raise(&mut self, tab: usize, to: f32, span: f32) {
+        let rise = self.rises.entry(tab).or_insert(Glide::rest(to));
+        if rise.end() != to {
+            send(rise, to, span, 0., self.clock.time);
+        }
+    }
+
+    pub fn risen(&self, tab: usize) -> f32 {
+        let rise = self.rises.get(&tab);
+        rise.map_or(0., |rise| rise.at(self.clock.time))
     }
 
     pub fn seat(&self, tab: usize) -> Option<[f32; 2]> {
@@ -211,6 +222,7 @@ impl Ways {
 
     pub fn clear(&mut self, stays: impl Fn(usize) -> bool) {
         self.seats.retain(|tab, _| stays(*tab));
+        self.rises.retain(|tab, _| stays(*tab));
     }
 
     pub fn stage(&self) -> Stage {
@@ -268,14 +280,7 @@ impl Ways {
         self.travel.linear(self.clock.time)
     }
 
-    pub fn turn(
-        &mut self,
-        to: &Entity<Editor>,
-        tab: usize,
-        goal: [f32; 2],
-        side: f32,
-        cx: &mut App,
-    ) {
+    pub fn turn(&mut self, to: &Entity<Editor>, tab: usize, side: f32, cx: &mut App) {
         let now = self.clock.time;
         self.home = false;
         self.turning = true;
@@ -295,7 +300,6 @@ impl Ways {
             let to = desk.x.end() - far;
             send(&mut desk.x, to, SHORT + 40., 0., now);
         }
-        self.point(goal);
         self.set_out(cx);
     }
 
@@ -305,19 +309,6 @@ impl Ways {
                 desk.editor = new.clone();
             }
         }
-    }
-
-    pub fn point(&mut self, [left, wide]: [f32; 2]) {
-        let now = self.clock.time;
-        for (glide, to) in [(&mut self.left, left), (&mut self.wide, wide)] {
-            if (glide.end() - to).abs() > 0.01 {
-                send(glide, to, SHORT, 0., now);
-            }
-        }
-    }
-
-    pub fn put_leaf(&mut self, [left, wide]: [f32; 2]) {
-        (self.left, self.wide) = (Glide::rest(left), Glide::rest(wide));
     }
 
     fn set_out(&self, cx: &mut App) {
@@ -359,7 +350,6 @@ impl Ways {
 
     pub fn end(&mut self, cx: &mut App) -> bool {
         cx.set_global(Lead(None));
-        self.clock.stop();
         self.turning = false;
         self.fold = None;
         if self.home {
@@ -387,13 +377,9 @@ impl Ways {
 
     pub fn desks(&self) -> Vec<Seen> {
         let wide = f32::from(self.view.width);
-        let desks = self.desks.iter().map(|desk| {
-            let x = desk.x.at(self.clock.time);
-            Seen {
-                editor: desk.editor.clone(),
-                by: pos(x * wide, 0.),
-                clear: 1. - x.abs().min(1.),
-            }
+        let desks = self.desks.iter().map(|desk| Seen {
+            editor: desk.editor.clone(),
+            by: (desk.x.at(self.clock.time) * wide).round(),
         });
         desks.collect()
     }
@@ -405,18 +391,8 @@ impl Ways {
         for (edge, lift) in edges.iter_mut().zip(&self.lifts) {
             *edge -= at(lift);
         }
-        let left = at(&self.left);
         Pose {
             stage: self.stage(),
-            leaf: Leaf {
-                from: left,
-                till: left + at(&self.wide),
-                up: BAR - TALL,
-                edge: BAR,
-                low: self.high() + 50.,
-                lean: LEAN,
-                round: ROUND,
-            },
             sheet,
             stack: Stack {
                 edges,

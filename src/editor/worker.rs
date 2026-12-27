@@ -44,7 +44,7 @@ use super::{
     parts::Displays,
     plan::Tracked,
     playback::{Command, Playback, Status},
-    project_preview::Cards,
+    project_preview::{Cards, Named},
     shoot::Still,
     sources::{Code, Paths, Sources},
     stash::{Cast, Cue, Fit, Fitted, Goal, Note, Saved},
@@ -116,7 +116,7 @@ impl Snapshot {
         })
     }
 
-    fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
+    pub fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
         let nodes = kinds.interfaces(&graph);
         let sketch = Self::of(graph, nodes, kinds.project.clone(), kinds.port_cap.clone()).ok()?;
         let Some(cards) = &kinds.cards else {
@@ -1888,6 +1888,25 @@ impl Worker {
         spec.map_or(name, |spec| spec.title(name))
     }
 
+    pub fn named(&self) -> Named {
+        let nodes = self.snapshot.graph.nodes.iter();
+        let kinds: HashSet<_> = nodes.map(|node| &node.kind).collect();
+        let kinds = kinds.into_iter().filter_map(|kind| self.library.get(kind));
+        let kinds = kinds.map(|kind| {
+            let gemma::Metadata {
+                name, icon, accent, ..
+            } = &kind.metadata;
+            let own = gemma::Metadata {
+                name: name.clone(),
+                icon: icon.clone(),
+                accent: *accent,
+                ..Default::default()
+            };
+            (kind.stem.clone(), own)
+        });
+        kinds.collect()
+    }
+
     pub fn rest() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let origin = Origin::Scene(Paths::bare_home(), EMPTY.into());
         let devices = Devices::new(false);
@@ -2048,13 +2067,7 @@ impl Worker {
         let layout = named.and_then(|Workspace { graph, layout, .. }| {
             kinds.meet(&graph);
             let snapshot = Snapshot::sketch(graph, &kinds)?;
-            let nodes = snapshot.graph.nodes.iter();
-            let faces =
-                nodes.map(|node| (node.id.clone(), kinds.library[&node.kind].display.clone()));
-            self.previews.displays = faces.collect();
-            if let Some(cards) = &kinds.cards {
-                self.previews.displays.extend(cards.displays.clone());
-            }
+            self.previews.displays = kinds.faces(&snapshot.graph);
             *self.snapshot = snapshot;
             Some(layout)
         });
@@ -3446,7 +3459,7 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let frame = patience::arrives(&worker.cards());
         let known = &worker.snapshot.interfaces;
-        let kept = pack(&worker.written(), known, &frame).unwrap();
+        let kept = pack(&worker.written(), worker.named(), known, &frame).unwrap();
         let file = Workspace::read(&file).unwrap();
         let cards = unpack(&kept, &file.graph).unwrap();
         let (mut again, _events) = Worker::start_at(paths);

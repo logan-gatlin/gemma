@@ -514,8 +514,13 @@ mod tests {
         check(&project, &scenes.iter().map(read).collect::<Vec<_>>());
     }
 
+    fn check_files(project: &Project, saved: impl Iterator<Item = (PathBuf, Graph)>) {
+        let saved = saved.map(|(path, graph)| (path.display().to_string(), graph));
+        check(project, &saved.collect::<Vec<_>>());
+    }
+
     #[test]
-    fn every_shipped_variant_and_demo_is_a_valid_graph() {
+    fn every_shipped_variant_is_a_valid_graph() {
         let showcase = showcase();
         let setups = showcase.variants.values().map(|film| {
             let path = film.file.with_file_name("setup.json");
@@ -523,15 +528,18 @@ mod tests {
             setup.graph.belong(film.package.as_ref().unwrap());
             (path, setup.graph)
         });
+        check_files(&Project::open(&showcase.root).unwrap(), setups);
+    }
+
+    #[test]
+    fn every_shipped_demo_is_a_valid_graph() {
+        let showcase = showcase();
         let demos = showcase.demos().into_iter().map(|film| {
             let demo = demos::read(&film);
             let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
             (film.file, graph)
         });
-        let saved = setups.chain(demos);
-        let saved = saved.map(|(path, graph)| (path.display().to_string(), graph));
-        let project = Project::open(&showcase.root).unwrap();
-        check(&project, &saved.collect::<Vec<_>>());
+        check_files(&Project::open(&showcase.root).unwrap(), demos);
     }
 
     #[test]

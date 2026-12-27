@@ -537,7 +537,6 @@ impl Presenter {
                 disabled: Disabled::default(),
                 restarted: false,
                 starts: 0,
-                core: String::new(),
             })));
             self.plan = None;
             self.shown = None;

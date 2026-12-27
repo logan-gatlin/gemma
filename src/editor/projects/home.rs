@@ -1,4 +1,4 @@
-use super::{USUAL, apart, title};
+use super::{USUAL, apart, tints, title};
 use crate::{
     editor::{
         disk,
@@ -301,6 +301,7 @@ pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
     make(&folder, |stage| write(&stage.join(&file), workspace))?;
     let project = folder.join(file).real()?;
     forget_preview(&project);
+    tints::free(&project);
     Ok(project)
 }
 
@@ -357,6 +358,7 @@ pub fn copy(
     })?;
     let project = folder.join(file).real()?;
     forget_preview(&project);
+    tints::free(&project);
     Ok((project, text))
 }
 

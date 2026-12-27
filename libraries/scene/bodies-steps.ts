@@ -69,8 +69,10 @@ export function drop(world: string | null) {
 function post({ world, step }: Pick<State, "world" | "step">, message: Message, whole: () => Pick<Message, "walls" | "bodies">) {
   const entry = world === null ? undefined : worlds.get(world);
   if (world && entry?.next === step) return send(world, entry, step, message);
-  if (world && entry && Bun.deepEquals(entry.jobs.find(job => job.step === step)?.message, message)) return { world, step };
-  return send(crypto.randomUUID(), { jobs: [] }, step, { ...message, ...whole() });
+  const asks = ({ jobs }: Entry, message: Message) => Bun.deepEquals(jobs.find(job => job.step === step)?.message, message);
+  if (world && entry && asks(entry, message)) return { world, step };
+  const first = { ...message, ...whole() }, begun = worlds.entries().find(([, entry]) => asks(entry, first));
+  return begun ? { world: begun[0], step } : send(crypto.randomUUID(), { jobs: [] }, step, first);
 }
 
 function collect({ world, step }: Pick<State, "world" | "step">) {

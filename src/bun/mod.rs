@@ -82,7 +82,6 @@ pub fn rehearse() {
     REHEARSES.store(true, Ordering::Relaxed);
 }
 
-pub const SHIPPED_CORE: &str = "gemma:core";
 fn toolkit(source: &str) -> Option<String> {
     (source != embedded_ui()).then(|| wrapped(source))
 }
@@ -447,7 +446,6 @@ pub(crate) struct Bun {
     disabled: Disabled,
     pub restarted: bool,
     pub starts: u64,
-    pub core: String,
 }
 
 pub(crate) fn recorded(steps: Vec<Arc<PlanStep>>, hz: u32) -> Vec<u8> {
@@ -517,9 +515,8 @@ impl Bun {
             disabled: Disabled::default(),
             restarted: false,
             starts: 0,
-            core: String::new(),
         };
-        let core = bun.request(&json!(["init", {
+        bun.request(&json!(["init", {
             "timeout":budget.map(|t| t.as_millis().max(1)),
             "file":scripts.program()?,
             "libraries":scripts.libraries,
@@ -532,9 +529,6 @@ impl Bun {
             "overlay":overlay,
             "mute":REHEARSES.load(Ordering::Relaxed),
         }]))?;
-        if let Response::Json(core) = core {
-            bun.core = serde_json::from_slice(&core).unwrap_or_default();
-        }
         Ok(bun)
     }
 

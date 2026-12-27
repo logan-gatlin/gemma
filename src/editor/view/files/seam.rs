@@ -483,10 +483,11 @@ impl Editor {
         };
         let renamed = self.renames_in_place().map(Path::to_owned);
         Some(gallery.update(cx, |gallery, cx| {
+            let layer = gallery.layer(&stage, renamed.as_deref(), window, cx);
             if gallery.moving(now) {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());
             }
-            gallery.layer(&stage, renamed.as_deref(), window, cx)
+            layer
         }))
     }
 

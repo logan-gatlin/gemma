@@ -123,6 +123,13 @@ release:
     echo "$commit" > target/shipped/commit
     bun release/sign.js
 
+installed:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf target/installed
+    archive=target/shipped/$(bun -e 'import { archive } from "./release/version.js"; console.log(archive)')
+    exec {{ if burst == "" { "" } else { "burst --remote --out target/installed --" } }} bash release/installed.sh "$archive" target/installed
+
 publish:
     #!/usr/bin/env bash
     exec bun release/publish.js

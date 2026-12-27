@@ -128,14 +128,12 @@ fn hold<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<'a> Shelf<'a> {
-    pub fn new(files: &'a Sources, core: &str) -> Self {
+    pub fn new(files: &'a Sources) -> Self {
         let libraries = files.project.libraries.as_ref();
-        let shipped = libraries
-            .is_some_and(|dir| core == gemma::SHIPPED_CORE || Path::new(core).starts_with(dir));
         Self {
             files,
             stage: None,
-            known: shipped.then(|| Self::known(files.shelf(program()))),
+            known: libraries.map(|_| Self::known(files.shelf(program()))),
         }
     }
 

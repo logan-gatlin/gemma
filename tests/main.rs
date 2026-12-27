@@ -12,6 +12,7 @@ mod edges;
 mod engine;
 mod execute;
 mod extensions;
+mod fluid;
 mod following;
 mod groups;
 mod hand;

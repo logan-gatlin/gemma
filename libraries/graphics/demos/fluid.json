@@ -1,0 +1,45 @@
+{
+  "main": "stick",
+  "film": { "from": 0, "seconds": 3.5, "opens": 2.2 },
+  "nodes": {
+    "stick": {
+      "kind": "shader",
+      "inputs": { "under": "carry.image", "time": "clock.elapsed" },
+      "settings": {
+        "source": "name Stick;\ninput under: texture;\ninput time: f32;\n\nfn place(t: f32) -> vec2f { return vec2f(-140 + 480 * t, 330 + 190 * sin(2.6 * t)); }\nfn draw(at: vec2f) -> vec4f {\n  let far = length(at - place(time));\n  var c = look(under, at);\n  c = mix(c, toLight(vec4f(0.067, 0.161, 0.282, 1)), saturate(50.5 - far));\n  return mix(c, toLight(vec4f(1, 0.98, 0.95, 1)), saturate(38.5 - far));\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "carry": {
+      "kind": "shader",
+      "inputs": {
+        "image": "paints.image",
+        "map": "fluid.motionMap",
+        "carried": "~carry.image",
+        "time": "clock.elapsed",
+        "before": "previous.previous"
+      },
+      "settings": {
+        "source": "name Carry;\ninput image: texture, \"The new ink, or a picture to smear.\";\ninput map: texture, \"How far each pixel came, from Fluid or Find Motion.\";\ninput carried: texture, \"What was carried so far: a cable from Image back to here.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput cover: f32 = 1, 0 to 1 %, \"How much the new picture covers the old one in a tenth of a second.\";\ninput keep: f32 = 0.5, 0 to 1 %, \"How much of the old picture is left after a second.\";\n\nfn beat(time: f32) -> f32 { return floor(30 * time + 0.1); }\n\nfn sharp(at: vec2f) -> vec4f {\n  let t = fract(at - 0.5);\n  let near = at - t;\n  let far = near + 1;\n  let first = t * (t * (2 - t) - 1) / 2;\n  let last = t * t * (t - 1) / 2;\n  let both = 1 - first - last;\n  let middle = near + t * (t * (4 - 3 * t) + 1) / 2 / both;\n  let sum = both.x * both.y * look(carried, middle)\n    + first.x * both.y * look(carried, vec2f(near.x - 1, middle.y)) + last.x * both.y * look(carried, vec2f(far.x + 1, middle.y))\n    + both.x * first.y * look(carried, vec2f(middle.x, near.y - 1)) + both.x * last.y * look(carried, vec2f(middle.x, far.y + 1));\n  let corners = array(look(carried, near), look(carried, vec2f(far.x, near.y)), look(carried, vec2f(near.x, far.y)), look(carried, far));\n  let least = min(min(corners[0], corners[1]), min(corners[2], corners[3]));\n  let most = max(max(corners[0], corners[1]), max(corners[2], corners[3]));\n  return clamp(sum / (both.x + both.y - both.x * both.y), least, most);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let fresh = look(image, at) * select(1 - pow(1 - cover, 10 * max(time - before, 0)), 1, cover >= 1);\n  let left = select(pow(keep, max(beat(time) - beat(before), 0) / 30), 0, keep <= 0);\n  let way = look(map, at).xy * size / vec2f(textureDimensions(map));\n  return fresh + sharp(at + way) * (1 - fresh.a) * left;\n}",
+        "keep": 1
+      }
+    },
+    "fluid": {
+      "kind": "fluid",
+      "inputs": { "push": "paints.push" },
+      "settings": { "swirl": 0, "fade": 1.5 }
+    },
+    "paints": {
+      "kind": "shader",
+      "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
+      "settings": {
+        "source": "name Paints;\ninput time: f32;\ninput before: f32;\noutput push: vec2f;\n\nfn place(t: f32) -> vec2f { return vec2f(-140 + 480 * t, 330 + 190 * sin(2.6 * t)); }\nfn draw(at: vec2f) -> vec4f {\n  push = (place(before) - place(time)) * smoothstep(75, 45, length(at - place(time)));\n  let tones = array(deep, cream, coral, navy, yellow, pale);\n  let row = at.x / 85 + 20;\n  let i = i32(floor(row));\n  let c = mix(tones[(i + 5) % 6], tones[i % 6], smoothstep(0, 0.02, fract(row)));\n  return toLight(vec4f(c, 1)) * step(before, 0.0001);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "clock.elapsed" } }
+  }
+}

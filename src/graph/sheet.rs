@@ -25,6 +25,7 @@ pub const LEAVING: char = '>';
 const WIDE: usize = 100;
 const NAMELESS: &str = "an empty name";
 const FAR: &str = "the place is too far away";
+const REACH: f64 = 1e7;
 const ZOOMS: std::ops::RangeInclusive<f64> = 0.25..=4.;
 
 pub type Spot = [f64; 2];
@@ -663,7 +664,7 @@ fn names_port(name: &str) -> bool {
 }
 
 fn reachable(spot: &Spot) -> bool {
-    spot.iter().all(|v| (*v as f32).is_finite())
+    spot.iter().all(|v| v.abs() <= REACH)
 }
 
 impl Page {

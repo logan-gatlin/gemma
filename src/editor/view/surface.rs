@@ -8,6 +8,7 @@ use crate::editor::{
     layout::{Asked, Found, Shows, Slot, What},
     placement::Placement,
     pull::{Grip, Slide},
+    stash::Cast,
     surface::{Align, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
 };
 use gpui::{
@@ -578,6 +579,20 @@ fn measure(
 }
 
 impl Editor {
+    pub(super) fn measure_cast(
+        &mut self,
+        cast: &mut Cast,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cast.lay(self, id);
+        let width = &|text: &str, role| self.typography.width(text, role);
+        cast.measure(|display, layout, spec| {
+            layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))
+        });
+    }
+
     pub(super) fn resolve_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.measure_layout) {
             return;

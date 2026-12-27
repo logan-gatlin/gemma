@@ -155,14 +155,17 @@ impl Checks {
 }
 
 impl NodeKind {
-    fn unknown(stem: &str) -> Self {
-        let metadata = Metadata {
+    fn unread(stem: &str, known: Option<&Metadata>) -> Self {
+        let unknown = || Metadata {
             name: split(stem).1.into(),
             ..Metadata::default()
         };
+        let metadata = known.cloned().unwrap_or_else(unknown);
+        let icon = crate::icons::node(&metadata.icon, metadata.accent);
+        let none = |_| crate::icons::node(NO_ICON, 0).expect("an empty icon");
         Self {
             stem: stem.into(),
-            icon: crate::icons::node(NO_ICON, 0).expect("an empty icon"),
+            icon: icon.unwrap_or_else(none),
             metadata,
             source: "".into(),
             rejected: None,
@@ -319,12 +322,21 @@ pub struct Kinds {
 
 impl Kinds {
     pub fn meet(&mut self, graph: &gemma::Graph) {
+        let kept = self.cards.as_deref().map(|cards| &cards.kinds);
         for node in &graph.nodes {
-            let unknown = || Arc::new(NodeKind::unknown(&node.kind));
-            self.library
-                .entry(node.kind.clone())
-                .or_insert_with(unknown);
+            let own = || {
+                let known = kept.and_then(|kinds| kinds.get(&node.kind));
+                Arc::new(NodeKind::unread(&node.kind, known))
+            };
+            self.library.entry(node.kind.clone()).or_insert_with(own);
         }
+    }
+
+    pub fn faces(&self, graph: &gemma::Graph) -> BTreeMap<String, Arc<Display>> {
+        let nodes = graph.nodes.iter();
+        let faces = nodes.map(|node| (node.id.clone(), self.library[&node.kind].display.clone()));
+        let kept = self.cards.iter().flat_map(|cards| cards.displays.clone());
+        faces.chain(kept).collect()
     }
 
     pub fn interfaces(&self, graph: &gemma::Graph) -> gemma::Interfaces {
@@ -368,7 +380,7 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn describe(sources: &Sources) -> Result<(), String> {
-        let known = Shelf::new(sources, gemma::SHIPPED_CORE).recalled();
+        let known = Shelf::new(sources).recalled();
         let shipped = sources.nodes.keys().filter(|stem| sources.ships(stem));
         if known.is_some_and(|(library, _)| library.len() == shipped.count()) {
             return Ok(());
@@ -381,7 +393,7 @@ impl Catalog {
     }
 
     pub fn recalled(sources: &Sources) -> Option<Kinds> {
-        let (library, port_cap) = Shelf::new(sources, gemma::SHIPPED_CORE).recalled()?;
+        let (library, port_cap) = Shelf::new(sources).recalled()?;
         Some(Kinds {
             library,
             port_cap,
@@ -396,7 +408,7 @@ impl Catalog {
     ) -> Result<(Document, Self), String> {
         Self::recalled(&sources).into_iter().for_each(&show);
         let live = sources.engine()?;
-        let mut shelf = Shelf::new(&sources, live.core());
+        let mut shelf = Shelf::new(&sources);
         let port_cap = shelf.port_cap()?;
         let mut entries = Library::new();
         let mut shown = Instant::now();
@@ -1117,7 +1129,7 @@ mod tests {
             r#"{"nodes":{"a":{"kind":"n"},"b":{"kind":"n","inputs":{"extra":"a.out"}}}}"#,
         )
         .unwrap();
-        let mut kind = NodeKind::unknown("n");
+        let mut kind = NodeKind::unread("n", None);
         kind.interface
             .inputs
             .insert("extra".into(), gemma::Shape::Any);

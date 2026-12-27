@@ -1281,7 +1281,7 @@ impl Browser {
             } else {
                 Some((None, now))
             };
-            let mapped = matches!(known, Some((Some(Likeness::Map(_)), _)));
+            let mapped = matches!(known, Some((Some(Likeness::Drawn(_)), _)));
             let bare = || {
                 let word = match entry.kind {
                     _ if mapped => return paper::scrap().into_any_element(),

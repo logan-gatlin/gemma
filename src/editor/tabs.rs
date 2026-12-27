@@ -2,19 +2,20 @@ use super::{
     BAR, Editor, Pos,
     disk::{self, Occupied, SILENT},
     finger::Finger,
-    middle, motion,
-    projects::{self, home},
+    middle, motion, pos,
+    projects::{self, home, tints},
     sources::Paths,
     stash::Refusal,
     view::{
         AskWriting, AskedTab, Command, Faces, Gallery, Gap,
+        ear::Ear,
         files::{Fold, Scene},
         frame::{on_rim, rims},
         line_input,
-        look::Face,
         offer::{Offer, Restart},
-        pictures::{Picture, Pictures},
-        probed,
+        peek::Peek,
+        pictures::Picture,
+        probed, sketch,
     },
     ways::{self, Pose, Stage, Stood, Ways},
 };
@@ -115,15 +116,16 @@ pub(super) struct Tab {
     pub path: PathBuf,
     pub calls: bool,
     editor: Option<Entity<Editor>>,
+    held: Option<EntityId>,
     origin: Option<usize>,
     moves: bool,
     due: Option<(String, EntityId)>,
 }
 
 impl Tab {
-    pub fn edition(&self, cx: &App) -> u64 {
-        let editor = self.editor.as_ref();
-        editor.map_or(0, |editor| editor.read(cx).edition())
+    pub fn of(&self, editor: EntityId) -> bool {
+        let own = self.editor.as_ref().map(Entity::entity_id);
+        own.or(self.held) == Some(editor)
     }
 }
 
@@ -182,8 +184,9 @@ pub struct Tabs {
     pub(super) swift: bool,
     shown: [Option<usize>; 2],
     settled: bool,
-    pub(super) under: Option<usize>,
-    pub(super) pictures: Pictures<u64>,
+    pub(super) pointed: bool,
+    pub(super) under: Option<(usize, bool)>,
+    pub(super) peek: Peek,
     pub(super) faces: Arc<Faces>,
     count: usize,
     kept: Option<projects::Bar>,
@@ -236,12 +239,16 @@ impl Tabs {
             asked.unwrap_or(true)
         });
         let asked = disk::read(cx.background_executor(), || {
+            tints::recall();
             (!release::continues())
                 .then(Paths::asked_for)
                 .flatten()
                 .map(|(_, file)| file)
         });
-        let left = disk::read(cx.background_executor(), projects::Bar::last);
+        let left = disk::read(cx.background_executor(), || {
+            tints::recall();
+            projects::Bar::last()
+        });
         let front = cx.new(|cx| Editor::home(window, cx));
         let offer = cx.new(Offer::new);
         cx.subscribe_in(&offer, window, |this, _, Restart(next), window, cx| {
@@ -283,8 +290,9 @@ impl Tabs {
             swift: false,
             shown: [None; 2],
             settled: false,
+            pointed: false,
             under: None,
-            pictures: Pictures::default(),
+            peek: Peek::default(),
             faces: Arc::default(),
             count: 0,
             kept: None,
@@ -360,6 +368,7 @@ impl Tabs {
             path,
             calls: false,
             editor: None,
+            held: None,
             origin: None,
             moves: false,
             due: None,
@@ -542,6 +551,7 @@ impl Tabs {
         for (former, path) in renamed {
             self.path_renamed(&former, &path, cx);
         }
+        self.color(cx);
         let files: Vec<_> = self.open.iter().map(|tab| tab.path.clone()).collect();
         let front = self.open.iter().find(|tab| self.shows(tab));
         let front = front.map(|tab| tab.path.clone());
@@ -588,7 +598,19 @@ impl Tabs {
         }
     }
 
+    fn color(&self, cx: &App) {
+        let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
+        let open: Vec<_> = self.open.iter().map(|tab| &*tab.path).collect();
+        let new = open.iter().copied();
+        let new = new.filter(|path| gallery.is_none_or(|known| known.known(path).is_none()));
+        if tints::give(&new.map(|path| [path; 2]).collect::<Vec<_>>(), &open) {
+            cx.background_spawn(async { tints::keep() }).detach();
+        }
+    }
+
     fn path_renamed(&mut self, former: &Path, path: &Path, cx: &mut Context<Self>) {
+        tints::follow(former, path);
+        cx.background_spawn(async { tints::keep() }).detach();
         if let Some(gallery) = self.gallery(cx) {
             gallery.update(cx, |gallery, _| gallery.renamed(former, path));
         }
@@ -809,7 +831,7 @@ impl Tabs {
                 return self.stand_still(window, cx);
             };
             self.ways.settle_home(&ground, true);
-            self.start_sheet(&before, tab, &path, &gallery, swept, cx);
+            self.start_sheet(&before, tab, &path, swept, window, cx);
         }
         self.ways.go(true, cx);
     }
@@ -826,30 +848,36 @@ impl Tabs {
         editor: &Entity<Editor>,
         tab: usize,
         path: &Path,
-        gallery: &Entity<Gallery>,
         swept: bool,
+        window: &Window,
         cx: &App,
     ) {
-        let gallery = gallery.read(cx);
-        let slot = self.open.iter().find(|t| t.id == tab);
+        let Some(gallery) = self.gallery(cx).map(|gallery| gallery.read(cx)) else {
+            return;
+        };
+        self.color(cx);
+        let slot = self.open.iter().chain(&self.ghosts).find(|t| t.id == tab);
         let origin = slot.and_then(|t| t.origin);
         let picture = gallery.picture(path).filter(|_| !swept && origin.is_none());
         let fold = if let Some(source) = picture {
-            let face = match gallery.face(path) {
-                Face::Coming => self.photo(path, cx),
-                face => face,
-            };
             let own = gallery.known(path).map_or(path, |project| &project.path);
-            Fold::picture(own, source, face)
+            Fold::picture(own, source, gallery.face(path))
         } else {
             let new = swept || home::unnamed(path, home::known().as_deref());
             Fold::stack(origin.unwrap_or(usize::from(new)))
         };
-        self.ways.start(tab, editor, fold);
+        self.ways.raise(tab, 1., 0.);
+        let dock = slot.and_then(|slot| {
+            let seat = self.ways.seat(tab)?;
+            let closes = Self::crossed(seat[1]).then_some(false);
+            Some(self.flap(slot, seat, closes, window, cx))
+        });
+        self.ways.start(tab, editor, fold.docked(dock));
     }
 
     fn rise(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((gallery, at)) = self.gallery(cx).zip(self.place(&self.front)) else {
+        let at = self.place(&self.front);
+        let Some(at) = at.filter(|_| self.gallery(cx).is_some()) else {
             return self.stand_still(window, cx);
         };
         let (tab, path) = (self.open[at].id, self.open[at].path.clone());
@@ -863,7 +891,7 @@ impl Tabs {
             if self.coming == Some(tab) && home::unnamed(&path, home::known().as_deref()) {
                 self.open[at].origin = Some(1);
             }
-            self.start_sheet(&self.front.clone(), tab, &path, &gallery, false, cx);
+            self.start_sheet(&self.front.clone(), tab, &path, false, window, cx);
         }
         self.ways.go(false, cx);
     }
@@ -886,13 +914,8 @@ impl Tabs {
         } else {
             1.
         };
-        let goal = self
-            .goals(window, cx)
-            .into_iter()
-            .find(|(id, _)| *id == tab);
-        let goal = goal.map_or(to, |(_, goal)| goal);
         let front = self.front.clone();
-        self.ways.turn(&front, tab, goal, side, cx);
+        self.ways.turn(&front, tab, side, cx);
     }
 
     fn sit(&mut self, at_once: bool, window: &Window, cx: &App) {
@@ -916,23 +939,16 @@ impl Tabs {
                 self.ways.sit(*tab, *goal, at_once);
             }
         }
-        let front = self
-            .open
-            .iter()
-            .find(|tab| self.shows(tab))
-            .map(|tab| tab.id);
-        let Some(front) = front.filter(|_| !self.ways.open() || self.ways.turns()) else {
-            return;
-        };
-        let goal = goals.into_iter().find(|(tab, _)| *tab == front);
-        let Some((_, goal)) = goal else { return };
-        if held == Some(front) {
-            let seat = self.ways.seat(front).unwrap_or(goal);
-            self.ways.put_leaf(seat);
-        } else if at_once {
-            self.ways.put_leaf(goal);
-        } else {
-            self.ways.point(goal);
+        let under = self.under.filter(|_| self.pull.is_none());
+        let under = under.map(|(id, _)| id);
+        for tab in &self.open {
+            let (to, span) = match () {
+                () if self.on_paper(tab) => (1., ways::SHORT),
+                () if self.takes(tab.id) => (1., LINGER.as_millis() as f32),
+                () if under == Some(tab.id) => (0.45, 120.),
+                () => (0., ways::SHORT),
+            };
+            self.ways.raise(tab.id, to, span);
         }
     }
 
@@ -953,6 +969,16 @@ impl Tabs {
         home.update(cx, |home, cx| home.out_of_sight(window, cx));
         if let Some(gallery) = self.gallery(cx) {
             gallery.update(cx, |gallery, cx| gallery.raise(&front, cx));
+        }
+    }
+
+    fn draw_sketches(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(home) = &self.home
+            && !self.ways.moving()
+            && sketch::wanted()
+        {
+            sketch::draw_some(home, window, cx);
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
     }
 
@@ -985,13 +1011,19 @@ impl Tabs {
                 self.tow(window, cx);
             }
             self.sit(anew, window, cx);
+            if !self.ways.moving() {
+                self.point(window, cx);
+            }
             if !ways::lead(cx) {
                 self.front.update(cx, |front, cx| front.rouse(cx));
             }
         }
         let ways = &self.ways;
-        self.ghosts
-            .retain(|tab| ways.seat(tab.id).is_some_and(|[_, wide]| wide > 0.5));
+        let desks = ways.desks();
+        self.ghosts.retain(|tab| {
+            let stands = desks.iter().any(|desk| tab.of(desk.editor.entity_id()));
+            stands || ways.seat(tab.id).is_some_and(|[_, wide]| wide > 0.5)
+        });
         let known: HashSet<_> = self
             .open
             .iter()
@@ -999,12 +1031,14 @@ impl Tabs {
             .map(|tab| tab.id)
             .collect();
         self.ways.clear(|tab| known.contains(&tab));
-        if self.ways.moving() {
+        if self.ways.stirs() {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         } else {
             self.pull.take_if(|pull| !pull.held);
         }
         let pose = self.ways.pose();
+        let front = self.open.iter().find(|tab| self.on_paper(tab));
+        let seat = front.and_then(|tab| self.ways.seat(tab.id));
         if let Some(gallery) = gallery {
             let stay = self.open.iter().filter(|tab| self.leaving != Some(tab.id));
             let open = stay.filter_map(|tab| {
@@ -1021,7 +1055,8 @@ impl Tabs {
             };
             gallery.update(cx, |gallery, _| gallery.stage(scene));
         }
-        self.cut.set(pose.leaf.tab());
+        let seat = seat.map(|seat| Ear::seated(seat, 1.).bounds());
+        self.cut.set(seat.unwrap_or_default());
         pose
     }
 
@@ -1081,23 +1116,22 @@ impl Tabs {
         }
     }
 
-    pub(super) fn hover(
-        &mut self,
-        id: usize,
-        enters: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let under = enters.then_some(id);
-        if enters || self.under == Some(id) {
-            self.under = under;
-            cx.notify();
+    pub(super) fn point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
+        let own = self.pointed.then(|| self.tab_at(at, window, cx)).flatten();
+        let before = std::mem::replace(&mut self.under, own);
+        let id = own.map(|(id, _)| id);
+        self.peek_at(id, window, cx);
+        if before == own {
+            return;
         }
-        if !enters {
-            if self.over.take_if(|(over, _)| *over == id).is_some() {
-                cx.notify();
-            }
-        } else if self.front.read(cx).carries() {
+        cx.notify();
+        if before.map(|(id, _)| id) == id {
+            return;
+        }
+        self.over = None;
+        let Some(id) = id else { return };
+        if self.front.read(cx).carries() {
             let task = cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(LINGER).await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1105,8 +1139,11 @@ impl Tabs {
                 });
             });
             self.over = Some((id, task));
-            cx.notify();
         }
+    }
+
+    pub(super) fn pulls(&self) -> bool {
+        self.pull.is_some()
     }
 
     pub(super) fn takes(&self, id: usize) -> bool {
@@ -1256,6 +1293,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.peek.leave();
         self.show_tab(id, window, cx);
         self.pull = Some(Pull {
             id,
@@ -1317,11 +1355,6 @@ impl Tabs {
         cx.notify();
     }
 
-    pub(super) fn lifts(&self, tab: &Tab) -> bool {
-        let pull = self.pull.as_ref().filter(|pull| pull.id == tab.id);
-        pull.is_some_and(|pull| pull.began)
-    }
-
     fn pulling(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let pull = self.pull.as_ref().filter(|pull| pull.held)?;
         let layer = div()
@@ -1371,7 +1404,7 @@ impl Tabs {
 
     fn remove(&mut self, at: usize) {
         let mut tab = self.open.remove(at);
-        tab.editor = None;
+        tab.held = tab.editor.take().map(|editor| editor.entity_id());
         self.ways.narrow(tab.id);
         self.ghosts.push(tab);
     }
@@ -1597,15 +1630,8 @@ impl Tabs {
         front.update(cx, |front, cx| front.open_about(newer, at, window, cx));
     }
 
-    fn stood(
-        &self,
-        editor: Entity<Editor>,
-        by: Pos,
-        clip: Option<Bounds<Pixels>>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn stood(&self, editor: Entity<Editor>, by: Pos, clip: Option<Bounds<Pixels>>) -> AnyElement {
         let heard = editor == self.front && self.ways.stage() != Stage::Sheet;
-        editor.update(cx, |editor, _| editor.sheer = clip.is_some());
         let child = div().absolute().inset_0().child(editor);
         let stood = Stood {
             frozen: None,
@@ -1908,6 +1934,7 @@ impl Tabs {
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pose = self.step_ways(window, cx);
+        self.draw_sketches(window, cx);
         let home = matches!(pose.stage, Stage::Home | Stage::Sheet);
         let still = self.ways.browser && !self.ways.browsing();
         let bar = !home || pose.headed || still;
@@ -1956,34 +1983,37 @@ impl Render for Tabs {
             }
             Stage::Home => {}
             Stage::Turn => {
-                layers.push(self.bar(false, window, cx));
-                layers.push(self.under_leaf(&pose));
-                let band = pose.leaf.band(window.viewport_size().width.into());
+                let room = Bounds::from_corners(pos(0., BAR), view.into());
                 for seen in self.ways.desks() {
-                    layers.push(self.stood(seen.editor, seen.by, Some(band), cx));
+                    layers.push(self.stood(seen.editor, pos(seen.by, 0.), Some(room)));
                 }
-                layers.extend(self.on_leaf(&pose, window, cx));
+                layers.push(self.bar(false, window, cx));
             }
             Stage::Sheet | Stage::Work if inside => {
                 let editor = self.paper().clone();
-                let page = self.stood(editor, Pos::default(), None, cx);
-                let bar = self.bar(false, window, cx);
-                let tools = self.on_leaf(&pose, window, cx);
-                paper = paper.child(page).child(bar).children(tools);
+                paper = paper.child(self.stood(editor, Pos::default(), None));
+                if pose.stage == Stage::Work {
+                    paper = paper.child(self.bar(false, window, cx));
+                }
             }
             Stage::Sheet if preparing => {
                 let clip = Some(Bounds::default());
-                layers.push(self.stood(self.paper().clone(), Pos::default(), clip, cx));
+                layers.push(self.stood(self.paper().clone(), Pos::default(), clip));
             }
             _ => {}
         }
         if let Some(fold) = fold
             && let Some(folders) = self.gallery(cx).and_then(|g| g.read(cx).folders())
         {
+            let part = self.ways.part();
+            if pose.stage == Stage::Sheet {
+                let bar = div().absolute().inset_0().opacity(fold.bar(part));
+                layers.push(bar.child(self.bar(false, window, cx)).into_any_element());
+            }
             fold.show(
                 folders,
                 pose.stack,
-                self.ways.part(),
+                part,
                 inside.then(|| paper.into_any_element()),
                 &mut layers,
             );
@@ -2009,6 +2039,7 @@ impl Render for Tabs {
             .children(self.ways.open().then(|| Self::ear(cx)))
             .children(layers)
             .children(self.pulling(cx))
+            .children(self.peek(window, cx))
             .children(rims(window))
     }
 }

@@ -1,17 +1,21 @@
 use super::*;
 use crate::editor::{
     stash::{Setup, Stamps, picture},
-    view::pictures::{Likeness, Pictures, likeness},
+    view::pictures::{self, Likeness, Pictures},
 };
 use std::path::Path;
 
 const DARK: u32 = 0x0c1012;
 
-pub(super) type Photos = Pictures<Stamps>;
+pub(super) type Photos = Pictures<Stamps, Glimpse>;
 
-fn load(folder: &Path, _: &Stamps, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
-    let contents = || Some(Setup::read(folder).ok()?.workspace);
-    likeness(picture(folder), contents, faces, room, 0.)
+fn load(folder: &Path, _: &Stamps, faces: &Faces, room: (u32, u32)) -> Option<Likeness<Glimpse>> {
+    if let Some(picture) = picture(folder).and_then(|png| pictures::picture(png, room)) {
+        return Some(Likeness::Picture(picture));
+    }
+    let setup = Setup::read(folder).ok().filter(|_| faces.known())?;
+    let map = Glimpse::of(setup.workspace, faces)?;
+    Some(Likeness::Drawn(Arc::new(map)))
 }
 
 impl Editor {
@@ -38,7 +42,7 @@ impl Editor {
         let likeness = print.and_then(|(likeness, _)| likeness);
         let mat = likeness.and_then(Likeness::mat).unwrap_or(DARK);
         let print = likeness.map(|likeness| match likeness {
-            Likeness::Map(map) => map.show().size_full().into_any_element(),
+            Likeness::Drawn(map) => map.show().size_full().into_any_element(),
             Likeness::Picture(picture) => {
                 let (width, height) = (picture.extent.0 as f32, picture.extent.1 as f32);
                 let scale = (f32::from(room.width) / width).min(f32::from(room.height) / height);

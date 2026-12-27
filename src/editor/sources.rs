@@ -323,14 +323,15 @@ impl Paths {
     }
 
     pub fn local() -> Self {
-        Self::apart(&std::env::current_dir().unwrap_or_default())
-    }
-
-    fn apart(folder: &Path) -> Self {
         Self::chosen().unwrap_or_else(|| {
             let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let root = if gemma::SHIPPED { folder } else { checkout };
-            Self { root: root.into() }
+            let here = || std::env::current_dir().unwrap_or_default();
+            let root = if gemma::SHIPPED {
+                here()
+            } else {
+                checkout.into()
+            };
+            Self { root }
         })
     }
 
@@ -350,13 +351,11 @@ impl Paths {
     }
 
     pub fn of(file: &Path, named: Option<&Path>) -> Self {
-        named
+        let root = named
             .and_then(|project| Self::named(file, project))
             .or_else(|| Self::around(file))
-            .map_or_else(
-                || Self::apart(file.parent().unwrap_or(file)),
-                |root| Self { root },
-            )
+            .unwrap_or_else(|| file.parent().unwrap_or(file).into());
+        Self { root }
     }
 
     pub fn named(file: &Path, project: &Path) -> Option<PathBuf> {
@@ -667,7 +666,7 @@ mod tests {
             assert_eq!(of("outer/sets", gone), top.join("outer"), "{gone}");
         }
         let alone = Path::new("/no such folder/beat.json");
-        assert_eq!(Paths::of(alone, None).root, Paths::local().root);
+        assert_eq!(Paths::of(alone, None).root, Path::new("/no such folder"));
     }
 
     #[test]

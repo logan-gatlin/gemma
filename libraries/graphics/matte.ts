@@ -12,6 +12,7 @@ import type { Tell } from "./model-card.ts";
 
 export interface Order extends Job { readonly module: string }
 export interface Reply { readonly result?: ReturnType<typeof cutout>; readonly error?: string; readonly retry?: boolean }
+const programOf: (file: string) => string[] = Reflect.get(globalThis, Symbol.for("gemma.program"));
 interface Cutting { readonly image: Picture | null; readonly mask?: Picture | null; readonly edgeWidth: number | null }
 
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
@@ -25,7 +26,7 @@ function opaque(data: Uint8Array) {
 function attempt(job: Order, signal: AbortSignal, tell: Tell) {
   const { promise, resolve } = Promise.withResolvers<Reply>();
   const file = fileURLToPath(new URL("./matte-job.ts", import.meta.url));
-  const child = Bun.spawn([process.execPath, file], {
+  const child = Bun.spawn(programOf(file), {
     cwd: dirname(file), env: process.env, stdio: ["ignore", "ignore", "ignore"], serialization: "advanced", signal, killSignal: "SIGKILL", windowsHide: true,
     ipc: (message: Reply | { readonly report: Parameters<Tell>[0] }) => "report" in message ? tell(message.report) : resolve(message),
     onExit: (_, code, killed) => resolve({ retry: true, error: String(killed) === "SIGKILL" ? "out of memory" : `The process ended with ${killed ?? code}` }),

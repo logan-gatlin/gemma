@@ -3,7 +3,7 @@ import { join, sep } from "node:path";
 
 export const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)([^/]+)(\/.+)?$/;
 
-export function near(path: string, dir: string, linked?: string | null) {
+function near(path: string, dir: string, linked?: string | null) {
   const found = Bun.resolveSync(path, dir);
   if (linked && found.startsWith(linked + sep)) throw Error(`Cannot find module "${path}"`);
   return found;

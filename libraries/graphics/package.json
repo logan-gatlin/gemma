@@ -33,7 +33,7 @@
     "groups": {
       "Draw": ["path", "shape", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
       "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],
-      "Distort": ["shader", "warp", "mesh-warp", "time-map"],
+      "Distort": ["shader", "warp", "mesh-warp", "time-map", "fluid"],
       "Color": ["color", "mix", "levels", "curves", "color-wheels", "recolor"],
       "Combine": ["composite", "mask", "thicken", "remove-background", "remove-color"],
       "In and out": ["image", "screen", "video", "video-input", "virtual-webcam"],
@@ -70,6 +70,7 @@
       "corner-pin": "./corner-pin.ts",
       "mesh-warp": "./mesh-warp.ts",
       "find-motion": "./find-motion.ts",
+      "fluid": "./fluid.ts",
       "find-blobs": "./find-blobs.ts",
       "track-hands": "./track-hands.ts",
       "track-body": "./track-body.ts",

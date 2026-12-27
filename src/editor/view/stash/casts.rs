@@ -101,7 +101,7 @@ impl Editor {
         let mut cast = self.stash.casts.get_mut(&saved.path)?.cast.take()?;
         let drawn = cast.show(self, alone, draw);
         self.stash.casts.get_mut(&saved.path)?.cast = Some(cast);
-        drawn
+        drawn.flatten()
     }
 }
 

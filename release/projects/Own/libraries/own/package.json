@@ -1,0 +1,8 @@
+{
+  "name": "own",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": { "@gemma/core": "^0.1.0" },
+  "peerDependenciesMeta": { "@gemma/core": { "optional": true } },
+  "gemma": { "name": "Own", "nodes": { "square": "./square.ts" } }
+}

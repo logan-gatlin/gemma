@@ -162,6 +162,35 @@ impl Ring {
     }
 }
 
+pub(super) fn strung(cables: &[[Berth; 2]], by: Pos, pen: &mut Pen) {
+    let cables = cables.iter().map(|ends| ends.map(|end| end.moved(by)));
+    let cables: Vec<_> = cables
+        .map(|[from, to]| {
+            let head = cable::Head::seated(to);
+            (from, to, WirePath::to_head(from, head, None, 1., 1.))
+        })
+        .collect();
+    for (.., path) in &cables {
+        path.paint(Look::LIVE, Pos::default(), pen);
+    }
+    for (from, to, path) in cables {
+        let outlet = Mount {
+            angle: Some(path.outlet),
+            ..Port::OUTLET.into()
+        };
+        for (end, mount) in [
+            (from, outlet),
+            (to, Mount::joined(Joint::LOCKED, path.plug)),
+        ] {
+            let fitting = Fitting {
+                center: end.at,
+                scale: 1.,
+            };
+            fitting.paint(&mount, end, Ring::default(), pen);
+        }
+    }
+}
+
 struct Fitting {
     center: Pos,
     scale: f32,

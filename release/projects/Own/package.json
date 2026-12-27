@@ -1,0 +1,7 @@
+{
+  "name": "proof",
+  "private": true,
+  "type": "module",
+  "workspaces": ["libraries/*"],
+  "dependencies": { "own": "workspace:*" }
+}

@@ -6,18 +6,20 @@ use super::{
 use crate::editor::{
     motion::{self, QUICK, Slide},
     project_preview::extent,
-    projects::{self, Project},
+    projects::{self, Project, tints},
     tabs,
     view::{
+        ear::Ear,
         lettering::{Name, RISE},
         look::{Face, Look},
-        palette::{CREAM, ORANGE},
+        palette::CREAM,
         pictures::{self, Likeness, Pictures},
-        wall::{self, Escape, Scroll, Way, arriving},
+        wall::{self, Escape, Scroll, Way},
     },
     ways::Ground,
 };
 use gpui::{App, ContentMask, EntityId, Focusable, SharedString};
+use std::cell::RefCell;
 
 const LINGER: Duration = Duration::from_millis(900);
 const MANY: usize = 15;
@@ -27,6 +29,8 @@ const USUAL: f32 = 1.5;
 const AHEAD: f32 = 500.;
 const RING: f32 = 3.;
 const NONE: f32 = 40.;
+const STRIP: f32 = 4.;
+const SHEET: u32 = 0xf3f7fb;
 const SHAPES: [f32; 2] = [0.7, 3.4];
 
 pub(in crate::editor) enum GalleryEvent {
@@ -118,6 +122,8 @@ pub(in crate::editor) struct Gallery {
     pictures: Pictures<(usize, PathBuf)>,
     rooms: HashMap<PathBuf, (u32, u32)>,
     visit: usize,
+    renewed: HashMap<PathBuf, usize>,
+    peeked: Option<PathBuf>,
     looking: Option<Task<()>>,
     looked: bool,
     bare: bool,
@@ -127,7 +133,13 @@ pub(in crate::editor) struct Gallery {
     folders: Option<Rc<Folders>>,
     seat: Gap,
     pub(super) scene: Scene,
-    landing: Option<(PathBuf, Face, Option<Slide>)>,
+    shown_faces: RefCell<HashMap<PathBuf, Shown>>,
+}
+
+struct Shown {
+    face: Face,
+    under: Face,
+    slide: Slide,
 }
 
 impl EventEmitter<GalleryEvent> for Gallery {}
@@ -140,6 +152,7 @@ struct Sight {
 
 impl Sight {
     fn of(open: Option<&Path>, whole: bool) -> Self {
+        tints::recall();
         let (found, cut) = projects::find(open, &crate::editor::project_root(), whole);
         let size = |project: &Project| Some((project.path.clone(), extent(&project.real)?));
         Self {
@@ -166,7 +179,8 @@ fn load(
 struct Drawn {
     look: Look,
     face: Face,
-    tint: Option<u32>,
+    card: u32,
+    lit: bool,
     round: f32,
     fade: f32,
     clear: f32,
@@ -176,45 +190,58 @@ struct Drawn {
     taken: bool,
 }
 
-pub(super) fn tab_height(high: f32, scale: f32) -> f32 {
-    (high * 0.07).clamp(6. * scale, 10. * scale)
+pub(in crate::editor::view) fn board(high: f32) -> f32 {
+    (high * 0.014).clamp(2.5, 4.)
 }
 
-pub(super) fn ear(picture: Bounds<Pixels>, scale: f32) -> gpui::PaintQuad {
+fn tall(high: f32) -> f32 {
+    (high * 0.07).clamp(7., 12.)
+}
+
+pub(super) fn above(high: f32) -> f32 {
+    tall(high) + STRIP
+}
+
+pub(super) fn ear(picture: Bounds<Pixels>) -> Ear {
     let [wide, high] = [picture.size.width, picture.size.height].map(f32::from);
-    let [wide, high] = [
-        (wide * 0.3).clamp(24. * scale, 72. * scale),
-        tab_height(high, scale),
-    ];
-    let area = Bounds::new(
-        picture.origin + pos(high, -high),
-        size(px(wide), px(high + 4. * scale)),
-    );
-    fill(area, rgb(GROUND)).corner_radii(gpui::Corners {
-        top_left: px(high * 0.6),
-        top_right: px(high * 0.6),
-        ..Default::default()
-    })
+    let [left, top] = [picture.left(), picture.top()].map(f32::from);
+    let (tall, edge) = (tall(high), top - STRIP);
+    let from = left + tall * 1.6;
+    Ear {
+        from,
+        till: from + (wide * 0.3).clamp(24., 90.),
+        up: edge - tall,
+        edge,
+        lean: tall * 0.6,
+        round: tall * 0.35,
+    }
 }
 
 impl Drawn {
     fn paint(&self, window: &mut Window, cx: &mut App) {
         window.with_element_opacity(Some(self.fade), |window| {
-            if let Some((patch, tint)) = self.look.patch.zip(self.tint) {
-                window.paint_quad(fill(patch, rgb(tint)).corner_radii(px(self.round)));
+            if let Some(patch) = self.look.patch.filter(|_| self.lit) {
+                window.paint_quad(fill(patch, rgb(self.card)).corner_radii(px(self.round)));
             }
             if self.taken {
                 return self.look.write(rgb(INK).into(), window, cx);
             }
             let picture = self.look.picture;
+            let colors = [self.card, tints::rim(self.card)];
+            ear(picture).paint(picture, 3., colors, window);
             if self.open.is_some() {
-                window.paint_quad(ear(picture, 1.));
+                let sheet = Bounds::from_corners(
+                    picture.origin + pos(4., -2.5),
+                    picture.top_right() + pos(-4., 2.),
+                );
+                window.paint_quad(fill(sheet, rgb(SHEET)));
             }
+            let print = picture.inset(px(board(picture.size.height.into())));
             if self.clear < 1. {
-                self.under.paint(picture, window, cx);
+                self.under.paint(print, window, cx);
             }
             window.with_element_opacity(Some(self.clear), |window| {
-                self.face.paint(picture, window, cx);
+                self.face.paint(print, window, cx);
             });
             if self.ring {
                 let ring = fill(picture.dilate(px(RING)), rgb(INK).opacity(0.));
@@ -222,9 +249,7 @@ impl Drawn {
                 window.paint_quad(ring.border_color(rgb(INK)));
             }
             if self.open == Some(true) {
-                let dot = Bounds::centered_at(picture.origin, size(px(14.), px(14.)));
-                let dot = fill(dot, rgb(ORANGE)).corner_radii(px(7.));
-                window.paint_quad(dot.border_widths(px(2.)).border_color(rgb(CREAM)));
+                ear::calls(picture.origin, 1., window);
             }
             self.look.write(rgb(INK).into(), window, cx);
         });
@@ -232,12 +257,11 @@ impl Drawn {
 }
 
 impl Spot {
-    fn look(&self, lit: bool, wide: f32) -> Look {
+    fn look(&self, lit: bool) -> Look {
         Look {
             picture: self.picture,
             said: self.said.clone(),
             patch: lit.then_some(self.patch),
-            till: wide + 400.,
         }
     }
 }
@@ -269,6 +293,8 @@ impl Gallery {
             pictures: Pictures::default(),
             rooms: HashMap::new(),
             visit: 0,
+            renewed: HashMap::new(),
+            peeked: None,
             looking: None,
             looked: false,
             bare: false,
@@ -278,7 +304,7 @@ impl Gallery {
             folders: None,
             seat: Gap::default(),
             scene: Scene::default(),
-            landing: None,
+            shown_faces: RefCell::default(),
         }
     }
 
@@ -371,6 +397,7 @@ impl Gallery {
         self.sort(cx);
         let known = &self.known;
         self.rooms.retain(|path, _| known.contains_key(path));
+        self.renewed.retain(|path, _| known.contains_key(path));
     }
 
     pub(in crate::editor) fn wait_for(&mut self, waiting: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -405,6 +432,10 @@ impl Gallery {
             && let Some(own) = wanted.iter_mut().find(|own| own.path == *project)
         {
             own.title.clone_from(name);
+        }
+        let names: Vec<_> = wanted.iter().map(|own| [&*own.path, &*own.real]).collect();
+        if tints::give(&names, &[]) {
+            cx.background_spawn(async { tints::keep() }).detach();
         }
         let worked = |project: &Project| self.worked.iter().position(|path| same(project, path));
         wanted.sort_by_key(|project| worked(project).unwrap_or(usize::MAX));
@@ -593,7 +624,7 @@ impl Gallery {
             });
         }
         self.scroll.turn(self.most(), self.room(), now);
-        self.order(pixels, faces, cx);
+        self.order(pixels, faces, now, cx);
     }
 
     fn cells(&self, now: Instant) -> HashMap<PathBuf, Bounds<Pixels>> {
@@ -640,8 +671,15 @@ impl Gallery {
             .map_or(USUAL, |&(w, h)| w as f32 / h as f32)
     }
 
-    fn order(&mut self, pixels: f32, faces: &Arc<Faces>, cx: &mut Context<Self>) {
+    fn version(&self, path: &Path) -> (usize, PathBuf) {
+        let source = self.known(path).map_or(path, |project| &project.real);
+        let renewed = self.renewed.get(path).copied().unwrap_or_default();
+        (self.visit + renewed, source.to_owned())
+    }
+
+    fn order(&mut self, pixels: f32, faces: &Arc<Faces>, now: Instant, cx: &mut Context<Self>) {
         const STEPS: [f32; 4] = [160., 320., 640., 960.];
+        const PEEK: f32 = 560.;
         let (offset, room) = (self.scroll.end(), self.room());
         let lit = self.lit();
         let mut wanted = vec![];
@@ -657,12 +695,12 @@ impl Gallery {
             let step = STEPS.into_iter().find(|step| *step >= wide * 0.98);
             let wide = step.unwrap_or(STEPS[3]);
             let extent = (wide as u32, (wide / ratio).round().max(1.) as u32);
-            let source = self.known(path).map_or(path, |p| &p.real).clone();
+            let version = self.version(path);
             let known = self.rooms.entry(path.clone()).or_insert(extent);
             if known.0 < extent.0 || known.0 * extent.1 != known.1 * extent.0 {
                 *known = extent;
             }
-            let item = |room| (path.clone(), (self.visit, source), room);
+            let item = |room| (path.clone(), version, room);
             if self.worked.first() == Some(path)
                 || matches!(&lit, Some(Mark::Project(over)) if over == path)
             {
@@ -671,8 +709,24 @@ impl Gallery {
                 wanted.push(item(*known));
             }
         }
+        if let Some(path) = &self.peeked {
+            let own = wanted.iter().position(|(own, ..)| own == path);
+            let own = own.map(|at| wanted.remove(at)).unwrap_or_else(|| {
+                let room = (PEEK as u32, (PEEK / self.shape(path)).round() as u32);
+                let room = self.rooms.get(path).copied().unwrap_or(room);
+                (path.clone(), self.version(path), room)
+            });
+            wanted.insert(0, own);
+        }
         self.pictures
             .develop(&wanted, faces, load, Self::arrived, cx);
+        let pictures = &self.pictures;
+        self.shown_faces.get_mut().retain(|path, own| {
+            if !own.slide.moving(now) {
+                own.under = Face::Coming;
+            }
+            pictures.get(path).is_some()
+        });
     }
 
     fn arrived<'a>(
@@ -692,9 +746,10 @@ impl Gallery {
         let path = self.own(real).map_or(real, |own| own).to_owned();
         let old = self.sizes.insert(path.clone(), picture.extent);
         self.edition += usize::from(old != Some(picture.extent));
+        let (version, _) = self.version(&path);
         self.pictures.put(
             path,
-            (self.visit, real.into()),
+            (version, real.into()),
             picture.extent,
             faces.clone(),
             Some(Likeness::Picture(picture.clone())),
@@ -703,18 +758,53 @@ impl Gallery {
 
     pub(in crate::editor) fn face(&self, path: &Path) -> Face {
         let path = self.own(path).map_or(path, |own| own);
+        let face = self.loaded(path);
+        if !matches!(face, Face::Coming) {
+            return face;
+        }
+        let faces = self.shown_faces.borrow();
+        faces.get(path).map_or(face, |own| own.face.clone())
+    }
+
+    fn loaded(&self, path: &Path) -> Face {
         let known = self.pictures.get(path);
         known.map_or(Face::Coming, |(likeness, _)| Face::of(likeness))
     }
 
-    pub(in crate::editor) fn tint(&self, path: &Path) -> u32 {
+    fn shown_face(&self, path: &Path, now: Instant) -> (Face, Face, f32) {
+        let face = self.loaded(path);
+        let mut faces = self.shown_faces.borrow_mut();
+        let own = faces.entry(path.to_owned()).or_insert_with(|| Shown {
+            face: Face::Coming,
+            under: Face::Coming,
+            slide: Slide::new(1., 1., Duration::ZERO, now),
+        });
+        if !matches!(face, Face::Coming) && !face.same(&own.face) {
+            own.under = std::mem::replace(&mut own.face, face);
+            own.slide = Slide::new(0., 1., motion::span(QUICK), now);
+        } else if !own.slide.moving(now) {
+            own.under = Face::Coming;
+        }
+        (own.face.clone(), own.under.clone(), own.slide.at(now))
+    }
+
+    pub(in crate::editor) fn shape(&self, path: &Path) -> f32 {
         let path = self.own(path).map_or(path, |own| own);
-        let known = self.pictures.get(path).and_then(|(likeness, _)| likeness);
-        let own = match known {
-            Some(Likeness::Picture(picture)) => picture.tint,
-            _ => None,
-        };
-        own.unwrap_or_else(|| pictures::tinted(path))
+        self.ratio(path).clamp(SHAPES[0], SHAPES[1])
+    }
+
+    pub(in crate::editor) fn want(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let own = self.own(path).map_or(path, |own| own).to_owned();
+        *self.renewed.entry(own.clone()).or_default() += 1;
+        self.peeked = Some(own);
+        cx.notify();
+    }
+
+    pub(in crate::editor) fn tint(&self, path: &Path) -> u32 {
+        match self.known(path) {
+            Some(project) => tints::of(&[&project.path, &project.real]),
+            None => tints::of(&[path]),
+        }
     }
 
     fn place(&self, path: &Path) -> Option<usize> {
@@ -755,7 +845,12 @@ impl Gallery {
             return None;
         }
         let own = self.stands(Instant::now()).find(|(_, spot, stand)| {
-            stand.cell.contains(&at) || stand.own(spot.patch).contains(&at)
+            let picture = stand.own(spot.picture);
+            let mut folder = picture;
+            folder.origin.y -= px(STRIP);
+            folder.size.height += px(STRIP);
+            let others = [stand.cell, stand.own(spot.patch), folder];
+            others.iter().any(|bounds| bounds.contains(&at)) || ear(picture).holds(at)
         });
         own.map(|(path, ..)| Mark::Project(path.clone()))
     }
@@ -919,6 +1014,10 @@ impl Gallery {
         if let Some(size) = self.sizes.remove(former) {
             self.sizes.insert(project.to_owned(), size);
         }
+        let faces = self.shown_faces.get_mut();
+        if let Some(face) = faces.remove(former) {
+            faces.insert(project.to_owned(), face);
+        }
         if let Some(room) = self.rooms.remove(former) {
             self.rooms.insert(project.to_owned(), room);
         }
@@ -947,7 +1046,7 @@ impl Gallery {
         let field = field
             .absolute()
             .left(seat.left())
-            .top(px((BAR - f32::from(seat.size.height)) / 2.))
+            .top(seat.top())
             .w(seat.size.width)
             .h(seat.size.height)
             .rounded(px(7.))
@@ -960,64 +1059,37 @@ impl Gallery {
     }
 
     pub(in crate::editor) fn stage(&mut self, scene: Scene) {
-        if !scene.rests {
-            self.landing = None;
-        } else if let Some(fold) = &self.scene.fold {
-            self.landing = fold.placeholder().map(|(path, face)| (path, face, None));
-        }
-        let now = Instant::now();
-        self.landing
-            .take_if(|(_, _, slide)| slide.is_some_and(|fade| !fade.moving(now)));
-        if let Some((path, _, slide @ None)) = &mut self.landing
-            && let Some((Some(Likeness::Picture(_)), _)) = self.pictures.get(path)
-        {
-            *slide = Some(Slide::new(0., 1., motion::span(QUICK), now));
-        }
         self.scene = scene;
     }
 
     pub(in crate::editor::view) fn moving(&self, now: Instant) -> bool {
         let stirs = |stir: &Stir| stir.slide.moving(now);
-        let arrives = self.paths.iter().any(|path| {
-            let known = self.pictures.get(path);
-            known.is_some_and(|(_, since)| arriving(since, now))
-        });
-        let landing = self.landing.as_ref().and_then(|(_, _, slide)| *slide);
-        arrives
-            || landing.is_some_and(|slide| slide.moving(now))
+        let faces = self.shown_faces.borrow();
+        faces.values().any(|own| own.slide.moving(now))
             || self.scroll.moving(now)
             || self.stir.as_ref().is_some_and(stirs)
     }
 
     fn drawn(&self, now: Instant, renamed: Option<&Path>) -> Vec<Drawn> {
-        let (scene, view) = (&self.scene, self.view());
+        let scene = &self.scene;
         let lit = self.lit();
         let stir = self.stir.as_ref().filter(|stir| stir.slide.moving(now));
         let mut drawn = vec![];
         for (path, spot, stand) in self.stands(now).rev() {
             let marked = lit == Some(Mark::Project(path.clone()));
-            let mut look = stand.look(&spot.look(marked, view.width.into()));
+            let mut look = stand.look(&spot.look(marked));
             let renames = renamed == Some(path);
             if renames {
                 look.said.clear();
                 look.patch = None;
             }
-            let known = self.pictures.get(path);
-            let fresh_picture =
-                known.filter(|(face, _)| face.is_some() && !scene.open.contains_key(path));
-            let clear = fresh_picture.map_or(1., |(_, since)| {
-                Slide::new(0., 1., motion::span(QUICK), since).at(now)
-            });
-            let landing = self.landing.as_ref().filter(|(own, _, _)| own == path);
-            let (under, clear) = match landing {
-                Some((_, face, Some(slide))) if slide.moving(now) => (face.clone(), slide.at(now)),
-                _ => (Face::Coming, clear),
-            };
+            let (face, under, clear) = self.shown_face(path, now);
             let fresh = stir.filter(|stir| !stir.from.contains_key(path));
             drawn.push(Drawn {
                 look,
-                face: known.map_or(Face::Coming, |(likeness, _)| Face::of(likeness)),
-                tint: marked.then(|| self.tint(path)),
+                face,
+                card: self.tint(path),
+                lit: marked,
                 round: if spot.level == 2 { 7. } else { 10. },
                 fade: fresh.map_or(1., |stir| stir.slide.at(now)),
                 clear,

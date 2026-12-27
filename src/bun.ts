@@ -3,7 +3,7 @@ import clock from "./clock.ts";
 import factories from "./factories.ts";
 import lists from "./lists.ts";
 import nodes from "./nodes.ts";
-import { builtIn, library, LIBRARY, near } from "./resolution.ts";
+import { builtIn, library, LIBRARY } from "./resolution.ts";
 import makeSharing from "./sharing.ts";
 import telling from "./telling.ts";
 import toolkit from "./ui.ts";
@@ -72,7 +72,7 @@ function responses(): (data: string | Uint8Array) => unknown {
   return write;
 }
 
-let entry: Shelved | null = null, ours = false, overlay: Shelved | undefined;
+let entry: Shelved | null = null, overlay: Shelved | undefined;
 function moduleSource(path: string, source: string): Source {
   const ext = extname(path).slice(1);
   const loader = ext === "jsx" || ext === "tsx" ? ext : ext.endsWith("ts") ? "ts" : "js";
@@ -86,9 +86,7 @@ const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file, li
 Bun.plugin({
   name: "gemma",
   setup(build) {
-    build.onResolve({ filter: /^@gemma\/core$/ }, () => {
-      if (ours) return { path: "core", namespace: "gemma" };
-    });
+    build.onResolve({ filter: /^@gemma\/core$/ }, () => ({ path: "core", namespace: "gemma" }));
     build.onResolve({ filter: LIBRARY }, ({ path, importer }) => {
       if (!libraries || resolving) return;
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
@@ -274,10 +272,15 @@ function run<T>(fn: () => T, own = false) {
   }
 }
 
+function finder() {
+  const core = libraries && join(libraries, "core", "index.ts");
+  return core ? `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core(\\/|$)/ }, ({ path }) => ({ path: path === "@gemma/core" ? ${JSON.stringify(core)} : ${JSON.stringify(core && dirname(core))} + path.slice(11) })); } });` : "";
+}
+const programOf = (file: string) => [process.execPath, "-e", `${finder()}await import(${JSON.stringify(file)});`];
+Object.defineProperty(globalThis, Symbol.for("gemma.program"), { value: programOf });
 function helperAt(url: string | URL) {
-  const core = ours ? libraries && join(libraries, "core", "index.ts") : Bun.resolveSync("@gemma/core", place);
-  const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core(\\/|$)/ }, ({ path }) => ({ path: path === "@gemma/core" ? ${JSON.stringify(core)} : ${JSON.stringify(core && dirname(core))} + path.slice(11) })); } });`;
-  return new Worker(url, { preload: core ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
+  const plugin = finder();
+  return new Worker(url, { preload: plugin ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
 }
 
 const helpers = new Map<string, Worker>();
@@ -356,18 +359,11 @@ async function handle(request: Request): Promise<Result> {
       clocks = clock(AsyncLocalStorage);
       sharing = makeSharing();
       sheet = sharing.makeSheet(path => write("s" + JSON.stringify(path) + "\n"));
-      let core: string | undefined;
-      if (!apart) try { core = near("@gemma/core", place, linked); } catch {}
-      if (!core) {
-        ours = true;
-        core = "gemma:core";
-      }
-      const api = await import(core);
-      Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
+      Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: shipped });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: factories(totalmem() / 4),
-        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
+        core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -375,7 +371,7 @@ async function handle(request: Request): Promise<Result> {
         if (existsSync(overlay.path)) await import(overlay.path);
         else await load(overlay.module.contents, overlay.path);
       }
-      return JSON.stringify(core);
+      return;
     }
     case "waits":
       watch.waits = waits => write("w" + waits + "\n");

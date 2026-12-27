@@ -17,6 +17,7 @@ pub(in crate::editor) struct Word {
     text: SharedString,
     weight: FontWeight,
     pub width: f32,
+    pub reach: f32,
     steps: Vec<GlyphStep>,
     drawn: bool,
     cuts: RefCell<HashMap<i32, Option<CutPath>>>,
@@ -34,6 +35,16 @@ fn run(text: &str, weight: FontWeight, ink: Hsla) -> TextRun {
         underline: None,
         strikethrough: None,
     }
+}
+
+fn corners(steps: &[GlyphStep]) -> impl Iterator<Item = gpui::Point<f32>> {
+    let points = steps.iter().map(|step| match *step {
+        GlyphStep::MoveTo(a) | GlyphStep::LineTo(a) => [Some(a), None, None],
+        GlyphStep::QuadTo(a, b) => [Some(a), Some(b), None],
+        GlyphStep::CubicTo(a, b, c) => [a, b, c].map(Some),
+        GlyphStep::Close => [None; 3],
+    });
+    points.flatten().flatten()
 }
 
 impl Word {
@@ -73,10 +84,12 @@ impl Word {
                 }));
             }
         }
+        let width = f32::from(line.width) / FINE;
         Self {
             text,
             weight,
-            width: f32::from(line.width) / FINE,
+            width,
+            reach: corners(&steps).fold(width, |far, at| far.max(at.x)),
             steps,
             drawn,
             cuts: RefCell::default(),
@@ -102,14 +115,7 @@ impl Word {
         if !self.drawn {
             return FALL;
         }
-        self.steps.iter().fold(0., |low, step| {
-            low.max(match step {
-                GlyphStep::MoveTo(a) | GlyphStep::LineTo(a) => a.y,
-                GlyphStep::QuadTo(a, b) => a.y.max(b.y),
-                GlyphStep::CubicTo(a, b, c) => a.y.max(b.y).max(c.y),
-                GlyphStep::Close => 0.,
-            })
-        })
+        corners(&self.steps).fold(0., |low, at| low.max(at.y))
     }
 
     pub fn aside(&self) -> bool {
@@ -164,7 +170,8 @@ impl Name {
 
     pub fn width(&self) -> f32 {
         let gaps = self.words.len().saturating_sub(1) as f32 * self.gap;
-        self.words.iter().map(|word| word.width).sum::<f32>() + gaps
+        let over = self.words.last().map_or(0., |word| word.reach - word.width);
+        self.words.iter().map(|word| word.width).sum::<f32>() + gaps + over
     }
 
     pub fn hangs(&self) -> bool {
@@ -173,7 +180,7 @@ impl Name {
     }
 
     pub fn lines(&self, room: f32) -> Option<usize> {
-        if self.words.iter().any(|word| word.width > room) {
+        if self.words.iter().any(|word| word.reach > room) {
             return None;
         }
         Some(self.broken(room).len().max(1))
@@ -184,7 +191,7 @@ impl Name {
         let mut end = 0.;
         for word in &self.words {
             match rows.last_mut() {
-                Some(row) if end + self.gap + word.width <= room => {
+                Some(row) if end + self.gap + word.reach <= room => {
                     row.push((word.clone(), end + self.gap));
                     end += self.gap + word.width;
                 }
@@ -243,17 +250,22 @@ impl Name {
         rows
     }
 
+    pub fn first(&self, room: f32, window: &Window) -> Row {
+        let rows = self.cut_to(room, window).broken(room);
+        rows.into_iter().next().unwrap_or_default()
+    }
+
     fn cut_to(&self, room: f32, window: &Window) -> Self {
         let mut words = vec![];
         for word in &self.words {
-            if word.width <= room {
+            if word.reach <= room {
                 words.push(word.clone());
                 continue;
             }
             let mut part = String::new();
             for letter in word.text.chars() {
                 part.push(letter);
-                let long = Word::of(&part, word.weight, window).width > room;
+                let long = Word::of(&part, word.weight, window).reach > room;
                 if long && part.chars().count() > 1 {
                     part.pop();
                     words.push(Word::of(&part, word.weight, window));

@@ -19,8 +19,8 @@ mod shapes;
 pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command, left,
-    program, rehearse, stay,
+    Ahead, Basis, Interrupt, Presenter, PreviewFrame, Starved, bun_command, left, program,
+    rehearse, stay,
 };
 
 pub use graph::{

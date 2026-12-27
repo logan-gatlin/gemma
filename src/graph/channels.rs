@@ -1,6 +1,6 @@
 use indexmap::IndexSet;
 use serde_json::Value;
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use super::{Endpoint, Graph, Node, Settings};
 use crate::{Interface, Interfaces};
@@ -118,6 +118,23 @@ impl Graph {
                 .get(&node.id)
                 .is_some_and(|spec| spec.tuned().any(|(_, send, own)| send && own == name))
         })
+    }
+
+    pub fn calls<'a>(&'a self, specs: &'a Interfaces) -> Vec<[&'a str; 2]> {
+        let (mut senders, mut heard) = (HashMap::new(), vec![]);
+        for node in &self.nodes {
+            let spec = specs.get(&node.id);
+            for (_, send, name) in spec.into_iter().flat_map(|spec| spec.tuned()) {
+                if send {
+                    senders.insert(name, &*node.id);
+                } else {
+                    heard.push((name, &*node.id));
+                }
+            }
+        }
+        let calls = heard.into_iter();
+        let calls = calls.filter_map(|(name, id)| Some([*senders.get(&name)?, id]));
+        calls.collect()
     }
 
     pub fn receivers<'a>(

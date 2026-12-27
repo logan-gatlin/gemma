@@ -5,6 +5,7 @@ use super::{
     palette::{INK, RED, SKY, YELLOW},
     *,
 };
+use crate::editor::view::ear::{Ear, MIDDLE};
 pub(in crate::editor) use fold::Fold;
 use gpui::{App, ContentMask, CutPath, PathBuilder, Transform};
 use resvg::{
@@ -96,7 +97,7 @@ pub(in crate::editor) struct NamePlace {
 pub(in crate::editor) const BAR_NAME: f32 = WORD / EM;
 
 pub(in crate::editor) fn name_top() -> f32 {
-    24. + (RISE - FALL) / 2. * WORD - BASE * BAR_NAME
+    MIDDLE + (RISE - FALL) / 2. * WORD - BASE * BAR_NAME
 }
 
 fn high_tab(view: gpui::Size<Pixels>) -> [f32; 2] {
@@ -279,6 +280,18 @@ impl Plan {
 
     pub fn need(&self) -> f32 {
         self.tall + self.low + self.foot
+    }
+
+    fn ear(&self, at: usize) -> Ear {
+        let Tab { from, till, .. } = self.tabs[at];
+        Ear {
+            from,
+            till,
+            up: -self.tall,
+            edge: 0.,
+            lean: self.tall * LEAN,
+            round: self.tall * ROUND,
+        }
     }
 
     pub fn rise(&self) -> f32 {

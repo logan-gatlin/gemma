@@ -1,0 +1,19 @@
+{
+  "ticks": 60,
+  "nodes": {
+    "total": { "kind": "@gemma/motion#accumulate", "at": [0, 0] },
+    "rest": { "kind": "@gemma/math#math", "at": [420, 0], "inputs": { "a": "total.total" }, "settings": { "op": "Mod", "b": 4 } },
+    "save": { "kind": "@gemma/math#compare", "at": [860, 0], "inputs": { "a": "rest.result" }, "settings": { "b": 2 } },
+    "film": { "kind": "@gemma/graphics#video", "at": [0, 460], "settings": { "file": "assets/clip.webm" } },
+    "blur": { "kind": "@gemma/graphics#blur", "at": [420, 460], "inputs": { "image": "film.image" } },
+    "tune": { "kind": "@gemma/sound#sound", "at": [0, 860], "settings": { "file": "assets/beat.flac" } },
+    "level": { "kind": "@gemma/sound#sound-level", "at": [420, 860], "inputs": { "sound": "tune.sound" } },
+    "model": { "kind": "@gemma/scene#model", "at": [0, 1300], "settings": { "file": "assets/house.obj" } },
+    "bodies": { "kind": "@gemma/scene#rigid-bodies", "at": [480, 1300], "inputs": { "object0": "model.objects" } },
+    "render": { "kind": "@gemma/scene#render", "at": [960, 1300], "inputs": { "object0": "bodies.objects" } },
+    "screen": { "kind": "@gemma/graphics#screen", "at": [1440, 1300], "inputs": { "image": "render.image" } },
+    "film-file": { "kind": "@gemma/data#save", "at": [1300, 0], "inputs": { "image": "blur.image", "sound": "tune.sound", "save": "save.result" }, "settings": { "file": "film.mp4" } },
+    "level-file": { "kind": "@gemma/data#save", "at": [1300, 460], "inputs": { "data": "level.level", "save": "save.result" }, "settings": { "file": "level.json" } },
+    "render-file": { "kind": "@gemma/data#save", "at": [1300, 860], "inputs": { "image": "render.image", "save": "save.result" }, "settings": { "file": "render.png" } }
+  }
+}

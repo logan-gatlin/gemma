@@ -1,30 +1,21 @@
 use super::{
     lettering::Word,
-    marks::{Pose, Sheet},
     pictures::{Likeness, Picture},
+    sketch::{self, Sketch},
     *,
 };
-use gpui::{App, ContentMask, Hsla};
+use gpui::{App, Hsla};
 use std::sync::Arc;
 
-pub(super) const SMALL: gpui::Size<f32> = gpui::Size {
-    width: 36.,
-    height: 24.,
-};
-pub(super) const INSET: f32 = 5.;
-pub(super) const LABEL: f32 = 16.;
-pub(super) const START: f32 = 51.;
-pub(super) const BASE: f32 = 30.6;
 const ROUND: f32 = 3.;
 const ASIDE: f32 = 0.45;
-const MAP: f32 = 400.;
 
 pub(super) type Said = (Rc<Word>, Pos, f32);
 
 #[derive(Clone)]
 pub(in crate::editor) enum Face {
     Picture(Picture),
-    Map(Arc<Glimpse>),
+    Cards(Rc<Sketch>),
     Blank,
     Coming,
 }
@@ -34,35 +25,31 @@ pub(in crate::editor) struct Look {
     pub picture: Bounds<Pixels>,
     pub said: Vec<Said>,
     pub patch: Option<Bounds<Pixels>>,
-    pub till: f32,
 }
 
 impl Face {
     pub fn of(likeness: Option<&Likeness>) -> Self {
         match likeness {
             Some(Likeness::Picture(picture)) => Self::Picture(picture.clone()),
-            Some(Likeness::Map(map)) => Self::Map(map.clone()),
+            Some(Likeness::Drawn(plan)) => sketch::drawn(plan).map_or(Self::Coming, Self::Cards),
             None => Self::Blank,
         }
     }
 
-    pub fn bare(&self) -> bool {
-        !matches!(self, Self::Picture(_))
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(&a.image, &b.image),
+            (Self::Cards(a), Self::Cards(b)) => Rc::ptr_eq(a, b),
+            (Self::Blank, Self::Blank) | (Self::Coming, Self::Coming) => true,
+            _ => false,
+        }
     }
 
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let picture = match self {
             Self::Picture(picture) => picture,
-            Self::Coming => {
-                let blank = fill(bounds, rgb(bar::PATCH)).corner_radii(px(ROUND));
-                return window.paint_quad(blank);
-            }
-            Self::Map(_) | Self::Blank => {
-                let mask = Some(ContentMask { bounds });
-                return window.with_content_mask(mask, |window| {
-                    self.paint_paper(bounds, window, cx);
-                });
-            }
+            Self::Blank | Self::Coming => return,
+            Self::Cards(sketch) => return sketch.paint(bounds, window, cx),
         };
         let [wide, high] = [picture.extent.0, picture.extent.1].map(|v| v as f32);
         let scale = (f32::from(bounds.size.width) / wide).max(f32::from(bounds.size.height) / high);
@@ -72,32 +59,9 @@ impl Face {
         let whole = Bounds::new(corner, whole).dilate(px(0.01));
         let _ = window.paint_image(bounds, whole, px(ROUND).into(), image.clone(), 0, false);
     }
-
-    fn paint_paper(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let share = (f32::from(bounds.size.width) / MAP).min(1.);
-        let pan = pos(GRID * 0.5, GRID * 0.5) * share.max(0.3);
-        paper::paint(pan, share.max(0.3), false, bounds, window);
-        if let Self::Map(map) = self {
-            let room = Bounds::new(Pos::default(), bounds.size);
-            let sheet = Sheet::drawn(window, |pen| map.fill(room, pen));
-            sheet.paint_once(bounds.origin, Pose::STILL, window, cx);
-        }
-    }
 }
 
 impl Look {
-    pub fn moved(&self, by: Pos) -> Self {
-        let said = self.said.iter();
-        Self {
-            said: said
-                .map(|(word, at, size)| (word.clone(), *at + by, *size))
-                .collect(),
-            picture: self.picture + by,
-            patch: self.patch.map(|patch| patch + by),
-            till: self.till + f32::from(by.x),
-        }
-    }
-
     pub fn scaled(&self, from: Pos, to: Pos, scale: f32) -> Self {
         let at = |at: Pos| to + (at - from) * scale;
         let bounds = |bounds: Bounds<Pixels>| {
@@ -110,7 +74,6 @@ impl Look {
                 .collect(),
             picture: bounds(self.picture),
             patch: self.patch.map(bounds),
-            till: self.till,
         }
     }
 
