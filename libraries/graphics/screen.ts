@@ -1,4 +1,5 @@
-import { gp, input, instruments, node, texture, ui, type Monitor, type Picture, type Tools, setting, string } from "@gemma/core";
+import { gp, input, instruments, node, texture, ui, type Monitor, type Picture, type Tools, setting, string, write } from "@gemma/core";
+import { monitor } from "@gemma/core/internal.ts";
 
 const width = 252, height = 124, { min, max } = Math;
 
@@ -48,9 +49,13 @@ export default node({
     <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>
   </svg>`,
   settings: { monitor: setting(string(), "") },
-  window: { monitor: "monitor" },
   inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},
+  execute({ image }) {
+    const name = monitor();
+    if (name) write(`screen:${name.replaceAll("?", "%3F")}`, image);
+    return {};
+  },
   display({ config, error, ports, windows: { monitors, open } }) {
     const image = ports.image.value, fault = error ?? (open && image && instruments.faultOf(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
     const desk = instruments.face(width, height, p => {

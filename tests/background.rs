@@ -1653,11 +1653,7 @@ fn threads_share_a_worker_that_outlives_them() {
 #[test]
 fn a_node_in_the_background_goes_without_ticks_and_sounds() {
     let lab = Lab::new();
-    for (flag, words) in [
-        ("speaker", "can't play a sound"),
-        ("drives", "can't move a control"),
-        ("saves", "has no saver"),
-    ] {
+    for (flag, words) in [("speaker", "can't play a sound"), ("saves", "has no saver")] {
         let source = format!("export default {{ {flag}: true, async execute() {{}} }}");
         let error = lab
             .engine(&[])

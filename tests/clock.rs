@@ -1,4 +1,4 @@
-use crate::{patience::until, shown::look};
+use crate::shown::look;
 use std::time::{Duration, SystemTime};
 
 use crate::common::library_node;
@@ -493,79 +493,6 @@ async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
     live.update(&g).unwrap();
     live.refresh_at(&ids, Duration::from_millis(501)).unwrap();
     assert_eq!(live.results()["n"]["seen"], "0/501");
-}
-
-#[tokio::test]
-async fn a_live_connection_follows_the_wall_and_no_other_node_does() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "device",
-            r#"
-        const clocks = () => [Date.now(), new Date().getTime(), performance.timeOrigin + performance.now()];
-        export default {
-            inputs: { n: number() },
-            outputs: {connected: any(), later: any(), waited: number(), received: any(), at: number()},
-            connect({emit}) {
-                const start = performance.now(), connected = clocks();
-                emit({connected});
-                setTimeout(() => emit({later: clocks(), waited: performance.now() - start}), 20);
-                return async ({time}) => {
-                    await Bun.sleep(1);
-                    emit({received: clocks(), at: time});
-                };
-            },
-        }"#,
-        )
-        .await
-        .unwrap();
-    engine.register("reader", reader(false)).await.unwrap();
-    let now = || {
-        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        since.unwrap().as_secs_f64() * 1000.
-    };
-    let g = graph(
-        1000,
-        json!({
-            "device":{"kind":"device","inputs":{"n":"n.now"}},
-            "n":{"kind":"reader"}
-        }),
-    );
-    let began = now();
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["device", "n"].map(str::to_owned);
-    let mut seen = Values::new();
-    let mut tick = 0;
-    until(|| {
-        live.advance_to(Duration::from_millis(tick), 1).unwrap();
-        let values = look(&mut live, &ids, None);
-        assert!(values.errors.is_empty(), "{:?}", values.errors);
-        live.refresh_at(&ids[1..], Duration::from_millis(tick))
-            .unwrap();
-        assert_eq!(live.results()["n"]["now"], tick);
-        live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
-        for (port, value) in &live.results()["device"] {
-            if !value.is_null() {
-                seen.insert(port.clone(), value.clone());
-            }
-        }
-        tick += 1;
-        if seen.len() == 5 {
-            Ok(())
-        } else {
-            Err(seen.clone())
-        }
-    });
-    let ended = now();
-    for port in ["connected", "later", "received"] {
-        for clock in seen[port].as_array().unwrap() {
-            let real = began - 1000. ..=ended + 1000.;
-            assert!(real.contains(&clock.as_f64().unwrap()), "{port}: {clock}");
-        }
-    }
-    assert!(seen["waited"].as_f64().unwrap() >= 19., "{seen:?}");
-    let at = seen["at"].as_f64().unwrap() * 1000.;
-    assert!(at < 10_000. && (at - at.round()).abs() < 1e-9, "{at}");
 }
 
 #[tokio::test]

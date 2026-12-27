@@ -1,7 +1,7 @@
 import { array, boolean, input, node, number, string, ui, union } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
 import { plate } from "./learn.ts";
-import { host, portInput, ports as numbers, sender, sendTo, slashed } from "./network.ts";
+import { host, portInput, ports as numbers, send, sendTo, slashed } from "./network.ts";
 import { message, words } from "./osc-message.ts";
 
 const one = union(number(), boolean(), string());
@@ -20,14 +20,11 @@ export default node({
     port: portInput(9000, "The network port that the other program listens on."),
   },
   outputs: {},
-  connect(node) {
-    const send = sender(node);
-    return async ({ inputs }) => {
-      if (!filled(inputs)) return;
-      const { value, address, sendTo: host, port } = inputs;
-      const packet = message(slashed(address), value);
-      if (packet && await send([packet], Math.floor(port), host)) node.sent();
-    };
+  execute(inputs) {
+    if (!filled(inputs)) return { error: null };
+    const { value, address, sendTo: host, port } = inputs;
+    const packet = message(slashed(address), value);
+    return { error: packet ? send(host, Math.floor(port), [packet]) : null };
   },
   display({ ports: { value, sendTo: host } }) {
     return [

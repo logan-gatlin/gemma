@@ -19,7 +19,7 @@ use thiserror::Error;
 use crate::{
     Config, Connection, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Ports, Shape,
     Values,
-    devices::{Driven, News, Said, Watched},
+    devices::{News, Said, Watched},
     graph::{InputShapes, Step},
     sound::{self, Beat, FILM, Fact, Offline, Recording, Sample, Scout},
 };
@@ -93,15 +93,11 @@ pub struct Metadata {
     pub tags: Vec<String>,
     pub icon: String,
     pub accent: u32,
-    pub connected: bool,
     pub speaker: bool,
-    pub drives: bool,
     pub saves: bool,
     pub ahead: Option<String>,
     pub instead: BTreeMap<String, Vec<String>>,
-    pub camera: bool,
     pub downloads: bool,
-    pub window: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,7 +130,6 @@ pub struct Feeds {
     pub side: u32,
     pub sound: bool,
     pub nodes: HashSet<String>,
-    pub shown: BTreeMap<String, Values>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -214,7 +209,7 @@ fn feeds<'a>(
     step: &'a Step<'_>,
     interfaces: &'a Interfaces,
 ) -> impl Iterator<Item = Option<(&'a Shape, bool)>> {
-    let sources = step.sources.values();
+    let sources = step.sources.values().chain(&step.broadcast);
     sources.map(|from| {
         let spec = interfaces.get(&from.node)?;
         let undecided = spec.undecided.contains(&from.port);
@@ -683,6 +678,11 @@ impl Engine {
             let mut users = vec![vec![]; members.len()];
             let mut now = users.clone();
             for (i, (step, _)) in members.iter().enumerate() {
+                if let Some(from) = &step.broadcast
+                    && let Some(&producer) = indices.get(from.node.as_str())
+                {
+                    users[producer].push(i);
+                }
                 for (port, from) in &step.sources {
                     if let Some(&producer) = indices.get(from.node.as_str()) {
                         users[producer].push(i);
@@ -799,9 +799,7 @@ impl Engine {
         inputs: &InputShapes,
         upstream: &Interfaces,
     ) {
-        if !self.metadata[&step.node.kind].connected {
-            spec.collect(&inputs.levels);
-        }
+        spec.collect(&inputs.levels);
         spec.decide(|port| Some(undecided(step.sources.get(port)?, upstream)));
     }
 
@@ -985,6 +983,8 @@ impl Engine {
             engine: self,
             resolved,
             judging: true,
+            retuned: false,
+            broadcasts: BTreeMap::new(),
             results: BTreeMap::new(),
             errors: BTreeMap::new(),
             idle_requests: None,
@@ -992,7 +992,6 @@ impl Engine {
             shows_clock: Arc::default(),
             asks: Arc::default(),
             beats: vec![],
-            driven: vec![],
             said: vec![],
             ears: Ears::default(),
             film: None,
@@ -1024,6 +1023,8 @@ pub struct LiveGraph {
     engine: Engine,
     resolved: Resolved,
     judging: bool,
+    retuned: bool,
+    pub broadcasts: BTreeMap<String, String>,
     results: BTreeMap<String, Values>,
     errors: BTreeMap<String, String>,
     idle_requests: Option<Vec<String>>,
@@ -1031,7 +1032,6 @@ pub struct LiveGraph {
     shows_clock: Arc<AtomicBool>,
     asks: Arc<Mutex<Asks>>,
     beats: Vec<Beat>,
-    driven: Vec<Driven>,
     said: Vec<Said>,
     ears: Ears,
     performing: bool,
@@ -1083,10 +1083,10 @@ fn packed(ears: Ears) -> (serde_json::Value, Vec<Vec<u8>>) {
 
 #[derive(serde::Deserialize)]
 struct Advance {
+    broadcasts: Option<BTreeMap<String, String>>,
     #[serde(flatten)]
     progress: Progress,
     beats: Vec<Beat>,
-    driven: Vec<Driven>,
     wants: Vec<(PathBuf, bool)>,
     watched: Option<Watched>,
     #[serde(default)]
@@ -1114,8 +1114,6 @@ pub struct Progress {
     pub tick: Option<u64>,
     pub next: Option<f64>,
     pub steps: usize,
-    #[serde(default)]
-    pub listening: bool,
     #[serde(default)]
     pub io_changed: bool,
     #[serde(default)]
@@ -1251,6 +1249,9 @@ impl LiveGraph {
     }
 
     pub fn judged(&mut self) -> Result<Poll<bool>, Error> {
+        if std::mem::take(&mut self.retuned) {
+            return Ok(Poll::Ready(true));
+        }
         if !std::mem::take(&mut self.judging) {
             return Ok(Poll::Ready(false));
         }
@@ -1541,10 +1542,6 @@ impl LiveGraph {
         self.ears = (rate, ears);
     }
 
-    pub fn driven(&mut self) -> Vec<Driven> {
-        std::mem::take(&mut self.driven)
-    }
-
     pub fn said(&mut self) -> Vec<Said> {
         std::mem::take(&mut self.said)
     }
@@ -1624,9 +1621,9 @@ impl LiveGraph {
 
     fn progress(&mut self, result: Response) -> Result<Progress, Error> {
         let Advance {
+            broadcasts,
             progress,
             beats,
-            driven,
             wants,
             watched,
             sent,
@@ -1635,11 +1632,16 @@ impl LiveGraph {
             said,
         } = decode(whole(result)?)?;
         self.beats.extend(beats);
-        self.driven.extend(driven);
         self.said.extend(said);
         self.sent.extend(sent);
         self.taken.extend(taken);
         self.asked = asked;
+        if let Some(broadcasts) = broadcasts {
+            self.broadcasts = broadcasts;
+            self.engine.ports = PortCache::default();
+            self.resolved.settled.clear();
+            self.retuned = true;
+        }
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
         }
@@ -1851,14 +1853,8 @@ impl CompiledGraph<'_> {
         &self.interfaces
     }
 
-    pub fn export_only(
-        &mut self,
-        from: &Endpoint,
-        sound: bool,
-        shown: &BTreeMap<String, Values>,
-        fps: u32,
-    ) -> Result<(), Error> {
-        let order = json!(["export", from, sound, shown, fps]);
+    pub fn export_only(&mut self, from: &Endpoint, sound: bool, fps: u32) -> Result<(), Error> {
+        let order = json!(["export", from, sound, fps]);
         let told = self.engine.request(order);
         told.map(drop).map_err(Error::Execution)
     }

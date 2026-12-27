@@ -1,6 +1,6 @@
 use crate::{
     editor::{self, amount, blank},
-    export::{Selection, Setting, Trouble, closed, plainly, read_frame, select, taken},
+    export::{Setting, Trouble, closed, plainly, read_frame, select, taken},
     glsl::{Noted, words},
     saving::Failure,
 };
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
 use sha2::{Digest as _, Sha256};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
     process::Stdio,
@@ -29,8 +29,7 @@ const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--set NODE
 const WIDEST: u32 = 1920;
 const BLOCK: usize = 16;
 const FPS: u32 = 60;
-const TELLS: &str = "@gemma/devices#page-out";
-const TOLD: &str = "Page value ";
+pub const SCREEN: &str = "@gemma/graphics#screen";
 const BARE: &str = "There is no picture in this project.";
 const STILL: &str = "Browsers without WebGPU show the still picture. ";
 const LATER: &str = "Browsers without WebGPU may change to the still picture later. ";
@@ -74,7 +73,6 @@ struct Scene {
     root: PathBuf,
     kinds: IndexMap<String, usize>,
     live: Vec<Box<RawValue>>,
-    needed: HashSet<String>,
     shown: (String, String),
     recorded: BTreeMap<String, PathBuf>,
     still: Option<Still>,
@@ -117,15 +115,11 @@ fn drawn<'a>(interfaces: &'a Interfaces, node: &str) -> Option<&'a String> {
     drawn.map(|(port, _)| port)
 }
 
-pub fn picture(
-    graph: &Graph,
-    interfaces: &Interfaces,
-    hangs: impl Fn(&str) -> bool,
-) -> Result<Option<Endpoint>, Failure> {
+pub fn picture(graph: &Graph, interfaces: &Interfaces) -> Result<Option<Endpoint>, Failure> {
     let routes = graph.routes()?;
     let screen = graph.connections.iter().find_map(|wire| {
         let node = graph.nodes.iter().find(|node| node.id == wire.to.node)?;
-        let from = routes.source(&wire.from).filter(|_| hangs(&node.kind))?;
+        let from = routes.source(&wire.from).filter(|_| node.kind == SCREEN)?;
         let shape = interfaces.get(&from.node)?.outputs.get(&from.port)?;
         shape.is_picture().then(|| from.clone())
     });
@@ -270,9 +264,8 @@ fn at_time(
     at: Duration,
     folder: &Path,
 ) -> Result<Still, Failure> {
-    let needed = graph.feeding([&*from.node])?;
-    let mut plan = engine.compile_loosely(&graph.clone().only(&needed))?;
-    plan.export_only(from, false, &BTreeMap::new(), FPS)?;
+    let mut plan = engine.compile_loosely(graph)?;
+    plan.export_only(from, false, FPS)?;
     let values = plan.run_at(at)?;
     let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
     let paper = image::RgbaImage::from_raw(shot.width, shot.height, shot.pixels);
@@ -373,44 +366,20 @@ fn scene(
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
-    let pick = |engine: &mut Engine, graph: &Graph| {
-        if let Some(from) = from {
-            return Ok(from);
-        }
-        let known = graph
-            .nodes
-            .iter()
-            .filter(|node| engine.metadata(&node.kind).is_some());
-        let whole = graph
-            .clone()
-            .only(&known.map(|node| node.id.clone()).collect());
-        let (interfaces, _) = engine.recorded(&whole)?;
-        let hangs = |kind: &str| {
-            engine
-                .metadata(kind)
-                .is_some_and(|kind| kind.window.is_some())
-        };
-        picture(&whole, &interfaces, hangs)?.ok_or_else(|| BARE.into())
+    let graph = select(&project, &mut engine, &graph, from.as_ref())?;
+    let (interfaces, _) = engine.recorded(&graph)?;
+    let mut from = match from {
+        Some(from) => from,
+        None => picture(&graph, &interfaces)?.ok_or(BARE)?,
     };
-    let tells = |node: &gemma::Node, kind: &gemma::Metadata| {
-        let own = || fs::read_to_string(project.nodes.get(&node.kind)?).ok();
-        node.kind == TELLS || kind.drives && own().is_some_and(|text| text.contains(TOLD))
-    };
-    let Selection {
-        graph: selected,
-        mut from,
-        needed,
-    } = select(&project, &mut engine, &graph, pick, tells)?;
     let mut notes = vec![];
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
         let silent = kind.is_some_and(|kind| kind.speaker);
-        let bare = kind.is_some_and(|kind| kind.downloads) && needed.contains(&node.id);
-        let far = kind.is_some_and(|kind| kind.drives) && !needed.contains(&node.id);
-        let why = match (silent, bare, far) {
-            (true, _, _) => "A web page can't play sounds yet.",
-            (_, true, _) => "A web page can't use its downloaded models yet.",
-            (_, _, true) => "A web page can't reach devices yet.",
+        let bare = kind.is_some_and(|kind| kind.downloads);
+        let why = match (silent, bare) {
+            (true, _) => "A web page can't play sounds yet.",
+            (_, true) => "A web page can't use its downloaded models yet.",
             _ => continue,
         };
         let title = engine.name(&node.kind).unwrap_or(&node.id);
@@ -419,15 +388,11 @@ fn scene(
             text: format!("{title}: {why}"),
         });
     }
-    let graph = selected;
     let mut kinds = IndexMap::new();
     for node in &graph.nodes {
-        if needed.contains(&node.id) {
-            let file = project.nodes[&node.kind].real()?;
-            kinds.insert(node.kind.clone(), files.insert_full(file).0);
-        }
+        let file = project.nodes[&node.kind].real()?;
+        kinds.insert(node.kind.clone(), files.insert_full(file).0);
     }
-    let (interfaces, _) = engine.recorded(&graph)?;
     if from.port.is_empty() {
         let port = drawn(&interfaces, &from.node);
         from.port = port
@@ -474,7 +439,6 @@ fn scene(
         root,
         kinds,
         live,
-        needed,
         shown: (from.node, from.port),
         recorded,
         still: still.ok(),

@@ -1,35 +1,12 @@
-import { gp, input, instruments, node, number, output, string, ui, typeOf, address } from "@gemma/core";
-import { again, againIn, exporting, fileFault, report, warn, watchFile } from "@gemma/core/internal.ts";
-import type { Answer, Loader, Request } from "./loader.ts";
+import { gp, input, instruments, node, number, output, string, ui, typeOf, address, read, keep } from "@gemma/core";
+import { response, report, warn } from "@gemma/core/internal.ts";
 import { heightOf, linesOf, print, sheet, width } from "./page.ts";
-import { holdsKey, isAddress, shortAddress } from "./texts.ts";
+import { decode, holdsKey, isAddress, shortAddress } from "./texts.ts";
 
 const rows = 5, glass = heightOf(rows), height = glass + 32;
 
-const waiting = new Map<number, (answer: Answer) => void>();
-let port: Loader | undefined, serial = 0;
-
-function open() {
-  const made: Loader = Reflect.get(globalThis, Symbol.for("gemma.connect"))(new URL("./loader.ts", import.meta.url));
-  made.onmessage = ({ data: { id, ...answer } }) => {
-    waiting.get(id)?.(answer);
-    waiting.delete(id);
-  };
-  made.addEventListener("close", () => {
-    port = undefined;
-    for (const answer of waiting.values()) answer({ text: null, at: null, trouble: "The loading stopped", since: null, now: Date.now(), next: 1 });
-    waiting.clear();
-  });
-  return made;
-}
-
-function ask(request: Request) {
-  const loader = port ??= open();
-  return new Promise<Answer>(answer => {
-    waiting.set(++serial, answer);
-    loader.postMessage({ id: serial, ...request });
-  });
-}
+interface Status { readonly at?: number | null; readonly since?: number | null; readonly now?: number; readonly trouble?: string | null }
+interface Saved { readonly at: number; readonly text: string }
 
 function clock(at: number, now: number) {
   const [day, today] = [new Date(at), new Date(now)], two = (n: number) => String(n).padStart(2, "0");
@@ -46,17 +23,29 @@ export default node({
   outputs: { text: output(string(), "The whole text found there.") },
   restart: ["file"],
   async execute({ file, every }) {
-    if (!file?.trim()) return null;
-    const path = file.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
-    const { text, next, trouble, ...rest } = await ask({ source, every: every ?? null, again: again(), exporting: exporting() });
-    if (next !== null) againIn(next);
-    const state = { ...rest, trouble: trouble && (!web ? fileFault(trouble, path) : typeof trouble === "string" ? trouble : trouble.message) };
-    report(state);
-    if (text === null) throw state.trouble;
-    if (state.trouble && state.at !== null) warn(`The text of ${web ? shortAddress(path) : path} is from ${clock(state.at, state.now)}. ${state.trouble}`);
-    return { text };
+    if (!file) return null;
+    const web = isAddress(file), key = "Text from " + file, now = Date.now();
+    if (web) response(every ?? 600);
+    let saved: Saved | null = null, trouble: string | null = null;
+    try {
+      const bytes = read(file);
+      if (!bytes) return null;
+      const { charset, issue } = response();
+      trouble = issue ?? null;
+      if (!trouble) {
+        saved = { text: decode(bytes, charset), at: now };
+        if (web) keep(key, saved);
+      }
+    } catch (error) {
+      trouble = String(error);
+    }
+    if (!saved && web) saved = keep<Saved>(key);
+    report({ at: saved?.at ?? null, since: trouble ? now : null, now, trouble });
+    if (!saved) throw trouble;
+    if (trouble) warn(`The text of ${shortAddress(file)} is from ${clock(saved.at, now)}. ${trouble}`);
+    return { text: saved.text };
   },
-  display(context, { at = null, since = null, now = 0, trouble = context.error }: Partial<Omit<Answer, "text" | "next" | "trouble">> & { readonly trouble?: string | null }) {
+  display(context, { at = null, since = null, now = 0, trouble = context.error }: Status) {
     const { ports, busy, outputs } = context, { mint, amber, red, low } = instruments;
     const file = (instruments.sample(context, "file") ?? "").trim(), text = outputs.text, web = isAddress(file), typed = !ports.file.connected;
     const failed = !!file && !busy && !!trouble;

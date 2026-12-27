@@ -1,6 +1,6 @@
 use crate::common::{self, graph};
 use crate::{patience::until, shown::look};
-use gemma::{Engine, Graph, LiveGraph, Presenter, devices::News};
+use gemma::{Engine, Graph, LiveGraph, Presenter};
 use serde_json::json;
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -108,12 +108,9 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
 #[test]
 fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_stop() {
     let _turn = alone();
-    let nodes =
-        json!({"t":{"kind":"clock"},"w":{"kind":"work","inputs":{"n":"t.n"}},"k":{"kind":"knob"}});
+    let nodes = json!({"t":{"kind":"clock"},"w":{"kind":"work","inputs":{"n":"t.n"}}});
     let clock = CLOCK.replace("performance.now()", "performance.now() + 2000");
-    let knob = "export default { outputs: { n: number() },
-        connect({ watch }) { watch('Knob', () => { for (;;); }); } };";
-    let kinds = [("clock", clock.as_str()), ("work", WORK), ("knob", knob)];
+    let kinds = [("clock", clock.as_str()), ("work", WORK)];
     let mut live = live(100, &kinds, &graph(nodes));
     let start = Instant::now();
     live.advance_to(ms(0), 1).unwrap();
@@ -124,8 +121,6 @@ fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_st
         runs(&mut live, "w") > first
     });
     assert!(start.elapsed() > ms(600));
-    let turned = News("Knob".into(), json!(1), None);
-    assert!(live.touch(&[turned]).is_err());
     let at = tick.next_multiple_of(100) + 100;
     live.advance_to(ms(at), 100).unwrap();
     live.refresh_at(&["t".into()], ms(at)).unwrap();

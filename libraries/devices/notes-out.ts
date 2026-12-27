@@ -1,6 +1,6 @@
-import { boolean, input, instruments, node, number, ui, type Port, setting, string } from "@gemma/core";
-import { drive } from "@gemma/core/internal.ts";
-import { channelField, channelInput, chosen, onChannel, towards, width } from "./learn.ts";
+import { boolean, input, instruments, node, number, ui, type Port, setting, string, write } from "@gemma/core";
+import { midi, small } from "./midi.ts";
+import { channelField, channelInput, chosen, onChannel, width } from "./learn.ts";
 
 const notes = (channel: number | null) => onChannel("Notes", channel);
 
@@ -11,7 +11,6 @@ export default node({
   accent: "#ffb45c",
   name: "Notes Out", description: "Play notes on a synthesizer or another program",
   tags: ["instrument", "midi", "piano", "synth", "keyboard", "pitch", "velocity", "chord", "output", "music", "drum", "send"],
-  drives: true,
   settings: { device: setting(string(), "") },
   inputs: {
     pitch: input(number({ min: 0, max: 127, step: 1 }), 60, "The pitch of the note, where 60 is middle C."),
@@ -20,10 +19,12 @@ export default node({
     channel: channelInput,
   },
   outputs: {},
-  execute({ pitch, velocity, pressed, channel, device }) {
-    const to = notes(channel);
-    if (device && to) drive(towards(to, device), pressed && pitch !== null && velocity !== null ? [[Math.round(pitch), velocity]] : []);
-    return {};
+  execute({ pitch, velocity, pressed, channel, device }, last) {
+    const wire = device ? midi(device) : null;
+    if (last.wire && last.wire !== wire) write(last.wire, null);
+    if (wire) write(wire, pressed && pitch !== null && velocity && channel !== null
+      ? Uint8Array.of(144 + (Math.floor(channel) - 1), Math.round(pitch), Math.max(1, small(velocity))) : null);
+    return { wire };
   },
   display({ config, ports: { pitch, pressed, channel } }) {
     const at = <T>(port: Port<T>, i: number) => port.all?.[i] ?? port.value, count = Math.max(1, pitch.all?.length ?? 0, pressed.all?.length ?? 0);

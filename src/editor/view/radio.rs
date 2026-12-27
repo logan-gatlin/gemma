@@ -115,6 +115,27 @@ impl Sign {
 }
 
 impl Snapshot {
+    fn sender(&self, channel: &str) -> Option<&Node> {
+        self.broadcasts
+            .get(channel)
+            .and_then(|id| self.node(id))
+            .or_else(|| self.graph.sender(channel))
+    }
+
+    fn channel(&self, name: &str) -> Option<Channel> {
+        Some(self.sender(name)?.broadcast(name))
+    }
+
+    pub(super) fn channels(&self) -> impl Iterator<Item = Channel> {
+        let extra = self
+            .broadcasts
+            .keys()
+            .filter(|name| self.graph.sender(name).is_none());
+        self.graph
+            .channels()
+            .chain(extra.filter_map(|name| self.channel(name)))
+    }
+
     fn sent(&self, channel: &str) -> Option<&Endpoint> {
         self.routes.source(self.graph.feed(channel)?)
     }
@@ -129,8 +150,8 @@ impl Editor {
         let snapshot = &self.worker.snapshot;
         let mut kinds = self.worker.library.values();
         let kind = if channel.icon.is_empty() {
-            let from = snapshot.sent(&channel.name)?;
-            self.worker.library.get(&snapshot.node(&from.node)?.kind)
+            let sender = snapshot.sender(&channel.name)?;
+            self.worker.library.get(&sender.kind)
         } else {
             kinds.find(|kind| kind.stem == channel.icon)
         };
@@ -138,7 +159,7 @@ impl Editor {
     }
 
     pub(super) fn channel_heart(&self, id: &str) -> Heart {
-        let Some(channel) = self.worker.snapshot.graph.channel(id) else {
+        let Some(channel) = self.worker.snapshot.channel(id) else {
             return Heart::default();
         };
         let icon = self.icon_of(&channel).and_then(|icon| badge(icon, INK));
@@ -170,13 +191,13 @@ impl Editor {
         let Some(name) = spec.config[wave].as_str() else {
             return Some(Sign::choose());
         };
-        let graph = &self.worker.snapshot.graph;
-        let channel = graph.channel(name).unwrap_or_else(|| Channel {
+        let snapshot = &self.worker.snapshot;
+        let channel = snapshot.channel(name).unwrap_or_else(|| Channel {
             name: name.to_owned(),
             ..Channel::default()
         });
         let mut sign = self.sign_of(&channel);
-        let sender = graph.sender(name);
+        let sender = snapshot.sender(name);
         if sender.is_none_or(|sender| wave == TRANSMITS && sender.id != id) {
             sign.lost = true;
             sign.color = DEAD;

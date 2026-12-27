@@ -12,11 +12,10 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 const TELLER: &str = "import { read } from '@gemma/core';
-import { openLive } from '@gemma/core/internal.ts';
 export default {
     settings: { device: setting(string(), '') }, outputs: { number: number() },
     execute({ device }) {
-        const picture = device.startsWith('camera:') ? read(device) : openLive(device)?.picture;
+        const picture = read('camera:' + device);
         if (!picture) return null;
         const light = picture.data, row = 8 * picture.width;
         return { number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 4 * i + 2)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
@@ -142,10 +141,10 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
         if on {
             show.until(|seen| *seen == Ok(Some(number)));
         } else {
-            show.gone(device.trim_start_matches("camera:"));
+            show.gone(device);
         }
     };
-    for device in ["Paper", "camera:Beam"] {
+    for device in ["Paper", "Beam"] {
         send(device, 5, false);
         send(device, 5, true);
         send(device, 9, true);

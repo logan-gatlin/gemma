@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{Endpoint, Graph, NodeGroup, depth_first, on_air};
+use super::{Endpoint, Graph, NodeGroup, depth_first};
 
 struct Link {
     from: usize,
@@ -56,18 +56,8 @@ impl Graph {
             *spots.entry((node, port)).or_insert(next)
         };
 
-        let sent = self.nodes.iter();
-        let sent: HashMap<_, _> = sent
-            .filter_map(|node| Some((node.transmits()?, &*node.id)))
-            .collect();
-        let mut heard: Vec<_> = self
-            .nodes
-            .iter()
-            .filter_map(|node| Some((node.receives()?, &*node.id)))
-            .collect();
-        heard.sort_unstable();
         let (late, cables): (Vec<_>, Vec<_>) = self.connections.iter().partition(|wire| wire.late);
-        let mut links = Vec::with_capacity(cables.len() + heard.len());
+        let mut links = Vec::with_capacity(cables.len());
         for wire in cables {
             let to = starts.get(&wire.to.node).unwrap_or(&wire.to.node);
             links.push(Link {
@@ -75,15 +65,6 @@ impl Graph {
                 to: spot(to, &*wire.to.port),
                 end: wire.to.clone(),
             });
-        }
-        for (channel, id) in heard {
-            if let Some(sender) = sent.get(channel) {
-                links.push(Link {
-                    from: spot(sender, ""),
-                    to: spot(id, ""),
-                    end: on_air(id),
-                });
-            }
         }
         let late = late.into_iter().map(|wire| wire.to.clone());
         late.chain(closing(links, spots.len())).collect()

@@ -145,29 +145,17 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
             tell.send(head.contains("if-none-match: \"1\"")).unwrap();
         }
     });
-    let gone = format!("http://127.0.0.1:9/{}", std::process::id());
-    let texts = dirs::cache_dir().unwrap().join("gemma/texts");
-    let last = |source: &str| {
-        let name = Sha256::digest(source);
-        texts.join(
-            name.iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>(),
-        )
-    };
-    std::fs::create_dir_all(&texts).unwrap();
-    std::fs::write(last(&gone), "before").unwrap();
     let mut engine = Engine::new().unwrap();
     engine.register("load", library_node("load")).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({"nodes":{
-        "load":{"kind":"load","settings":{"file":address,"every":1}},
-        "gone":{"kind":"load","settings":{"file":gone}}
+        "load":{"kind":"load","settings":{"file":address,"every":1}}
     }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
+    let start = std::time::Instant::now();
     let mut requests = vec![];
     until(|| {
-        live.step().unwrap();
+        live.advance_to(start.elapsed(), 1).unwrap();
         requests.extend(asked.try_iter());
         let shown = shown::look(&mut live, &["load".into()], None);
         let card = shown.displays["load"].to_string();
@@ -178,21 +166,28 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
         }
     });
     assert_eq!(requests, [false, true, true]);
+    live.refresh(&["load".into()]).unwrap();
+    assert_eq!(live.results()["load"]["text"], "one");
+    drop(live);
+    let mut engine = Engine::new().unwrap();
+    engine.register("load", library_node("load")).await.unwrap();
+    let mut live = engine.live(&graph).unwrap();
     until(|| {
         live.step().unwrap();
-        live.refresh(&["load".into(), "gone".into()]).unwrap();
-        !live.results()["gone"]["text"].is_null()
+        live.refresh(&["load".into()]).unwrap();
+        live.results()["load"]["text"] == "one"
     });
-    assert_eq!(live.results()["load"]["text"], "one");
-    assert_eq!(live.results()["gone"]["text"], "before");
-    let shown = shown::look(&mut live, &["gone".into()], None);
-    let card = shown.displays["gone"].to_string();
-    assert!(card.contains("does not answer"), "{card}");
-    assert_eq!(std::fs::read_to_string(last(&address)).unwrap(), "one");
-    for source in [&address, &gone] {
-        std::fs::remove_file(last(source)).unwrap();
-    }
     assert!(live.errors().is_empty());
+    let key = Sha256::digest(format!("Text from {address}"));
+    let path = dirs::cache_dir().unwrap().join("gemma/kept");
+    std::fs::remove_file(
+        path.join(
+            key.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        ),
+    )
+    .unwrap();
 }
 
 #[tokio::test]

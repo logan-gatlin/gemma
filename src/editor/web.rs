@@ -123,12 +123,8 @@ impl Weave {
 
 impl Editor {
     pub(super) fn pictured(&self) -> Option<Endpoint> {
-        let (graph, library) = (&self.worker.snapshot.graph, &self.worker.library);
-        let hangs = |kind: &str| {
-            let kind = library.get(kind);
-            kind.is_some_and(|kind| kind.metadata.window.is_some())
-        };
-        page::picture(graph, &self.worker.snapshot.interfaces, hangs).ok()?
+        let snapshot = &self.worker.snapshot;
+        page::picture(&snapshot.graph, &snapshot.interfaces).ok()?
     }
 
     pub(super) fn plan_web(&self, from: Endpoint, photo: Option<Photo>, room: u32) -> Weave {

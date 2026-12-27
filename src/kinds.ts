@@ -8,12 +8,12 @@ interface Now {
   readonly config: Config; readonly values: Config; readonly locals: Config; readonly wants: Table<Kind>; readonly facts: Facts; judge(name: string, value: unknown): Verdict | null;
 }
 type Written = Partial<Omit<Def, "name">> & {
-  readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly channel?: string; readonly instead?: Table<readonly string[]>;
+  readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly instead?: Table<readonly string[]>;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
   downloads?(): Def["assets"];
 };
 
-export default (api: Shared & Values) => {
+export default (api: Shared & Values & { onAir(name: string): Kind | undefined }) => {
   "use strict";
   const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
@@ -46,7 +46,7 @@ export default (api: Shared & Values) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "actions", "execute", "connect", "inFilm", "speaker", "drives", "saves", "downloads", "channel", "heavy", "restart", "ahead", "instead", "window", "camera", "types",
+    "display", "actions", "execute", "speaker", "saves", "downloads", "heavy", "restart", "ahead", "instead", "types",
   ];
 
   function checkKey(key: string) {
@@ -69,7 +69,6 @@ export default (api: Shared & Values) => {
     <path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
   </svg>`;
 
-  const waves = ["transmits", "receives"];
 
   function bare(kind: Kind): Kind {
     const { min, max, step, unit, span, names, rows, language, hint, help, address, save, ...rest } = kind, { items, optional, fields, mesh, union } = rest;
@@ -108,7 +107,6 @@ export default (api: Shared & Values) => {
 
   const barred: Table<string> = {
     speaker: "an async execute can't play a sound. Connect a Speaker node to an output instead",
-    drives: "an async execute can't move a control. Connect a node without async to an output, and let that one do it",
     saves: "an async execute has no saver. Connect a Save node to an output instead",
   };
 
@@ -130,6 +128,7 @@ export default (api: Shared & Values) => {
       if (!asked && watch.node?.display && !watch.node.step.wired.has(name)) return;
       return types[name].literal === null ? undefined : named(types[name]);
     }
+    if (name.startsWith("channel:")) return api.onAir(name);
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
   }
 
@@ -278,6 +277,7 @@ export default (api: Shared & Values) => {
       }
       if (!covered) values[name] = config[name];
     }
+    for (const [name, kind] of Object.entries(given)) if (name.startsWith("channel:")) types[name] = kind;
     for (const [name, slot, covered] of inOrder(ports.settings, known.settings, known.order.settings)) if (!covered || !Object.hasOwn(ports.inputs, name)) open(name, slot, covered);
     const inputs = inOrder(ports.inputs, known.inputs, known.order.inputs), order: string[] = [];
     const add = (name: string, slot: Slot, covered: boolean, called?: string) => {
@@ -334,16 +334,10 @@ export default (api: Shared & Values) => {
       inputs = {},
       outputs = {},
       execute = () => null,
-      connect,
-      inFilm,
       display = null,
       speaker = false,
-      drives = false,
       saves = false,
       downloads = () => [],
-      window,
-      camera,
-      channel,
       heavy,
       restart = [],
       ahead,
@@ -360,39 +354,29 @@ export default (api: Shared & Values) => {
       fail("accent", "expected #RRGGBB");
     if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
       fail("tags", "expected a list of non-empty strings");
-    for (const [flag, value] of Object.entries({ speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
+    for (const [flag, value] of Object.entries({ speaker, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
-    if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
-    if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
     if (ahead !== undefined && typeof ahead !== "string") fail("ahead", "expected the name of an input");
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
-    if (connect !== undefined && typeof connect !== "function") fail("connect", "expected a function");
-    if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
-      fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
     if (background) for (const flag in barred) if ((definition as Table<unknown>)[flag]) fail(flag, barred[flag]);
-    if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
     if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
     if (restart.length && !background) fail("restart", "only an async execute can be stopped");
     if (heavy !== undefined) {
       if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || connect !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+      if (background || speaker || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
     }
     if (display !== null && typeof display !== "function") fail("display", "expected a function that gives the card");
-    const taken = waves.find(wave => typeof settings === "object" && Object.hasOwn(settings, wave));
-    if (taken) fail(taken, `only a node with channel: "${taken}" has this setting, and it gets it by itself`);
-    if (channel !== undefined && !waves.includes(channel)) fail("channel", "expected \"transmits\" or \"receives\"");
-    const wave = Object.fromEntries((channel === "transmits" ? [channel, "description", "icon", "category"] : channel ? [channel] : []).map(key => [key, core.setting(core.string())]));
     const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
       if (typeof handler !== "function") fail(path, "expected an action handler");
       return handler;
     });
     const open = typeof settings === "function" || typeof inputs === "function";
     function declaring<T>(given: Config | ((values: Config) => Config), form: Form): (values: Config) => T {
-      const whole = (ports: Config) => portsOf(form === "setting" ? { ...wave, ...ports } : ports, form) as T;
+      const whole = (ports: Config) => portsOf(ports, form) as T;
       if (typeof given === "function") return values => whole(given(values));
       const ports = whole(given);
       return () => ports;
@@ -403,7 +387,7 @@ export default (api: Shared & Values) => {
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), display, actions, accent, speaker, drives, saves, window, camera, ahead,
+      execute, display, actions, accent, speaker, saves, ahead,
       background, heavy, restart, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
@@ -414,17 +398,13 @@ export default (api: Shared & Values) => {
     return JSON.stringify({
       name: within({ ...facts, read: heard.types }, () => titled(def, config)) ?? (typeof name === "string" ? name.trim() : kind),
       name_is_default: definition.name === undefined,
-      connected: connect !== undefined,
       speaker,
-      drives,
       saves,
       ahead,
       instead,
-      camera: camera !== undefined,
       downloads: downloaded.length > 0,
       config,
       choices: choicesOf(Object.keys(config).map(key => [key, slots[key].kind])),
-      window: window?.monitor,
       description,
       tags: tags.map((tag) => tag.trim()),
       icon: icon.trim(),

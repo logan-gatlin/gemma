@@ -1,5 +1,5 @@
 import { instruments, node, number, output, ui } from "@gemma/core";
-import { arrived, clamp } from "@gemma/core/internal.ts";
+import { frameRate, clamp } from "@gemma/core/internal.ts";
 
 const width = 212, height = 112, left = 12, span = width - 2 * left, strip = 40, usual = 60, most = 120;
 
@@ -21,10 +21,6 @@ export default node({
   </svg>`,
   accent: "#7bbcff",
   outputs: { rate: output(number(), "How many new pictures are shown each second, or the frame rate of the film in a film.") },
-  connect({ watch, emit }) {
-    watch("Frame rate", (rate: number) => emit({ rate }));
-  },
-  inFilm: true,
-  execute: () => arrived() ?? { rate: usual },
+  execute: () => ({ rate: frameRate() || usual }),
   display: ({ outputs }) => [instruments.mount(ui.fixed(width, height, face(outputs.rate ?? usual)), {}, { rate: 21 })],
 });

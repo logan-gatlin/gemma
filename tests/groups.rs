@@ -26,13 +26,11 @@ const ABOVE: &str = "export default {
     execute: ({ a, b }) => ({ result: a > b }),
 }";
 
-const SENDER: &str = "export default {
-    channel: 'transmits', inputs: { value: union(any(), array(any())) }, outputs: {},
-    execute: () => ({}),
+const SENDER: &str = "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: union(any(), array(any())) }, outputs: {},
+    execute({ transmits, value }) { if (transmits) write('channel:' + transmits, value); },
 }";
-const RECEIVER: &str = "export default {
-    channel: 'receives', inputs: { value: union(any(), array(any())) }, outputs: { value: any() },
-    execute: ({ value }) => ({ value: value ?? null }),
+const RECEIVER: &str = "import { read } from '@gemma/core'; export default { settings: { receives: setting(string()) }, outputs: { value: any() },
+    execute: ({ receives }) => ({ value: receives ? read('channel:' + receives) : null }),
 }";
 
 fn engine() -> Engine {
@@ -58,9 +56,7 @@ fn engine() -> Engine {
 fn a_setting_makes_no_channel_by_its_name_alone() {
     let mut engine = Engine::new().unwrap();
     let node = "export default { settings: { receives: setting(number(), 3) }, }";
-    let error = engine.register_at("board", node, None).unwrap_err();
-    let error = error.to_string();
-    assert!(error.contains(r#"channel: "receives""#), "{error}");
+    engine.register_at("board", node, None).unwrap();
 }
 
 fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeGroup {
@@ -147,13 +143,17 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
         ["second", "value", "end", "value"],
     ];
     air.connections.extend(wires.map(wire));
-    let sent = engine.compile(&air).unwrap().run().unwrap();
+    let mut plan = engine.compile(&air).unwrap();
+    let sent = plan.run().unwrap();
+    assert_eq!(sent["second"]["value"], 2);
+    let sent = plan.run_at(ms(20)).unwrap();
+    drop(plan);
     assert_eq!(sent["twice"], results["twice"]);
     assert_eq!(sent["end"]["value"], 32);
     for receiver in ["first", "second"] {
         let source = air.routes().unwrap();
         let source = source.source(&port(receiver, "value")).cloned();
-        assert_eq!(source, Some(port("sum", "total")));
+        assert_eq!(source, Some(port(receiver, "value")));
     }
     for sender in &mut air.nodes[2..4] {
         sender.retune(|_| None);

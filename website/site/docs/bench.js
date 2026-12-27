@@ -1,3 +1,4 @@
+import { follow, unpack } from "../../../page/facts.js";
 import { Cable } from "./cables.js";
 import { boundTo, el, make, painter, patch } from "./card.js";
 import { Desk } from "./engine/desk.js";
@@ -18,7 +19,7 @@ export function measure(text, size, bold) {
   return wide.get(key);
 }
 
-const running = new Set();
+const running = new Set(), { facts, news } = follow(running, bench => bench.bed);
 let last = 0, frame = 0;
 function turn(now) {
   const spent = Math.min(0.1, Math.max(0, now - last) / 1000);
@@ -81,7 +82,7 @@ function coreOf(said) {
   return /"([\w$]+)"/.exec(said)?.[1] ?? /^(?:inputs|config|outputs|previous)\.([\w$]+)$/.exec(said)?.[1];
 }
 
-const ENDLESS = /^Endless/, SWINGS = /^(Pitch bend|Left stick|Right stick)/, LACKS = /^(This page has no|A web page can.t) /;
+const LACKS = /^(This page has no|A web page can.t) /;
 const lacking = desk => [...Object.values(desk.errors), ...Object.values(desk.displays).map(({ error }) => error)].find(error => LACKS.test(error ?? ""));
 
 export class Bench {
@@ -90,7 +91,7 @@ export class Bench {
     this.stand();
     hands(this, this.fit);
     this.linked();
-    new ResizeObserver(() => this.fitted()).observe(this.bed);
+    new ResizeObserver(() => { this.fitted(); this.tell(); }).observe(this.bed);
     benches.add(this);
   }
 
@@ -183,6 +184,7 @@ export class Bench {
     this.written();
     this.waking();
     this.paint();
+    this.tell();
     if (this.desk && this.visible !== false) run(this);
     this.judged();
   }
@@ -278,7 +280,9 @@ export class Bench {
     this.dirty = false;
     try {
       desk.time = this.clock;
+      const controls = desk.outside?.controls;
       await desk.play();
+      if (this.desk === desk && desk.outside.controls.some(name => !controls?.includes(name))) this.tell();
       if (this.playing && desk.went.time < this.clock - 0.2) this.clock = desk.went.time;
       if (this.desk === desk) this.paint();
     } catch (error) {
@@ -505,12 +509,13 @@ export class Bench {
   }
 
   outer({ pages = [], controls = [], driven = [], files = [] } = {}) {
+    controls = controls.filter(control => !Object.hasOwn(facts, control));
     const saves = /\bsaves\s*:/.test(this.code), [path = "File", words = "not written yet"] = files.at(-1) ?? [];
     if (!pages.length && !controls.length && !driven.length && !saves) return false;
     const gone = (name, said) => el("span", { class: "value" }, el("b", null, name), " ", said);
     return el("div", null, el("dt", null, "Outside"), el("dd", null,
       pages.map(page => el("button", { type: "button", class: "value", "data-knock": page }, el("b", null, "Open"), " ", page.replace("http://", ""))),
-      controls.map(control => el("label", { class: "value turn" }, el("b", null, control), ENDLESS.test(control) ? [["-0.05", "−"], ["0.05", "+"]].map(([by, sign]) => el("button", { type: "button", "data-turn": control, "data-by": by, "aria-label": by > 0 ? "Turn right" : "Turn left" }, sign)) : el("input", { type: "range", min: SWINGS.test(control) ? "-1" : "0", max: "1", step: "0.01", value: "0", "data-turn": control }))),
+      controls.map(control => el("label", { class: "value turn" }, el("b", null, control), el("input", { type: "range", min: "0", max: "1", step: "0.01", value: "0", "data-turn": control }))),
       pages.length > 0 && gone("It says", this.heard?.[1] ?? "nothing yet"), driven.map(([control, value]) => gone(control, value)), saves && gone(path, words)));
   }
   async knock(page) {
@@ -519,7 +524,13 @@ export class Bench {
     this.heard = [page, said];
     this.dirty = true;
   }
-  async turned(control, value) {
+  tell(wheel) {
+    const controls = this.desk?.outside?.controls;
+    if (!controls?.some(name => Object.hasOwn(facts, name))) return;
+    const changes = news(this.bed, [this.bed.clientWidth * devicePixelRatio, this.bed.clientHeight * devicePixelRatio], controls, this.desk.touched ??= {}, wheel);
+    for (const [name, value] of Object.entries(changes)) this.supply(name, unpack(name, value));
+  }
+  async supply(control, value) {
     await call("turn", this.desk.stage, control, value);
     this.dirty = true;
   }
@@ -645,12 +656,11 @@ export class Bench {
     scroller.addEventListener("click", event => { if (thumb.matches) point(event); });
     scroller.addEventListener("pointerleave", () => { this.over = undefined; clear(); });
     this.told.addEventListener("click", event => {
-      const chip = event.target.closest("[data-feed]"), page = event.target.closest("[data-knock]"), step = event.target.closest("[data-by]");
+      const chip = event.target.closest("[data-feed]"), page = event.target.closest("[data-knock]");
       if (chip) this.feeding(chip.dataset.feed);
       if (page && this.desk) this.knock(page.dataset.knock);
-      if (step && this.desk) this.turned(step.dataset.turn, { by: +step.dataset.by });
     });
-    this.told.addEventListener("input", ({ target }) => { if (target.dataset.turn && this.desk) this.turned(target.dataset.turn, +target.value); });
+    this.told.addEventListener("input", ({ target }) => { if (target.dataset.turn && this.desk) this.supply(target.dataset.turn, +target.value); });
     this.fit.addEventListener("click", ({ target }) => {
       const jack = target.closest('.jack[data-side="input"]');
       if (jack && !target.closest(".entry")) this.feeding(jack.dataset.port);

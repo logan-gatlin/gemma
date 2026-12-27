@@ -1,5 +1,5 @@
-import { instruments, node, number, output, ui, setting } from "@gemma/core";
-import { arrived, clamp } from "@gemma/core/internal.ts";
+import { instruments, node, number, output, ui, setting, read } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 type Place = readonly [at: number, most: number, window: number, section: number, long: number, scene: number, high: number, inset: number, stuck: number];
 const { amber, dim, glass, jack, low, mint } = instruments;
@@ -34,9 +34,10 @@ export default node({
     page: output(number(), "How far down the page is, from 0 to 1."),
     position: output(number(), "How far down the page is, in pixels."),
   },
-  connect: ({ watch, emit }) => { watch("Scroll", (page: Place) => emit(scrolled(page))); },
-  inFilm: true,
-  execute: ({ page }) => arrived() ?? scrolled(drawn(page)),
+  execute({ page }) {
+    const at = read("page:Scroll");
+    return scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(page));
+  },
   actions: {
     move: ({ y }) => ({ page: Math.round(1000 * clamp((y - top - tall / pages / 2) / (tall - tall / pages))) / 1000 }),
   },

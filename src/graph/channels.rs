@@ -1,9 +1,7 @@
-use std::collections::{HashMap, HashSet};
-
 use indexmap::IndexSet;
 use serde_json::Value;
 
-use super::{Endpoint, Graph, GraphError, Node, Settings, groups::Feed};
+use super::{Endpoint, Graph, Node, Settings};
 use crate::Interface;
 
 pub const TRANSMITS: &str = "transmits";
@@ -68,6 +66,20 @@ impl Node {
             }
         }
     }
+
+    pub fn broadcast(&self, name: &str) -> Channel {
+        let settings = &self.config;
+        let word = |key: &str| {
+            let word = settings.get(key).and_then(Value::as_str);
+            word.unwrap_or_default().to_owned()
+        };
+        Channel {
+            name: name.to_owned(),
+            description: word("description"),
+            icon: word("icon"),
+            category: word("category"),
+        }
+    }
 }
 
 impl Graph {
@@ -77,17 +89,7 @@ impl Graph {
     }
 
     pub fn channel(&self, name: &str) -> Option<Channel> {
-        let settings = &self.sender(name)?.config;
-        let word = |key: &str| {
-            let word = settings.get(key).and_then(Value::as_str);
-            word.unwrap_or_default().to_owned()
-        };
-        Some(Channel {
-            name: name.to_owned(),
-            description: word("description"),
-            icon: word("icon"),
-            category: word("category"),
-        })
+        Some(self.sender(name)?.broadcast(name))
     }
 
     pub fn sender(&self, channel: &str) -> Option<&Node> {
@@ -111,35 +113,5 @@ impl Graph {
         let sent = own.filter_map(|own| Some((own, own.transmits()?)));
         let sent = sent.filter(|(own, name)| self.sender(name) == Some(own));
         sent.flat_map(|(_, name)| self.receivers(name))
-    }
-
-    pub(super) fn heard(
-        &self,
-        arriving: &HashMap<&Endpoint, &Endpoint>,
-        late: &HashSet<Endpoint>,
-    ) -> Result<HashMap<Endpoint, Feed>, GraphError> {
-        let mut sent = HashMap::new();
-        for node in &self.nodes {
-            if let Some(channel) = node.transmits() {
-                let end = on_air(&node.id);
-                let from = arriving.get(&end).copied().cloned();
-                let late = late.contains(&end);
-                sent.insert(channel, Feed { from, late });
-            }
-        }
-        let mut heard = HashMap::new();
-        for node in &self.nodes {
-            let Some(channel) = node.receives() else {
-                continue;
-            };
-            let end = on_air(&node.id);
-            if arriving.contains_key(&end) {
-                return Err(GraphError::UnknownInput(end));
-            }
-            let mut feed = sent.get(channel).cloned().unwrap_or_default();
-            feed.late |= late.contains(&end);
-            heard.insert(end, feed);
-        }
-        Ok(heard)
     }
 }

@@ -295,6 +295,7 @@ export default (api: Shared) => {
     if (lists.isTable(value)) return points(lists.short(value).points, undefined, value.length);
     if (lists.isPacked(value)) return shapeIn(value);
     if (lists.isTyped(value)) return lists.isColumn(value) ? array(number(), value.length) : any();
+    if (value instanceof Print) return any();
     if (!Array.isArray(value)) return struct(mapRecord(value as Table<unknown>, "value", valueShape));
     const kinds = value.map(item => isScalar(item) ? loosely(item) : valueShape(item)), [first = any()] = kinds;
     return value.length > 1 && value.length < 5 && value.every(Number.isFinite) ? vector(value.length) : array(kinds.every(kind => sameValue(kind, first)) ? first : any(), value.length);

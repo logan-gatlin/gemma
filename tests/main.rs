@@ -18,7 +18,6 @@ mod hand;
 mod image_file;
 mod images;
 mod instances;
-mod io;
 mod items;
 mod limits;
 mod lists;

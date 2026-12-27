@@ -1,43 +1,13 @@
 import { array, boolean, input, instruments, node, number, output, ui, type Tools, setting, string, typeOf } from "@gemma/core";
-import { arrived } from "@gemma/core/internal.ts";
+import { played } from "./midi.ts";
 import { learn, parted, plate, width } from "./learn.ts";
 
 interface Voice { pitch: number; velocity: number; pressed: boolean; since: number }
-type Lists = ReturnType<typeof lists>;
-type Struck = readonly [pitch: number, velocity: number];
 const { amber, dim } = instruments;
 const wish = { part: "Notes" };
 const still = (): Voice => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = (voices: readonly Voice[]) => ({ pitch: voices.map(voice => voice.pitch), velocity: voices.map(voice => voice.velocity), pressed: voices.map(voice => voice.pressed) });
 const earlier = (a: Voice, b: Voice) => (Number(a.pressed) - Number(b.pressed) || a.since - b.since) <= 0 ? a : b;
-
-function player(emit: (values: Lists) => void) {
-  let voices: Voice[] = [], held: readonly Struck[] = [], time = 0;
-  const show = () => emit(lists(voices));
-  const sounds = (list: readonly Struck[], pitch: number) => list.some(([other]) => other === pitch);
-  function play(notes: readonly Struck[]) {
-    for (const voice of voices)
-      if (voice.pressed && !sounds(notes, voice.pitch)) Object.assign(voice, { velocity: 0, pressed: false, since: ++time });
-    const fresh = notes.filter(([pitch]) => !sounds(held, pitch));
-    held = notes;
-    for (const [pitch, velocity] of voices.length ? fresh : []) {
-      const voice = voices.reduce(earlier);
-      if (voice.pressed) {
-        Object.assign(voice, { velocity: 0, pressed: false });
-        show();
-      }
-      Object.assign(voice, { pitch, velocity, pressed: true, since: ++time });
-    }
-    show();
-  }
-  function resize(count: number) {
-    const first = !voices.length, notes = held;
-    voices = Array.from({ length: count }, (_, i) => voices[i] ?? still());
-    if (first) held = [];
-    play(notes);
-  }
-  return { play, resize };
-}
 
 const strip = <T>(output: string, values: readonly T[], paint: (p: Tools, value: T, x: number, wide: number, i: number) => void) => ui.ports(instruments.screen(26, p => {
   const wide = (width - 8) / values.length;
@@ -61,17 +31,22 @@ export default node({
       pressed: output(array(boolean(), count), "Whether each note is still held."),
     };
   },
-  connect({ config, watch, emit }) {
-    const { play, resize } = player(emit);
-    if (config.keyboard) watch(config.keyboard, play);
-    return ({ inputs: { count } }) => {
-      if (count !== null) resize(Math.floor(count));
-    };
-  },
-  inFilm: ({ config }) => !config.keyboard,
-  execute({ count }) {
+  execute({ count, keyboard }, last) {
     if (count === null) return null;
-    return arrived() ?? lists(Array.from({ length: Math.floor(count) }, still));
+    const same = keyboard === last.keyboard;
+    const voices: Voice[] = Array.from({ length: Math.floor(count) }, (_, i) => same && last.voices?.[i] ? { ...last.voices[i] } : still());
+    let time = last.time ?? 0;
+    const [part, device] = parted(keyboard);
+    if (device && voices.length) played(part, device, (_, kind, pitch, velocity) => {
+      const all = kind === 11 && (pitch === 120 || pitch === 123);
+      if (kind === 8 || kind === 9 && !velocity || all) {
+        for (const voice of voices) if (voice.pressed && (all || voice.pitch === pitch)) Object.assign(voice, { pressed: false, velocity: 0, since: ++time });
+      } else if (kind === 9) {
+        const voice = voices.find(voice => voice.pressed && voice.pitch === pitch) ?? voices.reduce(earlier);
+        Object.assign(voice, { pitch, pressed: true, velocity: velocity / 127, since: ++time });
+      }
+    });
+    return { ...lists(voices), voices, time };
   },
   display({ config, outputs }) {
     const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];

@@ -1158,7 +1158,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     let framed =
         |color: [u8; 4]| Some([[0, 0, 0, 255], color, color, [0, 0, 0, 255]].map(|c| [c; 4]));
     let mut live = engine.live(&showing(json!([1, 0, 0, 1]))).unwrap();
-    let size = json!({"screen": {"width": 4, "height": 4}});
+    let size = json!({"screen": {"width": 4, "height": 4, "name": "Left"}});
     let window = Window::open(&live.windows(&size).unwrap()["screen"]);
     let read = |number| window.read(number);
     assert_eq!(read(1), framed([255, 0, 0, 255]));

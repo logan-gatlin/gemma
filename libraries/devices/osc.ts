@@ -1,7 +1,7 @@
-import { any, input, node, output, string, ui } from "@gemma/core";
+import { any, input, node, output, string, ui, read } from "@gemma/core";
 import { learn, plate } from "./learn.ts";
 import { isPort, noPort, portInput, ports as numbers, slashed } from "./network.ts";
-import { words } from "./osc-message.ts";
+import { unpack, words } from "./osc-message.ts";
 
 const portOf = (n: number | null) => n === null ? null : Math.floor(n);
 
@@ -17,17 +17,15 @@ export default node({
     port: portInput(8000, "The network port to listen on."),
   },
   outputs: { value: output(any(), "What the last message said.") },
-  connect({ watch, emit, complain }) {
-    let stop: (() => void) | undefined, now: string | null | undefined;
-    return ({ inputs: { address, port: given } }) => {
-      const port = portOf(given), wrong = port !== null && !isPort(port);
-      const next = address === null || port === null || wrong ? null : `${slashed(address)} on port ${port}`;
-      complain(wrong ? noPort : null);
-      if (next === now) return;
-      stop?.();
-      now = next;
-      stop = next ? watch(next, value => emit({ value })) : undefined;
-    };
+  execute({ address, port: given }, last) {
+    const port = portOf(given);
+    if (address === null || port === null || !isPort(port)) return { value: null, error: port !== null && !isPort(port) ? noPort : null };
+    let value = last.pulse ? false : last.address === address && last.port === given ? last.value ?? null : null, pulse = false;
+    for (const packet of read(`udp:${port}`) ?? []) unpack(packet, slashed(address), parts => {
+      pulse = !parts.length;
+      value = pulse || (parts.length === 1 ? parts[0] : parts);
+    });
+    return { value, pulse, error: null };
   },
   display({ ports, outputs }) {
     const { address } = ports, port = portOf(ports.port.value), value = outputs.value ?? null;

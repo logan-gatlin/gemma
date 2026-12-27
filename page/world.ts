@@ -1,3 +1,4 @@
+import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Canvas, Clocks, Core, Disk, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
@@ -13,16 +14,16 @@ export interface Kit {
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
 export interface Scene { readonly kinds: Table<number>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
-interface Outlook extends Pick<Disk, "opened"> { readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; drives?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
-interface Home extends Outlook { resolve(path: string): string }
+interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
+interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
-interface Went { readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly driven: readonly Table<unknown>[] }
+interface Went { readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
 interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
-const VALUE = "Page value ", FACTS = ["Frame rate", "Page area", "Pointer", "Preferences", "Scroll"], longest = 90_000, patience = 12;
+const VALUE = "page:", FACTS = ["mouse:"], longest = 90_000, patience = 12;
 const denied = {
-  openFilm: "A web page can't play films yet", openLive: "A web page can't show cameras and screens yet",
+  openFilm: "A web page can't play films yet",
   openSound: "A web page can't hear sounds yet", listen: "A web page can't hear sounds yet",
 };
 const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page can't open network sockets" : "A web page can't reach devices yet";
@@ -66,9 +67,10 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     };
     let made: ReturnType<Kit["nodes"]> | undefined;
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
+    const rehearsal = mode === "rehearsal";
     const bench = stand({
-      load: name => parts[name], core, clocks, telling: told, wall, resolve: own.resolve, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
-      graphics: file => packed().graphics[file], opened: own.opened,
+      load: name => parts[name], core, clocks, telling: told, wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
+      graphics: file => packed().graphics[file], opened: own.opened, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
     });
@@ -89,26 +91,17 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
 
   let opened = 0;
   return ({ kinds, live: [ids, entries, hz], shown }: Scene, given: Outlook) => {
-    const home = ++opened, own: Home = { ...given, resolve: path => {
+    const home = ++opened, own: Home = { ...given, inputs: new Map(), resolve: path => {
       const file = path.trim().replace(/^file:\/\//i, "");
       return /^\/(at|made)\//.test(file) ? file : `/at/${home}/${file.replace(/^\//, "")}`;
     } };
     homes.set(home, own.asset);
-    const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false }, now = new Map<string, unknown>();
-    let ready = false, late: { readonly went: Went; readonly missed: Missed } | null = null;
-    const offer = (controls: readonly string[]) => {
-      const news = controls.flatMap((control): (readonly [control: string, value: unknown, trouble: string | null])[] => now.has(control) ? [[control, now.get(control), null]] : FACTS.includes(control) || control.startsWith(VALUE) ? [] : [[control, null, refusal(control)]]);
-      if (news.length) ask(["touch", news]);
-    };
-    const drive = (said: Table<unknown>) => {
-      for (const [control, value] of Object.entries(said)) {
-        if (control.startsWith(VALUE)) own.drives?.(control.slice(VALUE.length), value);
-        else ask(["touch", [[control, null, refusal(control)]]]);
-      }
-    };
+    const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
+    let late: { readonly went: Went; readonly missed: Missed } | null = null;
     const hear = ({ controls, fresh }: Heard) => {
       own.heard?.(controls);
-      offer(fresh);
+      const refused = fresh.filter(name => !FACTS.includes(name) && !name.startsWith(VALUE));
+      if (refused.length) ask(["touch", refused.map(name => [name, null, refusal(name)] as const)]);
     };
     ask(["live", ids, entries, hz]);
     return {
@@ -117,27 +110,22 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
         homes.delete(home);
         close();
       },
-      async listen() {
-        const controls = JSON.parse(await Promise.race([ask(["listen"]) as Promise<string>, new Promise<string>(done => setTimeout(done, 100, "[]"))]));
-        ready = true;
-        hear({ controls, fresh: controls });
-      },
       touch(control: string, value: unknown) {
-        now.set(control, value);
-        if (ready) offer([control]);
+        value = unpack(control, value);
+        own.inputs.set(control, value);
+        ask(["touch", [[control, value]]]);
       },
       async advance(time: number, exact: boolean) {
         for (const end = wall() + (exact ? longest : patience); ;) {
           const rest = () => Math.max(0, end - wall());
           if (late && !await came(late.missed, rest()) && !exact && !building()) return late.went;
           await settled(rest());
-          if (!ready) await this.listen();
-          const over = !rest(), went = JSON.parse(ask(["advance", time, { limit: 1, mode: exact ? "exact" : "live", hold: exact || !over || !building() }]) as string) as Went | string;
+          const over = !rest(), went = JSON.parse(ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact || !over || !building() }]) as string) as Went | string;
           const missed = missing(), held = typeof went === "string" ? went : went.held;
           late = null;
           if (typeof went !== "string") {
             if (went.watched) hear(went.watched);
-            for (const said of went.driven) drive(said);
+            for (const [name, value] of went.published ?? []) own.publish?.(name, value);
             if (missed && held !== null) late = { went, missed };
             if (went.reached || over && !exact) return went;
           }
@@ -146,7 +134,6 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
         }
       },
       restart() {
-        ready = false;
         late = null;
         ask(["reset", []]);
       },

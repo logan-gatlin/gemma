@@ -392,10 +392,12 @@ async function handle(request: Request): Promise<Result> {
     case "aside":
       process.chdir(arg ? tmpdir() : place);
       return;
-    case "move":
+    case "move": {
+      await dispatch([op, path => moved(path, arg, value), arg, value]);
       moves.push([arg, value]);
       process.chdir(place = moved(place, arg, value));
-      return dispatch([op, path => moved(path, arg, value), arg, value]) as Result;
+      return;
+    }
     case "installUi": {
       const own = await built(arg);
       run(() => dispatch([op, own]));

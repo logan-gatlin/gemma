@@ -1,4 +1,5 @@
 import { Bun } from "../../../../page/shims.js";
+import { brief } from "./trace.js";
 
 const decoder = new TextDecoder();
 
@@ -42,7 +43,7 @@ export function outside(asset) {
     },
   };
   return {
-    pages, files, driven, controls: new Set(), live: false, programs: { save: "save", film: "film" },
+    pages, inputs: new Map(), controls: [], programs: { save: "save", film: "film" },
     office() {
       const talks = new Map(), news = [];
       return {
@@ -68,9 +69,15 @@ export function outside(asset) {
         return { port, url: new URL(url), stop() { pages.delete(url); } };
       },
     }),
+    hear({ watched, published }) {
+      if (watched) this.controls = watched.controls.filter(name => name === "mouse:" || name.startsWith("page:"));
+      for (const [name, value] of published ?? []) {
+        if (value === null) driven.delete("page:" + name);
+        else driven.set("page:" + name, brief(value));
+      }
+    },
     told() {
-      const { controls, live } = this;
-      return { live, pages: [...pages.keys()], controls: [...controls], driven: [...driven], files: [...files] };
+      return { pages: [...pages.keys()], controls: this.controls, driven: [...driven], files: [...files] };
     },
   };
 }

@@ -109,7 +109,6 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
 
 export interface SoundFile { readonly seconds: number; readonly shape: readonly number[] }
 export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
-export interface Live extends Size { readonly picture: Picture }
 export interface Heard { readonly rate: number; readonly samples: Float32Array }
 
 export interface Saver {
@@ -140,16 +139,17 @@ interface Tools {
   listen(sound: Sound | null): Heard | null;
   openSound(path: string): SoundFile | null;
   openFilm(path: string): Film | null;
-  openLive(device: string): Live | null;
+  densityOfPage(): number;
+  frameRate(): number;
+  monitor(): string | undefined;
   exporting(): boolean;
   play(sound: Sound | null, device?: string | null): void;
-  drive(control: string, value: unknown): void;
   saver(): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
-  arrived(): Remembered | null;
   signal(): AbortSignal;
   again(): boolean;
+  response(every?: number): { readonly issue?: string; readonly charset?: string };
   report(values: Table<unknown>): void;
   watchFile(path: string): string;
   againIn(seconds: number): void;
@@ -163,16 +163,17 @@ export const column = tool("column");
 export const listen = tool("listen");
 export const openSound = tool("openSound");
 export const openFilm = tool("openFilm");
-export const openLive = tool("openLive");
+export const monitor = tool("monitor");
+export const densityOfPage = tool("densityOfPage");
+export const frameRate = tool("frameRate");
 export const exporting = tool("exporting");
 export const play = tool("play");
-export const drive = tool("drive");
 export const saver = tool("saver");
 export const recorded = tool("recorded");
 export const record = tool("record");
-export const arrived = tool("arrived");
 export const signal = tool("signal");
 export const again = tool("again");
+export const response = tool("response");
 export const report = tool("report");
 export const watchFile = tool("watchFile");
 export const againIn = tool("againIn");

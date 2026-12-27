@@ -80,7 +80,7 @@
     },
     "address": {
       "settings": { "file": "http://127.0.0.1:9/weather.json?key=abc" },
-      "error": "The server does not answer"
+      "error": "127.0.0.1:9 can't be reached"
     },
     "wired": {
       "inputs": { "file": "file.text", "every": "every.value" },

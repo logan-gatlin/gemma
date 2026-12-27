@@ -119,13 +119,12 @@ class Scene {
       ...Object.entries(recorded).map(async ([id, file]) => { takes[id] = await spread(await get(file)); }),
     ]);
     if (this.closed) return;
-    const parts: Kit = { nodes, helpers, weave: <F extends Function>(_: readonly string[], text: string) => woven[String(hash(text))] as F | undefined }, world = make(plan, { parts, asset: path => inside.get(path) ?? null, recorded: takes, heard: controls => say([this.id, "watches", controls]), drives: (name, value) => this.drives(name, value), less: (kind, said) => this.less(kind, said) });
+    const parts: Kit = { nodes, helpers, weave: <F extends Function>(_: readonly string[], text: string) => woven[String(hash(text))] as F | undefined }, world = make(plan, { parts, asset: path => inside.get(path) ?? null, recorded: takes, heard: controls => say([this.id, "watches", controls]), publish: (name, value) => this.publish(name, value), less: (kind, said) => this.less(kind, said) });
     await world.awake();
     if (this.closed) return world.close();
-    for (const [control, value] of this.given) world.touch(control, value);
-    await world.listen();
     await Promise.race([this.ready, new Promise(done => setTimeout(done, soon))]);
     if (this.closed) return world.close();
+    for (const [control, value] of this.given) world.touch(control, value);
     this.world = world;
     this.time = this.first = 0.5 / world.hz;
     this.wait();
@@ -140,7 +139,7 @@ class Scene {
     this.stir();
   }
 
-  drives(name: string, value: unknown) {
+  publish(name: string, value: unknown) {
     const now = JSON.stringify(value);
     if (this.out.get(name) === now) return;
     this.out.set(name, now);

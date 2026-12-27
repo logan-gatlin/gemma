@@ -6,7 +6,6 @@ import doors from "./doors.ts";
 import envoy from "./envoy.ts";
 import film from "./film.ts";
 import helper from "./helper.ts";
-import io from "./io.ts";
 import items from "./items.ts";
 import kinds from "./kinds.ts";
 import late from "./late.ts";
@@ -15,6 +14,7 @@ import media from "./media.ts";
 import pace from "./pace.ts";
 import pages from "./pages.ts";
 import pictures from "./pictures.ts";
+import radio from "./radio.ts";
 import rows from "./rows.ts";
 import saver from "./saver.ts";
 import schemes from "./schemes.ts";
@@ -25,6 +25,6 @@ import values from "./values.ts";
 import type { Makes } from "./types.ts";
 
 export default (budget: number): Makes => ({
-  values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper,
-  addresses, envoy, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
+  values, kinds, late, media, steps, cards, simulation, background, items, sound, helper,
+  addresses, envoy, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
 });

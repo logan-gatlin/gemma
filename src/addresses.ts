@@ -2,43 +2,46 @@ import { cached, digest } from "../libraries/core/transfer.ts";
 import { fileFault } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
-import type { Doer, Errand, Fault, Given, Mode, Office, Outside, Plan, RanAt, Receipt, Reply, Schemes, Shown, Spot, Thread, Told, Trail, Values } from "./types.ts";
+import type { Doer, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Reply, Schemes, Shown, Spot, Step, Thread, Told, Trail, Values } from "./types.ts";
 
 type News = readonly [control: string, value: unknown, trouble?: string | null];
-interface Shape { readonly buttons?: readonly { readonly pressed: boolean }[]; readonly down?: boolean; readonly wheel?: number }
+interface Shape { readonly buttons?: readonly (string | { readonly pressed: boolean })[]; readonly wheel?: number }
 interface Seen { readonly stamp: string; at: number; readonly since: number; readonly first: number }
-interface Pile { readonly spot?: Spot; list: unknown[]; size: number; wheel: number; full?: boolean }
+interface Pile { readonly spot?: Spot; list: unknown[]; size: number; full?: boolean }
 interface Entry extends Source {
+  every?: Map<string, number>;
   readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string;
   readonly lent: Map<string, { readonly from: Held; readonly value: unknown }>; readonly piles: Map<string, Pile>;
 }
-interface Claims { readonly holders: Map<string, { readonly spot: Spot; readonly value: Value | null }>; top?: string; last?: Value | null; broken?: boolean }
-interface Ahead extends Claims { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[] }
-interface Goal extends Source, Claims { readonly key: string; readonly users: Map<string, number>; waits: (readonly [order: number, size: number])[]; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
-interface Loaded { readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
+interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
+interface Goal extends Source { last?: Value | null; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: (readonly [order: number, size: number])[]; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
+interface Loaded { readonly charset?: string; readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
 type Done =
   | readonly ["written", key: string, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", ...News] | readonly ["fetched", address: string, answer: Fetched];
-interface Surroundings extends Pick<Given, "clocks" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail"> {
+interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
+  readonly radio: Radio;
   readonly schemes: Schemes;
-  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; see(address: string, still: boolean): Picture | null; trouble(address: string): string | null | undefined; useDevice(): void;
+  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { schemes, clocks: { wall }, disk, office, watch, again, note, place, see, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
+  const { schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
   const { basename, dirname } = process.getBuiltinModule("node:path");
   const ROUND = 1000, SETTLED = 100, RESTLESS = 2000, GLANCE = 20, BATCH = 64, HELD = 3000, PATIENCE = 500, SOON = 5000, LATER = 600_000, LARGE = 1e7, MOST = 64e6, MOVED = "moved";
   const SCREEN = "screen:", CAMERA = "camera:", NONE: readonly unknown[] = Object.freeze([]);
 
-  const seen = new Map<string, Seen>(), entries = new Map<string, Entry>(), goals = new Map<string, Goal>(), reads = new Map<string, Map<string, string>>(), known = new Set<string>();
+  const seen = new Map<string, Seen>(), entries = new Map<string, Entry>(), goals = new Map<string, Goal>(), reads = new Map<string, Map<string, string>>(), known = new Set<string>(), refs = new Set<string>();
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
-  let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, refs: ReadonlySet<string> = new Set(), moves = false, later: (() => boolean)[] = [];
+  let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, moves = false, later: (() => boolean)[] = [];
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told = "", playing = false, turned: number | undefined;
 
+  let density = 1;
+  const sent = new Set<string>();
   const post = (...order: Parameters<Office["post"]>) => (desk ??= office()).post(...order);
   const bufferOf = ({ buffer, byteOffset, byteLength }: Uint8Array) => Buffer.from(buffer, byteOffset, byteLength);
   const owned = (value: unknown): unknown => value instanceof Uint8Array ? bufferOf(value) : Array.isArray(value) ? value.map(owned) : value;
@@ -63,18 +66,21 @@ export default (api: Surroundings) => {
     return !!file && file.at > from && file.stamp !== stamp && settled(file);
   }
 
-  const outdated = (id: string) => reads.get(id)?.entries().some(([key, stamp]) => !fits(key, stamp)) ?? false;
+  const outdated = (files?: ReadonlyMap<string, string>) => files?.entries().some(([key, stamp]) => !fits(key, stamp)) ?? false;
 
   function moved(id: string, from: number, files: Iterable<readonly [path: string, stamp: string]> = reads.get(id) ?? []) {
-    if (api.mode() !== "live") return outdated(id);
+    if (api.mode() !== "live") return outdated(reads.get(id));
     for (const [key, stamp] of files) {
-      const entry = entries.get(key), goal = goals.get(key), own = goal?.kind === "kept" && goal.users.has(id) && seen.get(key)?.stamp === goal.disk;
+      if (stamp === MOVED) return true;
+      if (radio.is(key)) { if (!radio.fits(key, stamp)) return true; continue; }
+      const entry = entries.get(key), goal = goals.get(key), own = goal?.kind === "kept" && goal.writer === id && seen.get(key)?.stamp === goal.disk;
       if (entry && (entry.loose || !local(entry)) ? entry.stamp !== stamp : !own && differs(key, stamp, from)) return true;
     }
     return false;
   }
 
   function fits(key: string, stamp: string) {
+    if (radio.is(key)) return radio.fits(key, stamp);
     const goal = goals.get(key), entry = entries.get(key), act = goal && aheadOf(goal)?.acts.at(-1);
     if (act) return stamp === act.stamp;
     if (stamp === entry?.stamp) return true;
@@ -87,7 +93,7 @@ export default (api: Surroundings) => {
     if (!files && !reads.has(id)) return;
     known.add(id);
     moves = true;
-    if (files) reads.set(id, new Map(files));
+    if (files) reads.set(id, files instanceof Map ? files : new Map(files));
     else reads.delete(id);
     if (paths) {
       opened.set(id, paths);
@@ -112,7 +118,7 @@ export default (api: Surroundings) => {
     Object.assign(entry, { held, stamp: String(++orders) });
     lent.clear();
     for (const pile of piles.values()) if (kind === "news") pour(pile, value as readonly unknown[] ?? []);
-    else pile.wheel += turnedBy(value);
+    else if (kind === "state") queueState(pile, value);
     return readersOf(entry.key);
   }
 
@@ -135,7 +141,14 @@ export default (api: Surroundings) => {
   async function load(entry: Entry) {
     const { key, name, kind, stamp, tags } = entry, start = wall();
     entry.loading = true;
-    if (kind === "web") return post("load", name, { "user-agent": "Gemma", ...tags });
+    if (kind === "web") {
+      try { post("load", name, { "user-agent": "Gemma", ...tags }); }
+      catch (error) {
+        entry.loading = false;
+        change(entry, { fault: String(error) });
+      }
+      return;
+    }
     for (;;) {
       const from = wall(), before = await disk.look(key);
       let held: Held;
@@ -153,11 +166,13 @@ export default (api: Surroundings) => {
     entry.loading = false;
   }
 
-  function loaded(entry: Entry, { status = 0, large, bytes, tags = entry.tags }: Loaded) {
+  function loaded(entry: Entry, { status = 0, large, bytes, charset, tags = entry.tags }: Loaded) {
     const { name, host } = origin(entry.name), whole = !large && (bytes || status === 304), { held, tries } = entry;
     const trouble = large ? `${name} is larger than ${large} MB` : status ? `${host} doesn't give ${name} (${status})` : `${host} can't be reached`;
-    Object.assign(entry, { from: wall(), loading: false, tags: [404, 410].includes(status) ? undefined : tags, tries: whole ? 0 : tries + 1 });
-    change(entry, bytes && whole ? { value: bufferOf(bytes) } : whole || held.value && ![404, 410].includes(status) ? held : { fault: trouble });
+    Object.assign(entry, { from: wall(), loading: false, tags: [404, 410].includes(status) ? undefined : status === 304 ? entry.tags : tags, tries: whole ? 0 : tries + 1 });
+    if (bytes && whole) change(entry, { value: bufferOf(bytes), charset });
+    else if (held.value && ![404, 410].includes(status)) change(entry, { value: held.value, charset: held.charset, issue: whole ? undefined : trouble });
+    else change(entry, { fault: trouble });
   }
 
   function entryOf(source: Source, mode: Mode) {
@@ -166,10 +181,15 @@ export default (api: Surroundings) => {
     if (!entry) {
       entries.set(key, entry = { ...source, key, held: { value: null }, stamp: "", disk: "", from: wall(), asked: 0, loading: false, tries: 0, lent: new Map(), piles: new Map() });
       if (line(source)) fresh.add(source.name);
+      if (api.inputs?.has(key)) {
+        const value = api.inputs.get(key);
+        if (source.kind === "state") change(entry, { value: still(value) });
+        else came([[key, value]]);
+      }
     }
     entry.asked = wall();
     if (entry.loose && mode !== "rehearsal") Object.assign(entry, { loose: false, stamp: "" });
-    if (entry.stamp || line(entry)) return entry;
+    if (entry.stamp || line(entry) || sight(entry)) return entry;
     if (mode !== "live" && local(entry)) reload(entry);
     else if (!entry.loading) load(entry);
     return entry;
@@ -177,11 +197,25 @@ export default (api: Surroundings) => {
 
   const stands = ({ kind, held }: Entry): Held => ({ value: kind === "news" ? NONE : held.value ?? null });
 
+  const tunedTo = new WeakMap<Step, { address: string; source: Source }>();
+  function read(address: string) {
+    const { node } = watch, id = node?.id ?? "", last = node && tunedTo.get(node.step);
+    const source = last && last.address === address ? last.source : parse(address, id, "read");
+    if (source.kind !== "channel") return open(source);
+    if (node && source !== last?.source) tunedTo.set(node.step, { address, source });
+    const { value, key, stamp } = radio.read(source.name, [id]);
+    if (node?.draft) schemes.observed(node.draft, source, key, stamp);
+    return value;
+  }
+
   function open(source: Source) {
     const { node } = watch, now = api.mode(), mode = node || now !== "live" ? now : "exact", live = mode === "live", id = node?.id ?? "";
-    if (sight(source)) return see(source.name, !live);
     if (source.kind === "list" && live) useDevice();
     const entry = entryOf(source, mode), goal = goals.get(entry.key), acts = !live && goal && aheadOf(goal)?.acts || [];
+    if (sight(source)) {
+      if (node?.draft) schemes.observed(node.draft, source, entry.key, entry.stamp);
+      return eyes.show(eyes.frame(source.name, !live, id));
+    }
     if (!live) stand(() => !entry.stamp && entry.loading);
     if (entry.kind === "kept" && !entry.stamp) throw { message: "Gemma still reads what was kept", passing: "late" } satisfies Fault;
     const held = live || !line(entry) ? laid(entry.held, acts.map(({ piece }) => piece)) : stands(entry), old = entry.lent.get(id);
@@ -249,7 +283,7 @@ export default (api: Surroundings) => {
       else if (playing) names.add(name);
     };
     for (const entry of entries.values()) if (line(entry)) add(entry);
-    for (const goal of goals.values()) if (line(goal) || goal.name.startsWith(SCREEN) && isShown(goal)) add(goal, "to ");
+    for (const goal of goals.values()) if (line(goal) || goal.name.startsWith(SCREEN) && isShown(goal) && !manual(goal)) add(goal, "to ");
     if (names.size !== tuned.size || !names.isSubsetOf(tuned)) post("listen", tuned = names);
   }
 
@@ -260,7 +294,12 @@ export default (api: Surroundings) => {
     for (const entry of entries.values()) {
       const { key, disk, from, kind, loading, loose, tries } = entry;
       if (kind === "web") {
-        const wait = loading ? GLANCE : from + (tries ? Math.min(LATER, SOON * 2 ** (tries - 1)) : LATER) - wall();
+        let every = LATER;
+        for (const [id, interval] of entry.every ?? []) {
+          if (!reads.get(id)?.has(key)) entry.every?.delete(id);
+          else every = Math.min(every, interval);
+        }
+        const wait = loading ? GLANCE : from + (tries ? Math.min(LATER, SOON * 2 ** (tries - 1)) : every) - wall();
         if (wait <= 0) load(entry);
         waits.push(Math.max(GLANCE, wait));
       }
@@ -281,32 +320,7 @@ export default (api: Surroundings) => {
     return goal.ahead;
   }
 
-  function drop(claims: Claims, key: string) {
-    if (claims.holders.delete(key) && claims.top === key) claims.top = [...claims.holders.keys()].at(-1);
-  }
-
   const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && !goal.down);
-  const same = (goal: Goal, old: unknown, value: Value) => sight(goal) ? old === value : Bun.deepEquals(old, value);
-
-  function take(claims: Claims, goal: Goal, spot: Spot, value: Value | null, more: boolean) {
-    const { holders } = claims, key = JSON.stringify(spot), own = local(goal), some = own || !Array.isArray(value) || value.length > 0;
-    if (goal.kind === "kept") return true;
-    if (more) {
-      if (claims.broken) throw goal.fault;
-      if (own) claims.last = undefined;
-      return opens(goal) && (value as Message).length > 0;
-    }
-    if (!value) {
-      drop(claims, key);
-      return false;
-    }
-    if (!holders.has(key)) claims.top = key;
-    holders.set(key, { spot, value: own ? null : value });
-    if (claims.top !== key || !opens(goal) || same(goal, claims.last, value)) return false;
-    Object.assign(claims, { last: value, broken: false });
-    return some;
-  }
-
   function pass(goal: Goal, value: Value | null, more: boolean) {
     const { key, name, kind, socket } = goal, messages = value as readonly Message[];
     if (local(goal)) {
@@ -318,18 +332,101 @@ export default (api: Surroundings) => {
     } else if (!sight(goal)) says.push([name, messages.map(message => [...message as Buffer]), more]);
   }
 
-  function resend(goal: Goal) {
-    const { value } = goal.holders.get(goal.top ?? "") ?? {};
+  const owns = (spot: Spot, by?: Spot) => !!by && by.length === spot.length && under(by, spot);
+  const midi = (goal: Goal) => goal.name.startsWith("midi:");
+  const changes = new Set<Goal>();
+  function control([status, index]: Buffer) {
+    const kind = status >> 4;
+    return (kind === 8 ? status + 16 : status) * 128 + (kind >= 13 ? 0 : index);
+  }
+
+  function event(goal: Goal, id: string, value: Value) {
+    (goal.pending ??= new Set()).add(id);
+    goal.reported = false;
+    pass(goal, value, true);
+  }
+
+  function play(goal: Goal, spot: Spot, messages: readonly Buffer[] | null, more: boolean, run?: Errand<Doer>) {
+    const group = goal.key + "\0", held = new Set<string>(), open = opens(goal);
+    const append = (message: Buffer, keep?: (other: Buffer) => boolean, holds = false) => {
+      if (open) note(() => {
+        event(goal, spot[0], [message]);
+        if (keep) {
+          const last = ((goal.last ?? []) as readonly Buffer[]).filter(keep);
+          if (holds) last.push(message);
+          goal.last = last;
+          changes.add(goal);
+        }
+      });
+    };
+    let changed = false;
+    function release(keep: (key: string, message: Buffer) => boolean) {
+      radio.release((by, key, value) => key.startsWith(group) && owns(spot, by) && !keep(key, value as Buffer), () => { changed = true; });
+    }
+    for (const message of messages ?? []) {
+      const [status, pitch, velocity] = message, kind = status >> 4;
+      if (message.length === 3 && kind === 11 && (pitch === 120 || pitch === 123)) {
+        const on = status - 32;
+        release((_, [other, key]) => other !== on && !(other === status && key === 64));
+        if (more) append(message, ([other]) => other !== on);
+      } else if (message.length === (kind === 13 ? 2 : 3) && (kind === 8 || kind === 9 || kind === 11 && pitch < 120 || kind === 13 || kind === 14)) {
+        const number = control(message), key = group + number;
+        const ends = kind === 8 || kind === 9 && !velocity;
+        if (!ends) held.add(key);
+        if (radio.claim(key, spot, ends ? null : message, run)) changed = true;
+        if (more) append(message, other => control(other) !== number, !ends);
+      } else {
+        append(message);
+        changed = true;
+      }
+    }
+    if (!messages?.length || !more && held.size) release(key => held.has(key));
+    if (changed) note(() => changes.add(goal));
+    return !!messages?.length && (more || changed) && open;
+  }
+
+  function reconcile(goal: Goal, force: boolean) {
+    const sent = force ? [] : (goal.last ?? []) as readonly Buffer[];
+    const before = new Map(sent.map(message => [control(message), message]));
+    const now = radio.claims(goal.key).map(group => radio.top(group)!.value as Buffer);
+    const keys = new Set(now.map(control)), out: Buffer[] = [];
+    for (const [key, [status, pitch, velocity]] of before) if (!keys.has(key)) {
+      if (status >> 4 === 9) out.push(Buffer.from([status - 16, pitch, 0]));
+      if (status >> 4 === 11 && pitch === 64 && velocity >= 64) out.push(Buffer.from([status, pitch, 0]));
+    }
+    for (const message of now) {
+      const last = before.get(control(message));
+      if (!last || message[0] >> 4 !== 9 && !Bun.deepEquals(last, message)) out.push(message);
+    }
+    goal.last = now;
+    if (out.length) pass(goal, out, true);
+  }
+
+  function resend(goal: Goal, force = true) {
+    if (sight(goal)) return api.news();
+    if (!opens(goal)) return;
+    if (midi(goal)) return reconcile(goal, force);
+    const value = radio.winner(goal.key)?.value as Value | undefined;
+    if (!force && Bun.deepEquals(value, goal.last)) return;
     goal.last = value;
     if (Array.isArray(value) && value.length) pass(goal, value, false);
   }
 
-  function commit(goal: Goal, spot: Spot, value: Value | null, more: boolean, mode: Mode, stamp: string, run?: Errand<Doer>) {
-    const sends = take(goal, goal, spot, value, more), loose = mode === "rehearsal", entry = loose ? entryOf(goal, mode) : entries.get(goal.key);
-    if (run?.job && run.cancelled) drop(goal, JSON.stringify(spot));
-    goal.users.set(spot[0], run || watch.node?.step.spread.length ? Infinity : wall());
+  function changed(key: string) {
+    const goal = goals.get(key.split("\0")[0]);
+    if (!goal || local(goal)) return;
+    if (midi(goal)) note(() => changes.add(goal));
+    else note(() => resend(goal, false));
+  }
+
+  function commit(goal: Goal, spot: Spot, value: Value | null, more: boolean, mode: Mode, stamp: string) {
+    const loose = mode === "rehearsal", entry = loose ? entryOf(goal, mode) : entries.get(goal.key);
     goal.ahead = undefined;
-    if (!sends) return false;
+    if (local(goal)) {
+      goal.writer = spot[0];
+      goal.last = more ? undefined : value;
+      if (!more) goal.broken = false;
+    }
     if (entry && local(goal) && (stamp || goal.kind === "kept")) {
       const held = laid(entry.held, [[value as Buffer | null, more]]);
       if (stamp) {
@@ -339,41 +436,68 @@ export default (api: Surroundings) => {
       entry.loose = loose;
     }
     if (stamp) goal.stamp = stamp;
-    if (!loose) pass(goal, value, more);
-    return true;
+    if (!loose && !local(goal) && more) event(goal, spot[0], value!);
+    else if (!loose) pass(goal, value, more);
+    if (goal.name.startsWith("udp:")) sent.add(spot[0]);
   }
 
   const crowded = (goal?: Goal) => !!goal && goal.waits.reduce((size, [, more]) => size + more, 0) > MOST;
 
   function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand<Doer>) {
-    const { name, kind } = source, key = keyOf(source), own = local(source), silent = mode !== "live" && !own || mode === "rehearsal" && kind !== "kept";
+    if (more && value && "length" in value && !value.length) return false;
+    const { name, kind } = source, key = keyOf(source), own = local(source);
+    if (mode !== "live" && !own) return false;
     let goal = goals.get(key);
-    if (silent || !goal && !value && kind !== "kept") return false;
     if (!goal) {
-      goals.set(key, goal = { ...source, key, holders: new Map(), users: new Map(), waits: [], fault: null });
+      if (value === null && kind !== "kept") return false;
+      goals.set(key, goal = { ...source, key, waits: [], fault: null });
       if (!own) fresh.add("to " + name);
     }
     known.add(spot[0]);
-    if (own && crowded(goal)) throw `The disk is too slow for all of this: ${name}`;
+    function progress(changed: boolean) {
+      if (run && changed) run.wrote = wall();
+      return changed;
+    }
+    if (midi(goal)) return progress(play(goal, spot, value as readonly Buffer[] | null, more, run));
+    if (kind !== "kept" && (value === null || !more)) {
+      const won = radio.claim(key, spot, value === null ? null : own ? true : value, run);
+      if (won && !own) changed(key);
+      if (value === null) return false;
+      if (!own) {
+        const sends = progress(opens(goal) && won);
+        return name.startsWith(SCREEN) ? isOpen(goal) : sends;
+      }
+      if (!owns(spot, radio.winner(key)?.spot)) return false;
+    }
     const { node, acts } = watch, to = goal;
-    if (!node?.draft?.notes) return commit(goal, spot, value, more, mode, "", run) && isOpen(goal);
-    const ahead = aheadOf(goal) ?? (goal.ahead = { by: acts ?? node, acts: [], holders: new Map(goal.holders), top: goal.top, last: goal.last, broken: goal.broken });
-    const sends = take(ahead, goal, spot, value, more), stamp = acts && own ? String(++orders) : "";
-    if (sends && stamp) ahead.acts.push({ stamp, piece: [value as Buffer | null, more] });
-    note(() => { commit(to, spot, value, more, mode, stamp, run); });
-    return name.startsWith(SCREEN) ? !!value && isOpen(goal) : sends;
+    const ahead = node?.draft?.notes && (aheadOf(goal) ?? (goal.ahead = { by: acts ?? node, acts: [], last: goal.last, broken: goal.broken }));
+    const state = ahead ?? goal;
+    if (more) {
+      if (state.broken) throw goal.fault;
+      if (!opens(goal)) return false;
+      if (own) state.last = undefined;
+    } else if (kind !== "kept") {
+      if (Bun.deepEquals(state.last, value)) return false;
+      Object.assign(state, { last: value, broken: false });
+    }
+    if (own && crowded(goal)) throw `The disk is too slow for all of this: ${name}`;
+    const stamp = acts && own ? String(++orders) : "";
+    if (stamp) ahead?.acts.push({ stamp, piece: [value as Buffer | null, more] });
+    note(() => commit(to, spot, value, more, mode, stamp));
+    return progress(opens(goal));
   }
 
   const isOpen = ({ name, open }: Goal) => !name.startsWith(SCREEN) || !!open;
 
   function release(prefix: Spot, stays?: (item: unknown) => boolean) {
     const gone = (spot: Spot) => under(spot, prefix) && !(stays && (spot.length === prefix.length || stays(spot[prefix.length])));
-    for (const goal of goals.values()) for (const [key, { spot }] of goal.holders) if (gone(spot)) {
-      drop(goal, key);
-      if (!goal.holders.values().some(({ spot: [id] }) => id === spot[0])) goal.users.delete(spot[0]);
-      if (sight(goal)) api.news();
-    }
+    radio.release(gone, changed);
     for (const { piles } of entries.values()) for (const [key, { spot }] of piles) if (spot && gone(spot)) piles.delete(key);
+  }
+
+  function lost(spot: Spot, fault?: string) {
+    if (watch.acts) radio.fail(spot, fault);
+    release(spot);
   }
 
   function stay(prefix: Spot, count: number, ids: ArrayLike<unknown> | null) {
@@ -382,17 +506,20 @@ export default (api: Surroundings) => {
   }
 
   function leave(id: string) {
+    radio.leave(id);
     release([id]);
     saw(id);
     begun(id);
     over(id);
     for (const [path, { ids }] of taken) if (ids.delete(id) && !ids.size) taken.delete(path);
-    for (const { users } of goals.values()) users.delete(id);
+    for (const goal of goals.values()) {
+      goal.pending?.delete(id);
+      if (goal.writer === id) goal.writer = undefined;
+    }
     known.delete(id);
   }
 
   function begun(id: string) {
-    for (const { kind, users } of goals.values()) if (kind !== "kept") users.delete(id);
     for (const load of loads.values()) load.waits = load.waits.filter(wait => wait.id !== id);
   }
 
@@ -481,18 +608,23 @@ export default (api: Surroundings) => {
     if (refused) ids.keys().forEach(again);
   }
 
-  function pileOf(entry: Entry, spot: Spot, mode: Mode): Held {
-    const { held, kind, piles } = entry, { value } = held, key = JSON.stringify(spot), pile = piles.get(key);
-    if (!line(entry)) return held;
-    if (mode !== "live") return stands(entry);
-    if (!pile || !value) {
-      piles.set(key, { spot, list: [], size: 0, wheel: 0 });
-      return held;
+  function pileOf(entry: Entry, spot: Spot, mode: Mode): Receipt {
+    const { held, kind, piles, stamp } = entry;
+    if (!line(entry) || mode !== "live") return { held: line(entry) ? stands(entry) : held, stamp };
+    const key = JSON.stringify(spot), pile = piles.get(key);
+    if (!pile || held.fault) {
+      piles.set(key, { spot, list: [], size: 0 });
+      return { held, stamp };
     }
-    const { full, list, wheel } = pile;
-    Object.assign(pile, { list: [], size: 0, wheel: 0, full: false });
-    if (full) return { fault: tooMuch(entry) };
-    return { value: kind === "news" ? list : wheel ? { ...value, wheel } : value };
+    const { full, list } = pile;
+    if (kind === "state" && list.length && !full) {
+      const value = list.shift();
+      pile.size -= weigh(value);
+      return { held: { value }, stamp: list.length ? "queued" : stamp };
+    }
+    Object.assign(pile, { list: [], size: 0, full: false });
+    if (full) return { held: { fault: tooMuch(entry) }, stamp };
+    return { held: kind === "news" ? { value: list } : held, stamp };
   }
 
   function tried(work: () => boolean): Receipt {
@@ -505,7 +637,7 @@ export default (api: Surroundings) => {
 
   function hear(thread: Thread, run: Errand<Doer> | undefined, { asks, by, items = [] }: Reply) {
     if (!asks) return;
-    const { id } = thread, spot: Spot = [id, ...items], waits = "reads" in asks || "before" in asks || "writes" in asks;
+    const { id } = thread, spot: Spot = [id, ...items], waits = "send" in asks || "reads" in asks || "before" in asks || "writes" in asks;
     const answer = (told: Receipt) => {
       if (waits) thread.tell({ answer: told });
       return true;
@@ -518,29 +650,56 @@ export default (api: Surroundings) => {
         if (run) run.seen = wall();
         saw(id, [...reads.get(id) ?? [], [key, stamp]], opened.get(id));
       }
+      if ("send" in asks) {
+        known.add(id);
+        const { send, packet } = asks;
+        return answer(tried(() => {
+          const { value } = api.unpack(packet);
+          if (!sight(send)) return radio.write(send.name, spot, value, run);
+          if (mode === "live") useDevice();
+          return put(spot, send, value as Picture | null, false, mode, run);
+        }));
+      }
       if ("reads" in asks) {
+        const source = asks.reads;
+        if (source.kind === "channel" || sight(source)) {
+          try {
+            const air = source.kind === "channel" ? radio.read(source.name, spot) : undefined;
+            const { key, stamp } = air ?? entryOf(source, mode);
+            register(key, stamp);
+            const data = air ? air.value : eyes.frame(source.name, mode !== "live", id);
+            const { value, media } = api.pack(data, { sends: true });
+            return answer({ key, stamp, packet: { value, media } });
+          } catch (error) { return answer({ fault: String(error) }); }
+        }
         const entry = entryOf(asks.reads, mode);
+        if (entry.kind === "web" && mode === "live") {
+          if (asks.every) (entry.every ??= new Map()).set(id, Math.max(1, asks.every) * 1000);
+          if (run.again && !entry.loading && wall() - entry.from >= ROUND) load(entry);
+        }
         if (mode !== "live" && entry.loading && !entry.stamp) return false;
-        if (mode === "live") register(entry.key, entry.stamp);
-        return answer({ held: pileOf(entry, spot, mode), stamp: entry.stamp });
+        const receipt = pileOf(entry, spot, mode);
+        if (mode === "live") register(entry.key, receipt.stamp!);
+        return answer(receipt);
       }
       if ("before" in asks) {
-        const goal = goals.get(asks.before), entry = entries.get(asks.before), acts = goal && aheadOf(goal)?.acts;
-        if (acts?.length) return answer({ pieces: acts.map(({ piece }) => piece), stamp: acts.at(-1)?.stamp });
-        if (entry?.loose && mode === "rehearsal") return answer({ pieces: [[entry.held.value as Buffer | null, false]], stamp: entry.stamp });
-        return !goal?.waits.length && answer({});
+        try {
+          const key = keyOf(asks.before), goal = goals.get(key), entry = entries.get(key), acts = goal && aheadOf(goal)?.acts;
+          if (acts?.length) return answer({ key, pieces: acts.map(({ piece }) => piece), stamp: acts.at(-1)?.stamp });
+          if (entry?.loose && mode === "rehearsal") return answer({ key, pieces: [[entry.held.value as Buffer | null, false]], stamp: entry.stamp });
+          return !goal?.waits.length && answer({ key });
+        } catch (error) { return answer({ fault: String(error) }); }
       }
       if ("writes" in asks) {
         const [source, value, more] = asks.writes;
         if (local(source) && crowded(goals.get(keyOf(source)))) return false;
-        run.wrote = wall();
         return answer(tried(() => put(spot, source, owned(value) as Value | null, more, mode, run)));
       }
       if ("saw" in asks) register(...asks.saw);
       else if ("took" in asks) took(id, ...asks.took);
       else if ("loads" in asks) fetchFor(id, asks.loads, run, told => thread.tell({ loaded: [asks.loads, told] }));
       else if ("stays" in asks) stay(spot, ...asks.stays);
-      else if ("lost" in asks) release(spot);
+      else if ("lost" in asks) lost(spot, asks.lost ?? undefined);
       else run.heeds = true;
       return true;
     }
@@ -549,17 +708,28 @@ export default (api: Surroundings) => {
 
   function flush(ranAt: RanAt) {
     for (const id of known) if (id && ranAt(id) === undefined) leave(id);
-    if (moves) refs = new Set(reads.values().flatMap(files => files.keys()));
-    moves = false;
+    if (moves) {
+      refs.clear();
+      for (const files of reads.values()) for (const key of files.keys()) if (!radio.is(key)) refs.add(key);
+      moves = false;
+    }
     for (const [key, entry] of entries) {
       const { piles, loading, asked } = entry;
       for (const [own, { spot }] of piles) if (spot && !reads.get(spot[0])?.has(key)) piles.delete(own);
       if (refs.has(key)) entry.asked = wall();
       else if (!loading && wall() - asked >= HELD) entries.delete(key);
     }
-    for (const [key, { holders, users, waits, broken }] of goals) {
-      for (const [id, used] of users) if ((ranAt(id) ?? Infinity) > used) users.delete(id);
-      if (holders.size || users.size || waits.length) continue;
+    for (const goal of changes) resend(goal, false);
+    changes.clear();
+    for (const [key, goal] of goals) {
+      const { waits, broken, pending, writer } = goal;
+      if (says.some(([name]) => name === key)) continue;
+      if (pending?.size && goal.fault && !goal.reported) {
+        goal.reported = true;
+        continue;
+      }
+      goal.pending = undefined;
+      if (radio.claims(key).length || waits.length || writer && (goal.kind === "kept" || goal.fault)) continue;
       if (broken) post("forget", key);
       goals.delete(key);
     }
@@ -575,23 +745,24 @@ export default (api: Surroundings) => {
         api.news();
       }
       if (!entry) continue;
-      if (entry.kind === "list") {
-        change(entry, { value: still(value) });
+      if (entry.kind === "list" || entry.kind === "page") {
+        if (name === "page:Area" && value) {
+          const { density: scale = 1, ...area } = value as Record<string, number>;
+          if (density !== scale) entry.stamp = "";
+          density = scale;
+          change(entry, { value: still(area) });
+        } else change(entry, { value: still(value) });
         continue;
       }
       if (trouble || value !== null) entry.trouble = trouble ?? undefined;
       if (trouble) quit(entry);
-      else if (value !== null) receive(entry, entry.queue ??= { list: [], size: 0, wheel: 0 }, value);
+      else if (value !== null) receive(entry, entry.queue ??= { list: [], size: 0 }, value);
     }
   }
 
   function receive(entry: Entry, queue: Pile, value: unknown) {
-    const { list } = queue, last = list.at(-1);
-    if (entry.kind === "state") {
-      const next = still(value);
-      if (last !== undefined && passes(list.length > 1 ? list.at(-2) : entry.held.value, last, next)) list[list.length - 1] = still(joined(last, next));
-      else if (!pour(queue, [next])) Object.assign(queue, { list: [next], full: false });
-    } else if (value !== true && !pour(queue, [typeof value === "string" ? value : bufferOf(Uint8Array.from(value as Uint8Array))])) {
+    if (entry.kind === "state") queueState(queue, still(value), entry.held.value);
+    else if (value !== true && !pour(queue, [typeof value === "string" ? value : bufferOf(Uint8Array.from(value as Uint8Array))])) {
       queue.full = false;
       entry.trouble = tooMuch(entry);
     }
@@ -604,23 +775,30 @@ export default (api: Surroundings) => {
     change(entry, { fault: trouble });
   }
 
-  const joined = (old: unknown, value: unknown) => turnedBy(old) ? { ...value as Shape, wheel: turnedBy(old) + turnedBy(value) } : value;
   const stirs = ({ kind, queue, held, trouble }: Entry) => !!trouble || !!queue && (queue.list.length > 0 || (kind === "news" ? held.value !== NONE : turnedBy(held.value) !== 0));
 
   function pressed(value: unknown) {
     if (Array.isArray(value)) return new Set<unknown>(value);
-    const { down, buttons = [{ pressed: !!down }] } = (value ?? {}) as Shape;
-    return new Set<unknown>(buttons.flatMap(({ pressed }, i) => pressed ? [i] : []));
+    const { buttons = [] } = (value ?? {}) as Shape;
+    return new Set(buttons.flatMap<string | number>((button, i) => typeof button === "string" ? [button] : button.pressed ? [i] : []));
   }
 
-  function passes(...states: readonly [shown: unknown, now: unknown, next: unknown]) {
-    const [shown, now, next] = states.map(pressed);
-    return shown.symmetricDifference(now).isSubsetOf(shown.symmetricDifference(next));
+  function queueState(queue: Pile, value: unknown, shown?: unknown) {
+    const { list, spot } = queue, last = list.at(-1), wheel = turnedBy(last);
+    const same = (other: unknown) => !pressed(last).symmetricDifference(pressed(other)).size;
+    if (last !== undefined && (same(value) && (!spot || !wheel && !turnedBy(value)) || !spot && !wheel && same(list.at(-2) ?? shown))) {
+      list[list.length - 1] = wheel ? still({ ...value as Shape, wheel: wheel + turnedBy(value) }) : value;
+    } else if (!pour(queue, [value]) && !spot) Object.assign(queue, { list: [value], full: false });
   }
 
   function due({ kind, held, queue }: Entry) {
     const { list = [] } = queue ?? {};
-    if (kind === "state") return list.length ? list.shift() : still({ ...held.value as Shape, wheel: 0 });
+    if (kind === "state") {
+      if (!list.length) return still({ ...held.value as Shape, wheel: 0 });
+      const value = list.shift();
+      if (queue) queue.size -= weigh(value);
+      return value;
+    }
     if (queue) queue.size = 0;
     return list.length ? Object.freeze(list.splice(0)) : NONE;
   }
@@ -634,7 +812,7 @@ export default (api: Surroundings) => {
         if (!entry.queue) continue;
       }
       const value = due(entry);
-      if (entry.kind === "state" && Bun.deepEquals(value, entry.held.value)) continue;
+      if (entry.kind === "state" && !turnedBy(value) && Bun.deepEquals(value, entry.held.value)) continue;
       for (const id of renew(entry, { value })) woken.add(id);
     }
     turned = tick;
@@ -642,46 +820,59 @@ export default (api: Surroundings) => {
   }
 
   function reset() {
+    radio.reset();
+    changes.clear();
     for (const goal of goals.values()) {
       if (goal.broken) post("forget", goal.key);
-      goal.holders.clear();
-      goal.users.clear();
-      Object.assign(goal, { top: undefined, last: undefined, ahead: undefined, broken: false, fault: local(goal) ? null : goal.fault });
+      if (midi(goal) && opens(goal)) reconcile(goal, false);
+      goal.pending = goal.writer = undefined;
+      Object.assign(goal, { last: undefined, ahead: undefined, broken: false, fault: local(goal) ? null : goal.fault });
     }
     for (const [key, entry] of entries) {
       if (entry.loose) entries.delete(key);
-      if (entry.kind === "news" && entry.queue) Object.assign(entry, { queue: { list: [], size: 0, wheel: 0 }, held: { value: NONE } });
+      if (entry.kind === "news" && entry.queue) Object.assign(entry, { queue: { list: [], size: 0 }, held: { value: NONE } });
     }
     turned = undefined;
   }
 
   const outside: Outside = {
-    read: (address: string) => open(parse(address, "read")) as never, keep: keep as Outside["keep"], download, fits, saw, heed() {}, within: (_, __, work) => work(),
+    read: read as Outside["read"], keep: keep as Outside["keep"], download, fits, saw, heed() {}, within: (_, __, work) => work(),
     write(address, value) {
-      const { more, ...source } = parse(address, "write"), cargo = cast(source, value), mode = api.mode();
       if (!watch.node?.draft) fail("write", "only execute can write");
+      const mode = api.mode(), goal = parse(address, watch.node.id, "write", mode);
+      if (!goal) return false;
+      const { more, ...source } = goal;
+      if (source.kind === "channel" || source.kind === "page") {
+        const spot = here();
+        known.add(spot[0]);
+        return radio.write(source.name, spot, value);
+      }
+      const cargo = cast(source, value);
       if (sight(source) && mode === "live") useDevice();
       return put(here(), source, cargo, more, mode);
     },
     stays(items, count, ids) {
       const spot = here(items);
-      if (known.has(spot[0])) note(() => stay(spot, count, ids));
+      if (known.has(spot[0])) stay(spot, count, ids);
     },
-    lost(items) {
+    lost(items, fault) {
       const spot = here(items);
-      if (known.has(spot[0])) note(() => release(spot));
+      if (known.has(spot[0])) lost(spot, fault);
     },
   };
 
   return {
-    outside, mode: api.mode, hear, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, drain, gather, reset,
+    senders: (id: string, required?: Map<string, string | undefined>) => radio.senders(reads.get(id), required),
+    density: () => density, outside, radio, mode: api.mode,
+    arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
+    hear, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, drain, gather, reset,
     lost: (id: string) => release([id]),
     stampsOf: (id: string) => [...reads.get(id) ?? []].map(([key, stamp]) => [key, fits(key, stamp) ? stamp : null] as const),
     refresh() {
       drain();
       for (const entry of entries.values()) if (local(entry) && !entry.loose) reload(entry);
     },
-    stirs: () => entries.values().some(stirs),
+    stirs: () => entries.values().some(stirs) || reads.values().some(files => radio.stale(files)),
     perform(plays: boolean) {
       const begins = plays && !playing;
       playing = plays;
@@ -690,6 +881,7 @@ export default (api: Surroundings) => {
       return says.length > 0;
     },
     said: () => says.splice(0),
+    sent() { const ids = [...sent]; sent.clear(); return ids; },
     lines() {
       const controls: string[] = [];
       tune(controls);
@@ -712,13 +904,21 @@ export default (api: Surroundings) => {
       moves = true;
     },
     move(place: (path: string) => string) {
-      for (const map of [entries, goals, seen, taken] as readonly Map<string, unknown>[]) for (const [key, value] of [...map]) {
-        map.delete(key);
-        map.set(place(key), value);
+      radio.move(place);
+      for (const [key, entry] of entries) if (local(entry) && key !== place(key)) entries.delete(key);
+      for (const [key, goal] of [...goals]) if (local(goal) && key !== place(key)) {
+        goals.delete(key);
+        goals.set(place(key), Object.assign(goal, { key: place(key), last: undefined }));
       }
-      for (const entry of entries.values()) Object.assign(entry, { key: place(entry.key) });
-      for (const goal of goals.values()) Object.assign(goal, { key: place(goal.key) });
-      for (const [id, files] of reads) saw(id, files.entries().map(([key, stamp]) => [place(key), key === place(key) ? stamp : MOVED]), opened.get(id));
+      for (const [id, files] of reads) if (files.keys().some(key => key !== place(key))) {
+        saw(id, files.entries().map(([key, stamp]) => [place(key), key === place(key) ? stamp : MOVED]), opened.get(id));
+        touched.add(id);
+        again(id);
+      }
+    },
+    changed(name: string) {
+      const entry = entries.get(name);
+      if (entry) entry.stamp = String(++orders);
     },
     news() {
       const news = new Set(touched);
@@ -726,12 +926,16 @@ export default (api: Surroundings) => {
       return news;
     },
     busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length + later.length,
-    fault: (id: string) => goals.values().filter(({ users }) => users.has(id)).map(({ name, fault }) => fault ?? trouble(name)).find(Boolean) ?? undefined,
-    cameras: () => goals.values().filter(goal => goal.name.startsWith(CAMERA) && isShown(goal)).map(({ name }) => name).toArray(),
-    holds: () => goals.values().filter(sight).flatMap(({ holders }) => holders.values().map(({ value }) => value as Picture)).toArray(),
+    fault(id: string) {
+      for (const goal of goals.values()) {
+        const fault = goal.fault ?? trouble(goal.name);
+        if (fault && (goal.writer === id || goal.pending?.has(id) || radio.claims(goal.key).some(group => group.values().some(voice => voice.spot[0] === id)))) return fault;
+      }
+    },
+    sender, cameras: () => goals.values().filter(goal => goal.name.startsWith(CAMERA) && isShown(goal)).map(({ name }) => name).toArray(),
     shown(name: string): Shown | undefined {
       const goal = goals.get(name);
-      return goal && isShown(goal) ? { image: goal.holders.get(goal.top ?? "")?.value as Picture } : undefined;
+      return goal && isShown(goal) ? { image: radio.winner(goal.key)?.value as Picture } : undefined;
     },
     asked: () => loads.values().filter(({ size, ids }) => size !== undefined && ids.size).map(({ address, name, from, label, size, ids, refused }) => ({ address, name, from, label, size, nodes: [...ids.keys()], refused: !!refused })).toArray(),
     taken(plan: Plan) {
@@ -750,10 +954,18 @@ export default (api: Surroundings) => {
     async settled() { for (gather(); pending(); gather()) await Bun.sleep(1); },
     close() {
       drain();
-      const goal = goals.values().find(goal => local(goal) && goal.fault), [id = ""] = goal?.users.keys() ?? [], { fault } = goal ?? {};
+      const goal = goals.values().find(goal => local(goal) && goal.fault), { writer: id = "", fault } = goal ?? {};
       if (goal) goal.fault = null;
       return fault ? { id, fault } : undefined;
     },
   };
-  function isShown(goal: Goal) { return sight(goal) && !!goal.lit && !!goal.top; }
+  function sender(name: string) {
+    const goal = goals.get(name);
+    return goal && radio.winner(goal.key)?.spot[0];
+  }
+  function manual(goal: Goal) {
+    const name = api.monitor(sender(goal.name) ?? "");
+    return name !== undefined && goal.name === SCREEN + name;
+  }
+  function isShown(goal: Goal) { return sight(goal) && !!radio.winner(goal.key) && (!!goal.lit || manual(goal)); }
 };

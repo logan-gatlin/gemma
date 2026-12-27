@@ -1,7 +1,7 @@
+import { follow } from "./facts.ts";
 import type { Order, Said, State } from "./worker.ts";
 
 interface Screen extends HTMLCanvasElement { host?: GemmaScene }
-type Watch = (scene: GemmaScene, own: DOMRect, size: readonly number[]) => readonly unknown[] | null;
 const engine = new URL("$engine", import.meta.url), scenes = new Map<number, GemmaScene>(), idle = 5000;
 const look = new CSSStyleSheet();
 look.replaceSync(`:host { display: block; position: relative; object-fit: cover; }
@@ -9,9 +9,9 @@ canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; }
 slot, canvas, img, ::slotted(img) { object-fit: inherit; object-position: inherit; }
 canvas { position: absolute; inset: 0; }
 canvas:not(.live), canvas.live ~ slot { visibility: hidden; }`);
-const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)"), none = "This browser can't draw in the background, so this scene is a still picture.";
-const valued = (name: string) => `Page value ${name}`;
-let worker: Worker | undefined, ready = false, count = 0, ending: ReturnType<typeof setTimeout> | undefined, hand: { readonly x: number; readonly y: number; readonly on: GemmaScene | null } | undefined;
+const none = "This browser can't draw in the background, so this scene is a still picture.";
+const valued = (name: string) => `page:${name}`;
+let worker: Worker | undefined, ready = false, count = 0, ending: ReturnType<typeof setTimeout> | undefined;
 
 function broken(why: string) {
   worker?.terminate();
@@ -39,30 +39,6 @@ function tell(message: Order, moved: Transferable[] = []) {
   worker?.postMessage(message, moved);
 }
 
-const place: Watch = (_, { left, top, width, height }, size) => {
-  const real = devicePixelRatio, { clientWidth: wide } = document.documentElement;
-  return [...size, real * (left + width / 2 - wide / 2), real * (innerHeight / 2 - top - height / 2), real * wide, real * innerHeight, real];
-};
-
-function scrolled(scene: HTMLElement, own: DOMRect) {
-  const root = document.scrollingElement ?? document.documentElement, at = root.scrollTop;
-  let stuck: HTMLElement | null = scene;
-  while (stuck && getComputedStyle(stuck).position !== "sticky") stuck = stuck.parentElement;
-  const section = ((stuck ? stuck.parentElement : scene.closest<HTMLElement>("section") ?? scene.parentElement) ?? scene).getBoundingClientRect();
-  const held = stuck ? [parseFloat(getComputedStyle(stuck).top) || 0, stuck.offsetHeight] : [0, 0];
-  return [at, root.scrollHeight - innerHeight, innerHeight, at + section.top, section.height, at + own.top, own.height, ...held].map(n => n * devicePixelRatio);
-}
-function wishes(scene: HTMLElement) {
-  const { colorScheme } = getComputedStyle(scene), dark = colorScheme.includes("dark");
-  return [dark === colorScheme.includes("light") ? night.matches : dark, calm.matches];
-}
-function pointed(scene: GemmaScene, { left, top, width, height }: DOMRect, size: readonly number[]) {
-  if (!hand) return null;
-  const real = devicePixelRatio;
-  return [real * (hand.x - left - width / 2), real * (top + height / 2 - hand.y), hand.on === scene, ...size];
-}
-const facts: Readonly<Record<string, Watch | undefined>> = { Scroll: scrolled, "Page area": place, Pointer: pointed, Preferences: wishes };
-
 const [FAR, NEAR, SEEN] = [0, 1, 2];
 const margins = ([[NEAR, "100%"], [SEEN, "20%"]] as const).map(([near, rootMargin]) =>
   new IntersectionObserver(all => { for (const { target, isIntersecting } of all) (target as GemmaScene).look(near, isIntersecting); }, { rootMargin }));
@@ -72,31 +48,8 @@ const sized = new ResizeObserver(all => {
 });
 
 const watching = new Set<GemmaScene>();
-let soon = false;
-function moved() {
-  if (soon || !watching.size) return;
-  soon = true;
-  requestAnimationFrame(() => {
-    soon = false;
-    for (const scene of watching) scene.tell();
-  });
-}
-addEventListener("scroll", moved, { capture: true, passive: true });
-addEventListener("resize", moved);
-for (const wish of [night, calm]) wish.addEventListener("change", moved);
+const { facts, moved, news } = follow(watching, scene => scene);
 const styled = new MutationObserver(moved), laid = new ResizeObserver(moved);
-
-const holds = ({ left, right, top, bottom }: DOMRect, { x, y }: { readonly x: number; readonly y: number }) => x >= left && x <= right && y >= top && y <= bottom;
-function point(event: PointerEvent) {
-  if (!event.isPrimary) return;
-  const { type, clientX: x, clientY: y, button } = event, at = { x, y };
-  let on = hand?.on ?? null;
-  if (type === "pointerdown" && !button) on = [...watching].filter(scene => holds(scene.getBoundingClientRect(), at)).at(-1) ?? null;
-  if (type === "pointerup" && !button || type === "pointercancel") on = null;
-  hand = { ...at, on };
-  moved();
-}
-for (const type of ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const) addEventListener(type, point, { capture: true, passive: true });
 
 class GemmaScene extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
@@ -183,17 +136,12 @@ class GemmaScene extends HTMLElement {
     tell(["look", id, near]);
   }
 
-  #news() {
-    const own = this.getBoundingClientRect(), news: Record<string, readonly unknown[]> = {};
-    for (const name of this.#watches) {
-      const value = facts[name]?.(this, own, this.#size ?? []), old = this.#told[name];
-      if (value && !value.every((n, i) => n === old?.[i])) news[name] = this.#told[name] = value;
-    }
-    return news;
+  #news(wheel = 0) {
+    return news(this, this.#size ?? [], this.#watches, this.#told, wheel);
   }
 
-  tell() {
-    const news = this.#news();
+  tell(wheel = 0) {
+    const news = this.#news(wheel);
     if (this.#id && Object.keys(news).length) tell(["touch", this.#id, news]);
   }
 
@@ -210,6 +158,7 @@ class GemmaScene extends HTMLElement {
   }
 
   set(name: string, value: unknown = null) {
+    if (Object.hasOwn(facts, valued(name))) return;
     const control = valued(name), given = [value], said = JSON.stringify(given);
     if (said === JSON.stringify(this.#given.get(control) ?? [null])) return;
     this.#given.set(control, structuredClone(given));

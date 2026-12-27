@@ -41,7 +41,7 @@ use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesWaylan
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalPosition,
-    event::{ButtonSource, ElementState, MouseButton, WindowEvent},
+    event::{ButtonSource, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     icon::{Icon, RgbaIcon},
     keyboard::{Key, NamedKey},
@@ -91,7 +91,8 @@ pub enum Word {
     Pointed {
         at: [f64; 2],
         size: [f64; 2],
-        pressed: bool,
+        buttons: u8,
+        wheel: f64,
     },
     Closed(String),
     Escaped(String),
@@ -156,7 +157,7 @@ struct Shown {
     rests: Option<Instant>,
     pointer: [f64; 2],
     over: bool,
-    pressed: bool,
+    buttons: u8,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -213,20 +214,24 @@ impl Shown {
         self.menu().open = false;
     }
 
-    fn point(&mut self, to: PhysicalPosition<f64>, pressed: bool) {
-        (self.pointer, self.over, self.pressed) = ([to.x, to.y], true, pressed);
-        self.tell();
+    fn point(&mut self, to: PhysicalPosition<f64>) {
+        (self.pointer, self.over) = ([to.x, to.y], true);
+        self.tell(0.);
     }
 
-    fn tell(&self) {
+    fn tell(&self, wheel: f64) {
         let picture = *self
             .link
             .picture
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (at, size) = placed(self.pointer, self.room(), picture);
-        let pressed = self.pressed;
-        say(&Word::Pointed { at, size, pressed });
+        say(&Word::Pointed {
+            at,
+            size,
+            buttons: self.buttons,
+            wheel,
+        });
     }
 }
 
@@ -239,9 +244,9 @@ fn placed([x, y]: [f64; 2], room: [f64; 2], picture: Option<[f64; 2]>) -> ([f64;
 
 impl Drop for Shown {
     fn drop(&mut self) {
-        if self.pressed {
-            self.pressed = false;
-            self.tell();
+        if self.buttons != 0 {
+            self.buttons = 0;
+            self.tell(0.);
         }
         self.awake = None;
         self.link.closed.store(true, Relaxed);
@@ -423,7 +428,7 @@ impl Screens {
             rests: None,
             pointer: [0., 0.],
             over: false,
-            pressed: false,
+            buttons: 0,
         };
         self.shown.insert(monitor, shown);
         Ok(())
@@ -479,10 +484,19 @@ impl ApplicationHandler for Screens {
                 primary: true,
                 ..
             } => {
-                shown.point(position, shown.pressed);
+                shown.point(position);
                 shown.wake();
                 let mut menu = shown.menu();
                 menu.lit = menu.holds(position.into());
+                return;
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let wheel = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => f64::from(lines) / 3.,
+                    MouseScrollDelta::PixelDelta(by) => by.y / 84.,
+                    _ => return,
+                };
+                shown.tell(wheel);
                 return;
             }
             WindowEvent::PointerButton {
@@ -493,11 +507,21 @@ impl ApplicationHandler for Screens {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
-                let right = match button {
-                    ButtonSource::Mouse(MouseButton::Right) => true,
-                    ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. } => false,
+                let bit = match button {
+                    ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. } => 1,
+                    ButtonSource::Mouse(MouseButton::Right) => 2,
+                    ButtonSource::Mouse(MouseButton::Middle) => 4,
+                    ButtonSource::Mouse(MouseButton::Back) => 8,
+                    ButtonSource::Mouse(MouseButton::Forward) => 16,
                     _ => return,
                 };
+                if pressed {
+                    shown.buttons |= bit;
+                } else {
+                    shown.buttons &= !bit;
+                }
+                shown.point(position);
+                let right = bit == 2;
                 let open = shown.menu().open;
                 if pressed && shown.menu().holds(position.into()) {
                     let monitor = monitor.clone();
@@ -518,7 +542,6 @@ impl ApplicationHandler for Screens {
                 if pressed {
                     shown.window.focus_window();
                 }
-                shown.point(position, pressed);
                 return;
             }
             WindowEvent::PointerLeft { primary: true, .. } => {
@@ -528,7 +551,7 @@ impl ApplicationHandler for Screens {
             WindowEvent::RedrawRequested => {
                 shown.link.uncovered.store(true, Relaxed);
                 if shown.over {
-                    shown.tell();
+                    shown.tell(0.);
                 }
                 return;
             }

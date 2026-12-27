@@ -3,7 +3,7 @@ import { instruments, ui, type Kind } from "@gemma/core";
 const { dim, low, mint } = instruments, size = 13;
 export const width = 236, height = 82, middle = 28;
 
-export const valueOf = (name: string) => `Page value ${name}`;
+export const valueOf = (name: string) => `page:${name.replaceAll("?", "%3F")}` as const;
 
 function called(name: string, room: number) {
   const quoted = JSON.stringify(name), wide = (text: string) => size * instruments.measure(text);

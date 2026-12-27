@@ -1,9 +1,9 @@
 import type { Picture, Vector2 } from "../libraries/core/index.ts";
-import type { Clocks, Door, Fit, Flight, Remote, Shown, Telling, Values } from "./types.ts";
+import type { Clocks, Door, Flight, Remote, Shown, Telling, Values } from "./types.ts";
 
 interface Surroundings {
   readonly clocks: Clocks; readonly trace: Values["trace"]; readonly troubleOf: Telling["troubleOf"];
-  ready(): boolean; news(): void; shown(): void; flush(): void; fitted(image: Picture, size: Vector2, fit?: Fit): Remote;
+  ready(): boolean; news(): void; shown(): void; flush(): void; fitted(image: Picture, size: Vector2): Remote;
 }
 
 export default (api: Surroundings) => {
@@ -38,7 +38,7 @@ export default (api: Surroundings) => {
     });
   }
 
-  function begin(door: Door, { image, fit }: Shown) {
+  function begin(door: Door, { image }: Shown) {
     const spot = door.take(image);
     if (!spot) return;
     if (!image) {
@@ -47,7 +47,7 @@ export default (api: Surroundings) => {
     }
     const { width, height } = door;
     attempt(door, image, () => {
-      if (door.made?.image !== image) door.made = { image, remote: fitted(image, [width, height], fit) };
+      if (door.made?.image !== image) door.made = { image, remote: fitted(image, [width, height]) };
       const ticket = door.made.remote.glance(width, height, false, { format: "rgbx8", place: () => spot.place });
       if (ticket) door.flight = { image, ticket, done: spot.done };
     });

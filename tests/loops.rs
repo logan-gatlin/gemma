@@ -12,8 +12,8 @@ const NODES: [(&str, &str); 9] = [
     ("same", "export default { inputs: { x: number() }, outputs: { y: number() }, execute: ({ x }) => ({ y: x }) }"),
     ("slow", "export default { inputs: { x: number() }, outputs: { y: number() }, async execute({ x }) { return { y: (x ?? 0) + 1 }; } }"),
     ("rows", "export default { settings: { list: setting(any(), []) }, outputs: { list: array(array(number())) }, execute: ({ list }) => ({ list }) }"),
-    ("sender", "export default { channel: 'transmits', inputs: { value: any() }, outputs: {}, execute: () => ({}) }"),
-    ("receiver", "export default { channel: 'receives', inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value: value ?? null }) }"),
+    ("sender", "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: any() }, outputs: {}, execute({ transmits, value }) { write('channel:' + transmits, value); } }"),
+    ("receiver", "import { read } from '@gemma/core'; export default { settings: { receives: setting(string()) }, outputs: { value: any() }, execute: ({ receives }) => ({ value: read('channel:' + receives) }) }"),
 ];
 
 fn live(graph: &Graph) -> LiveGraph {
@@ -138,7 +138,7 @@ fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
     let mut graph = every_ms(nodes);
     for _ in 0..2 {
         let seen = play(&mut live(&graph), &["a.y", "b.y"]);
-        assert_eq!(seen, json!([[1, 2], [3, 4], [5, 6]]));
+        assert_eq!(seen, json!([[1, 1], [2, 3], [4, 5]]));
         graph.nodes.reverse();
     }
 }

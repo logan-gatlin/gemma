@@ -198,32 +198,6 @@ fn connect(
     listener()?.connect(port, "Controls", listen, ()).ok()
 }
 
-#[derive(Default)]
-pub struct Sent(BTreeMap<(u8, u8), u16>);
-
-impl Sent {
-    pub fn next<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<Vec<u8>> {
-        let mut now = BTreeMap::new();
-        for (part, value) in wanted {
-            write(part, value, &mut now);
-        }
-        let before = std::mem::replace(&mut self.0, now);
-        let gone = before.keys().filter(|key| !self.0.contains_key(key));
-        let offs = gone.filter(|(status, _)| status >> 4 == NOTE);
-        let offs = offs.map(|(status, note)| vec![status - 16, *note, 0]);
-        let ons = self.0.iter().filter(|((status, first), value)| {
-            let old = before.get(&(*status, *first));
-            old.is_none() || status >> 4 != NOTE && old != Some(value)
-        });
-        let ons = ons.map(|(&(status, first), &value)| match status >> 4 {
-            BEND => vec![status, (value & 127) as u8, (value >> 7) as u8],
-            PRESSURE => vec![status, value as u8],
-            _ => vec![status, first, value as u8],
-        });
-        offs.chain(ons).collect()
-    }
-}
-
 const PEDAL: u8 = 64;
 const OFF: u8 = 8;
 const NOTE: u8 = 9;
@@ -231,48 +205,10 @@ const TURN: u8 = 11;
 const PRESSURE: u8 = 13;
 const BEND: u8 = 14;
 
-fn write(part: &str, value: &Value, now: &mut BTreeMap<(u8, u8), u16>) {
-    let split = part
-        .strip_suffix(')')
-        .and_then(|part| part.rsplit_once(" (channel "));
-    let (part, channel) = split.unwrap_or((part, "1"));
-    let Some(channel) = channel.parse::<u8>().ok().filter(|n| (1..=16).contains(n)) else {
-        return;
-    };
-    let status = |kind: u8| kind << 4 | (channel - 1);
-    let small = |n: f64| (n.clamp(0., 1.) * 127.).round() as u16;
-    if part == NOTES {
-        for held in value.as_array().into_iter().flatten() {
-            let (Some(pitch), Some(velocity)) = (held[0].as_f64(), held[1].as_f64()) else {
-                continue;
-            };
-            let pitch = pitch.round();
-            if (0. ..128.).contains(&pitch) && velocity > 0. {
-                let place = now.entry((status(NOTE), pitch as u8)).or_default();
-                *place = small(velocity).max(1).max(*place);
-            }
-        }
-        return;
-    }
-    let Some(value) = value.as_f64() else { return };
-    if part == PITCH_BEND {
-        let reach = if value > 0. { 8191. } else { 8192. };
-        let bend = 8192. + value.clamp(-1., 1.) * reach;
-        now.insert((status(BEND), 0), bend.round() as u16);
-    } else if part == KEY_PRESSURE {
-        now.insert((status(PRESSURE), 0), small(value));
-    } else if let Some(knob) = part.strip_prefix(KNOB).and_then(|n| n.parse().ok())
-        && knob < 128
-    {
-        now.insert((status(TURN), knob), small(value));
-    }
-}
-
 type Line = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
 pub struct Out {
     line: Line,
-    sent: Sent,
     held: BTreeSet<[u8; 2]>,
     waiting: Arc<AtomicUsize>,
 }
@@ -281,7 +217,6 @@ impl Out {
     pub fn new(line: Line) -> Self {
         Self {
             line,
-            sent: Sent::default(),
             held: BTreeSet::new(),
             waiting: Arc::default(),
         }
@@ -319,18 +254,11 @@ impl Out {
             (self.line)(&[status, first, 0]);
         }
     }
-
-    pub fn show<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<String> {
-        let mut messages = self.sent.next(wanted);
-        messages.retain(|message| (self.line)(message));
-        messages.iter().map(|message| part_of(message)).collect()
-    }
 }
 
 impl Drop for Out {
     fn drop(&mut self) {
         self.rest();
-        self.show(std::iter::empty());
         let end = Instant::now() + LAST;
         while self.waiting.load(Relaxed) > 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));

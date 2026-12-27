@@ -8,7 +8,7 @@ use super::{
     projects::title,
     sources::{Sources, split},
     stash::nodes,
-    workspace::{Workspace, readable},
+    workspace::Workspace,
 };
 use crate::keeping::{Taken, around, put};
 use files::Files;
@@ -84,10 +84,9 @@ pub const NOTHING: &str = "There is no panel, no Screen and no Virtual Webcam in
 pub fn shows(panel: &Panel, graph: &Graph, library: &Library) -> bool {
     let sees = |node: &Node| {
         let kind = library.get(&node.kind);
-        kind.is_some_and(|kind| kind.metadata.window.is_some() || kind.metadata.camera)
-            || ["screen:", "camera:"].into_iter().any(|scheme| {
-                names(node, scheme) || kind.is_some_and(|kind| quotes(&kind.source, scheme))
-            })
+        ["screen:", "camera:"].into_iter().any(|scheme| {
+            names(node, scheme) || kind.is_some_and(|kind| quotes(&kind.source, scheme))
+        })
     };
     panel.controls().next().is_some() || graph.nodes.iter().any(sees)
 }
@@ -246,8 +245,7 @@ impl Parcel {
         let loads = loads.into_iter().map(|load| (load.label, load.size));
         goods.later.extend(loads);
         goods.sort();
-        let text = workspace.text();
-        readable(Workspace::parse(text.as_bytes()).map(drop)).map_err(fault)?;
+        let text = workspace.checked().map_err(fault)?;
         hold.text(hold.own("workspace.json"), text).map_err(fault)?;
         let pieces: Vec<_> = hold.pieces.into_values().collect();
         Ok(Self {

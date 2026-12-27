@@ -61,7 +61,7 @@ const NODES: &[(&str, &str)] = &[
             return { y: x * 2 };
         }"),
     ("send", "inputs: { x: number() }, outputs: {},
-        connect: () => ({ inputs: { x } }) => appendFileSync('log', x + ' ')"),
+        execute({ x }) { write('log?append', x + ' '); }"),
     ("gate", r#"inputs: { x: any(), open: input(boolean(), true) }, outputs: () => ({ y: typeOf("x") }),
         execute: ({ x, open }) => ({ y: open ? x : null })"#),
     ("gaps", "inputs: { list: array(number()) }, outputs: { list: array(number()) },
@@ -137,7 +137,7 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     let mut add = |kind: &str, body: &str| {
         let source = format!(
-            "import {{ appendFileSync }} from 'node:fs'; import {{ column }} from '@gemma/core/internal.ts'; export default {{ {body} }}"
+            "import {{ appendFileSync }} from 'node:fs'; import {{ column }} from '@gemma/core/internal.ts'; import {{ write }} from '@gemma/core'; export default {{ {body} }}"
         );
         engine.register_at(kind, &source, None).unwrap();
     };
@@ -743,7 +743,7 @@ fn a_background_node_works_through_its_items_during_a_pause() {
 }
 
 #[test]
-fn a_connected_node_receives_every_item_that_changed() {
+fn a_writer_sends_each_changed_item_once() {
     let mut lab = Lab::new(json!({
         "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3], [1, 7, 3]]}},
         "send": {"kind": "send", "inputs": {"x": "source.out"}}

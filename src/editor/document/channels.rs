@@ -110,8 +110,11 @@ impl Document {
 
     pub fn tune(&mut self, card: &str, channel: &str) -> Result<(), Refusal> {
         let wave = self.wave(card)?;
-        let before = self.graph.sender(channel).ok_or(CHANNEL_GONE)?;
-        let before = Some(before).filter(|before| wave == TRANSMITS && before.id != card);
+        let before = self.graph.sender(channel);
+        if before.is_none() && !self.live.broadcasts.contains_key(channel) {
+            return Err(CHANNEL_GONE.into());
+        }
+        let before = before.filter(|before| wave == TRANSMITS && before.id != card);
         let lost = before.map(|before| Note {
             cards: vec![before.id.clone()],
             ..format!("{channel} has a new transmitter. The old one is off the air.").into()
@@ -298,9 +301,12 @@ mod tests {
         for (kind, node) in [
             (
                 "transmitter",
-                "channel: 'transmits', inputs: { value: union(any(), array(any())) }",
+                "settings: { transmits: setting(address('channel:', {save: true})) }, inputs: { value: union(any(), array(any())) }",
             ),
-            ("receiver", "channel: 'receives', outputs: { value: any() }"),
+            (
+                "receiver",
+                "settings: { receives: setting(address('channel:')) }, outputs: { value: any() }",
+            ),
         ] {
             let node =
                 format!("export default {{ name: '{kind}', {node}, execute: () => ({{}}) }};");

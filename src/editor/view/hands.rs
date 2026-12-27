@@ -47,9 +47,9 @@ fn key_name(key: &str) -> Option<String> {
     if kept.contains(&key) || numbered.parse::<u8>().is_ok() {
         return None;
     }
-    let mut letters = key.chars();
-    let first = letters.next()?.to_uppercase();
-    Some(format!("Key {first}{}", letters.as_str()))
+    let code = key_code(key)?;
+    let key = code.strip_prefix("Key").unwrap_or(&code);
+    Some(format!("Key {key}"))
 }
 
 fn key_code(key: &str) -> Option<String> {
@@ -72,20 +72,20 @@ fn key_code(key: &str) -> Option<String> {
     })
 }
 
-fn button_name(button: MouseButton) -> &'static str {
+fn button_name(button: MouseButton) -> (u8, &'static str) {
     match button {
-        MouseButton::Left => "Left mouse button",
-        MouseButton::Right => "Right mouse button",
-        MouseButton::Middle => "Middle mouse button",
-        MouseButton::Navigate(gpui::NavigationDirection::Back) => "Back mouse button",
-        MouseButton::Navigate(gpui::NavigationDirection::Forward) => "Forward mouse button",
+        MouseButton::Left => (1, "Left mouse button"),
+        MouseButton::Right => (2, "Right mouse button"),
+        MouseButton::Middle => (4, "Middle mouse button"),
+        MouseButton::Navigate(gpui::NavigationDirection::Back) => (8, "Back mouse button"),
+        MouseButton::Navigate(gpui::NavigationDirection::Forward) => (16, "Forward mouse button"),
     }
 }
 
 #[derive(Default)]
 pub(in crate::editor) struct Hands {
     at: Option<[[f64; 2]; 2]>,
-    down: bool,
+    buttons: u8,
     released: HashMap<String, gpui::Task<()>>,
 }
 
@@ -109,14 +109,13 @@ impl Editor {
                         let _ = on.update(cx, |this, cx| this.press_hand(e, window, cx));
                     }
                 });
-                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     let _ = editor.update(cx, |this, _| {
                         if phase == DispatchPhase::Capture && !this.controls.lent {
-                            this.touch(button_name(e.button), json!(0));
-                            if e.button == MouseButton::Left {
-                                this.hands.down = false;
-                                this.touch_pointer();
-                            }
+                            let (bit, name) = button_name(e.button);
+                            this.touch(name, json!(0));
+                            this.hands.buttons &= !bit;
+                            this.point(e.position, window);
                         }
                     });
                 });
@@ -131,7 +130,7 @@ impl Editor {
 
     fn touch_pointer(&self) {
         if let Some([at, size]) = self.hands.at {
-            self.worker.devices.point(at, self.hands.down, size);
+            self.worker.devices.point(at, self.hands.buttons, size);
         }
     }
 
@@ -148,7 +147,7 @@ impl Editor {
     }
 
     fn press_hand(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let button = e.button;
+        let (bit, name) = button_name(e.button);
         if let Some(target) = &self.controls.learning {
             if self
                 .node_under(e.position)
@@ -156,7 +155,7 @@ impl Editor {
             {
                 window.prevent_default();
                 cx.stop_propagation();
-                self.touch(button_name(button), json!(1));
+                self.touch(name, json!(1));
             } else {
                 self.stop_learning(cx);
             }
@@ -168,12 +167,8 @@ impl Editor {
             {
                 return;
             }
+            this.hands.buttons |= bit;
             this.point(position, window);
-            this.touch(button_name(button), json!(1));
-            if button == MouseButton::Left {
-                this.hands.down = true;
-                this.touch_pointer();
-            }
         });
     }
 
@@ -183,7 +178,7 @@ impl Editor {
         };
         let learning = self.controls.learning.as_ref();
         learning.is_some_and(|target| target.node == id)
-            || self.worker.devices.takes(MOUSE_WHEEL)
+            || self.worker.devices.takes("mouse:")
                 && self.worker.snapshot.interfaces.get(id).is_some_and(|spec| {
                     let mut values = spec.config.values();
                     values.any(|value| value == MOUSE_WHEEL)
@@ -226,7 +221,7 @@ impl Editor {
         let Some(name) = name else {
             return;
         };
-        if learning || !self.typing(cx) && self.worker.devices.takes(&name) {
+        if learning {
             self.hands.released.remove(&key.key);
             self.touch(&name, json!(1));
         }
@@ -270,7 +265,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn hands_off(&mut self, cx: &mut Context<Self>) {
-        self.hands.down = false;
+        self.hands.buttons = 0;
         self.touch_pointer();
         self.worker.devices.let_go();
         self.stop_learning(cx);

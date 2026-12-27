@@ -1297,7 +1297,10 @@ mod tests {
                 export default {{
                     name: {name:?},
                     inputs: {{ value: input(number(), 0) }},
-                    connect: () => appendFileSync({log:?}, "on "),
+                    execute(_, last) {{
+                        if (!last.state) appendFileSync({log:?}, "on ");
+                        return {{ state: true }};
+                    }},
                 }}"#
             )
         };
@@ -1376,8 +1379,10 @@ mod tests {
                     name: {name:?},
                     inputs: {{ value: input(number(), 0) }},
                     outputs: {{ note: string() }},
-                    connect() {{ appendFileSync("nodes/log.txt", `${{version}}\n`); }},
-                    execute: () => ({{ note: readFileSync("nodes/note.txt", "utf8") }}),
+                    execute(_, last) {{
+                        if (!last.note) appendFileSync("nodes/log.txt", `${{version}}\n`);
+                        return {{ note: readFileSync("nodes/note.txt", "utf8") }};
+                    }},
                 }}"#
             )
         };

@@ -1150,10 +1150,6 @@ mod tests {
                 "\"b\": {\"kind\": \"k\"}, \"a\": {\"kind\": \"k\",\n\"inputs\": {\n>\"x\": \"b.\"}}",
                 r#""b." does not name a node and its output"#,
             ),
-            (
-                "\"r\": {\"kind\": \"k\", \"settings\": {\"receives\": \"T\"}, \"inputs\": {\n>\"value\": \"n.x\"}},\n\"n\": {\"kind\": \"k\"}",
-                "unknown input r.value",
-            ),
         ] {
             let marked = format!("{{\n\"nodes\": {{\n{nodes}\n}} }}");
             let line = marked[..marked.find('>').unwrap()].lines().count() + 1;
@@ -1243,11 +1239,6 @@ mod tests {
                 "{\"b\": {\"kind\": \"k\", \"inputs\": {\"x\": \"c.y\"}}}",
                 "{}",
                 2,
-            ),
-            (
-                "{\"b\": {\"kind\": \"k\"}}",
-                "{\"settings\": {\"receives\": \"T\"},\n\"inputs\": {\n\"value\": \"b.y\"}}",
-                5,
             ),
         ] {
             let text = format!("{{\"a\": {{\n\"nodes\": {nodes},\n\"own\": {state} }} }}");

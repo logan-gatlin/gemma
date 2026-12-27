@@ -10,7 +10,7 @@ interface News extends Line, Size { readonly hall?: number; readonly file: strin
 type Read = Reader<What> & Seen;
 interface Surroundings extends Reels {
   readonly viewer: Viewer; readonly sameValue: Values["sameValue"]; readonly doors: Doors;
-  seen(id: string): (Shown & { readonly on: unknown; readonly name: string }) | undefined; ids(): readonly string[]; news(): void;
+  seen(id: string): Shown | undefined; ids(): readonly string[]; news(): void;
 }
 
 export default (api: Surroundings) => {
@@ -100,9 +100,8 @@ export default (api: Surroundings) => {
     for (const id of readers.keys()) if (!wanted.has(id)) drop(id);
     for (const id of wanted) {
       const now = seen(id), known = readers.get(id), size = now?.image ?? known?.what;
-      if (now && !now.on) drop(id);
-      else if (size) {
-        const { width, height } = size, what = { name: now?.name ?? known?.what.name ?? "", width, height }, reader = known ?? use(id, id, what);
+      if (size) {
+        const { width, height } = size, what = { name: id.slice("camera:".length), width, height }, reader = known ?? use(id, id, what);
         if (known) keep(known, what);
         yield [Object.assign(reader, { listens: true, take: () => take(id, reader) }), now];
       }
@@ -124,8 +123,8 @@ export default (api: Surroundings) => {
   const fault = (id: string) => readers.get(id)?.error ?? readers.get(id)?.fault;
 
   function line(id: string) {
-    const reader = readers.get(id), now = seen(id), trouble = fault(id);
-    if (!reader) return now && !now.on && !said.has(id) ? `The webcam ${now.name} is off.` : null;
+    const reader = readers.get(id), trouble = fault(id);
+    if (!reader) return null;
     const { ready, what } = reader;
     if (trouble) return `The webcam ${what.name} has a problem: ${trouble}`;
     return ready ? `The webcam ${what.name} is on, ${what.width} × ${what.height}.` : null;

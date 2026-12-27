@@ -1,10 +1,8 @@
 import { boolean, instruments, node, number, output, ui, setting, string } from "@gemma/core";
-import { arrived, clamp } from "@gemma/core/internal.ts";
+import { turn } from "./midi.ts";
 import { learn, parted, plate, tall, width } from "./learn.ts";
 
-type Turned = number | { readonly by: number };
 const bothWays = (control: string) => /stick (sideways|up and down)|^Pitch bend/.test(control);
-const answer = (value: number) => ({ value, pressed: value > 0.5 });
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -18,11 +16,12 @@ export default node({
     value: output(number(), "How far the control is turned, from 0 to 1, or from -1 to 1 for a stick."),
     pressed: output(boolean(), "On while the button is held or the value is above one half."),
   },
-  connect({ config, watch, emit }) {
-    watch(config.control, (turned: Turned, shown) => emit(answer(typeof turned === "number" ? turned : clamp((shown.value ?? 0) + turned.by))));
+  execute({ control, value: dial }, last) {
+    const same = control === last.control, hand = same && last.dial !== dial;
+    const { value, signed } = turn(control, same && !hand ? last.value ?? dial : dial, same && last.signed);
+    const shown = hand ? dial : value;
+    return { value: shown, pressed: shown > 0.5, signed: !!signed, dial };
   },
-  inFilm: true,
-  execute: ({ value }) => arrived() ?? answer(value),
   display(context) {
     const { config, outputs } = context;
     const min = bothWays(config.control) ? -1 : 0, value = outputs.value ?? config.value;

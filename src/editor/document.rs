@@ -192,8 +192,10 @@ impl Document {
 
     pub fn monitors(&self) -> BTreeMap<&str, &str> {
         let nodes = self.graph.nodes.iter().filter_map(|node| {
-            let kind = self.live.metadata(&node.kind)?;
-            let monitor = node.config.get(kind.window.as_ref()?);
+            if node.kind != crate::page::SCREEN {
+                return None;
+            }
+            let monitor = node.config.get("monitor");
             let monitor = monitor.and_then(|monitor| monitor.as_str());
             Some((&*node.id, monitor.unwrap_or_default()))
         });

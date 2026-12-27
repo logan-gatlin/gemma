@@ -229,8 +229,6 @@ impl Playback {
             self.windows.follow(&watched);
             devices.watch(watched);
         }
-        let Progress { steps, next, .. } = self.progress;
-        devices.drive(live.driven(), steps, next.is_none());
         devices.play(self.performs());
         devices.say(live.said());
     }
@@ -280,7 +278,7 @@ impl Playback {
     fn window_end(&self) -> Option<f64> {
         let next = self.progress.next?;
         let period = next - self.progress.time;
-        if self.progress.listening || period <= 0. {
+        if period <= 0. {
             return Some(next);
         }
         let ticks = (self.window.as_secs_f64() * self.status.rate / period + 1e-6).floor();
@@ -1023,15 +1021,6 @@ mod tests {
             let ticks = clock.window_end().unwrap() / clock.progress.next.unwrap() / ticks;
             assert!((ticks - 1.).abs() < 1e-9, "{rate} {interval}: {ticks}");
         }
-        let mut clock = Playback::new(start);
-        clock.observe(
-            start,
-            Progress {
-                listening: true,
-                ..tick(0., 0.001)
-            },
-        );
-        assert_eq!(clock.window_end(), Some(0.001));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-import { boolean, gp, instruments, node, output, ui, setting } from "@gemma/core";
-import { arrived } from "@gemma/core/internal.ts";
+import { boolean, gp, instruments, node, output, ui, setting, read } from "@gemma/core";
 
 const { jack } = instruments, width = 236, height = 2 * jack, left = 12, page = width - 4 * left, top = 8, tall = height - 2 * top;
 const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground: "#161d2b", line: "#55607a", mark: "#8fb4ff" }];
@@ -18,11 +17,10 @@ export default node({
     dark: output(boolean(), "On when the visitor or the page asks for dark colors."),
     lessMotion: output(boolean(), "On when the visitor asked for less motion on the screen."),
   },
-  connect({ watch, emit }) {
-    watch("Preferences", ([dark, lessMotion]: readonly [boolean, boolean]) => emit({ dark, lessMotion }));
+  execute({ dark, lessMotion }) {
+    const page = read("page:Preferences");
+    return page ? { dark: page.dark, lessMotion: page.calm } : { dark, lessMotion };
   },
-  inFilm: true,
-  execute: ({ dark, lessMotion }) => arrived() ?? { dark, lessMotion },
   display({ config, outputs }) {
     const rows = ["dark", "lessMotion"] as const, [dark, still] = rows.map(name => outputs[name] ?? config[name]);
     const { ground, line, mark } = inks[Number(dark)], calm = instruments.travel("calm", still ? 0 : 1);

@@ -1,5 +1,4 @@
-import { instruments, node, output, texture, ui, setting, string } from "@gemma/core";
-import { openLive } from "@gemma/core/internal.ts";
+import { instruments, node, output, texture, ui, setting, string, read } from "@gemma/core";
 
 const width = 266, height = 172, foot = 22, base = height - foot / 2;
 const { amber, low, mint } = instruments;
@@ -14,8 +13,11 @@ export default node({
   settings: { device: setting(string(), "") },
   outputs: { image: output(texture(), "The live picture.") },
   execute({ device }) {
-    const live = device && openLive(device);
-    return live ? { image: live.picture } : null;
+    if (!device) return null;
+    const name = device.replaceAll("?", "%3F");
+    if (name.startsWith("Screen#")) return { image: read(`screen:${name.slice(7)}`) };
+    if (name.startsWith("Window#")) return { image: read(`window:${name.slice(7)}`) };
+    return { image: read(`camera:${name}`) };
   },
   display({ error, outputs, config: { device } }) {
     const image = outputs.image;

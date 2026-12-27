@@ -177,6 +177,7 @@ pub enum GraphError {
 pub(crate) struct Step<'a> {
     pub node: &'a Node,
     pub sources: BTreeMap<String, Endpoint>,
+    pub broadcast: Option<Endpoint>,
     pub late: BTreeSet<String>,
     pub held: BTreeSet<String>,
     pub open: BTreeSet<String>,
@@ -203,6 +204,7 @@ impl<'a> Step<'a> {
         Self {
             node,
             sources: BTreeMap::new(),
+            broadcast: None,
             late: BTreeSet::new(),
             held: BTreeSet::new(),
             open: BTreeSet::new(),
@@ -296,9 +298,17 @@ impl<'a> Step<'a> {
         let sources = self.sources.iter();
         let typed = sources.filter(|(_, from)| !inferring || upstream.contains_key(&from.node));
         let typed = typed.map(|(port, _)| (port.clone(), shapes[port].clone()));
+        let mut typed: Ports = typed.chain(self.untyped()).collect();
+        if let (Some(channel), Some(from)) = (self.node.receives(), &self.broadcast)
+            && let Some(shape) = upstream
+                .get(&from.node)
+                .and_then(|spec| spec.outputs.get(&from.port))
+        {
+            typed.insert(format!("channel:{channel}"), shape.clone());
+        }
         Ok(InputShapes {
             levels,
-            typed: typed.chain(self.untyped()).collect(),
+            typed,
             actual: shapes,
             unsure,
             single,
@@ -317,12 +327,18 @@ impl Graph {
         let mut steps = Vec::with_capacity(self.nodes.len());
         for (i, node) in self.nodes.iter().enumerate() {
             index.insert(node.id.as_str(), i);
-            steps.push(Step::new(node));
+            let mut step = Step::new(node);
+            step.broadcast = node
+                .receives()
+                .and_then(|name| self.feed(name))
+                .and_then(|source| routes.source(source))
+                .cloned();
+            steps.push(step);
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
         let inlets: BTreeSet<_> = self.groups.iter().map(NodeGroup::inlet).collect();
         let mut held = Vec::new();
-        for (from, to) in cables.chain(routes.heard().map(|end| (end, end))) {
+        for (from, to) in cables {
             let late = routes.late(from, to);
             if late {
                 held.extend(routes.source(from));
@@ -355,7 +371,7 @@ impl Graph {
         let mut incoming = vec![vec![]; steps.len()];
         let mut outgoing = vec![vec![]; steps.len()];
         for (dest, step) in steps.iter().enumerate() {
-            for from in step.sources.values() {
+            for from in step.sources.values().chain(&step.broadcast) {
                 let src = index[from.node.as_str()];
                 incoming[dest].push(src);
                 outgoing[src].push(dest);

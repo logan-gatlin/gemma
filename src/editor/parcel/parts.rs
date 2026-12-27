@@ -138,9 +138,7 @@ fn helpers(
     let nodes = || kinds.iter().filter_map(|kind| library.get(*kind));
     [
         calls("openFilm"),
-        calls("openLive")
-            || nodes().any(|kind| kind.metadata.camera)
-            || ["camera:", "screen:", "window:"].into_iter().any(speaks),
+        ["camera:", "screen:", "window:"].into_iter().any(speaks),
         nodes().any(|kind| kind.metadata.saves),
     ]
 }

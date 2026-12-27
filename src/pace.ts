@@ -20,11 +20,5 @@ export default (wall: () => number) => {
     gaps = [];
   }
 
-  function told(): (readonly [name: string, value: number, kind: null])[] {
-    const rate = news;
-    news = null;
-    return rate === null ? [] : [["Frame rate", rate, null]];
-  }
-
-  return { rest, shown, told };
+  return { rest, shown, rate: () => news };
 };

@@ -392,7 +392,15 @@ export class AsyncLocalStorage<T = unknown> {
   run<R>(value: T, fn: (...given: unknown[]) => R, ...given: unknown[]) {
     const before = this.#held;
     this.#held = value;
-    try { return fn(...given); } finally { this.#held = before; }
+    let promise = false;
+    try {
+      const answer = fn(...given);
+      if (!(answer instanceof Promise)) return answer;
+      promise = true;
+      return answer.finally(() => { this.#held = before; }) as R;
+    } finally {
+      if (!promise) this.#held = before;
+    }
   }
 }
 

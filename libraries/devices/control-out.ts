@@ -1,6 +1,6 @@
-import { choice, input, instruments, node, number, ui, setting, string } from "@gemma/core";
-import { drive } from "@gemma/core/internal.ts";
-import { channelField, channelInput, chosen, onChannel, towards } from "./learn.ts";
+import { choice, input, instruments, node, number, ui, setting, string, write } from "@gemma/core";
+import { midi, small } from "./midi.ts";
+import { channelField, channelInput, chosen, onChannel } from "./learn.ts";
 
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
 function part(kind: string, knob: number | null | undefined, channel: number | null) {
@@ -15,7 +15,6 @@ export default node({
   accent: "#ffb45c",
   name: "Control Out", description: "Turn a knob of a synthesizer or another program",
   tags: ["cc", "midi", "pitch bend", "controller", "fader", "aftertouch", "synth", "send", "automation", "output"],
-  drives: true,
   settings: { device: setting(string(), ""), kind: setting(choice(...kinds), "Knob") },
   inputs: ({ kind }) => ({
     value: input(number({ min: kind === "Pitch bend" ? -1 : 0, max: 1, unit: "%" }), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
@@ -23,10 +22,20 @@ export default node({
     channel: channelInput,
   }),
   outputs: {},
-  execute({ value, number: knob, channel, device, kind }) {
-    const to = part(kind, knob, channel);
-    if (device && to && value !== null) drive(towards(to, device), value);
-    return {};
+  execute({ value, number: knob, channel, device, kind }, last) {
+    const wire = device ? midi(device) : null;
+    if (last.wire && last.wire !== wire) write(last.wire, null);
+    let message = null;
+    if (channel !== null && value !== null) {
+      const at = Math.floor(channel) - 1;
+      if (kind === "Pitch bend") {
+        const bend = 8192 + Math.round(value * (value > 0 ? 8191 : 8192));
+        message = Uint8Array.of(224 + at, bend & 127, bend >> 7);
+      } else if (kind === "Key pressure") message = Uint8Array.of(208 + at, small(value));
+      else if (knob != null) message = Uint8Array.of(176 + at, Math.floor(knob), small(value));
+    }
+    if (wire) write(wire, message);
+    return { wire };
   },
   display(context) {
     const { device, kind } = context.config, { number: knob, channel } = instruments.samples(context, ["number", "channel"]);

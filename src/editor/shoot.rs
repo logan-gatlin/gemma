@@ -166,11 +166,10 @@ impl Editor {
     ) {
         let leash = put.leash.clone();
         let ready = apart(move || {
-            let (graph, feeds) = shot.work.as_ref().as_ref().map_err(failed)?;
+            let (graph, _) = shot.work.as_ref().as_ref().map_err(failed)?;
             Ok(Export {
                 root: shot.root.clone(),
                 graph: graph.clone(),
-                shown: feeds.shown.clone(),
                 from: shot.from.clone(),
                 frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
                 fps: FPS,

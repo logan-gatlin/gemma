@@ -21,3 +21,46 @@ export function message(address: string, value: readonly (Argument | readonly (A
   const parts = value.flat().filter(part => part !== null).map(argument);
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }
+
+export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[]) => void, depth = 0) {
+  const bytes = Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength);
+  let at = 0;
+  function take(size: number) {
+    const from = at;
+    at += Math.ceil(size / 4) * 4;
+    if (size < 0 || at > bytes.length) throw new RangeError();
+    return from;
+  }
+  function string() {
+    const end = bytes.indexOf(0, at);
+    if (end < 0) throw new RangeError();
+    return bytes.toString("utf8", take(end - at + 1), end);
+  }
+  const parts: Argument[] = [];
+  try {
+    const name = string();
+    if (name === "#bundle") {
+      take(8);
+      while (depth < 8 && at < bytes.length) {
+        const size = bytes.readUInt32BE(take(4)), begin = take(size);
+        unpack(bytes.subarray(begin, begin + size), address, tell, depth + 1);
+      }
+      return;
+    }
+    if (name !== address) return;
+    const tags = at < bytes.length ? string() : ",";
+    if (!tags.startsWith(",")) return;
+    for (const tag of tags.slice(1)) {
+      if (tag === "i") parts.push(bytes.readInt32BE(take(4)));
+      else if (tag === "f") parts.push(bytes.readFloatBE(take(4)));
+      else if (tag === "h") parts.push(Number(bytes.readBigInt64BE(take(8))));
+      else if (tag === "d") parts.push(bytes.readDoubleBE(take(8)));
+      else if (tag === "s" || tag === "S") parts.push(string());
+      else if (tag === "T" || tag === "F") parts.push(tag === "T");
+      else if (tag === "b") take(bytes.readUInt32BE(take(4)));
+      else if ("cmr".includes(tag)) take(4);
+      else if (tag === "t") take(8);
+    }
+  } catch { return; }
+  tell(parts.filter(value => typeof value !== "number" || Number.isFinite(value)));
+}

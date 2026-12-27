@@ -217,7 +217,8 @@ const orders = {
         parts.push(part);
       }
       const tags = { "if-none-match": answer.headers.get("etag"), "if-modified-since": answer.headers.get("last-modified") };
-      say("loaded", address, { status, large: size > LARGEST ? LARGEST / 1e6 : 0, bytes: ok ? Buffer.concat(parts) : null, tags: Object.fromEntries(Object.entries(tags).filter(([, tag]) => tag)) });
+      const charset = answer.headers.get("content-type")?.match(/charset="?([^\s;"]+)/i)?.[1];
+      say("loaded", address, { status, charset, large: size > LARGEST ? LARGEST / 1e6 : 0, bytes: ok ? Buffer.concat(parts) : null, tags: Object.fromEntries(Object.entries(tags).filter(([, tag]) => tag)) });
     } catch {
       say("loaded", address, {});
     }

@@ -18,7 +18,7 @@ const SOON: Duration = Duration::from_secs(5);
 const SCREEN: &str = "screen:";
 
 type Wake = Box<dyn Fn() + Send>;
-type Point = Box<dyn Fn([f64; 2], bool, [f64; 2]) + Send>;
+type Point = Box<dyn Fn([f64; 2], u8, [f64; 2], f64) + Send>;
 
 #[derive(Clone, Copy, Serialize)]
 struct Size {
@@ -210,9 +210,14 @@ impl State {
                     open.asks_anew = true;
                 }
             }
-            Word::Pointed { at, size, pressed } => {
+            Word::Pointed {
+                at,
+                size,
+                buttons,
+                wheel,
+            } => {
                 if let Some(point) = &self.point {
-                    point(at, pressed, size);
+                    point(at, buttons, size, wheel);
                 }
                 return;
             }
@@ -270,7 +275,7 @@ impl Windows {
         self.state().watch = Some(Box::new(watch));
     }
 
-    pub fn on_pointer(&self, point: impl Fn([f64; 2], bool, [f64; 2]) + Send + 'static) {
+    pub fn on_pointer(&self, point: impl Fn([f64; 2], u8, [f64; 2], f64) + Send + 'static) {
         self.state().point = Some(Box::new(point));
     }
 
@@ -459,7 +464,14 @@ impl Windows {
         let state = self.state();
         let open = state.open.iter().filter(|(_, open)| !open.asks_anew);
         let sizes: BTreeMap<_, _> = open
-            .filter_map(|(node, open)| Some((node, open.size?)))
+            .filter_map(|(node, open)| {
+                let mut size = json!(open.size?);
+                if !state.lit.contains_key(node) {
+                    let monitor = state.monitors.iter().find(|m| m.id == open.monitor)?;
+                    size["name"] = json!(monitor.name);
+                }
+                Some((node, size))
+            })
             .collect();
         json!(sizes)
     }
@@ -544,10 +556,11 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     });
     assert_eq!(windows.wants(), json!({}));
     windows.give(&json!({}), BTreeMap::new());
-    assert_eq!(windows.wants(), json!({"a": {"width": 100, "height": 50}}));
+    let right = json!({"width": 100, "height": 50, "name": "right"});
+    assert_eq!(windows.wants(), json!({"a": right}));
     windows.press("b", "right");
     assert_eq!(open(), json!({"b": "right"}));
-    assert_eq!(windows.wants(), json!({"b": {"width": 100, "height": 50}}));
+    assert_eq!(windows.wants(), json!({"b": right}));
 
     windows.state().hear(monitors(&["left"]));
     let gone = &windows.shown()["monitors"][1];

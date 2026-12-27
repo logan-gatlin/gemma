@@ -15,7 +15,7 @@ function isPicture(type: Kind) {
   return kinds.length > 0 && kinds.every(({ type }) => type === "texture");
 }
 
-export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, visit: (world: World) => void): Promise<Shown> => {
+export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, using?: (id: string, sender?: string) => void): Promise<Shown> => {
   const reads = new Map<string, Set<string>>();
   function opened(id: string, paths: Iterable<string>) {
     let seen = reads.get(id);
@@ -27,15 +27,14 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     await world.awake();
     for (let tick = 0; tick < (whole ? 600 : 12); tick++) {
       if (whole && tick % 12 === 0) {
-        if (tick >= 120 && tick <= 360) world.touch("Scroll", [(tick - 120) / 240 * 4000, 4000, 1000, 1000, 3000, 1000, 1000, 0, 1000]);
-        if (tick >= 24 && areas[tick / 12 - 2]) world.touch("Page area", areas[tick / 12 - 2]);
-        if (tick >= 432 && tick < 480) world.touch("Preferences", [tick % 24 === 0, tick < 456]);
-        if (tick === 420) world.touch("Pointer", [0, 0, true, 1000, 1000]);
+        if (tick >= 120 && tick <= 360) world.touch("page:Scroll", [(tick - 120) / 240 * 4000, 4000, 1000, 1000, 3000, 1000, 1000, 0, 1000]);
+        if (tick >= 24 && areas[tick / 12 - 2]) world.touch("page:Area", areas[tick / 12 - 2]);
+        if (tick >= 432 && tick < 480) world.touch("page:Preferences", [tick % 24 === 0, tick < 456]);
+        if (tick === 420) world.touch("mouse:", [0, 0, 1, 1000, 1000, 0]);
       }
       await world.advance((tick + 0.5) / world.hz, true);
       if (!whole) world.hang(onto);
       else {
-        visit(world);
         if (tick % 12 < 2) for (const picture of pictures) {
           world.dim();
           try { world.hang(onto, picture); } catch {}
@@ -47,7 +46,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   async function noted(...given: Parameters<typeof feigned>) {
     const { webgpu: card, onto, told, codes } = feigned(...given), whole = given.length > 1;
     const foresee = (more: readonly string[]) => { for (const code of more) codes.add(code); };
-    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, opened, parts: { nodes, helpers, weave } });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, using, opened, parts: { nodes, helpers, weave } });
     let broke: string | undefined, lacks: Table<string> = {};
     try {
       lacks = await play(world, onto, whole);

@@ -1,11 +1,22 @@
-import { any, array, boolean, input, node, number, output, string, ui, union, setting, optional } from "@gemma/core";
-import { arrived, drive } from "@gemma/core/internal.ts";
-import { chosen, plate, towards } from "./learn.ts";
+import { any, array, boolean, input, node, number, output, string, ui, union, setting, optional, read, write } from "@gemma/core";
+import { chosen, plate } from "./learn.ts";
 import { words } from "./osc-message.ts";
 
 const line = (speed: number | null) => speed === null ? null : `Line at ${Math.round(speed)}`;
 const one = union(number(), boolean(), string());
 const spelled = (value: unknown): string => Array.isArray(value) ? value.map(spelled).join(",") : typeof value === "boolean" ? String(Number(value)) : String(value ?? "");
+
+function lines(bytes: Buffer, previous: unknown) {
+  let value = previous, start = 0;
+  for (let end; (end = bytes.indexOf(10, start)) >= 0; start = end + 1) {
+    if (end - start > 65536) continue;
+    const line = bytes.toString("utf8", start, end).trim(), parts = line.split(/[,; \t]+/).filter(Boolean);
+    if (!parts.length) continue;
+    const numbers = parts.map(Number);
+    value = numbers.every(Number.isFinite) ? numbers.length === 1 ? numbers[0] : numbers : line;
+  }
+  return { value, rest: bytes.length - start < 65536 ? [...bytes.subarray(start)] : [] };
+}
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -14,29 +25,20 @@ export default node({
   accent: "#ffb45c",
   name: "Serial", description: "Talk with an Arduino or another board, line by line",
   tags: ["arduino", "usb", "sensor", "microcontroller", "esp32", "uart", "com port", "baud", "read", "send", "input", "output"],
-  drives: true,
   settings: { device: setting(string(), "") },
   inputs: {
     value: input(optional(array(union(one, array(one)))), null, "What to send to the board."),
     speed: input(number({ min: 50, max: 4_000_000, step: 1 }), 9600, "How fast the two talk, in baud; the board needs the same number."),
   },
   outputs: { value: output(any(), "The last line that the board sent.") },
-  connect({ config, watch, emit }) {
-    const { device } = config;
-    let stop: (() => void) | undefined, now: string | null | undefined;
-    return ({ inputs: { speed } }) => {
-      const at = line(speed), next = device && at ? `${at} on ${device}` : null;
-      if (next === now) return;
-      stop?.();
-      now = next;
-      stop = next ? watch(next, value => emit({ value })) : undefined;
-    };
-  },
-  inFilm: ({ config }) => !config.device,
-  execute({ value = null, speed, device }) {
-    const to = line(speed);
-    if (device && to && value !== null) drive(towards(to, device), spelled(value).replace(/[\r\n]+/g, " "));
-    return arrived() ?? { value: null };
+  execute({ value, speed, device }, last) {
+    const wire = device && speed !== null ? `serial:${device.replaceAll("?", "%3F")}?${Math.round(speed)}` as const : null;
+    const same = last.wire === wire;
+    if (!same && last.wire) write(last.wire, null);
+    if (!wire) return { value: null, wire, rest: [] };
+    write(wire, value == null ? null : spelled(value).replace(/[\r\n]+/g, " ") + "\n");
+    const bytes = read(wire), rest = same ? last.rest ?? [] : [], heard = same ? last.value : null;
+    return { wire, ...bytes?.length ? lines(Buffer.concat([Buffer.from(rest), bytes]), heard) : { value: heard, rest } };
   },
   display({ config, outputs, ports }) {
     const value = outputs.value ?? null, sent = ports.value.value ?? null;

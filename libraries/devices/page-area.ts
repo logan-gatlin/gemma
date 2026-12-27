@@ -1,5 +1,5 @@
-import { gp, instruments, node, number, output, ui, vector, type Align, type Vector2, setting } from "@gemma/core";
-import { arrived, clamp, filled } from "@gemma/core/internal.ts";
+import { gp, instruments, node, number, output, ui, vector, type Align, type Vector2, setting, read } from "@gemma/core";
+import { densityOfPage, clamp, filled } from "@gemma/core/internal.ts";
 
 const { amber, low, mint } = instruments, width = 236, height = 164, edge = 12, bar = 18, most = 32768, center = [width / 2, (height + bar) / 2];
 const sides = (key: string) => ui.ports(ui.row(["Width", "Height"].map((label, i) => ui.number(key, { path: [i], label, min: 1, max: most, step: 1 })), { gap: "joined" }), { output: key });
@@ -19,11 +19,11 @@ export default node({
     window: output(vector(2), "The width and height of the window, in pixels."),
     density: output(number(), "How many pixels of the screen make up one pixel of the page."),
   },
-  connect({ watch, emit }) {
-    watch("Page area", ([wide, high, x, y, across, down, density]: readonly number[]) => emit({ size: [wide, high], position: [x, y], window: [across, down], density }));
+  execute({ size, position, window, density }) {
+    const page = read("page:Area");
+    return page ? { size: [page.width, page.height], position: [page.x, page.y], window: [page.windowWidth, page.windowHeight], density: densityOfPage() }
+      : { size, position, window, density };
   },
-  inFilm: true,
-  execute: ({ size, position, window, density }) => arrived() ?? { size, position, window, density },
   actions: {
     move: ({ start, dx, dy, moved }) => {
       const unit = 1 / scaleOf(start);

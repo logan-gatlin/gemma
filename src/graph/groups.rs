@@ -39,7 +39,6 @@ impl NodeGroup {
 pub struct Routes {
     homes: HashMap<String, String>,
     feeds: HashMap<Endpoint, Feed>,
-    heard: Vec<Endpoint>,
     late: HashSet<Endpoint>,
 }
 
@@ -64,10 +63,6 @@ impl Routes {
 
     pub fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
         self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
-    }
-
-    pub(super) fn heard(&self) -> impl Iterator<Item = &Endpoint> {
-        self.heard.iter()
     }
 
     pub(super) fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
@@ -224,8 +219,13 @@ impl Graph {
             }
             let arriving = self.connections.iter().filter(|wire| wire.to.node == id);
             let sources = arriving.filter_map(|wire| routes.source(&wire.from));
-            let heard = routes.heard().filter(|end| end.node == id);
-            let sources = sources.chain(heard.filter_map(|end| routes.source(end)));
+            let sender = self
+                .nodes
+                .iter()
+                .find(|node| node.id == id)
+                .and_then(Node::receives)
+                .and_then(|name| self.sender(name));
+            next.extend(sender.map(|sender| sender.id.clone()));
             next.extend(sources.map(|from| from.node.clone()));
             found.insert(id);
         }
@@ -235,9 +235,7 @@ impl Graph {
     pub fn only(mut self, nodes: &HashSet<String>) -> Self {
         let groups = self.groups.iter();
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
-        let tuned = self.nodes.iter().filter(|node| node.channel().is_some());
-        let tuned = tuned.map(|node| node.id.clone());
-        let kept: HashSet<_> = groups.chain(tuned).chain(nodes.iter().cloned()).collect();
+        let kept: HashSet<_> = groups.chain(nodes.iter().cloned()).collect();
         self.nodes.retain(|node| kept.contains(&node.id));
         for group in &mut self.groups {
             group.members.retain(|id| kept.contains(id));
@@ -288,8 +286,7 @@ impl Graph {
         }
 
         let late = self.late();
-        let mut feeds = self.heard(&arriving, &late)?;
-        let heard = feeds.keys().cloned().collect();
+        let mut feeds = HashMap::new();
         for group in &self.groups {
             for (names, end, start) in group.sides() {
                 for name in names {
@@ -304,12 +301,7 @@ impl Graph {
                 }
             }
         }
-        let mut routes = Routes {
-            homes,
-            feeds,
-            heard,
-            late,
-        };
+        let mut routes = Routes { homes, feeds, late };
         routes.open_circles();
         Ok(routes)
     }
@@ -419,11 +411,6 @@ impl Graph {
         for node in &self.nodes {
             if let (Some(name), Some(spec)) = (&node.name, interfaces.get_mut(&node.id)) {
                 Arc::make_mut(spec).labels.title = Some(name.clone());
-            }
-        }
-        for Endpoint { node, port } in routes.heard() {
-            if let Some(spec) = interfaces.get_mut(node) {
-                Arc::make_mut(spec).inputs.shift_remove(port);
             }
         }
         for group in &self.groups {

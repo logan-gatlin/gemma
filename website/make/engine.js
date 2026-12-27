@@ -22,7 +22,7 @@ export function engine(files) {
     made = { files: rest, plain, prelude, toolkit: `export default function (current\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(shipped.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
     stamp = now;
   }
-  for (const [file, script] of Object.entries(gathered(["gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });
+  for (const [file, script] of Object.entries(gathered(["facts", "gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });
   files.set("engine/engine.json", { text: JSON.stringify(made) });
   for (const { id } of shipped) {
     const library = gathered(scripts(`libraries/${id}`));

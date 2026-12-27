@@ -4,8 +4,8 @@ use crate::{
     saving::{self, Failure, FilmFormat, Recorder, filmed, folder},
 };
 use gemma::{
-    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Metadata, Node, Picture,
-    Project, Values, sound::FILM,
+    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
+    sound::FILM,
 };
 use gemma_shared::{Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -13,7 +13,7 @@ use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     error::Error,
     fmt, io,
     ops::Range,
@@ -28,50 +28,35 @@ const STEPS: f32 = 120.;
 const TOLD: usize = 3;
 pub const WAITS: &str = "Waiting until the graphics card has free memory.";
 
-pub struct Selection {
-    pub graph: Graph,
-    pub from: Endpoint,
-    pub needed: HashSet<String>,
-}
-
 pub fn select(
     project: &Project,
     engine: &mut Engine,
     graph: &Graph,
-    picture: impl FnOnce(&mut Engine, &Graph) -> Result<Endpoint, Failure>,
-    alongside: impl Fn(&Node, &Metadata) -> bool,
-) -> Result<Selection, Failure> {
-    for node in &graph.nodes {
-        let _ = project.equip(engine, &node.kind);
-    }
+    from: Option<&Endpoint>,
+) -> Result<Graph, Failure> {
+    let known = graph
+        .nodes
+        .iter()
+        .filter(|node| project.equip(engine, &node.kind).is_ok())
+        .map(|node| node.id.clone())
+        .collect();
     let graph = engine.settled(graph.clone());
-    let from = picture(engine, &graph)?;
-    if !graph.nodes.iter().any(|node| node.id == from.node) {
-        return Err(format!("There is no {}.", from.node).into());
+    if let Some(from) = from {
+        if !graph.nodes.iter().any(|node| node.id == from.node) {
+            return Err(format!("There is no {}.", from.node).into());
+        }
+        let needed = graph.feeding([&*from.node])?;
+        for node in graph.nodes.iter().filter(|node| needed.contains(&node.id)) {
+            project.equip(engine, &node.kind)?;
+        }
     }
-    let others = graph.nodes.iter().filter(|node| {
-        engine
-            .metadata(&node.kind)
-            .is_some_and(|kind| alongside(node, kind))
-    });
-    let roots = std::iter::once(&*from.node).chain(others.map(|node| &*node.id));
-    let needed = graph.feeding(roots)?;
-    let graph = graph.only(&needed);
-    for node in &graph.nodes {
-        project.equip(engine, &node.kind)?;
-    }
-    Ok(Selection {
-        graph,
-        from,
-        needed,
-    })
+    Ok(graph.only(&known))
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Export {
     pub root: PathBuf,
     pub graph: Graph,
-    pub shown: BTreeMap<String, Values>,
     pub from: Endpoint,
     pub file: PathBuf,
     pub frames: Range<u32>,
@@ -220,7 +205,6 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     let mut job = Export {
         root,
         graph,
-        shown: BTreeMap::new(),
         from: Endpoint { node, port },
         file: file.into(),
         frames: 0..0,
@@ -336,14 +320,7 @@ impl Export {
             return Err(taken(file).into());
         }
         folder(&self.file)?;
-        self.graph = select(
-            project,
-            engine,
-            &self.graph,
-            |_, _| Ok(self.from.clone()),
-            |_, kind| film && kind.speaker,
-        )?
-        .graph;
+        self.graph = select(project, engine, &self.graph, Some(&self.from))?;
         let mut beside = vec![];
         let made = self.make(engine, stop, film, tell, &mut beside);
         let (file, sound, warned) = made.map_err(|error| {
@@ -391,7 +368,7 @@ impl Export {
         beside: &mut Vec<String>,
     ) -> Result<Shot, Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
-        plan.export_only(&self.from, film, &self.shown, self.fps)?;
+        plan.export_only(&self.from, film, self.fps)?;
         let start = self.time(self.frames.start);
         let recorder = || {
             let film = FilmFormat {
@@ -602,7 +579,6 @@ mod tests {
         let job = Export {
             root: folder.path().to_owned(),
             graph: serde_json::from_value(graph).unwrap(),
-            shown: BTreeMap::new(),
             from: Endpoint {
                 node: nodes[0].0.into(),
                 port: "image".into(),

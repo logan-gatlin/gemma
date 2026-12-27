@@ -36,8 +36,10 @@ impl Editor {
     fn screens(&self) -> BTreeMap<String, String> {
         let nodes = self.worker.snapshot.graph.nodes.iter();
         let screens = nodes.filter_map(|node| {
-            let kind = self.worker.library.get(&node.kind)?;
-            let monitor = node.config.get(kind.metadata.window.as_ref()?);
+            if node.kind != crate::page::SCREEN {
+                return None;
+            }
+            let monitor = node.config.get("monitor");
             let monitor = monitor.and_then(|monitor| monitor.as_str());
             Some((node.id.clone(), monitor.unwrap_or_default().to_owned()))
         });

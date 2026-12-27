@@ -202,10 +202,13 @@ export default (api: Surroundings) => {
 
   const placeIn = (known: number, places: Int32Array | null, i: number) => places ? places[i] : i < known ? i : -1;
   const named = (i: number, text?: string) => `Item ${i}: ${text}`;
+  function lost(location: Group["trail"], draft: Draft, text?: string) {
+    for (let part = draft; text !== undefined && part.outer; part = part.outer) text = named(part.at!, text);
+    outside().lost(location, text);
+  }
   const idAt = (ids: Ids | null, i: number) => (ids ? ids[i] : i) as string | number;
-  function send(draft: Draft, { played, driven }: Effects) {
+  function send(draft: Draft, { played }: Effects) {
     if (played) (effectsOf(draft).played ??= []).push(...played);
-    if (driven) (effectsOf(draft).driven ??= []).push(...driven);
   }
   function child(outer: Draft, runner: Step["runner"], at: number, columns?: Table<unknown[]>): Draft {
     return { at, columns, inputs: undefined, state: null, effects: undefined,
@@ -271,9 +274,9 @@ export default (api: Surroundings) => {
         } catch (error) {
           const { passing } = troubleOf(error);
           if (passing === "late") throw error;
-          if (!passing) outside().lost(location);
           one.state = state && passing !== "gone" ? { ...state, by: null } : null;
-          one.fault = excuse(effectsOf(one), error, now()) ?? "";
+          one.fault = excuse(effectsOf(one), error, now());
+          if (!passing) lost(location, one, one.fault);
           children.push({ inputs: row, count: 0, first, ids: null, places: null, previous: null, draft: one, trail: location, outputs: emptyOutputs(contract) });
         }
       }
@@ -308,7 +311,7 @@ export default (api: Surroundings) => {
       for (let j = 0; j < trail.length; j++) spot(j, trail[j]);
       draft.whole = wholes;
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port]);
-      const reusable = !def.speaker && !def.drives && !def.saves && !draft.fresh && old?.by === structure;
+      const reusable = !def.speaker && !def.saves && !draft.fresh && old?.by === structure;
       const changed = shared.filter(name => !sameValue(inputs[name], previous?.inputs[name])).map(name => step.asked[name]);
       const into = Object.fromEntries(names.map(name => [name, new Array<unknown>(count)])), columns = Object.values(into), past = names.map(name => previous?.outputs[name]);
       const moment = now(), { reads } = media, read: Record<string, Uint8Array> = Object.create(null), row: Items["row"] = { read, count, index: 0 };
@@ -403,8 +406,8 @@ export default (api: Surroundings) => {
           give(proofsOf);
           throw error;
         }
-        if (!passes) outside().lost([...trail, idAt(ids, i)]);
         const text = excuse(effectsOf(one), error, moment);
+        if (!passes) lost([...trail, idAt(ids, i)], one, text);
         if (text !== undefined) faults.set(i, text);
         note(i, one.effects, text);
         for (const column of columns) column[i] = null;
@@ -616,8 +619,7 @@ export default (api: Surroundings) => {
     const all = { at: position(root, item.map(([at]) => at)), inputs: {} as Record<string, List>, outputs: {} as Record<string, List>, memory: {} as Record<string, List> };
     const visible = taken.length ? together(step, flat, inputs) : nothing;
     for (const name of taken) all.inputs[name] = step.parts.has(name) ? visible[name] as List : column(flat, () => () => inputs[name]);
-    for (const name of given) all.outputs[name] = !value ? [] : step.def.connect ? [value[name]]
-      : step.spread.length > 1 ? outputsIn(flat, value[name]) : value[name] as List | null ?? [];
+    for (const name of given) all.outputs[name] = !value ? [] : step.spread.length > 1 ? outputsIn(flat, value[name]) : value[name] as List | null ?? [];
     for (const name of held) all.memory[name] = column(flat, rows => i => (at(rows.states, i) as Results | null)?.[name] ?? null);
     return all;
   }
@@ -629,7 +631,7 @@ export default (api: Surroundings) => {
       const state = node?.state as Held | null | undefined, count = lengthOf(ports, values, state), i = Math.min(picks[depth] ?? 0, count - 1);
       item.push([Math.max(0, i), count]);
       values = pickEach(ports, values, i);
-      if (value && !step.def.connect)
+      if (value)
         value = Object.fromEntries(Object.entries(value).map(([name, list]) => [name, at(list, i)]));
       node = memoryIn(state, i);
     });
@@ -644,19 +646,8 @@ export default (api: Surroundings) => {
     return depth > 1 && Array.isArray(states) ? states.map(item => memoryOf(item, depth - 1)) : states;
   }
 
-  const rows = (step: Step, inputs: Results) => step.spread
-    .reduce<readonly Results[]>((rows, ports) => rows.flatMap(row => {
-      const { inputs, count = 0 } = meet(step, halvesOf(step, ports), row, null);
-      return Array.from({ length: count }, (_, i) => pickEach(ports, inputs, i));
-    }), [inputs])
-    .map(values => {
-      const row: Record<string, unknown> = { ...values };
-      for (const name of step.unsure) if (step.parts.has(name)) row[name] = admit(step, name, row[name]);
-      return Object.freeze(row);
-    });
-
   return {
-    spread, both, carried, receive, shown, rows, mend, untilOf, memoryOf, selected,
+    spread, both, carried, receive, shown, mend, untilOf, memoryOf, selected,
     get picks() { return picks; },
     pick(next: readonly number[] = []) { if (!sameValue(next, picks)) picks = next; },
   };

@@ -1,11 +1,11 @@
 import type { Sent } from "./envoy.ts";
 import type { Options, Progress } from "./simulation.ts";
-import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Io, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Show, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
+import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Show, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
 
 interface Task extends Sent, Pick<Doer, "id" | "entry" | "call">, Clock, Pick<Errand, "value" | "media" | "fresh" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
 interface Look extends Pick<Reply, "value" | "media">, Clock { readonly look: string; readonly turn?: number }
 interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
-  readonly addresses: Addresses; readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
+  readonly addresses: Addresses; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
   readonly stopped: Steps["stopped"]; draw(step: Step, show: Show, given: Looked, clock: Clock, heard: () => void): unknown;
 }
@@ -14,7 +14,7 @@ type Paired = Pick<Wanted, "step" | "inputs">;
 
 export default (api: Surroundings) => {
   "use strict";
-  const { addresses, io, clocks, probe, sameValue, emptyOutputs, portioned, Reading, outputs, freezeTree, trace, troubleOf, Retold,
+  const { addresses, clocks, probe, sameValue, emptyOutputs, portioned, Reading, outputs, freezeTree, trace, troubleOf, Retold,
     pack, unpack, opening, perform, draw, stopped, spawn, each, pictures, items, kept, watch, warned, stuckAt } = api;
   const THREADS = 8;
   const IDLE = 30_000;
@@ -192,7 +192,7 @@ export default (api: Surroundings) => {
     return { value, fault, error, state };
   }
 
-  const stamped = () => ({ number: ++serial, reads: new Map<string, string>(), seen: clocks.wall() });
+  const stamped = () => ({ start: addresses.radio.start(), number: ++serial, reads: new Map<string, string>(), seen: clocks.wall() });
 
   function request(step: Doer, inputs: Results | null, previous?: Memory | null) {
     return pack([inputs, step.def.background ? !!previous : previous], { sends: true, numberOf });
@@ -384,9 +384,9 @@ export default (api: Surroundings) => {
   }
 
   function advance(live: Simulation, time: number | null | undefined, options: Options) {
-    if (!steps.length) return io.advance(live, time, options);
+    if (!steps.length) return live.advance(time, options);
     const mode = addresses.mode(), delivered = deliver(live, mode !== "live");
-    const batch = io.advance(live, time, {
+    const batch = live.advance(time, {
       ...options,
       committed: samples => steps.some(step => {
         const sample = samples.get(step.id), job = sample?.job;
@@ -459,8 +459,8 @@ export default (api: Surroundings) => {
     if (reply.passing === "late") throw { message: fault ?? "", passing: "late" } satisfies Fault;
     for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
     if (reply.readFault) throw new Retold(reply.readFault.message, reply.readFault.by);
-    if (fault) throw new Retold(fault);
-    Object.assign(draft, { state, error });
+    if (fault && !reply.fault) throw new Retold(fault);
+    Object.assign(draft, { state, error, fault });
     if ("media" in step) (step as Step).media.remembers ||= !!reply.remembers;
     return value;
   }
@@ -470,9 +470,22 @@ export default (api: Surroundings) => {
     return done();
   }
 
-  async function shutdown() {
-    sync();
-    await settle(Infinity, () => !threads.values().some(({ run }) => run?.heeds));
+  async function shutdown(moving?: Simulation) {
+    const retiring: string[] = [];
+    if (moving) {
+      const { samples, previews, observed } = moving.state;
+      for (const { id, run, result } of jobs.values()) if (run || result) {
+        retiring.push(id);
+        for (const set of [samples, previews, observed]) set?.delete(id);
+      }
+    }
+    sync(moving?.plan, moving?.state);
+    const finished = () => !threads.values().some(({ run }) => run?.cancelled && run.heeds);
+    while (!await settle(GRACE, finished)) watch.beat();
+    if (moving) {
+      for (const id of retiring) addresses.leave(id);
+      return;
+    }
     const starved = [...threads.values(), ...ending].map(thread => thread.starved());
     for (let ms = GRACE; ms >= TRIFLE; ms = Math.max(0, ...starved.map(more => more())))
       if (await settle(ms, () => !threads.size && !ending.size)) return;

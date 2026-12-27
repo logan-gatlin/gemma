@@ -6,8 +6,6 @@ import { contents, pages as gathered } from "./pages.js";
 
 const waiting = new Map([
   ["Test tone", "sound as samples"],
-  ["Page level", "addresses"],
-  ["Drag point", "addresses"],
   ["Hold middle C", "waiting"],
   ["Record values", "waiting"],
 ]);
@@ -21,7 +19,6 @@ for (const slug of listed) if (!pages.has(slug)) fault(index, 1, `there is no pa
 for (const page of pages.values()) if (page !== index && !listed.includes(page.slug)) fault(index, 1, `leaves out ${page.slug}`);
 
 const script = new Bun.Transpiler({ loader: "js" });
-const chosen = { "Read text": { file: "" }, Sequence: { file: "" }, "Add line": { file: "" }, "Live camera": { source: "" }, Projector: { target: "" } };
 let checked = 0;
 for (const page of pages.values()) {
   if (!page.title || !page.lead) fault(page, 1, "needs a title and a sentence below it");
@@ -48,7 +45,7 @@ for (const page of pages.values()) {
       const js = language === "js", name = js ? /\bname:\s*"([^"]+)"/.exec(code)?.[1] : /\bfn (\w+)/.exec(code)?.[1];
       if (js) script.transformSync(code);
       if (waiting.delete(name)) continue;
-      await example(block, { settings: chosen[name], at: 0.04 }, true);
+      await example(block, { at: 0.04 }, true);
       checked++;
     } catch (error) { fault(page, line, error.message); }
   }

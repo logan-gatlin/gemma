@@ -51,8 +51,8 @@ export default () => {
     return file;
   }
 
-  function read({ file, at, size }: Place) {
-    const data = new Uint8Array(size);
+  function read({ file, at, size }: Place, shared = false) {
+    const data = shared ? new Uint8Array(new SharedArrayBuffer(size)) : new Uint8Array(size);
     for (let done = 0; done < size;) {
       const count = readSync(file, data, done, size - done, at + done);
       if (!count) return null;

@@ -1,4 +1,6 @@
-import { boolean, input, instruments, node, string, texture, ui } from "@gemma/core";
+import { boolean, input, instruments, node, string, texture, ui, write } from "@gemma/core";
+
+const camera = (name?: string | null) => `camera:${(name?.trim() || "Gemma").replaceAll("?", "%3F")}`;
 
 export default node({
   name: "Virtual Webcam",
@@ -14,7 +16,12 @@ export default node({
     on: input(boolean(), false, "Shows the picture to other programs while this is on."),
   },
   outputs: {},
-  camera: { name: "name", on: "on" },
+  execute({ image, name, on }, last) {
+    const address = camera(name);
+    if (last.on && camera(last.name) !== address) write(camera(last.name), null);
+    write(address, on ? image : null);
+    return {};
+  },
   display({ ports: { image }, error }) {
     return [
       ui.ports(instruments.picturePanel(image.value, { sized: true, fault: image.value ? error || instruments.faultOf(image.value) : null }), { input: "image" }),

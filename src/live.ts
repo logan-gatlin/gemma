@@ -1,15 +1,15 @@
-import type { Live } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Exposed } from "../libraries/graphics/develop.ts";
 import type { Line } from "./helper.ts";
-import type { Fail, Reels, Viewer } from "./types.ts";
+import type { Reels, Viewer } from "./types.ts";
 
-interface Seen { fresh: boolean; facts?: Exposed; shown?: Live }
+export interface Exposure { readonly facts: Exposed; readonly stored: Picture }
+interface Seen { fresh: boolean; address?: string; facts?: Exposed; frame?: Exposure }
 interface News extends Line { readonly facts?: Exposed; readonly picture?: boolean }
 
 export default (api: Reels & { readonly viewer: Viewer }) => {
   "use strict";
-  const { freezeTree, graphics, place, viewer, makeReaders, useDevice } = api, fail: Fail = api.fail;
+  const { freezeTree, graphics, viewer, makeReaders, useDevice } = api;
   let playing = false;
   const { readers, close, tell, hear, load, use, flush, reset } = makeReaders<string, Seen, News>({
     ...viewer, awake: () => playing, blank: () => ({ fresh: false }),
@@ -22,36 +22,43 @@ export default (api: Reels & { readonly viewer: Viewer }) => {
     return playing && readers.size > 0;
   }
 
-  function news() {
+  function news(changed: (address: string) => void) {
     const touched = new Set<string>();
     for (const [reader, { facts, picture, error }] of hear()) {
       if (facts) reader.facts = freezeTree(facts);
       if (picture) Object.assign(reader, { fresh: true, error: null, crashes: 0 });
       if (error) reader.error = error;
+      if (reader.address) changed(reader.address);
       for (const id of reader.users.keys()) touched.add(id);
     }
     return touched;
   }
 
-  function open(device: unknown): Live | null {
-    if (typeof device !== "string" || !device) fail("openLive", "expected the name of a device");
-    const [id] = place() ?? fail("openLive", "only execute can open a device, and not in the background");
+  function frame(address: string, still: boolean, id: string) {
+    const [, scheme, name] = /^(.*?):(.*)$/s.exec(address) ?? [], device = scheme === "camera" ? name : `${scheme === "screen" ? "Screen" : "Window"}#${name}`;
+    if (still) return readers.get(address)?.frame ?? null;
     useDevice();
-    const reader = use(device, id, device);
+    const reader = use(address, id, device);
+    reader.address = address;
     if (reader.error) throw reader.error;
     if (reader.fresh && reader.facts) {
-      const { develop, sizeOf } = graphics("develop.ts"), [width, height] = sizeOf(reader.facts);
-      reader.shown = Object.freeze({ width, height, picture: develop(reader.facts, load(reader)) });
+      reader.frame = { facts: reader.facts, stored: load(reader) };
       reader.fresh = false;
       tell(reader, { next: null });
     }
-    return reader.shown ?? null;
+    return reader.frame ?? null;
   }
 
-  function read(address: string, still: boolean): Picture | null {
-    const [, scheme, name] = /^(.*?):(.*)$/s.exec(address) ?? [], device = scheme === "camera" ? name : `${scheme === "screen" ? "Screen" : "Window"}#${name}`;
-    return (still ? readers.get(device)?.shown : open(device))?.picture ?? null;
+  const shown = new WeakMap<Exposure, Picture>();
+  function show(frame: Exposure | null) {
+    if (!frame) return null;
+    let picture = shown.get(frame);
+    if (!picture) {
+      picture = graphics("develop.ts").develop(frame.facts, frame.stored);
+      shown.set(frame, picture);
+    }
+    return picture;
   }
 
-  return { open, read, news, flush, reset, play, runs: () => playing && readers.size > 0 };
+  return { show, frame, news, flush, reset, play, runs: () => playing && readers.size > 0 };
 };

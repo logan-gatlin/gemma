@@ -1,6 +1,6 @@
 import { array, input, instruments, node, number, ui, union } from "@gemma/core";
 import { clamp, plural } from "@gemma/core/internal.ts";
-import { host, sender, sendTo } from "./network.ts";
+import { host, send, sendTo } from "./network.ts";
 
 const { amber, low } = instruments;
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
@@ -34,28 +34,14 @@ export default node({
     universe: input(number({ min: 0, max: 32767, step: 1 }), 0, "Which group of 512 channels to set, counted from 0."),
   },
   outputs: {},
-  connect(node) {
-    const send = sender(node);
-    let frame: { readonly levels: readonly number[]; readonly host: string; readonly universe: number }, timer: Timer | undefined, went: boolean | void, due = 0, sequence = 0;
-    const later = (wait: number) => {
-      clearTimeout(timer);
-      if (!node.signal.aborted) timer = setTimeout(show, wait);
-    };
-    async function show() {
-      due = performance.now() + pace;
-      later(again);
-      sequence = sequence % 255 + 1;
-      went = await send(packets(frame.levels, frame.universe, sequence), port, frame.host);
-    }
-    node.signal.addEventListener("abort", () => clearTimeout(timer));
-    return async ({ inputs: { levels, sendTo: host, universe } }) => {
-      if (levels === null || host === null || universe === null) return;
-      frame = { levels: levels.flat().map(level => level ?? 0), host, universe: Math.floor(universe) };
-      const wait = due - performance.now();
-      if (wait > 0) later(wait);
-      else await show();
-      if (went) node.sent();
-    };
+  execute({ levels, sendTo: host, universe }, last) {
+    if (levels === null || host === null || universe === null) return { error: null, pending: true };
+    const now = performance.now(), elapsed = now - (last.then ?? -again);
+    const pending = last.pending || levels !== last.levels || host !== last.sendTo || universe !== last.universe;
+    if (elapsed < (pending ? pace : again)) return { pending };
+    const sequence = (last.sequence ?? 0) % 255 + 1;
+    const frames = packets(levels.flat().map(level => level ?? 0), Math.floor(universe), sequence);
+    return { error: send(host, port, frames), then: now, sequence, pending: false };
   },
   display({ ports }) {
     const levels = ports.levels.value?.flat() ?? [];

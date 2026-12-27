@@ -1,10 +1,8 @@
-import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { array, choice, gp, input, instruments, node, output, string, ui, setting, address } from "@gemma/core";
-import { endings, fileFault, filled, keysOf, plural, watchFile } from "@gemma/core/internal.ts";
+import { array, choice, gp, input, instruments, node, output, string, ui, setting, address, read } from "@gemma/core";
+import { endings, filled, keysOf, plural } from "@gemma/core/internal.ts";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
-const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const nameOf = (path: string) => path.split(/[\\/]/).findLast(Boolean) ?? path;
 type Kind = "All" | keyof typeof endings;
 const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
@@ -19,15 +17,16 @@ export default node({
     folders: output(array(string()), "The paths of the folders in it."),
   },
   async execute({ folder: path, kind }) {
-    if (!path?.trim()) return null;
-    const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();
-    const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw fileFault(error, path.trim(), "folder"); });
+    if (!path) return null;
+    const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
+    if (!names) return null;
     const files: string[] = [], folders: string[] = [];
-    for (const entry of entries.sort((a, b) => compare(a.name, b.name))) {
-      const own = join(near, entry.name), about = entry.isSymbolicLink() ? await stat(own).catch(() => null) : entry;
-      if (/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(entry.name) || !about) continue;
-      if (about.isDirectory()) folders.push(own);
-      else if (about.isFile() && passes(entry.name, kind)) files.push(own);
+    for (const name of names) {
+      if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
+      const child = name.replace(/\/$/, "");
+      const own = /^file:\/\//i.test(path) ? folder + encodeURIComponent(child) : join(path, child.replaceAll("?", "%3F"));
+      if (name.endsWith("/")) folders.push(own);
+      else if (passes(name, kind)) files.push(own);
     }
     return { files, folders };
   },

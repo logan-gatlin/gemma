@@ -262,13 +262,9 @@ impl NodeKind {
             let group = key.trim_end_matches(|c: char| c.is_ascii_digit());
             group == key || !groups.contains(group)
         };
-        let wave = [TRANSMITS, RECEIVES]
-            .into_iter()
-            .find(|wave| config.contains_key(*wave));
         let settings: Map<_, _> = config
             .iter()
             .filter(|(key, _)| single(key) && !inputs.contains_key(*key))
-            .filter(|(key, _)| wave != Some(key))
             .map(|(key, value)| (key.clone(), json!({"setting": Shape::Any, "value": value})))
             .collect();
         let ports: Map<_, _> = inputs
@@ -288,9 +284,8 @@ impl NodeKind {
             .map(|group| format!(", {}: () => ({row})", json!(group)))
             .collect();
         format!(
-            "export default {{ {}{}settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
+            "export default {{ {}settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
             name.map_or_else(String::new, |name| format!("name: {}, ", json!(name))),
-            wave.map_or_else(String::new, |wave| format!("channel: {}, ", json!(wave))),
             json!(settings),
             json!(ports),
             json!(outputs),

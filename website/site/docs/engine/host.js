@@ -90,7 +90,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       const file = located(name, from);
       if (!file) return builtin(name);
       if (name === "@gemma/core" && own.has(from) && this.modules.has(file)) return this.core(from);
-      if (name === "@gemma/core/internal.ts" && own.has(from)) return this.inner(file);
       if (!this.modules.has(file)) {
         const code = text(file);
         if (typeof code !== "string") throw new Error(`Cannot find module '${name}' from '${from}'`);
@@ -98,14 +97,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       }
       const module = this.modules.get(file);
       return name === "@gemma/ui" && own.has(from) ? traces.watched(module, from) : module;
-    }
-
-    inner(file) {
-      const { driven } = this.around, tools = this.modules.get(file) ?? this.run(file, text(file));
-      return { ...tools, drive(control, value) {
-        tools.drive(control, value);
-        driven.set(control, brief(value));
-      } };
     }
 
     prelude(source, api) {
@@ -140,29 +131,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return { ...rest, execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs };
   }
 
-  function reaching({ around, notes }, kind, { connect, execute }) {
-    const note = data => { if (!execute) notes.set(kind, Object.assign(notes.get(kind) ?? {}, data)); };
-    around.live = true;
-    return async context => {
-      const receive = await connect(Object.freeze({ ...context,
-        emit(values) {
-          const taken = context.emit(values);
-          if (taken) note({ gave: values && { ...notes.get(kind)?.gave, ...values } });
-          return taken;
-        },
-        watch(control, tell) {
-          around.controls.add(control);
-          const stop = context.watch(control, tell);
-          return () => { around.controls.delete(control); stop(); };
-        },
-      }));
-      return typeof receive !== "function" ? receive : given => {
-        note({ got: { ...given.inputs } });
-        return receive(given);
-      };
-    };
-  }
-
   function noted(notes, kind, file, core, { execute, display, ...rest }) {
     const reads = {}, note = { reads };
     notes.set(kind, note);
@@ -182,7 +150,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     own.display = function (context, held) {
       traces.kept(core.gp);
       note.fell = undefined;
-      if (!execute && !rest.connect) note.got = Object.fromEntries(Object.entries(context.ports ?? {}).map(([port, { value }]) => [port, value]));
+      if (!execute) note.got = Object.fromEntries(Object.entries(context.ports ?? {}).map(([port, { value }]) => [port, value]));
       try {
         const given = Object.create(context, { config: { value: traces.read(context.config, file, reads) }, ...Object.getOwnPropertyDescriptors(context) });
         return traces.displayed(note, display.call(this, traces.read(given, file, reads), held));
@@ -234,7 +202,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           begun = request;
           world.prelude(arg.prelude, api);
           bench = stand({
-            load, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, office: around.office, defaultHz: arg.defaultHz,
+            load, core: api, clocks, telling: { ...telling, explain: tell }, wall, inputs: around.inputs, programs: around.programs, office: around.office, defaultHz: arg.defaultHz,
             toolkit: motion => traces.toolkit(world.run(ENGINE + "src/ui.ts", engine.toolkit).default(motion)), toolkitText: () => engine.plain,
             graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.ts"),
             another(requests) {
@@ -250,13 +218,14 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           const file = homes.get(arg) ?? extra ?? arg + ".js";
           world.modules.delete(file);
           const module = world.run(file, request[2]), { default: node } = module;
-          const reaches = typeof node?.connect === "function" ? { ...node, connect: reaching({ notes, around }, arg, node) } : node, calls = typeof node?.execute === "function";
-          const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted(notes, arg, file, api, reaches) : calls ? seen(notes, arg, reaches) : reaches };
+          const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted(notes, arg, file, api, node) : typeof node.execute === "function" ? seen(notes, arg, node) : node };
           const known = bench.ask(request, watched);
           facts.set(arg, JSON.parse(known));
           return known;
         }
-        return bench.ask(request);
+        const result = bench.ask(request);
+        if (op === "advance") around.hear(JSON.parse(result));
+        return result;
       },
     };
   }
@@ -398,7 +367,11 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), panelView: boarded(stage, titles), windows: windowed(homesOf.get(stage)[0]) };
     },
     async knock(stage, page) { return homesOf.get(stage)[0].around.pages.get(page)?.(); },
-    turn(stage, control, value) { homesOf.get(stage)[0].handle(["touch", [[control, value, null]]]); },
+    turn(stage, control, value) {
+      const [home] = homesOf.get(stage);
+      home.around.inputs.set(control, value);
+      home.handle(["touch", [[control, value]]]);
+    },
     async check(stage, id, key, text) {
       for (const until = wall() + 4000; wall() < until; await stirred(50)) {
         const answer = JSON.parse(homesOf.get(stage)[0].handle(["check", id, key, text]));

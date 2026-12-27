@@ -1,5 +1,5 @@
-use super::{Kind, LOOK, Shared, State, absent, line, part_and_device, slow, taken, unlike};
-use serde_json::{Value, json};
+use super::{Kind, LOOK, Shared, State, absent, line, slow, taken, unlike};
+use serde_json::json;
 use serialport::{ErrorKind, SerialPort, SerialPortType, available_ports};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,12 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const LINE: &str = "Line at ";
 const WIRE: &str = "serial:";
 const TURN: Duration = Duration::from_millis(4);
 const WAIT: Duration = Duration::from_millis(1);
-const TALKING: Duration = Duration::from_millis(100);
-const STARTED: Duration = Duration::from_secs(2);
 const LONGEST: usize = 65_536;
 
 pub fn names() -> BTreeMap<String, String> {
@@ -37,16 +34,6 @@ pub fn names() -> BTreeMap<String, String> {
 }
 
 pub fn wanted(state: &State) -> BTreeMap<String, BTreeSet<u32>> {
-    let watched = state.watched.iter().filter(|_| state.playing);
-    let watched = watched.filter_map(|control| {
-        let (part, device) = part_and_device(control);
-        Some((part, device?))
-    });
-    let driven = state.goals().map(|(part, goal, _)| (part, goal));
-    let lines = watched.chain(driven).filter_map(|(part, device)| {
-        let speed = part.strip_prefix(LINE)?.parse().ok()?;
-        Some((device.to_owned(), speed))
-    });
     let wires = state.watched.iter().filter(|_| state.playing);
     let wires = wires.filter_map(|control| {
         let (_, wired) = control.split_once(WIRE)?;
@@ -54,7 +41,7 @@ pub fn wanted(state: &State) -> BTreeMap<String, BTreeSet<u32>> {
         Some((name.to_owned(), speed))
     });
     let mut wanted = BTreeMap::<_, BTreeSet<_>>::new();
-    for (name, speed) in lines.chain(wires) {
+    for (name, speed) in wires {
         wanted.entry(name).or_default().insert(speed);
     }
     wanted
@@ -69,28 +56,10 @@ fn address(name: &str, speed: u32) -> String {
     format!("{WIRE}{name}?{speed}")
 }
 
-pub fn read(line: &[u8]) -> Option<Value> {
-    let line = String::from_utf8_lossy(line);
-    let line = line.trim();
-    let parts = line.split([',', ';', ' ', '\t']).filter(|s| !s.is_empty());
-    let numbers = parts.map(|part| part.parse::<f64>().ok().filter(|n| n.is_finite()));
-    match numbers.collect::<Option<Vec<_>>>() {
-        Some(numbers) if numbers.is_empty() => None,
-        Some(numbers) if numbers.len() == 1 => Some(json!(numbers[0])),
-        Some(numbers) => Some(json!(numbers)),
-        None => Some(json!(line)),
-    }
-}
-
 struct Line {
     port: Box<dyn SerialPort>,
     speed: u32,
-    opened: Instant,
-    fresh: bool,
-    again: bool,
-    heard: Vec<u8>,
     saying: Vec<u8>,
-    said: Option<Value>,
     full: bool,
 }
 
@@ -99,12 +68,7 @@ impl Line {
         Self {
             port,
             speed,
-            opened: Instant::now(),
-            fresh: true,
-            again: true,
-            heard: Vec::new(),
             saying: Vec::new(),
-            said: None,
             full: false,
         }
     }
@@ -120,45 +84,18 @@ impl Line {
         Ok(bytes[..size].to_vec())
     }
 
-    fn values(&mut self, bytes: &[u8]) -> Vec<Value> {
-        self.heard.extend(bytes);
-        let mut lines: Vec<_> = self.heard.split(|byte| *byte == b'\n').collect();
-        let rest = lines.pop().unwrap_or_default().to_vec();
-        let cut = usize::from(self.fresh && self.opened.elapsed() < TALKING);
-        let found: Vec<_> = lines
-            .iter()
-            .skip(cut)
-            .filter_map(|line| read(line))
-            .collect();
-        self.fresh &= lines.is_empty();
-        self.heard = if rest.len() < LONGEST {
-            rest
-        } else {
-            Vec::new()
-        };
-        found
-    }
-
-    fn say(&mut self, value: Option<Value>) -> std::io::Result<bool> {
-        if self.again && self.opened.elapsed() > STARTED {
-            self.again = false;
-            self.said = None;
-        }
-        let new = self.saying.is_empty() && value.is_some() && value != self.said;
-        if new {
-            let words = value.as_ref().and_then(Value::as_str);
-            self.saying = format!("{}\n", words.unwrap_or_default()).into_bytes();
-            self.said = value;
-        }
+    fn say(&mut self) -> std::io::Result<bool> {
         if self.saying.is_empty() {
             return Ok(false);
         }
         match self.port.write(&self.saying) {
-            Ok(size) => drop(self.saying.drain(..size)),
-            Err(error) if matches!(error.kind(), Fault::TimedOut | Fault::Interrupted) => {}
-            Err(error) => return Err(error),
+            Ok(size) => {
+                self.saying.drain(..size);
+                Ok(size > 0)
+            }
+            Err(error) if matches!(error.kind(), Fault::TimedOut | Fault::Interrupted) => Ok(false),
+            Err(error) => Err(error),
         }
-        Ok(new)
     }
 }
 
@@ -191,12 +128,7 @@ pub fn serve(shared: Arc<Shared>) {
         |name: &str, line: &Line, value| shared.state().set(&address(name, line.speed), value);
     let close = |name: &str, line: &Line| open(name, line, None);
     for need in shared.requests(Kind::Serial, TURN) {
-        let (wanted, mut words) = {
-            let state = shared.state();
-            let goals = state.goals().filter(|(part, ..)| part.starts_with(LINE));
-            let words = goals.map(|(_, goal, value)| (goal.to_owned(), value.clone()));
-            (wanted(&state), words.collect::<BTreeMap<_, _>>())
-        };
+        let wanted = wanted(&shared.state());
         let valid =
             |name: &str, line: &Line| wanted.get(name) == Some(&BTreeSet::from([line.speed]));
         let missing = need.missing(&mut lines, valid, close);
@@ -218,24 +150,22 @@ pub fn serve(shared: Arc<Shared>) {
             }
         }
         lines.retain(|name, line| {
-            let part = format!("{LINE}{}", line.speed);
             let more = shared.state().waiting(&address(name, line.speed));
             line.saying.extend(more.into_iter().flatten());
             line.full = line.saying.len() > LONGEST || line.full && !line.saying.is_empty();
             let full = slow(name).filter(|_| line.full);
             shared.trouble(Kind::SerialOut, name, full);
-            let said = line.say(words.remove(name));
+            let said = line.say();
             if matches!(said, Ok(true)) {
-                shared.state().sent(format!("{part} to {name}"));
+                shared
+                    .state()
+                    .sent(format!("Line at {} to {name}", line.speed));
             }
             match said.and_then(|_| line.hear()) {
                 Ok(bytes) => {
                     if !bytes.is_empty() {
                         let mut state = shared.state();
                         state.came(&address(name, line.speed), &bytes);
-                    }
-                    for value in line.values(&bytes) {
-                        shared.touch(name, &part, value);
                     }
                     true
                 }

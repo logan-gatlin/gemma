@@ -123,14 +123,11 @@ impl Editor {
 
     fn line(&self, channel: &Channel) -> Line {
         let snapshot = &self.worker.snapshot;
-        let sender = snapshot
-            .graph
-            .sender(&channel.name)
-            .map(|node| node.id.clone());
+        let sender = snapshot.sender(&channel.name).map(|node| node.id.clone());
         let source = snapshot.sent(&channel.name);
-        let from = source.map(|from| {
-            let name = self.node_title(&from.node).unwrap_or_default();
-            let home = snapshot.routes.home(&from.node);
+        let from = sender.as_ref().map(|id| {
+            let name = self.node_title(id).unwrap_or_default();
+            let home = snapshot.routes.home(id);
             match home.and_then(|home| snapshot.graph.group(home)) {
                 Some(group) => format!("{name}, in {}", group.name),
                 None => name,
@@ -162,7 +159,7 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn categories(&self) -> Vec<String> {
-        let channels = self.worker.snapshot.graph.channels();
+        let channels = self.worker.snapshot.channels();
         let mut names: Vec<_> = channels
             .map(|channel| self.line(&channel).category)
             .collect();
@@ -174,7 +171,7 @@ impl Editor {
 
     fn rows(&self, list: &Channels, cx: &gpui::App) -> Vec<Row> {
         let query = list.search.read(cx).value().to_lowercase();
-        let channels = self.worker.snapshot.graph.channels();
+        let channels = self.worker.snapshot.channels();
         let lines = channels.map(|channel| self.line(&channel));
         let found = lines.filter(|line| {
             let from = line.from.as_deref().unwrap_or_default();
@@ -234,8 +231,7 @@ impl Editor {
                 .worker
                 .queue(Edit::Radio(Radio::Tune(card, id.to_owned())));
         }
-        let graph = &self.worker.snapshot.graph;
-        if let Some(end) = graph.sender(id).map(|node| node.id.clone()) {
+        if let Some(end) = self.worker.snapshot.sender(id).map(|node| node.id.clone()) {
             self.visit(&end, window.viewport_size());
         }
     }
@@ -278,7 +274,7 @@ impl Editor {
 
     fn tuned(&self, channel: &str) -> Option<Saved> {
         let kind = &self.worker.library[self.receiver()?];
-        let channel = self.worker.snapshot.graph.channel(channel)?;
+        let channel = self.worker.snapshot.channel(channel)?;
         Some(Saved::tuned(&channel, kind))
     }
 
@@ -292,7 +288,7 @@ impl Editor {
                 from.is_some_and(|(from, spec)| want.takes(spec, &from.port))
             })
         };
-        let channels = snapshot.graph.channels().filter(fits);
+        let channels = snapshot.channels().filter(fits);
         let tuned = channels.filter_map(|channel| self.tuned(&channel.name));
         tuned.map(Arc::new).collect()
     }
@@ -502,7 +498,7 @@ impl Editor {
         });
         let rows: Vec<_> = rows.collect();
         let none = rows.is_empty().then(|| {
-            let words = match self.worker.snapshot.graph.channels().next().is_none() {
+            let words = match self.worker.snapshot.channels().next().is_none() {
                 true => "A channel carries a value to any number of receivers, without cables.",
                 false => "No channel is called that.",
             };

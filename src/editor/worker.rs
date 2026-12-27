@@ -62,6 +62,7 @@ pub struct Snapshot {
     pub outdated: bool,
     shared: Arc<Code>,
     pub graph: Graph,
+    pub broadcasts: BTreeMap<String, String>,
     nodes: HashMap<String, usize>,
     pub brought: BTreeMap<String, String>,
     pub interfaces: Interfaces,
@@ -81,6 +82,7 @@ impl Snapshot {
             outdated: catalog.sources.kept(),
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
+            broadcasts: doc.live.broadcasts.clone(),
             nodes: Self::places(&doc.graph),
             brought: doc.untouched(),
             misfits: doc.misfits(&routes),
@@ -1047,7 +1049,12 @@ fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
     devices.on_news(wake(|| Job::News));
     windows.on_news(wake(|| Job::Windows));
     let devices = devices.clone();
-    windows.on_pointer(move |at, down, size| devices.point(at, down, size));
+    windows.on_pointer(move |at, buttons, size, wheel| {
+        devices.point(at, buttons, size);
+        if wheel != 0. {
+            devices.wheel(wheel);
+        }
+    });
 }
 
 #[derive(Default)]
@@ -4336,9 +4343,9 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("nodes/knob.js"),
-            r#"export default {
-              settings: { control: setting(string(), "Key A") }, outputs: { value: number() },
-              connect({ config, watch, emit }) { watch(config.control, value => emit({ value })); },
+            r#"import {read} from "@gemma/core"; export default {
+              settings: { control: setting(string(), "KeyA") }, outputs: { value: number() },
+              execute: ({ control }) => ({ value: Number(!!read("key:")?.includes(control)) }),
               display: ({ outputs }) => [ui.field(gp.text(String(outputs.value)))],
             }"#,
         )
@@ -4356,18 +4363,18 @@ mod tests {
         };
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        let listens = |worker: &Worker| worker.devices.takes("Key A") && !worker.status.active;
+        let listens = |worker: &Worker| worker.devices.takes("key:") && !worker.status.active;
         until(&mut worker, &mut events, listens).await;
-        worker.devices.touch("Key A", serde_json::json!(1));
+        worker.devices.press("KeyA", true);
         until(&mut worker, &mut events, shows("1")).await;
         until(&mut worker, &mut events, |worker| !worker.status.active).await;
 
         worker.queue(Edit::Transport(Command::Pause));
         until(&mut worker, &mut events, |worker| {
-            !worker.devices.takes("Key A")
+            !worker.devices.takes("key:")
         })
         .await;
-        worker.devices.touch("Key A", serde_json::json!(0));
+        worker.devices.press("KeyA", false);
         drain(&mut worker, &mut events, &["k".into()]).await;
         assert!(shows("1")(&worker));
         worker.queue(Edit::Transport(Command::Play));

@@ -8,7 +8,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
     core: { array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared,
-    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, portsOf, hand, pairOf,
+    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, hand, pairOf,
     longPorts, answerOf, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
@@ -138,11 +138,9 @@ export default (api: Shared & Values & Kinds & Media) => {
     else note(act);
   }
 
-  const LIVE = "Live input cannot be saved. Connect a ";
   const warned: (readonly [id: string | undefined, words: string])[] = [];
-  const devices = { exporting: false, listens: false };
+  const devices = { listens: false };
   function useDevice() {
-    if (devices.exporting) throw LIVE + "recording instead";
     note(() => { devices.listens = true; });
   }
 
@@ -165,7 +163,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
-  function own(name: string, flag?: "speaker" | "drives" | "saves" | "ahead" | "answers" | "background") {
+  function own(name: string, flag?: "speaker" | "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
     if (flag && !draft.runner?.def[flag]) fail(name, flag === "background" ? "only an async execute can use it" : `write ${flag} into the node to use it`);
     return draft;
@@ -203,19 +201,19 @@ export default (api: Shared & Values & Kinds & Media) => {
       clocks.note();
       return sound.listen(value, clock.tick);
     },
-    openSound: sound.open, openFilm: film.open, openLive: eyes.open,
+    openSound: sound.open, openFilm: film.open,
     exporting: () => !!(graph.compiled || own("exporting").film),
     play(sound: unknown, device: string | null = null) { (effectsOf(own("play", "speaker")).played ??= []).push({ sound, device }); },
-    drive(control: string, value: unknown) {
-      if (typeof control !== "string") fail("drive", "expected the name of a control");
-      (effectsOf(own("drive", "drives")).driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
-    },
     saver: () => own("saver", "saves").saver,
     recorded: () => recording(watch.node?.id),
     record(make: () => unknown) { own("record", "ahead").recorded = make; },
-    arrived: () => own("arrived", "answers").came ?? null,
     signal: () => { clocks.available(); outside().heed(); return own("signal", "background").signal; },
     again: () => !!own("again", "background").again,
+    response(every?: number) {
+      const draft = own("response", "background");
+      if (every !== undefined) draft.every = every;
+      return draft.response ?? {};
+    },
     report(value: Results) {
       const draft = own("report", "background");
       draft.told = { ...draft.told, ...snapshot(value, "report", true) as Results };
@@ -453,7 +451,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       const limits = Object.fromEntries(connected.map(name => [name, common(spread.filter(ports => ports.includes(name)).reduce<Kind>(kind => array(kind), slots[name].kind))]));
       const settings: Config = Object.freeze(Object.fromEntries(Object.entries(values).filter(([name]) => !Object.hasOwn(inputs, name) || spec.stray?.includes(name))));
       const structure = JSON.stringify([kind, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
-      const alike = old?.structure === structure && old.def.execute === def.execute ? old : undefined, reusable = alike && (alike.timeout || def.connect ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
+      const alike = old?.structure === structure && old.def.execute === def.execute ? old : undefined, reusable = alike && (alike.timeout ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
       const members = new Set(Object.values(names).flat());
       const media: Step["media"] = reusable?.media ?? {
         reads: alike?.media.reads ?? new Reading([...Object.keys(settings), ...Object.keys(inputs).filter(name => !members.has(name)), ...Object.keys(names)], heard),
@@ -468,7 +466,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         return result;
       }
 
-      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect;
+      const calm = !def.background && !def.speaker && !def.saves;
       const signature = entry.signature ?? reusable?.signature ?? String(++serial), same = !!reusable && sameValue(reusable.config, config);
       const free = (name: string, value: unknown = null) => value === null && slots[name].free ? undefined : value, shown = ([name]: readonly [string, unknown]) => ![...spec.unused ?? [], ...spec.stray ?? []].includes(name);
       const locals = Object.freeze(Object.fromEntries(Object.entries(own).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
@@ -505,7 +503,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         run,
         structure,
         signature,
-        sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
+        sink: Object.keys(outputs).length === 0 || def.saves,
         layout: same && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
@@ -561,11 +559,6 @@ export default (api: Shared & Values & Kinds & Media) => {
   };
   const items = make.items({ proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, spot: sound.spot, outside, clocks, bundler, now: () => watch.moment ?? null });
 
-  function sentBy(step: Step, inputs: Results) {
-    const given = portsOf(step, inputs);
-    return step.spread.length ? items.rows(step, given) : [given];
-  }
-
   function act(notes: (() => void)[], all?: (() => void)[]) {
     const acts = notes.length ? notes.splice(0) : notes;
     if (!all) return carry(acts);
@@ -575,26 +568,13 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
-    if (step.def.connect && !step.def.answers) {
-      const sample: { -readonly [K in keyof Sample]: Sample[K] } = { raw, inputs, value: old?.value ?? empty(), refused: refused.length > 0 };
-      try {
-        if (refused.length) throw refused[0];
-        pictures.land(inputs);
-        sample.rows = sentBy(step, inputs);
-      } catch (error) {
-        if (isLate(error)) throw error;
-        if (strict) throw strictly(step, error);
-        sample.error = excuse(sample, error, clock);
-      }
-      return sample;
-    }
     const stays = () => old?.previous ? items.carried(step, old.previous.outputs, old.previous.inputs, inputs) : empty();
     if (step.def.background && !strict) return refused.length ? { raw, inputs, value: empty(), error: trace(refused[0]), refused: true, previous: old?.previous }
       : { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous };
     if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
       return { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id, previous: old?.previous }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
-    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking };
+    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking };
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
@@ -610,26 +590,31 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (refused.length) throw refused[0];
       if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? wait(step, inputs, clock, draft, previous) : Object.freeze(kept(step.run(inputs, previous, draft) as Results, old?.value));
-      if (strict && draft.fault) throw new Retold(draft.fault);
+      if (strict && draft.fault) {
+        if (!graph.compiled?.failed) throw new Retold(draft.fault);
+        graph.compiled.failed(step.id, new Retold(draft.fault));
+      }
       if (strict && draft.error && draft.error !== old?.error) notes.push(() => { warned.push([step.id, draft.error as string]); });
       if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
       const trouble = act(notes, watch.acts);
       if (trouble) throw trouble.error;
       outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
       [media.proofs, media.checked] = [frame.proofs, undefined];
-      const { passing: reported, due, played, driven, drawn } = draft.effects ?? {};
+      const { passing: reported, due, played, drawn } = draft.effects ?? {};
       const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
       const taken = spread && draft.inputs || inputs;
       const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
-        raw, inputs: taken, value, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due, recorded: draft.recorded, played, driven, drawn,
+        raw, inputs: taken, value, files: draft.effects?.files, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
+        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due, recorded: draft.recorded, played, drawn,
         previous: { inputs: taken, outputs: value, state: draft.state ?? null },
       };
       if (!strict) sample.error = pictures.failedIn(value, step.id)?.message ?? sample.error;
-      if (step.def.answers) [sample.came, sample.rows] = [old?.came, sentBy(step, inputs)];
       return sample;
     } catch (error) {
-      if (strict && !isLate(error)) throw strictly(step, error);
+      if (strict && !isLate(error)) {
+        if (!graph.compiled?.failed) throw strictly(step, error);
+        graph.compiled.failed(step.id, error);
+      }
       const timed = clocks.leave();
       if (isLate(error)) {
         whole = false;
@@ -641,7 +626,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       act(notes, watch.acts);
       outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
       const text = excuse(draft.effects ??= {}, error, clock);
-      return { raw, inputs, tick, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects.passing, drawn: old?.drawn,
+      return { raw, inputs, tick, files: draft.effects?.files, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects.passing, drawn: old?.drawn,
         previous: troubleOf(error).passing === "gone" ? null : spread ? previous && { ...previous, outputs: empty(), state: previous.state && { ...previous.state, by: null } } : !previous && !runs ? null : { state: null, ...previous, ...runs && { inputs }, outputs: empty() } as Memory };
     } finally {
       reads.end(whole);
@@ -653,7 +638,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   return {
-    carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
+    carry, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
     resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };

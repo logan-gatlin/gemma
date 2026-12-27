@@ -55,7 +55,7 @@ async function render(desk, nodes, cables, groups, positions, time) {
   desk.time = time;
   await desk.play(1000);
   const blank = () => nodes.map(({ id }) => id).filter(id => !desk.layouts[id] && !desk.errors[id] && !desk.displays[id]?.error);
-  for (let i = 0; i < 400 && (blank().length || i < 60 && desk.went.running || i < 4 && desk.outside.live); i++) {
+  for (let i = 0; i < 400 && (blank().length || i < 60 && desk.went.running); i++) {
     await Bun.sleep(25);
     desk.time += 1 / 60;
     await desk.play();

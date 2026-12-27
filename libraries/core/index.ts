@@ -1,7 +1,7 @@
 import type { Instruments, Surfaces, Widgets } from "./face.ts";
 import type {
   Answer, Color, Config, Definition, Fields, Gappy, Input, Inputs, Kind, Literal, Media, Mesh, Output, Outputs, Picture, Points, Range, Setting, Settings, Shape, Sound, Table, Transform,
-  Types, ValueOf, Vector, Wave, Writing,
+  Types, ValueOf, Vector, Writing,
 } from "./types.ts";
 import { light, transforms } from "./internal.ts";
 
@@ -9,8 +9,8 @@ export type * from "./types.ts";
 export type * from "./face.ts";
 
 export function node<
-  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, T extends Types = {}, W extends Wave = never, const R extends Answer<S, I, O, W> | null | void = Answer<S, I, O, W> | null | void, const A extends Table<Partial<Config<S, I, W>>> = {},
->(definition: Definition<S, I, O, T, R, A, W>): object {
+  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, T extends Types = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void, const A extends Table<Partial<Config<S, I>>> = {},
+>(definition: Definition<S, I, O, T, R, A>): object {
   return definition;
 }
 

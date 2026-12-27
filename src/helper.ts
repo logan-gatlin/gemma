@@ -121,7 +121,7 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
     }
 
     function load({ channel, size }: Read, slot = 0) {
-      const data = channel && sharing.read({ file: channel.ring.file, at: slot * size, size });
+      const data = channel && sharing.read({ file: channel.ring.file, at: slot * size, size }, name === "live");
       if (!data) throw "This picture is gone";
       return texture(ROW, size / ROW, data);
     }

@@ -1,0 +1,473 @@
+import type { Kind } from "../libraries/core/index.ts";
+import type { Doer, Errand, Given, Spot, Step, Values } from "./types.ts";
+
+interface Voice { readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
+type Band = Map<string, ReadonlyMap<string, Voice>>;
+type Reads = ReadonlyMap<string, ReadonlyMap<string, string>>;
+type Senders = Map<string, Map<number, number>>;
+interface Group { readonly nodes: number[]; waits: number; weakest: number }
+type Run = Errand<Doer>;
+type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using">;
+
+export default (api: Surroundings) => {
+  "use strict";
+  const { watch, core, sameValue, snapshot, valueShape } = api;
+  const prefix = "channel:", is = (key: string) => key.startsWith(prefix);
+  const live: Band = new Map(), failed = new Map<string, { id: string; fault?: string }>();
+  const readers = new Set<string>(), writers = new Set<string>();
+  let serial = 0, tick: number | undefined, past: Band = new Map();
+  const latest = new Map<string, Map<string, number>>(), writing = new Map<string, Map<string, number>>();
+  let turn = 1;
+  const starts = new WeakMap<object, number>();
+  let schedule: ReturnType<typeof prepare> | undefined;
+  let arranged: readonly Step[] | undefined, order: readonly Step[] = [];
+  let staged: { readonly by: object; readonly band: Band } | undefined;
+  let sent = new Map<string, Voice>();
+  let announced = new Map<string, readonly [id: string, kind: Kind]>();
+
+  function merge(table: Band, changes: Band) {
+    for (const [name, voices] of changes) {
+      if (voices.size) table.set(name, voices);
+      else table.delete(name);
+    }
+    return table;
+  }
+
+  function changes(write = false) {
+    const acts = watch.acts ?? watch.node?.draft?.notes;
+    if (!acts || !write && staged?.by !== acts) return;
+    if (staged?.by !== acts) {
+      const band: Band = new Map();
+      staged = { by: acts, band };
+      acts.push(() => {
+        if (staged?.by === acts) staged = undefined;
+        merge(live, band);
+      });
+    }
+    return staged.band;
+  }
+
+  function band() {
+    const pending = changes();
+    return pending ? merge(new Map(live), pending) : live;
+  }
+
+  function top(voices?: ReadonlyMap<string, Voice>) {
+    let last: Voice | undefined;
+    if (voices) for (const voice of voices.values()) if (!last || voice.start >= last.start) last = voice;
+    return last;
+  }
+
+  const winner = (name: string) => top(changes()?.get(name) ?? live.get(name));
+
+  function channels() {
+    const from = band(), names = [...from.keys()].filter(is).sort();
+    const value = Object.freeze(names.map(name => name.slice(prefix.length)));
+    const senders = names.map(name => top(from.get(name))!.spot[0]);
+    return { value, stamp: JSON.stringify([value, ...senders]), senders };
+  }
+
+  function fits(key: string, stamp: string) {
+    return (key === prefix ? channels().stamp : winner(key)?.stamp ?? "") === stamp;
+  }
+
+  function stale(files?: ReadonlyMap<string, string>) {
+    if (files) for (const [key, stamp] of files) if (is(key) && !fits(key, stamp)) return true;
+    return false;
+  }
+
+  function learn(roles: Set<string>, id: string) {
+    if (roles.has(id)) return;
+    roles.add(id);
+    schedule = undefined;
+  }
+
+  function read(name: string, spot: Spot) {
+    learn(readers, spot[0]);
+    if (name === prefix) {
+      const { value, stamp, senders } = channels();
+      if (api.using) for (const sender of senders) api.using(spot[0], sender);
+      return { key: name, value, stamp };
+    }
+    const voice = winner(name);
+    if (voice && api.using) api.using(spot[0], voice.spot[0]);
+    return { key: name, value: voice?.value ?? null, stamp: voice?.stamp ?? "" };
+  }
+
+  function claim(name: string, spot: Spot, value: unknown, run?: Run) {
+    const table = changes(true) ?? live, key = JSON.stringify(spot), voices = new Map(table.get(name) ?? live.get(name)), old = voices.get(key);
+    const before = top(voices), by = watch.node?.draft;
+    if (value === null) {
+      if (!voices.delete(key)) return false;
+    } else {
+      if (old && sameValue(old.value, value)) return false;
+      const start = old?.start ?? run?.start ?? (by && starts.get(by)) ?? ++serial;
+      if (by && !run && !old) starts.set(by, start);
+      const voice = { spot, value, start, stamp: JSON.stringify([++serial, spot[0]]) };
+      if (is(name)) shape(voice);
+      voices.set(key, voice);
+    }
+    if (voices.size || table !== live) table.set(name, voices);
+    else table.delete(name);
+    return top(voices) !== before;
+  }
+
+  function write(name: string, spot: Spot, value: unknown, run?: Run) {
+    if (run?.job && run.cancelled) return false;
+    if (is(name)) {
+      const [id] = spot;
+      learn(writers, id);
+      let batch = writing.get(id);
+      if (!batch) writing.set(id, batch = new Map());
+      batch.set(name, value !== null ? turn : batch.get(name) ?? latest.get(id)?.get(name) ?? 0);
+    }
+    return claim(name, spot, snapshot(value, "write", true), run) && (!api.using || is(name));
+  }
+
+  function release(gone: (spot: Spot, name: string, value: unknown) => boolean, changed: (name: string) => void) {
+    for (const [name, voices] of band()) for (const voice of voices.values()) {
+      if (gone(voice.spot, name, voice.value) && claim(name, voice.spot, null)) changed(name);
+    }
+  }
+
+  function queue(size: number) {
+    const rows: Uint32Array[] = [];
+    do {
+      size = Math.ceil(size / 32);
+      rows.push(new Uint32Array(size));
+    } while (size > 1);
+    return {
+      add(index: number) {
+        for (const row of rows) {
+          const bit = 1 << index;
+          index >>>= 5;
+          const before = row[index];
+          row[index] |= bit;
+          if (before) break;
+        }
+      },
+      take() {
+        let index = 0;
+        for (let i = rows.length - 1; i >= 0; i--) {
+          const bits = rows[i][index];
+          if (!bits) throw Error("A loop needs a delayed cable");
+          index = index * 32 + 31 - Math.clz32(bits & -bits);
+        }
+        const first = index;
+        for (const row of rows) {
+          index >>>= 5;
+          row[index] &= row[index] - 1;
+          if (row[index]) break;
+        }
+        return first;
+      },
+    };
+  }
+
+  function sameSenders(a: Senders, b: Senders) {
+    if (a.size !== b.size) return false;
+    for (const [name, list] of a) {
+      const other = b.get(name);
+      if (list.size !== other?.size) return false;
+      for (const [from, strength] of list) if (other.get(from) !== strength) return false;
+    }
+    return true;
+  }
+
+  function prepare(steps: readonly Step[]) {
+    const sending: [string, number][] = [], receiving = new Map<number, Set<string>>();
+    for (const [i, { id, slots, settings }] of steps.entries()) {
+      for (const [name, { kind }] of Object.entries(slots)) if (kind.address === prefix) {
+        (kind.save ? writers : readers).add(id);
+        const key = settings?.[name];
+        if (typeof key !== "string" || !key.trim()) continue;
+        const address = prefix + key.trim();
+        if (kind.save) sending.push([address, i]);
+        else {
+          if (!receiving.has(i)) receiving.set(i, new Set());
+          receiving.get(i)!.add(address);
+        }
+      }
+    }
+    if (!readers.size || !writers.size) return () => steps;
+    const n = steps.length, index = new Map(steps.map(({ id }, i) => [id, i]));
+    const cables = steps.map((): number[] => []), needs = new Uint32Array(n), feeds = new Set(writers);
+    for (const [i, step] of steps.entries()) for (const [, from] of step.wires) if (!from.late) {
+      const before = index.get(from.node);
+      if (before !== undefined) {
+        cables[before].push(i);
+        needs[i]++;
+      }
+    }
+    for (const id of feeds) {
+      const i = index.get(id);
+      if (i !== undefined) for (const [, from] of steps[i].wires) if (!from.late) feeds.add(from.node);
+    }
+    const rank = steps.map(({ id }, i) => !readers.has(id) ? i : (feeds.has(id) ? n : 2 * n) + i);
+    const byId = [...index.keys()].sort().map(id => index.get(id)!), tie = new Uint32Array(n);
+    byId.forEach((i, j) => tie[i] = 3 * n + j);
+    const listening = [...index].filter(([id]) => readers.has(id)).map(([id, to]) => {
+      const fixed = receiving.get(to);
+      return { id, to, fixed, names: new Set(fixed) };
+    });
+    let previous: Senders | undefined;
+
+    function sources() {
+      const senders: Senders = new Map();
+      const held = Number.MAX_SAFE_INTEGER;
+      function send(name: string, from: number | undefined, strength: number) {
+        if (from === undefined) return;
+        let group = senders.get(name);
+        if (!group) senders.set(name, group = new Map());
+        group.set(from, strength);
+      }
+      for (const [name, from] of sending) send(name, from, 0);
+      for (const [id, names] of latest) for (const [name, last] of names) send(name, index.get(id), last);
+      for (const [name, group] of past) if (is(name)) {
+        for (const { spot } of group.values()) send(name, index.get(spot[0]), held);
+        send(name, index.get(top(group)!.spot[0]), Infinity);
+      }
+      const turns = new Set<number>();
+      for (const list of senders.values()) for (const strength of list.values()) if (strength && strength < held) turns.add(strength);
+      if (turns.size) {
+        const ranks = new Map([...turns].sort((a, b) => a - b).map((turn, i) => [turn, i + 1]));
+        for (const list of senders.values()) for (const [from, strength] of list) if (ranks.has(strength)) list.set(from, ranks.get(strength)!);
+      }
+      return senders;
+    }
+
+    return (reads: Reads) => {
+      const senders = sources();
+      let changed = !previous || !sameSenders(senders, previous);
+      for (const { id, fixed, names } of listening) {
+        const files = reads.get(id);
+        for (const name of names) if (!fixed?.has(name) && !files?.has(name)) {
+          names.delete(name);
+          changed = true;
+        }
+        if (files) for (const name of files.keys()) if (is(name) && !names.has(name)) {
+          names.add(name);
+          changed = true;
+        }
+      }
+      if (!changed) return order;
+      const sorted = sort(senders);
+      previous = senders;
+      return sorted;
+    };
+
+    function sort(senders: Senders) {
+      const after = steps.map((): number[] => []), wires = needs.slice(), links = new Int32Array(n);
+      function link(from: number, to: number) {
+        after[from].push(to);
+        links[to]++;
+      }
+      const ready = queue(n * 4), placed: Step[] = [];
+      const groups: (Group | undefined)[] = [];
+      let pending: number[] | undefined = byId, free = 0;
+      function offer(i: number) {
+        if (wires[i] || links[i]) return;
+        ready.add(rank[i]);
+        free++;
+      }
+      function offerLoop(nodes: number[]) {
+        let first = Infinity;
+        for (const i of nodes) if (!wires[i] && links[i] > 0) first = Math.min(first, tie[i]);
+        if (first < Infinity) ready.add(first);
+      }
+      function done(i: number, to: number) {
+        const group = groups[to];
+        if (group && group !== groups[i] && !--group.waits) offerLoop(group.nodes);
+        offer(to);
+      }
+      function findLoops(nodes: number[], offer?: (nodes: number[]) => void) {
+        const before = new Map<number, number[]>(), seen = new Set<number>(), finished: number[] = [];
+        for (const i of nodes) {
+          groups[i] = undefined;
+          if (links[i] >= 0) before.set(i, []);
+        }
+        for (const start of before.keys()) if (!seen.has(start)) {
+          const stack = [start];
+          while (stack.length) {
+            const i = stack.pop()!;
+            if (i < 0) finished.push(~i);
+            else if (!seen.has(i)) {
+              seen.add(i);
+              stack.push(~i);
+              for (const edges of [cables[i], after[i]]) for (const to of edges) if (before.has(to)) {
+                before.get(to)!.push(i);
+                stack.push(to);
+              }
+            }
+          }
+        }
+        for (const start of finished.reverse()) if (!groups[start]) {
+          const group = groups[start] = { nodes: [start], waits: 0, weakest: Infinity };
+          for (const i of group.nodes) for (const from of before.get(i)!) {
+            if (!groups[from]) {
+              groups[from] = group;
+              group.nodes.push(from);
+            } else if (groups[from] !== group) group.waits++;
+          }
+          if (!group.waits) offer?.(group.nodes);
+        }
+      }
+      let possible: [from: number, to: number, strength: number][] = [];
+      for (const { to, names } of listening) {
+        for (const name of names.has(prefix) ? senders.keys() : names) {
+          const group = senders.get(name);
+          if (group) for (const [from, strength] of group) {
+            if (strength === Infinity) link(from, to);
+            else possible.push([from, to, strength]);
+          }
+        }
+      }
+      while (possible.length) {
+        for (const [from, to] of possible) after[from].push(to);
+        findLoops(byId);
+        for (const [from, to, strength] of possible) {
+          after[from].pop();
+          const group = groups[from]!;
+          if (group === groups[to]) group.weakest = Math.min(group.weakest, strength);
+        }
+        possible = possible.filter(([from, to, strength]) => {
+          if (groups[from] === groups[to]) return strength > groups[from]!.weakest;
+          link(from, to);
+          return false;
+        });
+        groups.length = 0;
+      }
+      for (let i = 0; i < n; i++) offer(i);
+      while (placed.length < n) {
+        if (!free && pending) {
+          findLoops(pending, offerLoop);
+          pending = undefined;
+        }
+        const next = ready.take(), i = next < 3 * n ? next % n : byId[next - 3 * n];
+        if (next < 3 * n) free--;
+        else pending = groups[i]!.nodes;
+        links[i] = -1;
+        placed.push(steps[i]);
+        for (const to of cables[i]) { wires[to]--; done(i, to); }
+        for (const to of after[i]) { links[to]--; done(i, to); }
+      }
+      return placed;
+    }
+  }
+
+  function arrange(steps: readonly Step[], number: number, reads: Reads) {
+    if (number !== tick) {
+      tick = number;
+      past = new Map(band());
+      for (const [id, batch] of writing) latest.set(id, batch);
+      writing.clear();
+      turn++;
+    } else if (steps === arranged) return order;
+    if (steps !== arranged || !schedule) schedule = prepare(steps);
+    arranged = steps;
+    return order = schedule(reads);
+  }
+
+  function plain(kind: Kind): Kind {
+    if (kind.type === "literal") return typeof kind.literal === "boolean" ? core.boolean() : typeof kind.literal === "number" ? core.number() : typeof kind.literal === "string" ? core.string() : core.any();
+    if (kind.fields) return core.struct(Object.fromEntries(Object.entries(kind.fields).map(([key, type]) => [key, plain(type)])));
+    if (kind.type === "array" && kind.items) return core.array(plain(kind.items));
+    return kind;
+  }
+
+  const kinds = new WeakMap<Voice, Kind>();
+  function shape(voice: Voice) {
+    const kind = kinds.get(voice) ?? plain(valueShape(voice.value));
+    kinds.set(voice, kind);
+    return kind;
+  }
+
+  function announce() {
+    const next = new Map<string, readonly [string, Kind]>();
+    let changes = false;
+    for (const [address, voices] of live) {
+      if (!is(address)) continue;
+      const winner = top(voices);
+      if (!winner) continue;
+      const id = winner.spot[0], kind = shape(winner), earlier = announced.get(address);
+      if (earlier?.[0] !== id || !sameValue(earlier[1], kind)) changes = true;
+      next.set(address, [id, kind]);
+    }
+    if (!changes && next.size === announced.size) return;
+    announced = next;
+    return Object.fromEntries(next.entries().map(([address, [id]]) => [address.slice(prefix.length), id]));
+  }
+
+  function reset() {
+    live.clear();
+    past.clear();
+    readers.clear();
+    writers.clear();
+    latest.clear();
+    writing.clear();
+    turn = 1;
+    failed.clear();
+    staged = tick = arranged = schedule = undefined;
+  }
+
+  function senders(files?: ReadonlyMap<string, string>, required?: Map<string, string | undefined>) {
+    const sources: string[] = [];
+    for (const [name, stamp] of files ?? []) if (is(name)) {
+      if (stamp) sources.push(...JSON.parse(stamp).slice(1));
+      if (required) for (const [key, { id, fault }] of failed) if (name === key || name === prefix) required.set(id, fault);
+    }
+    return sources;
+  }
+
+  return {
+    read, write, release, claim, arrange, reset, is, start: () => ++serial,
+    failed,
+    leave(id: string) {
+      latest.delete(id);
+      writing.delete(id);
+      if (readers.delete(id)) schedule = undefined;
+      if (writers.delete(id)) schedule = undefined;
+    },
+    fail(spot: Spot, fault?: string) {
+      for (const [key, group] of past) if (is(key)) {
+        const winner = top(group)!.spot;
+        if (spot.every((part, i) => part === winner[i])) failed.set(key, { id: spot[0], fault });
+      }
+    },
+    winner, fits, stale,
+    claims(name: string) {
+      const table = band(), group = table.get(name);
+      if (!name.startsWith("midi:")) return group ? [group] : [];
+      return table.entries().filter(([key]) => key.startsWith(name + "\0")).map(([, group]) => group).toArray();
+    },
+    top,
+    move(place: (path: string) => string) {
+      for (const [name, voices] of [...live]) if (place(name) !== name) {
+        live.delete(name);
+        live.set(place(name), voices);
+      }
+    },
+    holds: () => [live, past].flatMap(from => [...from.values()].flatMap(voices => [...voices.values()].map(({ value }) => value))),
+    senders, announce,
+    publish() {
+      const next = new Map<string, Voice>(), news: [string, unknown][] = [];
+      for (const [name, voices] of live) if (name.startsWith("page:")) {
+        const voice = top(voices);
+        if (!voice) continue;
+        if (api.using) {
+          api.using(voice.spot[0]);
+          continue;
+        }
+        next.set(name, voice);
+        if (voice !== sent.get(name)) news.push([name.slice(5), voice.value]);
+      }
+      for (const name of sent.keys()) if (!next.has(name)) news.push([name.slice(5), null]);
+      sent = next;
+      if (news.length) return news;
+    },
+    type(name: string) {
+      const voice = top((watch.node ? past : live).get(name));
+      return voice && shape(voice);
+    },
+  };
+};

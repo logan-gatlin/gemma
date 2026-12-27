@@ -336,6 +336,30 @@ fn a_run_ends_its_file_after_the_project_was_closed() {
 }
 
 #[test]
+fn a_move_lets_an_open_run_close_its_file_before_it_starts_again() {
+    let (old, new) = (Place::new(), Place::new());
+    old.put("here", "old");
+    new.put("here", "new");
+    let run = "outputs: { name: string() }, async execute() {
+        const name = read('here').toString();
+        if (name === 'old') {
+            const end = new Promise(done => signal().addEventListener('abort', done));
+            write('book', '[');
+            try { await end; } finally { write('book?append', ']'); }
+        }
+        return { name };
+    }";
+    let mut live = old.live(&[("run", run)], json!({"a":{"kind":"run"}}));
+    live.now("a");
+    until(|| old.text("book") == "[");
+    let [from, to] = [&old, &new].map(|place| place.0.path().real().unwrap());
+    live.0.move_to(&from, &to).unwrap();
+    live.gives("a", &json!({"name":"new"}));
+    assert_eq!(old.text("book"), "[]");
+    assert!(!new.path("book").exists());
+}
+
+#[test]
 fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
     let place = Place::new();
     let hears = |wait: &str| {
@@ -369,7 +393,7 @@ fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
         ("plays", plays),
     ];
     let mut live = place.live(&nodes, graph(60));
-    let said = |note: u8| [("midi:Desk".to_owned(), vec![vec![144, note, 1]], false)];
+    let said = |note: u8| [("midi:Desk".to_owned(), vec![vec![144, note, 1]], true)];
     let news = |line: &str, value, trouble: Option<&str>| {
         News(line.into(), value, trouble.map(str::to_owned))
     };
@@ -382,7 +406,14 @@ fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
     assert_eq!(live.0.said(), said(60));
     live.update(graph(61));
     live.gives("c", &json!({"told":true}));
-    assert_eq!(live.0.said(), said(61));
+    assert_eq!(
+        live.0.said(),
+        [(
+            "midi:Desk".to_owned(),
+            vec![vec![128, 60, 0], vec![144, 61, 1]],
+            true
+        )]
+    );
     for notes in [&[][..], &[1], &[1], &[], &[2, 3]] {
         let mut came = vec![news("midi:Desk", json!(true), None)];
         came.extend(
@@ -547,21 +578,32 @@ fn a_short_press_between_two_ticks_is_seen() {
 fn what_the_wheel_turned_is_told_once() {
     let place = Place::new();
     let source = "outputs: { told: any() }, execute(_, previous) {
-        const { x, wheel } = read('pointer:') ?? {}, told = previous.told ?? [];
-        return { told: x === undefined ? told : [...told, [x, wheel]].slice(-3) };
+        const { x, wheel, buttons } = read('mouse:') ?? {}, told = previous.told ?? [];
+        return { told: x === undefined ? told : [...told, [x, wheel, buttons]].slice(-3) };
     }";
     let node = json!({"kind":"turn"});
     let mut live = place.live(&[("turn", source)], json!({"a":node}));
     live.now("a");
     let news = [(1, 0), (1, 2), (2, 0), (2, 1)].map(|(x, wheel)| {
-        let at = json!({"x":x,"y":0,"down":false,"wheel":wheel,"width":9,"height":9});
-        News("pointer:".into(), at, None)
+        let at = json!({"x":x,"y":0,"buttons":[],"wheel":wheel,"width":9,"height":9});
+        News("mouse:".into(), at, None)
     });
     live.0.touch(&news).unwrap();
-    live.gives("a", &json!({"told":[[2, 3]]}));
-    live.gives("a", &json!({"told":[[2, 3], [2, 0]]}));
-    live.now("a");
-    live.gives("a", &json!({"told":[[2, 3], [2, 0]]}));
+    live.gives("a", &json!({"told":[[2, 3, []]]}));
+    live.gives("a", &json!({"told":[[2, 3, []], [2, 0, []]]}));
+    let click = [json!(["Back"]), json!([])].map(|buttons| {
+        let at = json!({"x":3,"y":0,"buttons":buttons,"wheel":0,"width":9,"height":9});
+        News("mouse:".into(), at, None)
+    });
+    live.0.touch(&click).unwrap();
+    live.gives(
+        "a",
+        &json!({"told":[[2, 3, []], [2, 0, []], [3, 0, ["Back"]]]}),
+    );
+    live.gives(
+        "a",
+        &json!({"told":[[2, 0, []], [3, 0, ["Back"]], [3, 0, []]]}),
+    );
 }
 
 const KEEPER: (&str, &str) = (
@@ -698,4 +740,153 @@ fn a_large_file_is_loaded_once_and_only_when_someone_allows_it() {
     asks(&mut live, false);
     live.0.allow(&address, true).unwrap();
     live.gives("a", &json!({"size":[true, 12_000_000]}));
+}
+
+#[test]
+fn channels_are_discovered_once_and_keep_the_previous_sender() {
+    let place = Place::new();
+    let send = "settings: { n: setting(number(), 1) }, outputs: {},
+        execute({ n }) { write('channel:Breath', n); }";
+    let receive = "outputs: { value: any(), names: array(string()) },
+        async execute() { await Promise.resolve(); return { value: read('channel:Breath'), names: read('channel:') }; }";
+    let first = json!({"kind":"send"});
+    let other = json!({"kind":"send", "settings":{"n":0}});
+    let listener = json!({"kind":"receive"});
+    let mut live = place.live(
+        &[("send", send), ("receive", receive)],
+        json!({"r":listener, "a":first}),
+    );
+    live.gives("r", &json!({"value":1,"names":["Breath"]}));
+    live.update(json!({"r":listener, "a":first, "b":other}));
+    live.gives("r", &json!({"value":0,"names":["Breath"]}));
+    live.update(json!({"r":listener,"a":first}));
+    live.gives("r", &json!({"value":1,"names":["Breath"]}));
+    live.update(json!({"r":listener}));
+    live.gives("r", &json!({"value":null,"names":[]}));
+}
+
+#[test]
+fn a_reader_sees_the_sender_of_this_tick_even_when_they_take_turns() {
+    let place = Place::new();
+    let first = "outputs: { n: number() }, execute(_, last) {
+        performance.now();
+        const n = (last.n ?? 0) + 1;
+        write('channel:X', n % 2 ? n : null);
+        return { n };
+    }";
+    let second = "inputs: { n: number() }, outputs: {},
+        execute({ n }) { write('channel:X', n % 2 ? null : -n); }";
+    let graph = json!({
+        "r":{"kind":"reader","settings":{"file":"channel:X"}},
+        "a":{"kind":"first"}, "b":{"kind":"second","inputs":{"n":"a.n"}}
+    });
+    let nodes = [READER, ("first", first), ("second", second)];
+    let mut live = place.live(&nodes, graph.clone());
+    let mut engine = place.engine(&nodes);
+    let mut film = engine.compile(&plan(graph)).unwrap();
+    for (tick, value) in [Value::Null, json!(-2), json!(3), json!(-4)]
+        .iter()
+        .enumerate()
+    {
+        let time = Duration::from_millis(tick as u64);
+        let frame = film.run_at(time).unwrap();
+        assert_eq!(json!(frame["r"]["told"]), *value);
+        live.0.advance_to(time, 1).unwrap();
+        live.0.refresh_at(&["r".into()], time).unwrap();
+        assert_eq!(json!(live.0.results()["r"]["told"]), *value);
+    }
+}
+
+#[test]
+fn a_film_stops_only_for_the_item_that_held_a_channel_on_its_list() {
+    let place = Place::new();
+    let list =
+        "settings: { items: setting(array(number()), []) }, outputs: { items: array(number()) },
+        execute({ items }) { return { items }; }";
+    let send = "inputs: { n: number() }, outputs: {}, execute({ n }) {
+        if (performance.now() >= 2 && n >= 2) throw Error(`lost ${n}`);
+        write('channel:X', n);
+    }";
+    for (items, error) in [
+        (vec![2], "Item 0: lost 2"),
+        (vec![2, 1], ""),
+        (vec![2, 3], "Item 1: lost 3"),
+    ] {
+        let mut engine = place.engine(&[READER, ("list", list), ("send", send)]);
+        let graph = plan(json!({
+            "a":{"kind":"list","settings":{"items":items}},
+            "b":{"kind":"send","inputs":{"n":"a.items"}},
+            "r":{"kind":"reader","settings":{"file":"channel:"}}
+        }));
+        let mut film = engine.compile(&graph).unwrap();
+        let from = serde_json::from_value(json!({"node":"r","port":"told"})).unwrap();
+        film.export_only(&from, false, 1000).unwrap();
+        film.run_at(Duration::from_millis(1)).unwrap();
+        let next = film.run_at(Duration::from_millis(2));
+        if error.is_empty() {
+            assert_eq!(json!(next.unwrap()["r"]["told"]), json!(["X"]));
+        } else {
+            assert!(next.unwrap_err().to_string().contains(error));
+        }
+    }
+}
+
+#[test]
+fn appended_notes_and_bank_changes_keep_their_order() {
+    let place = Place::new();
+    let sent = "[[176,0,7],[176,32,31],[192,12],[144,60,56],[128,60,0],[144,61,56]]";
+    let send = format!(
+        "outputs: {{}}, execute() {{ for (const bytes of {sent}) write('midi:Desk?append', Uint8Array.from(bytes)); write('midi:Desk?append', []); }}"
+    );
+    let mut live = place.live(&[("play", &send)], json!({"a":{"kind":"play"}}));
+    live.0.perform(true).unwrap();
+    live.now("a");
+    let messages = live.0.said().into_iter().flat_map(|(_, sent, _)| sent);
+    assert_eq!(json!(messages.collect::<Vec<_>>()).to_string(), sent);
+}
+
+#[test]
+fn a_note_ends_when_its_last_player_goes() {
+    let place = Place::new();
+    let source = "inputs: { pitch: number() }, outputs: { seen: number() },
+        execute({pitch}, last) {
+            if (pitch !== last.pitch) write('midi:Desk?append', Uint8Array.of(144, pitch, 64));
+            return {seen: pitch};
+        }";
+    let notes =
+        "settings: { notes: setting(array(number()), []) }, outputs: { keys: array(number()) },
+        execute({notes}) { return {keys: notes}; }";
+    let graph = |pitch: Value| {
+        json!({
+            "keys":{"kind":"notes","settings":{"notes":pitch}},
+            "a":{"kind":"player","inputs":{"pitch":"keys.keys"}}
+        })
+    };
+    let mut live = place.live(
+        &[("player", source), ("notes", notes)],
+        graph(json!([60, 60, 61])),
+    );
+    live.0.perform(true).unwrap();
+    live.now("a");
+    let played = |status: u8, note: u8, strength: u8| {
+        (
+            "midi:Desk".to_owned(),
+            vec![vec![status, note, strength]],
+            true,
+        )
+    };
+    assert_eq!(
+        live.0.said(),
+        [
+            played(144, 60, 64),
+            played(144, 60, 64),
+            played(144, 61, 64)
+        ]
+    );
+    live.update(graph(json!([60])));
+    live.now("a");
+    assert_eq!(live.0.said(), [played(128, 61, 0)]);
+    live.update(graph(json!([])));
+    live.now("a");
+    assert_eq!(live.0.said(), [played(128, 60, 0)]);
 }

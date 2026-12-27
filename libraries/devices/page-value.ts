@@ -1,5 +1,4 @@
-import { any, input, instruments, node, number, output, ui, setting, string, union, array, typeOf } from "@gemma/core";
-import { arrived } from "@gemma/core/internal.ts";
+import { any, input, instruments, node, number, output, ui, setting, string, union, array, typeOf, read } from "@gemma/core";
 import { middle, plate, valueOf, width } from "./spoken.ts";
 
 export default node({
@@ -12,11 +11,7 @@ export default node({
   settings: { name: setting(string(), "value") },
   inputs: { otherwise: input(union(any(), array(any())), 0, "What comes out until the page sets a value of the same kind.") },
   outputs: () => ({ value: output(typeOf("otherwise") ?? number(), "The value that the page set last.") }),
-  connect({ config, watch, emit }) {
-    watch(valueOf(config.name), ([value]: readonly [unknown]) => emit({ value }));
-  },
-  inFilm: true,
-  execute: ({ otherwise }) => ({ value: arrived()?.value ?? otherwise }),
+  execute: ({ otherwise, name }) => ({ value: name && name.trim() ? read(valueOf(name)) ?? otherwise : otherwise }),
   display({ config, ports: { otherwise }, outputs }) {
     return [
       ui.ports(plate(outputs.value, otherwise.connected ? otherwise.shape : number(), config.name, "in"), { output: "value" }),

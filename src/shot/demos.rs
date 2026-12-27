@@ -7,7 +7,6 @@ use gemma::{
     Endpoint, Film, Form, Graph, Interfaces, Interrupt, MediaBuffer, Project, Shape, Sheet,
 };
 use std::{
-    collections::BTreeMap,
     fs,
     path::Path,
     process::Command,
@@ -152,7 +151,7 @@ fn render(root: &Path, kept: &Kept) -> Result<(u32, u64, Vec<String>), Failure> 
     let from = picture(&main, &engine.check(&graph)?);
     let from = from.ok_or_else(|| format!("{main} gives no picture."))?;
     let mut plan = engine.compile(&graph)?;
-    plan.export_only(&from, false, &BTreeMap::new(), FPS)?;
+    plan.export_only(&from, false, FPS)?;
     let [count, first, opens] =
         [film.seconds, film.from, film.opens].map(|time| (time * f64::from(FPS)).round() as u32);
     let count = count.max(1);
