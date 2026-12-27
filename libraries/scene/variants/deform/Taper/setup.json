@@ -1,0 +1,18 @@
+{
+  "main": "deform",
+  "description": "Narrow or widen a mesh toward one end with End Width",
+  "tags": ["cone", "point", "pinch", "narrow", "widen", "flare", "shrink", "pyramid", "scale", "mesh"],
+  "nodes": {
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 240, "height": 360, "depth": 240, "divisions": 24 }
+    },
+    "deform": {
+      "kind": "deform",
+      "inputs": { "mesh": "mesh.mesh" },
+      "settings": {
+        "source": "name Taper;\ninput endWidth: f32 = 0.25, 0 to 3 %, \"The width past the taper, with 0% for a point and 100% for no change.\";\ninput axis: vec3f = 0, 1, 0, \"The direction along which the width changes.\";\ninput start: f32 = -180, -1000 to 1000, \"Where the taper starts along the axis.\";\ninput reach: f32 = 360, 1 to 2000, \"The length of the taper, after which the width stays fixed.\";\n\nfn place(v: Vertex) -> vec3f {\n  let p = v.position;\n  if (length(axis) == 0) { return p; }\n  let way = normalize(axis);\n  let along = dot(p, way);\n  let part = saturate((along - start) / reach);\n  return mix(p, way * along, part * (1 - endWidth));\n}"
+      }
+    }
+  }
+}

@@ -439,22 +439,26 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
             (package, place(row, at, i + 1), Item::saved(ware, key), told)
         }));
     }
-    let place = |ware: &Ware| (1, 0, ware.saved.name.to_lowercase(), String::new(), 0);
-    let by = format!("{OWN} group");
+    let place = |ware: &Ware, row| (row, 0, ware.saved.name.to_lowercase(), String::new(), 0);
     for ware in &rack.groups {
+        let home = ware.saved.package.as_deref().unwrap_or(SHELF);
         let any = matches!(wish, Wish::Any);
         let seats = |ends: &Arc<Interface>| wish.fits(ends);
         let [fits, turned] = ware.ends.as_ref().map_or([any, false], seats);
         let told = Told {
             fits,
             turned,
-            ..told_by(&ware.saved, &by)
+            shelf: Sign::new(home, labels).name,
+            ..told_by(&ware.saved, "group")
         };
         let item = Item::saved(ware, "");
         let first = likely.iter().position(|likely| *likely == item.key);
         let (package, place) = match first {
             Some(at) => (LIKELY, (0, at, String::new(), String::new(), 0)),
-            None => (SHELF, place(ware)),
+            None => {
+                let row = labels.get(home).map_or(1, |label| label.groups.len() + 1);
+                (home, place(ware, row))
+            }
         };
         offers.push((package, place, item, told));
     }
@@ -467,7 +471,7 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
                 fits: matches!(wish, Wish::Any),
                 ..told_by(&ware.saved, node)
             };
-            (LOST, place(ware), Item::saved(ware, ""), told)
+            (LOST, place(ware, 1), Item::saved(ware, ""), told)
         }));
     }
     let (goods, told): (Vec<_>, Vec<_>) = offers
@@ -514,7 +518,7 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
             if rows.is_empty() || plain && last != Some(row) {
                 let name = match groups.get(row) {
                     Some((name, _)) => Some(name.clone()),
-                    None if !groups.is_empty() => Some("More".into()),
+                    None if row == groups.len() && !groups.is_empty() => Some("More".into()),
                     None if !rows.is_empty() => Some("Groups".into()),
                     None => None,
                 };

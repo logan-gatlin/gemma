@@ -92,13 +92,17 @@ impl Setup {
     }
 
     pub fn read(folder: &Path) -> Result<Self, String> {
+        Self::load(folder, maker(folder).as_deref())
+    }
+
+    fn load(folder: &Path, package: Option<&str>) -> Result<Self, String> {
         let text = fs::read(folder.join(FILE)).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => GONE.to_owned(),
             _ => e.to_string(),
         })?;
         let mut setup = Self::parse(&text)?;
-        if let Some(package) = maker(folder) {
-            setup.workspace.graph.belong(&package);
+        if let Some(package) = package {
+            setup.workspace.graph.belong(package);
         }
         Ok(setup)
     }
@@ -163,12 +167,14 @@ impl Saved {
             about: String::new(),
             tags: vec![],
             shipped: false,
+            package: maker(folder),
             channel: None,
             config: None,
             damage: None,
             stamps,
         };
-        let setup = Setup::read(folder).and_then(|setup| match setup.kind().is_none() == group {
+        let setup = Setup::load(folder, saved.package.as_deref());
+        let setup = setup.and_then(|setup| match setup.kind().is_none() == group {
             true => Ok(setup),
             false => Err("It lies in the wrong folder of the library.".into()),
         });
@@ -1017,6 +1023,7 @@ pub(in crate::editor) mod tests {
         assert_eq!(all.iter().map(told).collect::<Vec<_>>(), expect);
         for saved in &all {
             assert_eq!(saved.damage, None);
+            assert_eq!(saved.package.as_deref(), Some("lung"));
             assert!(saved.kinds.iter().eq(["lung#breath"]), "{}", saved.name);
         }
     }

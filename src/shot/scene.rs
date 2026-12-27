@@ -110,8 +110,10 @@ const DEFAULT: &str = "default";
 
 fn variants(project: &Project) -> BTreeMap<String, Film> {
     let own = project.packages.values().filter(|package| package.editable);
-    let all = own.flat_map(|package| {
-        let place = package.dir.join("variants/*/*");
+    let places = own.flat_map(|package| {
+        ["variants/*/*", "groups/*"].map(|path| (package, package.dir.join(path)))
+    });
+    let all = places.flat_map(|(package, place)| {
         let folders = glob::glob(&place.to_string_lossy()).into_iter().flatten();
         folders.flatten().map(|folder| {
             let name = folder.file_name().unwrap_or_default().to_string_lossy();

@@ -1,6 +1,6 @@
 {
   "main": "shader",
-  "description": "Draw a list of numbers as bars. Low and High are the numbers at the bottom and the top",
+  "description": "Make a bar chart image from a list of numbers. Low and High set the bottom and top values",
   "tags": [
     "chart",
     "graph",

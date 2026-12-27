@@ -90,10 +90,10 @@ export default node({
   </svg>`,
   settings: { source: setting(sourceType, initial, "", { check: async (text: string) => judge(text, moving) }) },
   inputs: ({ source }) => ({
-    mesh: input(geometry, null, "The mesh to bend."),
+    mesh: input(geometry, null, "The mesh to reshape."),
     ...program(source).ports,
   }),
-  outputs: () => ({ result: output(typeOf("mesh"), "The bent mesh.") }),
+  outputs: () => ({ result: output(typeOf("mesh"), "The reshaped mesh.") }),
   execute(given) {
     const { source, mesh } = given, made = program(source);
     if (made.fault !== null) throw made.fault;

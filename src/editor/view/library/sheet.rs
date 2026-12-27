@@ -109,7 +109,7 @@ struct Port {
     words: Option<String>,
 }
 
-fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port> {
+fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>, saved: bool) -> Vec<Port> {
     let ports = if input {
         &interface.inputs
     } else {
@@ -136,13 +136,17 @@ fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port
             words: interface.words(input, name).map(ended),
         }
     };
-    ports.into_iter().map(port).collect()
+    ports
+        .into_iter()
+        .filter(|(name, _)| !saved || !interface.covers(input, name))
+        .map(port)
+        .collect()
 }
 
 pub fn facts(library: &Library, labels: &stock::Labels) -> serde_json::Value {
     let id = |key: &str| split(key).1.to_owned();
     let side = |node: &NodeKind, input| -> Vec<_> {
-        let ports = sockets(&node.interface, input, None).into_iter();
+        let ports = sockets(&node.interface, input, None, false).into_iter();
         let port = |port: Port| {
             let color = format!("#{:06x}", port.color);
             serde_json::json!({
@@ -214,7 +218,7 @@ fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
     row().items_start().gap(px(APART)).children(list)
 }
 
-fn legend(interface: &Interface) -> Div {
+fn legend(interface: &Interface, saved: bool) -> Div {
     let roles = [
         (Role::Required, "has to be wired"),
         (Role::Override, "can also be set on the node"),
@@ -223,7 +227,8 @@ fn legend(interface: &Interface) -> Div {
     let mut roles: Vec<_> = roles.into_iter().collect();
     roles.retain(|(known, _)| {
         let mut names = interface.inputs.keys().chain(interface.groups.keys());
-        names.any(|name| interface.role(name) == *known)
+        names
+            .any(|name| (!saved || !interface.covers(true, name)) && interface.role(name) == *known)
     });
     let entry = |(role, words): (Role, &str)| {
         let color = tone(Ring::input(role, false));
@@ -367,7 +372,10 @@ impl Editor {
     fn home_chip(&self, item: &Item, cx: &Context<Self>) -> Div {
         let project = &self.worker.snapshot.project;
         let node = self.worker.library.get(&item.kind);
-        let package = node.map_or(SHELF, |node| split(&node.stem).0);
+        let package = node
+            .map(|node| split(&node.stem).0)
+            .or_else(|| item.ware.as_ref()?.saved.package.as_deref())
+            .unwrap_or(SHELF);
         let base = node.filter(|_| item.ware.is_some());
         let name = match base {
             Some(node) => node.metadata.name.clone(),
@@ -533,7 +541,8 @@ impl Editor {
         let interface = cast.or(node.map(|node| &node.interface))?;
         let sent = item.ware.as_ref();
         let sent = sent.and_then(|ware| self.sent_to(&ware.saved));
-        let [ins, outs] = [true, false].map(|input| sockets(interface, input, sent));
+        let saved = item.ware.is_some();
+        let [ins, outs] = [true, false].map(|input| sockets(interface, input, sent, saved));
         if ins.is_empty() && outs.is_empty() {
             return None;
         }
@@ -561,7 +570,7 @@ impl Editor {
             .children(side("Output", outs, 1. - share));
         let part = self.mark(On::Part, PORTS);
         let ports = column().relative().mt(px(22.)).child(part);
-        Some(ports.child(sides).child(legend(interface)))
+        Some(ports.child(sides).child(legend(interface, saved)))
     }
 
     fn page_card(&mut self, kind: &str, width: f32, cx: &mut Context<Self>) -> Option<Div> {
