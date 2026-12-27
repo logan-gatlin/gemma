@@ -7,6 +7,7 @@ import { drawing } from "./faces.js";
 import { page } from "./front.js";
 import { headers } from "./headers.js";
 import { at, families, homes, out, read, root, store, text } from "./kinds.js";
+import { typed } from "./kit.js";
 import { pack } from "./pack.js";
 
 const within = folder => existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)) : [];
@@ -68,7 +69,10 @@ export async function build({ tell = () => {}, whole = true, packed = false } = 
   const files = new Map(), site = at("website/site"), save = path => { if (put(path, files.get(path))) tell(path); };
   let wrong = [], missing = 0;
   if (whole) {
-    for (const path of within(site)) if (path !== "index.html") files.set(path, { from: join(site, path) });
+    for (const path of within(site)) {
+      if (path.endsWith(".ts")) files.set(path.slice(0, -3) + ".js", { text: typed(join(site, path)) });
+      else if (path !== "index.html") files.set(path, { from: join(site, path) });
+    }
     files.set("icon.svg", { from: join(site, "icon.svg") });
     files.set("_headers", { text: headers });
     wrong = engine(files);

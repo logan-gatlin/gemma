@@ -61,7 +61,7 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
-            Goal::Channel(_, id) => snapshot.graph.channel(id).is_some(),
+            Goal::Channel(_, id) => snapshot.declared_channel(id).is_some(),
             _ => true,
         }
     }
@@ -209,7 +209,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(channel) = self.worker.snapshot.graph.channel(id) {
+        if let Some(channel) = self.worker.snapshot.declared_channel(id) {
             let text = match ask {
                 Ask::Name => &channel.name,
                 Ask::About => &channel.description,
@@ -487,7 +487,7 @@ impl Editor {
                 let (ask, id) = (*ask, id.clone());
                 let graph = &self.worker.snapshot.graph;
                 let text = match ask {
-                    Ask::Name => channel_name(graph, &id, &text)?,
+                    Ask::Name => channel_name(graph, &self.worker.snapshot.interfaces, &id, &text)?,
                     _ => text,
                 };
                 self.tell_channel(&id, |channel| match ask {

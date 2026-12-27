@@ -3,7 +3,7 @@ import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/cor
 import type { Background, Body, Built, Clock, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Card } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
-  readonly groups: ReturnType<typeof import("./groups.ts").default>; readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
+  readonly radio: import("./types.ts").Radio; readonly groups: ReturnType<typeof import("./groups.ts").default>; readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
   tidy(sim: Simulation, state: State): void; faultOf(id: string): string | null | undefined; works(step: Step | undefined, sample: Seen | undefined): boolean;
 }
 interface Shipped { readonly text?: string; readonly build?: (current: () => object) => Toolkit }
@@ -19,7 +19,7 @@ interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
 interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
   readonly value: Results | null; readonly memory: Results; readonly wants: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
 }
-interface Request { readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
+interface Request { readonly channels: readonly string[]; readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; settings: Config; start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string>; last?: object }
 interface Pulled { readonly id: string; readonly start: Config; readonly clock: Clock; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
@@ -291,7 +291,7 @@ export default (api: Surroundings) => {
 
   const offered = new Map<number, Offered>(), pressed = new Map<string, number>();
   let latest = 0;
-  function previewSnapshot({visible, now, inspect, layout, picks, fresh, last, whole, first, released}: Request) {
+  function previewSnapshot({visible, now, inspect, channels, layout, picks, fresh, last, whole, first, released}: Request) {
     for (const key of released) offered.delete(key);
     latest = first + now.length - 1;
     items.pick(picks);
@@ -430,6 +430,10 @@ export default (api: Surroundings) => {
         media: contents, blocks: counts,
         clock: { ...state.clock, groups: api.groups.moments() }, errors,
         sample: inspect ? carried(inspect, samples) : undefined,
+        channels: Object.fromEntries(channels.map(name => {
+          const value = api.radio.sample(name);
+          return [name, value == null ? undefined : wireValue(value)];
+        })),
         flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
     for (const [id, { plain, text, ...row }] of next) {

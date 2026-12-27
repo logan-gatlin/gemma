@@ -43,8 +43,8 @@ fn engine() -> Engine {
         ("now", library_node("now")),
         ("tally", library_node("tally")),
         ("delay", library_node("delay")),
-        ("sender", SENDER.to_owned()),
-        ("receiver", RECEIVER.to_owned()),
+        (gemma::TRANSMITTER, SENDER.to_owned()),
+        (gemma::RECEIVER, RECEIVER.to_owned()),
         ("above", ABOVE.to_owned()),
     ] {
         engine.register_at(kind, &source, None).unwrap();
@@ -126,10 +126,10 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
 
     let mut air = nested();
     let waves = json!({
-        "first":{"kind":"receiver","settings":{"receives":"channel:sum"}},
-        "second":{"kind":"receiver","settings":{"receives":"channel:sum"}},
-        "late":{"kind":"sender","settings":{"transmits":"channel:sum"}},
-        "tower":{"kind":"sender","settings":{"transmits":"channel:sum"}}
+        "first":{"kind":gemma::RECEIVER,"settings":{"receives":"channel:sum"}},
+        "second":{"kind":gemma::RECEIVER,"settings":{"receives":"channel:sum"}},
+        "late":{"kind":gemma::TRANSMITTER,"settings":{"transmits":"channel:sum"}},
+        "tower":{"kind":gemma::TRANSMITTER,"settings":{"transmits":"channel:sum"}}
     });
     air.nodes.splice(0..0, graph(waves).nodes);
     air.groups[0].members.push("tower".into());
@@ -157,7 +157,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
         assert_eq!(source, Some(port(receiver, "value")));
     }
     for sender in &mut air.nodes[2..4] {
-        sender.retune(|_| None);
+        sender.config.clear();
     }
     let sent = engine.compile(&air).unwrap().run().unwrap();
     assert_eq!(sent["second"]["value"], Value::Null);

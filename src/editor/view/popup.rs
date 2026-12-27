@@ -65,7 +65,7 @@ impl Editor {
     fn stands(&self, face: &Face) -> bool {
         let snapshot = &self.worker.snapshot;
         let known = |id: &String| snapshot.interfaces.contains_key(id);
-        let channel = |id: &str| snapshot.graph.channel(id).is_some();
+        let channel = |id: &str| snapshot.declared_channel(id).is_some();
         match face {
             Face::Naming(naming) => naming.stands(snapshot),
             Face::Question(..) => true,

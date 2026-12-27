@@ -15,7 +15,7 @@ use super::{
     surface::Drawing,
 };
 use gemma::{
-    Interface, Metadata, Project, RECEIVES, TRANSMITS, Values,
+    Interface, Metadata, Project, Values,
     project::{SCRIPTS, moved},
 };
 use std::{
@@ -466,14 +466,6 @@ impl Catalog {
                     }
                 }
             }
-            let wave = [TRANSMITS, RECEIVES]
-                .into_iter()
-                .find(|wave| config.contains_key(*wave));
-            match wave {
-                Some(TRANSMITS) => inputs.insert("value".into(), gemma::Shape::Any),
-                Some(_) => outputs.insert("value".into(), gemma::Shape::Any),
-                None => None,
-            };
             let (key, original) = match existing {
                 Some((key, entry)) => (key.clone(), Some(entry.clone())),
                 None => (self.next_kind(doc), None),
@@ -1238,18 +1230,17 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_node_keeps_its_channel() {
+    fn a_missing_node_keeps_its_settings_without_guessing_their_type() {
         use crate::editor::workspace::Workspace;
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
-        for wave in [TRANSMITS, RECEIVES] {
-            let node = serde_json::json!({"kind":format!("no-{wave}"), "settings":{wave:"channel:Signal%3F"}});
-            let file = serde_json::json!({"nodes":{"a":node}}).to_string();
-            let file = Workspace::parse(file.as_bytes()).unwrap();
-            file.apply(&mut doc, &mut catalog).unwrap();
-            assert_eq!(doc.graph.nodes[0].channel().as_deref(), Some("Signal?"));
-            assert!(doc.live.interfaces()["a"].wave() == Some(wave));
-        }
+        let node =
+            serde_json::json!({"kind":"missing", "settings":{"transmits":"channel:Signal%3F"}});
+        let file = serde_json::json!({"nodes":{"a":node}}).to_string();
+        let file = Workspace::parse(file.as_bytes()).unwrap();
+        file.apply(&mut doc, &mut catalog).unwrap();
+        assert_eq!(doc.graph.nodes[0].config["transmits"], "channel:Signal%3F");
+        assert!(doc.live.interfaces()["a"].channels.is_empty());
     }
 
     #[test]

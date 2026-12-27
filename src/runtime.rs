@@ -1732,6 +1732,10 @@ impl LiveGraph {
         self.engine.runtime.picks = items;
     }
 
+    pub fn show_channels(&mut self, names: Vec<String>) {
+        self.engine.runtime.channels = names;
+    }
+
     pub fn show_in(&mut self, rooms: Rooms) {
         self.engine.runtime.rooms = rooms;
     }

@@ -80,7 +80,7 @@ test:
           if (!await Bun.file(file.replace("package.json", `node_modules/${name}/package.json`)).exists()) missing.add(name);
       }
       if (missing.size) console.error(`Packages are missing here: ${[...missing].join(", ")}. Run "bun install --frozen-lockfile".`), process.exit(1);'
-    if find libraries ui src page -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
+    if find libraries ui src page website/site website/service website/inline -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check
@@ -90,6 +90,7 @@ test:
       bunx --bun tsc -p ui
       bunx --bun tsc -p src
       bunx --bun tsc -p page
+      bunx --bun tsc -p website
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
       bash website/make/engine.sh

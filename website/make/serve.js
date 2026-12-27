@@ -1,6 +1,7 @@
 import { existsSync, watch } from "node:fs";
 import { join } from "node:path";
 import { name, version } from "../../release/version.js";
+import { typed } from "./kit.js";
 import { page } from "./front.js";
 import { sent } from "./headers.js";
 import { at, out, source, text } from "./kinds.js";
@@ -56,9 +57,9 @@ async function settle() {
     const body = text(at(file));
     if (body.trim()) tell({ css: file.slice(12), body });
   } catch {}
-  for (const file of own) if (!/index\.html$/.test(file)) tell({ file: file.slice(12) });
+  for (const file of own) if (!/index\.html$/.test(file)) tell({ file: file.slice(12).replace(/\.ts$/, ".js") });
   if (files.includes("website/make/saved.js")) tell({ again: true });
-  if (files.some(file => /^website\/make\/(?!saved\.js|serve\.js).*\.js$|^website\/site\/docs\/.*\.js$|^docs\/[^/]+\.js$|^libraries\/[^/]+\/package\.json$|^release\//.test(file))) start();
+  if (files.some(file => /^website\/make\/(?!saved\.js|serve\.js).*\.js$|^website\/site\/docs\/.*\.ts$|^docs\/[^/]+\.js$|^libraries\/[^/]+\/package\.json$|^release\//.test(file))) start();
   else if (files.some(file => /^(libraries|website\/make\/projects|website\/site\/.*fonts)\//.test(file))) make(true);
   else if (files.some(file => file.startsWith("docs/"))) make(false);
 }
@@ -99,12 +100,16 @@ const { url } = Bun.serve({
     }
     const path = decodeURIComponent(pathname);
     if (path === "/docs") return Response.redirect("/docs/");
-    const typed = body => new Response(body.replace("</head>", script), { headers: { ...headers, "Content-Type": "text/html;charset=utf-8" } });
-    if (path === "/" || path === "/index.html") return typed(await (front ??= page()));
+    const html = body => new Response(body.replace("</head>", script), { headers: { ...headers, "Content-Type": "text/html;charset=utf-8" } });
+    if (path === "/" || path === "/index.html") return html(await (front ??= page()));
     if (settled === undefined && busy) await up.promise;
+    if (path.endsWith(".js") && !path.includes("..")) {
+      const script = join(site, path.slice(0, -3) + ".ts");
+      if (existsSync(script)) return new Response(typed(script), { headers: { ...headers, "Content-Type": "text/javascript;charset=utf-8" } });
+    }
     const file = await found(path);
     if (!file) return new Response("There is nothing here.\n", { status: 404, headers });
-    if (file.type.startsWith("text/html")) return typed(await file.text());
+    if (file.type.startsWith("text/html")) return html(await file.text());
     const tag = `"${file.lastModified.toString(36)}-${file.size.toString(36)}"`;
     Object.assign(headers, { "Accept-Ranges": "bytes", "Content-Type": file.type, ETag: tag });
     if (/\.woff2$/.test(path)) headers["Cache-Control"] = "private, max-age=86400";

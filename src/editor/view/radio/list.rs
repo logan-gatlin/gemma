@@ -1,8 +1,5 @@
 use super::*;
-use crate::editor::{
-    stash::Saved,
-    view::{popup::Face, surface::Tree},
-};
+use crate::editor::{stash::Saved, view::popup::Face};
 use gpui::{Entity, ScrollHandle};
 use gpui_component::input::{InputEvent, InputState};
 
@@ -10,12 +7,6 @@ const WIDTH: f32 = 700.;
 const TALL: f32 = 430.;
 const LINE: f32 = 46.;
 const HEAD: f32 = 30.;
-const FACE: gpui::Size<f32> = gpui::Size {
-    width: 168.,
-    height: 76.,
-};
-const GLASS: f32 = 34.;
-const SMALL: f32 = 0.64;
 const LOOSE: &str = "Without category";
 
 pub(in crate::editor::view) struct Channels {
@@ -39,7 +30,6 @@ struct Line {
     word: String,
     icon: Option<String>,
     color: u32,
-    sender: Option<String>,
     from: Option<String>,
     count: usize,
 }
@@ -123,9 +113,9 @@ impl Editor {
 
     fn line(&self, channel: &Channel) -> Line {
         let snapshot = &self.worker.snapshot;
-        let sender = snapshot.sender(&channel.name).map(|node| node.id.clone());
         let source = snapshot.sent(&channel.name);
-        let from = sender.as_ref().map(|id| {
+        let from = snapshot.sender(&channel.name).map(|sender| {
+            let id = &sender.id;
             let name = self.node_title(id).unwrap_or_default();
             let home = snapshot.routes.home(id);
             match home.and_then(|home| snapshot.graph.group(home)) {
@@ -152,9 +142,8 @@ impl Editor {
             word: shape.map(gemma::words::kind).unwrap_or_default(),
             icon: self.icon_of(channel).map(str::to_owned),
             color: shape.map_or(DEAD, tone),
-            sender,
             from,
-            count: snapshot.graph.receivers(&channel.name).count(),
+            count: snapshot.receivers(&channel.name).count(),
         }
     }
 
@@ -209,7 +198,7 @@ impl Editor {
                 && end > from
                 && top < from + TALL
             {
-                seen.extend(line.sender);
+                seen.push(line.name);
             }
             top = end;
         }
@@ -226,15 +215,10 @@ impl Editor {
     fn take_channel(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.channels().and_then(|list| list.target.clone());
         self.shut_popup(window, cx);
-        if let Some(Target { node, key }) = target {
-            if matches!(key.as_str(), TRANSMITS | RECEIVES) {
-                return self
-                    .worker
-                    .queue(Edit::Radio(Radio::Tune(node, id.to_owned())));
-            }
+        if let Some(target) = target {
             return self
                 .worker
-                .set_field(&node, &key, Channel::address(id).into());
+                .queue(Edit::Radio(Radio::Tune(target, id.to_owned())));
         }
         if let Some(end) = self.worker.snapshot.sender(id).map(|node| node.id.clone()) {
             self.visit(&end, window.viewport_size());
@@ -242,8 +226,12 @@ impl Editor {
     }
 
     fn next_receiver(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let graph = &self.worker.snapshot.graph;
-        let ends: Vec<_> = graph.receivers(id).map(|node| node.id.clone()).collect();
+        let ends: Vec<_> = self
+            .worker
+            .snapshot
+            .receivers(id)
+            .map(|node| node.id.clone())
+            .collect();
         let last = ends.iter().rposition(|end| self.selected.contains(end));
         let next = last.map_or(0, |last| (last + 1) % ends.len());
         if let Some(end) = ends.get(next) {
@@ -258,29 +246,25 @@ impl Editor {
         self.pull_out(Arc::new(saved), press, window, cx);
     }
 
-    fn radio_kind(&self, wave: &str) -> Option<&str> {
+    fn radio_kind(&self, stem: &str) -> Option<&str> {
         let mut kinds = self.worker.library.iter();
-        let kind = kinds.find(|(_, kind)| kind.listed && kind.interface.wave() == Some(wave));
+        let kind = kinds
+            .find(|(_, kind)| kind.listed && kind.stem == stem && kind.interface.wave().is_some());
         kind.map(|(key, _)| key.as_str())
     }
 
-    fn sends(&self, card: &str) -> bool {
-        let spec = self.worker.snapshot.interfaces.get(card);
-        spec.is_some_and(|spec| spec.wave() == Some(TRANSMITS))
-    }
-
     pub(in crate::editor::view) fn transmitter(&self) -> Option<&str> {
-        self.radio_kind(TRANSMITS)
+        self.radio_kind(TRANSMITTER)
     }
 
     pub(in crate::editor::view) fn receiver(&self) -> Option<&str> {
-        self.radio_kind(RECEIVES)
+        self.radio_kind(RECEIVER)
     }
 
     fn tuned(&self, channel: &str) -> Option<Saved> {
         let kind = &self.worker.library[self.receiver()?];
         let channel = self.worker.snapshot.channel(channel)?;
-        Some(Saved::tuned(&channel, kind))
+        Saved::tuned(&channel, kind)
     }
 
     pub(in crate::editor::view) fn receivers(&self) -> Vec<Arc<Saved>> {
@@ -350,17 +334,6 @@ impl Editor {
         true
     }
 
-    fn value_face(&self, sender: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let display = self.worker.previews.displays.get(sender)?;
-        let tree = Tree::plain(sender, display, SMALL);
-        let part = display.card.as_ref()?.face.as_ref()?.children.first()?;
-        let face = tree.root(part, sender, cx);
-        let [width, height, glass] = [FACE.width, FACE.height, GLASS].map(|v| px(v * SMALL));
-        let face = face.w(width).h(height);
-        let glass = div().w(width).h(glass).overflow_hidden();
-        Some(glass.child(face))
-    }
-
     fn line_row(&self, line: &Line, list: &Channels, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = line.name.clone();
         let chosen = list
@@ -384,9 +357,11 @@ impl Editor {
         let color = on_cream(line.color);
         let (press, pull, take) = (id.clone(), id.clone(), id.clone());
         let (menu, next) = (id.clone(), id.clone());
-        let face = line.sender.as_ref().filter(|_| line.from.is_some());
-        let face = face.and_then(|sender| self.value_face(sender, cx));
-        let face = face.unwrap_or_else(|| faint(div().text_right()).child("—"));
+        let value = self.worker.previews.channels.get(&id);
+        let face = one_line(div())
+            .text_right()
+            .text_size(px(WORD))
+            .child(value.cloned().unwrap_or_else(|| "—".into()));
         let from = match &line.from {
             Some(from) => one_line(div()).child(from.clone()),
             None => faint(div()).child("Nobody"),
@@ -509,19 +484,18 @@ impl Editor {
             };
             said(words).px(px(10.)).py(px(8.))
         });
-        let card = list
-            .target
-            .as_ref()
-            .filter(|target| target.key == TRANSMITS && self.sends(&target.node))
-            .map(|target| target.node.clone());
-        let new = card.map(|card| {
+        let target = list.target.as_ref().filter(|target| {
+            let spec = self.worker.snapshot.interfaces.get(&target.node);
+            spec.and_then(|spec| spec.channels.get(&target.key)) == Some(&true)
+        });
+        let new = target.cloned().map(|target| {
             button(
                 "New channel",
                 YELLOW,
                 cx,
                 move |this: &mut Self, window, cx| {
                     this.shut_popup(window, cx);
-                    this.worker.queue(Edit::Radio(Radio::New(card.clone())));
+                    this.worker.queue(Edit::Radio(Radio::New(target.clone())));
                 },
             )
         });

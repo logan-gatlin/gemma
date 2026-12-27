@@ -105,8 +105,10 @@ impl Tag {
 
 impl Editor {
     fn tuned_to(&self, id: &str) -> Option<Channel> {
-        let graph = &self.worker.snapshot.graph;
-        graph.channel(&self.worker.snapshot.node(id)?.channel()?)
+        let snapshot = &self.worker.snapshot;
+        let spec = snapshot.interfaces.get(id)?;
+        let (key, _) = spec.wave()?;
+        snapshot.channel(&Channel::from_address(spec.config.get(key)?.as_str()?)?)
     }
 
     pub(in crate::editor::view) fn card_of<'a>(&'a self, id: &'a str) -> Option<&'a str> {
@@ -152,14 +154,16 @@ impl Editor {
     }
 
     fn radiate(&self, card: &str, view: gpui::Size<Pixels>) -> Option<Rays> {
-        let graph = &self.worker.snapshot.graph;
+        let snapshot = &self.worker.snapshot;
         let channel = self.tuned_to(card)?;
-        let sender = &graph.sender(&channel.name)?.id;
+        let sender = &snapshot.sender(&channel.name)?.id;
         let color = match self.tone_of(&channel.name) {
             DEAD => MIST,
             color => color,
         };
-        let all = graph.receivers(&channel.name).map(|node| node.id.as_str());
+        let all = snapshot
+            .receivers(&channel.name)
+            .map(|node| node.id.as_str());
         let ends: Vec<_> = match card == sender {
             true => all.collect(),
             false => all.filter(|id| *id == card).collect(),
@@ -239,7 +243,7 @@ impl Editor {
             (!both_away).then(|| Beam::between(edge(from, true), edge(end, false), color))
         });
         let rays = rays.flatten().collect();
-        let others = graph.receivers(&channel.name).map(|node| &node.id);
+        let others = snapshot.receivers(&channel.name).map(|node| &node.id);
         let others = others.filter(|id| card == sender || *id == card);
         let lit = others.chain([sender]).filter_map(|id| self.card_of(id));
         let lit = lit.filter(|id| *id != card);
@@ -263,8 +267,9 @@ impl Editor {
         let tags = tags.map(|(at, tag)| {
             let first = tag.ids[0].clone();
             let sends = snapshot
-                .node(&first)
-                .is_some_and(|node| node.transmits().is_some());
+                .interfaces
+                .get(&first)
+                .is_some_and(|spec| spec.tuned().any(|(_, send, _)| send));
             let name = match tag.ids.len() {
                 1 if sends => {
                     let channel = self.tuned_to(&first);

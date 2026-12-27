@@ -155,7 +155,7 @@ impl Graph {
         found
     }
 
-    pub fn reached<'a>(&'a self, to: &'a Endpoint) -> BTreeSet<&'a str> {
+    pub fn reached<'a>(&'a self, specs: &'a Interfaces, to: &'a Endpoint) -> BTreeSet<&'a str> {
         let mut nodes = BTreeSet::new();
         let mut seen = HashSet::new();
         let mut next = vec![to];
@@ -178,7 +178,7 @@ impl Graph {
                 }
                 Some(_) => {}
                 None if nodes.insert(to.node.as_str()) => {
-                    for receiver in self.listeners(&to.node) {
+                    for receiver in self.listeners(specs, &to.node) {
                         nodes.insert(&receiver.id);
                         let leaving = self.connections.iter();
                         let leaving = leaving.filter(|wire| wire.from.node == receiver.id);
@@ -224,14 +224,14 @@ impl Graph {
         open
     }
 
-    pub fn behind<'a>(&'a self, nodes: &'a [String]) -> BTreeSet<&'a str> {
+    pub fn behind<'a>(&'a self, specs: &'a Interfaces, nodes: &'a [String]) -> BTreeSet<&'a str> {
         let mut found = BTreeSet::new();
         let mut next: Vec<_> = nodes.iter().map(String::as_str).collect();
         while let Some(id) = next.pop() {
             if found.insert(id) {
                 let leaving = self.connections.iter().filter(|wire| wire.from.node == id);
-                next.extend(leaving.flat_map(|wire| self.reached(&wire.to)));
-                next.extend(self.listeners(id).map(|node| &*node.id));
+                next.extend(leaving.flat_map(|wire| self.reached(specs, &wire.to)));
+                next.extend(self.listeners(specs, id).map(|node| &*node.id));
             }
         }
         found
@@ -255,7 +255,7 @@ impl Graph {
                 .iter()
                 .find(|node| node.id == id)
                 .and_then(Node::receives)
-                .and_then(|name| self.sender(&name));
+                .and_then(|name| self.transmitter(&name));
             next.extend(sender.map(|sender| sender.id.clone()));
             next.extend(sources.map(|from| from.node.clone()));
             found.insert(id);

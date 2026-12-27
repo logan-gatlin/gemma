@@ -28,12 +28,13 @@ impl Icons {
 
 impl Editor {
     pub(in crate::editor::view) fn channel_choices(&self, id: &str) -> Vec<Choice> {
-        let graph = &self.worker.snapshot.graph;
+        let snapshot = &self.worker.snapshot;
         let ask = |ask, text: &str, art, color, seat| {
             Choice::new(Item::Channel(ask, id.to_owned()), text).placed(art, color, seat)
         };
-        let sent = self.worker.snapshot.sent(id).is_some();
-        let heard = graph.receivers(id).next().is_some();
+        let sent = snapshot.sent(id).is_some();
+        let mut heard = snapshot.receivers(id).peekable();
+        let heard = heard.peek().is_some() && heard.all(|node| node.kind == RECEIVER);
         let wire = ask(Ask::Wire, "Use cables", Art::Cable, GREEN, 8);
         vec![
             wire.able(sent && heard),
@@ -73,7 +74,7 @@ impl Editor {
         id: &str,
         change: impl FnOnce(&mut Channel),
     ) {
-        if let Some(channel) = self.worker.snapshot.graph.channel(id) {
+        if let Some(channel) = self.worker.snapshot.declared_channel(id) {
             let mut told = channel.clone();
             change(&mut told);
             if told != channel {
@@ -88,7 +89,7 @@ impl Editor {
         icons: &Icons,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let channel = self.worker.snapshot.graph.channel(&icons.channel)?;
+        let channel = self.worker.snapshot.declared_channel(&icons.channel)?;
         let color = on_cream(self.tone_of(&channel.name));
         let kinds = self.worker.library.values().filter(|kind| kind.listed);
         let mut kinds: Vec<_> = kinds.collect();

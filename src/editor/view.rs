@@ -1213,7 +1213,7 @@ impl Render for Editor {
         visible.extend(self.moving_doors(&shown));
         visible.sort_unstable();
         visible.dedup();
-        visible.extend(self.on_air(cx));
+        self.worker.channels = self.on_air(cx);
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
         let time = self.animation_time();
         let mut wires = Vec::new();

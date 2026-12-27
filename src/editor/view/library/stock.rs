@@ -275,7 +275,9 @@ impl Wish<'_> {
         nodes.truncate(FEW);
         nodes.sort_by_key(|((last, ..), bare, ..)| (*last, *bare));
         let radio = library.iter().filter(|(key, node)| {
-            node.interface.wave().is_some() && listed(key) && self.seat(&node.interface).is_some()
+            matches!(node.stem.as_str(), gemma::TRANSMITTER | gemma::RECEIVER)
+                && listed(key)
+                && self.seat(&node.interface).is_some()
         });
         let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
         let made = nodes.iter().flat_map(|key| {

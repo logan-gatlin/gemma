@@ -21,7 +21,7 @@ use crate::editor::{
     placement::Spot,
     worker::{Edit, Snapshot},
 };
-use gemma::{Channel, Connection, Node, RECEIVES, Shape, TRANSMITS};
+use gemma::{Channel, Connection, Node, RECEIVER, Shape, TRANSMITTER};
 use gpui::RenderImage;
 use std::{cell::RefCell, sync::Arc};
 
@@ -119,7 +119,15 @@ impl Snapshot {
         self.broadcasts
             .get(channel)
             .and_then(|id| self.node(id))
-            .or_else(|| self.graph.sender(channel))
+            .or_else(|| self.graph.sender(&self.interfaces, channel))
+    }
+
+    pub(super) fn declared_channel(&self, name: &str) -> Option<Channel> {
+        self.graph.channel(&self.interfaces, name)
+    }
+
+    fn receivers(&self, name: &str) -> impl Iterator<Item = &Node> {
+        self.graph.receivers(&self.interfaces, name)
     }
 
     fn channel(&self, name: &str) -> Option<Channel> {
@@ -127,16 +135,14 @@ impl Snapshot {
     }
 
     pub(super) fn channels(&self) -> impl Iterator<Item = Channel> {
-        let extra = self
-            .broadcasts
-            .keys()
-            .filter(|name| self.graph.sender(name).is_none());
-        self.graph
-            .channels()
-            .chain(extra.filter_map(|name| self.channel(name)))
+        let declared = self.graph.channels(&self.interfaces);
+        let quiet = declared.filter(|channel| !self.broadcasts.contains_key(&channel.name));
+        quiet.chain(self.broadcasts.keys().filter_map(|name| self.channel(name)))
     }
 
     fn sent(&self, channel: &str) -> Option<&Endpoint> {
+        self.sender(channel)
+            .filter(|sender| sender.kind == TRANSMITTER)?;
         self.routes.source(self.graph.feed(channel)?)
     }
 
@@ -187,8 +193,13 @@ impl Editor {
     }
 
     pub(super) fn sign(&self, id: &str, spec: &gemma::Interface) -> Option<Sign> {
-        let wave = spec.wave()?;
-        let Some(name) = spec.config[wave].as_str().and_then(Channel::from_address) else {
+        let (wave, sends) = spec.wave()?;
+        let Some(name) = spec
+            .config
+            .get(wave)?
+            .as_str()
+            .and_then(Channel::from_address)
+        else {
             return Some(Sign::choose());
         };
         let snapshot = &self.worker.snapshot;
@@ -199,7 +210,7 @@ impl Editor {
         });
         let mut sign = self.sign_of(&channel);
         let sender = snapshot.sender(name);
-        if sender.is_none_or(|sender| wave == TRANSMITS && sender.id != id) {
+        if sender.is_none_or(|sender| sends && sender.id != id) {
             sign.lost = true;
             sign.color = DEAD;
         }

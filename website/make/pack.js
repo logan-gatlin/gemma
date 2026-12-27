@@ -8,6 +8,11 @@ import { at, out, text } from "./kinds.js";
 const site = path => at("website/site", path), print = (body, length = 12) => createHash("sha256").update(body).digest("base64url").slice(0, length);
 const small = css => css.replace(/@font-face\s*\{[^}]*\}\s*/g, "").replace(/\s*\n\s*/g, "").replace(/\s*([{};,])\s*/g, "$1").replace(/;\}/g, "}").replace(/:\s+/g, ":");
 const inline = code => code.replaceAll("</script", "<\\/script").replaceAll("<!--", "<\\!--");
+function embedded(name, values = {}) {
+  const define = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, JSON.stringify(value)]));
+  const script = new Bun.Transpiler({ loader: "ts", target: "browser", minifySyntax: true, minifyWhitespace: true, define });
+  return `<script>${inline(script.transformSync(text(at("website/inline", name + ".ts"))))}</script>`;
+}
 const signs = { quot: '"', amp: "&", lt: "<", gt: ">", nbsp: "\u00a0" }, plain = body => body.replace(/&(\w+);/g, (all, name) => signs[name] ?? all);
 const ALL = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") + " ff fi fl ffi ffl ";
 const drawn = svg => `data:image/svg+xml,${svg.trim().replace(/\s+/g, " ").replaceAll('"', "'").replaceAll("#", "%23").replaceAll("<", "%3C").replaceAll(">", "%3E")}`, ICON = `<link rel="icon" href="${drawn(text(site("icon.svg")))}">`;
@@ -46,12 +51,12 @@ function lettered(named, wanted) {
     mkdirSync(store, { recursive: true });
     for (const [i, body] of JSON.parse(made.stdout).entries()) writeFileSync(absent[i].file, body);
   }
-  return `<script>for(const[name,weight,body]of${JSON.stringify(jobs.map(({ family, weight, file }) => [named(family), String(weight), text(file)]))})document.fonts.add(new FontFace(name,Uint8Array.from(atob(body),sign=>sign.charCodeAt()),{weight}))</script>`;
+  return embedded("fonts", { fontList: jobs.map(({ family, weight, file }) => [named(family), String(weight), text(file)]) });
 }
 
 const BREAK = "<!--break-->";
-const REST = `${BREAK}<script>if(!document.hidden&&!location.hash&&performance.getEntriesByType("navigation")[0]?.type==="navigate"&&!performance.getEntriesByType("paint").length){let left=5;const url=URL.createObjectURL(new Blob(["pause()"],{type:"text/javascript"}));requestAnimationFrame(()=>{left=0});(globalThis.pause=()=>{if(left-->0)document.write('<script src="'+url+'"><\\/script>')})()}</script>`;
-const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { href_matches: { pathname: to } }, eagerness: "eager" }] })}</script></template><script>addEventListener("load",()=>setTimeout(()=>fetch("${to}",{priority:"low"}).then(answer=>answer.blob()).catch(()=>{}).then(()=>{if(HTMLScriptElement.supports?.("speculationrules"))document.head.append(document.querySelector("#next").content)}),300))</script>`;
+const REST = BREAK + embedded("rest");
+const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { href_matches: { pathname: to } }, eagerness: "eager" }] })}</script></template>` + embedded("ahead", { destination: to });
 const strange = (...bodies) => [...new Set(bodies.join(""))].filter(sign => sign > "~").join("");
 const styled = (files, ...paths) => paths.map(path => small(text(site(path))).replace(/url\("(art\/\w+\.svg)"\)/g, (_, file) => `url("${drawn(files.get("docs/" + file).text ?? text(site("docs/" + file)))}")`)).join("");
 const versioned = (code, versions) => Object.entries(versions).reduce((code, [name, version]) => code.replaceAll(name, `${name}?v=${version}`), code);
@@ -66,7 +71,7 @@ const printed = (html, files, from = "") => html.replace(/ src="((?:docs\/)?prin
 });
 
 async function docs(files) {
-  const html = files.get("docs/index.html").text, search = files.get("docs/search.json").text, painter = await bundled("docs/painter.js"), [fold, reader] = await Promise.all(["docs/fold.js", "docs/reader.js"].map(bundled));
+  const html = files.get("docs/index.html").text, search = files.get("docs/search.json").text, painter = await bundled("docs/painter.ts"), [fold, reader] = await Promise.all(["docs/fold.ts", "docs/reader.ts"].map(file => bundled(file)));
   const whole = ALL + strange(plain(html), search);
   const first = lettered(family => family.replace(" ", "") + 0, [
     ["Besley", 400, told(html, ".intro .lead")], ["Besley", 800, told(html, ".docs", ".group", ".spine > span", "h1")],
@@ -91,7 +96,7 @@ async function docs(files) {
 
 async function front(files) {
   const html = files.get("index.html").text, nodes = files.get("nodes.json").text, fall = readFileSync(site("art/fall.bin")), title = readFileSync(site("art/title.avif"));
-  const [player, world, hand, scenes, page] = await Promise.all([bundled("player.js"), bundled("docs/world.js"), bundled("hand.js"), bundled("scenes.js"), bundled("page.js", "*/docs/world.js")]);
+  const [player, world, hand, scenes, page] = await Promise.all([bundled("player.ts"), bundled("docs/world.ts"), bundled("hand.ts"), bundled("scenes.ts"), bundled("page.ts", "*/docs/world.js")]);
   const first = lettered(family => family.replace(" ", "") + 0, [
     ["Besley", 400, told(html, ".free p")], ["Besley", 750, told(html, "h1")], ["Besley", 800, told(html, ".free h2")], ["Noto Sans", 700, told(html, ".bar")],
   ]);
@@ -135,6 +140,6 @@ export async function pack(files) {
   }
   writeFileSync(join(room, "pages.js"), names.map((name, i) => `import body${i} from "./${name}";\n`).join("") + `export default {\n${told.map(([path, cuts, headers], i) => `  ${JSON.stringify(path)}: { body: body${i}, cuts: ${JSON.stringify(cuts)}, headers: ${JSON.stringify(headers)} },\n`).join("")}};\n`);
   for (const path of files.keys()) if (SPENT.test(path) && !KEPT.includes(path)) files.delete(path);
-  files.set("docs/engine/worker.js", { text: await bundled("docs/engine/worker.js") });
+  files.set("docs/engine/worker.js", { text: await bundled("docs/engine/worker.ts") });
   return Object.entries(made).map(([path, parts]) => [path, parts.join("")]);
 }

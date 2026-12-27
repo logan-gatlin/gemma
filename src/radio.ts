@@ -250,13 +250,13 @@ export default (api: Surroundings) => {
 
   function prepare(steps: readonly Step[]) {
     const sending: [string, number][] = [], receiving = new Map<number, Set<string>>();
-    for (const [i, { id, slots, settings }] of steps.entries()) {
-      for (const [name, { kind }] of Object.entries(slots)) if (kind.address === prefix) {
-        (kind.save ? writers : readers).add(id);
+    for (const [i, { id, entry, settings }] of steps.entries()) {
+      for (const [name, send] of Object.entries(entry.interface.channels ?? {})) {
+        (send ? writers : readers).add(id);
         const key = settings?.[name];
         if (typeof key !== "string" || !is(key)) continue;
         const address = unescapeName(key);
-        if (kind.save) sending.push([address, i]);
+        if (send) sending.push([address, i]);
         else {
           if (!receiving.has(i)) receiving.set(i, new Set());
           receiving.get(i)!.add(address);
@@ -544,6 +544,7 @@ export default (api: Surroundings) => {
     },
     holds: () => [live, past, ...lanes.values().flatMap(air => [air.current, air.intake])].flatMap(from => [...from.values()].flatMap(voices => [...voices.values()].map(({ value }) => value))),
     senders, announce,
+    sample: (name: string) => top(live.get(prefix + name))?.value,
     publish() {
       const next = new Map<string, Voice>(), news: [string, unknown][] = [];
       for (const [name, voices] of live) if (name.startsWith("page:")) {

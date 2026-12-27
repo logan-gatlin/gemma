@@ -2,9 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gemma::{Connection, Endpoint, Graph};
 
-use super::{
-    Document, GROUP_GONE, NODE_GONE, channels::part_channels, fresh_id, groups::free_name,
-};
+use super::{Document, GROUP_GONE, NODE_GONE, fresh_id, groups::free_name};
 
 pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
     let inside = cards.iter().flat_map(|id| graph.contents(id));
@@ -44,7 +42,7 @@ impl Document {
     }
 
     pub(super) fn merge(
-        &self,
+        &mut self,
         mut graph: Graph,
         clip: Graph,
         seat: Option<(&str, &str)>,
@@ -85,8 +83,6 @@ impl Document {
             ids.insert(old, id);
             graph.groups.push(group);
         }
-        let new: HashSet<_> = ids.values().collect();
-        part_channels(&mut graph, &new);
         for group in &mut graph.groups[known..] {
             for member in &mut group.members {
                 member.clone_from(&ids[member]);
@@ -111,6 +107,7 @@ impl Document {
             }
             graph.connections.push(wire);
         }
+        self.part_channels(&mut graph, &ids.values().collect())?;
         Ok((graph, ids, next_id))
     }
 }

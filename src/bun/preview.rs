@@ -84,6 +84,7 @@ struct Report {
     blocks: Vec<(usize, bool)>,
     clock: Box<RawValue>,
     errors: BTreeMap<String, String>,
+    channels: BTreeMap<String, String>,
     sample: Option<String>,
     flowing: Option<Vec<String>>,
     late: bool,
@@ -194,7 +195,9 @@ impl Bun {
             });
             released
         };
+        let channels = std::mem::take(&mut self.channels);
         let response = self.request(&json!(["snapshot", {
+            "channels": channels,
             "first": offered.first, "released": released,
             "visible": visible, "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last, "whole": whole,
@@ -274,6 +277,7 @@ impl Snapshot {
             displays,
             parts: shown.parts.clone(),
             prints: shown.prints.clone(),
+            channels: self.report.channels.clone(),
             sample: self.report.sample.clone(),
             errors: self.report.errors.clone(),
             looked: HashMap::new(),
@@ -307,6 +311,7 @@ pub struct PreviewFrame {
     pub displays: BTreeMap<String, Arc<RawValue>>,
     pub parts: Arc<HashMap<u32, Arc<RawValue>>>,
     pub prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
+    pub channels: BTreeMap<String, String>,
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
     pub looked: HashMap<String, bool>,
@@ -378,6 +383,7 @@ impl Basis {
                 blocks: vec![],
                 clock: origin.clock.clone(),
                 errors: BTreeMap::new(),
+                channels: BTreeMap::new(),
                 sample: None,
                 flowing: None,
                 late: false,
@@ -527,6 +533,7 @@ impl Presenter {
                 samples: Samples::default(),
                 picks: Vec::new(),
                 rooms: None,
+                channels: Vec::new(),
                 later: HashSet::new(),
                 disabled: Disabled::default(),
                 restarted: false,

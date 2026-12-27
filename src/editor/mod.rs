@@ -825,6 +825,7 @@ impl Editor {
             cards.extend(faces);
             Change::Cards(cards)
         } else if old.flowing != new.flowing
+            || old.channels != new.channels
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
             || self.shows_clock() && self.worker.status.position != status.position

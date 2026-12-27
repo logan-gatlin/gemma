@@ -134,7 +134,11 @@ impl Editor {
         main: String,
     ) -> impl FnOnce() -> Option<Vec<u8>> + Send + use<> {
         let main = [main];
-        let beyond = self.worker.snapshot.graph.behind(&main);
+        let beyond = self
+            .worker
+            .snapshot
+            .graph
+            .behind(&self.worker.snapshot.interfaces, &main);
         let results = results(&self.worker.snapshot);
         let (own, others): (Vec<_>, Vec<_>) =
             results.into_iter().partition(|id| cards.contains(*id));

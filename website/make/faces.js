@@ -11,7 +11,7 @@ const listed = (folder, wanted) => existsSync(folder) ? readdirSync(folder).filt
 const drawn = () => [
   engine, ...listed(join(out, "engine"), /\.json$/),
   ...["face.js", "png.js", "width.js"].map(file => at("website/make", file)),
-  ...["card.js", "plate.js", "floor.js", "engine/host.js", "engine/desk.js", "engine/trace.js", "engine/sheet.js", "engine/outside.js", "engine/script.js", "runs.js"].map(file => at("website/site/docs", file)),
+  ...["card.ts", "plate.ts", "floor.ts", "engine/host.ts", "engine/bridge.ts", "engine/desk.ts", "engine/trace.ts", "engine/sheet.ts", "engine/outside.ts", "engine/script.ts", "runs.ts"].map(file => at("website/site/docs", file)),
   at("page/shims.ts"), at("page/stand.ts"),
 ];
 const sum = body => new Bun.CryptoHasher("sha256").update(body).digest("hex").slice(0, 24);

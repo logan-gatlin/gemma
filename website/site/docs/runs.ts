@@ -1,0 +1,1 @@
+export const running = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([name]) => /^(nodes|libraries)\/.*\.js(on)?$/.test(name)).map(([name, text]) => [name.replace(/^nodes\//, ""), text]));

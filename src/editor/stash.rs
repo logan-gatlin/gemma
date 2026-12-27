@@ -12,7 +12,7 @@ use super::{
     *,
 };
 pub use cast::{Cast, Cue};
-use gemma::{Channel, Config, Graph, Node, RECEIVES, Sheet};
+use gemma::{Channel, Config, Graph, Node, Sheet};
 use nodes::{Own, Twins};
 use serde_json::json;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
@@ -83,16 +83,17 @@ impl Saved {
         }
     }
 
-    pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
-        let config = [(RECEIVES.to_owned(), json!(Channel::address(&channel.name)))];
-        Self {
+    pub fn tuned(channel: &Channel, kind: &NodeKind) -> Option<Self> {
+        let (key, _) = kind.interface.wave()?;
+        let config = [(key.to_owned(), json!(Channel::address(&channel.name)))];
+        Some(Self {
             path: PathBuf::from("channel").join(&channel.name),
             name: channel.name.clone(),
             about: channel.description.clone(),
             tags: vec![channel.category.clone()],
             channel: Some(channel.clone()),
             ..Self::standing(kind, config.into_iter().collect())
-        }
+        })
     }
 
     fn open(&self) -> Result<(Workspace, String), String> {

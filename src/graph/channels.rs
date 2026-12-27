@@ -3,10 +3,10 @@ use serde_json::Value;
 use std::borrow::Cow;
 
 use super::{Endpoint, Graph, Node, Settings};
-use crate::Interface;
+use crate::{Interface, Interfaces};
 
-pub const TRANSMITS: &str = "transmits";
-pub const RECEIVES: &str = "receives";
+pub const TRANSMITTER: &str = "@gemma/signals#transmitter";
+pub const RECEIVER: &str = "@gemma/signals#receiver";
 const ON_AIR: &str = "value";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,12 +27,15 @@ impl Channel {
         (!name.is_empty()).then(|| super::address::unescape(name))
     }
 
-    pub fn tell(&self, settings: &mut Settings) {
+    pub fn tell(&self, settings: &mut Settings, spec: &Interface) {
         for (key, text) in [
             ("description", &self.description),
             ("icon", &self.icon),
             ("category", &self.category),
         ] {
+            if !spec.config.contains_key(key) || spec.channels.contains_key(key) {
+                continue;
+            }
             if text.is_empty() {
                 settings.shift_remove(key);
             } else {
@@ -50,36 +53,28 @@ pub fn on_air(node: &str) -> Endpoint {
 }
 
 impl Interface {
-    pub fn wave(&self) -> Option<&'static str> {
-        let mut waves = [TRANSMITS, RECEIVES].into_iter();
-        waves.find(|wave| self.config.contains_key(*wave))
+    pub fn wave(&self) -> Option<(&str, bool)> {
+        let (key, &send) = self.channels.first().filter(|_| self.channels.len() == 1)?;
+        Some((key, send))
+    }
+
+    pub fn tuned(&self) -> impl Iterator<Item = (&str, bool, Cow<'_, str>)> {
+        self.channels.iter().filter_map(|(key, &send)| {
+            let address = self.config.get(key)?.as_str()?;
+            Some((key.as_str(), send, Channel::from_address(address)?))
+        })
     }
 }
 
 impl Node {
     pub fn transmits(&self) -> Option<Cow<'_, str>> {
-        Channel::from_address(self.config.get(TRANSMITS)?.as_str()?)
+        (self.kind == TRANSMITTER).then_some(())?;
+        Channel::from_address(self.config.get("transmits")?.as_str()?)
     }
 
-    pub fn receives(&self) -> Option<Cow<'_, str>> {
-        Channel::from_address(self.config.get(RECEIVES)?.as_str()?)
-    }
-
-    pub fn channel(&self) -> Option<Cow<'_, str>> {
-        self.transmits().or_else(|| self.receives())
-    }
-
-    pub fn retune(&mut self, tune: impl Fn(&str) -> Option<String>) {
-        for wave in [TRANSMITS, RECEIVES] {
-            if let Some(channel) = self.config.get_mut(wave)
-                && let Some(name) = channel.as_str().and_then(Channel::from_address)
-            {
-                *channel = tune(&name)
-                    .map(|next| Channel::address(&next))
-                    .unwrap_or_default()
-                    .into();
-            }
-        }
+    pub(super) fn receives(&self) -> Option<Cow<'_, str>> {
+        (self.kind == RECEIVER).then_some(())?;
+        Channel::from_address(self.config.get("receives")?.as_str()?)
     }
 
     pub fn broadcast(&self, name: &str) -> Channel {
@@ -98,37 +93,63 @@ impl Node {
 }
 
 impl Graph {
-    pub fn channels(&self) -> impl Iterator<Item = Channel> {
-        let names: IndexSet<_> = self.nodes.iter().filter_map(Node::transmits).collect();
-        names.into_iter().filter_map(|name| self.channel(&name))
+    pub fn channels<'a>(&'a self, specs: &'a Interfaces) -> impl Iterator<Item = Channel> {
+        let names: IndexSet<_> = specs
+            .values()
+            .flat_map(|spec| spec.tuned())
+            .filter_map(|(_, send, name)| send.then_some(name))
+            .collect();
+        names
+            .into_iter()
+            .filter_map(|name| self.channel(specs, &name))
     }
 
-    pub fn channel(&self, name: &str) -> Option<Channel> {
-        Some(self.sender(name)?.broadcast(name))
+    pub fn channel(&self, specs: &Interfaces, name: &str) -> Option<Channel> {
+        Some(self.sender(specs, name)?.broadcast(name))
     }
 
-    pub fn sender(&self, channel: &str) -> Option<&Node> {
-        let mut nodes = self.nodes.iter();
-        nodes.rfind(|node| node.transmits().as_deref() == Some(channel))
+    pub fn sender(&self, specs: &Interfaces, name: &str) -> Option<&Node> {
+        self.nodes.iter().rfind(|node| {
+            specs
+                .get(&node.id)
+                .is_some_and(|spec| spec.tuned().any(|(_, send, own)| send && own == name))
+        })
     }
 
-    pub fn receivers<'a>(&'a self, channel: &str) -> impl Iterator<Item = &'a Node> + use<'a> {
-        let nodes = self.nodes.iter();
-        let address = Channel::address(channel);
-        nodes
-            .filter(move |node| node.config.get(RECEIVES).and_then(Value::as_str) == Some(&address))
+    pub fn receivers<'a>(
+        &'a self,
+        specs: &'a Interfaces,
+        name: &str,
+    ) -> impl Iterator<Item = &'a Node> + use<'a> {
+        let name = name.to_owned();
+        self.nodes.iter().filter(move |node| {
+            specs
+                .get(&node.id)
+                .is_some_and(|spec| spec.tuned().any(|(_, send, own)| !send && own == name))
+        })
     }
 
     pub fn feed(&self, channel: &str) -> Option<&Endpoint> {
-        let end = on_air(&self.sender(channel)?.id);
+        let end = on_air(&self.transmitter(channel)?.id);
         let mut wires = self.connections.iter();
         wires.find(|wire| wire.to == end).map(|wire| &wire.from)
     }
 
-    pub(super) fn listeners<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Node> {
-        let own = self.nodes.iter().filter(move |own| own.id == node);
-        let sent = own.filter_map(|own| Some((own, own.transmits()?)));
-        let sent = sent.filter(|(own, name)| self.sender(name) == Some(own));
-        sent.flat_map(|(_, name)| self.receivers(&name))
+    pub(super) fn transmitter(&self, name: &str) -> Option<&Node> {
+        self.nodes
+            .iter()
+            .rfind(|node| node.transmits().as_deref() == Some(name))
+    }
+
+    pub(super) fn listeners<'a>(
+        &'a self,
+        specs: &'a Interfaces,
+        node: &'a str,
+    ) -> impl Iterator<Item = &'a Node> {
+        let slots = specs.get(node).into_iter().flat_map(|spec| spec.tuned());
+        let sent = slots.filter(move |(_, send, name)| {
+            *send && self.sender(specs, name).is_some_and(|own| own.id == node)
+        });
+        sent.flat_map(|(_, _, name)| self.receivers(specs, &name))
     }
 }

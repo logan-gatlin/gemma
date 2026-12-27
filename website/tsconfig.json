@@ -1,0 +1,4 @@
+{
+  "extends": "../page/tsconfig.json",
+  "include": ["site", "service", "inline"]
+}

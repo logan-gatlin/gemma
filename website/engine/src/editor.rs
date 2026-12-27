@@ -1,4 +1,4 @@
-use gemma::{Graph, Interface, Interfaces, Role, Routes, TRANSMITS, ui_metrics::PORT_RADIUS};
+use gemma::{Graph, Interface, Interfaces, Role, Routes, ui_metrics::PORT_RADIUS};
 use gpui::{Bounds, Pixels, Point, point, px, size};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -81,8 +81,10 @@ fn sides(tell: &dyn Fn(bool) -> f32) -> [f32; 2] {
 pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
     let hex = |color: u32| format!("#{color:06x}");
     let sign = |(id, spec): (&String, &std::sync::Arc<Interface>)| {
-        let wave = spec.wave()?;
-        let Some(name) = spec.config[wave]
+        let (wave, sends) = spec.wave()?;
+        let Some(name) = spec
+            .config
+            .get(wave)?
             .as_str()
             .and_then(gemma::Channel::from_address)
         else {
@@ -97,9 +99,9 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
         let kind = |id: &str| graph.nodes.iter().find(|node| node.id == id);
         let kind = from.and_then(|from| Some(&kind(&from.node)?.kind));
         let shape = from.and_then(|from| specs.get(&from.node)?.outputs.get(&from.port));
-        let sender = graph.sender(name);
-        let lost = sender.is_none_or(|sender| wave == TRANSMITS && sender.id != *id);
-        let icon = graph.channel(name).map(|channel| channel.icon);
+        let sender = graph.sender(specs, name);
+        let lost = sender.is_none_or(|sender| sends && sender.id != *id);
+        let icon = graph.channel(specs, name).map(|channel| channel.icon);
         let color = shape.filter(|_| !lost).map_or(DEAD, tone);
         let ink = if color == DEAD {
             colors::CREAM

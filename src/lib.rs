@@ -25,8 +25,8 @@ pub use bun::{
 
 pub use graph::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Graph, GraphError, Item, Items,
-    LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVES, Routes, Settings, Sheet, Spot,
-    States, TRANSMITS, View, Zone, address, node_id, on_air,
+    LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings, Sheet, Spot,
+    States, TRANSMITTER, View, Zone, address, node_id, on_air,
 };
 pub use runtime::{
     CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory, Kept, LiveGraph, Load,

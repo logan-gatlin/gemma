@@ -413,7 +413,7 @@ impl Document {
         }
         let reached: HashSet<_> = wires
             .iter()
-            .flat_map(|wire| candidate.reached(&wire.to))
+            .flat_map(|wire| candidate.reached(next, &wire.to))
             .collect();
         let mut found = None;
         for (id, spec) in next.iter().filter(|_| !wires.is_empty()) {

@@ -326,6 +326,7 @@ impl Edit {
 
 #[derive(Clone, PartialEq)]
 struct FrameRequest {
+    channels: Vec<String>,
     visible: Vec<String>,
     picks: Vec<usize>,
     inspect: Option<Connection>,
@@ -374,6 +375,7 @@ pub struct Previews {
     transitioning: bool,
     shows_clock: bool,
     pub flowing: Arc<HashSet<Endpoint>>,
+    pub channels: BTreeMap<String, String>,
     pub sample: Option<(Connection, String)>,
     pub displays: BTreeMap<String, Arc<Display>>,
     pub errors: BTreeMap<String, String>,
@@ -499,6 +501,7 @@ fn preview(
             transitioning: frame.transitioning || frame.settling,
             shows_clock: frame.shows_clock,
             flowing: frame.flowing,
+            channels: frame.channels,
             sample: inspect.zip(frame.sample),
             displays: {
                 let _span = gemma::profiler::span("displays: decode");
@@ -719,8 +722,15 @@ fn evaluate(
                 None
             }
         });
-        if let Some(card) = card.filter(|card| doc.transmits(card)) {
-            _ = doc.new_channel(card);
+        if let Some(card) = card
+            && doc
+                .graph
+                .nodes
+                .iter()
+                .any(|node| node.id == *card && node.kind == gemma::TRANSMITTER)
+            && let Some((key, true)) = doc.live.interfaces()[card].wave()
+        {
+            _ = doc.new_channel(&Target::new(card, key));
         }
         edited
             .seated
@@ -1426,6 +1436,7 @@ fn serve(
             notified = false;
             structural_layout = false;
             doc.live.pick(request.picks);
+            doc.live.show_channels(request.channels);
             doc.live.show_in(request.rooms);
             doc.live.leave(request.later);
             doc.faces = request.faces;
@@ -1845,6 +1856,7 @@ pub struct Worker {
     pub picks: Vec<usize>,
     pub faces: Arc<Value>,
     pub rooms: Rooms,
+    pub channels: Vec<String>,
     pub later: Vec<String>,
     pub pace: Pace,
     dirty: Option<Checks>,
@@ -2017,6 +2029,7 @@ impl Worker {
                 picks: Vec::new(),
                 faces: Arc::default(),
                 rooms: None,
+                channels: vec![],
                 later: vec![],
                 pace: Pace::default(),
                 dirty: None,
@@ -2714,6 +2727,7 @@ impl Worker {
         self.paint_due = held && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
+            channels: self.channels.clone(),
             visible,
             picks: self.picks.clone(),
             inspect,
@@ -2730,6 +2744,7 @@ impl Worker {
 
     fn request(&mut self, visible: Vec<String>, inspect: Option<Connection>) {
         self.request_frame(FrameRequest {
+            channels: self.channels.clone(),
             visible,
             picks: self.picks.clone(),
             inspect,
@@ -3202,6 +3217,7 @@ impl Worker {
                         self.idle_frame = None;
                     }
                     self.status = status;
+                    self.previews.channels = previews.channels;
                     self.previews.sample = previews.sample;
                     self.previews.flowing = previews.flowing;
                     self.previews.displays.extend(previews.displays);

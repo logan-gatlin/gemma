@@ -176,6 +176,7 @@ export interface FileSlot {
   readonly key: string; readonly at: string; readonly role: "file" | "model" | "folder" | "target"; readonly fed: boolean; readonly endings: readonly string[];
 }
 export interface Spec {
+  readonly channels?: Table<boolean>;
   readonly files?: readonly FileSlot[];
   readonly wgsl?: readonly (readonly [key: string, at: string])[];
   readonly config: Config; readonly inputs: Table<Kind>; readonly outputs: Table<Kind>; readonly groups: Table<Group>;
