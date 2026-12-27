@@ -569,18 +569,24 @@ impl Bun {
     pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
         self.root = moved(&self.root, from, to);
         self.session = Arc::default();
+        let linked = crate::project::linked(&self.root);
         for command in Arc::make_mut(&mut self.setup) {
             let mut request: Value = serde_json::from_slice(command).map_err(|e| e.to_string())?;
-            if request[0] == "register"
+            if request[0] == "init" {
+                request[1]["linked"] = json!(linked);
+            } else if request[0] == "register"
                 && let Some(origin) = request[3].as_str()
             {
                 request[3] = json!(moved(Path::new(origin), from, to));
-                let mut bytes = gemma_shared::json(&request);
-                bytes.push(b'\n');
-                *command = Arc::new(bytes);
+            } else {
+                continue;
             }
+            let mut bytes = gemma_shared::json(&request);
+            bytes.push(b'\n');
+            *command = Arc::new(bytes);
         }
-        self.request(&json!(["move", from, to, copied])).map(drop)
+        self.request(&json!(["move", from, to, copied, linked]))
+            .map(drop)
     }
 
     #[cfg(not(target_family = "wasm"))]

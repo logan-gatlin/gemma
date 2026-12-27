@@ -22,11 +22,11 @@ interface Source { readonly contents: string; readonly loader: "ts" | "tsx" | "j
 interface Shelved { readonly path: string; readonly module: Source }
 interface Loaded { readonly default: unknown }
 interface Setup extends Pick<Given, "defaultHz" | "mute" | "programs"> {
-  readonly timeout: number | null; readonly file: string; readonly libraries: string | null; readonly linked: string | null; readonly apart: boolean; readonly prelude: string; readonly overlay: readonly [file: string, source: string] | null;
+  readonly timeout: number | null; readonly file: string; readonly libraries: string | null; linked: string | null; readonly apart: boolean; readonly prelude: string; readonly overlay: readonly [file: string, source: string] | null;
   ui: string | null;
 }
 type Init = Call<"init", [setup: Setup]>;
-type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
+type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
 interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly requests: readonly (Init | Registering)[] }
@@ -387,6 +387,7 @@ async function handle(request: Request): Promise<Result> {
       await dispatch([op, path => moved(path, arg, value), arg, value, extra]);
       moves.push([arg, value]);
       process.chdir(place = moved(place, arg, value));
+      setup[1].linked = linked = request[4];
       return;
     }
     case "installUi": {

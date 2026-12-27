@@ -416,6 +416,30 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
 }
 
 #[test]
+fn a_project_opened_later_never_takes_its_core_from_the_link_beside_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().real().unwrap();
+    let [start, project] = ["start", "home/Projects/one"].map(|name| root.join(name));
+    for made in [&start, &project, &root.join("home/node_modules")] {
+        fs::create_dir_all(made).unwrap();
+    }
+    put(
+        &root,
+        "old/core/package.json",
+        r#"{"exports":"./index.ts"}"#,
+    );
+    put(&root, "old/core/index.ts", "throw Error('Taken');");
+    system::link_folder(root.join("old"), root.join("home/node_modules/@gemma")).unwrap();
+    let mut live = open(&start).live(&graph(json!({"nodes":{}}))).unwrap();
+    live.move_to(&start, &project, false).unwrap();
+    live.register_at("stopped", "process.exit(17); export default {};", None)
+        .unwrap_err();
+    let node = "import { number } from '@gemma/core';
+        export default { outputs: { n: number() }, execute: () => ({ n: 1 }) };";
+    live.register_at("demo", node, None).unwrap();
+}
+
+#[test]
 fn packages_are_restored_only_when_they_changed() {
     let folder = tempfile::tempdir_in("target").unwrap();
     let root = folder.path().real().unwrap();
