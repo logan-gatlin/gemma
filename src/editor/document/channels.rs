@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gemma::{
-    Channel, Connection, Endpoint, Graph, Interfaces, Node, RECEIVER, TRANSMITTER, on_air,
+    Broadcasts, Channel, Connection, Endpoint, Graph, Interfaces, Node, RECEIVER, TRANSMITTER,
+    on_air,
 };
 
 use super::{
@@ -29,10 +30,11 @@ pub struct Air {
     pub ends: Vec<(String, Pos)>,
 }
 
-fn named(specs: &Interfaces, name: &str) -> String {
-    let taken: Vec<_> = specs
-        .values()
-        .flat_map(|spec| spec.tuned().map(|(_, _, name)| name))
+fn named(specs: &Interfaces, heard: &Broadcasts, name: &str) -> String {
+    let tuned = specs.values().flat_map(|spec| spec.tuned());
+    let taken: Vec<_> = tuned
+        .map(|(_, _, name)| name)
+        .chain(heard.keys().map(|name| name.into()))
         .collect();
     let name = tidy(name);
     free_name(if name.is_empty() { "Channel" } else { &name }, &taken)
@@ -41,6 +43,7 @@ fn named(specs: &Interfaces, name: &str) -> String {
 pub fn channel_name(
     graph: &Graph,
     specs: &Interfaces,
+    heard: &Broadcasts,
     old: &str,
     wish: &str,
 ) -> Result<String, String> {
@@ -48,7 +51,9 @@ pub fn channel_name(
     if name.is_empty() {
         return Err("A channel needs a name.".into());
     }
-    if name != old && graph.sender(specs, &name).is_some() {
+    let sender = graph.sender(specs, old).map(|node| &node.id);
+    let written = heard.get(&name).is_some_and(|(by, _)| Some(by) != sender);
+    if name != old && (written || graph.sender(specs, &name).is_some()) {
         return Err(format!("There is already a channel {name}."));
     }
     Ok(name)
@@ -56,7 +61,7 @@ pub fn channel_name(
 
 fn retune(node: &mut Node, specs: &Interfaces, old: &str, new: &str, send_only: bool) {
     if let Some(spec) = specs.get(&node.id) {
-        for (key, send, name) in spec.tuned() {
+        for (key, send, name) in spec.addressed() {
             if name == old && (send || !send_only) {
                 node.config.insert(key.to_owned(), new.into());
             }
@@ -80,7 +85,7 @@ impl Document {
         }
         let next = self.live.prepare(graph).map_err(|e| e.to_string())?;
         let specs = next.interfaces();
-        let mut taken = Vec::new();
+        let mut taken: Vec<_> = self.live.broadcasts.keys().cloned().collect();
         let mut here = HashSet::new();
         let mut come = HashSet::new();
         for (id, spec) in specs {
@@ -141,7 +146,7 @@ impl Document {
             .and_then(|end| graph.connections.iter().find(|wire| wire.to == end))
             .map(|wire| self.called_after(&wire.from))
             .unwrap_or_default();
-        let name = named(self.live.interfaces(), &name);
+        let name = named(self.live.interfaces(), &self.live.broadcasts, &name);
         node.config
             .insert(target.key.clone(), Channel::address(&name).into());
         self.commit(graph)?;
@@ -180,18 +185,19 @@ impl Document {
 
     pub fn tell_channel(&mut self, old: &str, channel: Channel) -> Result<(), Refusal> {
         let specs = self.live.interfaces();
-        let name = channel_name(&self.graph, specs, old, &channel.name)?;
+        let name = channel_name(
+            &self.graph,
+            specs,
+            &self.live.broadcasts,
+            old,
+            &channel.name,
+        )?;
         let sender = self.graph.sender(specs, old).ok_or(CHANNEL_GONE)?;
-        let told = Channel {
-            description: channel.description.trim().to_owned(),
-            category: tidy(&channel.category),
-            ..channel
-        };
         let mut graph = self.graph.clone();
         let address = Channel::address(&name);
         for node in &mut graph.nodes {
             if node.id == sender.id {
-                told.tell(&mut node.config, &specs[&node.id]);
+                channel.tell(&mut node.config, &specs[&node.id]);
             }
             if old != name {
                 retune(node, specs, old, &address, false);
@@ -245,13 +251,20 @@ impl Document {
             id
         };
         let mut channels = graph.channels(self.live.interfaces());
-        let sent = channels.find(|channel| graph.feed(&channel.name) == Some(&from));
+        let sent = channels.find(|channel| {
+            let sender = graph.sender(self.live.interfaces(), &channel.name);
+            sender.and_then(|sender| graph.feed(sender)) == Some(&from)
+        });
         drop(channels);
         let channel = match sent.map(|channel| channel.name) {
             Some(channel) => channel,
             None => {
                 let (kind, at) = &air.sender;
-                let channel = named(self.live.interfaces(), &self.called_after(&from));
+                let channel = named(
+                    self.live.interfaces(),
+                    &self.live.broadcasts,
+                    &self.called_after(&from),
+                );
                 let sender = add(&mut graph, kind, *at, &transmit, &channel);
                 graph
                     .connections
@@ -276,9 +289,9 @@ impl Document {
         let sender = self
             .graph
             .sender(self.live.interfaces(), id)
-            .filter(|node| node.kind == TRANSMITTER)
             .ok_or("Nobody sends on this channel.")?;
-        let from = self.graph.feed(id).ok_or("Its transmitter has no cable.")?;
+        let from = self.graph.feed(sender);
+        let from = from.ok_or("Its transmitter has no cable.")?;
         let (routes, late) = (self.routes(), self.graph.late());
         let way = |node: &str| -> Vec<String> {
             let up = std::iter::successors(routes.home(node), |home| routes.home(home));
@@ -376,7 +389,9 @@ mod tests {
             .await
             .unwrap();
         let id = doc.add("both").unwrap();
-        doc.live.broadcasts.insert("In".into(), "other".into());
+        doc.live
+            .broadcasts
+            .insert("In".into(), ("other".into(), gemma::Shape::Number));
         doc.tune(&Target::new(&id, "receives"), "In").unwrap();
         let config = &doc.live.interfaces()[&id].config;
         assert_eq!(config["transmits"], "channel:Out");
@@ -472,6 +487,6 @@ mod tests {
         let channel = doc.new_channel(&open).unwrap();
         doc.drop_channel(&channel).unwrap();
         let left = doc.graph.nodes.iter().find(|node| node.id == other);
-        assert_eq!(left.unwrap().transmits(), None);
+        assert_eq!(left.unwrap().config["transmits"], "");
     }
 }

@@ -12,12 +12,12 @@
     },
     "resize": {
       "kind": "resize",
-      "inputs": { "image": "recolor.image" },
+      "inputs": { "image": "recolor.result" },
       "settings": { "fit": "Stretch", "size": [1020, 680] }
     },
     "recolor": {
       "kind": "recolor",
-      "inputs": { "image": "numbers-to-picture.image" },
+      "inputs": { "value": "numbers-to-picture.image" },
       "settings": {
         "color0": [0.565, 0.718, 0.878],
         "color1": [0.565, 0.718, 0.878],
@@ -29,7 +29,7 @@
         "color7": [0.067, 0.161, 0.282],
         "color8": [1, 0.98, 0.95],
         "color9": [1, 0.98, 0.95],
-        "stops": {
+        "handles": {
           "color0": 0,
           "color1": 0.12,
           "color2": 0.13,
@@ -61,7 +61,7 @@
     },
     "enlarge-pixel-art": {
       "kind": "shader",
-      "inputs": { "image": "recolor.image" },
+      "inputs": { "image": "recolor.result" },
       "settings": {
         "source": "name Enlarge Pixel Art;\ninput image: texture, \"The texture to enlarge.\";\ninput whole: bool = true, \"Enlarges only by whole numbers, so that all pixels stay the same size.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let own = vec2f(textureDimensions(image));\n  let fit = min(size.x / own.x, size.y / own.y);\n  let times = select(fit, max(floor(fit), 1), whole);\n  let pixel = vec2i(floor((at - size / 2) / times + own / 2));\n  if (any(pixel < vec2i(0)) || any(pixel >= vec2i(own))) {\n    return vec4f(0);\n  }\n  return textureLoad(image, pixel, 0);\n}",
         "resize": true,

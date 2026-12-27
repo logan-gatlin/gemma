@@ -1,6 +1,6 @@
 use crate::common::{graphics, library_node, wire, wired};
 use crate::patience::{again, until};
-use gemma::{Endpoint, Engine, Graph, LiveGraph};
+use gemma::{CompiledGraph, Endpoint, Engine, Graph, LiveGraph};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
@@ -25,11 +25,18 @@ const LAID: &str = "export default { outputs: { image: texture() }, execute() {
     for (let i = 0; i < 256; i++) data.set(i % 16 < 8 ? [255, 0, 0, 128] : [0, 128, 255, 255], 4 * i);
     return { image: { width: 16, height: 16, data } };
 } }";
-const HUM: &str = "export default { outputs: { sound: sound() }, execute: () => ({
-    sound: { rate: 48000, samples: new Float32Array(2 * Math.round(48000 * delta()))
-        .fill((1 + Math.floor(performance.now() / 1000) % 3) / 4) } }) }";
-const ROWS: &str = "export default { outputs: { data: any() }, execute: () => ({
+const REST: &str = "export default { outputs: { sound: sound(), data: any() }, execute: () => ({
+    sound: { rate: 48000, samples: new Float32Array(2 * Math.round(48000 * delta())).fill(0.5) },
     data: [{ name: 'a, b', size: 1 }, { size: 2.5, place: [1, 2] }] }) }";
+const TAKE: &str = "import { node, saver } from '@gemma/core/internal.ts';
+export default node({ saves: true, settings: { file: setting(string(), ''), start: setting(number(), 0),
+    end: setting(number(), 9), hush: setting(number(), 9) }, execute({ file, start, end, hush }) {
+    const now = performance.now() / 1000, on = now >= start && now < end, going = saver().file !== null;
+    if (on && !going) saver().start(file, undefined, true);
+    if (on || going) saver().sound(now >= hush ? null : { rate: 48000,
+        samples: new Float32Array(2 * Math.round(48000 * delta())).fill((1 + Math.floor(now) % 3) / 4) });
+    if (going && !on) saver().finish();
+} })";
 
 struct Desk {
     folder: tempfile::TempDir,
@@ -43,12 +50,14 @@ struct Desk {
 fn graph(paint: &str, file: &str, pressed: bool) -> Graph {
     let nodes = json!({
         "image":{"kind":paint},
-        "sound":{"kind":"hum"},
-        "data":{"kind":"rows"},
+        "rest":{"kind":"rest"},
         "save":{"kind":"save","settings":{"file": file, "savePressed": pressed}}
     });
-    let wires = ["image", "sound", "data"].map(|port| wire([port, port, "save", port]));
-    wired(nodes, wires)
+    let wires = [("image", "image"), ("rest", "sound"), ("rest", "data")];
+    wired(
+        nodes,
+        wires.map(|(from, port)| wire([from, port, "save", port])),
+    )
 }
 
 impl Desk {
@@ -65,7 +74,7 @@ impl Desk {
         let prelude = include_str!("../src/prelude.ts");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();
-        for (kind, source) in paints.iter().chain(&[("hum", HUM), ("rows", ROWS)]) {
+        for (kind, source) in paints.iter().chain(&[("rest", REST)]) {
             engine.register_at(kind, source, None).unwrap();
         }
         engine
@@ -526,135 +535,109 @@ fn a_press_survives_a_change_of_ports_before_the_tick() {
 }
 
 #[test]
-fn a_film_runs_detached_writers_until_its_exclusive_end_and_reports_their_faults() {
-    let folder = tempfile::tempdir_in("target").unwrap();
-    let mut engine = Engine::in_project(
-        folder.path(),
-        include_str!("../src/prelude.ts"),
-        Some(Duration::from_secs(5)),
-    )
-    .unwrap();
-    let writer = "import { write } from '@gemma/core';
+fn a_save_that_is_on_when_the_project_opens_writes_nothing_yet() {
+    fn turn(desk: &mut Desk, file: &str, on: bool) {
+        let mut graph = graph("paint", file, false);
+        let save = graph.nodes.iter_mut().find(|node| node.id == "save");
+        save.unwrap().config.insert("save".into(), on.into());
+        desk.live.update(&graph).unwrap();
+    }
+    let mut desk = Desk::new();
+    turn(&mut desk, "first.csv", true);
+    desk.live.reset().unwrap();
+    desk.live.perform(true).unwrap();
+    desk.go();
+    for on in [false, true] {
+        turn(&mut desk, "next.csv", on);
+        desk.go();
+    }
+    desk.arrives("next.csv");
+    assert_eq!(files(desk.folder.path()), ["next.csv"]);
+}
+
+fn film(graph: Value, fps: u32, run: impl FnOnce(&mut CompiledGraph)) -> tempfile::TempDir {
+    const WRITER: &str = "import { write } from '@gemma/core';
         export default { async *execute() {
             try { for (;;) { write('ticks?append', String(performance.now() / 250)); yield; } }
             finally { write('ticks?append', '!'); throw 'late trouble'; }
         } }";
-    let fault = "import { write } from '@gemma/core';
+    const FAULT: &str = "import { write } from '@gemma/core';
         export default { async execute() { write('gone/info', 'fault'); throw 'no answer'; } }";
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let prelude = include_str!("../src/prelude.ts");
+    let budget = Some(Duration::from_secs(5));
+    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
+    let now = library_node("now");
     for (kind, source) in [
-        ("paint", PAINT),
-        ("rows", ROWS),
-        ("hum", HUM),
-        ("writer", writer),
-        ("fault", fault),
-        ("save", &library_node("save")),
+        ("now", &*now),
+        ("take", TAKE),
+        ("writer", WRITER),
+        ("fault", FAULT),
     ] {
         engine.register_at(kind, source, None).unwrap();
     }
-    let graph = serde_json::from_value(json!({"ticks":4,"nodes":{
-        "paint":{"kind":"paint"},"rows":{"kind":"rows"},"writer":{"kind":"writer"},"fault":{"kind":"fault"},
-        "copy":{"kind":"save","settings":{"file":"rows.csv","save":true},"inputs":{"data":"rows.data"}},
-        "tone":{"kind":"hum"},"audio":{"kind":"save","settings":{"file":"tone.wav","save":true},"inputs":{"sound":"tone.sound"}}
-    }})).unwrap();
+    let graph = serde_json::from_value(graph).unwrap();
     let mut film = engine.compile(&graph).unwrap();
     let source = Endpoint {
-        node: "paint".into(),
-        port: "image".into(),
+        node: "now".into(),
+        port: "value".into(),
     };
-    film.export_only(&source, 8).unwrap();
-    film.run_frame(3, 8).unwrap();
-    film.run_frame(3, 8).unwrap();
-    film.advance_until(Duration::from_nanos(1_483_333_333))
-        .unwrap();
-    film.finish().unwrap();
-    let warnings = film.warned();
-    assert_eq!(
-        fs::metadata(folder.path().join("tone.wav")).unwrap().len(),
-        44 + 71_200 * 6
-    );
-    for message in ["no answer", "There is no such folder: gone"] {
-        assert!(
-            warnings
-                .iter()
-                .any(|(id, text)| id == "fault" && text.contains(message)),
-            "{warnings:?}"
-        );
+    film.export_only(&source, fps).unwrap();
+    run(&mut film);
+    folder
+}
+
+#[test]
+fn a_film_runs_detached_writers_until_its_exclusive_end_and_reports_their_faults() {
+    let graph = json!({"ticks":4,"nodes":{
+        "now":{"kind":"now"},"writer":{"kind":"writer"},"fault":{"kind":"fault"},
+        "take":{"kind":"take","settings":{"file":"tone.wav"}}
+    }});
+    let mut warnings = Default::default();
+    let folder = film(graph, 8, |film| {
+        film.run_frame(3, 8).unwrap();
+        film.run_frame(3, 8).unwrap();
+        film.advance_until(Duration::from_nanos(1_483_333_333))
+            .unwrap();
+        film.finish().unwrap();
+        warnings = film.warned();
+    });
+    let tone = fs::metadata(folder.path().join("tone.wav")).unwrap();
+    assert_eq!(tone.len(), 44 + 71_200 * 6);
+    for (node, message) in [
+        ("fault", "no answer"),
+        ("fault", "There is no such folder: gone"),
+        ("writer", "late trouble"),
+    ] {
+        let mut told = warnings.iter();
+        let told = told.any(|(id, text)| id == node && text.contains(message));
+        assert!(told, "{warnings:?}");
     }
-    assert!(
-        warnings
-            .iter()
-            .any(|(id, text)| id == "writer" && text.contains("late trouble")),
-        "{warnings:?}"
-    );
-    assert_eq!(
-        fs::read_to_string(folder.path().join("ticks")).unwrap(),
-        "012345!"
-    );
-    assert!(
-        fs::read_to_string(folder.path().join("rows.csv"))
-            .unwrap()
-            .starts_with("name,size,place")
-    );
+    let ticks = fs::read_to_string(folder.path().join("ticks")).unwrap();
+    assert_eq!(ticks, "012345!");
 }
 
 #[test]
 fn each_take_gets_its_own_samples_even_when_a_tick_is_longer_than_the_buffer() {
-    let folder = tempfile::tempdir_in("target").unwrap();
-    let mut engine = Engine::in_project(
-        folder.path(),
-        include_str!("../src/prelude.ts"),
-        Some(Duration::from_secs(5)),
-    )
-    .unwrap();
-    let pulse = "export default { outputs: { on: boolean() },
-        execute() { return { on: performance.now() === 1000 }; } }";
-    for (kind, source) in [
-        ("pulse", pulse),
-        (
-            "gap",
-            "export default { inputs: { tone: sound() }, outputs: { sound: sound() },
-            execute({ tone }) { return { sound: performance.now() >= 2000 ? null : tone }; } }",
-        ),
-        ("hum", HUM),
-        ("save", &library_node("save")),
-    ] {
-        engine.register_at(kind, source, None).unwrap();
-    }
-    let graph = serde_json::from_value(json!({"ticks":1,"nodes":{
-        "pulse":{"kind":"pulse"},"tone":{"kind":"hum"},"reference":{"kind":"hum"},
-        "gap":{"kind":"gap","inputs":{"tone":"tone.sound"}},
-        "cut":{"kind":"save","settings":{"file":"cut.wav","save":true},"inputs":{"sound":"gap.sound"}},
-        "all":{"kind":"save","settings":{"file":"all.wav","save":true},"inputs":{"sound":"reference.sound"}},
-        "one":{"kind":"save","settings":{"file":"one.wav"},"inputs":{"sound":"tone.sound","save":"pulse.on"}}
-    }})).unwrap();
-    let mut film = engine.compile(&graph).unwrap();
-    film.export_only(
-        &Endpoint {
-            node: "pulse".into(),
-            port: "on".into(),
-        },
-        30,
-    )
-    .unwrap();
-    film.advance_until(Duration::from_secs(3)).unwrap();
-    film.finish().unwrap();
+    let graph = json!({"ticks":1,"nodes":{
+        "now":{"kind":"now"},
+        "all":{"kind":"take","settings":{"file":"all.wav"}},
+        "cut":{"kind":"take","settings":{"file":"cut.wav","hush":2}},
+        "one":{"kind":"take","settings":{"file":"one.wav","start":1,"end":2}}
+    }});
+    let folder = film(graph, 30, |film| {
+        film.advance_until(Duration::from_secs(3)).unwrap();
+        film.finish().unwrap();
+    });
     let second = 48_000 * 6;
-    let all = fs::read(folder.path().join("all.wav")).unwrap();
-    let one = fs::read(folder.path().join("one.wav")).unwrap();
-    let cut = fs::read(folder.path().join("cut.wav")).unwrap();
-    assert_eq!(all.len(), 44 + 3 * second);
-    assert_eq!(cut.len(), all.len());
-    assert!(cut[44..44 + 2 * second] == all[44..44 + 2 * second]);
-    assert!(cut[44 + 2 * second..].iter().all(|b| *b == 0));
-    assert_eq!(one.len(), 44 + second);
-    assert!(one[44..] == all[44 + second..44 + 2 * second]);
-    assert!(
-        all[44..]
-            .as_chunks::<{ 6 * 100 }>()
-            .0
-            .iter()
-            .all(|part| part.iter().any(|b| *b != 0))
-    );
+    let [all, cut, one] = ["all.wav", "cut.wav", "one.wav"]
+        .map(|file| fs::read(folder.path().join(file)).unwrap().split_off(44));
+    assert_eq!(all.len(), 3 * second);
+    let parts = all.as_chunks::<{ 6 * 100 }>().0;
+    assert!(parts.iter().all(|part| part.iter().any(|b| *b != 0)));
+    assert!(cut[..2 * second] == all[..2 * second]);
+    assert!(cut[2 * second..] == vec![0; second]);
+    assert!(one == all[second..2 * second]);
 }
 
 #[test]
@@ -662,34 +645,27 @@ fn a_picture_and_a_table_need_no_playing_project() {
     let mut desk = Desk::new();
     desk.live.perform(false).unwrap();
     let folder = desk.folder.path().to_owned();
-    desk.name("still.png");
-    desk.press();
-    desk.arrives("still.png");
-    assert_eq!(
-        image::image_dimensions(folder.join("still.png")).unwrap(),
-        (18, 16)
-    );
-    desk.name("still.jpg");
-    desk.press();
-    desk.arrives("still.jpg");
-    let still = image::open(folder.join("still.jpg")).unwrap();
-    assert_eq!((still.width(), still.height()), (18, 16));
-    desk.name("still.exr");
-    desk.press();
-    desk.arrives("still.exr");
-    let still = image::open(folder.join("still.exr"))
-        .unwrap()
-        .into_rgba32f();
-    assert_eq!(still.dimensions(), (18, 16));
+    let made = [
+        "rows.csv",
+        "rows.json",
+        "still.exr",
+        "still.jpg",
+        "still.png",
+    ];
+    for file in made {
+        desk.name(file);
+        desk.press();
+        desk.arrives(file);
+    }
+    for file in &made[2..] {
+        let size = image::image_dimensions(folder.join(file)).unwrap();
+        assert_eq!(size, (18, 16), "{file}");
+    }
+    let still = image::open(folder.join("still.exr")).unwrap();
+    let still = still.into_rgba32f();
     assert_eq!(still.get_pixel(17, 15).0[1..], [4.5, 1., 1.]);
-    desk.name("rows.csv");
-    desk.press();
-    desk.arrives("rows.csv");
     let text = fs::read_to_string(folder.join("rows.csv")).unwrap();
     assert_eq!(text, "name,size,place\n\"a, b\",1,\n,2.5,\"[1,2]\"\n");
-    desk.name("rows.json");
-    desk.press();
-    desk.arrives("rows.json");
     let data: Value = serde_json::from_slice(&fs::read(folder.join("rows.json")).unwrap()).unwrap();
     assert_eq!(
         data,
@@ -700,28 +676,19 @@ fn a_picture_and_a_table_need_no_playing_project() {
     assert!(desk.new_trouble().starts_with("Press play first."));
     desk.name("gone/still.png");
     assert!(desk.new_trouble().ends_with("gone does not exist."));
-    assert_eq!(
-        files(&folder),
-        [
-            "rows.csv",
-            "rows.json",
-            "still.exr",
-            "still.jpg",
-            "still.png"
-        ]
-    );
+    assert_eq!(files(&folder), made);
 }
 
 #[test]
 fn a_file_ends_with_the_item_that_writes_it() {
-    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
-        export default { saves: true, inputs: { name: string() }, outputs: { name: string() },
+    const WRITER: &str = "import { node, saver } from '@gemma/core/internal.ts';
+        export default node({ saves: true, inputs: { name: string() }, outputs: { name: string() },
         execute({ name }) {
             performance.now();
             if (!saver().name) saver().start(name + '.txt');
             saver().text('.');
             return { name: saver().name };
-        } }";
+        } })";
     const NAMES: &str =
         "export default { settings: { count: setting(number(), 2) }, outputs: { names: array(string()) },
         execute: ({ count }) => ({ names: ['a', 'b'].slice(0, count) }) }";
@@ -757,8 +724,8 @@ fn a_file_ends_with_the_item_that_writes_it() {
 
 #[test]
 fn a_run_that_the_card_keeps_waiting_records_nothing() {
-    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
-        export default { saves: true, execute() {
+    const WRITER: &str = "import { node, saver } from '@gemma/core/internal.ts';
+        export default node({ saves: true, execute() {
         const { card } = globalThis[Symbol.for('gemma.media')], tick = Math.round(performance.now() / 100);
         if (tick === 0) saver().start('a.txt');
         else if (tick < 4) {
@@ -768,7 +735,7 @@ fn a_run_that_the_card_keeps_waiting_records_nothing() {
         }
         if (tick < 5) saver().text(String(tick));
         if (tick === 4) saver().finish();
-    } }";
+    } })";
     let folder = tempfile::tempdir_in("target").unwrap();
     let prelude = include_str!("../src/prelude.ts");
     let budget = Some(Duration::from_secs(5));
@@ -792,14 +759,14 @@ fn a_run_that_the_card_keeps_waiting_records_nothing() {
 
 #[test]
 fn a_step_that_was_not_made_writes_nothing() {
-    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
-        export default { saves: true, outputs: { n: number() }, execute() {
+    const WRITER: &str = "import { node, saver } from '@gemma/core/internal.ts';
+        export default node({ saves: true, outputs: { n: number() }, execute() {
         const tick = Math.round(performance.now() / 100);
         saver().start('a' + tick + '.txt');
         saver().text(String(tick));
         saver().finish();
         return { n: tick };
-    } }";
+    } })";
     const SHY: &str = "let tries = 0;
         export default { inputs: { n: number() }, outputs: { n: number() }, execute({ n }) {
         const { card } = globalThis[Symbol.for('gemma.media')];

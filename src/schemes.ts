@@ -2,6 +2,7 @@ import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
 import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
+import { schemes } from "./reach.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
 type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial" | "pad" | "screen" | "screenOutput" | "window";
@@ -13,8 +14,7 @@ export type Raw = Uint8Array | readonly Dirent[];
 export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean }
 export interface Held { readonly issue?: string; readonly charset?: string; readonly value?: unknown; readonly fault?: string }
 type Parsed = Source & { readonly more: boolean };
-type Picker = Outlet | "channel" | "line" | "single";
-interface Scheme { readonly kind?: Kind; readonly read: Picker; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
+export type Picker = Outlet | "channel" | "line" | "single";
 
 export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addressed" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
   "use strict";
@@ -22,24 +22,6 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   const { join } = process.getBuiltinModule("node:path");
   const table = process.env?.GEMMA_READS;
   const carried: Record<string, string> | undefined = table && JSON.parse(process.getBuiltinModule("node:fs").readFileSync(table, "utf8"));
-  const schemes: Readonly<Record<string, Scheme | undefined>> = {
-    "http:": { kind: "web", read: "line", write: null },
-    "https:": { kind: "web", read: "line", write: null },
-    "midi:": { kind: "news", read: "midiInput", write: "midi" },
-    "serial:": { kind: "news", read: "serial", write: "serial", speed: 9600 },
-    "udp:": { kind: "news", read: "line", write: "line", most: 65_507 },
-    "ws:": { kind: "news", read: "line", write: "line", socket: true },
-    "wss:": { kind: "news", read: "line", write: "line", socket: true },
-    "pad:": { kind: "state", read: "pad", write: null },
-    "key:": { kind: "state", read: "single", write: null },
-    "mouse:": { kind: "state", read: "single", write: null },
-    "camera:": { kind: "sight", read: "camera", write: "line" },
-    "screen:": { kind: "sight", read: "screen", write: "screenOutput" },
-    "window:": { kind: "sight", read: "window", write: null },
-    "channel:": { kind: "channel", read: "channel", write: "channel" },
-    "page:": { kind: "page", read: "line", write: "line" },
-    "sound:": { kind: "sound", read: "microphone", write: "sound" },
-  };
 
   function picker(address: string, save = false, path = "address") {
     const scheme = schemes[address] ?? fail(path, 'unknown address beginning "' + address + '"');

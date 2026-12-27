@@ -39,7 +39,7 @@ interface Row extends Omit<PaneLook, "color"> {
 const knobSize = 82;
 const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace } = (() => {
   const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red } = host, paper = "#f1ecdb", odd = "#b04e00", wrongInk = "#b92a1a";
-  const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
+  const low = "#b1c4c4", dim = "#597074";
   type Axes = readonly [string, string, string];
   const axisInk: Axes = ["#a53527", "#17623a", "#19538e"], axisGlow: Axes = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -264,7 +264,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     lines.forEach((d, i) => { if (d) draw.path(d, { stroke: marks[i], strokeWidth: 1.1 }); });
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
-  const backgrounds = new Map<string, Data>();
+  const backgrounds = kept<string, Data>(512);
   function pane(value: unknown, field: Edited | null | undefined, look: PaneLook): Surface {
     const { width = fieldSize.width, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
     const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), live = !field;
@@ -285,16 +285,10 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       if (value == null && fault) p.text(fault, right, middle + 5, red, 13, "end", room);
       else p.value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
     }).build(width, height, 0, key ? "" : undefined);
-    let made = key && backgrounds.get(key);
-    if (!made) {
-      made = drawPane();
-      if (key) {
-        if (backgrounds.size === 512) backgrounds.clear();
-        made = { ...made, canvas: currentCard().still(made.canvas!) };
-        backgrounds.set(key, made);
-      }
-    }
-    const { children: layers = [], ...back } = made;
+    const { children: layers = [], ...back } = key ? backgrounds(key, () => {
+      const made = drawPane();
+      return { ...made, canvas: currentCard().still(made.canvas!) };
+    }) : drawPane();
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
     const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print, rows) : figure(value as number | null, print);
     const children = [...layers, ...suffix];
@@ -316,7 +310,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
   return { pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace, instruments: Object.freeze({
-    ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, travel, glow,
+    ink, legend, ivory, glass, paper, mint, amber, red, low, dim, odd, axisInk, axisGlow, tint, travel, glow,
     face, numberText, crossKey, gauge, ...panels, ...prints,
   }) };
 })();

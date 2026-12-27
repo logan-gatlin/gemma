@@ -184,6 +184,7 @@ struct Outputs {
     outputs: Ports,
     labels: BTreeMap<String, String>,
     words: BTreeMap<String, String>,
+    asked: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -475,6 +476,7 @@ impl Engine {
         interface.outputs = given.outputs;
         interface.labels.outputs = given.labels;
         interface.words.outputs = given.words;
+        interface.deciding = given.asked;
         Ok(())
     }
 
@@ -992,7 +994,7 @@ impl Engine {
             resolved,
             judging: true,
             retuned: false,
-            broadcasts: BTreeMap::new(),
+            broadcasts: Broadcasts::new(),
             results: BTreeMap::new(),
             errors: BTreeMap::new(),
             idle_requests: None,
@@ -1031,7 +1033,7 @@ pub struct LiveGraph {
     resolved: Resolved,
     judging: bool,
     retuned: bool,
-    pub broadcasts: BTreeMap<String, String>,
+    pub broadcasts: Broadcasts,
     results: BTreeMap<String, Values>,
     errors: BTreeMap<String, String>,
     idle_requests: Option<Vec<String>>,
@@ -1049,6 +1051,7 @@ pub struct LiveGraph {
     asked: Vec<Load>,
 }
 
+pub type Broadcasts = BTreeMap<String, (String, Shape)>;
 pub type TakenFile = (String, String, String);
 pub type Kept = (String, PathBuf, u64);
 
@@ -1093,13 +1096,13 @@ pub struct AudioBlock {
 struct Intake {
     devices: Vec<(String, bool, bool)>,
     parts: Vec<(String, u64, u64)>,
-    groups: Vec<(String, String, bool, u64)>,
+    losses: Vec<(String, String, u64)>,
     blocks: Vec<Vec<u8>>,
 }
 
 #[derive(serde::Deserialize)]
 struct Advance {
-    broadcasts: Option<BTreeMap<String, String>>,
+    broadcasts: Option<Broadcasts>,
     #[serde(flatten)]
     progress: Progress,
     #[serde(default)]
@@ -1498,14 +1501,14 @@ impl LiveGraph {
         let mut request = json!(["play", target.as_secs_f64(), pace, self.shows_clock()]);
         let Intake {
             parts,
-            groups,
+            losses,
             devices,
             blocks,
         } = std::mem::take(&mut self.intake);
-        if (!devices.is_empty() || !blocks.is_empty() || !groups.is_empty())
+        if (!devices.is_empty() || !blocks.is_empty() || !losses.is_empty())
             && let Some(request) = request.as_array_mut()
         {
-            request.push(json!([parts, devices, groups]));
+            request.push(json!([parts, devices, losses]));
         }
         let runtime = &mut self.engine.runtime;
         let result = runtime.request_with(&request, &blocks);
@@ -1556,11 +1559,11 @@ impl LiveGraph {
     pub fn capture(
         &mut self,
         devices: Vec<(String, bool, bool)>,
-        groups: Vec<(String, String, bool, u64)>,
+        losses: Vec<(String, String, u64)>,
         incoming: impl IntoIterator<Item = (String, u64, u64, Vec<[f32; 2]>)>,
     ) {
         self.intake.devices.extend(devices);
-        self.intake.groups.extend(groups);
+        self.intake.losses.extend(losses);
         for (name, generation, lost, samples) in incoming {
             self.intake.parts.push((name, generation, lost));
             self.intake.blocks.push(
@@ -1873,7 +1876,7 @@ impl LiveGraph {
     }
 }
 
-pub type Taken = Result<Vec<u8>, String>;
+pub type Taken = Result<Vec<u8>, (String, Option<String>)>;
 
 pub struct CompiledGraph<'a> {
     engine: &'a mut Engine,
@@ -1934,22 +1937,24 @@ impl CompiledGraph<'_> {
     }
 
     pub fn recordings(&mut self) -> Result<Vec<(String, Taken)>, Error> {
+        let rest = json!(["export", null, self.ticks]);
+        self.engine.request(rest).map_err(Error::Execution)?;
         self.run_at(Duration::ZERO)?;
-        let found = self.engine.request(json!(["recordings"]));
-        let found: Vec<(String, Option<String>)> = decode(found.map_err(Error::Execution)?)?;
-        let mut made = vec![];
-        for (id, moves) in found {
-            let taken = match moves {
-                Some(moves) => Err(moves),
-                None => match self.engine.request(json!(["recording", id])) {
-                    Ok(Response::Buffer { bytes, .. }) => Ok(bytes),
-                    Ok(_) => return Err(Error::Runtime("Expected a recording".into())),
-                    Err(error) => return Err(Error::Execution(error)),
+        self.run()?;
+        let mut ask = |request| self.engine.request(request).map_err(Error::Execution);
+        let found =
+            decode::<Vec<(String, Option<String>, Option<String>)>>(ask(json!(["recordings"]))?)?;
+        let taken = found.into_iter().map(|(id, stopped, fault)| {
+            let taken = match stopped {
+                Some(by) => Err((by, fault)),
+                None => match ask(json!(["recording", id]))? {
+                    Response::Buffer { bytes, .. } => Ok(bytes),
+                    _ => return Err(Error::Runtime("Expected a recording".into())),
                 },
             };
-            made.push((id, taken));
-        }
-        Ok(made)
+            Ok((id, taken))
+        });
+        taken.collect()
     }
 
     pub fn run(&mut self) -> Result<BTreeMap<String, Values>, Error> {

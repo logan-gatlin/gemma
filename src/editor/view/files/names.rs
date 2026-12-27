@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf, is_separator};
 
 const LONGEST: f64 = 24. * 3600.;
+const LENGTHS: [f64; 14] = [
+    1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
+];
 
 fn plain(text: &str) -> Result<String, ()> {
     let text = text.trim_start().trim_end_matches(['\r', '\n']);
@@ -88,6 +91,16 @@ pub fn seconds(text: &str) -> Option<f64> {
     }
     let fits = text.matches(':').count() < 3 && !text.starts_with('-');
     (fits && seconds > 0. && seconds <= LONGEST).then_some(seconds)
+}
+
+pub fn next_length(text: &str, longer: bool) -> Option<String> {
+    let mut lengths = LENGTHS.into_iter();
+    let next = match (seconds(text), longer) {
+        (None, _) => Some(10.),
+        (Some(now), true) => lengths.find(|length| *length > now),
+        (Some(now), false) => lengths.rfind(|length| *length < now),
+    };
+    next.map(length)
 }
 
 pub fn length(seconds: f64) -> String {

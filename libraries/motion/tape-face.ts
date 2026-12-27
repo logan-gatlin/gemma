@@ -1,7 +1,7 @@
 import { gp, typeOf } from "@gemma/core";
-import { clamp, recordKey } from "@gemma/core/internal.ts";
+import { clamp, grid, recordKey } from "@gemma/core/internal.ts";
 import { canvas, moved, type Pen } from "@gemma/ui";
-import { grid, scaleOf } from "./follow.ts";
+import { scaleOf } from "./follow.ts";
 import type { Strip } from "./take.ts";
 
 const glass = 218, side = 255, height = 150;

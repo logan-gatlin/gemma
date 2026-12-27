@@ -20,7 +20,7 @@ use gemma::profiler;
 use gpui::{
     AnyView, App, Entity, Focusable, RenderImage, ScrollHandle, StyleRefinement, Task, WeakEntity,
 };
-use gpui_component::input::{self, InputEvent, InputState};
+use gpui_component::input::{self, InputState};
 use marks::Pose;
 use palette::{
     ASH, CHALK, CORNER, CREAM, CREASE, FADED, HAZE, INK, INSIDE, MIST, ORANGE, PATCH, RED, SEAM,
@@ -138,13 +138,10 @@ pub(in crate::editor) struct Showroom {
 impl Showroom {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Editor>) -> Self {
         let search = cx.new(|cx| line_input(window, cx));
-        cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
-                this.restock(cx);
-                cx.notify();
-            }
-        })
-        .detach();
+        on_change(&search, window, cx, |this, _, cx| {
+            this.restock(cx);
+            cx.notify();
+        });
         Self {
             search,
             open: Slide::rest(0.),

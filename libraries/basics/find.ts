@@ -1,5 +1,5 @@
-import { any, array, equalValues, input, node, number, output, typeOf } from "@gemma/core";
-import { itemOf } from "@gemma/core/internal.ts";
+import { any, array, input, node, number, output, typeOf } from "@gemma/core";
+import { itemOf, equalValues } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { belt, middle, row, tall, width } from "./belt.ts";
 import { chip, chipWidth, example } from "./lists.ts";

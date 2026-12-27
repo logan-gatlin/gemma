@@ -14,7 +14,7 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared sound start -type f \
+      find Cargo.toml Cargo.lock build.rs page/keys.json forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared sound start -type f \
         \( ! -name '*.[jt]s' -o -name imports.ts \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi

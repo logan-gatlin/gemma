@@ -22,6 +22,9 @@ use std::{
     time::SystemTime,
 };
 
+pub const NOTHING: &str =
+    "Needs a panel, a Screen, a Speaker or a Virtual Webcam, or a picture for a web page.";
+
 #[derive(Default)]
 struct Hold {
     project: String,
@@ -91,7 +94,7 @@ impl Presentation {
         match self {
             Self::Ready => (),
             Self::Unseen => eprintln!("gemma {command}: {UNSEEN}."),
-            Self::None => return Err("This project has no panel, sound, screen or camera output."),
+            Self::None => return Err(NOTHING),
         }
         Ok(())
     }

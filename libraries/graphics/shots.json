@@ -523,7 +523,7 @@
         "fill2": "color-3.color",
         "thickness": "thickness.value"
       },
-      "settings": { "linear": [-1, 1, 1, -1], "stops": { "fill1": 0.3 } },
+      "settings": { "linear": [-1, 1, 1, -1], "handles": { "fill1": 0.3 } },
       "nodes": {
         "shape": {
           "kind": "shape",
@@ -542,6 +542,25 @@
           "settings": { "hue": 258, "saturation": 0.8333333333333334, "brightness": 0.6 }
         },
         "thickness": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
+      }
+    },
+    "wired": {
+      "inputs": { "path": "shape.path", "linear": "line.value", "stops": "stops.value" },
+      "settings": {
+        "fill0": [0.1, 0.05, 0.3],
+        "fill1": [0.85, 0.2, 0.35],
+        "fill2": [1, 0.6, 0.2]
+      },
+      "nodes": {
+        "shape": { "kind": "shape", "settings": { "cornerRadius": 40 } },
+        "line": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector", "in0": -1, "in1": 0.5, "in2": 1, "in3": -0.5 }
+        },
+        "stops": {
+          "kind": "@gemma/basics#list",
+          "settings": { "in0": 0.1, "in1": 0.35, "in2": 0.9 }
+        }
       }
     },
     "radial": {
@@ -1642,7 +1661,7 @@
       }
     },
     "wired": {
-      "inputs": { "image": "city.image", "radius": "radius.value", "rotation": "rotation.value" },
+      "inputs": { "image": "city.image", "radius": "radius.value", "blades": "blades.value", "rotation": "rotation.value" },
       "nodes": {
         "city": {
           "kind": "shader",
@@ -1652,6 +1671,7 @@
           }
         },
         "radius": { "kind": "@gemma/basics#number", "settings": { "value": 70 } },
+        "blades": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
         "rotation": { "kind": "@gemma/basics#number", "settings": { "value": 15 } }
       }
     },
@@ -2115,20 +2135,20 @@
       },
       "sun": { "kind": "@gemma/scene#sun", "settings": { "intensity": 4 } }
     },
-    "picture": { "inputs": { "image": "pentagon.image" } },
+    "picture": { "inputs": { "value": "pentagon.image" } },
     "render": {
-      "inputs": { "image": "ball.image" },
+      "inputs": { "value": "ball.image" },
       "settings": {
         "color0": [0.1, 0.05, 0.3],
         "color1": [0.85, 0.2, 0.35],
         "color2": [1, 0.6, 0.2],
         "color3": [1, 0.97, 0.8],
-        "stops": { "color1": 0.45, "color2": 0.75 }
+        "handles": { "color1": 0.45, "color2": 0.75 }
       }
     },
     "steps": {
-      "inputs": { "image": "pentagon.image", "color0": "color.color", "color1": "color-2.color" },
-      "settings": { "stops": { "color0": 0.5, "color1": 0.5 } },
+      "inputs": { "value": "pentagon.image", "color0": "color.color", "color1": "color-2.color" },
+      "settings": { "handles": { "color0": 0.5, "color1": 0.5 } },
       "nodes": {
         "color": {
           "kind": "color",
@@ -2141,7 +2161,7 @@
       }
     },
     "clear": {
-      "inputs": { "image": "ball.image", "color0": "color.color" },
+      "inputs": { "value": "ball.image", "color0": "color.color" },
       "settings": { "color1": [0.3, 0.8, 1] },
       "nodes": {
         "color": {
@@ -2156,20 +2176,34 @@
         }
       }
     },
-    "tint": { "inputs": { "image": "pentagon.image" }, "settings": { "color0": [0.3, 0.7, 0.6] } },
+    "tint": { "inputs": { "value": "pentagon.image" }, "settings": { "color0": [0.3, 0.7, 0.6] } },
+    "stops": {
+      "inputs": { "value": "pentagon.image", "stops": "stops.value" },
+      "settings": {
+        "color0": [0.1, 0.05, 0.3],
+        "color1": [0.85, 0.2, 0.35],
+        "color2": [1, 0.6, 0.2]
+      },
+      "nodes": {
+        "stops": {
+          "kind": "@gemma/basics#list",
+          "settings": { "in0": 0.1, "in1": 0.35, "in2": 0.9 }
+        }
+      }
+    },
     "number": {
-      "inputs": { "place": "place.value" },
+      "inputs": { "value": "place.value" },
       "settings": {
         "color0": [0.1, 0.05, 0.3],
         "color1": [0.85, 0.2, 0.35],
         "color2": [1, 0.6, 0.2],
         "color3": [1, 0.97, 0.8],
-        "stops": { "color1": 0.45, "color2": 0.75 }
+        "handles": { "color1": 0.45, "color2": 0.75 }
       },
       "nodes": { "place": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } } }
     },
     "silent": {
-      "inputs": { "image": "pentagon.image", "color0": "sample.stored" },
+      "inputs": { "value": "pentagon.image", "color0": "sample.stored" },
       "nodes": {
         "sample": { "kind": "@gemma/signals#sample", "inputs": { "value": "value.color" } },
         "value": { "kind": "color", "settings": { "hue": 0, "saturation": 1, "brightness": 1 } }
@@ -2854,7 +2888,7 @@
         "color2": [1, 0.65, 0.3],
         "color3": [1, 0.95, 0.75],
         "rotation": -90,
-        "stops": { "color1": 0.4, "color2": 0.75 }
+        "handles": { "color1": 0.4, "color2": 0.75 }
       }
     },
     "slanted": {
@@ -2886,7 +2920,7 @@
         "color3": [1, 0.95, 0.75],
         "shape": "Angular",
         "rotation": 45,
-        "stops": { "color1": 0.2 }
+        "handles": { "color1": 0.2 }
       }
     },
     "corners": {
@@ -2910,7 +2944,7 @@
         "color4": [1, 0.8, 0.2],
         "color5": [1, 0.8, 0.2],
         "rotation": 20,
-        "stops": { "color1": 0.3, "color2": 0.3, "color3": 0.6, "color4": 0.6 }
+        "handles": { "color1": 0.3, "color2": 0.3, "color3": 0.6, "color4": 0.6 }
       }
     },
     "glass": {
@@ -2922,6 +2956,22 @@
       "nodes": {
         "rotation": { "kind": "@gemma/basics#number", "settings": { "value": 35 } },
         "scale": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } }
+      }
+    },
+    "stops": {
+      "inputs": { "stops": "stops.value" },
+      "settings": {
+        "color0": [0.07, 0.05, 0.25],
+        "color1": [0.75, 0.2, 0.45],
+        "color2": [1, 0.65, 0.3],
+        "rotation": 30,
+        "scale": 0.6
+      },
+      "nodes": {
+        "stops": {
+          "kind": "@gemma/basics#list",
+          "settings": { "in0": 0.1, "in1": 0.35, "in2": 0.9 }
+        }
       }
     },
     "tall": {

@@ -1,6 +1,6 @@
-import { array, boolean, input, node, number, output, points, type Bounds, type Table, type Vector3, optional, typeOf, type Vector2 } from "@gemma/core";
+import { array, boolean, input, number, output, points, type Bounds, type Table, type Vector3, optional, typeOf, type Vector2 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { clamp, simulated, memo, plural, record, recorded as worldOf } from "@gemma/core/internal.ts";
+import { clamp, simulated, memo, plural, record, recorded as worldOf, node } from "@gemma/core/internal.ts";
 import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered } from "./bodies.ts";
 import { posesAt, recalled, runOf, worked, write, type Fall, type Fallen } from "./bodies-run.ts";
 import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.ts";

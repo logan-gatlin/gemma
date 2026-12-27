@@ -1,8 +1,6 @@
-use super::decode::CHUNK;
+use super::{RATE, decode::CHUNK};
 use ropus::{Channels, DecodeMode, Decoder};
 use symphonia::core::{codecs::audio::AudioCodecParameters, packet::Packet};
-
-const RATE: u32 = 48_000;
 
 pub struct Opus {
     decoder: Box<Decoder>,

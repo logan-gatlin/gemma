@@ -3,7 +3,7 @@ import type { Control, End, Group, Jack, Places, Wire } from "./engine/view.js";
 import type { Desk } from "./engine/desk.js";
 import type { Layouts } from "./floor.js";
 import type { Path } from "./json.js";
-import { Bench, faultOf, key, measure, where, type Fault, type Place, type Sample } from "./bench.js";
+import { Bench, faultOf, key, measure, plain, where, type Fault, type Place, type Sample } from "./bench.js";
 import { Cable, lead } from "./cables.js";
 import { ask, ready } from "./gemma.js";
 import { boundTo, html, make, painter, patch } from "./card.js";
@@ -77,9 +77,7 @@ export class Floor extends Bench {
     const keys = this.keyed(), sizes = Object.assign(document.createElement("div"), { className: "keys sizes" }), zoom = (by: number) => () => this.zoomed(this.scale * by);
     this.whole = key("all", "Show all", () => this.turned(slim.matches && !this.over));
     sizes.append(key("less", "Smaller", zoom(1 / 1.35)), key("more", "Larger", zoom(1.35)), this.whole);
-    const take = Object.assign(document.createElement("button"), { type: "button", className: "take", textContent: "Download project" });
-    take.addEventListener("click", () => this.taken());
-    this.roof.append(keys, sizes, take);
+    this.roof.append(keys, sizes, this.taking(() => this.taken()));
     root.prepend(this.roof);
     this.bed.after(this.faulty());
     this.fault.classList.add("told");
@@ -426,8 +424,7 @@ export class Floor extends Bench {
   typedFile(source: string, file: string) {
     this.shelf[file] = source;
     this.written();
-    clearTimeout(this.typing);
-    this.typing = window.setTimeout(() => this.open(true), 300);
+    this.later(() => this.open(true));
   }
 
   telling() {
@@ -435,7 +432,7 @@ export class Floor extends Bench {
     const { desk } = this;
     if (!desk || this.stale) return;
     const wrong = Object.values(desk.wrong).flatMap(ports => Object.values(ports))[0], broke = desk.ids.find(id => desk.errors[id] ?? desk.displays[id]?.error), said = broke && (desk.errors[broke] ?? desk.displays[broke].error);
-    const text = this.wrong ?? wrong ?? (said ? `${desk.titles[broke!]}: ${said}` : ""), kind = broke && desk.node(broke).kind, line = kind ? desk.notes[kind]?.fell?.[0] : undefined, lines = said && line && this.panes.has(`nodes/${kind}.js`) ? { [`nodes/${kind}.js`]: { [line]: said } } : {};
+    const text = this.wrong ?? wrong ?? (said ? `${desk.titles[broke!]}: ${said}` : ""), kind = broke && desk.node(broke).kind, line = kind ? desk.notes[kind]?.fell?.[0] : undefined, lines = said && line && this.panes.has(`nodes/${kind}.js`) ? { [`nodes/${kind}.js`]: { [line]: plain(said) } } : {};
     this.complain(text, said && line && `nodes/${kind}.js`, line, this.panes.get(`nodes/${kind}.js`));
     if (JSON.stringify(lines) !== JSON.stringify(this.fileLines)) {
       this.fileLines = lines;
@@ -444,7 +441,7 @@ export class Floor extends Bench {
   }
 
   broken(fault: string, { file, line }: Place = {}) {
-    this.stale = String(fault).split("\n    at ")[0].replace(/^SyntaxError: /, "");
+    this.stale = plain(fault);
     this.staleKind = /^nodes\/(.+)\.js$/.exec(file ?? "")?.[1];
     this.fileLines = file && line ? { [file]: { [line]: this.stale } } : {};
     this.complain(this.stale, file, line, file ? this.panes.get(file) : undefined);
@@ -644,9 +641,7 @@ export class PanelFloor extends Bench {
     this.print = this.fit.innerHTML;
     this.roof = document.createElement("div");
     this.roof.className = "roof";
-    const take = Object.assign(document.createElement("button"), { type: "button", className: "take", textContent: "Download project" });
-    take.addEventListener("click", () => this.taken());
-    this.roof.append(this.keyed(), take);
+    this.roof.append(this.keyed(), this.taking(() => this.taken()));
     root.prepend(this.roof);
     this.bed.after(this.faulty());
     this.pane = new Pane(root.querySelector<HTMLElement>(".glass")!, source => this.typed(source), () => this.typed(this.example.source ?? ""));
@@ -668,18 +663,13 @@ export class PanelFloor extends Bench {
     this.pane.write(this.code, { title: PANEL, faults: this.lines, changed: this.edits.has(this.example.id) });
   }
   broken(fault: string, { line }: Place = {}) {
-    this.stale = String(fault);
+    this.stale = plain(fault);
     this.lines = line ? { [line]: this.stale } : {};
     this.complain(this.stale, line && PANEL, line, this.pane);
     this.written();
   }
 
-  typed(source: string) {
-    if (source === this.example.source) this.edits.delete(this.example.id); else this.edits.set(this.example.id, source);
-    this.written();
-    clearTimeout(this.typing);
-    this.typing = window.setTimeout(() => this.mounted(), 300);
-  }
+  retyped() { this.mounted(); }
   async mounted() {
     const { desk } = this;
     if (!desk) return this.open(false);

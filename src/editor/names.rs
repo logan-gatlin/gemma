@@ -4,7 +4,7 @@ use super::{
     controls::Target,
     worker::{Snapshot, Worker},
 };
-use gemma::{Connection, Endpoint, Place, Role, Shape};
+use gemma::{Connection, Endpoint, Place, Role, Shape, TRANSMITTER};
 
 pub(super) struct Name {
     pub text: String,
@@ -67,23 +67,25 @@ impl Snapshot {
             return None;
         }
         passed.push(&node.id);
-        let end = if let Some(id) = node.transmits() {
+        let spec = self.interfaces.get(&node.id);
+        let sent = spec.filter(|_| node.kind == TRANSMITTER);
+        let sent = sent.and_then(|spec| spec.tuned().next());
+        let end = if let Some((_, _, name)) = sent {
             let heard: Vec<_> = self
                 .graph
-                .receivers(&self.interfaces, &id)
+                .receivers(&self.interfaces, &name)
                 .map(|node| &node.id)
                 .collect();
             let wires = self.wires(|from| heard.contains(&&from.node));
             let ends = wires.filter_map(|wire| self.end(wire, passed)).collect();
-            shared(ends, &id, &node.id)
+            shared(ends, &name, &node.id)
         } else {
             let beyond = self.passes(from, to).then(|| {
                 let mut wires = self.wires(|from| from.node == node.id);
                 wires.find_map(|wire| self.end(wire, passed))
             });
             beyond.flatten().unwrap_or_else(|| End {
-                word: (self.interfaces.get(&node.id))
-                    .map_or_else(|| to.port.clone(), |spec| spec.name(true, &to.port)),
+                word: spec.map_or_else(|| to.port.clone(), |spec| spec.name(true, &to.port)),
                 node: &node.id,
             })
         };

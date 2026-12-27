@@ -1,15 +1,16 @@
 use super::{
-    Capture, Sample,
+    Capture, RATE, Sample,
     devices::{ends, input, plans},
     fit::Fit,
-    kernel::{Kernel, REACH, WIDEST},
-    output::{QUICK, RATE},
+    kernel::{WIDEST, reach, reader},
+    output::QUICK,
     tempo::Tempo,
 };
 use cpal::{
     Device, ErrorKind, FromSample, Sample as _, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, StreamTrait},
 };
+use gemma_shared::profiler;
 use std::{
     collections::VecDeque,
     sync::{
@@ -287,11 +288,6 @@ impl Ear {
         lost
     }
 
-    fn skip_to(&mut self, left: usize) {
-        self.read += self.slots().saturating_sub(left + KEPT) as u64;
-        self.begin();
-    }
-
     fn begin(&mut self) {
         self.take(0, KEPT);
         self.tail = self.last;
@@ -328,27 +324,21 @@ impl Ear {
         (self.least, self.most, self.watched) = (usize::MAX, 0, 0);
     }
 
-    fn render_ready(&mut self, kernel: &Kernel, rate: f32, out: &mut [Sample]) {
+    fn render_ready(&mut self, rate: f32, out: &mut [Sample]) {
         let coming = f64::from(self.source.rate.load(Relaxed));
-        let start = 2 * self.source.burst.load(Relaxed) as usize + self.margin;
-        if !self.awake && coming > 0. && self.slots() >= start + KEPT {
-            self.awake = true;
-            (self.least, self.watched) = (usize::MAX, 0);
-            self.skip_to(start);
-        }
         let mut done = 0;
-        if self.awake {
-            for part in out.chunks_mut(BLOCK) {
-                let n = self.read(kernel, coming / f64::from(rate), part);
-                done += n;
-                if n < part.len() {
-                    break;
-                }
+        for part in out.chunks_mut(BLOCK) {
+            let n = self.read(coming / f64::from(rate), part);
+            done += n;
+            if n < part.len() {
+                break;
             }
         }
         if done == out.len() {
             self.steer(out.len(), rate, coming);
-        } else if std::mem::take(&mut self.awake) {
+        } else {
+            let start = 2 * self.source.burst.load(Relaxed) as usize + self.margin;
+            self.awake = false;
             self.tail = self.last;
             self.part = 0.;
             self.margin = (2 * self.margin).min(start);
@@ -360,9 +350,10 @@ impl Ear {
         self.last = out.last().copied().unwrap_or_default();
     }
 
-    fn read(&mut self, kernel: &Kernel, ratio: f64, out: &mut [Sample]) -> usize {
+    fn read(&mut self, ratio: f64, out: &mut [Sample]) -> usize {
         let step = (ratio * (1. + self.bend)).min(FASTEST as f64 - 0.5);
-        let reach = Kernel::reach(step);
+        let reach = reach(step);
+        let blend = reader(reach);
         let end = self.part + step * out.len() as f64;
         let given = (end as usize).min(self.slots());
         self.take(KEPT, given);
@@ -378,10 +369,8 @@ impl Ear {
             let part = place - whole as f64;
             let read = if step == 1. && part == 0. {
                 around[reach - 1]
-            } else if reach == REACH {
-                kernel.read(around, part)
             } else {
-                kernel.read_fast(around, part)
+                blend(around, part)
             };
             self.level = (self.level + 1).min(FADE);
             let level = self.level as f32 / FADE as f32;
@@ -401,8 +390,6 @@ pub struct Input {
     ear: Ear,
     tempo: Tempo,
     speed: f64,
-    #[cfg(test)]
-    status: u32,
     epoch: u32,
     lost: u64,
     fraction: f64,
@@ -422,21 +409,12 @@ impl Input {
             ear,
             tempo: Tempo::default(),
             speed: 1.,
-            #[cfg(test)]
-            status: 0,
             epoch: 0,
             lost: 0,
             fraction: 0.,
             anchor: None,
             count: 0,
         }
-    }
-
-    #[cfg(test)]
-    pub fn changed(&mut self) -> Option<bool> {
-        let status = self.ear.source.status.load(Relaxed);
-        (status != 0 && status != std::mem::replace(&mut self.status, status))
-            .then_some(status == 1)
     }
 
     pub fn drain(&mut self, now: Instant, speed: f64) -> Option<Vec<Sample>> {
@@ -470,7 +448,6 @@ impl Input {
                 let gap = (lost as f64 + history) * speed * f64::from(RATE) / rate + self.fraction;
                 self.fraction = gap - gap.round();
                 self.lost += gap.round() as u64;
-                gemma_shared::profiler::count("sound: overflow frames", lost);
             }
         }
         if !ear.awake {
@@ -499,9 +476,8 @@ impl Input {
         let first = ear.read;
         let frames = frames.min((HELD as f64 * f64::from(RATE) / rate).ceil() as usize);
         let mut samples = vec![[0.; 2]; frames];
-        let kernel = Kernel::shared();
         if frames != 0 {
-            ear.render_ready(kernel, RATE as f32, &mut samples);
+            ear.render_ready(RATE as f32, &mut samples);
         }
         if ear.source.active.load(Acquire) != self.epoch || ear.source.floor.load(Acquire) > first {
             ear.read = first;
@@ -547,7 +523,6 @@ impl Buffer {
         let excess = (self.frames.len() + samples.len()).saturating_sub(LIMIT);
         if excess > 0 {
             self.lost += excess as u64;
-            gemma_shared::profiler::count("sound: overflow frames", excess as u64);
             self.frames.drain(..excess.min(self.frames.len()));
         }
         let from = samples.len().saturating_sub(LIMIT);
@@ -617,6 +592,7 @@ impl Subscription {
         let generation = state.generation;
         let lost = std::mem::take(&mut state.lost);
         drop(state);
+        profiler::count("sound: lost input frames", lost);
         Some(Capture {
             device: name.to_owned(),
             generation,
@@ -710,11 +686,8 @@ mod tests {
             ear,
         );
         let now = Instant::now();
-        assert_eq!(input.changed(), None);
         source.epoch.store(1, Relaxed);
         source.status.store(1, Relaxed);
-        assert_eq!(input.changed(), Some(true));
-        assert_eq!(input.changed(), None);
         let mut out = vec![];
         for i in 0..500 {
             feed.hear(
@@ -731,11 +704,7 @@ mod tests {
                 .windows(2)
                 .all(|w| w[1][0] - w[0][0] == 1. && w[0][0] == -w[0][1])
         );
-        source.status.store(2, Relaxed);
-        assert_eq!(input.changed(), Some(false));
         source.epoch.store(2, Relaxed);
-        source.status.store(1, Relaxed);
-        assert_eq!(input.changed(), Some(true));
         assert!(input.drain(now + Duration::from_secs(5), 1.).is_none());
     }
 }

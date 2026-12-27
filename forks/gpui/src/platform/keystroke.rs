@@ -2,7 +2,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, AtomicU32},
     error::Error,
     fmt::{Display, Write},
 };
@@ -11,6 +11,9 @@ use crate::{OperatingSystem, PlatformKeyboardMapper};
 
 #[allow(missing_docs)]
 pub static RIGHT_SIDE: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+
+#[allow(missing_docs)]
+pub static SCAN_CODE: AtomicU32 = AtomicU32::new(0);
 
 /// This is a helper trait so that we can simplify the implementation of some functions
 pub trait AsKeystroke {

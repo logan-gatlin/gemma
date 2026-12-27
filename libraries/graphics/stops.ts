@@ -1,5 +1,6 @@
-import { any, color, setting, type Color, type Kind, type Numbers, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { any, array, color, input, number, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { clamp, mustMatch } from "@gemma/core/internal.ts";
+import type { Pen } from "@gemma/ui";
 
 export type Stop = readonly [at: number, r: number, g: number, b: number, a: number];
 type Held = Readonly<Record<string, number>>;
@@ -21,11 +22,21 @@ export function places(stops: Held, names: readonly string[], { ends = false }: 
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
 
-export const stopsSetting = setting(any() as Kind<Held>, {}, "", { check(stops) { if (!stops || !Object.values(stops).every(n => n >= 0 && n <= 1)) throw "Every stop lies between 0 and 1"; } });
+export const handlesSetting = setting(any() as Kind<Held>, {}, "", { check(handles) { if (!handles || !Object.values(handles).every(n => n >= 0 && n <= 1)) throw "Every handle lies between 0 and 1"; } });
+export const stopsPort = input(optional(array(number())), null, "Where each color lies from 0 to 1, instead of the handles.");
 
-export function ramp(values: Colors, names: readonly string[], stops: Held, options?: { readonly ends?: boolean }) {
-  const colors = values.filter(color => color != null), used = names.filter((_, i) => values[i]);
-  return used.length > 1 ? { used, colors: colors.map(rgba), stops: places(stops, used, options) } : null;
+export type Listed = readonly (number | null)[] | null | undefined;
+export function ramp(values: Colors, names: readonly string[], handles: Held, listed: Listed, { ends, title }: { readonly ends?: boolean; readonly title?: string } = {}) {
+  if (listed === null) return null;
+  if (listed && title) mustMatch(["Stops", title], listed, values);
+  const known = names.flatMap((name, i) => {
+    const color = values[i], at = listed ? listed[i] : 0;
+    return color && at != null ? { name, at, color: rgba(color) } : [];
+  });
+  if (known.length < 2) return null;
+  let reached = 0;
+  const used = known.map(({ name }) => name);
+  return { used, colors: known.map(({ color }) => color), stops: listed ? known.map(({ at }) => reached = max(reached, clamp(at))) : places(handles, used, { ends }) };
 }
 
 export const inked = (colors: readonly Vector4[], stops: Numbers) => ({ colors: colors.map(([r, g, b, a]) => [r * a, g * a, b * a]), stops: colors.map((color, i) => [stops[i], color[3]]) });
@@ -65,6 +76,15 @@ export const finer = (stops: readonly Stop[]): Stop[] => stops.flatMap((stop, i)
     return [at, ...(k ? colorAt(stops, at) : fades && !stop[4] ? [next[1], next[2], next[3], 0] as const : bare(stop))];
   });
 });
+
+export function band(p: Pen, { colors, stops }: NonNullable<ReturnType<typeof ramp>>, left: number, top: number, width: number, height: number) {
+  p.show([0, 0, 0, 0], left - 1, top - 1, width + 2, height + 2, { type: rgbaColor });
+  const steps = finer([[0, ...colors[0]], ...colors.map((color, i): Stop => [stops[i], ...color]), [1, ...colors[colors.length - 1]]]);
+  steps.slice(1).forEach(([to, ...next], i) => {
+    const [from, ...last] = steps[i];
+    if (to > from) p.rect(left + width * from, top, width * (to - from), height, [last, next, 90]);
+  });
+}
 
 export function grabbed(spots: readonly Vector2[], stops: Numbers, held: number, forward: number, aside: number) {
   const [x, y] = spots[held], stack = spots.flatMap((spot, i) => hypot(spot[0] - x, spot[1] - y) < 0.5 ? i : []);

@@ -5,7 +5,7 @@ use std::{
     fs::File,
     io::{self, Seek, Write},
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::mpsc,
     thread,
     time::Duration,
 };
@@ -20,7 +20,7 @@ enum Request {
 
 #[derive(Default)]
 struct Desk {
-    sound: Option<Arc<Recording>>,
+    sound: Option<Recording>,
     survey: Option<Survey>,
     bytes: Vec<u8>,
 }
@@ -39,7 +39,7 @@ impl Desk {
             self.sound = Some(sound);
             return Ok(info);
         }
-        let sound = self.sound.as_ref().ok_or("Open a sound file first")?;
+        let sound = self.sound.as_mut().ok_or("Open a sound file first")?;
         match request {
             Request::Window(index) => {
                 sound.window(index, &mut self.bytes)?;

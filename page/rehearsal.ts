@@ -1,7 +1,7 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
 import { kindsOf } from "../libraries/core/internal.ts";
 import type { Canvas } from "../src/types.ts";
-import { served } from "./facts.ts";
+import { nounOf, served } from "../src/reach.ts";
 import { feigned } from "./feigned.ts";
 import { bare, type Told } from "./gpu.ts";
 import type sound from "../src/sound.ts";
@@ -11,11 +11,6 @@ import { worlds, type Decode, type Kit, type Scene, type World } from "./world.t
 type Port = readonly [node: string, port: string];
 interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
-const inputs: Table<string> = {
-  "sound:": "a sound input", "camera:": "a camera", "midi:": "a MIDI input", "serial:": "a serial port",
-  "pad:": "a gamepad", "screen:": "a screen capture", "window:": "a window capture",
-  "udp:": "a UDP port", "ws:": "a WebSocket", "wss:": "a WebSocket",
-};
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 const keys = ["Space", "Enter", ...["Up", "Down", "Left", "Right"].map(way => `Arrow${way}`), ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(letter => `Key${letter}`), ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
 function isPicture(type: Kind) {
@@ -37,9 +32,9 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     if (written !== undefined) {
       if (prefix === "page:") using?.(id);
       if (prefix === "sound:") audible(id, written);
-    } else if (using && !served(prefix) && inputs[prefix]) {
+    } else if (using && !served(prefix)) {
       if (!devices.has(id)) devices.set(id, new Set());
-      devices.get(id)!.add(inputs[prefix]);
+      devices.get(id)!.add(nounOf(prefix) ?? prefix);
     }
   }
   function opened(id: string, paths: Iterable<string>) {

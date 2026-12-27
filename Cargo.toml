@@ -129,12 +129,14 @@ x11rb = { version = "0.14", features = ["randr", "screensaver"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.101", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 windows-core = "0.101"
-windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 gpu-allocator = { path = "forks/gpu-allocator" }

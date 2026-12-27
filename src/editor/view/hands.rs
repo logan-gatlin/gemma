@@ -2,37 +2,19 @@ use super::{super::controls::Target, *};
 use gemma::devices::Wish;
 use gpui::{DispatchPhase, Keystroke, ScrollEvent};
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::{LazyLock, atomic::Ordering};
 
 const MOUSE_WHEEL: &str = "Mouse wheel";
 const LINE: f32 = 1. / 60.;
 const NOTCH: f32 = 3.;
-const SIGNS: [(&str, &str); 21] = [
-    ("Digit1", "1!"),
-    ("Digit2", "2@"),
-    ("Digit3", "3#"),
-    ("Digit4", "4$"),
-    ("Digit5", "5%"),
-    ("Digit6", "6^"),
-    ("Digit7", "7&"),
-    ("Digit8", "8*"),
-    ("Digit9", "9("),
-    ("Digit0", "0)"),
-    ("Minus", "-_"),
-    ("Equal", "=+"),
-    ("BracketLeft", "[{"),
-    ("BracketRight", "]}"),
-    ("Backslash", "\\|"),
-    ("Semicolon", ";:"),
-    ("Quote", "'\""),
-    ("Backquote", "`~"),
-    ("Comma", ",<"),
-    ("Period", ".>"),
-    ("Slash", "/?"),
-];
 const BOUNCE: Duration = Duration::from_millis(25);
 
-fn key_name(key: &str) -> Option<String> {
+type Keys = HashMap<String, (String, u32, u32)>;
+
+static KEYS: LazyLock<Keys> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../../page/keys.json")).unwrap());
+
+fn key_name(key: &str, code: &str) -> Option<String> {
     let kept = [
         "",
         "space",
@@ -47,28 +29,65 @@ fn key_name(key: &str) -> Option<String> {
     if kept.contains(&key) || numbered.parse::<u8>().is_ok() {
         return None;
     }
-    let code = key_code(key)?;
-    let key = code.strip_prefix("Key").unwrap_or(&code);
-    Some(format!("Key {key}"))
+    Some(format!("Key {}", code.strip_prefix("Key").unwrap_or(code)))
 }
 
-fn key_code(key: &str) -> Option<String> {
+#[cfg(target_os = "linux")]
+fn scan_code(_: &str) -> u32 {
+    gpui::SCAN_CODE.load(Ordering::Relaxed)
+}
+
+#[cfg(target_os = "macos")]
+fn scan_code(_: &str) -> u32 {
+    let event = objc2::MainThreadMarker::new()
+        .and_then(|main| objc2_app_kit::NSApplication::sharedApplication(main).currentEvent());
+    event.map_or(0, |event| event.keyCode().into())
+}
+
+#[cfg(target_os = "windows")]
+fn scan_code(key: &str) -> u32 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    let mut units = key.encode_utf16();
+    let (Some(unit), None) = (units.next(), units.next()) else {
+        return 0;
+    };
+    match unsafe { VkKeyScanW(unit) } {
+        -1 => 0,
+        typed => unsafe { MapVirtualKeyW(typed as u32 & 0xff, MAPVK_VK_TO_VSC) },
+    }
+}
+
+fn key_code(key: &str, scan: u32) -> Option<String> {
+    let mut places = KEYS.iter();
+    let place = places.find(|(_, (_, code, mac))| {
+        let code = if cfg!(target_os = "macos") { mac } else { code };
+        *code == scan
+    });
+    let place = place.map(|(name, _)| name.clone());
     let mut letters = key.chars();
     let (first, rest) = (letters.next()?.to_ascii_uppercase(), letters.as_str());
-    if rest.is_empty() && first.is_ascii_alphabetic() {
-        return Some(format!("Key{first}"));
-    }
     let whole = format!("{first}{rest}");
     Some(match key {
         "left" | "right" | "up" | "down" => format!("Arrow{whole}"),
         "pageup" => "PageUp".into(),
         "pagedown" => "PageDown".into(),
         "menu" => "ContextMenu".into(),
-        _ if rest.is_empty() => {
-            let found = SIGNS.iter().find(|(_, signs)| signs.contains(first));
-            found.map(|(name, _)| (*name).to_owned())?
-        }
-        _ => whole,
+        "print" | "sys_req" => "PrintScreen".into(),
+        "scroll_lock" => "ScrollLock".into(),
+        "space" | "escape" | "tab" | "enter" | "delete" | "backspace" | "insert" | "home"
+        | "end" | "pause" | "help" | "add" | "subtract" | "multiply" | "divide" | "decimal"
+        | "equal" => whole,
+        _ if first == 'F' && rest.parse::<u8>().is_ok() => whole,
+        _ if !rest.is_empty() => place?,
+        _ if first.is_ascii_alphabetic() => format!("Key{first}"),
+        _ => match place {
+            Some(place) if place.starts_with("Digit") => place,
+            place => {
+                let mut signs = KEYS.iter();
+                let sign = signs.find(|(_, (typed, ..))| typed.contains(first));
+                sign.map(|(name, _)| name.clone()).or(place)?
+            }
+        },
     })
 }
 
@@ -87,6 +106,7 @@ pub(in crate::editor) struct Hands {
     at: Option<[[f64; 2]; 2]>,
     buttons: u8,
     released: HashMap<String, gpui::Task<()>>,
+    down: HashMap<u32, String>,
 }
 
 impl Editor {
@@ -196,20 +216,25 @@ impl Editor {
         true
     }
 
-    pub(super) fn press_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) {
+    pub(super) fn press_key(&mut self, key: &Keystroke, repeats: bool, cx: &mut Context<Self>) {
         let learning = self.controls.learning.is_some();
         if learning && key.key == "escape" {
             self.stop_learning(cx);
             cx.stop_propagation();
             return;
         }
-        let name = key_name(&key.key);
-        if !learning
-            && !self.typing(cx)
-            && let Some(code) = key_code(&key.key)
-        {
-            self.hands.released.remove(&key.key);
-            self.worker.devices.press(&code, true);
+        let scan = scan_code(&key.key);
+        let code = key_code(&key.key, scan).filter(|_| !repeats);
+        let name = code.as_ref().and_then(|code| key_name(&key.key, code));
+        if let Some(code) = code {
+            let counts = learning || !self.typing(cx);
+            if !learning && counts {
+                self.hands.released.remove(&key.key);
+                self.worker.devices.press(&code, true);
+            }
+            if scan != 0 && counts {
+                self.hands.down.insert(scan, code);
+            }
         }
         if key.modifiers.modified() {
             return;
@@ -245,13 +270,20 @@ impl Editor {
 
     pub(super) fn release_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) {
         let down = |name: &String| self.worker.devices.last(name) == Some(json!(1));
-        let name = key_name(&key.key).filter(down);
-        let (code, key) = (key_code(&key.key), key.key.clone());
+        let scan = scan_code(&key.key);
+        let code = self.hands.down.remove(&scan);
+        let code = code.or_else(|| key_code(&key.key, scan));
+        let name = code.as_ref().and_then(|code| key_name(&key.key, code));
+        let (name, key) = (name.filter(down), key.key.clone());
         let released = key.clone();
         let release = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(BOUNCE).await;
             let _ = this.update(cx, |this, _| {
                 this.hands.released.remove(&released);
+                let mut held = this.hands.down.values();
+                if held.any(|held| Some(held) == code.as_ref()) {
+                    return;
+                }
                 if let Some(name) = name {
                     this.touch(&name, json!(0));
                 }
@@ -265,6 +297,7 @@ impl Editor {
 
     pub(in crate::editor) fn hands_off(&mut self, cx: &mut Context<Self>) {
         self.hands.buttons = 0;
+        self.hands.down.clear();
         self.touch_pointer();
         self.worker.devices.let_go();
         self.stop_learning(cx);
@@ -295,6 +328,46 @@ impl Editor {
             self.worker
                 .set_field(&target.node, &target.key, value.into());
             cx.notify();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_has_the_name_that_a_web_page_gives_it() {
+        let scan = |name: &str| {
+            let (_, scan, mac) = KEYS[name];
+            if cfg!(target_os = "macos") { mac } else { scan }
+        };
+        for (key, place, name) in [
+            ("a", 0, Some("KeyA")),
+            ("m", scan("Semicolon"), Some("KeyM")),
+            ("&", scan("Digit1"), Some("Digit1")),
+            ("!", scan("Digit1"), Some("Digit1")),
+            ("eacute", scan("Digit2"), Some("Digit2")),
+            ("é", scan("Digit2"), Some("Digit2")),
+            ("/", scan("Digit7"), Some("Digit7")),
+            ("#", scan("Backslash"), Some("Backslash")),
+            ("-", scan("Slash"), Some("Minus")),
+            ("1", 0, Some("Digit1")),
+            ("?", 0, Some("Slash")),
+            ("ß", scan("Minus"), Some("Minus")),
+            ("eacute", 0, None),
+            ("xf86audioplay", 0, None),
+            ("space", 0, Some("Space")),
+            ("enter", 0, Some("Enter")),
+            ("f12", 0, Some("F12")),
+            ("left", 0, Some("ArrowLeft")),
+            ("pageup", 0, Some("PageUp")),
+            ("menu", 0, Some("ContextMenu")),
+            ("print", 0, Some("PrintScreen")),
+            ("scroll_lock", 0, Some("ScrollLock")),
+            ("add", 0, Some("Add")),
+        ] {
+            assert_eq!(key_code(key, place).as_deref(), name, "{key}");
         }
     }
 }

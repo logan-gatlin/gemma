@@ -1,4 +1,4 @@
-use super::output::RATE;
+use super::RATE;
 use cpal::{
     BufferSize, Device, DeviceId, Error, ErrorKind, Host, SampleFormat, StreamConfig,
     SupportedStreamConfig,

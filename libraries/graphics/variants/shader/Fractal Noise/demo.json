@@ -3,7 +3,7 @@
   "nodes": {
     "recolor": {
       "kind": "recolor",
-      "inputs": { "image": "fractal-noise.image" },
+      "inputs": { "value": "fractal-noise.image" },
       "settings": {
         "color0": [0.11, 0.294, 0.49],
         "color1": [0.11, 0.294, 0.49],
@@ -15,7 +15,7 @@
         "color7": [1, 0.773, 0.18],
         "color8": [1, 0.337, 0.22],
         "color9": [1, 0.337, 0.22],
-        "stops": {
+        "handles": {
           "color0": 0,
           "color1": 0.42,
           "color2": 0.42,

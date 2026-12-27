@@ -1,3 +1,4 @@
+import { standard } from "../libraries/core/blocks.ts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Playback } from "./playback.ts";
 import type { Library, library } from "./reader.ts";
@@ -158,7 +159,7 @@ class Scene {
       say([this.id, "audible"]);
     }
     if (!this.speaker) return;
-    if (this.queued > 48000 * 8) return this.less("sound", "More sound arrived than the browser could play.");
+    if (this.queued > standard * 8) return this.less("sound", "More sound arrived than the browser could play.");
     this.limits.delete("sound");
     for (const block of blocks) this.queued += block.length;
     this.speaker.postMessage({ streams, blocks }, blocks.map(block => block.buffer));

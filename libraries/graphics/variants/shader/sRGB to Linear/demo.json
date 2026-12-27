@@ -3,7 +3,7 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "screen-colors-to-light.image", "before": "landscape.image" },
+      "inputs": { "after": "srgb-to-linear.image", "before": "landscape.image" },
       "settings": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
@@ -18,11 +18,11 @@
         "resize": true
       }
     },
-    "screen-colors-to-light": {
+    "srgb-to-linear": {
       "kind": "shader",
       "inputs": { "image": "landscape.image" },
       "settings": {
-        "source": "name Screen Colors to Light;\ninput image: texture, \"The texture to convert.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return toLight(vec4f(c.rgb / max(c.a, 1e-5), c.a));\n}"
+        "source": "name sRGB to Linear;\ninput image: texture, \"The texture to convert.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return toLight(vec4f(c.rgb / max(c.a, 1e-5), c.a));\n}"
       }
     }
   }

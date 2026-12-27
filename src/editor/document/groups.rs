@@ -19,7 +19,7 @@ pub(super) fn free_name(wish: &str, taken: &[impl AsRef<str>]) -> String {
     names.find(free).expect("endless names")
 }
 
-pub(super) fn tidy(name: &str) -> String {
+pub fn tidy(name: &str) -> String {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     name.chars().take(LONGEST_NAME).collect()
 }

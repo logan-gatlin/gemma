@@ -95,11 +95,12 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
             ));
         };
         let name = name.as_ref();
-        let from = graph.feed(name).and_then(|end| routes.source(end));
+        let sender = graph.sender(specs, name);
+        let from = sender.and_then(|sender| graph.feed(sender));
+        let from = from.and_then(|end| routes.source(end));
         let kind = |id: &str| graph.nodes.iter().find(|node| node.id == id);
         let kind = from.and_then(|from| Some(&kind(&from.node)?.kind));
         let shape = from.and_then(|from| specs.get(&from.node)?.outputs.get(&from.port));
-        let sender = graph.sender(specs, name);
         let lost = sender.is_none_or(|sender| sends && sender.id != *id);
         let icon = graph.channel(specs, name).map(|channel| channel.icon);
         let color = shape.filter(|_| !lost).map_or(DEAD, tone);

@@ -25,7 +25,7 @@ function driver(p: Pen, y: number, push: number) {
 
 export default node({
   name: "Speaker", accent: "#f0a35e",
-  description: "Play sounds in the editor and exported programs",
+  description: "Play sounds",
   tags: ["audio", "output", "play", "listen", "device", "headphones", "volume", "meter", "level", "hear"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 6.8v4.4h3L9 14.8V3.2L5 6.8zM11.8 6.4q2 2.6 0 5.2M14 4q3.6 5 0 10"/>

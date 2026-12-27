@@ -35,6 +35,17 @@ interface Data {
 }
 interface Shell { readonly look: Style; readonly before: readonly Element[]; readonly after: readonly Element[]; readonly body: Data; root?: Data }
 
+function kept<K, T>(limit: number) {
+  const known = new Map<K, T>();
+  return (key: K, make: () => T) => {
+    if (known.has(key)) return known.get(key)!;
+    const made = make();
+    if (known.size >= limit) known.delete(known.keys().next().value!);
+    known.set(key, made);
+    return made;
+  };
+}
+
 function dimensionPx(n: number, name: string) {
   if (!Number.isFinite(n) || n <= 0 || n > 16384)
     throw RangeError(name + " must be positive and at most 16384");

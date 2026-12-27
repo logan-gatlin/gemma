@@ -1,12 +1,10 @@
 import type { Office } from "../../../../src/types.ts";
 import type { Outside } from "./api.js";
 
-type Answer = Response | Promise<Response>;
-type Route = (request: Request) => Answer;
-interface Server { port: number; routes?: Record<string, Response | Route | { GET: Route }>; fetch?: Route }
-type Receive = (message: { open?: string; text?: boolean; finish?: boolean; film?: number }, bytes?: Uint8Array) => void;
+type Receive = (message: { open?: string; finish?: unknown; film?: number }) => void;
 type Program = (tell: (line: object) => void) => Receive;
 type Message = [number, string[]];
+import { served } from "../../../../src/reach.js";
 import { Bun } from "../../../../page/shims.js";
 import { brief } from "./trace.js";
 
@@ -30,20 +28,10 @@ function filmed(bytes: Uint8Array) {
 }
 
 export function outside(asset: (url: string) => ArrayBuffer | null) {
-  const pages = new Map<string, () => Promise<string>>(), files = new Map<string, string>(), driven = new Map<string, string>(), controls: string[] = [];
+  const driven = new Map<string, string>(), controls: string[] = [];
   const programs: Record<string, Program> = {
-    save(tell) {
-      let path: string, words = "";
-      return ({ open, text, finish }, bytes) => {
-        if (open) path = open;
-        if (text) words += decoder.decode(bytes);
-        if (finish === undefined) return;
-        if (!words) return tell({ error: "This page has no pictures and sounds to save." });
-        const [, name, ending] = /^(.*?)(\.[^./]*)?$/.exec(path)!;
-        for (let i = 2; files.has(path); i++) path = `${name} ${i}${ending ?? ""}`;
-        files.set(path, words);
-        tell({ saved: path });
-      };
+    save: tell => ({ finish }) => {
+      if (finish !== undefined) tell({ error: "This page has no pictures and sounds to save." });
     },
     film: tell => ({ film, open }) => {
       if (!open) return;
@@ -52,41 +40,30 @@ export function outside(asset: (url: string) => ArrayBuffer | null) {
     },
   };
   return {
-    pages, inputs: new Map<string, unknown>(), controls,
+    inputs: new Map<string, unknown>(), controls,
     office(): Office {
       const talks = new Map<number, Receive>(), news: (readonly unknown[])[] = [];
       return {
         has: name => Object.hasOwn(programs, name),
-        post(order: string, id: number, first: string | string[], bytes?: Uint8Array) {
+        post(order: string, id: number, first: string | string[]) {
           if (order === "open") talks.set(id, programs[first[0]](line => news.push([id, [JSON.stringify(line)]] satisfies Message)));
-          else if (order === "tell") talks.get(id)!(JSON.parse(String(first)), bytes);
+          else if (order === "tell") talks.get(id)!(JSON.parse(String(first)));
           else talks.delete(id);
         },
         news: <News extends readonly unknown[]>() => news.splice(0) as News[],
         pause() {},
       };
     },
-    Bun: Object.assign(Object.create(Bun), {
-      isMainThread: false,
-      serve({ port, routes = {}, fetch }: Server) {
-        const url = `http://localhost:${port}`;
-        if (pages.has(url)) throw new Error(`Failed to start server. Is port ${port} in use?`);
-        pages.set(url, async () => {
-          const route = routes["/"] ?? routes["/*"] ?? fetch, answer = await (typeof route === "function" ? route(new Request(url)) : route && "GET" in route ? route.GET(new Request(url)) : route);
-          return answer?.clone().text() ?? "";
-        });
-        return { port, url: new URL(url), stop() { pages.delete(url); } };
-      },
-    }),
+    Bun: Object.assign(Object.create(Bun), { isMainThread: false }),
     hear({ watched, published }: { watched?: { controls: string[] }; published?: [string, unknown][] }) {
-      if (watched) this.controls = watched.controls.filter(name => name === "mouse:" || name.startsWith("page:"));
+      if (watched) this.controls = watched.controls.filter(served);
       for (const [name, value] of published ?? []) {
         if (value === null) driven.delete("page:" + name);
         else driven.set("page:" + name, brief(value));
       }
     },
     told(): Outside {
-      return { pages: [...pages.keys()], controls: this.controls, driven: [...driven], files: [...files] };
+      return { controls: this.controls, driven: [...driven] };
     },
   };
 }

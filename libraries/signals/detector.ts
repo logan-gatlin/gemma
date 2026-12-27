@@ -1,5 +1,5 @@
 import { boolean, gp, input, node, number, output, type Remembered, type Kind } from "@gemma/core";
-import { traceOf, traced } from "@gemma/core/internal.ts";
+import { grid, rises, traceOf, traced } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 212, height = 116, right = 198, came = 30, went = 72;
@@ -14,8 +14,7 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
   const numbers = shown.map(([, value]) => value).filter(value => typeof value === "number"), min = Math.min(0, ...numbers), max = Math.max(1, ...numbers);
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
-    for (let i = 0; i <= 8; i++) p.rect(left + (right - left) * i / 8, 13, 1, 76, "#253a3c");
-    for (let i = 0; i <= 4; i++) p.rect(left, 13 + i * 19, right - left, 1, "#253a3c");
+    grid(p, left, 13, right, 89);
     function channel(index: 1 | 2, center: number, color: string) {
       const y = (value: unknown) => {
         if (typeof value === "boolean") return center + (value ? -12 : 12);
@@ -37,7 +36,7 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
     channel(1, came, "cable");
     channel(2, went, "#ffda50");
     if (mode === "rise") {
-      const starts = shown.flatMap((row, i) => i && shown[i - 1][1] === false && row[1] === true ? [x(row[0])] : []);
+      const starts = shown.flatMap((row, i) => i && !shown[i - 1][1] && row[1] === true ? [x(row[0])] : []);
       const marks = starts.map((at, i) => {
         const room = Math.min(at - (starts[i - 1] ?? -Infinity), (starts[i + 1] ?? Infinity) - at);
         const r = Math.min(5, Math.round(45 * room) / 100);
@@ -52,7 +51,7 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
   });
 }
 
-export function detector<T>(name: string, shape: Kind<T>, fires: (now: unknown, before: unknown) => boolean, description: string, icon: string, mode: Mode = "change") {
+export function detector<T>(name: string, shape: Kind<T>, mode: Mode, description: string, icon: string) {
   const rise = mode === "rise", port = rise ? "trigger" : "value";
   return node({
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event"],
@@ -62,7 +61,7 @@ export function detector<T>(name: string, shape: Kind<T>, fires: (now: unknown, 
     },
     outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
     execute(given, last) {
-      const { hold } = given, value = given[port], before = last[port], fired = hold !== null && before !== undefined && fires(value, before);
+      const { hold } = given, value = given[port], before = last[port], fired = hold !== null && (rise ? rises(given, last, port) : before !== undefined && value !== before);
       const lasts = fired || last.pulse === true, now = lasts ? performance.now() / 1000 : 0, until: number = fired ? now + (hold as number) : last.until ?? 0, pulse = fired || lasts && now < until - 1e-9;
       if (value !== before || pulse !== last.pulse) traced(typeof value === "object" ? null : value, pulse);
       else traced();

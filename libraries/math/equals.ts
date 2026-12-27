@@ -1,4 +1,5 @@
-import { any, boolean, equalValues, input, node, output } from "@gemma/core";
+import { any, boolean, input, node, output } from "@gemma/core";
+import { equalValues } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 const width = 212, height = 88, y = height / 2, top = 19;

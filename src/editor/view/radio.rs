@@ -118,7 +118,7 @@ impl Snapshot {
     fn sender(&self, channel: &str) -> Option<&Node> {
         self.broadcasts
             .get(channel)
-            .and_then(|id| self.node(id))
+            .and_then(|(id, _)| self.node(id))
             .or_else(|| self.graph.sender(&self.interfaces, channel))
     }
 
@@ -131,7 +131,8 @@ impl Snapshot {
     }
 
     fn channel(&self, name: &str) -> Option<Channel> {
-        Some(self.sender(name)?.broadcast(name))
+        let spec = self.interfaces.get(&self.sender(name)?.id)?;
+        Some(spec.broadcast(name))
     }
 
     pub(super) fn channels(&self) -> impl Iterator<Item = Channel> {
@@ -141,9 +142,12 @@ impl Snapshot {
     }
 
     fn sent(&self, channel: &str) -> Option<&Endpoint> {
-        self.sender(channel)
-            .filter(|sender| sender.kind == TRANSMITTER)?;
-        self.routes.source(self.graph.feed(channel)?)
+        self.routes.source(self.graph.feed(self.sender(channel)?)?)
+    }
+
+    fn carried(&self, channel: &str) -> Option<&Shape> {
+        let given = self.sent(channel).and_then(|from| self.given(from));
+        given.or_else(|| Some(&self.broadcasts.get(channel)?.1))
     }
 
     fn given(&self, from: &Endpoint) -> Option<&Shape> {
@@ -177,10 +181,7 @@ impl Editor {
     }
 
     fn tone_of(&self, channel: &str) -> u32 {
-        let snapshot = &self.worker.snapshot;
-        let from = snapshot.sent(channel);
-        from.and_then(|from| snapshot.given(from))
-            .map_or(DEAD, tone)
+        self.worker.snapshot.carried(channel).map_or(DEAD, tone)
     }
 
     fn sign_of(&self, channel: &Channel) -> Sign {

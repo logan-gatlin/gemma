@@ -486,13 +486,14 @@ impl Want {
 
     pub fn takes(&self, spec: &Interface, output: &str) -> bool {
         let given = spec.outputs.get(output);
-        given.is_some_and(|given| {
-            let given = spec.meant(output, given, &self.shape);
-            !matches!(
-                fit(&self.shape, &given),
-                None | Some(Fit::Bends | Fit::Each | Fit::Turns)
-            )
-        })
+        given.is_some_and(|given| self.suits(&spec.meant(output, given, &self.shape)))
+    }
+
+    pub fn suits(&self, given: &Shape) -> bool {
+        !matches!(
+            fit(&self.shape, given),
+            None | Some(Fit::Bends | Fit::Each | Fit::Turns)
+        )
     }
 
     pub fn between<'a, K>(

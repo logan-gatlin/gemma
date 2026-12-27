@@ -1,18 +1,18 @@
-import { choice, color, gp, input, node, number, output, vector, type Color, type Pull, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
+import { choice, color, gp, input, node, number, output, vector, type Color, type Pull, type Sets, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
 import { dense, memo } from "@gemma/core/internal.ts";
 import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
 import { around, clip, fitBoard, glass, hairline, picture, plot, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { ellipse } from "./outlines.ts";
-import { grabbed, places, ramp, rgba, stopsSetting, tint } from "./stops.ts";
+import { band, grabbed, handlesSetting, ramp, rgba, stopsPort, tint, type Listed } from "./stops.ts";
 
 const { abs, hypot, max, round } = Math;
 const sample = { width: 212, height: 36 }, sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
 const example = ellipse({ width: 440, height: 440 });
 const parts = (n: number) => round(1000 * n) / 1000;
 interface Brush {
-  readonly gradient: "Linear" | "Radial"; readonly linear: Vector4; readonly radial: Vector4; readonly stops: Table<number>;
+  readonly gradient: "Linear" | "Radial"; readonly linear?: Vector4 | null; readonly radial?: Vector4 | null; readonly handles: Table<number>; readonly stops?: Listed;
   readonly cap: typeof caps[number]; readonly join: typeof joins[number];
 }
 interface Inks {
@@ -23,19 +23,19 @@ const lineOf = ({ gradient }: Pick<Brush, "gradient">) => gradient === "Linear" 
 const closed = (path: Path | null) => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
 
 function rod(config: Pick<Brush, "gradient" | "linear" | "radial">, path: Path) {
-  const [left, bottom, right, top] = recall(path)("box", boxOf), [x0, y0, x1, y1] = config[lineOf(config)];
+  const [left, bottom, right, top] = recall(path)("box", boxOf), ends = config[lineOf(config)];
+  if (!ends) return null;
+  const [x0, y0, x1, y1] = ends;
   const half = [(right - left) / 2, (top - bottom) / 2];
   const place = (x: number, y: number): Vector2 => [left + half[0] * (1 + x), bottom + half[1] * (1 + y)];
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
-const usedOf = (names: readonly string[], fills: Inks["fill"]) => names.filter((_, i) => fills[i]);
-
-function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[]) {
+function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[], title?: string) {
   const layer: { -readonly [K in keyof Sketch]: Sketch[K] } = { path }, colors = fill.filter(color => color != null).map(rgba);
   if (colors.length > 1 && closed(path)) {
-    const { from, to } = rod(config, path), at = places(config.stops, usedOf(names, fill));
-    layer.fill = { gradient: config.gradient, from, to, stops: colors.map((color, i) => [at[i], ...color]) };
+    const line = rod(config, path), shade = ramp(fill, names, config.handles, config.stops, { title });
+    if (line && shade) layer.fill = { gradient: config.gradient, from: line.from, to: line.to, stops: shade.colors.map((color, i) => [shade.stops[i], ...color]) };
   } else if (colors.length && closed(path)) layer.fill = colors[0];
   if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) layer.stroke = {
     paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
@@ -43,33 +43,37 @@ function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, das
   return drawings.from([layer]);
 }
 
-function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, stops }: NonNullable<ReturnType<typeof ramp>>) {
-  const line = lineOf(brush), { from, to, half } = rod(brush, path), a = view.at(from), b = view.at(to);
-  const x = b[0] - a[0], y = b[1] - a[1], length = hypot(x, y), last = used.length - 1;
-  const spots = stops.map(t => gp.within([a[0] + x * t, a[1] + y * t], sheet, 10));
+function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, stops: found }: NonNullable<ReturnType<typeof ramp>>) {
+  const line = lineOf(brush), held = brush[line], shape = rod(brush, path);
+  if (!held || !shape) return;
+  const { from, to, half } = shape, a = view.at(from), b = view.at(to), locked = !!typeOf(line);
+  const x = b[0] - a[0], y = b[1] - a[1], length = hypot(x, y), stops = brush.stops ? [0, 1] : found, last = stops.length - 1;
+  const spotAt = (t: number) => gp.within([a[0] + x * t, a[1] + y * t], sheet, 10), spots = stops.map(spotAt);
   if (line === "radial" && max(abs(a[0]), abs(a[1]), length) < 1e5) p.circle(...a, length, { stroke: "#1a202390" });
   for (const ends of clip([a, b], sheet)) p.path(ends, { stroke: "steel", width: 3.4 });
   spots.forEach((place, i) => {
     const change = memo(({ dx, dy }: Pull) => {
-      if (!dx && !dy) return { ends: brush[line], stops: brush.stops };
-      const forward = dx * x + dy * y, held = grabbed(spots, stops, i, forward, dx * y - dy * x);
-      if (held && held < last) {
-        const at = moved(stops[held], forward / length, 1 / length, { min: stops[held - 1], max: stops[held + 1] });
-        return { stops: { ...brush.stops, [used[held]]: at } };
+      if (!dx && !dy) return { ends: held, handles: brush.handles };
+      const forward = dx * x + dy * y, caught = grabbed(spots, stops, i, forward, dx * y - dy * x);
+      if (caught && caught < last) {
+        const at = moved(stops[caught], forward / length, 1 / length, { min: stops[caught - 1], max: stops[caught + 1] });
+        return { handles: { ...brush.handles, [used[caught]]: at } };
       }
-      const ends = [...brush[line]], k = held ? 2 : 0;
+      const ends = [...held], k = caught ? 2 : 0;
       [dx, -dy].forEach((way, axis) => {
         const reach = half[axis] * view.scale;
         if (!reach) return;
         const old = ends[k + axis];
         ends[k + axis] = moved(old, way, 1 / reach, { stops: [-1, 0, 1] });
-        if (!held && line === "radial") ends[2 + axis] += ends[axis] - old;
+        if (!caught && line === "radial") ends[2 + axis] += ends[axis] - old;
       });
       return { ends: ends.map(parts) };
     });
-    p.circle(...place, i && i < last ? 6.5 : 8, { fill: "handle", color: colors[i] });
-    p.circle(...place, 11, { cursor: "grab", id: used[i], onDrag: { [line]: pull => change(pull).ends, stops: pull => change(pull).stops } });
+    const inner = i > 0 && i < last, onDrag: Sets = { ...!locked && { [line]: pull => change(pull).ends }, ...!brush.stops && { handles: pull => change(pull).handles } };
+    p.circle(...place, inner ? 6.5 : locked ? 4 : 8, { fill: locked && !inner ? "cable" : "handle", color: brush.stops || locked && !inner ? undefined : colors[i] });
+    if (Object.keys(onDrag).length) p.circle(...place, 11, { cursor: "grab", id: used[i], onDrag });
   });
+  if (brush.stops) found.forEach((t, i) => p.circle(...spotAt(t), 5, { fill: colors[i].slice(0, 3), stroke: "cable", width: 2 }));
 }
 
 function shapeOf(path: Path | null) {
@@ -93,32 +97,36 @@ export default node({
   </svg>`,
   settings: {
     gradient: setting(choice("Linear", "Radial"), "Linear"),
-    linear: setting(vector(4), [-1, 0, 1, 0]),
-    radial: setting(vector(4), [0, 0, 1, 0]),
-    stops: stopsSetting,
+    handles: handlesSetting,
     cap: setting(choice(...caps), "Flat"),
     join: setting(choice(...joins), "Sharp"),
     square: setting(number(), null, "", { check: squareRule }),
   },
-  inputs: ({ dash }) => ({
-    path: input(path(), null, "The path to paint."),
-    fill: i => input(optional(color()), tint(i), "A color for the inside; two or more make a gradient."),
-    stroke: input(color(), [0, 0, 0], "The color of the outline."),
-    thickness: input(number({ min: 0 }), 8, "How thick the outline is."),
-    dash: input(vector(2, { min: 0 }), [0, 0], "How long the dashes and the gaps between them are."),
-    ...(typeOf("dash") !== undefined || Array.isArray(dash) && dash[1] > 0) && { dashOffset: input(number({ step: 5 }), 0, "How far the dashes are pushed along the outline.") },
-  }),
+  inputs({ dash, gradient }) {
+    const blends = Object.keys(typeOf<object>("fill") ?? {}).length > 1;
+    return {
+      path: input(path(), null, "The path to paint."),
+      fill: i => input(optional(color()), tint(i), "A color for the inside; two or more make a gradient."),
+      ...blends && gradient === "Linear" && { linear: input(vector(4), [-1, 0, 1, 0], "The start and the end of the gradient, from -1 to 1 across the path.") },
+      ...blends && gradient === "Radial" && { radial: input(vector(4), [0, 0, 1, 0], "The middle and the rim of the gradient, from -1 to 1 across the path.") },
+      ...blends && { stops: stopsPort },
+      stroke: input(color(), [0, 0, 0], "The color of the outline."),
+      thickness: input(number({ min: 0 }), 8, "How thick the outline is."),
+      dash: input(vector(2, { min: 0 }), [0, 0], "How long the dashes and the gaps between them are."),
+      ...(typeOf("dash") !== undefined || Array.isArray(dash) && dash[1] > 0) && { dashOffset: input(number({ step: 5 }), 0, "How far the dashes are pushed along the outline.") },
+    };
+  },
   outputs: { drawing: output(drawing(), "The painted path.") },
   execute(given) {
     const { path, fill } = given;
-    return path && { drawing: painted(dense(path), given, { ...given, fill: Object.values(fill) }, Object.keys(fill)) };
+    return path && { drawing: painted(dense(path), given, { ...given, fill: Object.values(fill) }, Object.keys(fill), "Fill") };
   },
   display(given, last) {
     const { fill, square } = given, preview = !typeOf("path") && given.path === null, path = preview ? example : dense(given.path);
     const names = Object.keys(fill), values = Object.values(fill), open = !!path && !closed(path);
     const size = fitBoard(sheet, path && boxOf(path), square), at = view(size);
     const result = preview ? painted(example, given, { ...given, fill: values, dashOffset: given.dashOffset ?? undefined }, names) : dense(last.drawing ?? null);
-    const shade = !open && ramp(values, names, given.stops);
+    const blends = values.length > 1, shade = !open && ramp(values, names, given.handles, given.stops), line = lineOf(given);
     const face = plot({ ...size, sheet: glass, picture: result && picture([result], sheet, at) }, p => {
       if (!path) return void p.show(null, 0, 0, sheet.width, sheet.height, { color: "#ffffff" });
       if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: "#e2e6e7", opacity: 0.55 });
@@ -129,6 +137,12 @@ export default node({
       column(
         shapeOf(preview ? null : path).ports({ input: "path" }),
         field("fill").opacity(open ? 0.55 : 1),
+        blends && field(line, { names: ["", "", "", ""] }),
+        blends && canvas(sample.width, 28, p => {
+          p.rect(0, 0, sample.width, 28, "glass");
+          if (shade) band(p, shade, 5, 5, sample.width - 10, 18);
+          else p.show(null, 8, 0, sample.width - 16, 28, { align: "end" });
+        }).ports({ input: "stops" }),
         field("stroke"),
         field("thickness", { step: 1 }), field("dash", { names: ["Length", "Gap"], step: 1 }),
         dashed && field("dashOffset"),

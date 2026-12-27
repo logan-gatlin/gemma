@@ -85,7 +85,6 @@ export interface Media {
   signal(): AbortSignal;
   delta(): number;
   glance(picture: PictureSource): Glance | null;
-  equalValues(a: unknown, b: unknown): boolean;
   read(address: "page:Area"): { readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly windowWidth: number; readonly windowHeight: number } | null;
   read(address: "page:Preferences"): { readonly dark: boolean; readonly calm: boolean } | null;
   read(address: "page:Scroll"): { readonly at: number; readonly end: number; readonly windowHeight: number; readonly sectionTop: number; readonly sectionHeight: number; readonly top: number; readonly height: number; readonly stick: number; readonly stickHeight: number } | null;
@@ -168,14 +167,9 @@ export interface Definition<S, I, O, R> {
   readonly tags?: readonly string[];
   readonly icon?: string;
   readonly accent?: string;
-
-  readonly saves?: boolean;
-  readonly ahead?: string;
   readonly settings?: S | ((values: Table<undefined>) => S);
-  readonly instead?: Table<readonly string[]>;
   readonly inputs?: I | ((values: Chosen<S> & Table<undefined>) => I);
   readonly outputs?: O | ((values: Config<S, I>) => O);
-  downloads?(): readonly { readonly file: string; readonly size: number }[];
   execute?: Execute<Arriving<S, I>, Last<S, I, O>, R> | Execute<Arriving<S, I>, Last<S, I, O>, Promise<R>> | Execute<Arriving<S, I>, Last<S, I, O>, AsyncGenerator<R | void, R | void, Arriving<S, I>>>;
     display?(given: Arriving<S, I>, last: Last<S, I, O>): Box;
 }

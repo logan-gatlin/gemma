@@ -50,7 +50,7 @@
     "sound-mix": {
       "kind": "sound-mix",
       "inputs": { "sound0": "tone.sound", "sound1": "tone-2.sound", "sound2": "tone-3.sound" },
-      "settings": { "levels": { "sound0": 0.64, "sound1": 0.28, "sound2": 0.48 } }
+      "settings": { "faders": { "sound0": 0.64, "sound1": 0.28, "sound2": 0.48 } }
     }
   }
 }

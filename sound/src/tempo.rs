@@ -1,6 +1,6 @@
 use super::{
     Sample,
-    kernel::{Kernel, REACH, WIDEST},
+    kernel::{WIDEST, reach, reader},
 };
 
 const BIN: usize = 96;
@@ -340,9 +340,8 @@ impl Rate {
             self.history.extend_from_slice(&input[input.len() - keep..]);
             return;
         }
-        let reach = Kernel::reach(step);
-        let kernel = Kernel::shared();
-        let output = (reach != REACH).then(|| kernel.output(reach));
+        let reach = reach(step);
+        let read = reader(reach);
         let mut place = self.position + self.history.len() as f64;
         if place < (reach - 1) as f64 {
             let first = self
@@ -364,11 +363,7 @@ impl Rate {
         while place < limit as f64 - 1e-8 && place as usize + reach < self.history.len() {
             let at = place as usize + 1;
             let taps = &self.history[at - reach..at + reach];
-            let part = place.fract();
-            send(match &output {
-                Some(read) => read(taps, part),
-                None => kernel.read(taps, part),
-            });
+            send(read(taps, place.fract()));
             made += 1;
             place = start + made as f64 * step;
         }

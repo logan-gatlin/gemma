@@ -1,6 +1,6 @@
 import { any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
-import { dense, clamp, memo, kindsOf, oneOf, traceOf, traced } from "@gemma/core/internal.ts";
-import { canvas, moved, travel, type Pen } from "@gemma/ui";
+import { dense, clamp, grid, memo, kindsOf, oneOf, traceOf, traced } from "@gemma/core/internal.ts";
+import { canvas, moved, travel } from "@gemma/ui";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
 
@@ -70,12 +70,6 @@ export function scaleOf(low: number, high: number): Vector2 {
   if (!(span > 1e-9 * Math.max(1, Math.abs(low), Math.abs(high)))) return [low - 1, high + 1];
   const step = gp.roundUp(span / 4);
   return [Math.floor(low / step + 1e-6) * step, Math.ceil(high / step - 1e-6) * step];
-}
-
-export function grid(p: Pen, left: number, top: number, right: number, bottom: number) {
-  const across = Array.from({ length: 5 }, (_, i) => `M${left} ${top + (bottom - top) * i / 4}H${right}`);
-  const up = Array.from({ length: 9 }, (_, i) => `M${left + (right - left) * i / 8} ${bottom}V${top}`);
-  p.path(across.join("") + up.join(""), { stroke: "faint", opacity: 0.4 });
 }
 
 type Row = readonly [x: number, target: Numbers, value: Numbers];

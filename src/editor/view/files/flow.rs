@@ -24,14 +24,10 @@ impl Command {
     pub fn name(self) -> &'static str {
         match self {
             Self::New => "New project",
-            Self::Open => "Open…",
             Self::Save => "Save",
-            Self::SaveAs => "Save As…",
-            Self::Export => "Export…",
-            Self::Close => "Close project",
-            Self::StartPage => "Start page",
-            Self::NextTab => "Next tab",
+            Self::SaveAs => "Save as",
             Self::Again => "Open again",
+            Self::Open | Self::Export | Self::Close | Self::StartPage | Self::NextTab => "",
         }
     }
 

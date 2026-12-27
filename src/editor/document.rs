@@ -23,7 +23,7 @@ mod variants;
 
 pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
-pub use groups::{LONGEST_NAME, TOO_FEW, dissolve};
+pub use groups::{LONGEST_NAME, TOO_FEW, dissolve, tidy};
 pub use refusal::{Misplaced, Refusal};
 
 pub const NODE_GONE: &str = "That node is gone.";

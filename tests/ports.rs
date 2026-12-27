@@ -374,3 +374,57 @@ fn types_have_the_name_of_their_function_and_groups_a_name_of_their_own() {
     let twice = "export default { settings: { row: setting(string(), 'hi') }, inputs: { row: () => input(optional(number()), 1) } }";
     assert!(engine.register_at("twice", twice, None).is_err());
 }
+
+#[test]
+fn a_result_of_several_kinds_fits_a_cable_before_its_input_has_one() {
+    let mut engine = engine(&[
+        (
+            "either",
+            "inputs: { x: input(union(string(), vector(4, { name: 'color' })), [1, 2, 3, 4]) },
+            outputs: () => ({ y: typeOf('x') ?? union(string(), vector(4, { name: 'color' })) }), execute: ({ x }) => ({ y: x })",
+        ),
+        ("word", &format!("inputs: {{ x: string() }}, {TOLD}")),
+        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
+        (
+            "some",
+            "settings: { v: setting(any(), 3) }, inputs: ({ v }) => ({ x: input(union(number(), array(boolean())), v) }),
+            outputs: () => ({ y: typeOf('x') ?? union(number(), array(boolean())) }), execute: ({ x }) => ({ y: x })",
+        ),
+        ("yes", &format!("inputs: {{ x: boolean() }}, {TOLD}")),
+        ("number", &format!("inputs: {{ x: number() }}, {TOLD}")),
+        GIVES,
+    ]);
+    for (v, kind, error) in [
+        (json!(3), "yes", "X needs true or false, but a number"),
+        (
+            json!([true, false]),
+            "number",
+            "X needs a number, but a list",
+        ),
+    ] {
+        let nodes = json!({
+            "s": {"kind": "some", "settings": {"v": v}},
+            "n": {"kind": kind, "inputs": {"x": "s.y"}},
+        });
+        let ran = engine.compile(&graph(nodes)).unwrap().run();
+        assert!(ran.unwrap_err().to_string().contains(error));
+    }
+    let nodes = json!({
+        "e": {"kind": "either"},
+        "p": {"kind": "place", "inputs": {"x": "e.y"}},
+    });
+    let told = ran(&mut engine, nodes, "p")["told"].clone();
+    assert_eq!(told, r#"{"x":[1,2,3]}"#);
+
+    let mut nodes = json!({
+        "s": {"kind": "gives", "settings": {"v": "hi", "of": {"type": "string"}}},
+        "e": {"kind": "either"},
+        "w": {"kind": "word", "inputs": {"x": "e.y"}},
+    });
+    let mut live = engine.live(&graph(nodes.clone())).unwrap();
+    live.refresh(&["w".to_owned()]).unwrap();
+    assert!(live.errors()["w"].starts_with("X needs text"));
+    nodes["e"]["inputs"] = json!({"x": "s.v"});
+    live.update(&graph(nodes)).unwrap();
+    assert_eq!(seen(&mut live, "w")["told"], r#"{"x":"hi"}"#);
+}

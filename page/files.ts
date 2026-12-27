@@ -1,5 +1,13 @@
+import type { Answer } from "../src/sound.ts";
 import { decoder, type Track } from "./decoder.ts";
 import type { Library } from "./reader.ts";
+
+class Refused extends Error {}
+const patience = 10_000;
+function refused(status: number, what: string) {
+  const reason = `${what} (${status})`;
+  return status === 408 || status === 429 || status >= 500 ? new Refused(reason) : new Error(reason);
+}
 
 function ranges(url: string, size: number) {
   const span = 131072, blocks = new Map<number, Uint8Array>();
@@ -14,15 +22,17 @@ function ranges(url: string, size: number) {
           const request = new XMLHttpRequest();
           request.open("GET", url, false);
           request.responseType = "arraybuffer";
+          request.timeout = patience;
           if (range) request.setRequestHeader("Range", `bytes=${start}-${end - 1}`);
-          request.send();
+          try { request.send(); } catch { throw new Refused("The server did not answer"); }
           return request;
         };
         const request = get(true), range = request.getResponseHeader("Content-Range");
         bytes = new Uint8Array(request.response);
         if (request.status !== 206 || bytes.length !== end - start || range && range !== `bytes ${start}-${end - 1}/${size}`) {
-          const full = request.status === 200 ? request : get(false);
-          if (full.status !== 200 || full.response?.byteLength !== size) throw new Error("The server did not return the requested sound");
+          const full = request.status === 206 || request.status === 416 ? get(false) : request;
+          if (full.status !== 200) throw refused(full.status, "The server did not return this sound");
+          if (full.response.byteLength !== size) throw new Error("The server returned another file for this sound");
           whole = new Uint8Array(full.response);
           blocks.clear();
           continue;
@@ -39,38 +49,47 @@ function ranges(url: string, size: number) {
   };
 }
 
-const modules = new Map<string, Promise<WebAssembly.Module>>(), files = new Map<string, Promise<ReturnType<typeof decoder>> | string>();
+interface File { readonly read: ReturnType<typeof ranges>; window?: ReturnType<typeof decoder>; reason?: string }
+const modules = new Map<string, Promise<WebAssembly.Module>>(), files = new Map<string, File>();
 let base: string, tracks: Library["tracks"];
-async function open(track: Track) {
-  const { decoder: name, file, size } = track;
-  let module = modules.get(name);
-  if (!module) {
-    modules.set(name, module = fetch(new URL(name, base)).then(async answer => {
-      if (!answer.ok || !answer.body) throw new Error("The sound decoder could not be loaded");
-      return WebAssembly.compile(await new Response(answer.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-    }));
-    module.catch(() => modules.delete(name));
-  }
-  return decoder(await module, track, ranges(new URL(encodeURIComponent(file), base).href, size));
+async function fetched(name: string) {
+  const failure = "The sound decoder could not be loaded", fail = () => { throw new Refused(failure); };
+  const answer = await fetch(new URL(name, base), { signal: AbortSignal.timeout(6 * patience) }).catch(fail);
+  if (!answer.ok) throw refused(answer.status, failure);
+  const file = await answer.blob().catch(fail);
+  try {
+    return await WebAssembly.compile(await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+  } catch { throw new Error("The server returned another file for the sound decoder"); }
 }
-onmessage = async ({ data }: MessageEvent<[string, Library["tracks"]] | [number, string, number]>) => {
-  if (data.length === 2) {
-    [base, tracks] = data;
+function load(name: string) {
+  let module = modules.get(name);
+  if (!module) modules.set(name, module = fetched(name).catch(error => {
+    if (error instanceof Refused) modules.delete(name);
+    throw error;
+  }));
+  return module;
+}
+const late = () => new Promise<never>((_, fail) => setTimeout(fail, patience, new Refused("The server did not answer")));
+async function answer(track: Track, index: number): Promise<Answer> {
+  let file = files.get(track.file);
+  if (!file) files.set(track.file, file = { read: ranges(new URL(encodeURIComponent(track.file), base).href, track.size) });
+  if (file.reason !== undefined) return { error: file.reason };
+  try {
+    file.window ??= decoder(await Promise.race([load(track.decoder), late()]), track, file.read);
+    return { samples: file.window(index) };
+  } catch (error) {
+    file.window = undefined;
+    const reason = error instanceof Error ? error.message : String(error);
+    if (error instanceof Refused) return { error: reason, again: true };
+    return { error: file.reason = reason };
+  }
+}
+onmessage = async ({ data }: MessageEvent<[string, Library["tracks"] | number]>) => {
+  const [first, second] = data;
+  if (typeof second !== "number") {
+    [base, tracks] = [first, second];
     return;
   }
-  const [id, path, index] = data, track = tracks[path];
-  if (typeof track === "string") return postMessage([id, track]);
-  try {
-    let read = files.get(track.file);
-    if (typeof read === "string") return postMessage([id, read]);
-    if (!read) files.set(track.file, read = open(track));
-    const window = await read;
-    if (files.get(track.file) !== read) return postMessage([id, files.get(track.file)]);
-    const samples = window(index);
-    postMessage([id, samples], { transfer: [samples.buffer] });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    files.set(track.file, reason);
-    postMessage([id, reason]);
-  }
+  const said = await answer(tracks[first] as Track, second);
+  postMessage(said, { transfer: said.samples ? [said.samples.buffer] : [] });
 };

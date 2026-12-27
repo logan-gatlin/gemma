@@ -9,6 +9,10 @@
     },
     "key": { "settings": { "control": "Key A", "value": 1 } }
   },
+  "measure-page": {
+    "phone": { "settings": { "preview": "Phone" } },
+    "own": { "settings": { "preview": "Own", "ownPosition": [240, -90] } }
+  },
   "notes": {
     "learning": {},
     "keyboard": { "settings": { "keyboard": "Notes on Blue Keys" } },
@@ -164,16 +168,6 @@
     }
   },
   "pointer": { "corner": { "settings": { "position": [760, 320] } } },
-  "page-area": {
-    "phone": {
-      "settings": {
-        "size": [1170, 1560],
-        "position": [0, 180],
-        "window": [1170, 2532],
-        "density": 3
-      }
-    }
-  },
   "page-in": {
     "named": { "settings": { "name": "camera distance", "otherwise": 420 } },
     "wired": {
@@ -202,6 +196,6 @@
       }
     }
   },
-  "preferences": { "dark": { "settings": { "dark": true, "lessMotion": true } } },
-  "scroll": { "middle": { "settings": { "page": 0.42 } } }
+  "scroll": { "middle": { "settings": { "page": 0.42 } } },
+  "visitor-preferences": { "dark": { "settings": { "colors": "Dark", "motion": "Reduced" } } }
 }

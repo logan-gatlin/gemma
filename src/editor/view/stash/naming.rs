@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::editor::disk::apart;
-use crate::editor::document::channel_name;
+use crate::editor::document::{channel_name, tidy};
 use crate::editor::packages::{module_path, module_stands};
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
@@ -12,12 +12,12 @@ use crate::editor::stash::{
 };
 use crate::editor::tabs::TabEvent;
 use crate::editor::view::{
-    files::{NameSeat, UNREADABLE},
+    files::{self, NameSeat, UNREADABLE},
     popup::Face,
     radio::Ask,
 };
 use gpui::{Entity, EntityId};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::input::{Input, InputState};
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
@@ -34,6 +34,7 @@ enum Goal {
     Folder(PathBuf),
     Package(Want, String, Option<String>),
     Channel(Ask, String),
+    Take(String),
 }
 
 enum Made {
@@ -62,6 +63,7 @@ impl Naming {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
             Goal::Channel(_, id) => snapshot.declared_channel(id).is_some(),
+            Goal::Take(id) => snapshot.interfaces.contains_key(id),
             _ => true,
         }
     }
@@ -220,6 +222,25 @@ impl Editor {
         }
     }
 
+    pub(in crate::editor::view) fn name_length(
+        &mut self,
+        id: String,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let length = files::length(self.film_length());
+        self.open_naming(Goal::Take(id), length, at, window, cx);
+    }
+
+    fn stretch_take(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(naming) = self.naming() {
+            naming
+                .field
+                .update(cx, |field, cx| files::stretch(field, longer, window, cx));
+        }
+    }
+
     fn open_naming(
         &mut self,
         goal: Goal,
@@ -232,6 +253,7 @@ impl Editor {
             Goal::Package(want, ..) => want.hint(),
             Goal::Channel(Ask::About, _) => "Description",
             Goal::Channel(Ask::Category, _) => "New category",
+            Goal::Take(_) => "10 s",
             _ => "Name",
         };
         let field = cx.new(|cx| line_input(window, cx).default_value(name.clone()));
@@ -240,12 +262,7 @@ impl Editor {
             field.select_all(window, cx);
         });
         cx.observe(&field, |_, _, cx| cx.notify()).detach();
-        cx.subscribe(&field, |this, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.foresee(false, cx);
-            }
-        })
-        .detach();
+        on_change(&field, window, cx, |this, _, cx| this.foresee(false, cx));
         let notes = match &goal {
             Goal::Package(Want::Dependency, ..) => {
                 vec!["Its code runs on this computer. Add only what you trust.".into()]
@@ -375,7 +392,9 @@ impl Editor {
                 let Some(naming) = self.naming() else {
                     return false;
                 };
-                if let Goal::Save { mains, at, .. } = &mut naming.goal {
+                if let Goal::Take(_) = naming.goal {
+                    self.stretch_take(key == "up", window, cx);
+                } else if let Goal::Save { mains, at, .. } = &mut naming.goal {
                     let n = mains.len();
                     *at = (*at + if key == "up" { n - 1 } else { 1 }) % n;
                     naming.hover = None;
@@ -453,7 +472,10 @@ impl Editor {
         let naming = self.naming();
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
-            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
+            let foreign = matches!(
+                naming.goal,
+                Goal::Package(Want::Dependency, ..) | Goal::Take(_)
+            );
             let about = matches!(naming.goal, Goal::Channel(Ask::About | Ask::Category, _));
             let new = naming.old.is_none() && !foreign;
             let new = new && !naming.waits;
@@ -485,9 +507,12 @@ impl Editor {
             }
             Goal::Channel(ask, id) => {
                 let (ask, id) = (*ask, id.clone());
-                let graph = &self.worker.snapshot.graph;
+                let now = &self.worker.snapshot;
                 let text = match ask {
-                    Ask::Name => channel_name(graph, &self.worker.snapshot.interfaces, &id, &text)?,
+                    Ask::Name => {
+                        channel_name(&now.graph, &now.interfaces, &now.broadcasts, &id, &text)?
+                    }
+                    Ask::Category => tidy(&text),
                     _ => text,
                 };
                 self.tell_channel(&id, |channel| match ask {
@@ -496,6 +521,14 @@ impl Editor {
                     _ => channel.category = text,
                 });
                 self.shut_popup(window, cx);
+                return Ok(None);
+            }
+            Goal::Take(id) => {
+                let id = id.clone();
+                let seconds = files::seconds(&text);
+                let seconds = seconds.ok_or("Give a length, such as 10 s or 1:30.")?;
+                self.shut_popup(window, cx);
+                self.save_take(id, seconds, cx);
                 return Ok(None);
             }
             Goal::Rename(thing) => {
@@ -767,7 +800,12 @@ impl Editor {
             let kind = self.definition(id);
             kind.map_or(String::new(), |kind| kind.metadata.name.clone())
         };
+        let take = match &naming.goal {
+            Goal::Take(id) => self.take_for(id),
+            _ => None,
+        };
         let (heading, choice) = match &naming.goal {
+            Goal::Take(_) => (take.as_ref().map(|(title, _)| (*title).to_owned()), None),
             Goal::Rename(_) | Goal::Channel(Ask::Name | Ask::About, _) => (None, None),
             Goal::Channel(_, id) => (None, Some(self.category_list(id, naming, cx))),
             Goal::Folder(_) => (Some("New folder".into()), None),
@@ -822,7 +860,7 @@ impl Editor {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
             Goal::Channel(Ask::Name, _) => "Rename",
-            Goal::Channel(..) => "Save",
+            Goal::Channel(..) | Goal::Take(_) => "Save",
             Goal::Folder(_) => "Make",
             Goal::Package(want, ..) => want.verb(),
             Goal::Save { .. } if naming.old.is_some() => "Replace",
@@ -844,11 +882,23 @@ impl Editor {
             icon_button("folder.svg", 14., INK, cx, browse).mr(px(-7.))
         }));
         let submit = submit.h(px(FIELD));
+        let steps = [("−", false), ("+", true)].map(|(text, longer)| {
+            let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.stretch_take(longer, window, cx);
+            };
+            button(text, CREASE, cx, press).size(px(FIELD)).px_0()
+        });
+        let steps = take.is_some().then_some(steps).into_iter().flatten();
+        let file = take.map(|(_, file)| match file.is_absolute() {
+            true => files::full(&file, files::user_folder().as_deref()),
+            false => "The cable at File names the file.".into(),
+        });
         wide_slip(320.)
             .p(px(12.))
             .children(heading.map(|heading: String| headline(heading).px(px(6.))))
             .children(choice)
-            .child(row().gap(px(8.)).child(field).child(submit))
+            .children(file.map(|file| said(file).px(px(6.))))
+            .child(row().gap(px(8.)).child(field).children(steps).child(submit))
             .children(naming.notes.iter().map(|text| said(text).px(px(6.))))
             .children(taken.map(|text| warning(text).px(px(6.))))
             .id("naming")

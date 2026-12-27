@@ -94,8 +94,7 @@ pub extern "C" fn open(
             chain,
             ..Index::default()
         }),
-        reader: Default::default(),
-        shelf: Default::default(),
+        reader: None,
     }));
 }
 
@@ -118,9 +117,9 @@ pub extern "C" fn index(kind: u32, a: f64, b: f64) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn window(index: u32) {
-    FILE.with_borrow(|file| {
+    FILE.with_borrow_mut(|file| {
         let mut bytes = Vec::new();
-        match file.as_ref().unwrap().window(index, &mut bytes) {
+        match file.as_mut().unwrap().window(index, &mut bytes) {
             Ok(()) => unsafe { samples(bytes.as_ptr(), bytes.len()) },
             Err(e) => unsafe { error(e.as_ptr(), e.len()) },
         }

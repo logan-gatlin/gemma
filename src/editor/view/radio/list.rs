@@ -1,7 +1,7 @@
 use super::*;
 use crate::editor::{stash::Saved, view::popup::Face};
 use gpui::{Entity, ScrollHandle};
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::InputState;
 
 const WIDTH: f32 = 700.;
 const TALL: f32 = 430.;
@@ -91,15 +91,12 @@ impl Editor {
         self.drop_all();
         let search = cx.new(|cx| line_input(window, cx));
         search.update(cx, |search, cx| search.focus(window, cx));
-        cx.subscribe(&search, |this, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                if let Some(list) = this.channels_mut() {
-                    list.mark = None;
-                }
-                cx.notify();
+        on_change(&search, window, cx, |this, _, cx| {
+            if let Some(list) = this.channels_mut() {
+                list.mark = None;
             }
-        })
-        .detach();
+            cx.notify();
+        });
         let list = Channels {
             target,
             search,
@@ -123,7 +120,7 @@ impl Editor {
                 None => name,
             }
         });
-        let shape = source.and_then(|from| snapshot.given(from));
+        let shape = snapshot.carried(&channel.name);
         let category = || {
             let kind = &snapshot.node(&source?.node)?.kind;
             let stem = &self.worker.library.get(kind)?.stem;
@@ -272,9 +269,16 @@ impl Editor {
         let want = self.wanted().filter(|_| self.laid.is_some());
         let fits = |channel: &Channel| {
             want.as_ref().is_none_or(|want| {
-                let from = snapshot.sent(&channel.name);
-                let from = from.and_then(|from| Some((from, snapshot.interfaces.get(&from.node)?)));
-                from.is_some_and(|(from, spec)| want.takes(spec, &from.port))
+                let sent = || {
+                    let from = snapshot.sent(&channel.name)?;
+                    Some((snapshot.interfaces.get(&from.node)?, from))
+                };
+                match sent() {
+                    Some((spec, from)) => want.takes(spec, &from.port),
+                    None => snapshot
+                        .carried(&channel.name)
+                        .is_some_and(|given| want.suits(given)),
+                }
             })
         };
         let channels = snapshot.channels().filter(fits);
@@ -283,8 +287,8 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn sent_to(&self, saved: &Saved) -> Option<&Shape> {
-        let snapshot = &self.worker.snapshot;
-        snapshot.given(snapshot.sent(&saved.channel.as_ref()?.name)?)
+        let channel = saved.channel.as_ref()?;
+        self.worker.snapshot.carried(&channel.name)
     }
 
     pub(in crate::editor::view) fn channel_sign(&self, saved: &Saved) -> Option<Sign> {

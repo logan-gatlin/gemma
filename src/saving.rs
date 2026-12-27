@@ -8,7 +8,10 @@ use exr::{
     math::Vec2,
     prelude::f16,
 };
-use gemma::{Interrupt, Picture, project, sound::Sample};
+use gemma::{
+    Interrupt, Picture, project,
+    sound::{RATE, Sample},
+};
 use gemma_shared::{Wary, calm, system, watch};
 use image::{
     ExtendedColorType, GrayImage, ImageEncoder as _, Luma,
@@ -32,7 +35,6 @@ use std::{
 use tempfile::TempPath;
 
 pub type Failure = Box<dyn Error>;
-pub const RATE: u32 = 48_000;
 
 const LARGEST: u32 = 32768;
 const HEAVIEST: usize = (1 << 28) - 4;

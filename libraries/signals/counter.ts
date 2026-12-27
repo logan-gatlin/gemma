@@ -1,4 +1,5 @@
 import { boolean, input, node, number, output, optional } from "@gemma/core";
+import { rises } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 export default node({
@@ -13,8 +14,8 @@ export default node({
     reset: input(optional(boolean()), false, "Goes back to 0 and stays there while this is on."),
   },
   outputs: { total: output(number(), "The count so far.") },
-  execute({ trigger, reset }, { trigger: before, total }) {
-    return { total: reset ? 0 : (total ?? 0) + (trigger && before === false ? 1 : 0) };
+  execute(given, last) {
+    return { total: given.reset ? 0 : (last.total ?? 0) + Number(rises(given, last, "trigger")) };
   },
   display: ({ trigger, reset }, { total }) => plate(canvas(180, 80, p => {
     p.show(trigger ?? false, 0, 0, 36, 34);

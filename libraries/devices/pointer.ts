@@ -1,5 +1,5 @@
 import { boolean, node, output, vector, read, type Vector2, setting } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { clamp, grid } from "@gemma/core/internal.ts";
 import { canvas, plate, readout } from "@gemma/ui";
 
 const width = 216, height = 130, edge = 10, w = width - 2 * edge, h = height - 2 * edge, screen: Vector2 = [1920, 1080];
@@ -26,8 +26,7 @@ export default node({
     const cx = width / 2 + clamp(x / wide, -0.5, 0.5) * w, cy = height / 2 - clamp(y / high, -0.5, 0.5) * h;
     const pad = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
-      for (let i = 0; i <= 8; i++) p.path(`M${edge + w * i / 8} ${edge}v${h}`, { stroke: "faint", opacity: 0.45 });
-      for (let i = 0; i <= 4; i++) p.path(`M${edge} ${edge + h * i / 4}h${w}`, { stroke: "faint", opacity: 0.45 });
+      grid(p, edge, edge, width - edge, height - edge);
       p.path(`M${cx} ${edge}v${h}M${edge} ${cy}h${w}`, { stroke: "cable", opacity: 0.65 });
       p.circle(cx, cy, outputs.pressed ? 8 : 6, "cable");
     }).cursor("crosshair").onDrag({

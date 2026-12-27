@@ -27,7 +27,7 @@ use folder::{Kind, Left, Listing, Reader, Sieve};
 use futures::{StreamExt as _, channel::mpsc};
 pub(super) use goods::PRINT;
 use gpui::{ClickEvent, Focusable as _};
-use gpui_component::input::{self, InputEvent};
+use gpui_component::input;
 use places::{Place, around, twins};
 pub(in crate::editor::view) use sleeve::Berth;
 use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
@@ -38,9 +38,6 @@ use std::{
     sync::{Arc, Mutex, PoisonError, Weak},
 };
 
-const LENGTHS: [f64; 14] = [
-    1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
-];
 const MORE: f32 = 46.;
 const CHOOSE: f32 = 390.;
 const NAME: f32 = 150.;
@@ -66,8 +63,18 @@ const PICTURES: [&str; 11] = [
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
+pub(in crate::editor::view) fn stretch(
+    field: &mut InputState,
+    longer: bool,
+    window: &mut Window,
+    cx: &mut Context<InputState>,
+) {
+    if let Some(next) = names::next_length(&field.value(), longer) {
+        field.set_value(next, window, cx);
+    }
+}
+
 pub(in crate::editor) enum BrowserEvent {
-    Record(String, f64),
     Pick(PathBuf),
     Put(Put),
     NewFolder(PathBuf, String, Pos),
@@ -149,7 +156,6 @@ fn equivalent_file_choices_remember_the_same_folder() {
 pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
-    take: Option<String>,
     vast: bool,
     text: String,
     name: String,
@@ -262,18 +268,12 @@ fn load(
 impl Browser {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| line_input(window, cx));
-        cx.subscribe_in(&input, window, |this, _, e: &InputEvent, window, cx| {
-            if matches!(e, InputEvent::Change) {
-                this.typed(window, cx);
-            }
-        })
-        .detach();
+        on_change(&input, window, cx, Self::typed);
         let length = cx.new(|cx| line_input(window, cx));
         cx.observe(&length, |_, _, cx| cx.notify()).detach();
         Self {
             input,
             length,
-            take: None,
             vast: false,
             text: String::new(),
             name: String::new(),
@@ -361,26 +361,7 @@ impl Browser {
         cx.notify();
     }
 
-    pub(super) fn begin_take(
-        &mut self,
-        id: String,
-        length: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.rest();
-        self.take = Some(id);
-        self.vast = false;
-        self.length.update(cx, |field, cx| {
-            field.set_value(length, window, cx);
-            field.focus(window, cx);
-            field.select_all(window, cx);
-        });
-        cx.notify();
-    }
-
     pub(super) fn unload(&mut self) {
-        self.take = None;
         (self.weighing, self.held, self.goods) = (None, None, None);
     }
 
@@ -427,7 +408,7 @@ impl Browser {
             Errand::File => "Choose a file",
             Errand::Folder => "Choose a folder",
             Errand::Package => "Choose a package",
-            Errand::Picture => "Save a picture",
+            Errand::Picture => "Save picture",
             Errand::Film => "Save silent film",
             Errand::Show => "Program",
             Errand::Page => "Web page",
@@ -508,17 +489,8 @@ impl Browser {
     }
 
     fn stretch(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let mut lengths = LENGTHS.into_iter();
-        let next = match (self.seconds(cx), longer) {
-            (None, _) => Some(10.),
-            (Some(now), true) => lengths.find(|length| *length > now),
-            (Some(now), false) => lengths.rfind(|length| *length < now),
-        };
-        if let Some(next) = next {
-            let text = names::length(next);
-            self.length
-                .update(cx, |field, cx| field.set_value(text, window, cx));
-        }
+        self.length
+            .update(cx, |field, cx| stretch(field, longer, window, cx));
     }
 
     fn change_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -788,12 +760,7 @@ impl Browser {
     }
 
     pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
-        let field = if self.take.is_some() {
-            &self.length
-        } else {
-            &self.input
-        };
-        window.focus(&field.focus_handle(cx), cx);
+        window.focus(&self.input.focus_handle(cx), cx);
     }
 
     fn at(&self) -> Option<usize> {
@@ -994,15 +961,6 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.take.is_some() {
-            if !matches!(stroke.key.as_str(), "enter" | "return") {
-                return false;
-            }
-            if !held {
-                self.record(cx);
-            }
-            return true;
-        }
         let command = stroke.modifiers.secondary(cx);
         let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
@@ -1490,46 +1448,6 @@ impl Browser {
             .child(step("−", false))
             .child(step("+", true))
             .children(vast)
-    }
-
-    fn record(&self, cx: &mut Context<Self>) {
-        if let (Some(id), Some(seconds)) = (&self.take, self.seconds(cx)) {
-            cx.emit(BrowserEvent::Record(id.clone(), seconds));
-        }
-    }
-
-    pub(super) fn take_layer(&self, cx: &Context<Self>) -> Option<Div> {
-        self.take.as_ref()?;
-        let save = match self.seconds(cx) {
-            None => idle("Save"),
-            Some(_) => key("Save", cx, |this: &mut Self, _, cx| this.record(cx)),
-        };
-        let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
-        let controls = row()
-            .occlude()
-            .p(px(16.))
-            .gap(px(12.))
-            .rounded(px(20.))
-            .bg(rgb(palette::CREAM))
-            .text_color(rgb(INK))
-            .child(self.duration(true, cx))
-            .child(save)
-            .child(leave.size(px(28.)));
-        let away = div().absolute().inset_0().occlude().on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|_, _, _, cx| {
-                cx.stop_propagation();
-                cx.emit(BrowserEvent::Leave);
-            }),
-        );
-        Some(
-            row()
-                .absolute()
-                .inset_0()
-                .justify_center()
-                .child(away)
-                .child(controls),
-        )
     }
 
     fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {

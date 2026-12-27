@@ -1,6 +1,6 @@
-import { any, array, equalValues, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
+import { any, array, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
 import { canvas, plate, words, type Pen } from "@gemma/ui";
-import { dense, column, clamp } from "@gemma/core/internal.ts";
+import { dense, column, clamp, equalValues } from "@gemma/core/internal.ts";
 import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 const width = 296, bar = 32, pitch = 27, rows = 7, strip = 51, lane = 24;

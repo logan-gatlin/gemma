@@ -15,14 +15,13 @@ use std::{
     io::{Cursor, Read, Seek, SeekFrom},
     ops::RangeInclusive,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 #[cfg(not(target_family = "wasm"))]
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::{LazyLock, Weak},
 };
 use symphonia::core::{
     codecs::audio::{
@@ -47,7 +46,6 @@ use web::Version;
 
 pub const CHUNK: usize = 1 << 14;
 pub const APRON: usize = 64;
-const KEPT: usize = if cfg!(target_family = "wasm") { 1 } else { 48 };
 const NEAR: i64 = 1 << 17;
 const BROKEN: &str = "Gemma could not read the sound";
 const SHORT: &str = "The sound ends sooner than the file says";
@@ -59,8 +57,6 @@ const RATES: RangeInclusive<u32> = 1_000..=1_536_000;
 const LONGEST: u64 = 1 << 20;
 const COLUMNS: usize = 512;
 const STRANGE: &str = "This file is not a sound that Gemma can read. Use a WAV, FLAC or MP3";
-
-type Chunk = Arc<[Sample]>;
 
 enum Decoder {
     Usual(Box<dyn AudioDecoder>),
@@ -94,7 +90,7 @@ impl Decoder {
 }
 
 #[cfg(not(target_family = "wasm"))]
-#[derive(Clone, Eq, Hash, PartialEq)]
+#[derive(Clone)]
 struct Version {
     path: PathBuf,
     stamp: Stamp,
@@ -898,12 +894,6 @@ pub fn decode(bytes: &'static [u8]) -> Result<Arc<[Sample]>, String> {
     Ok(reader.blocks.into_iter().flat_map(|(_, v)| v).collect())
 }
 
-#[derive(Default)]
-struct Shelf {
-    chunks: HashMap<u32, (Chunk, u64)>,
-    turn: u64,
-}
-
 pub struct Recording {
     pub rate: u32,
     pub frames: u64,
@@ -912,23 +902,12 @@ pub struct Recording {
     index: Arc<Index>,
     origin: i64,
     until: i64,
-    reader: Mutex<Option<Reader>>,
-    shelf: Mutex<Shelf>,
-}
-
-pub type Opened = Result<Arc<Recording>, String>;
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    reader: Option<Reader>,
 }
 
 impl Recording {
     #[cfg(not(target_family = "wasm"))]
-    pub fn open(path: &Path) -> Opened {
-        static OPEN: LazyLock<Mutex<HashMap<Version, Weak<Recording>>>> =
-            LazyLock::new(Mutex::default);
+    pub fn open(path: &Path) -> Result<Self, String> {
         if !path.metadata().map_err(|e| reason(&e))?.is_file() {
             return Err("This is not a file".into());
         }
@@ -936,19 +915,11 @@ impl Recording {
             path: path.to_owned(),
             stamp: Stamp::of(path).ok_or(CHANGED)?,
         };
-        if let Some(known) = lock(&OPEN).get(&version).and_then(Weak::upgrade) {
-            return Ok(known);
-        }
-        let recording = Self::load(&version, false)
-            .or_else(|error| Self::load(&version, true).map_err(|_| error))?;
-        let mut open = lock(&OPEN);
-        open.retain(|_, recording| recording.strong_count() > 0);
-        open.insert(version, Arc::downgrade(&recording));
-        Ok(recording)
+        Self::load(&version, false).or_else(|error| Self::load(&version, true).map_err(|_| error))
     }
 
     #[cfg(not(target_family = "wasm"))]
-    fn load(version: &Version, linear: bool) -> Opened {
+    fn load(version: &Version, linear: bool) -> Result<Self, String> {
         let mut index = Index {
             linear,
             ..Index::default()
@@ -977,7 +948,7 @@ impl Recording {
             }
             reader.drop_before(0);
         }
-        let recording = Arc::new(Self {
+        let mut recording = Self {
             rate,
             frames: length,
             seconds: picture.unwrap_or(frames as f64 / f64::from(rate)),
@@ -985,9 +956,8 @@ impl Recording {
             index: Arc::new(index),
             origin,
             until,
-            reader: Mutex::new(Some(reader)),
-            shelf: Mutex::default(),
-        });
+            reader: Some(reader),
+        };
         recording.read(0)?;
         recording.check()?;
         Ok(recording)
@@ -996,7 +966,8 @@ impl Recording {
     #[cfg(not(target_family = "wasm"))]
     pub fn page(&self) -> serde_json::Value {
         use symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
-        let kind = lock(&self.reader)
+        let kind = self
+            .reader
             .as_ref()
             .map(|r| (r.format.format_info().format, r.codec));
         let decoder = match kind {
@@ -1020,10 +991,6 @@ impl Recording {
         })
     }
 
-    pub fn last(&self) -> u32 {
-        (self.frames.saturating_sub(1) / CHUNK as u64) as u32
-    }
-
     pub fn warning(&self) -> Option<&'static str> {
         self.index.warning.get().copied()
     }
@@ -1044,55 +1011,28 @@ impl Recording {
         })
     }
 
-    pub fn window(&self, index: u32, bytes: &mut Vec<u8>) -> Result<(), String> {
+    pub fn window(&mut self, index: u32, bytes: &mut Vec<u8>) -> Result<(), String> {
         bytes.clear();
         if u64::from(index) * CHUNK as u64 >= self.frames {
             return Err("This window is outside the sound".into());
         }
-        let chunk = self.read(index)?;
+        let frames = self.read(index)?;
         self.check()?;
-        bytes.reserve(size_of_val(&*chunk));
-        for value in chunk.as_flattened() {
+        bytes.reserve(size_of_val(&*frames));
+        for value in frames.as_flattened() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         Ok(())
     }
 
-    fn ready(&self, index: u32) -> Option<Chunk> {
-        let shelf = &mut *lock(&self.shelf);
-        shelf.turn += 1;
-        let (chunk, used) = shelf.chunks.get_mut(&index)?;
-        *used = shelf.turn;
-        Some(chunk.clone())
-    }
-
-    fn read(&self, index: u32) -> Result<Chunk, String> {
-        let mut reader = lock(&self.reader);
-        if let Some(chunk) = self.ready(index) {
-            return Ok(chunk);
-        }
-        let from = i64::from(index) * CHUNK as i64;
-        let mut cursor = match reader.take() {
-            Some(cursor) => cursor,
+    fn read(&mut self, index: u32) -> Result<Box<[Sample]>, String> {
+        let from = i64::from(index) * CHUNK as i64 - APRON as i64;
+        let mut reader = match self.reader.take() {
+            Some(reader) => reader,
             None => self.index.reader(&self.version, self.origin)?,
         };
-        let frames = cursor.window(self, from - APRON as i64)?;
-        *reader = Some(cursor);
-        drop(reader);
-        let chunk = Chunk::from(frames);
-        let shelf = &mut *lock(&self.shelf);
-        shelf.turn += 1;
-        shelf.chunks.insert(index, (chunk.clone(), shelf.turn));
-        while shelf.chunks.len() > KEPT {
-            let idle = shelf
-                .chunks
-                .iter()
-                .filter(|(index, (chunk, _))| **index > 0 && Arc::strong_count(chunk) == 1);
-            let Some(oldest) = idle.min_by_key(|(_, (_, used))| *used).map(|(i, _)| *i) else {
-                break;
-            };
-            shelf.chunks.remove(&oldest);
-        }
-        Ok(chunk)
+        let frames = reader.window(self, from)?;
+        self.reader = Some(reader);
+        Ok(frames)
     }
 }

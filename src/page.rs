@@ -112,6 +112,10 @@ struct Made {
     broken: BTreeMap<String, String>,
 }
 
+fn perhaps(shape: &Shape) -> bool {
+    shape.is_picture() || matches!(shape, Shape::Any)
+}
+
 fn drawn<'a>(interfaces: &'a Interfaces, node: &str) -> Option<&'a String> {
     let mut outputs = interfaces.get(node)?.outputs.iter();
     let drawn = outputs.find(|(_, shape)| shape.is_picture());
@@ -124,7 +128,7 @@ pub fn picture(graph: &Graph, interfaces: &Interfaces) -> Result<Option<Endpoint
         let node = graph.nodes.iter().find(|node| node.id == wire.to.node)?;
         let from = routes.source(&wire.from).filter(|_| node.kind == SCREEN)?;
         let shape = interfaces.get(&from.node)?.outputs.get(&from.port)?;
-        shape.is_picture().then(|| from.clone())
+        perhaps(shape).then(|| from.clone())
     });
     if screen.is_some() {
         return Ok(screen);
@@ -132,7 +136,7 @@ pub fn picture(graph: &Graph, interfaces: &Interfaces) -> Result<Option<Endpoint
     let mut best = None;
     for node in &graph.nodes {
         if let Some(port) = drawn(interfaces, &node.id) {
-            let behind = graph.feeding([&*node.id])?.len();
+            let behind = graph.feeding(interfaces, [&*node.id])?.len();
             if best.as_ref().is_none_or(|(most, _)| behind > *most) {
                 let (node, port) = (node.id.clone(), port.clone());
                 best = Some((behind, Endpoint { node, port }));
@@ -149,22 +153,19 @@ fn record(
     graph: &Graph,
     folder: &Path,
 ) -> Result<(Recorded, Vec<Trouble>), Failure> {
-    let ahead = graph.nodes.iter().filter(|node| {
+    let ahead = |node: &gemma::Node| {
         let port = engine
             .metadata(&node.kind)
             .and_then(|kind| kind.ahead.as_ref());
         let mut wires = graph.connections.iter();
         port.is_some_and(|port| wires.any(|wire| wire.to.node == node.id && wire.to.port == *port))
-    });
-    let ahead: Vec<_> = ahead.map(|node| &*node.id).collect();
+    };
     let (mut recorded, mut notes) = (Recorded::new(), vec![]);
-    if ahead.is_empty() {
+    if !graph.nodes.iter().any(ahead) {
         return Ok((recorded, notes));
     }
-    let apart = graph.clone().only(&graph.feeding(ahead)?);
-    let made = engine
-        .compile_loosely(&apart)
-        .and_then(|mut plan| plan.recordings());
+    let made = engine.compile_loosely(graph);
+    let made = made.and_then(|mut plan| plan.recordings());
     let title = |id: &str| {
         let node = graph.nodes.iter().find(|node| node.id == id);
         let name = node.and_then(|node| engine.name(&node.kind));
@@ -183,7 +184,14 @@ fn record(
                         fs::write(&file, bytes)?;
                         recorded.insert(id, file);
                     }
-                    Err(moves) => {
+                    Err((by, Some(fault))) => {
+                        let (own, other) = (title(&id), title(&by));
+                        notes.push(Trouble {
+                            card: Some(by),
+                            text: format!("{own} is not worked out beforehand, because {other} failed. {fault}"),
+                        });
+                    }
+                    Err((moves, None)) => {
                         let (own, other) = (title(&id), title(&moves));
                         notes.push(Trouble {
                             card: Some(id),
@@ -418,13 +426,15 @@ fn scene(
         kinds.insert(node.kind.clone(), files.insert_full(file).0);
     }
     if from.port.is_empty() {
-        let port = drawn(&interfaces, &from.node);
-        from.port = port
+        let mut outputs = interfaces[&from.node].outputs.iter();
+        let unsure = || Some(outputs.find(|(_, shape)| perhaps(shape))?.0);
+        from.port = drawn(&interfaces, &from.node)
+            .or_else(unsure)
             .ok_or_else(|| format!("{} gives no picture.", from.node))?
             .clone();
     }
     let shape = interfaces[&from.node].outputs.get(&from.port);
-    if !shape.is_some_and(Shape::is_picture) {
+    if !shape.is_some_and(perhaps) {
         return Err(format!("{}.{} is not a picture.", from.node, from.port).into());
     }
     let (recorded, more) = record(&mut engine, &graph, folder)?;
@@ -497,6 +507,8 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
         fs::write(place, &kit.engine[name])?;
     }
     fs::write(folder.join("src/ui.ts"), toolkit())?;
+    let keys = include_str!("../page/keys.json");
+    fs::write(folder.join("page/keys.json"), keys)?;
     let decoders: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/decoders.rs"));
     for (name, bytes) in decoders {
         fs::write(folder.join(format!("page/{name}.bin")), bytes)?;
@@ -980,6 +992,80 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_file_is_asked_only_for_what_its_playing_positions_want() {
+        let check = r#"
+            import assert from "node:assert/strict";
+            const { library } = await import("./page/reader.ts");
+            const files = seat => Object.fromEntries(Array.from({ length: 60 }, (_, i) => ["n" + i, ["f" + i, ...seat]]));
+            const played = files([0, 1]), rested = files([]), track = { rate: 48000, frames: 64 * 16384, seconds: 22 };
+            const tracks = Object.fromEntries(["x", "y", "z", ...Object.values(played).map(([file]) => file)].map(file => [file, track]));
+            for (const [name, ticks, at, expected, silent] of [
+                ["a refused place beside another", 100, i => ({ a: ["x", 10, 11], b: ["x", 40 + (i / 40 | 0), 41 + (i / 40 | 0)] }), { x10: [0, 250, 760], x40: [0], x41: [0], x42: [400], x43: [800] }, "a"],
+                ["one place in two nodes", 60, () => ({ a: ["x", 10, 11], b: ["x", 10, 11] }), { x10: [0, 0, 250] }, "ab"],
+                ["to and fro", 100, i => ({ a: i % 2 ? ["x", 10, 11] : ["x", 40, 41] }), { x40: [0], x41: [0], x10: [10, 270, 790] }, "a"],
+                ["one stops and one is deleted", 100, i => i < 5 ? { a: ["x", 10, 11], b: ["y", 10, 11] } : { a: ["x"] }, { x10: [0], y10: [0] }, ""],
+                ["one rests in the plan", 500, i => ({ a: i > 0 && i < 450 ? null : ["x", 10, 11] }), { x10: [0, 250, 760, 1770, 4500, 4750] }, "a"],
+                ["a late answer for a place already passed", 100, i => ({ a: ["x", i < 20 ? 10 : i < 40 ? 50 : 60, 61] }), { x10: [0], x50: [250], x60: [750], x61: [1250] }, ""],
+                ["no answer beside others", 120, i => ({ a: ["x", 20, 21], b: ["y", 20, 21], c: ["z", i / 30 | 0, 1 + (i / 30 | 0)] }), { x20: [0, 20500], y20: [10000, 30650], z0: [20000], z1: [20000], z2: [20300], z3: [40650], z4: [40650] }, "ab"],
+                ["more than the limit plays", 30, () => played, 120, ""],
+                ["more than the limit rests", 40, i => i < 10 || i > 20 ? played : rested, 144, ""],
+            ]) {
+                const asks = {}, ran = {};
+                let now = 0, quiet = "", spot, open;
+                globalThis.Worker = class {
+                    constructor() { open = undefined; }
+                    postMessage([file, k]) {
+                        if (typeof k !== "number") return;
+                        assert.equal(open, undefined, name);
+                        (asks[file + k] ??= []).push(now);
+                        const answer = k === 10 || k === 20 ? { error: "refused", again: true } : { samples: new Float32Array(2) };
+                        open = [now + (k === 20 ? 10000 : k < 50 ? 0 : 500), () => this.onmessage({ data: answer })];
+                    }
+                    terminate() {}
+                };
+                const hear = () => {
+                    while (open?.[0] <= now) {
+                        const [, give] = open;
+                        open = undefined;
+                        give();
+                    }
+                };
+                const page = library({ worker: "", tracks }, "http://page/");
+                const sound = page.sound({ wall: () => now, place: () => [spot], resolve: file => file, name: file => file, stamp: () => "", ticking: () => true, exact: () => false });
+                for (let i = 0; i < ticks; i++, now += 10) {
+                    const seats = at(i);
+                    quiet = "";
+                    hear();
+                    for (spot in seats) while (seats[spot]) try {
+                        const [file, present, next] = seats[spot];
+                        ran[spot] = now;
+                        const own = sound.open(file);
+                        if (present === undefined) break;
+                        if (!own.window(present)) quiet += spot;
+                        own.ahead(next);
+                        break;
+                    } catch (error) {
+                        assert.equal(error.passing, "late", error);
+                        for (const reading = sound.reading(); hear(), reading();) now += 250;
+                    }
+                    sound.flush(id => id in seats ? ran[id] : undefined);
+                }
+                assert.deepEqual(typeof expected === "number" ? Object.values(asks).flat().length : asks, expected, name);
+                assert.equal(quiet, silent, name);
+                sound.reset();
+                page.close();
+            }
+        "#;
+        assert!(
+            bun_command()
+                .args(["-e", check])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    #[test]
     fn the_page_reads_keys_while_it_has_the_focus() {
         let check = r#"
             import assert from "node:assert/strict";
@@ -989,7 +1075,7 @@ mod tests {
                 HTMLElement: class { matches() { return true; } }, matchMedia: () => ({ addEventListener() {} }),
                 addEventListener: listens, document: { addEventListener: listens }, devicePixelRatio: 1,
             });
-            const { follow, served, unpack } = await import("./page/facts.ts");
+            const { follow, unpack } = await import("./page/facts.ts"), { served } = await import("./src/reach.ts");
             const told = {}, values = [], scene = { getBoundingClientRect: () => box };
             const watch = { tell() {
                 for (const [name, value] of Object.entries(news(scene, [1, 1], ["key:"], told))) values.push(unpack(name, value));
@@ -1009,10 +1095,14 @@ mod tests {
             send("keyup", "ShiftLeft", "Shift");
             send("keyup", "KeyY", "z");
             expect(["ShiftLeft"], ["ShiftLeft", "KeyZ"], ["KeyZ"], []);
-            for (const [code, key, name] of [["Digit1", "!", "Digit1"], ["Numpad1", "1", "Digit1"], ["NumpadAdd", "+", "Add"], ["Numpad4", "ArrowLeft", "ArrowLeft"], ["Space", " ", "Space"], ["KeyA", "ф", "KeyA"]]) {
+            for (const [code, key, name] of [["Digit1", "&", "Digit1"], ["Backslash", '#', "Backslash"], ["Slash", "-", "Minus"], ["Numpad1", "1", "Digit1"], ["NumpadAdd", "+", "Add"], ["Numpad4", "ArrowLeft", "ArrowLeft"], ["Space", " ", "Space"], ["KeyA", "ф", "KeyA"]]) {
                 send("keydown", code, key);
                 send("keyup", code, key);
                 expect([name], []);
+            }
+            for (const type of ["keydown", "keyup"]) for (const code of ["Digit1", "Numpad1"]) {
+                send(type, code, "1");
+                expect(...type === "keydown" && code === "Digit1" ? [["Digit1"]] : type === "keyup" && code === "Numpad1" ? [[]] : []);
             }
             send("keydown", "KeyA", "a", new HTMLElement());
             send("keydown", "CapsLock");
@@ -1196,6 +1286,57 @@ mod tests {
         assert!(place(&[]).unwrap().is_empty());
         write(&new, "mine");
         assert_eq!(place(&[]).unwrap_err().to_string(), foreign(&new));
+    }
+
+    #[test]
+    fn a_recording_hears_every_channel_and_stops_only_for_its_own_nodes() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("nodes")).unwrap();
+        let own = [
+            ("hear", "return { value: read('channel:Height') ?? 1 };"),
+            ("say", "write('channel:Height', 7); return { value: 0 };"),
+            ("count", "return { value: (last.value ?? 0) + 1 };"),
+            ("boom", "throw 'Boom';"),
+        ];
+        for (kind, work) in own {
+            let code = format!(
+                "import {{ node, number, output, read, write }} from '@gemma/core';
+                export default node({{ name: '{kind}', outputs: {{ value: output(number()) }}, execute(_, last) {{ {work} }} }});"
+            );
+            fs::write(home.path().join(format!("nodes/{kind}.ts")), code).unwrap();
+        }
+        let keep = "import { input, number } from '@gemma/core';
+            import { node, record } from '@gemma/core/internal.ts';
+            export default node({ name: 'Keep', ahead: 'progress', outputs: {},
+            inputs: { floor: input(number(), 0), progress: input(number(), 0) },
+            execute({ floor }) { record(() => new Uint8Array([floor])); return {}; } });";
+        fs::write(home.path().join("nodes/keep.ts"), keep).unwrap();
+        let keep = |floor: &str| json!({"kind": "keep", "inputs": {"floor": floor, "progress": "half.value"}});
+        let cards = json!({"nodes": {
+            "half": {"kind": "@gemma/basics#number"},
+            "hear": {"kind": "hear"}, "count": {"kind": "count"}, "boom": {"kind": "boom"},
+            "heard": keep("hear.value"), "counted": keep("count.value"), "broken": keep("boom.value"),
+            "say": {"kind": "say"},
+        }});
+        fs::write(home.path().join("workspace.json"), cards.to_string()).unwrap();
+        let subject = subject(home.path().to_str().unwrap(), Duration::ZERO).unwrap();
+        let project = Project::open(&subject.root).unwrap();
+        let mut engine = Engine::under(&Interrupt::default(), &subject.root).unwrap();
+        let graph = select(&project, &mut engine, &subject.graph, None)
+            .unwrap()
+            .graph;
+        let folder = tempfile::tempdir().unwrap();
+        let (recorded, notes) = record(&mut engine, &graph, folder.path()).unwrap();
+        let recorded = recorded
+            .iter()
+            .map(|(id, file)| (id.as_str(), fs::read(file).unwrap()));
+        assert_eq!(recorded.collect::<Vec<_>>(), [("heard", vec![7])]);
+        let mut cards: Vec<_> = notes
+            .iter()
+            .filter_map(|note| note.card.as_deref())
+            .collect();
+        cards.sort_unstable();
+        assert_eq!(cards, ["boom", "counted"]);
     }
 
     #[test]

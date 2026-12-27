@@ -384,7 +384,7 @@ export type Order =
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"end", [time: number]> | Call<"save", [id: string, fps: number]> | Call<"saved", [id: string]>
   | Call<"advance", [time: number | null, options?: Options]> | Call<"play", [time: number, pace: readonly [slice: number, exact: boolean, busy: string | null, seek: boolean], awake: boolean, intake?: Intake, blocks?: readonly Uint8Array[]]>
-  | Call<"export", [wanted: Source, fps: number]> | Call<"recording", [id: string]>;
+  | Call<"export", [wanted: Source | null, fps: number]> | Call<"recording", [id: string]>;
 export type Dispatch = ReturnType<typeof nodes>;
 export interface Shared extends Given {
   readonly graph: { live: Simulation; compiled?: Simulation & { wanted?: Source; selected?: string; required?: ReadonlySet<string> } };

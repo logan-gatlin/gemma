@@ -42,7 +42,7 @@ interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "trouble
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, pack, gather, adopt, at, matches, open }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
+  const { lists: { isPacked, pack, gather, adopt, at, sole, matches, open }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
   let picks: readonly number[] = [];
 
   function selected(one?: Draft) {
@@ -53,9 +53,13 @@ export default (api: Surroundings) => {
     return one;
   }
 
-  function mend(step: Step, name: string, value: unknown, refused?: unknown[]) {
+  function admitList(step: Step, name: string, value: unknown) {
+    return value === null || !step.unsure.has(name) || Array.isArray(value) || isPacked(value) ? value : sole(admit(step, name, value));
+  }
+
+  function mend(step: Step, name: string, value: unknown, refused?: unknown[], take = admit) {
     try {
-      return admit(step, name, value);
+      return take(step, name, value);
     } catch (error) {
       refused?.push(error);
       return null;
@@ -231,7 +235,9 @@ export default (api: Surroundings) => {
     const parts = [...step.parts], unsure = parts.filter(name => step.unsure.has(name));
     function resolve(given: Results, previous: Kept, draft: Draft, path: readonly number[], trail: Group["trail"], round: Round): Group {
       const old = previous?.state as Held | null | undefined ?? null, known = old?.count ?? 0;
-      const level = path.length, here = levels[level], met = meet(step, here.halves, given, old);
+      const level = path.length, here = levels[level];
+      if (level && unsure.length) given = { ...given, ...Object.fromEntries(here.ports.map(name => [name, admitList(step, name, given[name])])) };
+      const met = meet(step, here.halves, given, old);
       const count = met.count ?? ((media.remembers || media.stores) && !step.ring ? known : 0);
       const ids = met.count === undefined ? old?.ids ?? null : met.ids, places = met.places;
       const last = round.flat.at(-1), first = last ? last.first + last.count : 0;
@@ -730,7 +736,7 @@ export default (api: Surroundings) => {
   }
 
   return {
-    check, single, spread, both, receive, shown, mend, untilOf, memoryOf, selected,
+    check, single, spread, both, receive, shown, mend, admitList, untilOf, memoryOf, selected,
     get picks() { return picks; },
     pick(next: readonly number[] = []) { if (!sameValue(next, picks)) picks = next; },
   };

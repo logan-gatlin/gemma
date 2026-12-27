@@ -21,6 +21,7 @@ const TOOLKIT: &str = "
     editedWords,
     editSetting,
     gp,
+    grid,
     hand,
     kit,
     openEdit,

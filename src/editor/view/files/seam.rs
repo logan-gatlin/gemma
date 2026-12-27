@@ -301,10 +301,6 @@ impl Editor {
                 BrowserEvent::Put(put) => {
                     bar.update(cx, |bar, cx| bar.put(put.clone(), window, cx));
                 }
-                BrowserEvent::Record(id, seconds) => {
-                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
-                    this.save_take(id.clone(), *seconds, cx);
-                }
                 BrowserEvent::Leave => {
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
@@ -351,20 +347,6 @@ impl Editor {
             self.leave_picker();
         }
         true
-    }
-
-    pub(in crate::editor::view) fn begin_take(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.choosing_files(Errand::Film, window, cx) {
-            return;
-        }
-        let length = names::length(self.film_length());
-        self.browser
-            .update(cx, |browser, cx| browser.begin_take(id, length, window, cx));
     }
 
     pub(super) fn browse_files(
@@ -456,9 +438,6 @@ impl Editor {
         });
         let browser = self.browser.clone();
         let (layer, moving) = browser.update(cx, |browser, cx| {
-            if let Some(take) = browser.take_layer(cx) {
-                return (Some(take), false);
-            }
             let moving = browser.advance(&stage, berth, window);
             (browser.layer(&stage, state, window, cx), moving)
         });

@@ -21,7 +21,7 @@ use crate::editor::{
     controls::Target,
     history::Way,
     packages::Action,
-    parcel::{Presentation, UNSEEN},
+    parcel::{NOTHING, Presentation, UNSEEN},
     playback::Command,
     plugs,
     stash::{Fit, Goal, Saved},
@@ -35,7 +35,6 @@ use std::{
 };
 
 const PETALS: usize = 8;
-const NO_EXPORT: &str = "Needs a picture, a panel, a Speaker or a Virtual Webcam";
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 const RATES: [(u32, u8, u32, usize); 4] = [
     (60, 3, SKY, 1),
@@ -102,7 +101,7 @@ pub(super) struct Choices {
     pub moved: bool,
     pub held: bool,
     pub tap: bool,
-    asked: Asked,
+    pub asked: Asked,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -113,6 +112,7 @@ pub(super) struct Asked {
     pub renames: bool,
     pub removes: bool,
     pub ships: bool,
+    pub travels: [bool; 2],
 }
 
 impl Choices {
@@ -681,7 +681,7 @@ impl Editor {
         let mut export = Choice::new(Item::Turn(Page::Ship), "Export");
         export.offer(self.ship_choices(cx));
         if !export.able {
-            return self.refuse_at(at, NO_EXPORT);
+            return self.refuse_at(at, NOTHING);
         }
         self.open_choices(Whose::Canvas, at, window, cx);
         let Item::Turn(page) = export.item else {
@@ -720,7 +720,7 @@ impl Editor {
         {
             choices.aside &= entry.buffer.selected().len() < entry.buffer.text.len();
         }
-        choices.asked = self.ask_once(&choices.whose, cx);
+        choices.asked = self.ask_once(&choices.whose, window, cx);
         self.open_popup(at, Face::Choices(Box::new(choices)));
         if self.choices().is_some_and(|choices| {
             let nine = self.nine(choices, cx);
@@ -734,13 +734,14 @@ impl Editor {
         cx.notify();
     }
 
-    fn ask_once(&self, whose: &Whose, cx: &gpui::App) -> Asked {
+    fn ask_once(&self, whose: &Whose, window: &mut Window, cx: &mut gpui::App) -> Asked {
         let mut asked = Asked::default();
         match whose {
             Whose::Canvas => asked.pastes = self.clipped(cx).is_some(),
-            Whose::Text(_) => {
+            Whose::Text(writing) => {
                 let held = cx.read_from_clipboard();
                 asked.pastes = held.is_some_and(|item| item.text().is_some());
+                asked.travels = writing.travels(window, cx);
             }
             Whose::Gemma(_) => asked.licensed = release::licenses().is_some(),
             Whose::Tab(tab) => asked.renames = tabs::may_rename(&tab.path, cx),
@@ -906,7 +907,7 @@ impl Editor {
             (Whose::Text(_), Page::Line) => self.line_choices(cx),
             (Whose::Text(_), Page::Letters) => Self::letter_choices(),
             (Whose::Text(writing), _) => {
-                self.text_choices(writing, choices.control.as_ref(), choices.asked.pastes, cx)
+                self.text_choices(writing, choices.control.as_ref(), choices.asked, cx)
             }
             (Whose::Panel(spot), _) => self.panel_choices(spot),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
@@ -1245,7 +1246,7 @@ impl Editor {
                 }
             }
             Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
-            Item::Record(id) => self.begin_take(id, window, cx),
+            Item::Record(id) => self.name_length(id, at, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),

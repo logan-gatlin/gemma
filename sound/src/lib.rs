@@ -21,8 +21,6 @@ mod stream;
 mod tempo;
 #[cfg(test)]
 mod tests;
-#[cfg(not(target_family = "wasm"))]
-mod warm;
 
 #[cfg(not(target_family = "wasm"))]
 pub use audio::{Audio, Block, Capture};
@@ -33,5 +31,5 @@ pub use devices::devices;
 pub use output::{click, end};
 
 pub type Sample = [f32; 2];
-pub const FILM: u32 = 48_000;
+pub const RATE: u32 = 48_000;
 const LOUDEST: f32 = 1e6;

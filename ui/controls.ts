@@ -89,7 +89,7 @@ function keyboard(w: Select, value: unknown, driven: boolean) {
   return { seats, bare, framed, resting: new Map<Choice, Surface>() };
 }
 
-const keyboards = new Map<string, ReturnType<typeof keyboard>>();
+const keyboards = kept<string, ReturnType<typeof keyboard>>(512);
 function select(w: Select, value: unknown, driven: boolean, fault?: Refused): Surface {
   if (fault) {
     const [first, ...rest] = w.groups, option = said(heldAt(fault, w.path));
@@ -97,10 +97,7 @@ function select(w: Select, value: unknown, driven: boolean, fault?: Refused): Su
     w = { ...w, groups: [{ ...first, keys }, ...rest], inset: 0 };
     value = option;
   }
-  const print = JSON.stringify([w, driven && [value], ground.tone, ground.inked]);
-  const made = !w.sets && keyboards.get(print) || keyboard(w, value, driven);
-  if (keyboards.size === 512 && !keyboards.has(print)) keyboards.clear();
-  if (!w.sets) keyboards.set(print, made);
+  const make = () => keyboard(w, value, driven), made = w.sets ? make() : keyboards(JSON.stringify([w, driven && [value], ground.tone, ground.inked]), make);
   const { seats, bare, framed, resting } = made, chosen = seats.find(({ option }) => option === value);
   if (!chosen) return bare;
   const sides = ["x", "y", "w"] as const, at = sides.map(side => instruments.travel(`choice:${w.binding}${w.path ?? ""}.${side}`, chosen[side]));

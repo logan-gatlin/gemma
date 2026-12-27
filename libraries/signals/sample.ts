@@ -1,4 +1,5 @@
 import { any, array, boolean, gp, input, node, output, type Vector2, typeOf, union } from "@gemma/core";
+import { rises } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { reading } from "./reading.ts";
 
@@ -13,8 +14,8 @@ export default node({
     trigger: input(boolean(), null, "Takes over the value each time this turns on."),
   },
   outputs: () => ({ stored: output(typeOf("value"), "The value taken over last.") }),
-  execute({ value, trigger }, { trigger: before }) {
-    if (trigger && before === false) return { stored: value };
+  execute(given, last) {
+    if (rises(given, last, "trigger")) return { stored: given.value };
   },
   display: ({ value, trigger }, { stored }) => plate(canvas(width, height, p => {
     p.rect(0, 0, width, 38, "glass");

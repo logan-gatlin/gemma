@@ -1,4 +1,5 @@
-import { any, boolean, color, literal, number, string, union, type Kind, type Table } from "@gemma/core";
+import { any, boolean, color, number, string, union, type Kind, type Table } from "@gemma/core";
+import { literal } from "@gemma/core/internal.ts";
 
 export const forms = ["JSON", "CSV", "XML"] as const;
 export type Form = typeof forms[number];

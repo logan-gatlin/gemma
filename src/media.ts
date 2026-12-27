@@ -1,3 +1,4 @@
+import { literal } from "../libraries/core/internal.ts";
 import type { Format, Glance, Kind, Mesh, Picture, PictureSource, Size, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
@@ -10,7 +11,7 @@ interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; r
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { array, boolean, literal, mesh, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
+    core: { array, boolean, mesh, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
     checkedValue, closures, snapshot, sameValue, extent, shape, trace, record, exactKeys, widthOf, roomOf, bulk,
   } = api, { freezeTree, isFar, own, owned: stored } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
 

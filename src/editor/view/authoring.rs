@@ -16,7 +16,7 @@ use crate::editor::{
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable, StyledText};
-use gpui_component::input::{self, InputEvent, InputState};
+use gpui_component::input::{self, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{
     collections::BTreeMap,

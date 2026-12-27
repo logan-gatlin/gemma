@@ -1,5 +1,5 @@
-import { input, gp, literal, node, output, struct, union, type Kind, type Pull, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
-import { cellEdit, dense, memo } from "@gemma/core/internal.ts";
+import { input, gp, node, output, struct, union, type Kind, type Pull, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
+import { cellEdit, dense, memo, literal } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
 import { blockOf, columnsOf, entryOf } from "./formats.ts";

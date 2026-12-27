@@ -1,18 +1,16 @@
+import type { Sensed } from "../src/reach.ts";
+import keys from "./keys.json";
+
 type Watch = (scene: HTMLElement, own: DOMRect, size: readonly number[]) => readonly unknown[] | null;
 
-const devices = ["mouse:", "key:"] as const;
-export const served = (control: string) => devices.some(device => device === control) || control.startsWith("page:");
 const fields = `textarea, input${["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"].map(type => `:not([type=${type}])`).join("")}`;
-const signs = Object.entries({
-  Digit1: "1!", Digit2: "2@", Digit3: "3#", Digit4: "4$", Digit5: "5%", Digit6: "6^", Digit7: "7&", Digit8: "8*", Digit9: "9(", Digit0: "0)",
-  Minus: "-_", Equal: "=+", BracketLeft: "[{", BracketRight: "]}", Backslash: "\\|", Semicolon: ";:", Quote: "'\"", Backquote: "`~", Comma: ",<", Period: ".>", Slash: "/?",
-});
 
 function named({ key, code }: KeyboardEvent) {
   if (["AltGraph", "CapsLock", "NumLock"].includes(key)) return "";
   if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (code.startsWith("Digit")) return code;
   if (code.startsWith("Numpad") && !/^\d$/.test(key)) return key.length > 1 ? key : code.slice(6);
-  return signs.find(([, typed]) => key.length === 1 && typed.includes(key))?.[0] ?? code;
+  return Object.entries(keys).find(([, [typed]]) => key.length === 1 && String(typed).includes(key))?.[0] ?? code;
 }
 
 export function unpack(control: string, value: unknown) {
@@ -34,7 +32,7 @@ export function unpack(control: string, value: unknown) {
   return value;
 }
 
-export function follow<T extends { tell(wheel?: number): void }>(watching: Set<T>, element: (scene: T) => HTMLElement) {
+export function follow<T extends { tell(wheel?: number): void }>(watching: Set<T>, element: (scene: T) => HTMLElement, heeds: (scene: HTMLElement) => boolean = () => true) {
   const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)");
   let hand: { readonly x: number; readonly y: number; readonly on: T | null; readonly buttons: number } | undefined;
 
@@ -61,8 +59,8 @@ export function follow<T extends { tell(wheel?: number): void }>(watching: Set<T
     return [real * (hand.x - left - width / 2), real * (top + height / 2 - hand.y), hand.on && element(hand.on) === scene ? hand.buttons : 0, size[0] ?? width * real, size[1] ?? height * real, 0];
   }
   const held = new Map<string, string>();
-  const facts: Readonly<Record<string, Watch | undefined> & Record<(typeof devices)[number], Watch>> = {
-    "page:Scroll": scrolled, "page:Area": place, "mouse:": pointed, "key:": () => [...new Set(held.values())], "page:Preferences": wishes,
+  const facts: Readonly<Record<string, Watch | undefined> & Record<Sensed, Watch>> = {
+    "page:Scroll": scrolled, "page:Area": place, "mouse:": pointed, "key:": scene => heeds(scene) ? [...new Set(held.values())] : [], "page:Preferences": wishes,
   };
 
   const tell = () => { for (const scene of watching) scene.tell(); };

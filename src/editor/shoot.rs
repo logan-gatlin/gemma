@@ -184,13 +184,8 @@ impl Editor {
         });
         self.follow_put(leash, ready, window, cx, move |this, export, window, cx| {
             let file = export.file.clone();
-            if let Err(error) = this.start_film(Export::Picture(export), file, cx) {
+            if let Err(error) = this.start_film(Export::Picture(export), seconds, file, cx) {
                 return this.answer_put(Err(error.into()), window, cx);
-            }
-            if this.film_length() != seconds {
-                this.record_step("film length");
-                this.lasting = Some(seconds);
-                this.save_workspace(cx);
             }
             this.answer_put(Ok(()), window, cx);
         });
@@ -249,7 +244,7 @@ impl Editor {
             id,
             end: Duration::from_secs_f64(seconds),
         };
-        if let Err(error) = self.start_film(export, file, cx) {
+        if let Err(error) = self.start_film(export, seconds, file, cx) {
             self.warn(error.to_string().into());
         }
     }
@@ -257,12 +252,18 @@ impl Editor {
     fn start_film(
         &mut self,
         export: Export,
+        seconds: f64,
         file: PathBuf,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
         let job = Job::start(export, file, cx)?;
         self.exports.push(job);
         self.show_film(cx);
+        if self.film_length() != seconds {
+            self.record_step("film length");
+            self.lasting = Some(seconds);
+            self.save_workspace(cx);
+        }
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use indexmap::IndexSet;
 use lyon_geom::{CubicBezierSegment, point as spot};
 
 const LINGER: Duration = Duration::from_millis(1500);
@@ -19,6 +20,8 @@ pub(in crate::editor::view) struct Beam {
 }
 
 struct Tag {
+    channel: String,
+    sends: bool,
     ids: Vec<String>,
     side: Side,
     near: bool,
@@ -104,11 +107,12 @@ impl Tag {
 }
 
 impl Editor {
-    fn tuned_to(&self, id: &str) -> Option<Channel> {
+    fn tuned_to(&self, id: &str) -> IndexSet<String> {
         let snapshot = &self.worker.snapshot;
-        let spec = snapshot.interfaces.get(id)?;
-        let (key, _) = spec.wave()?;
-        snapshot.channel(&Channel::from_address(spec.config.get(key)?.as_str()?)?)
+        let spec = snapshot.interfaces.get(id).into_iter();
+        let names = spec.flat_map(|spec| spec.tuned()).map(|(_, _, name)| name);
+        let sent = names.filter(|name| snapshot.sender(name).is_some());
+        sent.map(|name| name.into_owned()).collect()
     }
 
     pub(in crate::editor::view) fn card_of<'a>(&'a self, id: &'a str) -> Option<&'a str> {
@@ -129,9 +133,9 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) -> Vec<Beam> {
         let aimed = self.canvas.sights.due(now);
-        let aimed = aimed.filter(|id| self.tuned_to(id).is_some());
+        let aimed = aimed.filter(|id| !self.tuned_to(id).is_empty());
         let mut chosen = self.selected.iter().filter(|_| self.selected.len() == 1);
-        let chosen = chosen.next().filter(|id| self.tuned_to(id).is_some());
+        let chosen = chosen.next().filter(|id| !self.tuned_to(id).is_empty());
         let next = aimed.or(chosen).cloned();
         let beams = &mut self.canvas.beams;
         if next.is_some() || beams.held {
@@ -143,7 +147,7 @@ impl Editor {
         let before = std::mem::take(&mut beams.lit);
         beams.tags.clear();
         let card = beams.card.clone();
-        let drawn = card.and_then(|card| self.radiate(&card, view));
+        let drawn = card.map(|card| self.radiate(&card, view));
         let (rays, lit, tags) = drawn.unwrap_or_default();
         let changed = before.keys().chain(lit.keys());
         let changed = changed.filter(|id| before.get(*id) != lit.get(*id));
@@ -153,26 +157,14 @@ impl Editor {
         rays
     }
 
-    fn radiate(&self, card: &str, view: gpui::Size<Pixels>) -> Option<Rays> {
+    fn radiate(&self, card: &str, view: gpui::Size<Pixels>) -> Rays {
         let snapshot = &self.worker.snapshot;
-        let channel = self.tuned_to(card)?;
-        let sender = &snapshot.sender(&channel.name)?.id;
-        let color = match self.tone_of(&channel.name) {
-            DEAD => MIST,
-            color => color,
-        };
-        let all = snapshot
-            .receivers(&channel.name)
-            .map(|node| node.id.as_str());
-        let ends: Vec<_> = match card == sender {
-            true => all.collect(),
-            false => all.filter(|id| *id == card).collect(),
-        };
+        let channels = self.tuned_to(card);
         let scale = self.camera.scale();
         let window = Bounds::from_corners(pos(0., BAR), point(view.width, view.height));
         let mut tags: Vec<Tag> = vec![];
         let mut seats = vec![];
-        let mut place = |id: &str, sends: bool| -> Result<Pos, usize> {
+        let mut place = |id: &str, channel: &str, color, sends: bool| -> Result<Pos, usize> {
             let seat = self.seat_of(id);
             if let Some(seat) = seat.filter(|seat| seat.intersects(&window)) {
                 let rise = (RISE * scale).min(f32::from(seat.size.height) / 2.);
@@ -199,7 +191,9 @@ impl Editor {
             };
             let top = top.clamp(BAR + 60., f32::from(view.height) - TAG.height - 12.);
             let near = seat.is_some();
-            let same = |tag: &Tag| tag.side == side && tag.near == near;
+            let same = |tag: &Tag| {
+                tag.side == side && tag.near == near && tag.channel == channel && tag.sends == sends
+            };
             Err(match tags.iter().position(same) {
                 Some(at) => {
                     tags[at].ids.push(id.to_owned());
@@ -207,6 +201,8 @@ impl Editor {
                 }
                 None => {
                     tags.push(Tag {
+                        channel: channel.to_owned(),
+                        sends,
                         ids: vec![id.to_owned()],
                         side,
                         near,
@@ -217,8 +213,28 @@ impl Editor {
                 }
             })
         };
-        let from = place(sender, true);
-        let mut ends: Vec<_> = ends.iter().map(|id| place(id, false)).collect();
+        let mut lit = HashMap::new();
+        let mut ways = vec![];
+        for channel in &channels {
+            let Some(sender) = snapshot.sender(channel) else {
+                continue;
+            };
+            let color = match self.tone_of(channel) {
+                DEAD => MIST,
+                color => color,
+            };
+            let heard = snapshot.receivers(channel).map(|node| node.id.as_str());
+            let heard = heard.filter(|id| card == sender.id || *id == card);
+            let from = place(&sender.id, channel, color, true);
+            let mut others = vec![&*sender.id];
+            for id in heard {
+                ways.push((from, place(id, channel, color, false), color));
+                others.push(id);
+            }
+            let others = others.into_iter().filter_map(|id| self.card_of(id));
+            let others = others.filter(|id| *id != card);
+            lit.extend(others.map(|id| (id.to_owned(), color)));
+        }
         seats.sort_by_key(|seat: &Bounds<Pixels>| seat.top());
         for tag in &mut tags {
             for seat in &seats {
@@ -229,7 +245,7 @@ impl Editor {
             seats.push(tag.bounds(view));
         }
         let mut told = HashSet::new();
-        ends.retain(|end| end.is_ok() || end.is_err_and(|tag| told.insert(tag)));
+        ways.retain(|(_, end, _)| end.is_ok() || end.is_err_and(|tag| told.insert(tag)));
         let edge = |end: Result<Pos, usize>, sends: bool| match end {
             Ok(at) => at,
             Err(tag) => {
@@ -238,17 +254,11 @@ impl Editor {
                 point(x, bounds.center().y)
             }
         };
-        let rays = ends.into_iter().map(|end| {
-            let both_away = from.is_err() && end.is_err();
-            (!both_away).then(|| Beam::between(edge(from, true), edge(end, false), color))
-        });
-        let rays = rays.flatten().collect();
-        let others = snapshot.receivers(&channel.name).map(|node| &node.id);
-        let others = others.filter(|id| card == sender || *id == card);
-        let lit = others.chain([sender]).filter_map(|id| self.card_of(id));
-        let lit = lit.filter(|id| *id != card);
-        let lit = lit.map(|id| (id.to_owned(), color)).collect();
-        Some((rays, lit, tags))
+        let seen = ways.into_iter();
+        let seen = seen.filter(|(from, end, _)| from.is_ok() || end.is_ok());
+        let rays =
+            seen.map(|(from, end, color)| Beam::between(edge(from, true), edge(end, false), color));
+        (rays.collect(), lit, tags)
     }
 
     fn feeds(&self, receiver: &str) -> Option<String> {
@@ -266,16 +276,10 @@ impl Editor {
         let tags = self.canvas.beams.tags.iter().enumerate();
         let tags = tags.map(|(at, tag)| {
             let first = tag.ids[0].clone();
-            let sends = snapshot
-                .interfaces
-                .get(&first)
-                .is_some_and(|spec| spec.tuned().any(|(_, send, _)| send));
             let name = match tag.ids.len() {
-                1 if sends => {
-                    let channel = self.tuned_to(&first);
-                    let source = channel.and_then(|channel| snapshot.sent(&channel.name));
-                    source.and_then(|from| self.node_title(&from.node))
-                }
+                1 if tag.sends => snapshot
+                    .sent(&tag.channel)
+                    .and_then(|from| self.node_title(&from.node)),
                 1 => self.feeds(&first),
                 count => Some(format!("{count} receivers")),
             };

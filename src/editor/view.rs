@@ -72,8 +72,8 @@ use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
-pub(super) use kit::line_input;
 use kit::*;
+pub(super) use kit::{line_input, probed};
 pub(super) use library::{Showroom, facts};
 pub(super) use marks::Pen;
 pub(super) use menu::Tab as AskedTab;
@@ -1369,7 +1369,7 @@ impl Render for Editor {
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
             .child(Self::hands(cx))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                this.press_key(&e.keystroke, cx);
+                this.press_key(&e.keystroke, e.is_held, cx);
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 this.held_key.press(&e.keystroke, e.is_held, Instant::now());

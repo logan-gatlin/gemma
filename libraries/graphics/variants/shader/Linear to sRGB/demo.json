@@ -3,7 +3,7 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "light-to-screen-colors.image", "before": "balls.image" },
+      "inputs": { "after": "linear-to-srgb.image", "before": "balls.image" },
       "settings": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
@@ -18,11 +18,11 @@
         "resize": true
       }
     },
-    "light-to-screen-colors": {
+    "linear-to-srgb": {
       "kind": "shader",
       "inputs": { "image": "balls.image" },
       "settings": {
-        "source": "name Light to Screen Colors;\ninput image: texture, \"The texture to convert.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at));\n  return vec4f(c.rgb * c.a, c.a);\n}"
+        "source": "name Linear to sRGB;\ninput image: texture, \"The texture to convert.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at));\n  return vec4f(c.rgb * c.a, c.a);\n}"
       }
     }
   }

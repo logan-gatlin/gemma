@@ -1,4 +1,4 @@
-import { fileFilters } from "../libraries/core/internal.ts";
+import { fileFilters, literal } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
 import type { Check, Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Step, Values, Verdict } from "./types.ts";
 
@@ -8,16 +8,16 @@ interface Now {
   readonly config: Config; readonly values: Config; readonly locals: Config; readonly wants: Table<Kind>; readonly facts: Facts; judge(name: string, value: unknown): Verdict | null;
 }
 type Written = Partial<Omit<Def, "name">> & {
-  readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly instead?: Table<readonly string[]>;
+  readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
-  downloads?(): Def["assets"];
 };
+interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; downloads?(): Def["assets"] }
 
 export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
   const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
-  const definitions = new Map<string, Def>();
+  const definitions = new Map<string, Def>(), inner = Symbol.for("gemma.inner");
   let lastDefinition: Written | null;
   const clearDefinition = () => { lastDefinition = null; };
 
@@ -46,7 +46,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "execute", "saves", "downloads", "ahead", "instead",
+    "display", "execute",
   ];
 
   function checkKey(key: string) {
@@ -105,10 +105,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       return [key, (i, count) => one(given(i, count))];
     }));
   }
-
-  const barred: Table<string> = {
-    saves: "an async execute has no saver. Connect a Save node to an output instead",
-  };
 
   let asked: Facts | null = null;
   function within<T>(facts: Facts, run: () => T): T {
@@ -322,7 +318,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   function register(kind: string, definition: Written, request: Registering) {
     lastDefinition = definition;
-    record(definition, "default export");
+    record(definition, "default export", inner);
     for (const key of Object.keys(definition)) checkKey(key);
     const {
       name = kind,
@@ -335,11 +331,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       outputs = {},
       execute = () => null,
       display = null,
-      saves = false,
-      downloads = () => [],
-      ahead,
-      instead = {},
-    } = definition;
+    } = definition, { saves = false, downloads = () => [], ahead, instead = {} }: Inner = Reflect.get(definition, inner) ?? {};
     if (typeof name !== "function" && (typeof name !== "string" || !name.trim())) fail("name", "expected a title, or a function of the settings that gives one");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -359,7 +351,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
     const generator = Object.prototype.toString.call(execute) === "[object AsyncGeneratorFunction]", background = generator || isAsync(execute);
-    if (background) for (const flag in barred) if ((definition as Table<unknown>)[flag]) fail(flag, barred[flag]);
+    if (background && saves) fail("saves", "an async execute has no saver. Connect a Save node to an output instead");
     if (display !== null && typeof display !== "function") fail("display", "expected a function that gives the card");
     const open = typeof settings === "function" || typeof inputs === "function";
     function declaring<T>(given: Config | ((values: Config) => Config), form: Form): (values: Config) => T {
@@ -510,7 +502,11 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
     }
     for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
-    return { channels: channels.length ? Object.fromEntries(channels) : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
+    const texts = channels.length ? ["description", "icon", "category"].filter(key => {
+      const kind = own(slots, key)?.kind, { type, address } = kind?.optional ?? kind ?? {};
+      return type === "string" && address === undefined;
+    }) : [];
+    return { channels: channels.length ? Object.fromEntries(channels) : undefined, texts: texts.length ? texts : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 
   function resolveInputs(kind: string, saved: Config, names: readonly string[] = [], open: readonly string[] = [], given: Table<Kind> = {}) {
@@ -551,18 +547,19 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       unique.set(JSON.stringify(member), member);
     }
     const [first, ...others] = unique.values();
-    return first ? others.length ? core.union(first, ...others) : first : core.literal(null);
+    return first ? others.length ? core.union(first, ...others) : first : literal(null);
   }
 
   function resolveOutputs({ declares }: Def, config: Config, types: Table<Kind>, names: Table<readonly string[]>, feedback = false) {
-    const slots = within({ types: freezeTree(types), def: { names } }, () => declares.outputs(freezeTree(config)));
+    const read = new Set<string>(), slots = within({ types: freezeTree(types), def: { names }, read }, () => declares.outputs(freezeTree(config)));
     for (const key of Object.keys(slots)) if (Object.hasOwn(names, key)) fail("outputs." + key, "a group of inputs has this name");
     return {
       outputs: mapRecord(slots, "outputs", ({ kind }) => feedback ? feedbackShape(bare(kind)) : bare(kind)),
       labels: Object.fromEntries(Object.entries(slots).map(([key, { label }]) => [key, print(key, label)])),
       words: Object.fromEntries(Object.entries(slots).filter(([, { words }]) => words).map(([key, { words }]) => [key, words])),
+      asked: [...read],
     };
   }
 
-  return { definitions, barred, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, saidKind, within, shape, doubtful, judged };
+  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, saidKind, within, shape, doubtful, judged };
 };

@@ -57,14 +57,18 @@ pub fn select(
     {
         return Err(format!("There is no {from}.").into());
     }
-    let needed = graph.feeding(from)?;
-    for warning in &warnings {
-        if warning.card.as_ref().is_some_and(|id| needed.contains(id)) {
-            return Err(warning.clone().into());
+    let whole = graph.clone().only(&known);
+    if !warnings.is_empty() {
+        let (specs, _) = engine.recorded(&whole)?;
+        let needed = graph.feeding(&specs, from)?;
+        for warning in &warnings {
+            if warning.card.as_ref().is_some_and(|id| needed.contains(id)) {
+                return Err(warning.clone().into());
+            }
         }
     }
     Ok(Selection {
-        graph: graph.only(&known),
+        graph: whole,
         warnings,
     })
 }

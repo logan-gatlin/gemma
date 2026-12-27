@@ -12,7 +12,7 @@
     },
     "over-2": {
       "kind": "shader",
-      "inputs": { "image": "recolor-2.image", "under": "over-3.image" },
+      "inputs": { "image": "recolor-2.result", "under": "over-3.image" },
       "settings": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -21,7 +21,7 @@
     },
     "over-3": {
       "kind": "shader",
-      "inputs": { "image": "recolor.image", "under": "plain.image" },
+      "inputs": { "image": "recolor.result", "under": "plain.image" },
       "settings": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -47,7 +47,7 @@
     },
     "recolor": {
       "kind": "recolor",
-      "inputs": { "image": "thicken.image" },
+      "inputs": { "value": "thicken.image" },
       "settings": { "color0": [1, 0.773, 0.18], "color1": [1, 0.773, 0.18] }
     },
     "thicken": {
@@ -67,7 +67,7 @@
     "clear": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
     "recolor-2": {
       "kind": "recolor",
-      "inputs": { "image": "thicken-2.image" },
+      "inputs": { "value": "thicken-2.image" },
       "settings": { "color0": [1, 0.98, 0.95], "color1": [1, 0.98, 0.95] }
     },
     "thicken-2": {

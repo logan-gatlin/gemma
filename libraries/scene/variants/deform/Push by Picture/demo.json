@@ -77,10 +77,10 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -40, 0], "rotation": [-90, 0, 20] }
     },
-    "material": { "kind": "material", "inputs": { "image": "recolor.image" } },
+    "material": { "kind": "material", "inputs": { "image": "recolor.result" } },
     "recolor": {
       "kind": "@gemma/graphics#recolor",
-      "inputs": { "image": "fractal-noise.image" },
+      "inputs": { "value": "fractal-noise.image" },
       "settings": {
         "color0": [0.247, 0.447, 0.706],
         "color1": [0.247, 0.447, 0.706],
@@ -92,7 +92,7 @@
         "color7": [1, 0.337, 0.22],
         "color8": [1, 0.98, 0.95],
         "color9": [1, 0.98, 0.95],
-        "stops": {
+        "handles": {
           "color0": 0,
           "color1": 0.4,
           "color2": 0.4,

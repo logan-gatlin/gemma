@@ -1172,6 +1172,30 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
 }
 
 #[tokio::test]
+async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_stops() {
+    let mut engine =
+        Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
+    for kind in ["paint", "fixed"] {
+        engine.register(kind, library_node(kind)).await.unwrap();
+    }
+    let square = "import { path, polyline } from '@gemma/graphics';
+        export default { outputs: { path: path() }, execute: () => ({ path: polyline([[0, 0], [9, 0], [9, 9]], true) }) };";
+    engine.register("square", square).await.unwrap();
+    let fills = json!({"fill0":[1, 0, 0],"fill16":[0, 0, 1]});
+    let graph = json!({"nodes":{
+        "n":{"kind":"paint","inputs":{"path":"square.path"},"settings":fills},
+        "square":{"kind":"square"},
+        "list":{"kind":"fixed","settings":{"value":[0, 0.5, 1]}}
+    }});
+    let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
+    let fill = hand.output("drawing")["layers"][0]["fill"].clone();
+    assert_eq!(fill["stops"], json!([[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]]));
+
+    hand.wire(&[["list", "value", "n", "stops"]]);
+    assert!(hand.face()["card"].is_object(), "{}", hand.face());
+}
+
+#[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
     let graph = json!({"nodes":{"n":{"kind":"paint","settings":{
         "fill0":[1, 0, 0],"fill1":[0, 1, 0],"fill2":[0, 0, 1]
@@ -1192,22 +1216,22 @@ async fn a_gradient_is_set_on_the_picture() {
     assert_eq!(caught, json!({"linear":[-1, 0, 0, 1]}));
     hand.set(json!({"linear":[-1, 0, 1, 0]}));
     let slid = hand.pin(1, [100., 60.]);
-    assert_eq!(slid, json!({"stops":{"fill1":0.75}}));
+    assert_eq!(slid, json!({"handles":{"fill1":0.75}}));
     assert_eq!(fill(&hand)["stops"][1], json!([0.75, 0, 1, 0, 1]));
     let far = hand.pin(1, [900., 0.]);
-    assert_eq!(far, json!({"stops":{"fill1":1}}));
+    assert_eq!(far, json!({"handles":{"fill1":1}}));
     let off = hand.pin(2, [-100., 20.]);
-    assert_eq!(off, json!({"stops":{"fill1":0.75}}));
-    hand.set(json!({"stops":{"fill1":1}}));
+    assert_eq!(off, json!({"handles":{"fill1":0.75}}));
+    hand.set(json!({"handles":{"fill1":1}}));
     let out = hand.pin(2, [60., 0.]);
     assert_eq!(out, json!({"linear":[-1, 0, 1.3, 0]}));
-    hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":0}}));
+    hand.set(json!({"linear":[-1, 0, 1, 0], "handles":{"fill1":0}}));
     let off = hand.pin(0, [100., 0.]);
-    assert_eq!(off, json!({"stops":{"fill1":0.25}}));
+    assert_eq!(off, json!({"handles":{"fill1":0.25}}));
     hand.set(json!({"linear":[0, 0, 0, 0]}));
     let apart = hand.pin(2, [100., 75.]);
     assert_eq!(apart, json!({"linear":[0, 0, 0.5, 0.5]}));
-    hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":1}}));
+    hand.set(json!({"linear":[-1, 0, 1, 0], "handles":{"fill1":1}}));
     hand.set(json!({"gradient":"Radial"}));
     let round = hand.pin(0, [-60., 30.]);
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));

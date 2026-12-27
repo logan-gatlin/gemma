@@ -247,6 +247,7 @@ impl<'a> Step<'a> {
     ) -> Result<InputShapes, GraphError> {
         let declared = &interface.inputs;
         let (mut shapes, mut turns) = (declared.clone(), BTreeMap::new());
+        let mut guessed = BTreeSet::new();
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.holds(port);
             if empty && shape.is_open() {
@@ -264,8 +265,11 @@ impl<'a> Step<'a> {
                 }
                 continue;
             };
-            let actual = spec.outputs.get(&from.port).unwrap_or(&Shape::NULL);
-            let actual = &spec.meant(&from.port, actual, expected);
+            let given = spec.outputs.get(&from.port).unwrap_or(&Shape::NULL);
+            let actual = &spec.meant(&from.port, given, expected);
+            if actual != given {
+                guessed.insert(port);
+            }
             let untyped = *actual == Shape::NULL && !expected.is_open();
             if let Some((turn, made)) = expected.turned(actual) {
                 turns.insert(port.clone(), turn);
@@ -283,6 +287,9 @@ impl<'a> Step<'a> {
                 shapes[port] = shapes[port].clone().wrapped();
             }
             if declared[port].sure_of(&shapes[port]) {
+                if guessed.contains(port) {
+                    unsure.push(port.clone());
+                }
                 continue;
             }
             if declared[port].fits(&shapes[port]) {
@@ -351,7 +358,7 @@ impl Graph {
             let mut step = Step::new(node);
             step.broadcast = node
                 .receives()
-                .and_then(|name| self.feed(&name))
+                .and_then(|name| self.feed(self.transmitter(&name)?))
                 .and_then(|source| routes.source(source))
                 .cloned();
             step.owner = owner(&node.id);

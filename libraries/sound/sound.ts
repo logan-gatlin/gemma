@@ -45,7 +45,7 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
   if (!frames || !speed || !count) return samples;
   const ratio = speed * rate / standard, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / standard);
   const filter = exact ? null : kernel(ratio), taps = filter?.reach ?? 0;
-  let data: Float32Array, edge: Float32Array | undefined, offset = Infinity;
+  let data: Float32Array | null | undefined, edge: Float32Array | undefined, offset = Infinity;
   function index(frame: number) {
     if (frame < offset || frame >= offset + chunk) {
       const k = Math.floor(frame / chunk);
@@ -59,11 +59,12 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
     if (loop) at = wrapped(at, frames);
     if (at < 0 || at >= frames) continue;
     const local = index(at);
+    if (!data) return null;
     if (!filter) {
-      samples[i * 2] = data![2 * local];
-      samples[i * 2 + 1] = data![2 * local + 1];
+      samples[i * 2] = data[2 * local];
+      samples[i * 2 + 1] = data[2 * local + 1];
     } else if (local >= taps - 1 && local + taps < chunk + 2 * guard && (!loop || at >= taps - 1 && at + taps < frames)) {
-      filter.sample(data!, local, samples, 2 * i);
+      filter.sample(data, local, samples, 2 * i);
     } else {
       edge ??= stereo(2 * taps);
       const first = Math.floor(at) - taps + 1;
@@ -72,8 +73,9 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
         if (frame < 0 || frame >= frames) edge[j * 2] = edge[j * 2 + 1] = 0;
         else {
           const k = index(frame);
-          edge[j * 2] = data![2 * k];
-          edge[j * 2 + 1] = data![2 * k + 1];
+          if (!data) return null;
+          edge[j * 2] = data[2 * k];
+          edge[j * 2 + 1] = data[2 * k + 1];
         }
       }
       filter.sample(edge, at - first, samples, 2 * i);
@@ -82,7 +84,17 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
   return samples;
 }
 
-function follow(file: Reader, loop: boolean, time: number, span: ReturnType<typeof soundSpan>, last?: Cursor) {
+function ahead({ frames, rate, ahead }: Reader, loop: boolean, { position, speed }: Head) {
+  const at = position * rate / standard;
+  if (!speed || !loop && speed > 0 && at >= frames) return;
+  const here = Math.floor((loop ? wrapped(at, frames) : at) / chunk), end = Math.ceil(frames / chunk);
+  for (const index of [here, here + Math.sign(speed)]) {
+    const k = loop ? wrapped(index, end) : index;
+    if (k >= 0 && k < end) ahead(k);
+  }
+}
+
+function follow(file: Reader, loop: boolean, time: number, span: ReturnType<typeof soundSpan>, silent: boolean, last?: Cursor) {
   const { first, count, live } = span, clock = performance.now() * standard / 1000;
   const request = time * standard, length = file.frames * standard / file.rate;
   if (!Number.isFinite(request)) throw "Time is too far from the start.";
@@ -109,9 +121,10 @@ function follow(file: Reader, loop: boolean, time: number, span: ReturnType<type
   }
   if (Math.abs(position - Math.round(position)) < 1e-6) position = Math.round(position);
   const samples = render(file, loop, { position, speed: step }, count);
+  if (silent) leaving = null;
   if (leaving) {
     const n = Math.min(count, leaving.left), old = render(file, loop, leaving, n);
-    for (let i = 0; i < old.length; i++) samples[i] += (old[i] - samples[i]) * (leaving.left - 1 - (i >> 1)) / fade;
+    if (samples) for (let i = 0; i < 2 * n; i++) samples[i] += ((old?.[i] ?? 0) - samples[i]) * (leaving.left - 1 - (i >> 1)) / fade;
     leaving = n === leaving.left ? null : { ...leaving, position: leaving.position + n * leaving.speed, left: leaving.left - n };
   }
   return { samples, cursor: { clock, request, position: position + count * step, speed, leaving } };
@@ -133,16 +146,19 @@ export default node({
     sound: output(sound(), "The sound of the file."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  execute({ file: path, time, loop }, last: { track?: SoundFile; cursor?: Cursor }) {
+  execute({ file: path, time, loop }, last: { track?: SoundFile; cursor?: Cursor; left?: number }) {
     const file = path?.trim() ? soundFile(path) : null;
-    if (!file) return { sound: null, duration: null, track: null, cursor: null, error: null };
+    if (!file) return { sound: null, duration: null, track: null, cursor: null, left: 0, error: null };
     const { rate, frames, seconds, shape, stamp } = file, track = { rate, frames, seconds, shape, stamp }, error = file.warning ?? null;
-    if (time === null || loop === null) return { sound: null, duration: seconds, track, cursor: null, error };
-    const span = soundSpan(standard), previous = stamp === last.track?.stamp ? last.cursor : undefined;
+    if (time === null || loop === null) return { sound: null, duration: seconds, track, cursor: null, left: 0, error };
+    const span = soundSpan(standard), { first, count } = span, { cursor: previous, left = 0 } = stamp === last.track?.stamp ? last : {};
     const { samples, cursor } = time === undefined
-      ? { samples: render(file, loop, { position: span.first, speed: 1 }, span.count), cursor: null }
-      : follow(file, loop, time, span, previous);
-    return { sound: { samples, rate: standard }, duration: seconds, track, cursor, error };
+      ? { samples: render(file, loop, { position: first, speed: 1 }, count), cursor: null }
+      : follow(file, loop, time, span, left === fade, previous);
+    ahead(file, loop, cursor ?? { position: first + count, speed: 1 });
+    if (!samples) return { sound: null, duration: seconds, track, cursor, left: fade, error: file.trouble };
+    for (let i = 0; i < 2 * Math.min(count, left); i++) samples[i] *= (fade - left + (i >> 1)) / fade;
+    return { sound: { samples, rate: standard }, duration: seconds, track, cursor, left: Math.max(0, left - count), error };
   },
   display({ file, time, loop }, { track = null, duration }) {
     return plate(tape(file && duration != null ? track : null, file && track ? momentOf({ time }) : null, loop), field("file"), field("loop"));

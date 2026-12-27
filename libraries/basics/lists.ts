@@ -1,5 +1,5 @@
-import { any, array, boolean, color, equalValues, gp, literal, mesh, number, optional, string, struct, union, vector, type Kind } from "@gemma/core";
-import { itemOf, kindsOf, lengthOf, oneOf } from "@gemma/core/internal.ts";
+import { any, array, boolean, color, gp, mesh, number, optional, string, struct, union, vector, type Kind } from "@gemma/core";
+import { itemOf, kindsOf, lengthOf, oneOf, equalValues, literal } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 
 export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];

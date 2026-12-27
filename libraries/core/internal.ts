@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Press, Pull, Shade } from "./face.ts";
-import type { Color, Filled, Kind, Monitor, Numbers, Picture, Placed, Points, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { Answer, Color, Definition, Filled, Inputs, Kind, Literal, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -83,6 +83,11 @@ export function filled<T extends object, K extends keyof T = keyof T>(values: T,
   return !(names.length ? names.map(name => values[name]) : Object.values(values)).some(value => value === null);
 }
 
+export function rises(given: Table<unknown>, last: Table<unknown>, name: string) {
+  const before = last[name];
+  return given[name] === true && name in last && !before;
+}
+
 const traceSpan = 4;
 export interface Curve { points?: readonly (readonly [at: number, input: unknown, output: unknown])[]; now?: number }
 export function traced(input?: unknown, output?: unknown, rate?: number) {
@@ -144,7 +149,7 @@ interface Tools {
   nodeId(): string;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
-  soundFile(path: string): (SoundFile & { window(index: number): Float32Array }) | null;
+  soundFile(path: string): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number): Float32Array | null }) | null;
   openFilm(path: string): Film | null;
   period(): number;
   simulated(): number;
@@ -366,6 +371,26 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
   return Reflect.get(pull, Symbol.for("gemma.cell"));
 }
 
+interface Inner {
+  readonly saves?: boolean;
+  readonly ahead?: string;
+  readonly instead?: Table<readonly string[]>;
+  downloads?(): readonly { readonly file: string; readonly size: number }[];
+}
+export function node<
+  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
+>({ saves, ahead, instead, downloads, ...definition }: Definition<S, I, O, R> & Inner): object {
+  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, downloads } };
+}
+
+export function literal<const T extends Literal>(value: T) {
+  return { type: "literal", literal: value } as unknown as Kind<T>;
+}
+
+export function equalValues(a: unknown, b: unknown): boolean {
+  return Reflect.get(globalThis, Symbol.for("gemma.media")).equalValues(a, b);
+}
+
 const toolkit = () => Reflect.get(globalThis, Symbol.for("gemma.ui"));
 
 export function filePicker({ endings, refresh, ...options }: Writing & { readonly endings?: readonly string[]; readonly refresh?: boolean }) {
@@ -374,6 +399,10 @@ export function filePicker({ endings, refresh, ...options }: Writing & { readonl
 
 export function busy(): boolean {
   return toolkit().busy();
+}
+
+export function grid(p: object, left: number, top: number, right: number, bottom: number, columns?: number, rows?: number) {
+  toolkit().grid(p, left, top, right, bottom, columns, rows);
 }
 
 export function recordKey(x: number, y: number, on: boolean, down: boolean): Box {

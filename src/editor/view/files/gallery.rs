@@ -18,7 +18,6 @@ use crate::editor::{
     ways::Ground,
 };
 use gpui::{App, ContentMask, EntityId, Focusable, SharedString};
-use gpui_component::input::InputEvent;
 
 const LINGER: Duration = Duration::from_millis(900);
 const MANY: usize = 15;
@@ -246,12 +245,7 @@ impl Spot {
 impl Gallery {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| line_input(window, cx));
-        cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
-                this.searched(cx);
-            }
-        })
-        .detach();
+        on_change(&search, window, cx, |this, _, cx| this.searched(cx));
         Self {
             search,
             query: String::new(),

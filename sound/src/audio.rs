@@ -33,8 +33,7 @@ struct Admissions {
     starts: BTreeMap<String, Starts>,
     devices: BTreeMap<String, bool>,
     queued: BTreeMap<String, usize>,
-    refused: BTreeSet<(String, String)>,
-    changed: BTreeMap<(String, String), u64>,
+    lost: BTreeMap<(String, String), u64>,
 }
 
 enum Starts {
@@ -108,41 +107,13 @@ impl Client {
         self.state().devices.insert(device.to_owned(), available);
     }
 
-    pub fn admission(&self, block: &Block, accepted: bool) {
-        let mut state = self.state();
-        if accepted && state.refused.is_empty() {
-            return;
-        }
-        let key = (block.device.clone(), block.group.clone());
-        if accepted {
-            if state.refused.remove(&key) {
-                state.changed.entry(key).or_default();
-            }
-        } else {
-            state.miss(&block.device, &block.group);
-            state.refused.insert(key.clone());
-            *state.changed.entry(key).or_default() += block.samples.len() as u64;
-        }
-    }
-
     pub fn lost(&self, device: &str, group: &str, frames: u64) {
         let mut state = self.state();
         state.miss(device, group);
         *state
-            .changed
+            .lost
             .entry((device.to_owned(), group.to_owned()))
             .or_default() += frames;
-    }
-
-    pub fn changes(&self) -> Vec<(String, String, bool, u64)> {
-        let mut state = self.state();
-        std::mem::take(&mut state.changed)
-            .into_iter()
-            .map(|(key, lost)| {
-                let ok = !state.refused.contains(&key);
-                (key.0, key.1, ok, lost)
-            })
-            .collect()
     }
 
     pub fn reserve(&self, block: &Block) -> bool {
@@ -200,8 +171,9 @@ impl Audio {
             .output
             .get_or_insert_with(|| Arc::new(Client::new(NEXT.fetch_add(1, Relaxed), self.resumed)));
         if !client.reserve(&block) {
-            client.admission(&block, false);
-            profiler::count("sound: overflow frames", block.samples.len() as u64);
+            let frames = block.samples.len() as u64;
+            client.lost(&block.device, &block.group, frames);
+            profiler::count("sound: overflow frames", frames);
             return;
         }
         output::send(client.clone(), block);
@@ -223,11 +195,14 @@ impl Audio {
             .collect()
     }
 
-    pub fn groups(&mut self) -> Vec<(String, String, bool, u64)> {
+    pub fn lost(&mut self) -> Vec<(String, String, u64)> {
         let Some(client) = &self.output else {
             return vec![];
         };
-        client.changes()
+        std::mem::take(&mut client.state().lost)
+            .into_iter()
+            .map(|((device, group), frames)| (device, group, frames))
+            .collect()
     }
 
     pub fn devices(&mut self) -> Vec<(String, bool, bool)> {
@@ -260,34 +235,5 @@ impl Audio {
 impl Drop for Audio {
     fn drop(&mut self) {
         self.pause();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_group_fault_stays_until_its_own_next_admission() {
-        let client = Client::default();
-        let now = Instant::now();
-        let mut block = Block {
-            device: "room".into(),
-            group: "a".into(),
-            start: now,
-            end: now,
-            period: Duration::ZERO,
-            speed: 1.,
-            samples: vec![[0.; 2]; 400],
-        };
-        client.admission(&block, false);
-        block.group = "b".into();
-        client.admission(&block, true);
-        assert_eq!(client.changes(), [("room".into(), "a".into(), false, 400)]);
-        block.group = "a".into();
-        client.admission(&block, false);
-        client.admission(&block, false);
-        client.admission(&block, true);
-        assert_eq!(client.changes(), [("room".into(), "a".into(), true, 800)]);
     }
 }

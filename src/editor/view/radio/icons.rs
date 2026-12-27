@@ -32,17 +32,20 @@ impl Editor {
         let ask = |ask, text: &str, art, color, seat| {
             Choice::new(Item::Channel(ask, id.to_owned()), text).placed(art, color, seat)
         };
+        let sender = snapshot.graph.sender(&snapshot.interfaces, id);
+        let spec = sender.and_then(|sender| snapshot.interfaces.get(&sender.id));
+        let tells = |key: &str| spec.is_some_and(|spec| spec.describes(key));
         let sent = snapshot.sent(id).is_some();
         let mut heard = snapshot.receivers(id).peekable();
         let heard = heard.peek().is_some() && heard.all(|node| node.kind == RECEIVER);
         let wire = ask(Ask::Wire, "Use cables", Art::Cable, GREEN, 8);
         vec![
             wire.able(sent && heard),
-            ask(Ask::Category, "Category", Art::Folder, YELLOW, 3),
-            ask(Ask::About, "Description", Art::Sheet, SKY, 5),
-            ask(Ask::Name, "Rename", Art::Rename, PINK, TOP),
-            ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6),
-            ask(Ask::Drop, "Delete", Art::Bin, RED, 7),
+            ask(Ask::Category, "Category", Art::Folder, YELLOW, 3).able(tells("category")),
+            ask(Ask::About, "Description", Art::Sheet, SKY, 5).able(tells("description")),
+            ask(Ask::Name, "Rename", Art::Rename, PINK, TOP).able(spec.is_some()),
+            ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6).able(tells("icon")),
+            ask(Ask::Drop, "Delete", Art::Bin, RED, 7).able(spec.is_some()),
         ]
     }
 

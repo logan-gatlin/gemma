@@ -1,7 +1,7 @@
-import { array, choice, input, node, number, output, points, setting, texture, vector, type Numbers, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { array, choice, input, number, output, points, setting, texture, vector, type Numbers, type Size, type Vector2, type Vector3 } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { fromRecord } from "./pass.ts";
-import { dense } from "@gemma/core/internal.ts";
+import { dense, node } from "@gemma/core/internal.ts";
 import { path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";

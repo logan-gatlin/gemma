@@ -286,6 +286,8 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub channels: IndexMap<String, bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub speakers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileSlot>,
@@ -314,6 +316,8 @@ pub struct Interface {
     pub refused: std::collections::BTreeMap<String, Refused>,
     #[serde(default, skip_serializing)]
     pub asked: std::collections::BTreeSet<String>,
+    #[serde(skip)]
+    pub deciding: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub undecided: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -414,7 +418,11 @@ impl Interface {
     }
 
     pub(crate) fn decide(&mut self, source: impl Fn(&str) -> Option<bool>) {
-        let missing = |port: &String| self.role(port) == Role::Required;
+        let missing = |port: &String| match self.role(port) {
+            Role::Required => true,
+            Role::Override => self.deciding.contains(port),
+            Role::Optional => false,
+        };
         let mut ports = self.inputs.keys();
         let open = ports.any(|port| source(port).unwrap_or_else(|| missing(port)));
         let outputs = self.outputs.keys().filter(|_| open);

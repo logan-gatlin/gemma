@@ -18,14 +18,13 @@
   "gemma": {
     "name": "Sound",
     "groups": {
-      "Play": ["sound", "tone", "sound-input", "strike", "speaker"],
+      "Play": ["sound", "tone", "sound-input", "speaker"],
       "Measure": ["sound-level", "spectrum", "waveform"],
       "Change": ["sound-mix", "sound-filter", "echo", "room", "pan"]
     },
     "nodes": {
       "sound": "./sound.ts",
       "sound-input": "./sound-input.ts",
-      "strike": "./strike.ts",
       "speaker": "./speaker.ts",
       "tone": "./tone.ts",
       "sound-filter": "./sound-filter.ts",

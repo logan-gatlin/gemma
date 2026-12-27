@@ -1,4 +1,5 @@
-import { array, boolean, literal, number, optional, struct, union, vector } from "@gemma/core";
+import { array, boolean, number, optional, struct, union, vector } from "@gemma/core";
+import { literal } from "@gemma/core/internal.ts";
 
 function particle(dimensions) {
   return struct({

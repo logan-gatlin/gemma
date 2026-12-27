@@ -25,7 +25,7 @@ export interface Spec {
 export interface Ports { interfaces: Record<string, Spec>; wrong: Record<string, Files>; signs: Record<string, Sign> }
 export type Mode = "live" | "advance" | "step";
 export type Note = Pick<Trace, "reads" | "parts" | "fell"> & { got: Files; gave: Files | null };
-export interface Outside { pages: string[]; controls: string[]; driven: [string, string][]; files: [string, string][] }
+export interface Outside { controls: string[]; driven: [string, string][] }
 export interface Frame {
   displays: Record<string, Display>; parts: Record<string, unknown>; prints: Record<string, Uint8Array>;
   errors: Files; flowing: [string, string][]; animate: boolean; transitioning: boolean; late: boolean;
@@ -71,7 +71,6 @@ export interface Calls extends Shared {
   play(stage: number, time: number, ids: string[], titles: Files, options?: { limit?: number; mode?: Mode; whole?: boolean; patience?: number }): Promise<Played>;
   turn(stage: number, control: string, value: unknown): void;
   check(stage: number, id: string, key: string, text: string): Promise<true | Refusal>;
-  knock(stage: number, page: string): Promise<string | undefined>;
   windows(stage: number, told: Windows, sizes: Record<string, Size>): void;
   close(stage: number): null;
   source(kind: string): string | undefined;

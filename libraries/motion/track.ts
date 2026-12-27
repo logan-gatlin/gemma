@@ -1,4 +1,5 @@
 import { gp, type Vector2 } from "@gemma/core";
+import { grid } from "@gemma/core/internal.ts";
 import { canvas, travel } from "@gemma/ui";
 import { scaleOf } from "./follow.ts";
 
@@ -38,11 +39,7 @@ export function track(trail: readonly unknown[] | null, listed: boolean) {
   const many = rows.length > 1, dotted = !many && last < 60;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
-    for (let i = 0; i <= 8; i++) {
-      const x = edge + (now - edge) * i / 8, y = edge + (height - 2 * edge) * i / 4;
-      p.path([[x, edge], [x, height - edge]], { stroke: "#294044" });
-      if (i <= 4) p.path([[edge, y], [now, y]], { stroke: "#294044" });
-    }
+    grid(p, edge, edge, now, height - edge);
     if (!trail) return void p.show(null, 0, 0, width, height);
     if (places.length && last) {
       const line = rows.flatMap(row => row.map((point, i) => point && (row[i - 1] ? "L" : "M") + gp.point(point))).filter(Boolean).join("");

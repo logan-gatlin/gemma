@@ -3,7 +3,7 @@ import type {
   Answer, Color, Definition, Fields, Gappy, Input, Inputs, Kind, Literal, Media, Mesh, Output, Outputs, Picture, Points, Range, Setting, Settings, Shape, Sound, Table, Transform,
   ValueOf, Vector, Writing,
 } from "./types.ts";
-import { light, transforms } from "./internal.ts";
+import { light, literal, transforms } from "./internal.ts";
 
 export type * from "./types.ts";
 export type * from "./face.ts";
@@ -74,9 +74,6 @@ export function transform<N extends 2 | 3>(dimensions: N) {
 export function optional<T>(type: Kind<T>) {
   return { ...kindOf<T | undefined>({ type: "optional" }), optional: type };
 }
-export function literal<const T extends Literal>(value: T) {
-  return kindOf<T>({ type: "literal", literal: value });
-}
 export function union<K extends readonly Kind[]>(...types: K) {
   return kindOf<ValueOf<K[number]>>({ type: "union", union: types });
 }
@@ -119,4 +116,3 @@ export const download = media("download");
 export const signal = media("signal");
 export const delta = media("delta");
 export const glance = media("glance");
-export const equalValues = media("equalValues");

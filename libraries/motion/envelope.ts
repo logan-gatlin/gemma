@@ -1,6 +1,6 @@
 import { boolean, gp, input, node, number, output, type Sets, type Vector2, setting, optional, delta } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
-import { clamp, filled } from "@gemma/core/internal.ts";
+import { clamp, filled, grid } from "@gemma/core/internal.ts";
 import { key } from "./transport.ts";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
@@ -14,17 +14,12 @@ interface State { readonly stage: Stage; readonly level: number; readonly from?:
 const idle: State = { stage: "idle", level: 0 }, held: readonly Stage[] = ["attack", "decay", "sustain"];
 const stretch = (seconds: number) => seconds / (seconds + middle);
 
-function advance({ stage, level, from = 0 }: State, on: boolean, { attack, decay, sustain: low, release }: Record<Name, number>, time: number): State {
+function run({ stage, level, from = 0 }: State, { attack, decay, sustain: low, release }: Record<Name, number>, time: number): State {
   const spent = (need: number) => {
     const enough = !(time < need - 1e-9);
     time -= need;
     return enough;
   };
-  if (on !== held.includes(stage)) {
-    time = 0;
-    if (on) stage = "attack";
-    else if (stage !== "release" && stage !== "idle") [stage, from] = ["release", level];
-  }
   if (stage === "attack") {
     if (!spent((1 - level) * attack)) return { stage, level: 1 + time / attack };
     [stage, level] = ["decay", 1];
@@ -36,6 +31,11 @@ function advance({ stage, level, from = 0 }: State, on: boolean, { attack, decay
   if (stage === "sustain") return { stage, level: low };
   if (stage === "release" && from > 0 && !spent(level / from * release)) return { stage, level: -time * from / release, from };
   return idle;
+}
+
+function advance(state: State, on: boolean, values: Record<Name, number>, time: number): State {
+  const now = run(state, values, time), { stage, level } = now;
+  return on === held.includes(stage) ? now : run({ stage: on ? "attack" : "release", level, from: level }, values, 0);
 }
 
 function corners(values: Record<Name, number>): Record<"start" | Name, Vector2> {
@@ -54,14 +54,7 @@ function bead({ stage, level = 0, from = 0 }: Partial<State>, { start, attack, d
 function screen(values: Record<Name, number | null>, state: Partial<State>) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
-    for (let i = 0; i <= 6; i++) {
-      const x = left + (width - 2 * left) * i / 6;
-      p.path([[x, top], [x, bottom]], { stroke: "faint", opacity: 0.6 });
-    }
-    for (let i = 0; i <= 4; i++) {
-      const y = top + tall * i / 4;
-      p.path([[left, y], [width - left, y]], { stroke: "faint", opacity: 0.6 });
-    }
+    grid(p, left, top, width - left, bottom, 6);
     if (!filled(values)) return void p.show(null, 0, 0, width, height);
     const at = corners(values), line = gp.trail(Object.values(at));
     p.path(line + "Z", { fill: "cable", opacity: 0.12 });

@@ -137,7 +137,7 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     let mut add = |kind: &str, body: &str| {
         let source = format!(
-            "import {{ appendFileSync }} from 'node:fs'; import {{ column }} from '@gemma/core/internal.ts'; import {{ write }} from '@gemma/core'; export default {{ {body} }}"
+            "import {{ appendFileSync }} from 'node:fs'; import {{ column, equalValues, literal }} from '@gemma/core/internal.ts'; import {{ write }} from '@gemma/core'; export default {{ {body} }}"
         );
         engine.register_at(kind, &source, None).unwrap();
     };

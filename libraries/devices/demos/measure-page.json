@@ -11,8 +11,13 @@
       }
     },
     "place": {
-      "kind": "page-area",
-      "settings": { "size": [900, 520], "position": [120, -50], "window": [1440, 840] }
+      "kind": "measure-page",
+      "settings": {
+        "preview": "Own",
+        "ownSize": [900, 520],
+        "ownPosition": [120, -50],
+        "ownWindow": [1440, 840]
+      }
     }
   }
 }

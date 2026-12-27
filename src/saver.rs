@@ -3,11 +3,15 @@ use crate::{
     keeping::{Taken, around, aside, carry, discard, location, recordings},
     release,
     saving::{
-        Failure, FilmFormat, Paint, RATE, Recorder, Recovery, Wave, destination, filmed, folder,
-        mend, print,
+        Failure, FilmFormat, Paint, Recorder, Recovery, Wave, destination, filmed, folder, mend,
+        print,
     },
 };
-use gemma::{CompiledGraph, Interrupt, Picture, project::moved, sound::Sample};
+use gemma::{
+    CompiledGraph, Interrupt, Picture,
+    project::moved,
+    sound::{RATE, Sample},
+};
 use gemma_shared::{Stamp, Wary, calm, system, work};
 use serde::{Deserialize, Serialize};
 use std::{

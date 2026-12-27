@@ -62,7 +62,7 @@ pub struct Snapshot {
     pub outdated: bool,
     shared: Arc<Code>,
     pub graph: Graph,
-    pub broadcasts: BTreeMap<String, String>,
+    pub broadcasts: gemma::Broadcasts,
     nodes: HashMap<String, usize>,
     pub brought: BTreeMap<String, String>,
     pub interfaces: Interfaces,

@@ -175,7 +175,8 @@ export default {
     ),
     (
         "switch",
-        r#"export default {
+        r#"import { literal } from "@gemma/core/internal.ts";
+export default {
     name: "Switch",
     settings: { chosen: setting(any()) },
     inputs: {

@@ -993,7 +993,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
 #[tokio::test]
 async fn a_checked_value_passes_through_a_node_without_a_copy() {
     let mut engine = Engine::new().unwrap();
-    let list = "const list = id => array(struct({ id, at: vector(2) }));";
+    let list = "import { literal } from '@gemma/core/internal.ts'; const list = id => array(struct({ id, at: vector(2) }));";
     for (kind, source) in [
         (
             "source",
@@ -1021,7 +1021,8 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
         ),
         (
             "compare",
-            "export default {
+            "import { equalValues } from '@gemma/core/internal.ts';
+            export default {
                 inputs: { a: list(string()), b: list(string()) },
                 outputs: { list: boolean(), items: boolean(), frozen: boolean() },
                 execute: ({ a, b }) => ({
@@ -1093,7 +1094,8 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         ),
         (
             "compare",
-            "export default {
+            "import { equalValues } from '@gemma/core/internal.ts';
+            export default {
                 inputs: { a: vector(), b: union(any(), array(any())) },
                 outputs: { same: boolean(), equal: boolean() },
                 execute: ({ a, b }) => ({
@@ -1190,7 +1192,8 @@ async fn spreading_points_preserves_unchanged_columns() {
         ),
         (
             "compare",
-            "export default {
+            "import { equalValues } from '@gemma/core/internal.ts';
+            export default {
                 inputs: { a: points({ position: vector(3), size: optional(number()) }), b: points({ position: vector(3) }) },
                 outputs: { same: any() },
                 execute: ({ a, b }) => ({ same: Object.keys(a).filter(name => name !== 'length' && equalValues(a[name], b[name])) }),
@@ -1267,7 +1270,8 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
             "{config}: {error}"
         );
     }
-    let source = "const round = { id: 5, tags: [] };
+    let source = "import { literal } from '@gemma/core/internal.ts';
+        const round = { id: 5, tags: [] };
         round.deep = round;
         const kinds = {
             gappy: [struct({ id: number(), hue: optional(vector(3)) }), i => i % 2 ? { id: i } : { id: i, hue: [i, 0, 1] },
@@ -1748,7 +1752,8 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ("list", library_node("list")),
         (
             "s",
-            r#"export default {
+            r#"import { literal } from "@gemma/core/internal.ts";
+            export default {
               outputs: { n: number(), none: number(), text: string(), pick: choice("a", "b"),
                 color: color(), pair: vector(2), maybe: union(literal(null), string()),
                 mixed: union(number(), string()), unknown: any(), small: struct({ n: number(), x: number() }),

@@ -1,5 +1,5 @@
-import { fileAddress, fileName } from "../libraries/core/internal.ts";
-import type { Conversion } from "../libraries/core/blocks.ts";
+import { fileAddress, fileName, rises } from "../libraries/core/internal.ts";
+import { convert, cut, standard, type Conversion } from "../libraries/core/blocks.ts";
 import type { Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
@@ -22,23 +22,21 @@ interface Take {
 interface Film { at: string; readonly turn: number }
 interface Keeper {
   readonly id: string; readonly takes: Set<Take>; turn: number; film: Film | null; name: string | null; trouble: string | null; asked: number; gone: boolean;
-  warning?: string; pressed?: boolean; high?: boolean; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
+  warning?: string; last: { readonly pressed?: boolean; readonly high?: boolean }; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
 }
 interface News { readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels {
   readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
   isSound(value: unknown): value is Sound;
   span(rate: number): { first: number; count: number; live: boolean };
-  readonly convert: typeof import("../libraries/core/blocks.ts").convert;
-  readonly cut: typeof import("../libraries/core/blocks.ts").cut;
   readonly warned: (readonly [string | undefined, string])[];
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { wall, note, passes, place, resolve, program, channel, copy, isSound, span, convert, trace } = api, fail: Fail = api.fail;
+  const { wall, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const RATE = 48000, MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, fixed: number | undefined, fps: number | undefined, selected: string | undefined;
 
@@ -58,7 +56,7 @@ export default (api: Surroundings) => {
     if (bytes.byteLength) tell(take, { text: [bytes.byteLength, Buffer.byteLength(last)] }, bytes);
   }
 
-  const sample = (ms: number) => Math.round(ms * RATE / 1000);
+  const sample = (ms: number) => Math.round(ms * standard / 1000);
 
   function send(take: Take, samples: Float32Array, skip = 0) {
     const bytes = samples.subarray(skip * 2);
@@ -69,7 +67,7 @@ export default (api: Surroundings) => {
     if (!track.converting) return;
     const { state, skip } = track.converting;
     if (state.delay) {
-      const tail = convert({ rate: state.source, samples: new Float32Array(0) }, RATE, state, state.delay);
+      const tail = convert({ rate: state.source, samples: new Float32Array(0) }, standard, state, state.delay);
       send(take, tail.sound.samples, skip);
     }
     track.converting = undefined;
@@ -79,7 +77,7 @@ export default (api: Surroundings) => {
     if (until <= track.through) return;
     flushSound(take, track);
     while (track.through < until) {
-      const count = Math.min(until - track.through, RATE);
+      const count = Math.min(until - track.through, standard);
       tell(take, { sound: count * 8 }, Buffer.alloc(count * 8));
       track.through += count;
     }
@@ -93,11 +91,11 @@ export default (api: Surroundings) => {
     if (!value) return silence(take, track, until);
     const { rate, samples } = value;
     if (track.converting && track.converting.state.source !== rate) flushSound(take, track);
-    const input = from === first ? value : { rate, samples: samples.subarray(2 * Math.round((from - first) * rate / RATE)) };
-    const previous = track.converting?.state, length = api.cut(input, RATE, previous, until - track.through);
-    const { sound, state, dropped } = convert(input, RATE, previous, length);
+    const input = from === first ? value : { rate, samples: samples.subarray(2 * Math.round((from - first) * rate / standard)) };
+    const previous = track.converting?.state, length = cut(input, standard, previous, until - track.through);
+    const { sound, state, dropped } = convert(input, standard, previous, length);
     const { saver } = track;
-    if (dropped && dropped > Math.ceil((first + count - until) * rate / RATE) && !saver.warning) {
+    if (dropped && dropped > Math.ceil((first + count - until) * rate / standard) && !saver.warning) {
       saver.warning = "More sound arrived than fits in the recording. The extra samples were dropped.";
       if (fixed !== undefined) api.warned.push([saver.id, saver.warning]);
       else touched.add(saver.id);
@@ -315,14 +313,13 @@ export default (api: Surroundings) => {
           if (reason) throw new Error(reason);
           return "start";
         }
-        const key = pressed && !saver.pressed, high = input === true, { refused } = saver;
-        const stop = key || saver.high && !high;
-        const cable = performing && high && (!saver.high || refused?.input === true);
+        const { last, refused } = saver, given = { pressed, high: input === true }, key = pressed && !last.pressed;
+        const stop = key || last.high && !given.high, filmed = fixed !== undefined && last.high === undefined;
+        const cable = performing && given.high && (rises(given, last, "high") || filmed || refused?.input === true);
         const start = !recording && (key || cable);
         const reason = start || refused && !refused.input && refused.file === file ? check() : null;
         note(() => {
-          saver.pressed = pressed;
-          saver.high = high;
+          saver.last = given;
           saver.refused = reason && (start || reason === refused?.reason) ? { input: cable, file, reason } : undefined;
         });
         if (recording) return stop ? "stop" : null;
@@ -349,7 +346,7 @@ export default (api: Surroundings) => {
       },
       sound(value: Sound | null) {
         if (value && !isSound(value)) fail("saver", "expected a sound");
-        const { first, count, live } = span(RATE);
+        const { first, count, live } = span(standard);
         note(() => {
           const take = now(saver);
           if (!take?.audio) return;
@@ -378,7 +375,7 @@ export default (api: Surroundings) => {
   function here() {
     const spot = quiet ? undefined : place();
     if (!spot) return idle;
-    const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, film: null, name: null, trouble: null, asked: 0, gone: false };
+    const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, film: null, name: null, trouble: null, last: {}, asked: 0, gone: false };
     note(() => { savers.set(key, Object.assign(known, { asked: wall(), gone: false })); });
     return face(known);
   }
@@ -403,7 +400,7 @@ export default (api: Surroundings) => {
 
   function reset() {
     each(finish);
-    for (const saver of savers.values()) saver.pressed = saver.high = saver.refused = undefined;
+    for (const saver of savers.values()) Object.assign(saver, { last: {}, refused: undefined });
   }
 
   function move(place: (path: string) => string, from: string, to: string, copied: boolean) {

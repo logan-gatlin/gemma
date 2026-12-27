@@ -1755,7 +1755,7 @@ fn threads_share_a_worker_that_outlives_them() {
 #[test]
 fn a_node_in_the_background_can_pass_and_process_samples() {
     let lab = Lab::new();
-    let source = "export default { saves: true, async execute() {} }";
+    let source = "import { node } from '@gemma/core/internal.ts'; export default node({ saves: true, async execute() {} })";
     let error = lab
         .engine(&[])
         .register_at("bad", source, None)

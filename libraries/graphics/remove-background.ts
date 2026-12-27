@@ -1,4 +1,5 @@
-import { input, node, number, output, texture, optional } from "@gemma/core";
+import { input, number, output, texture, optional } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { cutOut, widest } from "./matte.ts";
 import { face } from "./matte-face.ts";
 import { models } from "./matte-sources.ts";

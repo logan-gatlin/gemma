@@ -1,0 +1,18 @@
+{
+  "main": "envelope",
+  "description": "Let a sound through while Start is on. Wire it to A of Math and take it from Result",
+  "tags": ["drum", "hit", "trigger", "clap", "percussion", "pad", "gate"],
+  "nodes": {
+    "envelope": {
+      "kind": "envelope",
+      "at": [0, 0],
+      "settings": { "attack": 0.005, "sustain": 1, "release": 0.025 }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "at": [440, 0],
+      "inputs": { "b": "envelope.value" },
+      "settings": { "op": "Multiply" }
+    }
+  }
+}

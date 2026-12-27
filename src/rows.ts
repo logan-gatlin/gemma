@@ -1,3 +1,4 @@
+import { literal } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Access, Core, Layout, Walk, Weaver } from "./types.ts";
 
@@ -185,7 +186,7 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
       const names = [...new Set(there.flatMap(x => Object.keys(Object(x))))];
       if (names.length <= WIDE) spec = core.struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => (x as Readonly<Record<string, unknown>>)[name]), depth + 1)])));
     }
-    if (!isAny(spec) && samples.includes(null)) spec = core.union(spec, core.literal(null));
+    if (!isAny(spec) && samples.includes(null)) spec = core.union(spec, literal(null));
     return samples.includes(undefined) ? core.optional(spec) : spec;
   }
 

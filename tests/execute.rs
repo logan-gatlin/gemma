@@ -14,7 +14,9 @@ impl Lab {
     async fn new(kinds: &[(&str, &str)], nodes: Value) -> Self {
         let mut engine = Engine::new().unwrap();
         for (kind, body) in kinds {
-            let source = format!("export default {{ {body} }}");
+            let source = format!(
+                "import {{ equalValues }} from '@gemma/core/internal.ts'; export default {{ {body} }}"
+            );
             engine.register(kind, source).await.unwrap();
         }
         let graph = every_ms(nodes);

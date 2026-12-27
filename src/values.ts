@@ -1,4 +1,4 @@
-import { kindsOf, memo, plural } from "../libraries/core/internal.ts";
+import { kindsOf, literal, memo, plural } from "../libraries/core/internal.ts";
 import type { Kind, Literal, Shape, Table, Word } from "../libraries/core/index.ts";
 import type { About, Buffers, Columnar, Config, Draft, Layout, List, Memory, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
 
@@ -9,7 +9,7 @@ type Keep = boolean | Step["media"];
 
 export default (api: Shared) => {
   "use strict";
-  const { clocks, core: { any, array, boolean, literal, mesh, number, points, sound, string, struct, texture, vector }, lists, explain, Retold, Refused, make, isSound, fromRecord, locate, weaver } = api;
+  const { clocks, core: { any, array, boolean, mesh, number, points, sound, string, struct, texture, vector }, lists, explain, Retold, Refused, make, isSound, fromRecord, locate, weaver } = api;
   const { LONG, own, owned } = lists;
 
   function fail(path: string, message: string): never {
@@ -54,10 +54,10 @@ export default (api: Shared) => {
     }
   }
 
-  function record<T>(value: T, path: string): T & Record<string, unknown> {
+  function record<T>(value: T, path: string, known: symbol = lists.source): T & Record<string, unknown> {
     plain(value, path);
     for (const key of Reflect.ownKeys(value)) {
-      if (key === lists.source) continue;
+      if (key === lists.source || key === known) continue;
       const prop = Object.getOwnPropertyDescriptor(value, key);
       if (typeof key !== "string" || !key.trim() || !prop?.enumerable || !("value" in prop)) {
         fail(path, `expected a named data property, got ${String(key)}`);

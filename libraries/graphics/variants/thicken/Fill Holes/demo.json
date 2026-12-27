@@ -3,7 +3,7 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "recolor-2.image", "before": "recolor.image" },
+      "inputs": { "after": "recolor-2.result", "before": "recolor.result" },
       "settings": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
@@ -12,11 +12,11 @@
     },
     "recolor": {
       "kind": "recolor",
-      "inputs": { "image": "spots.image" },
+      "inputs": { "value": "spots.image" },
       "settings": {
         "color0": [0.067, 0.161, 0.282],
         "color1": [1, 0.337, 0.22],
-        "stops": { "color0": 0, "color1": 1 }
+        "handles": { "color0": 0, "color1": 1 }
       }
     },
     "spots": {
@@ -29,11 +29,11 @@
     },
     "recolor-2": {
       "kind": "recolor",
-      "inputs": { "image": "fill-holes.image" },
+      "inputs": { "value": "fill-holes.image" },
       "settings": {
         "color0": [0.067, 0.161, 0.282],
         "color1": [1, 0.337, 0.22],
-        "stops": { "color0": 0, "color1": 1 }
+        "handles": { "color0": 0, "color1": 1 }
       }
     },
     "fill-holes": {

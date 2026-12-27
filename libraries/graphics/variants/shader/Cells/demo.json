@@ -3,12 +3,12 @@
   "nodes": {
     "composite": {
       "kind": "composite",
-      "inputs": { "background": "recolor.image", "foreground": "recolor-2.image" },
+      "inputs": { "background": "recolor.result", "foreground": "recolor-2.result" },
       "settings": { "mode": "Multiply" }
     },
     "recolor": {
       "kind": "recolor",
-      "inputs": { "image": "cells.shades" },
+      "inputs": { "value": "cells.shades" },
       "settings": {
         "color0": [1, 0.337, 0.22],
         "color1": [1, 0.337, 0.22],
@@ -20,7 +20,7 @@
         "color7": [0.565, 0.718, 0.878],
         "color8": [0.247, 0.447, 0.706],
         "color9": [0.247, 0.447, 0.706],
-        "stops": {
+        "handles": {
           "color0": 0,
           "color1": 0.17,
           "color2": 0.17,
@@ -44,13 +44,13 @@
     },
     "recolor-2": {
       "kind": "recolor",
-      "inputs": { "image": "cells.borders" },
+      "inputs": { "value": "cells.borders" },
       "settings": {
         "color0": [0.067, 0.161, 0.282],
         "color1": [0.067, 0.161, 0.282],
         "color2": [1, 0.98, 0.95],
         "color3": [1, 0.98, 0.95],
-        "stops": { "color0": 0, "color1": 0.013, "color2": 0.022, "color3": 1 }
+        "handles": { "color0": 0, "color1": 0.013, "color2": 0.022, "color3": 1 }
       }
     }
   }

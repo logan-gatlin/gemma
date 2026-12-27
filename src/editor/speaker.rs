@@ -59,7 +59,7 @@ impl Speaker {
         if let Some((_, audio)) = &mut self.session {
             live.capture(
                 audio.devices(),
-                audio.groups(),
+                audio.lost(),
                 audio
                     .drain()
                     .into_iter()

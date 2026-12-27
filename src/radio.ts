@@ -529,7 +529,7 @@ export default (api: Surroundings) => {
     }
     if (!changes && next.size === announced.size) return;
     announced = next;
-    return Object.fromEntries(next.entries().map(([address, [id]]) => [address.slice(prefix.length), id]));
+    return Object.fromEntries(next.entries().map(([address, voice]) => [address.slice(prefix.length), voice]));
   }
 
   function reset() {

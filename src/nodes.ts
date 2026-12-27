@@ -1,5 +1,5 @@
 import { isSound } from "./streams.ts";
-import { fileFilters, light, plural } from "../libraries/core/internal.ts";
+import { fileFilters, light, literal, plural } from "../libraries/core/internal.ts";
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options, Progress } from "./simulation.ts";
@@ -10,7 +10,7 @@ type Compiled = NonNullable<Shared["graph"]["compiled"]>;
 
 export default (given: Given) => {
   "use strict";
-  const { lists, watch, core: { literal }, defaultHz, probe, clocks, sharing, graphics, Retold, troubleOf, spawn, make, mute, calm } = given;
+  const { lists, watch, defaultHz, probe, clocks, sharing, graphics, Retold, troubleOf, spawn, make, mute, calm } = given;
   const { freezeTree } = lists;
   const graph = {} as Shared["graph"];
   const shared: Shared = {
@@ -379,20 +379,25 @@ export default (given: Given) => {
   function recordings() {
     const { plan, state: { samples, observed = samples } } = exported(), seenOf = (id: string): Partial<Sample> => observed.get(id) ?? {};
     return plan.values().filter(({ def, wired }) => !!def.ahead && wired.has(def.ahead)).map(({ id, def, wires }) => {
-      const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node));
+      const failed = new Map<string, string | undefined>();
+      const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node), failed);
+      for (const from of [...behind, id]) {
+        const fault = failed.get(from) ?? seenOf(from).fault;
+        if (fault) return [id, from, fault];
+      }
       const moves = [...behind].find(id => {
         const step = plan.get(id);
-        return step && (step.held.length || step.media.remembers || step.media.stores || seenOf(id).timed);
+        return step && (step.held.length || step.media.remembers || step.media.stores || seenOf(id).timed || radio.stale(seenOf(id).files));
       });
-      return [id, seenOf(id).recorded ? moves ?? null : id];
+      return [id, seenOf(id).recorded ? moves ?? null : id, null];
     }).toArray();
   }
 
-  function exportOnly(wanted: Source, fps: number) {
+  function exportOnly(wanted: Source | null, fps: number) {
     filmRate = fps;
     const sim = exported();
-    sim.wanted = wanted;
-    sim.required = upstream(sim.plan, [wanted.node]);
+    sim.wanted = wanted ?? undefined;
+    sim.required = upstream(sim.plan, wanted ? [wanted.node] : []);
   }
 
   const received = (step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown) => step.spread?.length ? items.receive(step as Step, value as Results) : Object.freeze(checkedOutputs(step.outputs, value));

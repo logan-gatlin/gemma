@@ -170,12 +170,7 @@ impl Editor {
             Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
-        let text = match cards {
-            [id] if graph.group(id).is_some() => "Group",
-            [_] => "Name and save",
-            _ => "Variants",
-        };
-        list.push(Choice::new(Item::Turn(Page::Settings), text));
+        list.push(Choice::new(Item::Turn(Page::Settings), "Settings"));
         let export = Choice::new(Item::Turn(Page::Export), "Export");
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");

@@ -14,6 +14,7 @@ use super::{
         look::Face,
         offer::{Offer, Restart},
         pictures::{Picture, Pictures},
+        probed,
     },
     ways::{self, Pose, Stage, Stood, Ways},
 };
@@ -1662,6 +1663,7 @@ impl Tabs {
                 return;
             };
             match event {
+                InputEvent::Change if probed(field, cx) => {}
                 InputEvent::Change => naming.trouble = None,
                 InputEvent::Blur if this.front.read(cx).writes_in(field) => {}
                 InputEvent::PressEnter { .. } | InputEvent::Blur => this.give_name(window, cx),

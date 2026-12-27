@@ -149,6 +149,26 @@ fn engine(folder: &Path) -> Engine {
     .unwrap()
 }
 
+fn sender(folder: &Path) -> Engine {
+    let mut engine = engine(folder);
+    engine.register_at("send", r#"
+        import {write} from '@gemma/core';
+        export default {
+            settings: {
+                to: setting(string(), ""), rate: setting(number(), 48000), more: setting(number(), 0),
+                values: setting(array(number()), [1]), stop: setting(number(), 1e9)
+            },
+            outputs: { took: boolean() },
+            execute({to, rate, more, values, stop}) {
+                if (performance.now() >= stop) return {took: false};
+                const n = delta() && Math.round(delta()*rate/values.length) + more;
+                const send = x => write(`sound:${to}?append`, {rate, samples:new Float32Array(2*n).fill(x)});
+                return {took: values.map(send).every(Boolean)};
+            }
+        }"#, None).unwrap();
+    engine
+}
+
 #[test]
 fn a_packed_file_keeps_its_place_wherever_it_is_read() {
     let tune = |frame: i64| {
@@ -157,21 +177,21 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
     };
     for name in ["chirp.opus", "chirp.webm"] {
         let path = Path::new("tests/sounds").join(name);
-        let samples = |file: &Recording, index: u32| {
+        let samples = |file: &mut Recording, index: u32| {
             let mut bytes = Vec::new();
             file.window(index, &mut bytes).unwrap();
             bytes
         };
         let reference = {
-            let file = Recording::open(&path).unwrap();
-            (0..=file.last())
-                .map(|i| samples(&file, i))
+            let mut file = Recording::open(&path).unwrap();
+            (0..file.frames.div_ceil(16_384) as u32)
+                .map(|i| samples(&mut file, i))
                 .collect::<Vec<_>>()
         };
-        let file = Recording::open(&path).unwrap();
+        let mut file = Recording::open(&path).unwrap();
         assert_eq!(file.frames, 480_000, "{name}");
         for index in [0, 20, 1, 27, 11] {
-            let chunk = samples(&file, index);
+            let chunk = samples(&mut file, index);
             let start = i64::from(index) * 16_384 + 8_000;
             assert!(chunk == reference[index as usize], "{name} {index}");
             let heard = |i: i64| {
@@ -191,7 +211,7 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
     let path = folder.path().join("twice.opus");
     let clip = fs::read("tests/sounds/chirp.opus").unwrap();
     fs::write(&path, clip.repeat(2)).unwrap();
-    let both = Recording::open(&path).unwrap();
+    let mut both = Recording::open(&path).unwrap();
     assert_eq!(both.frames, 960_000);
     let mut bytes = Vec::new();
     both.window(29, &mut bytes).unwrap();
@@ -257,7 +277,7 @@ fn sound_mix_adds_all_128_sounds_from_a_list() {
                 if (!blocks) return {blocks:Array.from({length:128}, (_,i) => ({
                     samples:new Float32Array(960).fill((i+1)/16384), rate:48000
                 }))};
-                const {mixed} = mix.execute({sound:{sound0:blocks}, levels:{}}, {});
+                const {mixed} = mix.execute({sound:{sound0:blocks}, faders:{}}, {});
                 return {level:mixed.samples[959]};
             }
         }"#
@@ -275,19 +295,9 @@ fn sound_mix_adds_all_128_sounds_from_a_list() {
 #[test]
 fn each_writer_appends_in_order_and_their_samples_add_on_the_same_clock() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let mut engine = engine(folder.path());
-    engine.register_at("send", r#"
-        import {write} from '@gemma/core';
-        export default {
-            settings: { level: setting(number(), 1) },
-            outputs: { took: boolean() },
-            execute({level}) {
-                const n = Math.round(delta()*48000);
-                const send = x => write('sound:desk%3Ftwo?append', {rate:48000, samples:new Float32Array(n).fill(x)});
-                return {took: send(level) && send(-level)};
-            }
-        }"#, None).unwrap();
-    let project = graph(json!({"a":{"kind":"send"},"b":{"kind":"send","settings":{"level":0.5}}}));
+    let mut engine = sender(folder.path());
+    let send = |values| json!({"kind":"send","settings":{"to":"desk%3Ftwo","values":values}});
+    let project = graph(json!({"a":send([1., -1.]),"b":send([0.5, -0.5])}));
     let answer = engine.compile(&project).unwrap().run().unwrap();
     assert_eq!(answer["a"]["took"], false);
     let mut live = engine.live(&project).unwrap();
@@ -313,70 +323,29 @@ fn each_writer_appends_in_order_and_their_samples_add_on_the_same_clock() {
     live.capture(vec![("desk?two".into(), false, true)], vec![], []);
     live.play_to(Duration::from_millis(72)).unwrap();
     assert_eq!(live.audio().0.len(), 1);
-    for (ms, admitted) in [(82, false), (92, true)] {
-        live.capture(
-            vec![],
-            vec![("desk?two".into(), String::new(), admitted, 0)],
-            [],
-        );
+    live.capture(vec![], vec![("desk?two".into(), String::new(), 39)], []);
+    for (ms, told) in [(82, true), (4082, true), (6082, false)] {
         let at = Duration::from_millis(ms);
         live.play_to(at).unwrap();
         live.refresh_at(&["a".into()], at).unwrap();
-        assert_eq!(
-            live.errors().contains_key("a"),
-            !admitted,
-            "{:?}",
-            live.errors()
-        );
+        let error = live.errors().get("a").cloned().unwrap_or_default();
+        assert_eq!(error.contains("lost 39 frames"), told, "{ms}: {error}");
         assert_eq!(live.audio().0.len(), 1);
     }
-    let at = Duration::from_millis(102);
-    live.capture(
-        vec![],
-        vec![("desk?two".into(), String::new(), true, 39)],
-        [],
-    );
-    live.play_to(at).unwrap();
-    live.refresh_at(&["a".into()], at).unwrap();
-    assert!(live.errors()["a"].contains("lost 39 frames"));
-    assert_eq!(live.audio().0.len(), 1);
-    live.update(&graph(json!({"a":{"kind":"send"}}))).unwrap();
-    live.play_to(Duration::from_millis(112)).unwrap();
-    let (blocks, _) = live.audio();
-    let frames = &blocks[0].samples;
-    assert!((0.5..0.506).contains(&frames[0][0]));
-    assert!(
-        frames[..96]
-            .windows(2)
-            .all(|w| (w[1][0] - w[0][0]).abs() < 0.006)
-    );
-    assert!(frames[95..240].iter().all(|s| *s == [1.; 2]));
-    assert!(frames[240..].iter().all(|s| *s == [-1.; 2]));
     live.perform(false).unwrap();
-    live.play_to(Duration::from_millis(122)).unwrap();
+    live.play_to(Duration::from_millis(6092)).unwrap();
     assert!(live.audio().0.is_empty());
 }
 
 #[test]
 fn leaving_a_shared_output_fades_the_last_delivered_frame_at_the_output_rate() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let mut engine = engine(folder.path());
-    engine.register_at("send", r#"
-        import {write} from '@gemma/core';
-        export default {
-            settings: { rate: setting(number(), 48000), stay: setting(boolean(), true) },
-            execute({rate, stay}) {
-                if (delta() && (stay || performance.now() < 10)) {
-                    const n = Math.round(delta()*rate) + (!stay && rate===48000 ? 1 : 0);
-                    write("sound:?append",{rate,samples:new Float32Array(n*2).fill(stay ? 0.25 : 0.5)});
-                }
-            }
-        }"#, None).unwrap();
+    let engine = sender(folder.path());
     let mut live = engine.live(&graph(json!({}))).unwrap();
     for (rate, ns) in [(8000, 8_354_000), (44100, 8_333_334), (48000, 8_333_334)] {
         live.update(&graph(json!({
-            "a":{"kind":"send"},
-            "b":{"kind":"send","settings":{"rate":rate, "stay":false}}
+            "a":{"kind":"send","settings":{"values":[0.25]}},
+            "b":{"kind":"send","settings":{"rate":rate,"more":u8::from(rate == 48000),"values":[0.5],"stop":10}}
         })))
         .unwrap();
         live.reset().unwrap();
@@ -397,22 +366,19 @@ fn leaving_a_shared_output_fades_the_last_delivered_frame_at_the_output_rate() {
 #[test]
 fn a_tick_rate_change_starts_every_sound_writer_fresh() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let mut engine = engine(folder.path());
-    engine.register_at("send", r#"
-        import {write} from '@gemma/core';
-        export default {
-            settings: { old:setting(boolean(), false) },
-            execute({old}) {
-                if (delta()) for (const [name,rate,shift] of [["ahead",48000,2],["behind",48000,-2],["converted",44100,0]]) {
-                    const n = Math.round(delta()*rate) + (old ? shift : 0);
-                    write("sound:"+name+"?append",{rate,samples:new Float32Array(n*2).fill(old ? 0.5 : -0.25)});
-                }
-            }
-        }"#, None).unwrap();
+    let engine = sender(folder.path());
     let mut live = engine.live(&graph(json!({}))).unwrap();
     for independent in [false, true] {
         let project = |old| {
-            let nodes = json!({"a":{"kind":"send","settings":{"old":old}}});
+            let send = |to, rate, more| {
+                let (more, value) = if old { (more, 0.5) } else { (0, -0.25) };
+                json!({"kind":"send","settings":{"to":to,"rate":rate,"more":more,"values":[value]}})
+            };
+            let nodes = json!({
+                "a":send("ahead", 48000, 2),
+                "b":send("behind", 48000, -2),
+                "c":send("converted", 44100, 0)
+            });
             let mut project = graph(if independent {
                 json!({"group":{"independent":true,"nodes":nodes}})
             } else {

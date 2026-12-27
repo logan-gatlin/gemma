@@ -1,4 +1,5 @@
 import { boolean, input, optional, setting } from "@gemma/core";
+import { rises } from "@gemma/core/internal.ts";
 import { canvas } from "@gemma/ui";
 
 const ports = ["start", "reset"] as const;
@@ -18,10 +19,10 @@ export const keys = {
     start: input(optional(boolean()), null, "Starts a run when this turns on, and repeats it while it stays on."),
     reset: input(optional(boolean()), null, "Stops the run and sets it back while this is on."),
   },
-  read: ({ start, reset, startPressed, resetPressed }: Given, last: Partial<Given>) => ({
-    held: start || startPressed,
-    pressed: start && last.start === false || startPressed && !last.startPressed,
-    reset: reset || resetPressed,
+  read: (given: Given, last: Partial<Given>) => ({
+    held: given.start || given.startPressed,
+    pressed: rises(given, last, "start") || given.startPressed && !last.startPressed,
+    reset: given.reset || given.resetPressed,
   }),
   display: (given: Given, width: number) => ports.map(port => key(port, given[`${port}Pressed`] || given[port] === true, width)),
 };

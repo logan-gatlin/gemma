@@ -1,5 +1,5 @@
 import { array, choice, gp, input, node, number, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, filled } from "@gemma/core/internal.ts";
+import { clamp, filled, grid } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -140,7 +140,7 @@ export default node({
     const scope = canvas(graph.width, graph.height, p => {
       p.rect(0, 0, graph.width, graph.height, "glass");
       if (counts) p.path(skyline(counts, room), { fill: inks[key], opacity: 0.3 });
-      for (let i = 0; i <= 4; i++) p.path(`M${room.x + i * room.w / 4} ${room.y}v${room.h}M${room.x} ${room.y + i * room.h / 4}h${room.w}`, { stroke: "faint", opacity: 0.45 });
+      grid(p, room.x, room.y, room.x + room.w, room.y + room.h, 4);
       for (const other of keys) if (other !== key && given[other])
         p.path(trail(pointsOf(given[other])), { stroke: inks[other], width: 1.2, opacity: 0.42 });
       if (!points) return p.show(null, 0, 0, graph.width, graph.height);

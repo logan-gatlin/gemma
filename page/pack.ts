@@ -7,10 +7,11 @@ import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
 import { library, LIBRARY } from "../src/resolution.ts";
+import type { Answer } from "../src/sound.ts";
 import type { Entry as Step } from "../src/types.ts";
 import { decoder, type Index, type Track } from "./decoder.ts";
 import type { Playback } from "./playback.ts";
-import { reader, type Library } from "./reader.ts";
+import { reader, type File, type Library } from "./reader.ts";
 import { bare, type Told } from "./gpu.ts";
 import { hushed, type Shader } from "./hushed.ts";
 import type { rehearsal } from "./rehearsal.ts";
@@ -188,7 +189,7 @@ function scriptFor(name: string) {
 }
 
 const decoders = new Map<string, { module: WebAssembly.Module; bytes: Buffer }>();
-const recordings = new Map<string, string | { track: Track; window: ReturnType<typeof decoder> }>();
+const recordings = new Map<string, string | File>();
 const copies = new Map<string, string>();
 function indexed(file: string) {
   const known = recordings.get(file);
@@ -206,13 +207,19 @@ function indexed(file: string) {
     decoders.set(kind, part = { module: new WebAssembly.Module(gunzipSync(bytes)), bytes });
   }
   const track = { ...index, size: statSync(file).size, file };
-  const window = decoder(part.module, track, (at, into) => {
+  const read = decoder(part.module, track, (at, into) => {
     const fd = openSync(file, "r");
     try {
       if (readSync(fd, into, 0, into.length, at) !== into.length) throw new Error("The sound changed during the export");
     } finally { closeSync(fd); }
   });
-  const made = { track, window };
+  const made: File = { track, window(pick, give) {
+    const index = pick();
+    if (index === undefined) return;
+    let answer: Answer;
+    try { answer = { samples: read(index) }; } catch (error) { answer = { error: error instanceof Error ? error.message : String(error) }; }
+    give(answer);
+  } };
   recordings.set(file, made);
   return made;
 }
@@ -240,7 +247,7 @@ function sounds(root: string, tracks?: Record<string, Track | string>) {
       tracks[path] = { ...sound.track, file: copy(sound.track.file), decoder: kept(name + ".bin", decoders.get(name)!.bytes) };
     }
     return sound;
-  });
+  }).sound;
 }
 
 function woven<F extends Function>(names: readonly string[], text: string) {

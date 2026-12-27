@@ -1,5 +1,5 @@
-import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type Color, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { memo, spaces } from "@gemma/core/internal.ts";
+import { array, boolean, choice, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type Color, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { memo, spaces, literal } from "@gemma/core/internal.ts";
 import { rgba, rgbaColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
 import { isTable, named, spots, type Listed } from "./places.ts";

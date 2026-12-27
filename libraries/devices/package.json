@@ -19,24 +19,24 @@
     "name": "Devices",
     "groups": {
       "Receive": ["control", "notes", "osc", "pointer", "serial"],
-      "Web page": ["page-area", "page-in", "page-out", "preferences", "scroll"],
+      "Web page": ["measure-page", "page-in", "page-out", "scroll", "visitor-preferences"],
       "Send": ["control-out", "lights", "notes-out", "osc-out"]
     },
     "nodes": {
       "control": "./control.ts",
       "control-out": "./control-out.ts",
       "lights": "./lights.ts",
+      "measure-page": "./measure-page.ts",
       "notes": "./notes.ts",
       "notes-out": "./notes-out.ts",
       "osc": "./osc.ts",
       "osc-out": "./osc-out.ts",
-      "page-area": "./page-area.ts",
       "page-in": "./page-in.ts",
       "page-out": "./page-out.ts",
       "pointer": "./pointer.ts",
-      "preferences": "./preferences.ts",
       "scroll": "./scroll.ts",
-      "serial": "./serial.ts"
+      "serial": "./serial.ts",
+      "visitor-preferences": "./visitor-preferences.ts"
     }
   }
 }

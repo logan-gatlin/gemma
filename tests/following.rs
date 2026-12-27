@@ -296,7 +296,7 @@ async fn an_envelope_passes_its_points_at_the_same_time_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     for hz in RATES {
         let config = json!({"attack":0.5,"decay":0.5,"sustain":0.4,"release":0.5});
-        let start = "t >= 0.5 && t < 2.5";
+        let start = "t >= 0.5 && t < 2.5 || t >= 3.25 && t < 3.5";
         let run = track(&mut engine, "envelope", hz, config, start, "start").await;
         for (time, value) in [
             (0.25, 0.),
@@ -308,6 +308,7 @@ async fn an_envelope_passes_its_points_at_the_same_time_at_every_rate() {
             (2.5, 0.4),
             (2.75, 0.2),
             (3., 0.),
+            (3.5, 0.5),
             (4., 0.),
         ] {
             let tick = (time * f64::from(hz)) as usize;

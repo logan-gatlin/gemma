@@ -239,6 +239,7 @@ impl Graph {
 
     pub fn feeding<'a>(
         &'a self,
+        specs: &'a Interfaces,
         nodes: impl IntoIterator<Item = &'a str>,
     ) -> Result<HashSet<String>, GraphError> {
         let routes = self.routes()?;
@@ -250,13 +251,7 @@ impl Graph {
             }
             let arriving = self.connections.iter().filter(|wire| wire.to.node == id);
             let sources = arriving.filter_map(|wire| routes.source(&wire.from));
-            let sender = self
-                .nodes
-                .iter()
-                .find(|node| node.id == id)
-                .and_then(Node::receives)
-                .and_then(|name| self.transmitter(&name));
-            next.extend(sender.map(|sender| sender.id.clone()));
+            next.extend(self.sources(specs, &id).map(|sender| sender.id.clone()));
             next.extend(sources.map(|from| from.node.clone()));
             found.insert(id);
         }

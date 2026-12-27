@@ -1,3 +1,5 @@
+import { standard } from "../libraries/core/blocks.ts";
+
 export interface Playback { readonly player: string; readonly worklet: string; readonly deferred: boolean }
 
 let context: AudioContext | undefined, loaded: Promise<void> | undefined, users = 0;
@@ -19,7 +21,7 @@ export function playback(scene: HTMLElement, url: string, hz: number, connect: (
     if (closed || node || event && !event.isTrusted) return;
     try {
       if (!context) {
-        context = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+        context = new AudioContext({ sampleRate: standard, latencyHint: "interactive" });
         if (!context.audioWorklet) throw new Error("AudioWorklet needs a secure page");
       }
       const audio = context;

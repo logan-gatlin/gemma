@@ -449,7 +449,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       }
       return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: cards, panelView: boarded(stage, titles), windows: windowed(home) };
     },
-    async knock(stage, page) { return homesOf.get(stage)![0].around.pages.get(page)?.(); },
     turn(stage, control, value) {
       const [home] = homesOf.get(stage)!;
       home.around.inputs.set(control, value);

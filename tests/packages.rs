@@ -534,3 +534,41 @@ fn every_shipped_node_stands_in_one_group_of_its_package() {
         assert_eq!(grouped, nodes, "{name}");
     }
 }
+
+#[test]
+fn every_demo_has_its_picture_and_every_picture_its_node() {
+    let project = shipped();
+    let mut wrong = vec![];
+    for (name, package) in &project.packages {
+        let files: Vec<_> = fs::read_dir(package.dir.join("demos"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        let stem =
+            |path: &std::path::PathBuf| path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let of = |kind: &str| {
+            let found = files
+                .iter()
+                .filter(|path| path.extension().unwrap() == kind);
+            found.map(stem).collect::<std::collections::BTreeSet<_>>()
+        };
+        let demos = files
+            .iter()
+            .filter(|path| path.extension().unwrap() == "json");
+        let demos: String = demos
+            .map(|path| fs::read_to_string(path).unwrap())
+            .collect();
+        let (told, pictures) = (of("json"), of("webp"));
+        let bare = told.difference(&pictures);
+        wrong.extend(bare.map(|node| format!("{name} {node}: demos/{node}.webp is missing")));
+        for (kind, names) in [("json", &told), ("webp", &pictures), ("webm", &of("webm"))] {
+            let astray = names.iter().filter(|node| {
+                !package.nodes.contains_key(*node)
+                    && !demos.contains(&format!("demos/{node}.{kind}"))
+            });
+            wrong.extend(astray.map(|node| format!("{name} has no node for demos/{node}.{kind}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

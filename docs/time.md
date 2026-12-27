@@ -55,9 +55,9 @@ Press Step for one tick of fixed length. From the start of the project, the firs
 
 ## Exact runs
 
-When you choose “Save film”, Gemma starts an exact run with [empty memory](execute.md#memory). From the first picture on, every group takes every step in cable order, even a group marked as independent.
+When you choose “Save film” on a Save card, or “Save silent film” on a picture, Gemma starts an exact run with [empty memory](execute.md#memory). From the first picture on, every group takes every step in cable order, even a group marked as independent.
 
-Connect the picture to Image on Save. For a [soundtrack](sound.md#record-sound), connect Sound too. The first picture sets the size of the film. Gemma fits later pictures to that size. If the first picture arrives late, the film starts with black.
+For “Save film”, connect the picture to Image on Save. For a [soundtrack](sound.md#record-sound), connect Sound too. The first picture sets the size of the film. Gemma fits later pictures to that size. If the first picture arrives late, the film starts with black.
 
 The rate in [`workspace.json`](workspace.md#beside-nodes) sets the step, by default 1/120 second. Waiting for a [read](files.md#read) or an [async result](async.md#while-the-node-waits) takes wall time. The step in project time stays the same.
 

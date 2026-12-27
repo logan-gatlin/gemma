@@ -1,12 +1,10 @@
 use super::{
-    Block, Sample,
+    Block, RATE, Sample,
     audio::Client,
-    output::RATE,
     tempo::{self, Rate, Tempo},
-    warm,
 };
 use gemma_shared::profiler;
-use rtrb::{Consumer, Producer};
+use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
@@ -294,7 +292,7 @@ impl Track {
         generation: u64,
     ) {
         if self.output.is_none() && *active < MOST && added.slots() > 0 {
-            let (output, input) = rtrb::RingBuffer::new(RING);
+            let (output, input) = RingBuffer::new(RING);
             let reader = Reader {
                 through: self.through.clone(),
                 input,
@@ -402,10 +400,9 @@ impl Track {
         let first = self.cursor == i64::MIN;
         let rest = block.start.saturating_duration_since(self.until).as_nanos() > 1;
         let mut start = None;
-        let changed = restart || block.speed != self.speed || block.period != self.period;
         let late = (if first || rest { goal } else { self.due }).round() < clock.submitted as f64;
-        if first || self.closed || rest || changed || late {
-            let rise = changed || late || self.closed && !rest;
+        if first || self.closed || rest || restart || late {
+            let rise = restart || late || self.closed && !rest;
             if !first && !self.closed {
                 self.finish(false);
             }
@@ -505,10 +502,10 @@ pub struct Queue {
 
 impl Queue {
     pub fn new(rate: u32) -> (Self, Sink) {
-        let (added, incoming) = warm::ring(MOST);
-        let (retire, retired) = warm::ring(MOST);
-        let (clicks, take) = warm::ring(SHOTS);
-        let (give, back) = warm::ring(SHOTS);
+        let (added, incoming) = RingBuffer::new(MOST);
+        let (retire, retired) = RingBuffer::new(MOST);
+        let (clicks, take) = RingBuffer::new(SHOTS);
+        let (give, back) = RingBuffer::new(SHOTS);
         let epoch = Arc::<AtomicU64>::default();
         let burst = Arc::<AtomicU64>::default();
         let queue = Self {
@@ -854,6 +851,7 @@ mod tests {
     #[test]
     fn a_speed_change_plays_all_of_both_blocks_on_one_cursor() {
         let (mut queue, mut sink) = Queue::new(RATE);
+        queue.clients.insert(1, Arc::default());
         let stop = Arc::default();
         let start = Instant::now();
         let mut first = block(start, "speed", 0, vec![[0.5; 2]; 2400]);
@@ -885,6 +883,7 @@ mod tests {
     #[test]
     fn a_longer_period_can_outgrow_the_ring_without_another_reader() {
         let (mut queue, mut sink) = Queue::new(RATE);
+        queue.clients.insert(1, Arc::default());
         let start = Instant::now();
         let stop = Arc::default();
         let mut first = block(start, "one", 0, vec![[0.25; 2]; 400]);

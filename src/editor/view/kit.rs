@@ -5,11 +5,12 @@ use super::{
     },
     *,
 };
-use gpui::{App, BoxShadow, Entity, SharedString};
+use gpui::{App, BoxShadow, Entity, EntityId, Global, SharedString};
 use gpui_component::{
     Theme, ThemeMode,
-    input::{Input, InputState},
+    input::{Input, InputEvent, InputState},
 };
+use std::collections::VecDeque;
 
 impl Editor {
     pub fn dress(cx: &mut App) {
@@ -189,6 +190,42 @@ pub(in crate::editor) fn line_input(
     cx: &mut Context<InputState>,
 ) -> InputState {
     InputState::new(window, cx).context_menu(false)
+}
+
+#[derive(Default)]
+struct Probed(VecDeque<EntityId>);
+
+impl Global for Probed {}
+
+pub(super) fn probe<R>(
+    line: &Entity<InputState>,
+    cx: &mut App,
+    work: impl FnOnce(&mut App) -> R,
+) -> R {
+    let done = work(cx);
+    let lines = &mut cx.default_global::<Probed>().0;
+    lines.push_back(line.entity_id());
+    cx.defer(|cx| _ = cx.default_global::<Probed>().0.pop_front());
+    done
+}
+
+pub(in crate::editor) fn probed(line: &Entity<InputState>, cx: &App) -> bool {
+    let probed = cx.try_global::<Probed>();
+    probed.is_some_and(|probed| probed.0.contains(&line.entity_id()))
+}
+
+pub(in crate::editor) fn on_change<T: 'static>(
+    line: &Entity<InputState>,
+    window: &Window,
+    cx: &mut Context<T>,
+    act: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) {
+    cx.subscribe_in(line, window, move |this, line, event, window, cx| {
+        if matches!(event, InputEvent::Change) && !probed(line, cx) {
+            act(this, window, cx);
+        }
+    })
+    .detach();
 }
 
 pub(super) fn written_line(input: &Entity<InputState>, look: impl FnOnce(Input) -> Input) -> Div {

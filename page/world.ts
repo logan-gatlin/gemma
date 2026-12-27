@@ -1,4 +1,5 @@
-import { served, unpack } from "./facts.ts";
+import { nounOf, served } from "../src/reach.ts";
+import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Stream } from "../src/audio.ts";
@@ -26,7 +27,7 @@ const longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",
 };
-const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page can't open network sockets" : "A web page can't reach devices yet";
+const refusal = (control: string) => `A web page can't use ${nounOf(control) ?? "devices"} yet`;
 
 class Memory extends ArrayBuffer {}
 

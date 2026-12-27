@@ -75,14 +75,13 @@ impl Draft {
         };
 
         let query = cx.new(|cx| line_input(window, cx).default_value(value.clone()));
-        cx.subscribe(&query, move |this, query, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.last_find = query.read(cx).value().to_string();
+        on_change(&query, window, cx, |this, _, cx| {
+            if let Some(tool) = &this.tool {
+                this.last_find = tool.query.read(cx).value().to_string();
                 this.search();
                 cx.notify();
             }
-        })
-        .detach();
+        });
         self.last_find = value;
         self.search();
         let replacement = (kind == Tool::Replace).then(|| cx.new(|cx| line_input(window, cx)));

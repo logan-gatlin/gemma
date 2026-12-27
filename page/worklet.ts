@@ -1,3 +1,4 @@
+import { standard } from "../libraries/core/blocks.ts";
 import type { Stream } from "../src/audio.ts";
 
 declare const currentFrame: number;
@@ -6,7 +7,7 @@ declare function registerProcessor(name: string, processor: typeof Player): void
 interface Slice { readonly rise: boolean; readonly at: number; readonly end: number; readonly data: Float32Array; next?: Slice }
 interface Batch { readonly streams: readonly Stream[]; readonly blocks: readonly Float32Array[] }
 
-const rate = 48000, fade = 96, reserve = 640, scale = 1000, maximum = 32768;
+const rate = standard, fade = 96, reserve = 640, scale = 1000, maximum = 32768;
 const capacity = maximum + Math.ceil(maximum / scale) + 4;
 function sample(data: Float32Array, cover: Uint8Array, i: number, f: number) {
   if (!f) return data[i];

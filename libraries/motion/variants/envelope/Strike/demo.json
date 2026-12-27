@@ -11,9 +11,18 @@
         "resize": true
       }
     },
-    "sound-level": { "kind": "sound-level", "inputs": { "sound": "strike.sound" } },
-    "strike": { "kind": "strike", "inputs": { "sound": "sound.sound", "start": "compare.result" } },
-    "sound": { "kind": "sound", "inputs": { "time": "math.result" }, "settings": { "file": "libraries/sound/demos/beat.flac" } },
+    "sound-level": { "kind": "@gemma/sound#sound-level", "inputs": { "sound": "math-3.result" } },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "sound.sound", "b": "envelope.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "envelope": {
+      "kind": "envelope",
+      "inputs": { "start": "compare.result" },
+      "settings": { "attack": 0.005, "sustain": 1, "release": 0.025 }
+    },
+    "sound": { "kind": "@gemma/sound#sound", "inputs": { "time": "math.result" }, "settings": { "file": "libraries/sound/demos/beat.flac" } },
     "compare": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "math.result", "b": "b-2.value" },
@@ -24,7 +33,7 @@
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
       "settings": { "op": "Mod" }
     },
-    "clock": { "kind": "@gemma/motion#clock" },
+    "clock": { "kind": "clock" },
     "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
     "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.25 } },
     "math-2": {

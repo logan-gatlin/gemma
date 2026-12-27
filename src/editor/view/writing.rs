@@ -1,7 +1,7 @@
 use super::{
     art::Art,
     flower::TOP,
-    menu::{Choice, Item, Page, Whose},
+    menu::{Asked, Choice, Item, Page, Whose},
     palette::{CREAM, GREEN, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     popup::Face,
     *,
@@ -19,6 +19,27 @@ pub(super) enum Writing {
     Code,
     Entry,
     Line(Entity<InputState>),
+}
+
+impl Writing {
+    pub fn travels(&self, window: &mut Window, cx: &mut App) -> [bool; 2] {
+        let Self::Line(line) = self else {
+            return [false; 2];
+        };
+        probe(line, cx, |cx| {
+            let (text, marked) = (line.read(cx).value(), line.read(cx).selections());
+            let ways = [("z", "y"), ("y", "z")].map(|(way, back)| {
+                act(line, way, window, cx);
+                let moved = line.read(cx).value() != text;
+                if moved {
+                    act(line, back, window, cx);
+                }
+                moved
+            });
+            line.update(cx, |line, cx| line.set_selections(marked, cx));
+            ways
+        })
+    }
 }
 
 pub(super) struct Written {
@@ -99,6 +120,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.open_writing(Writing::Line(ask.line.clone()), ask.at, window, cx);
+        cx.stop_propagation();
     }
 
     pub(super) fn open_writing(
@@ -124,7 +146,7 @@ impl Editor {
         }
     }
 
-    fn written(&self, writing: &Writing, cx: &App) -> Option<Written> {
+    fn written(&self, writing: &Writing, asked: Asked, cx: &App) -> Option<Written> {
         match writing {
             Writing::Code => self.code_written(cx),
             Writing::Entry => {
@@ -138,7 +160,7 @@ impl Editor {
                     marked: !marked.is_empty(),
                     whole: marked.len() == line.value().len(),
                     writes: true,
-                    travels: [false; 2],
+                    travels: asked.travels,
                 })
             }
         }
@@ -148,10 +170,10 @@ impl Editor {
         &self,
         writing: &Writing,
         control: Option<&Target>,
-        pastes: bool,
+        asked: Asked,
         cx: &App,
     ) -> Vec<Choice> {
-        let Some(written) = self.written(writing, cx) else {
+        let Some(written) = self.written(writing, asked, cx) else {
             return vec![];
         };
         let Written {
@@ -180,7 +202,7 @@ impl Editor {
         let rest = [
             (copy, marked),
             (cut, writes && marked),
-            (paste, writes && pastes),
+            (paste, writes && asked.pastes),
         ];
         list.extend(rest.map(|(choice, able)| match writes && !code {
             true => choice.kept(able),
@@ -291,9 +313,19 @@ impl Editor {
             Writing::Entry => _ = self.edit_key(&struck(key, cx), cx),
             Writing::Line(line) => act(line, key, window, cx),
         }
-        if self.shows_choices() {
+        if self.choices().is_some() {
             self.focus.focus(window, cx);
         }
+        let writing = writing.clone();
+        cx.defer_in(window, move |this, window, cx| {
+            if this.choices().is_some() {
+                let travels = writing.travels(window, cx);
+                if let Some(choices) = this.choices_mut() {
+                    choices.asked.travels = travels;
+                }
+                cx.notify();
+            }
+        });
     }
 
     pub(super) fn return_to(

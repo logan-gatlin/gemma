@@ -1,6 +1,6 @@
 import { choice, gp, input, node, number, output, setting, texture, typeOf, union, vector, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
 import { filled, memo } from "@gemma/core/internal.ts";
-import { canvas, field, moved, plate } from "@gemma/ui";
+import { canvas, column, field, moved, plate, row, steady } from "@gemma/ui";
 import { sampled } from "./monitor.ts";
 import { grip, guide } from "./ring.ts";
 import { kindOf, later, pixelsAs } from "./pass.ts";
@@ -63,7 +63,7 @@ const sortOf = (map: Picture) => {
   const kind = kindOf(map);
   return kind === "r8" ? "r32f" : kind === "rg32f" || kind === "r32f" ? kind : "rgba8";
 };
-const face = { width: 284, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2];
+const face = { width: 284, height: 166 }, side = 78, middle: Vector2 = [side / 2, side / 2], room = side / 2 - 12;
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = (map: Picture) => kindOf(map) === "rg32f";
 export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.width, y * height / map.height] : [x, y];
@@ -131,6 +131,19 @@ function thread(map: Picture, { width, height }: Size, amount: Vector2, [left, t
   return path;
 }
 
+function pad(amount: number | Vector2 | null) {
+  const way = both(amount ?? 0), most = max(...way.map(abs)), span = steady(gp.roundUp(max(100, 1.4 * most), [1, 1.5, 2, 3, 5, 7.5]), span => span >= most && (span <= 100 || span <= 5 * most));
+  return canvas(side, side, p => {
+    p.rect(0, 0, side, side, "glass");
+    p.path(`M${middle[0]} 6V${side - 6}M6 ${middle[1]}H${side - 6}`, { stroke: "faint" });
+    if (amount === null) return;
+    const tip: Vector2 = [middle[0] + way[0] / span * room, middle[1] - way[1] / span * room], limits = { min: -span, max: span, stops: [0] };
+    guide(p, gp.trail([middle, tip]), !!typeOf("amount"), middle);
+    grip(p, tip, { amount: ({ dx, dy }) => typeof amount === "number" ? moved(amount, dx - dy, span / room, limits)
+      : [moved(amount[0], dx, span / room, limits), moved(amount[1], -dy, span / room, limits)] });
+  });
+}
+
 export default node({
   name: "Warp",
   description: "Push the pixels of a picture as far as the colors of a map say",
@@ -157,27 +170,19 @@ export default node({
     }) };
   },
   display({ image, map, amount }, last) {
-    const scalar = map && measured(map), locked = !!typeOf("amount");
+    const scalar = map && measured(map);
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
       if (!image || !map || amount === null) return p.show(last.image, 12, 12, face.width - 24, face.height - 24);
-      const frame = gp.fit(image, face, 12), far = both(amount), net = thread(map, image, reachOf(map, image, far), frame.box);
+      const frame = gp.fit(image, face, 12), net = thread(map, image, reachOf(map, image, both(amount)), frame.box);
       p.show(net === undefined ? map : last.image, ...frame.box);
-      if (net) {
-        p.path(net, { stroke: "#0b101370", width: 2.6 });
-        p.path(net, { stroke: "bright", opacity: 0.8 });
-      }
-      if (scalar) return;
-      const tip = gp.within(frame.at(far), face, 26), unit = 1 / frame.scale;
-      const long = Math.hypot(tip[0] - center[0], tip[1] - center[1]);
-      guide(p, gp.trail([center, tip]), locked, center);
-      if (long > 14) {
-        const [a, b] = [(tip[0] - center[0]) / long, (tip[1] - center[1]) / long], [x, y] = [tip[0] + 21 * a, tip[1] + 21 * b];
-        p.path(`M${x} ${y}L${x - 12 * a - 7 * b} ${y - 12 * b + 7 * a}L${x - 12 * a + 7 * b} ${y - 12 * b - 7 * a}Z`, { fill: locked ? "cable" : "hand", stroke: "#090f13" });
-      }
-      grip(p, tip, { amount: ({ dx, dy }) => typeof amount === "number" ? moved(amount, dx - dy, unit, { stops: [0] })
-        : [moved(amount[0], dx, unit, { stops: [0] }), moved(amount[1], -dy, unit, { stops: [0] })] });
+      if (!net) return;
+      p.path(net, { stroke: "#0b101370", width: 2.6 });
+      p.path(net, { stroke: "bright", opacity: 0.8 });
     }).ports({ input: "image", at: 0.3 }).ports({ input: "map", at: 0.7 }).ports({ output: "image" });
-    return plate(panel, field("amount", { names: ["Across", "Up"], unit: scalar ? "×" : "px", step: scalar ? 0.01 : 1 }), field("edges"));
+    const rail = face.width - side - 7, high = (side - 7) / 2, one = (part: string, label: string) => field(part, { label, unit: "px", step: 1 }).size(rail, high);
+    const push = scalar ? field("amount", { names: ["Across", "Up"], unit: "×", step: 0.01 })
+      : row(pad(amount), typeof amount === "number" ? one("amount", "Amount") : column(one("amount.0", "Across"), one("amount.1", "Up"))).ports({ input: "amount" });
+    return plate(panel, push, field("edges"));
   },
 });

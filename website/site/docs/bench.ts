@@ -31,7 +31,7 @@ export function measure(text: string, size: number, bold?: boolean) {
   return wide.get(key)!;
 }
 
-const running = new Set<Bench>(), { facts, news } = follow(running, bench => bench.bed);
+const running = new Set<Bench>(), { facts, listen, news } = follow(running, bench => bench.bed, bed => bed.matches(":hover, :focus-within"));
 let last = 0, frame = 0;
 document.addEventListener("visibilitychange", () => { last = performance.now(); });
 function turn(now: number) {
@@ -88,7 +88,7 @@ export function where(source: string) {
 const benches = new Set<Bench>();
 whenLost(() => { for (const bench of benches) bench.lost(); });
 
-const plain = (said: unknown) => String(said).split(/\n\s+at /)[0].replace(/^(Syntax|Type|Reference|Range)?Error: /, "").replace(/\s+at \S+ \(.*$/s, "");
+export const plain = (said: unknown) => String(said).split(/\n\s+at /)[0].replace(/^(Syntax|Type|Reference|Range)?Error: /, "").replace(/\s+at \S+ \(.*$/s, "");
 const bare = (said: string) => said.replace(/^"(.*)"$/s, "$1");
 function coreOf(said: string) {
   if (/^"?[\w$]+"?$/.test(said)) return bare(said);
@@ -140,7 +140,6 @@ export class Bench {
   declare toldTree?: Tag;
   declare touchedNames?: Set<string>;
   declare wires?: Record<string, Angles>;
-  declare heard?: [string, string | undefined];
   declare halos?: HTMLElement[];
   declare verdict?: { said: string; line?: number };
   declare wokeUp?: () => void;
@@ -174,6 +173,11 @@ export class Bench {
     this.tape.append(this.told, this.faulty());
     this.pane = new Pane(glass, source => this.typed(source), () => this.typed(this.example.source ?? ""));
     tool(this.pane.tabs, "Download", () => saved(this.example.slot ? this.example.path.split("/").at(-1) + ".wgsl" : this.example.title.split("/").at(-1)!.replace(/ /g, "-") + (this.example.own ? "" : ".js"), new Blob([this.code], { type: "text/javascript" })));
+  }
+  taking(take: () => void) {
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "take", textContent: "Download project" });
+    button.addEventListener("click", take);
+    return button;
   }
   keyed() {
     const keys = document.createElement("div");
@@ -243,7 +247,6 @@ export class Bench {
     before?.close().catch(() => {});
     this.dead = false;
     this.clearLines();
-    this.heard = undefined;
     this.stale = false;
     this.wrong = this.shownNote = undefined;
     this.written();
@@ -523,7 +526,7 @@ export class Bench {
     const { desk } = this;
     if (!desk) return;
     const { id } = this, node = desk.node(id), note = desk.note(id), spec = desk.interfaces[id], error = desk.errors[id] ?? desk.displays[id]?.error, wrong = Object.values(desk.wrong[id] ?? {})[0] ?? this.wrong;
-    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note.got, note.gave, note.kept, node.given, fault, this.stale, desk.outside, this.heard]);
+    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note.got, note.gave, note.kept, node.given, fault, this.stale, desk.outside]);
     if (this.shownNote !== shown) {
       this.shownNote = shown;
       const row = (name: string, parts: Content) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port: string, said?: string) => [el("b", null, port), " ", said];
@@ -543,32 +546,24 @@ export class Bench {
       if (!this.stale && verdict) this.complain(fault, verdict.line && this.example.title, verdict.line, this.pane);
       else if (!this.stale) this.complain(fault, error && note.fell?.[0] && this.example.title, note.fell?.[0], this.pane);
     }
-    const fell = verdict?.line ? { [verdict.line]: fault } : error && note.fell?.length ? { [note.fell[0]]: error } : {};
+    const fell = verdict?.line ? { [verdict.line]: plain(fault) } : error && note.fell?.length ? { [note.fell[0]]: plain(error) } : {};
     if (!this.stale && JSON.stringify(fell) !== JSON.stringify(this.lines)) {
       this.lines = fell;
       this.written();
     }
   }
 
-  outer({ pages = [], controls = [], driven = [], files = [] }: Partial<Outside> = {}) {
+  outer({ controls = [], driven = [] }: Partial<Outside> = {}) {
     controls = controls.filter(control => !Object.hasOwn(facts, control));
-    const saves = /\bsaves\s*:/.test(this.code), [path = "File", words = "not written yet"] = files.at(-1) ?? [];
-    if (!pages.length && !controls.length && !driven.length && !saves) return false;
-    const gone = (name: string, said: string) => el("span", { class: "value" }, el("b", null, name), " ", said);
+    if (!controls.length && !driven.length) return false;
     return el("div", null, el("dt", null, "Outside"), el("dd", null,
-      pages.map(page => el("button", { type: "button", class: "value", "data-knock": page }, el("b", null, "Open"), " ", page.replace("http://", ""))),
       controls.map(control => el("label", { class: "value turn" }, el("b", null, control), el("input", { type: "range", min: "0", max: "1", step: "0.01", value: "0", "data-turn": control }))),
-      pages.length > 0 && gone("It says", this.heard?.[1] ?? "nothing yet"), driven.map(([control, value]) => gone(control, value)), saves && gone(path, words)));
-  }
-  async knock(page: string) {
-    const desk = this.desk!, said = await call("knock", desk.stage!, page).catch((error: unknown) => faultOf(error).message);
-    if (this.desk !== desk) return;
-    this.heard = [page, said];
-    this.dirty = true;
+      driven.map(([control, value]) => el("span", { class: "value" }, el("b", null, control), " ", value))));
   }
   tell(wheel?: number) {
     const controls = this.desk?.outside?.controls;
     if (!controls?.some(name => Object.hasOwn(facts, name))) return;
+    listen(controls);
     const changes = news(this.bed, [this.bed.clientWidth * devicePixelRatio, this.bed.clientHeight * devicePixelRatio], controls, this.desk!.touched ??= {}, wheel);
     for (const [name, value] of Object.entries(changes)) this.supply(name, unpack(name, value));
   }
@@ -599,16 +594,20 @@ export class Bench {
     this.pane.write(this.code, { title: example.title, fresh: changed ? undefined : new Set(example.fresh), faults: this.lines, changed, locked: !example.own && !example.slot, language: example.language });
   }
 
+  later(act: () => void) {
+    clearTimeout(this.typing);
+    this.typing = window.setTimeout(act, 300);
+  }
   typed(source: string) {
     if (source === this.example.source) this.edits.delete(this.example.id); else this.edits.set(this.example.id, source);
     this.written();
-    clearTimeout(this.typing);
+    this.later(() => this.retyped());
+  }
+  retyped() {
     const { slot } = this.example;
-    this.typing = window.setTimeout(() => {
-      if (slot && this.desk) this.set(this.id, { [slot]: this.code.trimEnd() });
-      else this.open(false);
-      document.dispatchEvent(new CustomEvent("coded", { detail: { id: this.example.id, source: this.code } }));
-    }, 300);
+    if (slot && this.desk) this.set(this.id, { [slot]: this.code.trimEnd() });
+    else this.open(false);
+    document.dispatchEvent(new CustomEvent("coded", { detail: { id: this.example.id, source: this.code } }));
   }
 
   spoken(said: string) {
@@ -700,9 +699,8 @@ export class Bench {
     scroller.addEventListener("pointerleave", () => { this.hovered = undefined; clear(); });
     this.told.addEventListener("click", event => {
       if (!(event.target instanceof Element)) return;
-      const chip = event.target.closest<HTMLElement>("[data-feed]"), page = event.target.closest<HTMLElement>("[data-knock]");
+      const chip = event.target.closest<HTMLElement>("[data-feed]");
       if (chip) this.feeding(chip.dataset.feed!);
-      if (page && this.desk) this.knock(page.dataset.knock!);
     });
     this.told.addEventListener("input", ({ target }) => { if (target instanceof HTMLInputElement && target.dataset.turn && this.desk) this.supply(target.dataset.turn, +target.value); });
     this.fit.addEventListener("click", ({ target }) => {

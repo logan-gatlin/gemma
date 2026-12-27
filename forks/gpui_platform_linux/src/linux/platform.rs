@@ -1488,6 +1488,8 @@ pub(super) fn keystroke_from_xkb(
     mut modifiers: gpui::Modifiers,
     keycode: Keycode,
 ) -> gpui::Keystroke {
+    let scan = keycode.raw().saturating_sub(8);
+    gpui::SCAN_CODE.store(scan, std::sync::atomic::Ordering::Relaxed);
     let key_utf32 = state.key_get_utf32(keycode);
     let key_utf8 = state.key_get_utf8(keycode);
     let key_sym = state.key_get_one_sym(keycode);

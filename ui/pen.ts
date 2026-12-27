@@ -18,16 +18,13 @@ const { painted, inWords } = (() => {
     key: [linear("#fffef8", "#deded7"), "#828481"], down: [linear("#c4c3bc", "#deded7"), "#828481"],
     ...Object.fromEntries(Object.entries(metals).map(([name, { light, dark, edge }]) => [name, [linear(light, dark), edge]])),
   };
-  const caps = new Map<string, { frame: Style; face: Data }>();
-  const wheels = new Map<number, { readonly size: Dial; readonly bare: Element }>();
+  const caps = kept<string, { readonly frame: Style; readonly face: Data }>(512);
+  const wheels = kept<number, { readonly size: Dial; readonly bare: Element }>(32);
   function rainbow(side: number, onDrag: PenLook["onDrag"]) {
-    let wheel = wheels.get(side);
-    if (!wheel) {
+    const wheel = wheels(side, () => {
       const size = { side, rim: side * 16 / 188, disc: side * 156 / 188 };
-      wheel = { size, bare: colors.dial(null, {}, size) };
-      if (wheels.size === 32) wheels.clear();
-      wheels.set(side, wheel);
-    }
+      return { size, bare: colors.dial(null, {}, size) };
+    });
     if (!onDrag) return wheel.bare;
     const { wired, kind, value } = currentCard(), keys = Object.keys(onDrag);
     const channel = (unit: string) => keys.find(key => members(kind(key)).some(k => k.type === "number" && k.unit === unit));
@@ -174,22 +171,23 @@ const { painted, inWords } = (() => {
         const simple = inside && typeof form.value === "string" && !look.color && !look.stroke && !look.lift && !look.glow && Number.isFinite(type);
         const key = simple ? JSON.stringify([box, size, corner, rim, look.fill, depth, form.value, type, align, look.font, under, inked, look.opacity ?? 1]) : undefined;
         const at = { ...area, at: [x, y] as Vector2 };
-        let cap = key && caps.get(key);
-        if (cap) {
-          if (tone) laid.push({ box, tone });
-        } else {
+        const make = () => {
           const whole = apart(() => {
             lay(form, look, depth);
             contents();
           }).left(-x).top(-y);
           const frame = placed(gp.div(), box).rounded(rim).bg(bed).overflowHidden().opacity(look.opacity ?? 1);
-          const face = gp.div().absolute().left(0).right(0).top(0).bottom(0).hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink));
-          if (!key) return put(frame.child(answering(face.child(whole), look, at)));
-          const { still } = currentCard(), { style, hover, active } = face.data;
-          cap = { frame: still(frame.data.style!), face: { style: still(style!), hover: still(hover!), active: still(active!), children: still([whole.build(undefined, undefined, 0, "")]) } };
-          if (caps.size === 512) caps.clear();
-          caps.set(key, cap);
+          return { frame, whole, face: gp.div().absolute().left(0).right(0).top(0).bottom(0).hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink)) };
+        };
+        if (!key) {
+          const { frame, whole, face } = make();
+          return put(frame.child(answering(face.child(whole), look, at)));
         }
+        const cap = caps(key, () => {
+          const { frame, whole, face: { data: { style, hover, active } } } = make(), { still } = currentCard();
+          return { frame: still(frame.data.style!), face: { style: still(style!), hover: still(hover!), active: still(active!), children: still([whole.build(undefined, undefined, 0, "")]) } };
+        });
+        if (tone) laid.push({ box, tone });
         return put(new Element({ style: cap.frame }).child(answering(new Element({ ...cap.face }), look, at)));
       }
       seen(look.opacity, () => {
@@ -376,3 +374,9 @@ const { painted, inWords } = (() => {
   }).size(width, height).shrink(0) as Element;
   return { painted, inWords };
 })();
+
+function grid(p: Pen, left: number, top: number, right: number, bottom: number, columns = 8, rows = 4) {
+  const up = Array.from({ length: columns + 1 }, (_, i) => `M${left + (right - left) * i / columns} ${top}V${bottom}`);
+  const across = Array.from({ length: rows + 1 }, (_, i) => `M${left} ${top + (bottom - top) * i / rows}H${right}`);
+  p.path([...up, ...across].join(""), { stroke: "faint", opacity: 0.4 });
+}

@@ -15,9 +15,9 @@ use super::{
     *,
 };
 pub(in crate::editor) use browser::Browser;
-pub(super) use browser::folder;
 pub(crate) use browser::inspect;
 use browser::{Berth, BrowserEvent, Start, Wish};
+pub(super) use browser::{folder, stretch};
 pub(in crate::editor) use cover::Fold;
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
 pub(super) use field::UNREADABLE;
@@ -29,6 +29,7 @@ pub(in crate::editor) use gallery::{Gallery, Scene};
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
+pub(super) use names::{full, length, seconds};
 pub(in crate::editor) use poster::margin;
 use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::CEL;
@@ -84,7 +85,7 @@ pub(in crate::editor) struct FileBar {
 
 impl EventEmitter<FileEvent> for FileBar {}
 
-fn user_folder() -> Option<PathBuf> {
+pub(super) fn user_folder() -> Option<PathBuf> {
     dirs::home_dir()
 }
 

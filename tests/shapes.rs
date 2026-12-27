@@ -94,6 +94,7 @@ async fn constructors_and_directional_assignability() {
         .register(
             "types",
             r#"
+      import { literal } from "@gemma/core/internal.ts";
       const base = struct({p:vector()});
       const rich = struct({p:vector(2),mass:number()});
       export default {outputs: () => ({
@@ -169,6 +170,7 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
         .register(
             "data",
             r#"
+        import { literal } from "@gemma/core/internal.ts";
         const Note = struct({
           kind:literal("note"), pair:array(union(string(),number()),2), flag:optional(boolean()),
           label:optional(union(string(),literal(null))), mood:optional(choice("Calm","Loud")), sample:union(vector(2),literal(null))
@@ -242,7 +244,7 @@ async fn invalid_shape_compositions_are_rejected_before_execution() {
         engine
             .register(
                 &kind,
-                format!("export default {{outputs: () => ({{x:{shape}}}), execute:()=>null}}"),
+                format!("import {{ literal }} from '@gemma/core/internal.ts'; export default {{outputs: () => ({{x:{shape}}}), execute:()=>null}}"),
             )
             .await
             .unwrap();

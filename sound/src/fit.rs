@@ -31,8 +31,7 @@ impl Fit {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const RATE: u32 = 48_000;
+    use crate::RATE;
 
     struct Pretended {
         fit: Fit,

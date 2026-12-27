@@ -56,15 +56,7 @@ fn gemmaPush(@builtin(global_invocation_id) id: vec3u) {
   var way = vec3f();
   ${!met || placeOf(made.bare, "push") >= 0 ? "way += push(me);" : ""}
   ${met ? `var gemmaMet = vec4f();
-  if (gemmaSettings.gemmaCells > 0) {
 ${visiting({ at: "at", wide: "gemmaSettings.reach", cells: "gemmaSettings.gemmaCells" }, meeting)}
-  } else {
-    let row = gemmaRows[count];
-    let j = bitcast<u32>(row.w);
-    if (distance(row.xyz, at) < gemmaSettings.reach) {
-${meeting}
-    }
-  }
   way += gemmaMet.xyz / max(1.0, gemmaMet.w);` : ""}
   let a = ${wide}u * i;
   let more = way * gemmaSettings.gemmaStep;
@@ -75,18 +67,12 @@ ${meeting}
 }`;
 });
 
-function listed(position: Float32Array) {
-  const count = position.length / 3, rows = new Float32Array(4 * count), names = new Uint32Array(rows.buffer);
-  for (let i = 0; i < count; i++) rows.set(position.subarray(3 * i, 3 * i + 3), 4 * i), names[4 * i + 3] = i;
-  return { rows, spans: none, cells: 0 };
-}
-
-export function pushed(position: Data, motion: Data, forces: readonly Pushing[], count: number, seconds: number, alone = false) {
-  const grids = new Map<number, ReturnType<typeof listed | typeof sorted>>();
+export function pushed(position: Data, motion: Data, forces: readonly Pushing[], count: number, seconds: number) {
+  const grids = new Map<number, ReturnType<typeof sorted>>();
   function gridOf(near: number) {
     const reach = max(1e-6, near);
     let grid = grids.get(reach);
-    if (!grid) grids.set(reach, grid = alone && position instanceof Float32Array ? listed(position) : sorted(position, reach));
+    if (!grid) grids.set(reach, grid = sorted(position, reach));
     return grid;
   }
   return forces.reduce((sum, force): Data => {
@@ -96,7 +82,7 @@ export function pushed(position: Data, motion: Data, forces: readonly Pushing[],
       code: pushing(made), entry: "gemmaPush", groups: ceil(count / share), smooth: true,
       numbers: packed(made, numbers, [count, 0, 0, 0, seconds, 0, 0, 0, grid?.cells ?? 0, 0, 0, 0]), images: images.map(({ picture }) => picture ?? null),
       tables: [...lists.map(({ numbers }) => Float32Array.from(numbers)), motion, sum, ...grid ? [grid.rows, grid.spans] : [position]], columns: { motion: wide * count },
-      ...grid && "wide" in grid && count * count > pairs && { split: { loads: loadsOf(grid), most: pairs } },
+      ...grid && count * count > pairs && { split: { loads: loadsOf(grid), most: pairs } },
     }).motion;
   }, motion);
 }

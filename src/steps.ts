@@ -1,4 +1,3 @@
-import { convert, cut } from "../libraries/core/blocks.ts";
 import { fileName } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
@@ -171,7 +170,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     clocks.note();
     return clocks.span(rate, undefined, shifted);
   }
-  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: api.isSound, span, convert, cut, warned, program: programs.save });
+  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: api.isSound, span, warned, program: programs.save });
 
   function own(name: string, flag?: "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
@@ -586,8 +585,8 @@ export default (api: Shared & Values & Kinds & Media) => {
       let value = turn ? lists.turn(turn, raw[i]) : raw[i];
       if (value !== null && step.single.has(name)) value = lists.sole(value);
       value = limited(step.limits[name], value);
-      values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
-        : items.mend(step, name, value, refused);
+      if (step.parts.has(name)) values[name] = step.spread[0].includes(name) ? items.mend(step, name, value, refused, items.admitList) : value;
+      else values[name] = typeof value !== "object" && !step.unsure.has(name) ? value : items.mend(step, name, value, refused);
     }
     return values;
   }

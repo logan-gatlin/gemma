@@ -1,5 +1,5 @@
 use super::{
-    Block, Sample,
+    Block, RATE, Sample,
     audio::Client,
     devices::{Roster, ends, output, plans},
     fit::Fit,
@@ -25,7 +25,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const RATE: u32 = 48_000;
 const CALM: u32 = 1024;
 pub const QUICK: u32 = 256;
 const TEND: Duration = Duration::from_millis(40);
@@ -292,8 +291,15 @@ impl Pending {
             .clients
             .entry(client.id)
             .or_insert_with(|| client.clone());
-        let ok = queue.send(client.id, &client.stopped, &self.block, clock);
-        client.admission(&self.block, ok);
+        let Block {
+            device,
+            group,
+            samples,
+            ..
+        } = &self.block;
+        if !queue.send(client.id, &client.stopped, &self.block, clock) {
+            client.lost(device, group, samples.len() as u64);
+        }
     }
 }
 

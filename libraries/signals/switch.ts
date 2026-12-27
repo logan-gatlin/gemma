@@ -1,5 +1,5 @@
-import { any, boolean, input, literal, node, number, output, union, type Kind, setting, optional, array, string, typeOf } from "@gemma/core";
-import { forward } from "@gemma/core/internal.ts";
+import { any, boolean, input, node, number, output, union, type Kind, setting, optional, array, string, typeOf } from "@gemma/core";
+import { forward, literal } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { reading } from "./reading.ts";
 

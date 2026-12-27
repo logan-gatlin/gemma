@@ -5,11 +5,12 @@ import type { Clock, Clocks, Draft, Errand, Radio, Spot } from "./types.ts";
 export type Intake = readonly [
   parts: readonly (readonly [device: string, generation: number, lost: number])[],
   changes: readonly (readonly [device: string, input: boolean, available: boolean])[],
-  groups: readonly (readonly [device: string, group: string, admitted: boolean, lost: number])[],
+  losses: readonly (readonly [device: string, group: string, lost: number])[],
 ];
 interface Queue { parts: (Float32Array | number)[]; offset: number; size: number; end?: Ending }
+interface Loss { lost: number; clean: number }
 interface Feed extends Queue {
-  epoch?: number; lost?: number;
+  epoch?: number; readonly loss: Loss;
   seen?: { clock: Clock; missing: boolean; block: Sound | null };
 }
 interface Destination { readonly group: string; readonly names: Set<string> }
@@ -20,18 +21,26 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
   "use strict";
   const devices = new Map<string, Map<string, Feed>>(), writers = new Map<string, Writer>();
   const removed = new Map<string, { name: string; group: string; end: Ending }>();
-  const missing = new Set<string>(), faults = new Map<string, string>(), losses = new Map<string, { admitted: boolean; lost: number }>();
+  const missing = new Set<string>(), faults = new Map<string, string>(), losses = new Map<string, Loss>();
   const direct = new Map<string, Destination>(), writing = new WeakMap<Draft, Set<string>>();
   const outgoing: Stream[] = [], blocks: Float32Array[] = [];
   const subscriptions = new Map<string, Destination>();
   const queue = (): Queue => ({ parts: [], offset: 0, size: 0 });
-  const limit = standard * 2 * 4;
+  const limit = standard * 2 * 4, forgiven = standard * 5;
   let version = 0, generation = 0;
   const add = (q: Queue, data: Float32Array) => {
     if (!data.length) return;
     q.parts.push(data);
     q.size += data.length;
   };
+
+  function heard(loss: Loss, lost: number, clean: number) {
+    loss.clean = (lost ? 0 : loss.clean) + clean;
+    loss.lost = loss.clean < forgiven ? loss.lost + lost : 0;
+    return loss;
+  }
+
+  const fresh = ({ seen, loss }: Pick<Feed, "seen" | "loss">): Feed => ({ ...queue(), seen, loss });
 
   function take(q: Queue, count: number, sum?: Float32Array) {
     const block = sum ?? stereo(count);
@@ -62,7 +71,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
   function read(name: string, scope: string | undefined, clock: Clock) {
     const feeds = devices.get(name) ?? new Map<string, Feed>(), group = scope ?? "";
     devices.set(name, feeds);
-    const feed = feeds.get(group) ?? queue() as Feed;
+    const feed = feeds.get(group) ?? fresh({ loss: { lost: 0, clean: 0 } });
     feeds.set(group, feed);
     if (feed.seen?.clock !== clock) {
       const block = feed.epoch === undefined ? null : Object.freeze({ rate: standard, samples: take(feed, clocks.span(standard, clock).count) });
@@ -85,13 +94,11 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
   const is = (name: string) => name.startsWith("sound:");
   const stamp = () => String(version);
 
-  function receive([parts, changes, groups]: Intake, data: readonly Uint8Array[]) {
+  function receive([parts, changes, dropped]: Intake, data: readonly Uint8Array[]) {
     if (parts.length || changes.length) version++;
-    for (const [device, group, admitted, dropped] of groups) {
+    for (const [device, group, lost] of dropped) {
       const key = JSON.stringify(["sound:" + device, group]);
-      const lost = (losses.get(key)?.lost ?? 0) + dropped;
-      if (admitted && !lost) losses.delete(key);
-      else losses.set(key, { admitted, lost });
+      losses.set(key, heard(losses.get(key) ?? { lost: 0, clean: 0 }, lost, 0));
     }
     for (const [device, input, available] of changes) {
       const name = "sound:" + device, key = input ? name : "to " + name;
@@ -100,7 +107,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
         missing.add(key);
         if (input) {
           const feeds = devices.get(name);
-          if (feeds) for (const [group, { seen }] of feeds) feeds.set(group, { ...queue(), seen });
+          if (feeds) for (const [group, feed] of feeds) feeds.set(group, fresh(feed));
         } else {
           for (const [id, writer] of writers) if (writer.name === name) writers.delete(id);
           for (const [id, writer] of removed) if (writer.name === name) removed.delete(id);
@@ -112,20 +119,20 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
       const feeds = devices.get("sound:" + device);
       if (!feeds) return;
       for (const [group, prior] of feeds) {
-        const feed: Feed = prior.epoch === epoch ? prior : { ...queue(), epoch, seen: prior.seen };
+        const feed: Feed = prior.epoch === epoch ? prior : { ...fresh(prior), epoch };
         feeds.set(group, feed);
+        let gone = lost;
         if (lost) {
-          feed.lost = (feed.lost ?? 0) + lost;
           feed.parts.push(2 * lost);
           feed.size += 2 * lost;
         }
         if (feed.size > 16 * 1024 * 1024 || feed.parts.length > 8192) {
-          const dropped = feed.parts.reduce<number>((n, part, i) => typeof part === "number" ? n : n + part.length - (i ? 0 : feed.offset), 0);
-          feed.lost = (feed.lost ?? 0) + dropped / 2;
+          gone += feed.parts.reduce<number>((n, part, i) => typeof part === "number" ? n : n + part.length - (i ? 0 : feed.offset), 0) / 2;
           feed.parts = [feed.size];
           feed.offset = 0;
         }
         add(feed, samples);
+        heard(feed.loss, gone, samples.length / 2);
       }
     });
   }
@@ -227,6 +234,8 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
         }
         outgoing.push({ device: name.slice(6), group, start: Math.max(origin + listenFrom, start - behind / standard), end: end - (due - length) / standard });
         blocks.push(skip ? samples.subarray(2 * skip) : samples);
+        const loss = losses.get(JSON.stringify([name, group]));
+        if (loss) heard(loss, 0, length - skip);
       }
     }
     for (const [id, old] of removed) if (old.group === group && !buses.has(old.name)) removed.delete(id);
@@ -273,13 +282,12 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
       const output = direct.get(id);
       if (output) for (const name of output.names) {
         if (missing.has("to " + name)) return "This sound output is unavailable: " + name;
-        const loss = losses.get(JSON.stringify([name, output.group]));
-        if (loss?.lost) return "This group lost " + loss.lost + " frames at " + name;
-        if (loss && !loss.admitted) return "This group could not play on " + name;
+        const lost = losses.get(JSON.stringify([name, output.group]))?.lost;
+        if (lost) return "This group lost " + lost + " frames at " + name;
       }
       const input = subscriptions.get(id);
       if (input) for (const name of input.names) {
-        const lost = devices.get(name)?.get(input.group)?.lost;
+        const lost = devices.get(name)?.get(input.group)?.loss.lost;
         if (lost) return "The sound input lost " + lost + " frames at " + name;
       }
       return faults.get(id);
