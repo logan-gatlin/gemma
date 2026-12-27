@@ -1,12 +1,12 @@
 {
   "main": "melody",
-  "description": "Eight notes in a row, two to a beat, with 0 for a rest. Wire Note and Start to a Pluck or a Bass, and Position to a Tempo's Bar Position",
+  "description": "Eight notes in a row, two to a beat, with 0 for a rest. Wire Pitch and Start to a Pluck or a Bass, and Position to a Tempo's Bar Position",
   "tags": ["sequencer", "steps", "pattern", "tune", "notes", "arpeggio", "loop", "rhythm", "music"],
   "nodes": {
     "melody": {
       "name": "Melody",
       "inputs": { "1": null, "2": null, "3": null, "4": null, "5": null, "6": null, "7": null, "8": null, "Position": null },
-      "outputs": { "Note": "now.item", "Start": "gate.result" },
+      "outputs": { "Pitch": "now.item", "Start": "gate.result" },
       "ends": [[-480, 300], [3360, 300]],
       "nodes": {
         "tempo": {

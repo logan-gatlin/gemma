@@ -1,12 +1,12 @@
 {
   "main": "two-walls-of-a-corner",
-  "description": "Turn two walls that meet in a corner into one window. Scene and Eye are counted from the middle of the corner, and Eye looks at both walls",
+  "description": "Turn two walls that meet in a corner into one window. Object and Eye are counted from the middle of the corner, and Eye looks at both walls",
   "tags": ["window", "projection", "cave", "room", "visitor", "perspective", "projector", "mapping", "installation", "screens", "parallax", "illusion"],
   "nodes": {
     "two-walls-of-a-corner": {
       "name": "Two Walls of a Corner",
       "at": [0, 0],
-      "inputs": { "Scene": null, "Light": null, "Eye": null, "Width": null, "Height": null },
+      "inputs": { "Object": null, "Light": null, "Eye": null, "Width": null, "Height": null },
       "outputs": { "Left": "left-picture.image", "Right": "right-picture.image" },
       "ends": [[-792, 528], [3080, 528]],
       "nodes": {
@@ -61,7 +61,7 @@
           "kind": "window",
           "at": [1848, 792],
           "inputs": {
-            "object0": "in.Scene",
+            "object0": "in.Object",
             "light0": "in.Light",
             "screen": "left-screen.transform",
             "eye": "in.Eye",
@@ -73,7 +73,7 @@
           "kind": "window",
           "at": [1848, 0],
           "inputs": {
-            "object0": "in.Scene",
+            "object0": "in.Object",
             "light0": "in.Light",
             "screen": "right-screen.transform",
             "eye": "in.Eye",

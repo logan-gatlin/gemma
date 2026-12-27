@@ -13,7 +13,7 @@
     },
     "crossfade": {
       "name": "Crossfade",
-      "inputs": { "Index": "turn.result", "Count": "many.value", "Seconds": "seconds.value" },
+      "inputs": { "Index": "turn.result", "Count": "many.value", "Fade": "seconds.value" },
       "outputs": { "Weights": "fade.result" },
       "nodes": {
         "each": {
@@ -54,7 +54,7 @@
         "fade": {
           "kind": "@gemma/motion#spring",
           "settings": { "settle": 2, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Seconds" }
+          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
         }
       }
     },

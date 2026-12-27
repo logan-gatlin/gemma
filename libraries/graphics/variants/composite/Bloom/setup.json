@@ -6,8 +6,8 @@
     "composite": {
       "kind": "composite",
       "at": [0, 0],
-      "inputs": { "background": "shader.original", "foreground": "blur.image" },
-      "settings": { "mode": "Add" }
+      "inputs": { "background": "shader.original", "layer0": "blur.image" },
+      "settings": { "mode0": "Add" }
     },
     "blur": {
       "kind": "blur",

@@ -12,8 +12,8 @@
     },
     "haze": {
       "kind": "composite",
-      "inputs": { "background": "town.image", "foreground": "plain.image" },
-      "settings": { "opacity": 0.62 }
+      "inputs": { "background": "town.image", "layer0": "plain.image" },
+      "settings": { "opacity0": 0.62 }
     },
     "town": {
       "kind": "shader",

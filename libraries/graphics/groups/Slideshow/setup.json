@@ -21,7 +21,7 @@
       "name": "Slideshow",
       "inputs": { "Folder": null, "Seconds": null, "Fade": null, "Size": null },
       "outputs": { "Image": "blend.image" },
-      "ends": [[-480, 360], [4800, 120]],
+      "ends": [[-480, 360], [5000, 120]],
       "independent": true,
       "nodes": {
         "folder": {
@@ -129,7 +129,7 @@
         },
         "crossfade": {
           "name": "Crossfade",
-          "inputs": { "Index": "even.result", "Count": null, "Seconds": "fits.result" },
+          "inputs": { "Index": "even.result", "Count": null, "Fade": "fits.result" },
           "outputs": { "Weights": "fade.result" },
           "ends": [[-480, 240], [3840, 120]],
           "nodes": {
@@ -179,30 +179,16 @@
               "kind": "@gemma/motion#spring",
               "at": [3360, 0],
               "settings": { "settle": 2, "bounce": 0 },
-              "inputs": { "value": "chosen.result", "settle": "in.Seconds" }
+              "inputs": { "value": "chosen.result", "settle": "in.Fade" }
             }
           },
           "at": [3840, 760]
         },
-        "one": {
-          "kind": "@gemma/basics#item",
-          "at": [4320, 0],
-          "settings": { "index": 0 },
-          "inputs": { "list": "fit.image" }
-        },
-        "two": {
-          "kind": "@gemma/basics#item",
-          "at": [4320, 440],
-          "settings": { "index": 1 },
-          "inputs": { "list": "fit.image" }
-        },
         "blend": {
-          "kind": "shader",
-          "at": [4800, 0],
-          "settings": {
-            "source": "name Blend Pictures;\ninput first: texture, \"The first picture.\";\ninput second: texture, \"The second picture.\";\ninput third: texture, \"The third picture.\";\ninput fourth: texture, \"The fourth picture.\";\ninput fifth: texture, \"The fifth picture.\";\ninput sixth: texture, \"The sixth picture.\";\ninput seventh: texture, \"The seventh picture.\";\ninput eighth: texture, \"The eighth picture.\";\ninput weights: array<f32>, \"How much of each picture shows, from 0 to 1.\";\n\nfn part(i: i32, picture: texture_2d<f32>, at: vec2f) -> vec4f {\n  if (i >= weightsCount) { return vec4f(0); }\n  let weight = weights[i];\n  if (weight > 0) { return weight * look(picture, at); }\n  return vec4f(0);\n}\nfn draw(at: vec2f) -> vec4f {\n  if (weightsCount == 0) { return look(first, at); }\n  return part(0, first, at)\n    + part(1, second, at)\n    + part(2, third, at)\n    + part(3, fourth, at)\n    + part(4, fifth, at)\n    + part(5, sixth, at)\n    + part(6, seventh, at)\n    + part(7, eighth, at);\n}"
-          },
-          "inputs": { "first": "one.item", "second": "two.item", "weights": "crossfade.Weights" }
+          "kind": "composite",
+          "at": [4320, 0],
+          "settings": { "mode0": "Add" },
+          "inputs": { "layer0": "fit.image", "opacity0": "crossfade.Weights" }
         }
       },
       "at": [0, 0]

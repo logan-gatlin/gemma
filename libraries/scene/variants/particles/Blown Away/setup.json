@@ -3,7 +3,7 @@
   "description": "Let a wind carry a scan away, dot by dot. Choose your own scan in Point Cloud",
   "tags": ["point cloud", "scan", "dissolve", "disintegrate", "dust", "sand", "wind"],
   "nodes": {
-    "cloud": { "kind": "point-cloud", "at": [-560, 0], "settings": { "file": "files/garden.ply" } },
+    "cloud": { "kind": "point-cloud", "at": [-560, 0], "settings": { "file": "files/small garden.ply" } },
     "clock": { "kind": "@gemma/motion#clock", "at": [-1020, 620] },
     "turbulence": {
       "kind": "force",

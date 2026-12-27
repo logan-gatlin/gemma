@@ -47,7 +47,7 @@ export default node({
   },
   outputs: {
     objects: output(array(object()), "The objects as the eye sees them, for Render."),
-    lights: output(array(light()), "The lights that go with them, for Render; without a light, the sun."),
+    lights: output(array(light()), "The lights that go with them, for Render; without a light, the sun and the sky."),
     camera: output(cameraShape, "The camera that goes with them, for Render."),
   },
   execute({ object, light, screen = upright, eye, size }, { last = start }: { readonly last?: Vector3 }) {
@@ -56,7 +56,7 @@ export default node({
     if (!screen || !size) return { objects: null, lights: null, camera: null, ...told };
     if (!size.every(n => n > 0)) throw "The screen size must be above 0";
     const frame = frameOf(screen), back = transforms.inverse(frame)!, [x, y, z] = spaces.point(back, at), distance = Math.max(z, Math.max(...size) / 1000);
-    const lean = leaning([x, y, distance], frame, back), shining = lamps.length ? lamps.flat().filter(lamp => lamp !== null) : [daylight];
+    const lean = leaning([x, y, distance], frame, back), shining = lamps.length ? lamps.flat().filter(lamp => lamp !== null) : daylight();
     return {
       objects: rows.some(Boolean) ? thingsOf(rows).map(thing => seen(thing, lean)) : null,
       lights: !lamps.length || lamps.some(Boolean) ? shining.map(lamp => cast(lamp, lean)) : null,

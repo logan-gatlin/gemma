@@ -21,7 +21,7 @@
   "nodes": {
     "crossfade": {
       "name": "Crossfade",
-      "inputs": { "Index": null, "Count": null, "Seconds": null },
+      "inputs": { "Index": null, "Count": null, "Fade": null },
       "outputs": { "Weights": "fade.result" },
       "ends": [[-480, 240], [3840, 120]],
       "nodes": {
@@ -71,7 +71,7 @@
           "kind": "@gemma/motion#spring",
           "at": [3360, 0],
           "settings": { "settle": 2, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Seconds" }
+          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
         }
       },
       "at": [0, 0]

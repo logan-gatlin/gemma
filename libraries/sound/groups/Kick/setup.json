@@ -5,7 +5,7 @@
   "nodes": {
     "kick": {
       "name": "Kick",
-      "inputs": { "Start": null, "Pitch": null, "Length": null },
+      "inputs": { "Start": null, "Frequency": null, "Length": null },
       "outputs": { "Sound": "level.mixed" },
       "ends": [[-480, 300], [2880, 300]],
       "nodes": {
@@ -25,7 +25,7 @@
           "kind": "@gemma/math#linear-interpolate",
           "at": [960, 0],
           "settings": { "toLow": 50, "toHigh": 380 },
-          "inputs": { "progress": "drop.result", "toLow": "in.Pitch" }
+          "inputs": { "progress": "drop.result", "toLow": "in.Frequency" }
         },
         "skin": {
           "kind": "tone",

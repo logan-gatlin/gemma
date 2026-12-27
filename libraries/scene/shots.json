@@ -297,7 +297,7 @@
       "inputs": {
         "places": "distribute.places",
         "target": "transform-3d.position",
-        "amount": "falloff.weight"
+        "strength": "falloff.weight"
       },
       "nodes": {
         "distribute": {
@@ -353,7 +353,7 @@
     },
     "transform": {
       "inputs": { "places": "transform.transform" },
-      "settings": { "target": [150, -60], "amount": 0.5 },
+      "settings": { "target": [150, -60], "strength": 0.5 },
       "nodes": {
         "transform": {
           "kind": "transform",
@@ -373,8 +373,8 @@
       "nodes": { "item": { "kind": "@gemma/basics#item" } }
     },
     "mismatch": {
-      "inputs": { "places": "distribute.places", "amount": "falloff.weight" },
-      "error": "Amount has 3 items",
+      "inputs": { "places": "distribute.places", "strength": "falloff.weight" },
+      "error": "Strength has 3 items",
       "nodes": {
         "distribute": { "kind": "distribute", "settings": { "layout": "Line" } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 3 } },
@@ -4523,8 +4523,8 @@
     "moving": { "settings": { "file": "tests/models/figure.glb" }, "after": 1.5 }
   },
   "point-cloud": {
-    "garden": { "settings": { "file": "tests/models/garden.ply" } },
-    "turned": { "settings": { "file": "tests/models/garden.ply", "view": [-40, 60] } },
+    "garden": { "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply" } },
+    "turned": { "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply", "view": [-40, 60] } },
     "missing": { "settings": { "file": "tests/models/gone.las" }, "error": "There is no such file" },
     "wrong": { "settings": { "file": "tests/images/cutout.png" }, "error": "This is not a file of points" }
   },

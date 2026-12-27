@@ -22,7 +22,7 @@
       "nodes": {
         "resize": {
           "kind": "@gemma/graphics#resize",
-          "settings": { "fit": "Fill", "size": [1000, 600] },
+          "settings": { "fit": "Whole", "size": [1000, 600] },
           "inputs": { "image": "in.Image" }
         },
         "grid": {

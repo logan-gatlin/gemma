@@ -196,7 +196,7 @@ export type Row = (i: number, count: number) => Slot;
 export interface Ports { readonly settings: Table<Slot>; readonly inputs: Table<Slot | Row> }
 export interface Known extends Ports { readonly order: Readonly<Record<keyof Ports, readonly string[]>> }
 export interface Read { readonly values: Set<string>; readonly types: Set<string> }
-export interface Facts { readonly types: Table<Kind>; readonly def: Pick<Instance, "names">; readonly read?: Set<string> }
+export interface Facts { readonly types: Table<Kind>; readonly def: Pick<Instance, "names">; readonly read?: Set<string>; readonly plugs?: readonly string[] }
 export interface Def {
   readonly assets: readonly { readonly file: string; readonly size: number }[];
   readonly title?: string; readonly accent: string; readonly open: boolean; first: Ports; known: Known; readonly heard: Read; readonly verdicts: Map<string, Verdict>; name?(settings: Config): unknown;

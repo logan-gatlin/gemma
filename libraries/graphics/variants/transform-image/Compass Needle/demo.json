@@ -4,11 +4,11 @@
   "nodes": {
     "composite": {
       "kind": "composite",
-      "inputs": { "foreground": "top.image", "background": "composite-2.image" }
-    },
-    "composite-2": {
-      "kind": "composite",
-      "inputs": { "foreground": "transform-image.image", "background": "over.image" }
+      "inputs": {
+        "layer0": "transform-image.image",
+        "layer1": "top.image",
+        "background": "over.image"
+      }
     },
     "top": {
       "kind": "cel",

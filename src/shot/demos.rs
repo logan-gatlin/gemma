@@ -28,7 +28,7 @@ const FPS: u32 = 30;
 const SIZE: (u32, u32) = (1020, 680);
 const FILM: &str = "-vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p \
     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-    -c:v libvpx-vp9 -crf 28 -b:v 0 -cpu-used 2 -row-mt 1 -fflags +bitexact";
+    -c:v libvpx-vp9 -crf 28 -b:v 2000k -cpu-used 2 -row-mt 1 -fflags +bitexact";
 const STILL: &str =
     "-pix_fmt yuv420p -c:v libwebp -preset drawing -quality 90 -compression_level 6";
 

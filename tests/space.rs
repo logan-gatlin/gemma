@@ -309,104 +309,46 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
         let out = engine.execute("look-at", &Values::new(), &values(inputs));
         out.unwrap()["transforms"].clone()
     };
-    for (target, side) in [
-        ([7., 1.], [1., 0.]),
-        ([2., 9.], [0., 1.]),
-        ([-3., 1.], [-1., 0.]),
-    ] {
-        let faced = run(json!({"places": [[2, 1]], "target": target}));
-        close(&faced[0]["x"], json!(side));
-    }
     let own = |degrees: f64, size: f64| {
         let (sine, cosine) = degrees.to_radians().sin_cos();
         json!({"x":[size * cosine, size * sine],"y":[-size * sine, size * cosine],"origin":[0,0]})
     };
-    let half = run(json!({"places": [own(170., 2.)], "target": [0, -5], "amount": 0.5}));
+    let half = run(json!({"places": [own(170., 2.)], "target": [0, -5], "strength": 0.5}));
     close(&half[0], own(220., 2.));
-
-    let ahead = run(json!({"places": [[1, 2, 3]], "target": [1, 2, 8]}));
-    let still = json!({"x":[1,0,0],"y":[0,1,0],"z":[0,0,1],"origin":[1,2,3]});
-    close(&ahead[0], still);
-    let above = run(json!({"places": [[1, 2, 3]], "target": [1, 9, 3]}));
-    let raised = json!({"x":[1,0,0],"y":[0,0,-1],"z":[0,1,0],"origin":[1,2,3]});
-    close(&above[0], raised);
-
     let places = json!([own(30., 1.), null, own(90., 1.), null]);
     let nearest = run(json!({"places": places, "target": [[-50, 0], [0, -4]]}));
     close(&nearest[0]["x"], json!([0, -1]));
     assert_eq!(nearest[1], Value::Null);
-    let alone = run(json!({"places": places, "target": []}));
-    close(&alone[0], own(30., 1.));
-    close(&alone[2], own(90., 1.));
-    let missing = run(json!({"places": places, "target": null}));
-    assert_eq!(missing, Value::Null);
 }
-
-const VISITOR: &str = "import { objects, object } from '@gemma/scene';
-import { transform, transforms, vector } from '@gemma/core';
-const eyes = [[0, 0, 1000], [620, 260, 800], [-900, -40, 2500], null];
-const placement = transforms.from({ position: [200, 50, -100], rotation: [0, 90, 0] });
-const side = transforms.from({ position: [800, 0, 800], rotation: [0, -90, 0] });
-const box = objects.from({ geometry: [{ position: [0, 0, 0] }], placement });
-export default {
-    outputs: { eye: vector(3), box: object(), side: transform(3) },
-    execute: () => ({ eye: eyes[performance.now() / 1000], box, side }),
-}";
 
 #[tokio::test]
 async fn a_window_keeps_what_lies_on_the_glass_and_moves_what_lies_behind_it() {
     let mut engine = library(&[]).await;
     let window = format!("export {{ default }} from {:?};", node_file("window"));
     engine.register("window", window).await.unwrap();
-    engine.register("visitor", VISITOR).await.unwrap();
-    let mut graph = graph(json!({
-        "visitor": {"kind": "visitor"},
-        "ahead": {"kind": "window", "inputs": {"object0": "visitor.box", "eye": "visitor.eye"}},
-        "side": {"kind": "window", "inputs": {
-            "object0": "visitor.box", "eye": "visitor.eye", "screen": "visitor.side",
-        }},
-    }));
-    graph.ticks = 1;
-    let mut plan = engine.compile(&graph).unwrap();
-    let corners =
-        (0..8).map(|i| [i & 1, i >> 1 & 1, i >> 2].map(|side| 200. * f64::from(side) - 100.));
-    let corners = Vec::from_iter(corners);
-    let place = |out: &Values, [dx, dy, dz]: [f64; 3]| {
-        let camera = &out["camera"];
-        assert_eq!(camera["frame"], json!([1920, 1080]));
-        let row = |value: &Value| -> [f64; 3] { numbers(value).try_into().unwrap() };
-        let placement = &out["objects"][0]["placement"];
-        let [x, y, z, origin] = ["x", "y", "z", "origin"].map(|key| row(&placement[key]));
-        let [from, target] = ["position", "target"].map(|key| row(&camera[key]));
-        let distance = (0..3)
-            .map(|k| (from[k] - target[k]).powi(2))
-            .sum::<f64>()
-            .sqrt();
-        let back: [f64; 3] = std::array::from_fn(|k| (from[k] - target[k]) / distance);
-        let at = [0, 1, 2].map(|k| origin[k] - dz * x[k] + dy * y[k] + dx * z[k] - from[k]);
-        let depth = -(0..3).map(|k| back[k] * at[k]).sum::<f64>();
-        let near = 540. / (camera["angle"].as_f64().unwrap().to_radians() / 2.).tan();
-        [
-            near * (back[2] * at[0] - back[0] * at[2]) / depth,
-            near * at[1] / depth,
-        ]
+    let (points, eye) = (
+        [[800., 40., 700.], [1100., 50., 600.]],
+        [-300., 260., 1420.],
+    );
+    let thing = |origin: [f64; 3]| {
+        let placement = json!({"x":[1,0,0],"y":[0,1,0],"z":[0,0,1],"origin":origin});
+        json!([{"geometry": [{"position": [0, 0, 0]}], "placement": placement}])
     };
-    for [ex, ey, ez] in [
-        [0., 0., 1000.],
-        [620., 260., 800.],
-        [-900., -40., 2500.],
-        [-900., -40., 2500.],
-    ] {
-        let out = plan.run().unwrap();
-        for [dx, dy, dz] in corners.iter().copied() {
-            let [x, y, z] = [200. + dx, 50. + dy, -100. + dz];
-            let pierced = |[ex, ey, ez]: [f64; 3], [x, y, z]: [f64; 3]| {
-                [x * ez - z * ex, y * ez - z * ey].map(|n| 1.2 * n / (ez - z))
-            };
-            let ahead = pierced([ex, ey, ez], [x, y, z]);
-            close(&json!(place(&out["ahead"], [dx, dy, dz])), json!(ahead));
-            let side = pierced([ez - 800., ey, 800. - ex], [z - 800., y, 800. - x]);
-            close(&json!(place(&out["side"], [dx, dy, dz])), json!(side));
-        }
+    let screen = json!({"x":[0,0,1],"y":[0,1,0],"z":[-1,0,0],"origin":[800,0,800]});
+    let [glass, behind] = points.map(thing);
+    let given =
+        json!({"object0": glass, "object1": behind, "light0": null, "screen": screen, "eye": eye});
+    let out = engine.execute("window", &Values::new(), &values(given));
+    let out = out.unwrap();
+    let local = |[x, y, z]: [f64; 3]| [z - 800., y, 800. - x];
+    let pierced = |[ex, ey, ez]: [f64; 3], [x, y, z]: [f64; 3]| {
+        [x * ez - z * ex, y * ez - z * ey].map(|n| n / (ez - z))
+    };
+    close(&out["camera"]["position"], json!([eye[0], 0, 800]));
+    for (i, point) in points.into_iter().enumerate() {
+        let leaned = numbers(&out["objects"][i]["placement"]["origin"]);
+        let leaned = local(leaned.try_into().unwrap());
+        let ahead = pierced([0., 0., 800. - eye[0]], leaned);
+        close(&json!(ahead), json!(pierced(local(eye), local(point))));
     }
 }

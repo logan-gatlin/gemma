@@ -17,8 +17,8 @@
     "composite": {
       "kind": "composite",
       "at": [0, 0],
-      "inputs": { "background": "shader.original", "foreground": "motion-blur-2.image" },
-      "settings": { "mode": "Add" }
+      "inputs": { "background": "shader.original", "layer0": "motion-blur-2.image" },
+      "settings": { "mode0": "Add" }
     },
     "motion-blur": {
       "kind": "motion-blur",

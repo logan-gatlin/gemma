@@ -9,13 +9,13 @@
     },
     "pluck": {
       "name": "Pluck",
-      "inputs": { "Start": "on.result", "Note": "note.item", "Length": null },
+      "inputs": { "Start": "on.result", "Pitch": "note.item", "Length": null },
       "outputs": { "Sound": "pluck-voices.mixed" },
       "nodes": {
         "pluck-pitch": {
           "kind": "@gemma/math#math",
           "settings": { "op": "Hertz", "a": 69 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "pluck-string": {
           "kind": "tone",

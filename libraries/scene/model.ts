@@ -46,7 +46,8 @@ export default node({
       p.show(seen.half.map(n => words(2 * n)).join(" × "), 12, 6, width - 24, 18, { color: "#63edcd", size: 12, align: "start" });
     }).absolute().inset(0));
     return plate(
-      field("file"), board.ports({ output: "objects" }),
+      board.ports({ output: "objects" }),
+      field("file"),
       seen && readout(counts.filter(Boolean).join(" · "), { size: 13, color: "quiet" }),
       !!lacks.length && readout(String(lacks[0]) + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), { color: "hand", size: 13 }),
     );

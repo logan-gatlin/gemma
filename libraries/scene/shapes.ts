@@ -3,6 +3,7 @@ import { memo, spaces, literal } from "@gemma/core/internal.ts";
 import { rgba, rgbaColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
 import { isTable, named, spots, type Listed } from "./places.ts";
+import { clearSky } from "./sky.ts";
 import { cameraShape } from "./view.ts";
 
 export type Light = ValueOf<typeof lightShape>;
@@ -27,7 +28,9 @@ export const lights = {
 };
 export const isAmbient = (light: Light) => !light.toward;
 export const lightFrom = (rotation: number, tilt: number) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;
-export const daylight = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });
+export const sky = (intensity: number) => lights.from({ intensity, image: clearSky() });
+const sun = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });
+export const daylight = (): readonly Light[] => [sun, sky(0.35)];
 const written = {
   numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
 };

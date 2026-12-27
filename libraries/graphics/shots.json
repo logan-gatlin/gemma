@@ -158,28 +158,170 @@
         "inputs": { "path": "shape-2.path" },
         "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
       },
-      "shape-2": { "kind": "shape", "settings": { "width": 1920, "height": 1080 } }
+      "shape-2": { "kind": "shape", "settings": { "width": 1920, "height": 1080 } },
+      "cel-3": {
+        "kind": "cel",
+        "inputs": { "drawing0": "paint-3.drawing" },
+        "settings": { "size": [1440, 1080] }
+      },
+      "paint-3": {
+        "kind": "paint",
+        "inputs": { "path": "shape-3.path" },
+        "settings": { "fill0": [0.9, 0.3, 0.3], "thickness": 0 }
+      },
+      "shape-3": {
+        "kind": "shape",
+        "settings": { "width": 620, "height": 620, "position": [-240, -90], "cornerRadius": 40 }
+      },
+      "cel-4": {
+        "kind": "cel",
+        "inputs": { "drawing0": "paint-4.drawing" },
+        "settings": { "size": [1440, 1080] }
+      },
+      "paint-4": {
+        "kind": "paint",
+        "inputs": { "path": "shape-4.path" },
+        "settings": { "fill0": [0.2, 0.8, 0.5], "thickness": 0 }
+      },
+      "shape-4": {
+        "kind": "shape",
+        "settings": { "shape": "Ellipse", "width": 640, "height": 640, "position": [260, 140] }
+      },
+      "cel-5": {
+        "kind": "cel",
+        "inputs": { "drawing0": "paint-5.drawing" },
+        "settings": { "size": [1440, 1080] }
+      },
+      "paint-5": {
+        "kind": "paint",
+        "inputs": { "path": "shape-5.path" },
+        "settings": { "fill0": [0.4, 0.6, 1], "thickness": 0 }
+      },
+      "shape-5": {
+        "kind": "shape",
+        "settings": { "width": 1100, "height": 260, "position": [0, -260], "cornerRadius": 130 }
+      }
     },
-    "multiply": { "settings": { "mode": "Multiply", "opacity": 0.35 } },
-    "overlay": { "settings": { "mode": "Overlay" } },
+    "one": {
+      "inputs": { "layer0": "cel.image", "background": "cel-2.image" },
+      "settings": { "opacity0": 0.8 }
+    },
+    "luminosity": {
+      "inputs": { "layer0": "cel.image", "background": "cel-2.image" },
+      "settings": { "mode0": "Luminosity" }
+    },
+    "three": {
+      "inputs": {
+        "layer0": "cel.image",
+        "layer1": "cel-4.image",
+        "layer2": "cel-5.image",
+        "background": "cel-2.image"
+      },
+      "settings": { "opacity1": 0.6, "mode1": "Multiply", "opacity2": 0.35, "mode2": "Screen" }
+    },
+    "moved": {
+      "inputs": {
+        "layer0": "cel.image",
+        "layer1": "cel-4.image",
+        "layer2": "cel-5.image",
+        "background": "cel-2.image"
+      },
+      "settings": {
+        "order": ["layer0", "layer2", "layer1"],
+        "chosen": "layer2",
+        "opacity1": 0.6,
+        "mode1": "Color Dodge",
+        "mode2": "Screen"
+      }
+    },
+    "ten": {
+      "inputs": {
+        "layer0": "cel.image",
+        "layer1": "cel-3.image",
+        "layer2": "cel-4.image",
+        "layer3": "cel-5.image",
+        "layer4": "cel.image",
+        "layer5": "cel-3.image",
+        "layer6": "cel-4.image",
+        "layer7": "cel-5.image",
+        "layer8": "cel.image",
+        "layer9": "cel-3.image",
+        "background": "cel-2.image"
+      },
+      "settings": {
+        "opacity1": 0.6,
+        "mode1": "Multiply",
+        "opacity2": 0.35,
+        "mode2": "Screen",
+        "opacity4": 0.5,
+        "mode4": "Soft Light",
+        "opacity5": 0.2,
+        "mode5": "Color Dodge",
+        "mode7": "Luminosity",
+        "opacity8": 0
+      }
+    },
     "wired": {
-      "inputs": { "opacity": "opacity.value" },
-      "settings": { "mode": "Add" },
+      "inputs": {
+        "layer0": "cel.image",
+        "layer1": "cel-4.image",
+        "opacity0": "opacity.value",
+        "background": "cel-2.image"
+      },
+      "settings": { "mode0": "Add" },
       "nodes": { "opacity": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } } }
     },
     "beyond": {
-      "inputs": { "opacity": "opacity.value" },
+      "inputs": { "opacity0": "opacity.value" },
       "nodes": {
         "opacity": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
       }
     },
-    "luminosity": {
-      "inputs": { "foreground": "cel.image", "background": "cel-2.image" },
-      "settings": { "mode": "Luminosity" }
+    "list": {
+      "inputs": { "layer0": "pictures.value", "background": "cel-2.image" },
+      "nodes": {
+        "pictures": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+        }
+      }
     },
-    "pictures": {
-      "inputs": { "foreground": "cel.image", "background": "cel-2.image" },
-      "settings": { "opacity": 0.8 }
+    "fading": {
+      "inputs": {
+        "layer0": "pictures.value",
+        "opacity0": "weights.value",
+        "background": "cel-2.image"
+      },
+      "settings": { "mode0": "Add" },
+      "nodes": {
+        "pictures": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+        },
+        "weights": {
+          "kind": "@gemma/basics#list",
+          "settings": { "in0": 0.75, "in1": 0.25, "in2": 0 }
+        }
+      }
+    },
+    "uneven": {
+      "inputs": {
+        "layer0": "pictures.value",
+        "opacity0": "weights.value",
+        "background": "cel-2.image"
+      },
+      "error": "Opacity has 2 items, but Layer has 3",
+      "nodes": {
+        "pictures": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+        },
+        "weights": { "kind": "@gemma/basics#list", "settings": { "in0": 0.75, "in1": 0.25 } }
+      }
+    },
+    "clear": {
+      "inputs": { "layer0": "cel.image", "layer1": "nothing.value" },
+      "nodes": { "nothing": { "kind": "@gemma/basics#item", "inputs": { "list": "none.value" } }, "none": { "kind": "@gemma/basics#list" } }
     }
   },
   "image": {

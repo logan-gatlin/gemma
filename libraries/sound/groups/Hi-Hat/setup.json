@@ -5,7 +5,7 @@
   "nodes": {
     "hat": {
       "name": "Hi-Hat",
-      "inputs": { "Start": null, "Brightness": null, "Length": null },
+      "inputs": { "Start": null, "Frequency": null, "Length": null },
       "outputs": { "Sound": "tick.result" },
       "ends": [[-480, 300], [1440, 300]],
       "nodes": {
@@ -30,7 +30,7 @@
           "kind": "sound-filter",
           "at": [480, 0],
           "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
-          "inputs": { "sound": "hiss.sound", "frequency": "in.Brightness" }
+          "inputs": { "sound": "hiss.sound", "frequency": "in.Frequency" }
         },
         "tick": {
           "kind": "@gemma/math#math",

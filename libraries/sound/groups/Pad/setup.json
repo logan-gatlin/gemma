@@ -5,7 +5,7 @@
   "nodes": {
     "pad": {
       "name": "Pad",
-      "inputs": { "Start": null, "Note": null, "Brightness": null },
+      "inputs": { "Start": null, "Pitch": null, "Filter": null },
       "outputs": { "Sound": "swelling.result" },
       "ends": [[-480, 300], [3360, 300]],
       "nodes": {
@@ -13,7 +13,7 @@
           "kind": "@gemma/math#math",
           "at": [0, 480],
           "settings": { "op": "Hertz", "a": 45 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "ratios": {
           "kind": "@gemma/basics#list",
@@ -58,7 +58,7 @@
           "kind": "@gemma/math#math",
           "at": [1920, 480],
           "settings": { "op": "Multiply", "b": 1100 },
-          "inputs": { "a": "swell.value", "b": "in.Brightness" }
+          "inputs": { "a": "swell.value", "b": "in.Filter" }
         },
         "soft": {
           "kind": "sound-filter",

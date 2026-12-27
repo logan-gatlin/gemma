@@ -1,13 +1,13 @@
 {
   "main": "dome",
-  "description": "Show a scene as one round picture for a planetarium or a fisheye projector. A first number of 90 in Rotation puts the top of the sky in the middle",
+  "description": "Show objects as one round picture for a planetarium or a fisheye projector. A first number of 90 in Rotation puts the top of the sky in the middle",
   "tags": ["planetarium", "fulldome", "fisheye", "dome master", "round", "180", "360", "sky", "projection", "immersive", "camera", "wide angle"],
   "nodes": {
     "dome": {
       "name": "Dome",
       "at": [0, 0],
       "inputs": {
-        "Scene": null,
+        "Object": null,
         "Light": null,
         "Position": null,
         "Rotation": null,
@@ -80,7 +80,7 @@
         "pictures": {
           "kind": "render",
           "at": [2332, 0],
-          "inputs": { "camera": "cameras.camera", "object0": "in.Scene", "light0": "in.Light" }
+          "inputs": { "camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light" }
         },
         "ahead-picture": {
           "kind": "@gemma/basics#item",

@@ -155,6 +155,7 @@ interface Tools {
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
   nodeId(): string;
   cabled(output: string): boolean;
+  plugged(input: string): boolean;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
   soundFile(path: string): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number): Float32Array | null }) | null;
@@ -181,6 +182,7 @@ export const forward = tool("forward");
 export const column = tool("column");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
+export const plugged = tool("plugged");
 export const soundKey = tool("soundKey");
 export const soundSpan = tool("soundSpan");
 export const soundFile = tool("soundFile");

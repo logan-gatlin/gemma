@@ -10,7 +10,7 @@ import { depths } from "./placing.ts";
 export interface Stand { readonly length: number; readonly origin: Float64Array; readonly axes: Float64Array; readonly own: Float64Array }
 export type Shares = number | readonly (number | null)[];
 export interface Faced { readonly length: number; readonly x: Float64Array; readonly y: Float64Array; readonly z?: Float64Array; readonly origin: Float64Array; readonly sides?: Float64Array }
-interface Asked { readonly targets: Float64Array; readonly deep: boolean; readonly solid: boolean; readonly amount: Shares; readonly sides?: Float64Array | null; readonly rows?: readonly number[] }
+interface Asked { readonly targets: Float64Array; readonly deep: boolean; readonly solid: boolean; readonly strength: Shares; readonly sides?: Float64Array | null; readonly rows?: readonly number[] }
 type Several = Places | Frames;
 type Point = Vector2 | Vector3 | { readonly position: Vector2 | Vector3 };
 export type Targets = Point | Listed | readonly (Point | null)[];
@@ -166,8 +166,8 @@ function ahead(own: Float64Array, i: number, sides: Float64Array, k: number, dx:
   return true;
 }
 
-export function faced({ length: all, origin, axes, own }: Stand, { targets, deep, solid, amount, sides: before, rows }: Asked): Faced {
-  const length = rows?.length ?? all, wide = solid ? 3 : 2, one = typeof amount === "number", none = !targets.length;
+export function faced({ length: all, origin, axes, own }: Stand, { targets, deep, solid, strength, sides: before, rows }: Asked): Faced {
+  const length = rows?.length ?? all, wide = solid ? 3 : 2, one = typeof strength === "number", none = !targets.length;
   const [x, y, z, at] = [0, 1, 2, 3].map(() => new Float64Array(wide * length));
   const sides = new Float64Array(deep ? 3 * length : 0);
   for (let n = 0; n < length; n++) {
@@ -178,7 +178,7 @@ export function faced({ length: all, origin, axes, own }: Stand, { targets, deep
       continue;
     }
     if (deep) for (let m = 0; m < 3; m++) sides[3 * n + m] = before?.length === 3 * all ? before[o + m] : own[k + m];
-    const share = one ? amount : amount[i] || 0, t = nearest(targets, u, v, w, deep);
+    const share = one ? strength : strength[i] || 0, t = nearest(targets, u, v, w, deep);
     const turned = !none && share !== 0 && (deep ? ahead(own, k, sides, 3 * n, targets[t] - u, targets[t + 1] - v, targets[t + 2] - w, share) : level(axes, k, targets[t] - u, targets[t + 1] - v, share));
     for (let m = 0; m < wide; m++) {
       at[to + m] = origin[o + m];

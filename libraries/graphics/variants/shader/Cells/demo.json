@@ -3,8 +3,8 @@
   "nodes": {
     "composite": {
       "kind": "composite",
-      "inputs": { "background": "recolor.result", "foreground": "recolor-2.result" },
-      "settings": { "mode": "Multiply" }
+      "inputs": { "background": "recolor.result", "layer0": "recolor-2.result" },
+      "settings": { "mode0": "Multiply" }
     },
     "recolor": {
       "kind": "recolor",

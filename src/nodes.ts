@@ -29,7 +29,7 @@ export default (given: Given) => {
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
   const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, Reading } = values, fail: Fail = values.fail;
-  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, doubtful, judged } = kinds;
+  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, plugged, kindOf, doubtful, judged } = kinds;
   const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, opening, unpack, briefly, pictures } = media, { isPicture } = pictures;
   const {
     each, disable, warned, devices, sound, reels, viewer, film, eyes, savers, handing, tools, runNode, resolveValues, buildPlan,
@@ -819,7 +819,7 @@ export default (given: Given) => {
         clocks.available();
         return outside.read(address);
       }) as Outside["read"], get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
-      typeOf, kindOf, equalValues: sameValue, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
+      typeOf, plugged, kindOf, equalValues: sameValue, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
       get card() { return pictures.card; },
     }),
   });

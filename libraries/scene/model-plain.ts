@@ -1,7 +1,7 @@
 import { librariesOf, materialLines, objText } from "./model-sources.ts";
 import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
-import { damaged, openPly, type Field } from "./ply.ts";
+import { brimOf, damaged, openPly, seatOf, tints, veils, viewOf, type Field } from "./ply.ts";
 import { triangles } from "./triangles.ts";
 import type { Rig } from "./rig.ts";
 import { materials, type Material } from "./shapes.ts";
@@ -18,7 +18,6 @@ interface Looked { tint: Vector4; readonly alpha: "Cutout"; readonly repeat: Vec
 type Triple = readonly [place: number, uv: number, normal: number];
 const empty = "This file holds no triangles";
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
-const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 export function readStl(bytes: Uint8Array, name: string): Solid[] {
   const view = viewOf(bytes), count = bytes.length >= 84 ? view.getUint32(80, true) : -1;
@@ -76,9 +75,14 @@ export function readPly(bytes: Uint8Array, name: string): Solid[] {
   const place = put(["x"], ["y"], ["z"]);
   if (!place) throw damaged;
   if (!index.length) throw "This file holds only points, no triangles. Point Cloud reads it";
-  const color = put(["red", "r", "diffuse_red"], ["green", "g", "diffuse_green"], ["blue", "b", "diffuse_blue"], ...columns.alpha ? [["alpha"]] : []);
-  const whole = elements.find(({ name }) => name === "vertex")?.fields.find(({ name }) => /^(diffuse_)?r(ed)?$/.test(name))?.kind[1] === 1 ? 255 : 1;
-  if (color) color.data = color.data.map(n => clamp(n / whole));
+  const fields = elements.find(({ name }) => name === "vertex")?.fields ?? [];
+  for (const names of [tints, [veils]]) {
+    const seats = names.map(names => seatOf(fields, names)), own = seats.flatMap(seat => columns[fields[seat]?.name] ?? []);
+    if (own.length < seats.length) continue;
+    const whole = brimOf(fields[seats[0]], own);
+    for (const column of own) column.forEach((n, i) => { column[i] = clamp(n / whole); });
+  }
+  const color = put(...tints, ...seatOf(fields, veils) < 0 ? [] : [veils]);
   return [{ name, geometry: triangles(index.length, {
     position: place, normal: put(["nx"], ["ny"], ["nz"]), uv: put(["s", "u", "texture_u"], ["t", "v", "texture_v"]), color,
   }, { smooth: true }) }];

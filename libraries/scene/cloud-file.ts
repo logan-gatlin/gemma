@@ -3,7 +3,7 @@ import type { Vector3 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { readBytes } from "@gemma/graphics/image-file.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { damaged, openPly, type Element, type Field } from "./ply.ts";
+import { brimOf, damaged, openPly, seatOf, tints, veils, viewOf, wholeOf, type Element, type Field } from "./ply.ts";
 
 type Column = Float64Array;
 type Turn = readonly [axis: 0 | 1 | 2, sign: 1 | -1];
@@ -12,7 +12,6 @@ export interface Cloud { readonly total: number; readonly count: number; readonl
 const { exp, floor, max, min } = Math;
 const most = 4_000_000, long = 1000, none = "This file holds no points", packed = "This file is packed. Save it as .las to open it";
 const upright: readonly Turn[] = [[0, 1], [1, 1], [2, 1]], risen: readonly Turn[] = [[0, 1], [2, 1], [1, -1]], tipped: readonly Turn[] = [[0, 1], [1, -1], [2, -1]];
-const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const kept = (total: number) => min(total, most), pick = (i: number, total: number) => total > most ? floor(i * total / most) : i;
 const cut = (count: number, promised: number) => `This file ends after ${count.toLocaleString("en")} of its ${promised.toLocaleString("en")} points`;
 
@@ -94,10 +93,9 @@ function readPly(bytes: Uint8Array): Found {
   const { elements, from, written, little } = openPly(bytes), seat = elements.findIndex(({ name }) => name === "vertex"), before = elements.slice(0, seat);
   if (seat < 0 || !elements[seat].count) throw none;
   const { count: total, fields } = elements[seat], view = viewOf(bytes);
-  const indexOf = (...names: readonly string[]) => fields.findIndex(({ name, size }) => !size && names.includes(name));
+  const indexOf = (...names: readonly string[]) => seatOf(fields, names);
   const place = [indexOf("x"), indexOf("y"), indexOf("z")], waves = [0, 1, 2].map(i => indexOf("f_dc_" + i)), splat = !waves.includes(-1);
-  const plain = [["red", "r", "diffuse_red"], ["green", "g", "diffuse_green"], ["blue", "b", "diffuse_blue"]].map(names => indexOf(...names));
-  const paint = splat ? waves : plain, veil = splat ? indexOf("opacity") : indexOf("alpha", "a", "diffuse_alpha");
+  const paint = splat ? waves : tints.map(names => seatOf(fields, names)), veil = splat ? indexOf("opacity") : seatOf(fields, veils);
   if (place.includes(-1) || fields.some(({ size }) => size)) throw damaged;
   const wanted = [...place, ...paint.includes(-1) ? [] : paint, ...veil < 0 ? [] : [veil]];
   let columns: readonly Column[];
@@ -116,8 +114,8 @@ function readPly(bytes: Uint8Array): Found {
   }
   const spots = columns.slice(0, 3), paints = paint.includes(-1) ? null : columns.slice(3, 6), opacity = veil < 0 ? null : columns[columns.length - 1];
   if (splat) return { total, place: spots, paint: paints?.map(column => column.map(n => 0.5 + 0.282 * n)), whole: 1, opacity: opacity?.map(n => 1 / (1 + exp(-n))), up: tipped };
-  const brim = (i: number, columns: readonly Column[]) => fields[i].kind[1] === 1 ? 255 : wholeOf(columns), clear = opacity ? brim(veil, [opacity]) : 1;
-  return { total, place: spots, paint: paints, whole: paints ? brim(paint[0], paints) : 1, opacity: opacity?.map(n => n / clear) };
+  const clear = opacity ? brimOf(fields[veil], [opacity]) : 1;
+  return { total, place: spots, paint: paints, whole: paints ? brimOf(fields[paint[0]], paints) : 1, opacity: opacity?.map(n => n / clear) };
 }
 
 function readText(bytes: Uint8Array): Found {
@@ -149,12 +147,6 @@ function readLas(bytes: Uint8Array): Found {
   });
   const paint = at === undefined ? null : three(k => column(["getUint16", 2], at + 2 * k));
   return { total, place, paint, whole: paint ? max(255, wholeOf(paint)) : 255, up: risen };
-}
-
-function wholeOf(columns: readonly Column[]) {
-  let top = 0;
-  for (const column of columns) for (const n of column) if (n > top) top = n;
-  return top <= 1 ? 1 : top <= 255 ? 255 : 65535;
 }
 
 function boxOf(place: readonly Column[]) {

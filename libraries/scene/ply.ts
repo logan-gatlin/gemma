@@ -2,6 +2,15 @@ type Tale = readonly [read: "getInt8" | "getUint8" | "getInt16" | "getUint16" | 
 export interface Field { readonly name: string; readonly size?: Tale; readonly kind: Tale }
 export interface Element { readonly name: string; readonly count: number; readonly fields: readonly Field[] }
 export const damaged = "This file is damaged";
+export const tints = [["red", "r", "diffuse_red"], ["green", "g", "diffuse_green"], ["blue", "b", "diffuse_blue"]] as const, veils = ["alpha", "a", "diffuse_alpha"] as const;
+export const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+export const seatOf = (fields: readonly Field[], names: readonly string[]) => names.map(name => fields.findIndex(field => !field.size && field.name === name)).find(seat => seat >= 0) ?? -1;
+export function wholeOf(columns: readonly Iterable<number>[]) {
+  let top = 0;
+  for (const column of columns) for (const n of column) if (n > top) top = n;
+  return top < 2 ? 1 : top <= 255 ? 255 : 65535;
+}
+export const brimOf = ({ kind: [, wide] }: Field, columns: readonly Iterable<number>[]) => wide === 1 ? 255 : wholeOf(columns);
 
 const kinds: Readonly<Partial<Record<string, Tale>>> = {
   char: ["getInt8", 1], int8: ["getInt8", 1], uchar: ["getUint8", 1], uint8: ["getUint8", 1], short: ["getInt16", 2], int16: ["getInt16", 2], ushort: ["getUint16", 2], uint16: ["getUint16", 2],

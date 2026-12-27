@@ -5,7 +5,7 @@
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "dots.Image" },
       "settings": {
-        "source": "name Over;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, 0.5 * size + (at - 0.5 * size) / 1.14);\n  return c + (1 - c.a) * toLight(vec4f(ink, 1));\n}\n\nconst ink = vec3f(0.043, 0.114, 0.208);\n",
+        "source": "name Over;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, 0.5 * size + (at - 0.5 * size) * vec2f(0.9, 1) / 1.14);\n  return c + (1 - c.a) * toLight(vec4f(ink, 1));\n}\n\nconst ink = vec3f(0.043, 0.114, 0.208);\n",
         "size": [1020, 680],
         "resize": true
       }
@@ -21,7 +21,7 @@
       "nodes": {
         "resize": {
           "kind": "@gemma/graphics#resize",
-          "settings": { "fit": "Fill", "size": [1000, 600] },
+          "settings": { "fit": "Whole", "size": [1000, 600] },
           "inputs": { "image": "in.Image" }
         },
         "grid": {

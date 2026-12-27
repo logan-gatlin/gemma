@@ -59,6 +59,6 @@
       "kind": "apply-transform",
       "inputs": { "transform": "height.transform", "point": "point-on-path.position" }
     },
-    "cloud": { "kind": "point-cloud", "settings": { "file": "tests/models/garden.ply" } }
+    "cloud": { "kind": "point-cloud", "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply" } }
   }
 }

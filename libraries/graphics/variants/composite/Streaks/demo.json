@@ -3,8 +3,8 @@
   "nodes": {
     "streaks": {
       "kind": "composite",
-      "inputs": { "background": "shader.original", "foreground": "motion-blur.image" },
-      "settings": { "mode": "Add" }
+      "inputs": { "background": "shader.original", "layer0": "motion-blur.image" },
+      "settings": { "mode0": "Add" }
     },
     "shader": {
       "kind": "shader",

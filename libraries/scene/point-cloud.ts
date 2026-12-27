@@ -31,7 +31,7 @@ export default node({
   </svg>`,
   settings: { view: viewSetting },
   inputs: { file: input(address(".xyz,.pts,.las,.laz,.ply"), "", "The path of the file with the points.") },
-  outputs: { places: output(cloud, "Where each point is, with its color.") },
+  outputs: { places: output(cloud, "Where each point is, with its color; the scan is centered and its longest side is 1000.") },
   async execute({ file }, { file: opened, stamp: old, places: known, total: all = 0, half: size = [0, 0, 0] }: Known) {
     if (!file?.trim()) return null;
     const asked = again() || file !== opened, stamp = await stampOf(watchFile(fileName(file)));

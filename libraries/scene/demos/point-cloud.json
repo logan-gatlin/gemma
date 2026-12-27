@@ -33,6 +33,6 @@
       "settings": { "position": [560, 560, 1250], "target": [-10, -75, 0] }
     },
     "lens": { "kind": "lens", "settings": { "viewAngle": 29, "size": [1020, 680] } },
-    "cloud": { "kind": "point-cloud", "settings": { "file": "tests/models/garden.ply" } }
+    "cloud": { "kind": "point-cloud", "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply" } }
   }
 }

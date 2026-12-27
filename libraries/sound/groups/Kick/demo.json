@@ -9,7 +9,7 @@
     },
     "kick": {
       "name": "Kick",
-      "inputs": { "Start": "on.result", "Pitch": null, "Length": null },
+      "inputs": { "Start": "on.result", "Frequency": null, "Length": null },
       "outputs": { "Sound": "kick-level.mixed" },
       "nodes": {
         "kick-hit": {
@@ -25,7 +25,7 @@
         "kick-pitch": {
           "kind": "@gemma/math#linear-interpolate",
           "settings": { "toLow": 50, "toHigh": 380 },
-          "inputs": { "progress": "kick-drop.result", "toLow": "in.Pitch" }
+          "inputs": { "progress": "kick-drop.result", "toLow": "in.Frequency" }
         },
         "kick-skin": {
           "kind": "tone",

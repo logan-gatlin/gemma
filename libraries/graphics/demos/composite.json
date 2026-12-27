@@ -3,18 +3,13 @@
   "nodes": {
     "composite": {
       "kind": "composite",
-      "inputs": { "background": "composite-2.image", "foreground": "cel-3.image" },
-      "settings": { "mode": "Multiply" }
-    },
-    "composite-2": {
-      "kind": "composite",
-      "inputs": { "background": "composite-3.image", "foreground": "cel-2.image" },
-      "settings": { "mode": "Multiply" }
-    },
-    "composite-3": {
-      "kind": "composite",
-      "inputs": { "background": "plain.image", "foreground": "cel.image" },
-      "settings": { "mode": "Multiply" }
+      "inputs": {
+        "layer0": "cel.image",
+        "layer1": "cel-2.image",
+        "layer2": "cel-3.image",
+        "background": "plain.image"
+      },
+      "settings": { "mode0": "Multiply", "mode1": "Multiply", "mode2": "Multiply" }
     },
     "plain": {
       "kind": "shader",

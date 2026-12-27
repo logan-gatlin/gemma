@@ -10,7 +10,7 @@
     "melody": {
       "name": "Melody",
       "inputs": { "1": null, "2": null, "3": null, "4": null, "5": null, "6": null, "7": null, "8": null, "Position": null },
-      "outputs": { "Note": "melody-now.item", "Start": "melody-gate.result" },
+      "outputs": { "Pitch": "melody-now.item", "Start": "melody-gate.result" },
       "nodes": {
         "melody-tempo": {
           "kind": "@gemma/motion#tempo"

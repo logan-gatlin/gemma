@@ -1,0 +1,64 @@
+{
+  "main": "projectors",
+  "description": "Show one wide picture with two projectors side by side, faded where they overlap. Choose a projector on each Screen",
+  "tags": [
+    "edge blending",
+    "projection",
+    "panorama",
+    "multi projector",
+    "overlap",
+    "seam",
+    "beamer",
+    "video wall",
+    "mapping",
+    "wide",
+    "stage"
+  ],
+  "nodes": {
+    "projectors": {
+      "name": "Two Projectors",
+      "inputs": { "Picture": null, "Overlap": null, "Gamma": null, "Size": null },
+      "outputs": { "Left": "left.image", "Right": "right.image" },
+      "ends": [
+        [-440, 200],
+        [1040, 200]
+      ],
+      "nodes": {
+        "halves": {
+          "kind": "shader",
+          "at": [0, 0],
+          "settings": {
+            "source": "name Halves;\ninput picture: texture, \"The wide picture for both projectors.\";\ninput overlap: f32 = 0.2, 0 to 1 %, \"How much of each projection lies on the other one, from 0 to 1.\";\noutput right: texture, \"The right half.\";\n\nfn part(at: vec2f, along: f32) -> vec4f {\n  let full = vec2f(textureDimensions(picture));\n  let wall = size * vec2f(2 - overlap, 1);\n  let seen = wall * min(full.x / wall.x, full.y / wall.y) / full;\n  let p = (at / size + vec2f(along, 0)) / vec2f(2 - overlap, 1);\n  return look(picture, (0.5 + (p - 0.5) * seen) * size);\n}\nfn draw(at: vec2f) -> vec4f {\n  right = part(at, 1 - overlap);\n  return part(at, 0);\n}",
+            "overlap": 0.2,
+            "size": [1920, 1080],
+            "resize": true
+          },
+          "inputs": { "picture": "in.Picture", "overlap": "in.Overlap", "size": "in.Size" }
+        },
+        "left": {
+          "kind": "shader",
+          "at": [520, 0],
+          "settings": {
+            "source": "name Soft Edge;\ninput image: texture, \"The picture for one projector.\";\ninput left: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the left, from 0 to 1.\";\ninput right: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the right, from 0 to 1.\";\ninput top: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the top, from 0 to 1.\";\ninput bottom: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the bottom, from 0 to 1.\";\ninput gamma: f32 = 2.2, 1 to 4, \"The gamma of the projector, so that two soft edges add up to even light.\";\n\nfn rise(far: f32, wide: f32) -> f32 { return select(smoothstep(0, wide, far), 1.0, wide <= 0); }\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  let light = rise(p.x, left) * rise(1 - p.x, right) * rise(p.y, top) * rise(1 - p.y, bottom);\n  let c = toScreen(look(image, at));\n  return toLight(vec4f(c.rgb * pow(light, 1 / max(gamma, 0.1)), c.a));\n}",
+            "right": 0.2,
+            "gamma": 2.2
+          },
+          "inputs": { "image": "halves.image", "right": "in.Overlap", "gamma": "in.Gamma" }
+        },
+        "right": {
+          "kind": "shader",
+          "at": [520, 760],
+          "settings": {
+            "source": "name Soft Edge;\ninput image: texture, \"The picture for one projector.\";\ninput left: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the left, from 0 to 1.\";\ninput right: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the right, from 0 to 1.\";\ninput top: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the top, from 0 to 1.\";\ninput bottom: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the bottom, from 0 to 1.\";\ninput gamma: f32 = 2.2, 1 to 4, \"The gamma of the projector, so that two soft edges add up to even light.\";\n\nfn rise(far: f32, wide: f32) -> f32 { return select(smoothstep(0, wide, far), 1.0, wide <= 0); }\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  let light = rise(p.x, left) * rise(1 - p.x, right) * rise(p.y, top) * rise(1 - p.y, bottom);\n  let c = toScreen(look(image, at));\n  return toLight(vec4f(c.rgb * pow(light, 1 / max(gamma, 0.1)), c.a));\n}",
+            "left": 0.2,
+            "gamma": 2.2
+          },
+          "inputs": { "image": "halves.right", "left": "in.Overlap", "gamma": "in.Gamma" }
+        }
+      },
+      "at": [0, 0]
+    },
+    "screen": { "kind": "screen", "at": [460, -140], "inputs": { "image": "projectors.Left" } },
+    "screen-2": { "kind": "screen", "at": [460, 160], "inputs": { "image": "projectors.Right" } }
+  }
+}

@@ -9,13 +9,13 @@
     },
     "bass": {
       "name": "Bass",
-      "inputs": { "Start": "on.result", "Note": "note.item", "Brightness": null },
+      "inputs": { "Start": "on.result", "Pitch": "note.item", "Filter": null },
       "outputs": { "Sound": "bass-voices.mixed" },
       "nodes": {
         "bass-pitch": {
           "kind": "@gemma/math#math",
           "settings": { "op": "Hertz", "a": 33 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "bass-tone": {
           "kind": "tone",
@@ -30,7 +30,7 @@
         "bass-open": {
           "kind": "@gemma/math#math",
           "settings": { "op": "Multiply", "b": 900 },
-          "inputs": { "a": "bass-hold.value", "b": "in.Brightness" }
+          "inputs": { "a": "bass-hold.value", "b": "in.Filter" }
         },
         "bass-soft": {
           "kind": "sound-filter",

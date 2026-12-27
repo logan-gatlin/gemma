@@ -1,0 +1,76 @@
+{
+  "main": "wall",
+  "film": { "from": 4, "seconds": 4, "opens": 0.2 },
+  "nodes": {
+    "wall": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Wall;\ninput first: texture;\ninput second: texture;\ninput overlap: f32 = 0.25, 0 to 1 %;\ninput apart: f32 = 0, 0 to 1 %;\n\nconst high = 372.0;\nconst top = 56.0;\nconst lens = 566.0;\nfn shown(picture: texture_2d<f32>, p: vec2f, left: f32, wide: f32) -> vec3f {\n  let q = (p - vec2f(left, top)) / vec2f(wide, high);\n  let c = toScreen(look(picture, clamp(q, vec2f(0), vec2f(1)) * size)).rgb;\n  return pow(c, vec3f(2.2)) * edge(box(p, vec2f(left, top), vec2f(left + wide, top + high), 0));\n}\nfn beam(p: vec2f, x: f32, wide: f32) -> f32 {\n  let up = (lens - p.y) / (lens - top - high);\n  let far = abs(p.x - x) - mix(9, 0.5 * wide, up);\n  return edge(max(far, max(p.y - lens, top + high - p.y))) * mix(0.34, 0.07, saturate(up));\n}\nfn projector(under: vec3f, p: vec2f, x: f32) -> vec3f {\n  var c = over(under, ink, box(p, vec2f(x - 60, lens + 54), vec2f(x + 60, lens + 66), 6));\n  c = over(c, deep, box(p, vec2f(x - 26, lens - 6), vec2f(x + 26, lens + 24), 8));\n  c = over(c, white, box(p, vec2f(x - 17, lens - 6), vec2f(x + 17, lens + 1), 3));\n  c = over(c, cream, box(p, vec2f(x - 74, lens + 10), vec2f(x + 74, lens + 58), 12));\n  c = over(c, coral, box(p, vec2f(x - 74, lens + 44), vec2f(x + 74, lens + 50), 0));\n  return over(c, yellow, ball(p, vec2f(x + 54, lens + 27), 5));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let whole = 800.0;\n  let wide = whole / (2 - overlap);\n  let away = 58 * apart;\n  let left = 510 - 0.5 * whole - away;\n  let right = 510 + 0.5 * whole - wide + away;\n  var c = mix(navy, ink, smoothstep(300, 0, p.y) * 0.5);\n  c = over(c, ink, 520 - p.y);\n  var light = pow(c, vec3f(2.2)) + shown(first, p, left, wide) + shown(second, p, right, wide);\n  light += pow(pale, vec3f(2.2)) * (beam(p, left + 0.5 * wide, wide) + beam(p, right + 0.5 * wide, wide));\n  c = pow(light, vec3f(1 / 2.2));\n  c = projector(projector(c, p, left + 0.5 * wide), p, right + 0.5 * wide);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": { "first": "left.image", "second": "right.image", "apart": "curve.value" }
+    },
+    "left": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Soft Edge;\ninput image: texture, \"The picture for one projector.\";\ninput left: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the left, from 0 to 1.\";\ninput right: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the right, from 0 to 1.\";\ninput top: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the top, from 0 to 1.\";\ninput bottom: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the bottom, from 0 to 1.\";\ninput gamma: f32 = 2.2, 1 to 4, \"The gamma of the projector, so that two soft edges add up to even light.\";\n\nfn rise(far: f32, wide: f32) -> f32 { return select(smoothstep(0, wide, far), 1.0, wide <= 0); }\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  let light = rise(p.x, left) * rise(1 - p.x, right) * rise(p.y, top) * rise(1 - p.y, bottom);\n  let c = toScreen(look(image, at));\n  return toLight(vec4f(c.rgb * pow(light, 1 / max(gamma, 0.1)), c.a));\n}",
+        "right": 0.25
+      },
+      "inputs": { "image": "halves.image" }
+    },
+    "right": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Soft Edge;\ninput image: texture, \"The picture for one projector.\";\ninput left: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the left, from 0 to 1.\";\ninput right: f32 = 0, 0 to 1 %, \"How much of the width fades out toward the right, from 0 to 1.\";\ninput top: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the top, from 0 to 1.\";\ninput bottom: f32 = 0, 0 to 1 %, \"How much of the height fades out toward the bottom, from 0 to 1.\";\ninput gamma: f32 = 2.2, 1 to 4, \"The gamma of the projector, so that two soft edges add up to even light.\";\n\nfn rise(far: f32, wide: f32) -> f32 { return select(smoothstep(0, wide, far), 1.0, wide <= 0); }\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  let light = rise(p.x, left) * rise(1 - p.x, right) * rise(p.y, top) * rise(1 - p.y, bottom);\n  let c = toScreen(look(image, at));\n  return toLight(vec4f(c.rgb * pow(light, 1 / max(gamma, 0.1)), c.a));\n}",
+        "left": 0.25
+      },
+      "inputs": { "image": "halves.right" }
+    },
+    "halves": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Halves;\ninput picture: texture, \"The wide picture for both projectors.\";\ninput overlap: f32 = 0.2, 0 to 1 %, \"How much of each projection lies on the other one, from 0 to 1.\";\noutput right: texture, \"The right half.\";\n\nfn part(at: vec2f, along: f32) -> vec4f {\n  let full = vec2f(textureDimensions(picture));\n  let wall = size * vec2f(2 - overlap, 1);\n  let seen = wall * min(full.x / wall.x, full.y / wall.y) / full;\n  let p = (at / size + vec2f(along, 0)) / vec2f(2 - overlap, 1);\n  return look(picture, (0.5 + (p - 0.5) * seen) * size);\n}\nfn draw(at: vec2f) -> vec4f {\n  right = part(at, 1 - overlap);\n  return part(at, 0);\n}",
+        "overlap": 0.25,
+        "size": [914, 744],
+        "resize": true
+      },
+      "inputs": { "picture": "town.image" }
+    },
+    "town": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Town;\ninput night: bool = false;\n\nfn chance(v: vec2f) -> f32 { return fract(sin(dot(v, vec2f(12.99, 78.23))) * 43758.55); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = select(pale, ink, night);\n  c = over(c, select(cream, cream, night), ball(p, vec2f(850, 110), 62));\n  for (var row = 0; row < 5; row++) {\n    let base = 250 + 112 * f32(row);\n    let wide = 128.0;\n    let x = p.x + 64 * f32(row % 2) + 13 * f32(row);\n    let i = floor(x / wide);\n    let id = vec2f(i, f32(row));\n    let q = vec2f(x - (i + 0.5) * wide, p.y);\n    let top = base - 78 - 50 * chance(id);\n    let tones = array<vec3f, 5>(coral, cream, yellow, blue, peach);\n    let roofs = array<vec3f, 5>(navy, coral, deep, navy, blue);\n    let kind = i32(floor(chance(id + 7) * 4.99));\n    let wall = select(tones[kind], mix(navy, tones[kind], 0.16), night);\n    let roof = select(roofs[kind], ink, night);\n    c = over(c, wall, max(abs(q.x) - 60, top - q.y));\n    c = over(c, roof, wedge(q, vec2f(0, top - 52), vec2f(72, top + 4), vec2f(-72, top + 4)));\n    for (var k = 0; k < 4; k++) {\n      let spot = vec2f(select(-26.0, 26, k % 2 == 1), top + 34 + 46 * f32(k / 2));\n      let on = chance(id * 3 + f32(k)) > 0.35;\n      let glass = select(select(navy, deep, kind == 0), select(navy, select(yellow, white, chance(id + f32(k)) > 0.7), on), night);\n      c = over(c, glass, box(q, spot - vec2f(12, 15), spot + vec2f(12, 15), 2));\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1600, 744],
+        "resize": true
+      }
+    },
+    "curve": {
+      "kind": "@gemma/motion#curve",
+      "settings": {
+        "keys": [
+          { "at": 0, "value": 1, "shape": "Bezier" },
+          { "at": 0.12, "value": 1, "shape": "Bezier" },
+          { "at": 0.42, "value": 0, "shape": "Bezier" },
+          { "at": 0.64, "value": 0, "shape": "Bezier" },
+          { "at": 0.94, "value": 1, "shape": "Bezier" },
+          { "at": 1, "value": 1, "shape": "Bezier" }
+        ]
+      },
+      "inputs": { "progress": "turn.result" }
+    },
+    "turn": {
+      "kind": "@gemma/math#math",
+      "settings": { "op": "Mod" },
+      "inputs": { "a": "steps.result", "b": "many.value" }
+    },
+    "steps": {
+      "kind": "@gemma/math#math",
+      "settings": { "op": "Divide" },
+      "inputs": { "a": "clock.elapsed", "b": "every.value" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "every": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "many": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+  }
+}

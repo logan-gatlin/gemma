@@ -168,7 +168,7 @@ impl Bench {
         back: Option<&Picture>,
         config: Value,
     ) -> Option<Vec<[f64; 4]>> {
-        let wires = [("foreground", front), ("background", back)];
+        let wires = [("layer0", front), ("background", back)];
         self.light(COMPOSITE, config, wires)
     }
 }
@@ -253,7 +253,7 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
         "Difference",
     ] {
         for opacity in [0.25, 1.] {
-            let config = json!({"mode": mode, "opacity": opacity});
+            let config = json!({"mode0": mode, "opacity0": opacity});
             let Some(out) = bench.composite(Some(&front), Some(&back), config) else {
                 return;
             };
@@ -280,26 +280,72 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
 }
 
 #[tokio::test]
+async fn three_layers_in_one_pass_are_three_single_ones() {
+    if !graphics() {
+        return;
+    }
+    let mut bench = Bench::new(COMPOSITE).await;
+    let modes = [("Multiply", 0.7), ("Difference", 0.9), ("Soft Light", 0.4)];
+    let mut whole = json!({"order": ["layer1", "layer2", "layer0"]});
+    let mut nodes = json!({});
+    let mut cables = vec![wire(["p3", "image", "n", "background"])];
+    for i in 0..4 {
+        let Wire(kind, _, config) = Picture::noise(40 - 3 * i, 30 + 4 * i, 21 + i as u32).node();
+        nodes[format!("p{i}")] = json!({"kind": kind, "settings": config});
+    }
+    let mut below = "p3".to_owned();
+    for i in [0, 2, 1] {
+        let (mode, opacity) = modes[i];
+        let [picture, layer, single] = ["p", "layer", "single"].map(|name| format!("{name}{i}"));
+        whole[format!("mode{i}")] = json!(mode);
+        whole[format!("opacity{i}")] = json!(opacity);
+        nodes[&single] =
+            json!({"kind": COMPOSITE, "settings": {"mode0": mode, "opacity0": opacity}});
+        cables.push(wire([&picture, "image", "n", &layer]));
+        cables.push(wire([&picture, "image", &single, "layer0"]));
+        cables.push(wire([&below, "image", &single, "background"]));
+        below = single;
+    }
+    nodes["n"] = json!({"kind": COMPOSITE, "settings": whole});
+    let mut plan = bench.0.compile(&wired(nodes, cables)).unwrap();
+    plan.run().unwrap();
+    let [together, apart] = ["n", &below].map(|node| {
+        let read = plan.read_buffer(node, "image", Some("rgba16f"));
+        let Ok(MediaBuffer::F32(light)) = read else {
+            panic!("{read:?}");
+        };
+        light
+    });
+    assert_eq!(together.len(), apart.len());
+    for (a, b) in together.iter().zip(&apart) {
+        assert!((a - b).abs() < 0.004, "{a}, not {b}");
+    }
+}
+
+#[tokio::test]
 async fn composite_says_what_an_empty_input_means() {
     let mut bench = Bench::new(COMPOSITE).await;
     let picture = Picture::noise(5, 4, 7);
     let wires = vec![("background", picture.node())];
-    let (results, out) = bench.run(COMPOSITE, json!({"opacity": 0.3}), wires);
+    let (results, out) = bench.run(COMPOSITE, json!({"opacity0": 0.3}), wires);
     assert_eq!(out.unwrap(), picture);
     assert_eq!(results["n"], results["background"]);
     let clear = Picture::new(5, 4, |_, _| [0; 4]);
-    let config = json!({"mode": "Multiply", "opacity": 0.3});
+    let config = json!({"mode0": "Multiply", "opacity0": 0.3});
     let alone = bench.composite(Some(&picture), None, config.clone());
     assert_eq!(alone, bench.composite(Some(&picture), Some(&clear), config));
+    let unsaid = vec![
+        ("layer0", picture.node()),
+        ("opacity0", nothing("value")),
+        ("background", picture.node()),
+    ];
+    let out = bench.run(COMPOSITE, json!({}), unsaid).1;
+    assert_eq!(out.unwrap(), picture);
     for wires in [
         vec![],
         vec![
-            ("foreground", nothing("image")),
+            ("layer0", nothing("image")),
             ("background", nothing("image")),
-        ],
-        vec![
-            ("foreground", picture.node()),
-            ("opacity", nothing("value")),
         ],
     ] {
         assert_eq!(bench.run(COMPOSITE, json!({}), wires).1, None);
@@ -391,22 +437,19 @@ async fn composite_shows_every_kind_of_picture_without_an_error() {
         (json!({}), vec![]),
         (
             json!({}),
-            vec![
-                ("foreground", nothing("image")),
-                ("opacity", nothing("value")),
-            ],
+            vec![("layer0", nothing("image")), ("opacity0", nothing("value"))],
         ),
         (
-            json!({"mode": "Add"}),
-            vec![("foreground", one.node()), ("background", line.node())],
+            json!({"mode0": "Add"}),
+            vec![("layer0", one.node()), ("background", line.node())],
         ),
         (
             json!({}),
-            vec![("foreground", noise.node()), ("background", one.node())],
+            vec![("layer0", noise.node()), ("background", one.node())],
         ),
         (
             json!({}),
-            vec![("background", noise.node()), ("opacity", number(-1e300))],
+            vec![("background", noise.node()), ("opacity0", number(-1e300))],
         ),
     ];
     shows_without_an_error(COMPOSITE, states).await;
@@ -442,7 +485,7 @@ async fn mask_shows_every_kind_of_picture_without_an_error() {
 
 #[tokio::test]
 async fn composite_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_repaired() {
-    survives_a_failed_picture(COMPOSITE, ["foreground", "background"], ["opacity", "mode"]).await;
+    survives_a_failed_picture(COMPOSITE, ["layer0", "background"], ["opacity0", "mode0"]).await;
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@
   "nodes": {
     "pluck": {
       "name": "Pluck",
-      "inputs": { "Start": null, "Note": null, "Length": null },
+      "inputs": { "Start": null, "Pitch": null, "Length": null },
       "outputs": { "Sound": "voices.mixed" },
       "ends": [[-480, 300], [2880, 300]],
       "nodes": {
@@ -13,7 +13,7 @@
           "kind": "@gemma/math#math",
           "at": [0, 0],
           "settings": { "op": "Hertz", "a": 69 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "string": {
           "kind": "tone",

@@ -140,7 +140,7 @@
     "dome": {
       "name": "Dome",
       "inputs": {
-        "Scene": "scene.value",
+        "Object": "scene.value",
         "Light": "lights.value",
         "Position": null,
         "Rotation": "rotation.value",
@@ -199,7 +199,7 @@
         },
         "pictures": {
           "kind": "render",
-          "inputs": { "camera": "cameras.camera", "object0": "in.Scene", "light0": "in.Light" }
+          "inputs": { "camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light" }
         },
         "ahead-picture": {
           "kind": "@gemma/basics#item",

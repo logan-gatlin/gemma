@@ -9,7 +9,7 @@
     },
     "chord": {
       "name": "Chord",
-      "inputs": { "Start": "on.result", "Note": null, "Third": "third.item" },
+      "inputs": { "Start": "on.result", "Pitch": null, "Third": "third.item" },
       "outputs": { "Sound": "chord-struck.result" },
       "nodes": {
         "chord-semitone": {
@@ -29,7 +29,7 @@
         "chord-root": {
           "kind": "@gemma/math#math",
           "settings": { "op": "Hertz", "a": 57 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "chord-pitches": {
           "kind": "@gemma/math#math",

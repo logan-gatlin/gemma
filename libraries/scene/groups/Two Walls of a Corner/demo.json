@@ -126,7 +126,7 @@
     "two-walls-of-a-corner": {
       "name": "Two Walls of a Corner",
       "inputs": {
-        "Scene": "scene.value",
+        "Object": "scene.value",
         "Light": "lights.value",
         "Eye": "eye.value",
         "Width": "wide.value",
@@ -170,7 +170,7 @@
         "left-window": {
           "kind": "window",
           "inputs": {
-            "object0": "in.Scene",
+            "object0": "in.Object",
             "light0": "in.Light",
             "screen": "left-screen.transform",
             "eye": "in.Eye",
@@ -181,7 +181,7 @@
         "right-window": {
           "kind": "window",
           "inputs": {
-            "object0": "in.Scene",
+            "object0": "in.Object",
             "light0": "in.Light",
             "screen": "right-screen.transform",
             "eye": "in.Eye",

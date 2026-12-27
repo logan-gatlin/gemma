@@ -128,6 +128,8 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
   }
 
+  const plugged = (name: string) => asked ? !!asked.plugs?.includes(name) : !!watch.node?.step.wired.has(name);
+
   function kindOf(key: string): Kind | undefined {
     const step = watch.node?.step;
     return step && (step.slots[key]?.kind ?? step.outputs[key]);
@@ -160,7 +162,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     let ports = def.first, values: Config = {}, facts: Facts = { types: given, def: { names: {} } };
     const { heard } = def;
     for (let turn = 0; ; turn++) {
-      const now = within({ ...facts, read: heard.types }, () => {
+      const now = within({ ...facts, read: heard.types, plugs: names }, () => {
         if (turn) ports = ask(def.declares, values, heard);
         const about = (name: string) => [[...heard.values].filter(key => key !== name).map(key => values[key] ?? null), [...heard.types].map(key => typeOf(key) ?? null)];
         return settle(def, ports, saved, names, given, (name, check, value) => within({ ...facts, read: heard.types }, () => judge(def, about(name), name, check, value)));
@@ -302,10 +304,12 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       if (covered) unused.push(key);
       else rows[key] = members;
     }
+    const learnt = (name: string) => [known.settings, known.inputs].some(ports => Object.hasOwn(ports, name.replace(/\d+$/, "0")));
     for (const name of [...names, ...Object.keys(saved)]) if (!order.includes(name)) {
-      const used = Object.hasOwn(slots, name) || Object.hasOwn(groups, name);
+      const used = Object.hasOwn(slots, name) || Object.hasOwn(groups, name), wired = names.includes(name);
+      if (!wired && !used && learnt(name)) continue;
       if (!used) add(name, { kind: ANY, value: null, words: "", free: true, held: Object.hasOwn(saved, name) }, true);
-      if (!used || names.includes(name)) stray.push(name);
+      if (wired || !used) stray.push(name);
     }
     return {
       ports, slots, order, groups, unused, stray, refused, config: freezeTree(config), values: freezeTree(values), locals, wants: Object.fromEntries(order.map(key => [key, taken(slots[key].kind)])), facts: freezeTree({ types, def: { names: rows } }),
@@ -561,5 +565,5 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     };
   }
 
-  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, saidKind, within, shape, doubtful, judged };
+  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, plugged, kindOf, saidKind, within, shape, doubtful, judged };
 };

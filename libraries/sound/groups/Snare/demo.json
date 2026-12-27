@@ -9,7 +9,7 @@
     },
     "snare": {
       "name": "Snare",
-      "inputs": { "Start": "on.result", "Pitch": null, "Length": null },
+      "inputs": { "Start": "on.result", "Frequency": null, "Length": null },
       "outputs": { "Sound": "snare-crack.result" },
       "nodes": {
         "snare-hit": {
@@ -25,7 +25,7 @@
         "snare-pitch": {
           "kind": "@gemma/math#linear-interpolate",
           "settings": { "toLow": 185, "toHigh": 420 },
-          "inputs": { "progress": "snare-drop.result", "toLow": "in.Pitch" }
+          "inputs": { "progress": "snare-drop.result", "toLow": "in.Frequency" }
         },
         "snare-skin": {
           "kind": "tone",

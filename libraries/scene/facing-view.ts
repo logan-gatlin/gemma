@@ -6,7 +6,7 @@ import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
 import { faced, type Shares, type Stand } from "./facing.ts";
 import { axisGlow, front, orbit, shade, spin } from "./orbit.ts";
 
-interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly amount: Shares; readonly sides?: Float64Array | null; readonly view: Vector2; readonly target: Vector2 | Vector3 | null }
+interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly strength: Shares; readonly sides?: Float64Array | null; readonly view: Vector2; readonly target: Vector2 | Vector3 | null }
 interface Dart { readonly at: Vector3; readonly ahead: Vector3; readonly up: Vector3; readonly share: number }
 export const width = 300;
 const height = 232, middle: Vector2 = [width / 2, height / 2], pitch = 20, rim = 26, most = 200, modes = choice("Flat", "Space");
@@ -21,14 +21,14 @@ function spreadOver(all: readonly number[]) {
   return Array.from({ length: most }, (_, i) => all[i * step % length]);
 }
 
-function dartsOf({ stand, targets, deep, amount, sides }: Scene): Dart[] {
+function dartsOf({ stand, targets, deep, strength, sides }: Scene): Dart[] {
   const there = Array.from({ length: stand.length }, (_, i) => i).filter(i => !Number.isNaN(stand.origin[3 * i])), rows = spreadOver(there);
-  const { x, y, z = x, origin } = faced(stand, { targets, deep, solid: true, amount, sides, rows });
+  const { x, y, z = x, origin } = faced(stand, { targets, deep, solid: true, strength, sides, rows });
   return rows.flatMap((i, n) => {
     const read = (axis: Float64Array): Vector3 => [axis[3 * n], axis[3 * n + 1], axis[3 * n + 2]];
     const ahead = unit<Vector3>(deep ? read(z) : [x[3 * n], x[3 * n + 1], 0]);
     const up: Vector3 = deep ? read(y) : [0, 0, 1], high = ahead && unit(plus(up, ahead, -dot(up, ahead)));
-    return ahead && high ? { at: read(origin), ahead, up: high, share: typeof amount === "number" ? amount : amount[i] ?? 0 } : [];
+    return ahead && high ? { at: read(origin), ahead, up: high, share: typeof strength === "number" ? strength : strength[i] ?? 0 } : [];
   });
 }
 

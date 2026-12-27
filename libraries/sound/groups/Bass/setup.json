@@ -5,7 +5,7 @@
   "nodes": {
     "bass": {
       "name": "Bass",
-      "inputs": { "Start": null, "Note": null, "Brightness": null },
+      "inputs": { "Start": null, "Pitch": null, "Filter": null },
       "outputs": { "Sound": "voices.mixed" },
       "ends": [[-480, 300], [2400, 300]],
       "nodes": {
@@ -13,7 +13,7 @@
           "kind": "@gemma/math#math",
           "at": [0, 0],
           "settings": { "op": "Hertz", "a": 33 },
-          "inputs": { "a": "in.Note" }
+          "inputs": { "a": "in.Pitch" }
         },
         "tone": {
           "kind": "tone",
@@ -31,7 +31,7 @@
           "kind": "@gemma/math#math",
           "at": [480, 480],
           "settings": { "op": "Multiply", "b": 900 },
-          "inputs": { "a": "hold.value", "b": "in.Brightness" }
+          "inputs": { "a": "hold.value", "b": "in.Filter" }
         },
         "soft": {
           "kind": "sound-filter",

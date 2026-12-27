@@ -34,7 +34,7 @@
       "settings": { "position": [520, 430, 1250], "target": [30, -40, 0] }
     },
     "lens": { "kind": "lens", "settings": { "viewAngle": 32, "size": [1020, 680] } },
-    "cloud": { "kind": "point-cloud", "settings": { "file": "tests/models/garden.ply" } },
+    "cloud": { "kind": "point-cloud", "settings": { "file": "libraries/scene/variants/particles/Blown Away/files/small garden.ply" } },
     "clock": { "kind": "@gemma/motion#clock" },
     "turbulence": {
       "kind": "force",

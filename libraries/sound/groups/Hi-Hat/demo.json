@@ -9,7 +9,7 @@
     },
     "hat": {
       "name": "Hi-Hat",
-      "inputs": { "Start": "on.result", "Brightness": null, "Length": null },
+      "inputs": { "Start": "on.result", "Frequency": null, "Length": null },
       "outputs": { "Sound": "hat-tick.result" },
       "nodes": {
         "hat-hit": {
@@ -29,7 +29,7 @@
         "hat-bright": {
           "kind": "sound-filter",
           "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
-          "inputs": { "sound": "hat-hiss.sound", "frequency": "in.Brightness" }
+          "inputs": { "sound": "hat-hiss.sound", "frequency": "in.Frequency" }
         },
         "hat-tick": {
           "kind": "@gemma/math#math",

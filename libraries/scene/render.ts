@@ -6,13 +6,11 @@ import { foreseePass } from "@gemma/graphics/shading.ts";
 import { countsOf, lightRows, thingRows } from "./panels.ts";
 import { foreseePaint, paint } from "./painting.ts";
 import { mostDetail } from "./shadows.ts";
-import { calledIn, daylight, isAmbient, light, lights, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
-import { clearSky } from "./sky.ts";
+import { calledIn, daylight, isAmbient, light, sceneShape, shaderShape, sky, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
 import { cameraShape, mapSize, stand, viewOf } from "./view.ts";
 
 const pane = 284, glass = 222;
 
-const sky = (intensity: number) => lights.from({ intensity, image: clearSky() });
 const lit = (lights: readonly Light[]) => lights.some(isAmbient) ? lights : [...lights, sky(0.2)];
 
 export default node({
@@ -44,7 +42,7 @@ export default node({
     const shining = light.flat().filter(lamp => lamp !== null), told = { objects: countsOf(object), shadows: mostDetail(shining) };
     if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return { image: null, depthMap: null, objectMap: null, scene: null, ...told };
     const view = viewOf(camera), size = mapSize(view), rough = mapSize(view, detail);
-    const lamps = light.length ? lit(shining) : [daylight, sky(0.35)];
+    const lamps = light.length ? lit(shining) : daylight();
     const objects = thingsOf(object), { image, maps } = paint(view, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made }, ...told };
   },

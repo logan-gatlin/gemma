@@ -10,17 +10,17 @@ import { spread } from "./placing.ts";
 import { placement } from "./shapes.ts";
 
 type Seats = Places | Frames | Transform | Vector2 | Vector3;
-interface Given { readonly places: Seats | null | undefined; readonly target: Targets | null; readonly amount: Shares | null }
+interface Given { readonly places: Seats | null | undefined; readonly target: Targets | null; readonly strength: Shares | null }
 const share = number({ min: 0, max: 1, span: [0, 1], unit: "%" }), point = union(vector(2), vector(3));
 const many = (kind?: Kind) => isList(kind) || kind?.type === "any";
 const middle: Frames = Object.freeze([{ x: [1, 0], y: [0, 1], origin: [0, 0] }] as const);
 const single = (places: Seats): places is Transform | Vector2 | Vector3 => Array.isArray(places) ? typeof places[0] === "number" : !("length" in places);
 
-function asked({ places, target, amount }: Given) {
-  if (places === null || target === null || amount === null) return null;
+function asked({ places, target, strength }: Given) {
+  if (places === null || target === null || strength === null) return null;
   const stand = standOf(places === undefined ? middle : single(places) ? [places] as Places | Frames : places), deep = isDeep(typeOf("target"), target);
-  if (typeof amount !== "number") mustMatch(["Amount", "Places"], amount, stand);
-  return { stand, targets: pointsOf(target), deep, solid: deep || places !== undefined && isDeep(typeOf("places"), places), amount };
+  if (typeof strength !== "number") mustMatch(["Strength", "Places"], strength, stand);
+  return { stand, targets: pointsOf(target), deep, solid: deep || places !== undefined && isDeep(typeOf("places"), places), strength };
 }
 
 function wides(target: unknown) {
@@ -45,7 +45,7 @@ export default node({
   inputs: {
     places: input(optional(union(spots, framesShape, vector(3), vector(2), placement, array(spot), array(placement))), null, "What to turn, with one in the middle if nothing is connected."),
     target: input(union(vector(3), vector(2), points({ position: point }, "place"), array(place)), [180, 80, 60], "The point to look at, or a list of points."),
-    amount: input(union(share, array(share)), 1, "How far to turn, from 0 to 1, or a number for each place."),
+    strength: input(union(share, array(share)), 1, "How far to turn, from 0 to 1, or a number for each place."),
   },
   outputs({ target }) {
     const shape = spread(wides(target), n => transform(n));
@@ -60,13 +60,13 @@ export default node({
     return { transforms: all as readonly (Transform | null)[] | null, sides };
   },
   display(given, { sides, error }) {
-    const { target, amount, view } = given, free = typeOf("target") ? null : target as Vector2 | Vector3 | null, plan = error ? null : asked(given as Given);
-    const spans = amount !== null && typeof amount !== "number" ? rangeOf(amount.map(n => n ?? 0)) : null;
+    const { target, strength, view } = given, free = typeOf("target") ? null : target as Vector2 | Vector3 | null, plan = error ? null : asked(given as Given);
+    const spans = strength !== null && typeof strength !== "number" ? rangeOf(strength.map(n => n ?? 0)) : null;
     return plate(
       scene(plan && { ...plan, sides, view, target: free }).ports({ input: "places", output: "transforms" }),
       free && modeKeys(free),
       isList(typeOf("target")) ? readout(plan && plural(plan.targets.length / 3, "point"), { color: "cable" }).ports({ input: "target" }) : field("target", { step: 1 }),
-      spans ? readout(spans[0] > spans[1] ? null : [...new Set(spans)].map(n => words(n, "%")).join(" – "), { color: "cable" }).ports({ input: "amount" }) : field("amount"),
+      spans ? readout(spans[0] > spans[1] ? null : [...new Set(spans)].map(n => words(n, "%")).join(" – "), { color: "cable" }).ports({ input: "strength" }) : field("strength"),
     );
   },
 });
