@@ -1,12 +1,14 @@
-import { array, gp, instruments, node, output, texture, ui, type Tools, input, optional } from "@gemma/core";
-import { plural } from "@gemma/core/internal.ts";
-import { picture } from "./board.ts";
-import { drawing, stacked, type Drawing } from "./drawing.ts";
+import { array, gp, input, node, optional, output, texture } from "@gemma/core";
+import { dense, plural } from "@gemma/core/internal.ts";
+import { field, plate, readout } from "@gemma/ui";
+import { picture, plot } from "./board.ts";
+import { drawing, stacked } from "./drawing.ts";
+import { isPicture } from "./pass.ts";
 import { paint } from "./picture.ts";
-import { pixels, sizeField, sizePort } from "./size.ts";
+import { extent, pixels, sizePort } from "./size.ts";
 
 const { ceil, max } = Math;
-const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";
+const table = { width: 264, height: 184 }, area = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";
 
 export default node({
   name: "Cel",
@@ -27,45 +29,39 @@ export default node({
     const [width, height] = size, drawings = stacked(Object.values(given.drawing));
     return { image: paint(drawings, { width, height }) };
   },
-  display(context) {
-    const { ports } = context, image = context.outputs.image;
-    const sheet = pixels(instruments.sample(context, "size")), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], field);
-    const layer = (paint: (p: Tools) => void) => instruments.face(table.width, table.height, paint).absolute().inset(0);
-    const parts = [layer(p => {
-      p.opening(0, 0, table.width, table.height, { fill: "#39454a" });
-      p.draw.rect(2, 2, table.width - 4, table.height - 4, { radius: 2, fill: gp.linear("#556167", "#6f7c81") });
-      p.draw.rect(2, 157, table.width - 4, 23, { fill: gp.linear("#fbfcfb", "#a9b4b7"), shadow: { y: 1, blur: 2, color: "#0b101360" } });
-      if (sheet) p.draw.checks(x, y, w, h, 8);
-    })];
-    if (sheet && image) {
-      const size = { width: max(1, ceil(w)), height: max(1, ceil(h)) };
-      const drawings = stacked(ports.drawing.map(({ value }) => value));
-      parts.push(gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
-        .child(picture(drawings, size, { scale }).left((w - size.width) / 2).top((h - size.height) / 2)));
-    }
-    parts.push(layer(p => {
-      const { draw } = p;
-      draw.rect(5, 5, table.width - 10, table.height - 9, { radius: 4, stroke: "#ffffff8c", strokeWidth: 1 });
-      draw.path("M6 40L40 6H66L6 66Z", { fill: "#ffffff16" });
-      draw.path("M6 80L80 6H88L6 88Z", { fill: "#ffffff16" });
-      if (sheet) draw.rect(x - 0.5, y - 0.5, w + 1, h + 1, { stroke: "#2b3336", strokeWidth: 1 });
-      else p.note("—", { y: field.y + field.height / 2 });
+  display({ drawing, size }, { image }) {
+    const sheet = pixels(size), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], area);
+    const frame = { width: max(3, ceil(w)), height: max(3, ceil(h)) };
+    const layers = sheet && image && gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
+      .child(picture(dense(stacked(Object.values(drawing))), frame, { scale }).left((w - frame.width) / 2).top((h - frame.height) / 2));
+    const face = plot({
+      ...table, picture: layers,
+      sheet({ draw }) {
+        draw.rect(0, 0, table.width, table.height, { fill: gp.linear("#556167", "#6f7c81") });
+        draw.rect(2, 157, table.width - 4, 23, { fill: gp.linear("#fbfcfb", "#a9b4b7"), shadow: { y: 1, blur: 2, color: "#0b101360" } });
+        if (sheet) draw.checks(x, y, w, h, 8);
+      },
+    }, p => {
+      p.rect(5, 5, table.width - 10, table.height - 9, { radius: 4, stroke: "#ffffff8c" });
+      p.path("M6 40L40 6H66L6 66ZM6 80L80 6H88L6 88Z", { fill: "#ffffff16" });
+      if (sheet) p.rect(x - 0.5, y - 0.5, w + 1, h + 1, { stroke: "#2b3336" });
+      else p.show(null, area.x, area.y, area.width, area.height, { color: "#ffffff" });
       for (const side of [-1, 1]) {
-        draw.rect(table.width / 2 + side * 78 - 11, 164.5, 22, 8, { radius: 4, fill: "#1f2629" });
-        draw.rect(table.width / 2 + side * 78 - 9.5, 165.5, 19, 5.5, { radius: 2.7, fill: gp.linear("#ffffff", "#7d8a8e") });
+        const center = table.width / 2 + side * 78;
+        p.rect(center - 11, 164.5, 22, 8, { radius: 4, fill: "#1f2629" });
+        p.rect(center - 9.5, 165.5, 19, 5.5, { radius: 2.7, fill: "steel" });
       }
-      draw.circle(table.width / 2, 168.5, 6, { fill: "#1f2629" });
-      p.disc(table.width / 2, 168.2, 4.8, "steel", { shadow: false });
-      p.lip(0, 0, table.width, table.height, { ends: 5 });
-    }));
-    const count = (list: readonly (Drawing | null)[] | null) => list && (list.length === 1 && list[0] ? plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
-    return [
-      ui.ports(ui.fixed(table.width, table.height, gp.div().sizeFull().relative().children(parts)), { output: "image" }),
-      ui.column([
-        ...ports.drawing.map(({ name, value }) => ui.ports(ui.readout(count(value)), { input: name })),
-        instruments.addInput("drawing"),
-      ]),
-      ui.ports(sizeField(context), { input: "size" }),
-    ];
+      p.circle(table.width / 2, 168.5, 6, "#1f2629");
+      p.circle(table.width / 2, 168.2, 4.8, "steel");
+    });
+    return plate(
+      face.ports({ output: "image" }),
+      ...Object.entries(drawing).map(([input, list]) => {
+        const count = list && (list.length === 1 && list[0] ? plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
+        return readout(count, { color: "cable" }).ports({ input });
+      }),
+      gp.div().height(28).ports({ input: "drawing" }),
+      isPicture(size) ? readout(extent(size), { color: "cable" }).ports({ input: "size" }) : field("size"),
+    );
   },
 });

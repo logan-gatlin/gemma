@@ -1,5 +1,7 @@
-import { color, glance, gp, input, instruments, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
-import { clamp, filled, keysOf, light } from "@gemma/core/internal.ts";
+import { color, gp, input, node, number, output, texture, type Color, type Numbers, type Sets, type Vector3 } from "@gemma/core";
+import { clamp, filled, light } from "@gemma/core/internal.ts";
+import { canvas, column, field, moved, plate, row } from "@gemma/ui";
+import { sampled } from "./monitor.ts";
 import { foresee } from "./foresee.ts";
 import { compute, pixelsAs } from "./pass.ts";
 
@@ -56,7 +58,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(cutout, id.xy, vec4f(clean, 1) * kept * c.a);
   textureStore(mask, id.xy, vec4f(kept * c.a));
 }`;
-const { abs, ceil, hypot, max, min, round, sqrt } = Math;
+const { abs, ceil, max, min, round, sqrt } = Math;
 const hard = 0.001, lights = Float64Array.from({ length: 256 }, (_, n) => light.linear(n / 255));
 
 function traits(value: Color) {
@@ -75,12 +77,10 @@ function differenceFrom({ key, order: [i, j, k], full, lean, tinted }: ReturnTyp
   };
 }
 
-const face = { width: 266, height: 154 }, rail = 86, row = instruments.jack, bars = 48;
-const chart = { width: 180, height: 3 * row }, room = { x: 12, y: 11, w: chart.width - 24, h: chart.height - 22 };
+const width = 294, height = 170, rail = 106, bars = 48;
+const chart = { width: width - rail - 7, height: 130 }, room = { x: 13, y: 13, w: chart.width - 26, h: chart.height - 26 };
 
-function sorted(image: Picture, key: Color) {
-  const seen = glance(image);
-  if (!seen) return null;
+function sorted(seen: NonNullable<ReturnType<typeof sampled>>, key: Color) {
   const { width, height } = seen, data = pixelsAs(seen, "rgba8"), step = ceil(sqrt(width * height / 6000)), far = differenceFrom(traits(key));
   const heaps = Array.from({ length: bars }, () => [0, 0, 0, 0]);
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
@@ -93,9 +93,6 @@ function sorted(image: Picture, key: Color) {
   const most = max(...heaps.map(heap => heap[3]));
   return most ? heaps.map(([r, g, b, a]) => ({ level: sqrt(a / most), color: a ? gp.hex([r / a, g / a, b / a]) : "" })) : null;
 }
-
-const signs = { tolerance: ["M9 31H15L20 20H25", 15, 31], softness: ["M9 31H11L22 20H25", 22, 20] } as const;
-type Rail = keyof typeof signs;
 
 export default node({
   name: "Remove Color",
@@ -122,63 +119,43 @@ export default node({
     return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
       buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
   },
-  actions: {
-    pick({ start: { image }, x, y }) {
-      const seen = image && glance(image);
-      if (!seen) return {};
-      const { width, height } = seen, data = pixelsAs(seen, "rgba8"), [across, up] = gp.fit(seen, face, 5).from([x, y]);
-      const [left, top] = [width / 2 + across, height / 2 - up].map(Math.floor);
-      const sum = [0, 0, 0, 0];
-      for (let y = max(0, top - 1); y <= min(height - 1, top + 1); y++) for (let x = max(0, left - 1); x <= min(width - 1, left + 1); x++) {
-        const at = 4 * (y * width + x), alpha = data[at + 3];
-        for (let i = 0; i < 3; i++) sum[i] += data[at + i] * alpha;
-        sum[3] += alpha;
-      }
-      const mean = (i: number) => round(1000 * sum[i] / sum[3] / 255) / 1000;
-      return sum[3] ? { color: [mean(0), mean(1), mean(2)] } : {};
-    },
-    slide({ start: { tolerance, softness }, connected, from, dx, moved }) {
-      if (!dx || tolerance === null || softness === null) return {};
-      const ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
-      const away = (key: Rail) => hypot(room.x + clamp(ends[key][0]) * room.w - from.x, (room.y + ends[key][1] * room.h - from.y) / 2);
-      const key = keysOf(ends).filter(key => !connected.includes(key)).sort((a, b) => away(a) - away(b))[0];
-      if (!key) return {};
-      const zero = key === "softness" ? tolerance : 0;
-      return { [key]: moved(clamp(ends[key][0]) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value, result = outputs.image;
-    const { color: value, tolerance, softness } = instruments.samples(context, ["color", "tolerance", "softness"]);
-    const known = tolerance !== null && softness !== null, heaps = image && value && instruments.faultOf(image) === null ? sorted(image, value) : null;
-    const { amber, mint } = instruments, driven = (key: keyof typeof ports) => ports[key].connected, fixed = driven("tolerance") && driven("softness");
-    const x = (part: number) => room.x + room.w * clamp(part), foot = room.y + room.h;
-    const scope = instruments.face(chart.width, chart.height, p => {
-      const { draw } = p;
-      p.well(0, 0, chart.width, chart.height);
+  display({ image, color, tolerance, softness }, last) {
+    const seen = image && sampled(image), heaps = seen && color && sorted(seen, color);
+    const picture = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      const frame = p.show(last.image ?? (seen ? null : image), 5, 5, width - 10, height - 10);
+      if (!seen || !image) return;
+      p.rect(...frame.box, { cursor: "crosshair", onDrag: { color: ({ x, y }) => {
+        const { width, height } = seen, data = pixelsAs(seen, "rgba8"), [across, up] = frame.from([x, y]);
+        const left = Math.floor(width * (0.5 + across / image.width)), top = Math.floor(height * (0.5 - up / image.height));
+        const sum = [0, 0, 0, 0];
+        for (let y = max(0, top - 1); y <= min(height - 1, top + 1); y++) for (let x = max(0, left - 1); x <= min(width - 1, left + 1); x++) {
+          const at = 4 * (y * width + x), alpha = data[at + 3];
+          for (let i = 0; i < 3; i++) sum[i] += data[at + i] * alpha;
+          sum[3] += alpha;
+        }
+        if (sum[3]) return [...sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000), ...(color?.slice(3) ?? [])];
+      } } });
+    }).ports({ input: "image", output: "image" });
+    const scope = canvas(chart.width, chart.height, p => {
+      const x = (part: number) => room.x + room.w * clamp(part), foot = room.y + room.h;
+      p.rect(0, 0, chart.width, chart.height, "glass");
       heaps?.forEach(({ level, color }, i) => {
-        if (level) draw.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, { fill: color });
+        if (level) p.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, color);
       });
-      if (!known) return;
-      const start = tolerance, end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
-      const line = `M${x(0)} ${foot}H${x(start)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
-      draw.path(`M${x(0)} ${room.y}V${foot}H${x(start)}L${x(cut)} ${top}V${room.y}Z`, { fill: "#0b1013a0" });
-      p.guide(line, fixed ? mint : amber);
-      for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]] as const) p.bead(...at, 5.6, driven(key), amber);
-    });
-    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
-    const field = (key: Rail) => ui.number(key, { max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {
-      const [line, x, y] = signs[key];
-      path(line, color, 1.4);
-      draw.circle(x, y, 2.6, { fill: color });
-    } });
-    const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(!driven("color") && ui.action("pick"), { follows: true });
-    return [
-      ui.ports(instruments.picturePanel(result, { ...face, grips: result ? [picker] : [] }), { input: "image", output: "image" }),
-      ui.row([
-        ui.column([ui.ports(instruments.colorField(context, "color", { width: rail, height: row, alpha: false }), { input: "color" }), field("tolerance"), field("softness")], { gap: "joined" }),
-        ui.ports(ui.fixed(chart.width, chart.height, scope), { output: "mask" }),
-      ], { gap: "joined" }),
-    ];
+      if (tolerance === null || softness === null) return;
+      const end = tolerance + max(hard, softness), cut = clamp(end), top = foot - room.h * clamp((cut - tolerance) / (end - tolerance));
+      const line = `M${x(0)} ${foot}H${x(tolerance)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
+      p.path(line + `V${room.y}H${x(0)}Z`, { fill: "#0b1013a0" });
+      p.path(line, { stroke: "hand", width: 1.6 });
+      for (const [key, part, y, zero] of [["tolerance", tolerance, foot, 0], ["softness", cut, top, tolerance]] as const) {
+        const onDrag: Sets = { [key]: ({ dx }) => moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) };
+        p.circle(x(part), y, 13, { onDrag, cursor: "ew-resize" });
+        p.circle(x(part), y, 8, { fill: "handle", color: "hand", onDrag, cursor: "ew-resize" });
+      }
+    }).ports({ output: "mask" });
+    const controls = column(field("color", { label: "" }).size(rail, 34),
+      field("tolerance", { label: "" }).size(rail, 34), field("softness", { label: "", max: 1 }).size(rail, 34));
+    return plate(picture, row(controls, scope));
   },
 });

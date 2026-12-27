@@ -542,7 +542,15 @@ impl Editor {
         if let Some(text) = display.driven.get(&sheet.binding) {
             let text = text.as_str().unwrap_or("—").to_owned();
             let print = instruments::readout(scale).items_start().p(px(8. * scale));
-            let field = locked(print.child(div().flex_1().min_w_0().child(text)));
+            let words = div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .line_height(px(19. * scale))
+                .line_clamp(sheet.page.rows)
+                .child(text);
+            let field = locked(print.child(words));
             return Self::chooses(field, card.id, cx);
         }
         self.text_field(

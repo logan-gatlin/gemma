@@ -1,8 +1,8 @@
-import { boolean, gp, input, instruments, node, output, transform, transforms, ui, union, vector, type Numbers, type Tools, type Transform, type Vector2, typeOf } from "@gemma/core";
+import { boolean, gp, input, node, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf } from "@gemma/core";
 import { spaces, vectors } from "@gemma/core/internal.ts";
 import { depths, finite, spread } from "./placing.ts";
-import { scope, type Mechanism } from "./scope.ts";
-import { coordinates, whole, windowHeight } from "./table.ts";
+import { field, plate, travel } from "@gemma/ui";
+import { scope, type Point } from "./scope.ts";
 
 interface Holding { readonly child: Transform | null; readonly parent: Transform | null; readonly position: boolean | null; readonly rotation: boolean | null; readonly scale: boolean | null }
 const movedTo = (transform: Transform, place: (i: number) => number) => ({ ...transform, origin: transform.origin.map((_, i) => place(i)) }) as unknown as Transform;
@@ -17,43 +17,41 @@ function hold({ child, parent, position, rotation, scale }: Holding) {
   return movedTo(held, i => at[i] ?? 0);
 }
 
-function linkage(parent: Transform | null, held: Transform | null, reach: number): Mechanism {
-  return (p, px, tips) => {
-    const { draw, line } = p;
-    const a = parent && px(parent.origin), b = held && px(held.origin);
-    if (!a) {
-      p.path(`M${pane / 2 - 49} 62h98M${pane / 2 - 49} 68h98`, "#48605e", 1.5);
-      for (const x of [pane / 2 - 49, pane / 2 + 49]) {
-        draw.circle(x, 65, 14, { fill: "#162629", stroke: "#627d79", strokeWidth: 2 });
-        draw.circle(x, 65, 5, { stroke: "#627d79", strokeWidth: 1.5 });
+function linkage(parent: Transform | null, held: Transform | null | undefined, follows: boolean) {
+  const solid = !!(parent?.z || held?.z);
+  const tips = (t: Transform): Point[] => {
+    const { origin, x, y, z } = solid ? spaces.solid(t) : t;
+    return [x, y, ...z ? [z] : []].map(axis => vectors.plus(origin, axis, 100));
+  };
+  const points = [parent, held].flatMap(frame => frame ? [frame.origin, ...tips(frame)] : []);
+  const reach = travel("reach", follows ? 1 : 0);
+  return scope(solid, points, 0.1, (p, at) => {
+    if (!parent) {
+      p.path([[94, 88], [194, 88]], { stroke: "#48605e", width: 7 });
+      for (const x of [94, 194]) {
+        p.circle(x, 88, 13, { fill: "#192c2d", stroke: "#56716e", width: 2 });
+        p.circle(x, 88, 4, { stroke: "#56716e", width: 1.6 });
       }
       return;
     }
-    if (b && reach) {
-      const end = vectors.mix(a, b, reach);
-      line(...a, ...end, "#070e10", 12);
-      line(...a, ...end, "#a5b7b7", 9);
-      line(...a, ...end, "#405458", 4);
-    }
-    const plate = (of: Transform, center: Vector2, color: string, metal: "brass" | "steel") => {
-      const [x, y] = center, [u, v] = tips(of).map(px).map(t => [t[0] - x, t[1] - y]);
-      const at = (s: number, t: number): Vector2 => [x + u[0] * s + v[0] * t, y + u[1] * s + v[1] * t];
+    const a = at(parent.origin), b = held && at(held.origin);
+    if (b && reach) p.path([a, vectors.mix(a, b, reach)], { stroke: "steel", width: 9 });
+    function piece(frame: Transform, center: Vector2, color: string, fill: string) {
+      const [u, v] = tips(frame).map(tip => vectors.minus(at(tip), center));
+      const local = (s: number, t: number) => vectors.plus(vectors.plus(center, u, s), v, t);
       const profile = [[-0.45, -0.4], [0.45, -0.4], [0.45, 0.4], [0.15, 0.4], [0, 0.22], [-0.15, 0.4], [-0.45, 0.4]];
-      draw.path(gp.trail(profile.map(([s, t]) => at(s, t)), true),
-        { fill: color + "65", stroke: color, strokeWidth: 1.6, round: true });
-      line(x, y, ...at(0, 0.86), color, 2);
-      draw.circle(...at(0, 0.86), 2.6, { fill: color });
-      p.disc(x, y, 5.2, metal);
-      draw.circle(x, y, 1.6, { fill: instruments.glass });
-    };
-    plate(parent, a, instruments.amber, "brass");
-    if (held && b) plate(held, b, instruments.mint, "steel");
-  };
+      const outline = gp.trail(profile.map(([s, t]) => local(s, t)), true);
+      p.path(outline, { fill: color, opacity: 0.35 });
+      p.path(outline, { stroke: color, width: 1.6 });
+      p.path([center, local(0, 0.86)], { stroke: color, width: 2 });
+      p.circle(...local(0, 0.86), 2.6, color);
+      p.circle(...center, 5, { fill, lift: 1 });
+      p.circle(...center, 1.6, "#101c20");
+    }
+    piece(parent, a, "hand", "brass");
+    if (held && b) piece(held, b, "cable", "steel");
+  }).ports({ input: "parent", at: 0.32 }).ports({ input: "child", at: 0.68 }).ports({ output: "transform" });
 }
-
-const pane = 272;
-const glass = (paint: (p: Tools) => void) => ui.fixed(pane, windowHeight, instruments.face(pane, windowHeight, paint));
-const parts = ["position", "rotation", "scale"] as const;
 
 const either = union(transform(2), transform(3)), follows = boolean({ names: ["Stays", "Follows"] });
 
@@ -84,23 +82,10 @@ export default node({
     const held = hold(given);
     return held && finite(held) ? { transform: held, position: held.origin } : null;
   },
-  display(context) {
-    const { ports } = context, values = instruments.samples(context, parts);
-    const parent = ports.parent.value, made = hold({ ...values, parent, child: ports.child.value }), held = made && finite(made) ? made : null;
-    const ways = parts.map(key => values[key]).join(), moving = held && Object.fromEntries((Object.entries(held) as [string, Numbers][])
-      .map(([axis, way]) => [axis, way.map((n, i) => instruments.travel(axis + i, n, 300, ways))])) as unknown as Transform;
-    const solid = (["parent", "child"] as const).some(key => ports[key].connected && depths(ports[key].shape).includes(3));
-    const screen = scope({
-      width: pane, frames: [parent, held].filter(frame => frame !== null), solid,
-      mechanism: linkage(parent, moving, instruments.travel("reach", values.position ? 1 : 0)),
-    });
-    return [
-      instruments.mount(screen.face, { parent: (screen.tall - instruments.jack) / 2, child: (screen.tall + instruments.jack) / 2 }),
-      ui.column([
-        ui.ports(glass(p => whole(p, 0, held, solid)), { output: "transform" }),
-        ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),
-      ]),
-      ui.column(parts.map(key => ui.select(key)), { gap: "tight" }),
-    ];
+  display({ parent, position }, { transform }) {
+    return plate(
+      linkage(parent, transform, !!position), field(">position", { label: "" }).ports({ output: "position" }),
+      field("position"), field("rotation"), field("scale"),
+    );
   },
 });

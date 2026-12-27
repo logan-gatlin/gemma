@@ -1,5 +1,7 @@
-import { color, gp, input, instruments, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
+import { color, input, node, number, output, texture, type Sets, type Vector3 } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
+import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
+import { joined, split } from "./shades.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const code = `input image: texture;
@@ -22,14 +24,11 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 const keys = ["shadows", "middle", "highlights"] as const;
-type Key = typeof keys[number];
-const levelOf = <K extends Key>(key: K) => `${key}Level` as const, levels = keys.map(levelOf);
-const dial = instruments.smallDial, rail = 146, field = 32, board = dial.side - field;
+const levelOf = (key: typeof keys[number]) => `${key}Level` as const, levels = keys.map(levelOf);
+const side = 112, half = side / 2, reach = side * 78 / 188, tau = 2 * Math.PI, rail = 147, mid = rail / 2, run = 60;
 const neutral: Vector3 = [1, 1, 1];
 const tinted = (tone: string) => input(color(), neutral, `The color to tint the ${tone} parts with.`);
 const brighter = (tone: string) => input(number({ min: -1, max: 1, unit: "%" }), 0, `How much brighter the ${tone} parts get, from -1 to 1.`, { label: "Brightness" });
-
-const slider = (level: number | null, wired: boolean) => instruments.slider(level === null ? 0.5 : (level + 1) / 2, (draw, ...room) => draw.rect(...room, { fill: gp.linear("#000000", "#ffffff", 90) }), { width: rail, wired, middle: 0.5 });
 
 export default node({
   name: "Color Wheels",
@@ -39,7 +38,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6">
     <circle cx="9" cy="5.3" r="3.5" stroke="#ffd27a"/><circle cx="4.8" cy="12.5" r="3.5" stroke="#6fb4ff"/><circle cx="13.2" cy="12.5" r="3.5" stroke="#ff8f6b"/>
   </svg>`,
-  types: {} as { data: { turn: { readonly key: Key }; slide: { readonly key: typeof levels[number] } } },
   inputs: {
     image: input(texture(), null, "The picture to change."),
     shadows: tinted("dark"),
@@ -55,30 +53,30 @@ export default node({
     if (!filled(given)) return null;
     return pass(code, { image: given.image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
   },
-  actions: {
-    turn(event) {
-      const { start, data: { key } } = event, color = instruments.turnedColor(start[key], event, "wheel", dial);
-      return color ? { [key]: color } : {};
-    },
-    slide: ({ data: { key }, ...event }) => ({ [key]: instruments.slid(event, event.start[key] ?? 0, { width: rail, min: -1, stops: [0] }) ?? event.start[key] ?? 0 }),
-  },
-  display(context) {
-    const { ports, outputs } = context;
-    return [
-      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
-      ...keys.map(key => {
-        const level = levelOf(key), locked = ports[key].connected, driven = ports[level].connected, held = instruments.sample(context, key);
-        const shown = held && { ...instruments.splitColor(held), value: 1 };
-        const wheel = instruments.colorDial(shown, { hue: locked, saturation: locked }, dial);
-        const strip = slider(instruments.sample(context, level), driven).onDrag(!driven && ui.action("slide", { key: level })).size(rail, 40).absolute().left(0).top((board - 40) / 2);
-        return ui.row([
-          instruments.mount(ui.fixed(dial.side, dial.side, wheel.cursor("crosshair").onDrag(!locked && ui.action("turn", { key }))), { [key]: 30, [level]: dial.side - field / 2 }),
-          ui.column([
-            ui.fixed(rail, board, gp.div().relative().size(rail, board).child(strip)),
-            ui.number(level, { width: rail, height: field }),
-          ], { gap: "joined" }),
-        ], { gap: "tight" });
-      }),
-    ];
+  display(given, { image }) {
+    return plate(screen(image, { width: 266, height: 154 }).ports({ input: "image", output: "image" }), ...keys.map(key => {
+      const level = levelOf(key), tint = given[key], value = given[level], { hue, saturation, brightness } = split(tint ?? neutral);
+      const x = reach * saturation * Math.cos(tau * hue), y = reach * saturation * Math.sin(tau * hue);
+      const turn = (grip: boolean): Sets => ({ [key]: ({ from, dx, dy }) => {
+        if (grip && !dx && !dy) return tint;
+        const u = (grip ? x : from.x - half) + dx, v = (grip ? y : half - from.y) - dy;
+        const saturation = moved(0, Math.hypot(u, v), 1 / reach, { max: 1, stops: [0] });
+        const rgb = joined({ hue: Math.atan2(v, u) / tau, saturation, brightness: brightness || 1 });
+        return tint?.[3] === undefined ? rgb : [...rgb, tint[3]];
+      } });
+      const wheel = canvas(side, side, p => {
+        p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: turn(false) });
+        if (tint) p.circle(half + x, half - y, 9.5, { fill: "handle", color: [tint[0], tint[1], tint[2]], lift: 1.5, cursor: "grab", onDrag: turn(true) });
+      });
+      const slide = canvas(rail, 28, p => {
+        const at = mid + run * (value ?? 0), limits = { min: -1, max: 1, stops: [0] };
+        p.rect(mid - run - 2, 5, 2 * run + 4, 18, "hole");
+        p.rect(mid - run, 7, 2 * run, 14, ["#000000", "#ffffff", 90]);
+        p.rect(0, 0, rail, 28, { cursor: "ew-resize", onDrag: { [level]: ({ from, dx }) => moved(0, from.x - mid + dx, 1 / run, limits) } });
+        if (value !== null) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: { [level]: ({ dx }) => moved(value, dx, 1 / run, limits) } },
+          () => p.path([[at, 5], [at, 23]], { stroke: "bright", width: 3 }));
+      });
+      return row(wheel, column(field(key, { label: "" }).size(rail, 34), slide, field(level, { label: "" }).width(rail)));
+    }));
   },
 });

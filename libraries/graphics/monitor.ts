@@ -1,12 +1,18 @@
-import { glance, instruments, texture, ui, type Picture, type Size, type Table } from "@gemma/core";
+import { glance, texture, type Picture, type Size, type Table } from "@gemma/core";
+import { canvas, column, row, screen } from "@gemma/ui";
+import { extent } from "./size.ts";
 import { fromRecord } from "./pass.ts";
 import { centered, coverage, level, stencil, type Channel } from "./pixels.ts";
 
-const feed = { width: 92, height: 60 }, gap = 7, taps = 2;
+const feed = { width: 92, height: 60 }, height = 2 * feed.height + 14, taps = 2;
+
+export function sampled(image: Picture) {
+  try { return glance(image); } catch { return null; }
+}
 
 export function levels(mask: Picture, frame: Size, settings: { readonly channel: Channel; readonly invert?: boolean }) {
-  const view = glance(mask);
-  if (!view) return null;
+  const view = sampled(mask);
+  if (!view) return mask;
   const seen = stencil(mask, settings.channel, view);
   const scale = Math.min(1, 2 * feed.width / frame.width, 2 * feed.height / frame.height);
   const [width, height] = [frame.width, frame.height].map(n => Math.max(1, Math.round(n * scale)));
@@ -23,8 +29,11 @@ export function levels(mask: Picture, frame: Size, settings: { readonly channel:
   return fromRecord(texture(), { ...size, data: coverage(small, size, settings) });
 }
 
-export function monitors({ outputs }: { readonly outputs: { readonly image: Picture | null } }, feeds: Table<Picture | null>, width = 211) {
-  const screens = Object.entries(feeds).map(([input, picture]) => ui.ports(instruments.picturePanel(picture, { ...feed, fault: picture && instruments.faultOf(picture) }), { input }));
-  const result = instruments.picturePanel(outputs.image, { width, height: 2 * feed.height + gap, sized: true });
-  return ui.row([ui.column(screens, { gap }), ui.ports(result, { output: "image" })]);
+export function monitors(image: Picture | null | undefined, feeds: Table<Picture | null>, width = 211) {
+  const inputs = Object.entries(feeds).map(([input, value]) => screen(value, feed).ports({ input }));
+  return row(column(...inputs), canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    p.show(image, 5, 5, width - 10, height - 24);
+    if (image) p.show(extent(image), 8, height - 18, width - 16, 15, { color: "quiet", align: "end", size: 12 });
+  }).ports({ output: "image" }));
 }

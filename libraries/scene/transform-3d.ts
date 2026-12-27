@@ -1,9 +1,13 @@
-import { input, instruments, node, number, output, transform, transforms, setting, ui, union, vector } from "@gemma/core";
-import { keysOf, vectors } from "@gemma/core/internal.ts";
+import { input, node, number, output, transform, transforms, setting, union, vector } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { finite } from "./placing.ts";
-import { actions, stage, type Pulls } from "./stage.ts";
-import { cell, header, rail } from "./table.ts";
+import { column, field, plate, row } from "@gemma/ui";
+import { stage } from "./stage.ts";
+
+function stack(input: string, unit = "") {
+  return column(...["X", "Y", "Z"].map((label, i) => field(input + "." + i, { label, step: 1, unit }).size(110, 32))).ports({ input });
+}
 
 export default node({
   name: "Transform 3D",
@@ -20,7 +24,6 @@ export default node({
     scale: input(union(number(), vector(3)), [1, 1, 1], "How large it is on each axis, where 1 is unchanged."),
     pivot: input(vector(3), [0, 0, 0], "The point it turns and scales around."),
   },
-  types: {} as { data: Pulls },
   outputs: {
     transform: output(transform(3), "Position, rotation and scale together."),
     position: output(vector(3), "Where the pivot ends up."),
@@ -30,20 +33,10 @@ export default node({
     const result = { transform: transforms.from({ position, rotation, scale, pivot }), position: vectors.plus(position, pivot) };
     return finite(result.transform) ? result : null;
   },
-  actions,
-  display(context) {
-    const { ports } = context, connected = keysOf(ports).filter(key => ports[key].connected);
-    const board = stage(context, {
-      ...instruments.samples(context, ["position", "rotation", "scale", "pivot"]),
-      connected, whole: context.outputs.transform, result: context.outputs.position,
-    });
-    const strip = (key: "scale" | "pivot") => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => cell(key, i, 90, instruments.jack))],
-      { gap: "joined" }), { input: key });
-    return [
-      ui.column([
-        ui.row([rail(context, ["position", "rotation"], 100, instruments.jack), board], { gap: "joined" }),
-        strip("scale"), strip("pivot"),
-      ], { gap: "joined" }),
-    ];
+  display(given, last) {
+    return plate(
+      row(column(stack("position"), stack("rotation", "°")), stage(given, last)),
+      field("scale", { step: 0.01 }), field("pivot", { step: 1 }), field(">position", { label: "" }).ports({ output: "position" }),
+    );
   },
 });

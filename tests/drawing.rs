@@ -1189,10 +1189,9 @@ async fn a_gradient_is_set_on_the_picture() {
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
-    let grade = |hand: &mut Board, i: usize, [x, y]: [f64; 2]| {
-        let event = |begin: bool, dx: f64, dy: f64| json!({"gesture":"drag","begin":begin,"data":{"i":i,"square":100},"dx":dx,"dy":dy});
-        hand.act("grade", event(true, 0., 0.));
-        hand.act("grade", event(false, 0.22 * x, -0.22 * y))
+    let grade = |hand: &mut Board, i: usize, by| {
+        let (name, at) = &hand.grips("drag")[i];
+        hand.pull(name, *at, by)
     };
     let moved = grade(&mut hand, 2, [-100., 75.]);
     assert_eq!(moved, json!({"linear":[-1, 0, 0.5, 0.5]}));
@@ -1225,7 +1224,7 @@ async fn a_gradient_is_set_on_the_picture() {
     flat["nodes"]["n"]["inputs"] = json!({"path":"s.path","fill0":"red.color"});
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
-    assert_eq!(grade(&mut hand, 0, [-100., 75.]), json!({}));
+    assert!(hand.grips("drag").is_empty());
     flat["nodes"]["s"]["settings"] = json!({"open":true});
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);

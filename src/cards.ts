@@ -1018,11 +1018,13 @@ export default (api: Surroundings) => {
         let places = 0;
         const stamp = ticket ?? ++serial, hands = new Map<string, Results>(), wired = (key: string) => step.wired.has(key);
         const stray = (step.entry.interface.stray ?? []).filter(port => !Object.hasOwn(step.groups, port));
+        const { unused = [], vacant = [] } = step.entry.interface;
+        const covered = unused.filter(key => Object.hasOwn(shapes, key) && !vacant.includes(key) && !stray.includes(key));
         const gone = asked?.gone?.filter(name => !Object.hasOwn(outputs, name)) ?? [];
         cardNow = {
-          at: "", count: 0, serial: stamp, hands, wired, stray, gone, refused: refusedBy(step), held: (key: string) => Object.hasOwn(config, key), context, value: (key: string, output: boolean) => output ? one(key) : Object.hasOwn(ports, key) && ports[key].connected ? ports[key].value : config[key] ?? null, kind: (key: string, output: boolean) => saidKind(step, key, output),
-          label: (key: string, output: boolean) => (output ? step.entry.interface.labels.outputs?.[key] : step.labels[key]) ?? sentence(key), members: (group: string) => step.groups[group].members, known: (key: string) => Object.hasOwn(step.slots, key) || Object.hasOwn(step.groups, key),
-          inputs: Object.fromEntries(Object.keys(shapes).map(key => [key, step.roles[key] ?? "required"])), vacant: step.entry.interface.vacant ?? [], groups: Object.keys(step.groups), outputs: outputNames,
+          at: "", count: 0, serial: stamp, hands, wired, stray: covered.length ? [...stray, ...covered] : stray, gone, refused: refusedBy(step), held: (key: string) => Object.hasOwn(config, key), context, value: (key: string, output: boolean) => output ? one(key) : Object.hasOwn(ports, key) && ports[key].connected ? ports[key].value : config[key] ?? null, kind: (key: string, output: boolean) => saidKind(step, key, output),
+          label: (key: string, output: boolean) => (output ? step.entry.interface.labels.outputs?.[key] : step.labels[key]) ?? sentence(key), group: (name: string) => step.groups[name], known: (key: string) => Object.hasOwn(step.slots, key) || Object.hasOwn(step.groups, key),
+          inputs: Object.fromEntries(Object.keys(shapes).map(key => [key, step.roles[key] ?? "required"])), vacant, groups: Object.keys(step.groups), outputs: outputNames,
           settings: Object.keys(config).filter(key => !Object.hasOwn(shapes, key)), shown: new Set<string>(), ends: new Map<string, object | null>(), kindOf: (value: unknown) => met.has(value) ? saidKind(step, ...met.get(value)!) : undefined,
           place: () => ({ at: places, room: asked?.places?.[places++] }),
           still(data: Body) {

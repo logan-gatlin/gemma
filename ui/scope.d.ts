@@ -113,7 +113,7 @@ declare global {
     value(name: string, output?: boolean): unknown;
     kind(name: string, output?: boolean): Kind | undefined;
     label(name: string, output?: boolean): string;
-    members(group: string): readonly string[];
+    group(name: string): { readonly members: readonly string[]; readonly min?: number };
     readonly settings: readonly string[];
     readonly shown: Set<string>;
     readonly ends: Map<string, { anchors?: Ends[] } | null>;

@@ -168,6 +168,28 @@ struct Rider {
     axis: Pixels,
 }
 
+impl Found {
+    fn anchors(
+        &self,
+        spec: &gemma::Interface,
+        part: &Primitive,
+        path: &str,
+        mut add: impl FnMut(bool, usize, f32),
+    ) {
+        for anchor in &part.anchors {
+            let Some(rect) = self.rects.get(path) else {
+                return;
+            };
+            let y = rect.top() + rect.size.height * anchor.at.unwrap_or(0.5);
+            for (input, name) in [(true, &anchor.input), (false, &anchor.output)] {
+                if let Some(index) = name.as_ref().and_then(|name| row_of(spec, name, input)) {
+                    add(input, index, f32::from(y));
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn anchored(
     spec: &gemma::Interface,
     part: &Primitive,
@@ -176,16 +198,9 @@ pub(super) fn anchored(
 ) -> Rows {
     let mut rows = vec![];
     part.walk(path, &mut |part, path| {
-        let Some(rect) = found.rects.get(path) else {
-            return;
-        };
-        for anchor in &part.anchors {
-            let y = rect.top() + rect.size.height * anchor.at.unwrap_or(0.5);
-            for (input, name) in [(true, &anchor.input), (false, &anchor.output)] {
-                let index = name.as_ref().and_then(|name| row_of(spec, name, input));
-                rows.extend(index.map(|index| (input, index, f32::from(y))));
-            }
-        }
+        found.anchors(spec, part, path, |input, index, y| {
+            rows.push((input, index, y));
+        });
     });
     rows
 }
@@ -201,13 +216,18 @@ impl Spread<'_> {
     fn part(&mut self, part: &Primitive, path: &str) -> (Span, Pixels) {
         let mut whole = Span::default();
         let mut shift = px(0.);
+        let mut include = |part: &Primitive, path: &str| {
+            self.found
+                .anchors(self.spec, part, path, |input, index, y| {
+                    let side = usize::from(!input);
+                    whole.add(side, px(y), px(self.feet[side][index]));
+                });
+        };
         let Some(holds) = part.holds else {
-            for (input, index, y) in anchored(self.spec, part, path, self.found) {
-                let side = usize::from(!input);
-                whole.add(side, px(y), px(self.feet[side][index]));
-            }
+            part.walk(path, &mut include);
             return (whole, shift);
         };
+        include(part, path);
         let mut abreast = vec![];
         for (child, path, _) in part.branches(path, None) {
             let (span, grows) = self.part(child, &path);

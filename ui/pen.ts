@@ -289,7 +289,7 @@ const { painted, inWords } = (() => {
         if (value === null || value === undefined) {
           const fault = instruments.faultOf(null), roomy = width >= 120 && height >= 50;
           if (!roomy) return write("—", box, { ...look, color: color ?? "faint" }), whole;
-          put(placed(instruments.face(width, height, p => fault ? instruments.complain(p, fault) : p.note("—", given({ x: look.align && !currentCard().context.busy ? 10 + (width - 20) * spread(look.align) : undefined }))), box) as Element);
+          put(placed(instruments.face(width, height, p => fault ? instruments.complain(p, fault) : p.note("—", given({ color, x: look.align && !currentCard().context.busy ? 10 + (width - 20) * spread(look.align) : undefined }))), box) as Element);
           return whole;
         }
         if (typeof value === "boolean") return p.lamp(value, x + max(9, min(width - 9, width * spread(look.align))), my, max(3, min(7, height / 2 - 2)), color), whole;

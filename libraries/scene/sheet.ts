@@ -1,209 +1,118 @@
-import { gp, instruments, ui, type Hand, type Tools, type Vector2 } from "@gemma/core";
-import { clamp, vectors } from "@gemma/core/internal.ts";
-import { arrow, steady, type Scaled } from "@gemma/graphics/board.ts";
-import { coordinates, free, needed, shrink, snap, tag, windowHeight } from "./table.ts";
+import { gp, transforms, typeOf, type Pull, type Sets, type Transform, type Vector2 } from "@gemma/core";
+import { each, memo, vectors } from "@gemma/core/internal.ts";
+import { moved, type Pen } from "@gemma/ui";
+import { handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
 
-interface Values { readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
-interface Standing extends Values { readonly connected: readonly string[]; readonly result: Vector2 | null }
-interface Measure { readonly i: number; readonly axis: Vector2; readonly unit: number }
-interface Stretch { readonly way: Vector2; readonly far: number }
-export type Pulls = { slide: number; across: number; up: number; turn: undefined; swing: undefined; measure: Measure; stretch: Stretch; pin: number };
-interface Drag<D = unknown> extends Pick<Hand, "dx" | "dy" | "moved" | "turned"> { readonly config: { readonly rotation: number }; readonly connected: readonly string[]; readonly start: Values; readonly data: D }
-const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 38;
-const middle: Vector2 = [(left + width) / 2, (top + height) / 2], reach: Vector2 = [4, 3.5], { minus, plus } = vectors;
-const wheel = 63, largest = 2.5, origo: Vector2 = [0, 0];
+interface Given { readonly square: number; readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
+interface Result { readonly transform?: Transform<2> | null; readonly position?: Vector2 | null }
+const { plus, minus, dot, times } = vectors, { abs, hypot, max } = Math;
+const width = 264, height = 206, radius = 52, room = [width / 2, height / 2].map(n => n - radius - 24);
+const screen = ([x, y]: Vector2): Vector2 => [x, -y];
+const ticks = Array.from({ length: 24 }, (_, i) => screen(transforms.from({ rotation: i * 15 }).x));
 
-const exit = (at: Vector2, way: Vector2, room: Vector2) => at.some((n, i) => Math.abs(n) >= room[i]) ? 0
-  : Math.min(...at.map((n, i) => way[i] ? (Math.sign(way[i]) * room[i] - n) / way[i] : Infinity));
-const both = (make: (i: number) => number): Vector2 => [make(0), make(1)];
-const heading = (degrees: number): Vector2 => [Math.cos(degrees * Math.PI / 180), -Math.sin(degrees * Math.PI / 180)];
-
-const turning = (offset: number) => ({ config, start, dx, dy, turned }: Drag) => {
-  if (!dx && !dy || start.rotation === null) return {};
-  const [x, y] = plus([dx, dy], heading(start.rotation + offset), wheel);
-  return { rotation: turned(Math.atan2(-y, x) * 180 / Math.PI - offset, config.rotation) };
-};
-
-function swept({ start: { position, pivot }, dx, dy, data: size }: Drag<number>) {
-  const unit = size / square, by = (n: number, i: number) => {
-    const at = (position?.[i] ?? 0) + (pivot?.[i] ?? 0), limit = reach[i] * size;
-    return n && (clamp(at + n * unit, -limit, limit) - at) / unit;
-  };
-  return { unit, way: [by(dx, 0), by(-dy, 1)] as const };
+function pin(frame: Transform<2>, result: Vector2, slide: Sets, unit: number): Sets {
+  const inverse = transforms.inverse(frame);
+  if (!inverse || ["position", "rotation", "scale", "pivot"].some(name => typeOf(name))) return slide;
+  const shift = memo(({ dx, dy }: Pull) => {
+    if (!dx && !dy) return {};
+    const position = each(result, (n, i) => moved(n, i ? -dy : dx, unit, kept(n, room[i] * unit)));
+    const pivot = transforms.join(inverse, transforms.from({ position })).origin;
+    const tidy = (n: number) => Number(n.toPrecision(12));
+    return { pivot: each(pivot, tidy), position: each(minus(position, pivot), tidy) };
+  });
+  return { pivot: pull => shift(pull).pivot, position: pull => shift(pull).position };
 }
-const slide = (axes: readonly number[]) => (event: Drag<number>) => {
-  const { start: { position }, dx, dy, moved } = event, { unit, way } = swept(event);
-  return !dx && !dy || !position ? {} : { position: both(i => axes.includes(i) ? moved(position[i], way[i], unit) : position[i]) };
-};
 
-export const actions = {
-  slide: slide([0, 1]), across: slide([0]), up: slide([1]), turn: turning(0), swing: turning(180),
-  measure({ start, dx, dy, moved, data: { i, axis, unit } }: Drag<Measure>) {
-    if (typeof start.scale === "number" || !start.scale) return {};
-    const scale: [number, number] = [...start.scale];
-    scale[i] = moved(scale[i], dx * axis[0] + dy * axis[1], 1 / unit);
-    return { scale };
-  },
-  stretch({ start: { scale }, dx, dy, moved, data: { way, far } }: Drag<Stretch>) {
-    if (!dx && !dy || typeof scale === "number" || !scale) return {};
-    const from = Math.abs(scale[0]) >= Math.abs(scale[1]) ? scale[0] : scale[1], to = moved(from, dx * way[0] + dy * way[1], (from || 1) / far);
-    return { scale: both(i => !from || scale[i] === from ? to : snap(scale[i] * to / from, 1e-6)) };
-  },
-  pin(event: Drag<number>) {
-    const { start: { position, rotation, scale, pivot }, connected, dx, dy, moved, data: size } = event, { unit, way } = swept(event);
-    if (!dx && !dy || !pivot) return {};
-    if (!position || rotation === null || typeof scale === "number" || !scale || !["position", "rotation", "scale"].every(key => free(connected, key)) || !scale.every(Boolean))
-      return { pivot: both(i => moved(pivot[i], way[i], unit)) };
-    const [c, s] = heading(-rotation), local = [way[0] * c + way[1] * s, way[1] * c - way[0] * s];
-    const next = both(i => moved(pivot[i], local[i], unit / scale[i])), [x, y] = both(i => (next[i] - pivot[i]) * scale[i]);
-    const by = [x * c - y * s, x * s + y * c];
-    return { pivot: next, position: both(i => snap(position[i] + by[i] - next[i] + pivot[i], size / 1e6)) };
-  },
-};
+function dial(p: Pen, center: Vector2) {
+  const ring = gp.oval(center, radius);
+  p.path(ring, { stroke: "#738084", width: 10 });
+  p.path(ring, { stroke: "#fdfbf1", width: 8 });
+  const marks = ticks.map((way, i) => gp.trail([plus(center, way, radius - 4), plus(center, way, radius + (i % 3 ? -1 : 3))])).join("");
+  p.path(marks, { stroke: "#54656a" });
+}
 
-export function sheet(face: Scaled, { connected, result, ...held }: Standing) {
-  const present = Object.values(held).every(value => value !== null);
-  const { position, rotation, scale, pivot } = { position: held.position ?? origo, rotation: held.rotation ?? 0, scale: held.scale ?? 1, pivot: held.pivot ?? origo };
-  const uniform: Vector2 = typeof scale === "number" ? [scale, scale] : scale;
-  const { square: size, shown, squares } = steady(face, instruments.ruling(face.config.square, present ? needed({ position, pivot }, reach) : 0));
-  const origin = middle.map((n, i) => {
-    if (!present) return n;
-    const shift = (position[i] + pivot[i]) / shown * square * (i ? -1 : 1);
-    return n + clamp(shift, i ? -59 : -45, i ? 59 : 45) - shift;
-  });
-  const px = ([x, y]: Vector2): Vector2 => [origin[0] + x / shown * square, origin[1] - y / shown * square];
-  const { axisInk, axisGlow, mint } = instruments, { linear } = gp;
-  const locked = Object.fromEntries(["position", "rotation", "scale", "pivot"].map(key => [key, !free(connected, key)]));
-  const hub = px(plus(position, pivot));
-  const [ux, uy] = present ? heading(rotation) : [1, 0];
-  const k = present ? shrink(uniform, largest) * square : square;
-  const card = ([x, y]: Vector2): Vector2 => {
-    const a = (x - pivot[0] / shown) * uniform[0] * k, b = (y - pivot[1] / shown) * uniform[1] * k;
-    return [hub[0] + a * ux + b * uy, hub[1] + a * uy - b * ux];
-  };
+function turn(p: Pen, center: Vector2, rotation: number, axis: Vector2, side: number) {
+  const arm = times(axis, radius * side), at = plus(center, arm);
+  let near = rotation;
+  const onDrag: Sets = { rotation: ({ dx, dy }) => {
+    if (!dx && !dy) return;
+    const [x, y] = plus(arm, [dx, dy]);
+    const angle = Math.atan2(-y * side, x * side) * 180 / Math.PI;
+    near = angle + 360 * Math.round((near - angle) / 360);
+    return moved(rotation, near - rotation, 1, { stops: 45 });
+  } };
+  handle(p, at, { r: 7, dot: side > 0 ? "x" : "bright", onDrag });
+  p.circle(...at, 11, { onDrag, cursor: "grab" });
+  return at;
+}
 
-  const angleTag: Vector2 = [
-    Math.min(width - 20, Math.max(left + 20, hub[0] + ux * (wheel + 9))),
-    hub[1] + uy * wheel + (uy > 0 ? 17 : -17),
-  ];
-  const dimensions = ([[0, -1], [-1, 0]] as const).map((edge, i) => {
-    const sign = Math.sign(uniform[1 - i]) || 1;
-    const outward: Vector2 = i ? [-ux * sign, -uy * sign] : [-uy * sign, ux * sign], beside = plus(card(edge), outward, 18);
-    const side = beside[0] * ux + beside[1] * uy > hub[0] * ux + hub[1] * uy ? 1 : -1, bead = plus(hub, [ux, uy], side * wheel);
-    const along: Vector2 = i ? side > 0 && uy > 0 === ux > 0 ? [uy, -ux] : [-uy, ux] : [-side * ux, -side * uy];
-    return { center: plus(beside, along, exit(minus(beside, bead), along, [23, 17])), outward };
-  });
-
-  function hang(p: Tools) {
-    const { draw, path, line } = p, [x, y] = hub;
-    draw.circle(x, y, wheel, { stroke: "#ffffff90", strokeWidth: 9 });
-    draw.circle(x, y, wheel + 4.5, { stroke: "#6b787c", strokeWidth: 0.8 });
-    draw.circle(x, y, wheel - 4.5, { stroke: "#6b787c", strokeWidth: 0.8 });
-    let marks = "";
-    for (let i = 0; i < 24; i++) {
-      const [c, s] = heading(i * 15), from = wheel - 4.5, to = from + (i % 6 ? 3 : 9);
-      marks += gp.trail([[x + c * from, y + s * from], [x + c * to, y + s * to]]);
-    }
-    path(marks, "#4d585c", 1);
-    p.rod(x, top, x, y, 3.4, "steel");
-    p.rod(left, y, x, y, 3.4, "steel");
-
-    const corners = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(card);
-    const outline = gp.trail(corners, true);
-    draw.path(outline, { fill: "#e79a2a6e", stroke: "#8a5a14", strokeWidth: 1.4, round: true });
-    const origin = card([0, 0]);
-    ([[1, 0], [0, 1]] as const).forEach((axis, i) => arrow(p, origin, card(axis), axisInk[i]));
-
-    for (const [i, a, b] of [[0, [-1, -1], [1, -1]], [1, [-1, -1], [-1, 1]]] as const) {
-      const { center, outward } = dimensions[i];
-      const edge = [card(a), card(b)].map(([cx, cy]): Vector2 => [cx + outward[0] * 9, cy + outward[1] * 9]);
-      line(...edge[0], ...edge[1], axisInk[i], 1);
-      for (const [cx, cy] of edge) line(cx - outward[0] * 4, cy - outward[1] * 4, cx + outward[0] * 4, cy + outward[1] * 4, axisInk[i], 1.2);
-      if (Math.hypot(center[0] - x, center[1] - y) > 16) tag(p, center, 30, uniform[i], { ink: axisInk[i], locked: locked.scale, size: 11, digits: 3 });
-    }
-    p.bead(x - ux * wheel, y - uy * wheel, 6.6, locked.rotation, "#cdcdc5");
-    p.bead(x + ux * wheel, y + uy * wheel, 6.6, locked.rotation, axisGlow[0]);
-    tag(p, angleTag, 38, rotation, { ink: axisInk[0], locked: locked.rotation, size: 11, unit: "°" });
-    const [cx, cy] = card([1, 1]);
-    p.handle(cx - 5.5, cy - 5.5, 11, 11, 2, locked.scale, "#cdcdc5");
-    if (locked.pivot) p.bead(...hub, 7, true, mint);
-    else {
-      p.disc(x, y, 7, "brass");
-      draw.circle(x, y, 1.8, { fill: "#20272a" });
+function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, value: number | Vector2, rotation: number, pivot: Vector2, zoom: number) {
+  const orientation = transforms.from({ rotation }), directions = [screen(orientation.x), screen(orientation.y)];
+  const scale: Vector2 = typeof value === "number" ? [value, value] : value;
+  const step = Math.min(pitch, (radius - 14) / hypot(...scale)), axes = [frame.x, frame.y].map(v => times(screen(v), step));
+  const at = (x: number, y: number) => plus(plus(center, axes[0], x), axes[1], y);
+  p.path(gp.trail([at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], true), { stroke: "#895617", fill: "#eb9f334d", width: 2 });
+  const colors = ["x", "y"];
+  for (const [i, color] of colors.entries()) {
+    const axis = axes[i], way = vectors.unit(axis), end = plus(center, axis);
+    if (way) {
+      const head = Math.min(7, hypot(...axis)), base = plus(end, way, -head), normal = [-way[1], way[0]];
+      p.path([center, plus(end, way, -head / 2)], { stroke: color, width: 2.4 });
+      p.path(gp.trail([end, plus(base, normal, head / 2), plus(base, normal, -head / 2)], true), color);
     }
   }
+  const occupied = [hub, ...[-1, 1].map(side => turn(p, hub, rotation, directions[0], side))];
+  const clear = (point: Vector2) => occupied.every(other => hypot(...minus(point, other)) >= 16);
+  const sides = pivot.map((n, i) => n > 0 || !n && abs(scale[1 - i]) * step < 12 ? -1 : 1);
+  const corner = at(sides[0], sides[1]), arm = minus(corner, hub), showCorner = clear(corner);
+  for (const [i, color] of colors.entries()) {
+    const side = pivot[i] < 0 ? 1 : -1, grip = plus(center, axes[i], side), factor = side * step - pivot[i] * zoom;
+    if (!clear(grip) || showCorner && hypot(...minus(grip, corner)) < 14) continue;
+    occupied.push(grip);
+    const onDrag: Sets = { scale: ({ dx, dy }) => {
+      if (dx || dy) return scale.with(i, moved(scale[i], dot([dx, dy], directions[i]), 1 / factor));
+    } };
+    handle(p, grip, { dot: color, onDrag, r: 5.5 });
+    p.circle(...grip, 10, { onDrag, cursor: "grab" });
+  }
+  const main = abs(scale[0]) >= abs(scale[1]) ? scale[0] : scale[1], far = hypot(...arm), way = vectors.unit(arm);
+  if (!way || !showCorner) return;
+  const onDrag: Sets = { scale: ({ dx, dy }) => {
+    if (!dx && !dy) return;
+    const next = moved(main, dot([dx, dy], way), main / far);
+    return typeof value === "number" ? next : each(scale, n => Number((n * next / main).toPrecision(12)));
+  } };
+  p.rect(corner[0] - 6, corner[1] - 6, 12, 12, { fill: "handle", color: "#e4e8e4", radius: 2, onDrag });
+  p.circle(...corner, 11, { onDrag, cursor: "crosshair" });
+}
 
-  const paper = instruments.face(width, height, p => {
-    const { draw, path } = p;
-    p.opening(0, 0, width, height, { fill: "#f7f3e4" });
-    draw.rect(left, top, width - left - 1, height - top - 1, { fill: "#f7f3e4" });
-    let fine = "", axes = `M${origin[0]} ${top}V${height - 1}M${left} ${origin[1]}H${width - 1}`;
-    for (let i = -10; i <= 10; i++) {
-      if (!i) continue;
-      const x = origin[0] + i * square, y = origin[1] + i * square;
-      if (x > left && x < width - 1) fine += `M${x} ${top}V${height - 1}`;
-      if (y > top && y < height - 1) fine += `M${left} ${y}H${width - 1}`;
-    }
-    path(fine, "#b9d3cf", 0.8);
-    path(axes, "#6f9a96", 1.1);
-  });
-
-  const frame = instruments.face(width, height + 6 + windowHeight, p => {
-    const { draw, path, line, text } = p;
-    draw.rect(1, 1, width - 2, top - 1, { radius: 3, fill: linear("#f4f6f5", "#aab4b6"), shadow: p.cast(1.4) });
-    draw.rect(1, top, left - 1, height - top - 1, { fill: linear("#eef1f0", "#c2cacb", 90), shadow: { x: 1.2, blur: 1.5, color: "#0b10135c" } });
-    let ticks = "";
-    for (let i = -10; i <= 10; i++) {
-      const x = origin[0] + i * square, y = origin[1] - i * square, even = i % 2 === 0;
-      if (x > left + 6 && x < width - 6) {
-        ticks += `M${x} ${top}v${even ? -4 : -3}`;
-        if (even && Math.abs(x - (present ? hub[0] : 0)) > 18) text(instruments.markText(i * size), x, 13, instruments.ink, 11, "middle", 38);
-      }
-      if (y > top + 6 && y < height - 6) {
-        ticks += `M${left} ${y}h${even ? -4 : -3}`;
-        const name = instruments.markText(i * size), room = left - 8;
-        if (even && Math.abs(y - (present ? hub[1] : 0)) > 14) text(name, left - 6, y + 4, instruments.ink, Math.min(11, room / instruments.measure(name)), "end");
-      }
-    }
-    path(ticks, instruments.legend, 1);
-    p.screw(left / 2, 11, 4);
-    coordinates(p, height + 6, result, 2);
-    if (!present) return;
-    const carriage = (cx: number, cy: number, i: number) => {
-      const w = i ? 14 : 20, h = i ? 20 : 14, ink = p.handle(cx - w / 2, cy - h / 2, w, h, 3, locked.position);
-      if (i) line(cx - 4, cy, cx + 4, cy, ink, 2);
-      else line(cx, cy - 4, cx, cy + 4, ink, 2);
-    };
-    carriage(hub[0], 11, 0);
-    carriage(left - 11, hub[1], 1);
-  });
-
-  const tall = height + 6 + windowHeight, at = (top + 13) / tall;
-  const inside = () => gp.div().absolute().left(left).top(top).size(width - left - 1, height - top - 1).overflowHidden();
-  const board = gp.div().sizeFull().relative().child(paper.absolute().left(0).top(0).size(width, height));
-  if (present) board.child(inside().child(instruments.face(width, height, hang).absolute().left(-left).top(-top).size(width, height)));
-  board.child(frame.absolute().inset(0));
-  if (present) {
-    const [x, y] = hub, grips = inside().child(gp.div().absolute().inset(0).onDrag(!locked.position && ui.action("slide", size)));
-    const handle = (key: string, [x, y]: Vector2, action: string, data?: unknown, size?: number | Vector2) => {
-      const part = instruments.grip([x - left, y - top], !locked[key] && action, data, size);
-      grips.child(part);
-      return part;
-    };
-    dimensions.forEach(({ center }, i) => {
-      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", center, "measure", { i, axis: (i ? [uy, -ux] : [ux, uy]).map(n => pivot[i] > 0 ? -n : n), unit: k }, [30, 18]);
+export function sheet({ square: chosen, position, rotation, scale, pivot }: Given, { transform, position: result }: Result) {
+  const need = (at: Vector2 | null | undefined) => at ? max(...at.map((n, i) => abs(n) * pitch / room[i])) : 0;
+  const board = { width, height, ...scaleFor(chosen, max(need(result), need(transform?.origin))) };
+  const { at, scale: zoom } = view(board), unit = board.square / pitch;
+  return plot(board, p => {
+    if (!position || !pivot || rotation === null || scale === null || !transform || !result) return void p.show(null, 0, 0, width, height);
+    const hub = at(result), [x, y] = hub, origin = at(transform.origin);
+    const slide = (key: "pivot" | "position", axis?: number): Sets => ({
+      [key]: ({ dx, dy }: Pull) => {
+        if (!dx && !dy) return;
+        const [place, offset] = key === "pivot" ? [pivot, position] : [position, pivot];
+        return each(place, (n, i) => axis === 1 - i ? n : moved(n, i ? -dy : dx, unit, kept(n, room[i] * unit, offset[i])));
+      },
     });
-    handle("rotation", angleTag, "turn", undefined, [36, 18]);
-    handle("rotation", [x - ux * wheel, y - uy * wheel], "swing");
-    handle("rotation", [x + ux * wheel, y + uy * wheel], "turn");
-    const corner = card([1, 1]), arm = minus(corner, hub), far = Math.hypot(...arm);
-    const way = far > k / 2 ? arm : minus(corner, card([-1, -1])), long = Math.hypot(...way);
-    handle("scale", corner, "stretch", { way: long ? way.map(n => n / long) : heading(rotation + 45), far: Math.max(far, k / 2) }, 18).cursor("crosshair");
-    handle("pivot", [x, y], "pin", size, 20).cursor("crosshair");
-    board.child(grips).children(([[[x, 11], "across", "ew-resize"], [[left - 12, y], "up", "ns-resize"]] as const)
-      .map(([at, action, cursor]) => instruments.grip(at, !locked.position && action, size).cursor(cursor)));
-  }
-  board.child(instruments.zoomBed(size, squares).left(width - 58).top(height - 32));
-  return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at }),
-    { output: "position", at: (height + 6 + windowHeight / 2) / tall });
+    p.rect(0, 0, width, height, { cursor: "grab", onDrag: slide("position") });
+    p.path([[x, 12], hub, [12, y]], { stroke: "steel", width: 3 });
+    for (const i of [0, 1]) {
+      const [a, b] = i ? [12, y] : [x, 12], onDrag = slide("position", i), cursor = i ? "ns-resize" : "ew-resize";
+      p.rect(a - (i ? 7 : 11), b - (i ? 11 : 7), i ? 14 : 22, i ? 22 : 14, { fill: "handle", radius: 3, onDrag, cursor });
+      p.path(i ? `M${a - 4} ${b}h8` : `M${a} ${b - 4}v8`, { stroke: "bright", width: 2 });
+      p.circle(a, b, 12, { onDrag, cursor });
+    }
+    dial(p, hub);
+    sample(p, origin, hub, transform, scale, rotation, pivot, zoom);
+    const onDrag = pin(transform, result, slide("pivot"), unit);
+    p.circle(x, y, 9, { fill: "brass", lift: 1 });
+    handle(p, hub, { cross: true, onDrag });
+    p.circle(x, y, 11, { onDrag, cursor: "crosshair" });
+  }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });
 }

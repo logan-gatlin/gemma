@@ -1,5 +1,7 @@
-import { choice, input, node, output, transform, transforms, ui, union, vector, type Kind, type Transform, setting, typeOf } from "@gemma/core";
-import { spaces } from "@gemma/core/internal.ts";
+import { all, choice, input, node, output, transform, transforms, union, vector, type Kind, type Sets, type Transform, type Vector2, setting, typeOf } from "@gemma/core";
+import { spaces, vectors } from "@gemma/core/internal.ts";
+import { field, moved, plate, readout, row, type Pen } from "@gemma/ui";
+import { handle } from "@gemma/graphics/board.ts";
 import { depths } from "./placing.ts";
 import { project } from "./stage.ts";
 import { scope, type Point } from "./scope.ts";
@@ -24,6 +26,18 @@ const operand = ({ point, through, wired }: Asked & { readonly wired: boolean })
 
 const either = union(transform(2), transform(3));
 
+function arrow(p: Pen, from: Vector2, end: Vector2, stroke: string, normal: boolean, faint: boolean) {
+  const way = vectors.unit(vectors.minus(end, from));
+  if (!way) return;
+  const side: Vector2 = [-way[1], way[0]], look = { stroke, width: faint ? 1 : 2, opacity: faint ? 0.46 : 1 };
+  p.path([from, end], look);
+  const base = vectors.plus(end, way, -6);
+  p.path([vectors.plus(base, side, 3), end, vectors.plus(base, side, -3)], look);
+  if (!normal) return;
+  p.path([vectors.plus(from, side, 21), vectors.plus(from, side, -21)], look);
+  p.path([vectors.plus(from, way, 6), vectors.plus(vectors.plus(from, way, 6), side, 6), vectors.plus(from, side, 6)], { ...look, width: 1 });
+}
+
 export default node({
   name: "Apply Transform",
   description: "Carry a point, a direction or a normal through a transform, or back",
@@ -37,7 +51,6 @@ export default node({
     transform: input(either, null, "The move to carry it through."),
     point: input(union(vector(2), vector(3)), [0, 0, 0], "The point, direction or normal to carry."),
   },
-  types: {} as { data: { move: { unit: number; solid: boolean } } },
   outputs() {
     const point = typeOf("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(n => vector(n))) : vector(unique[0]), "What it becomes.") };
@@ -46,33 +59,44 @@ export default node({
     const point = operand({ point: given, through, wired: !!typeOf("point") });
     return { result: convert({ through, point, kind, to }) };
   },
-  actions: {
-    move({ start: { point }, dx, dy, moved, data: { unit, solid } }) {
-      if (!point) return {};
-      const [u, v] = solid ? project([1, 0, 0]) : [1, 0], sy = solid ? project([0, 1, 0])[1] : -1, across = dx / u;
-      return { point: [moved(point[0], across, unit), moved(point[1], (dy - across * v) / sy, unit), point[2] ?? 0] };
-    },
-  },
-  display(context) {
-    const { config, ports, error } = context;
-    const { kind, to } = config, through = ports.transform.value, wired = ports.point.connected;
-    const point = operand({ point: ports.point.value, through, wired }), value = context.outputs.result;
-    const solid = ports.transform.connected && depths(ports.transform.shape).includes(3) || wired && point?.length === 3;
-    const results = context.allOutputs.result, flat = to === ways[1] && !!through && !transforms.inverse(through);
-    const others = ports.point.all.map((point, i) => i === context.item ? null : [operand({ point, through, wired }), results[i]] as const)
-      .filter(pair => !!pair?.[0] && !!pair[1]).slice(0, 128) as (readonly [Point, Point])[];
-    const screen = scope({
-      frames: [], solid, kind, editable: !wired, faint: others.length,
-      before: [...others.map(([before]) => before), ...point ? [point] : []], after: [...others.map(([, after]) => after), ...value ? [value] : []],
-      result: value ?? undefined, count: solid ? 3 : 2, fault: error, note: flat ? "The scale is 0" : null,
+  display({ point: given, transform: through, kind, to }, { result }) {
+    const wired = !!typeOf("point"), shape = typeOf("transform"), point = operand({ point: given, through, wired });
+    const solid = !!shape && depths(shape).includes(3) || wired && point?.length === 3, vector = kind !== "Point";
+    const [inputs, outputs] = all<{ point: Point[] }, { result: Point[] }>();
+    const pairs: [Point, Point][] = [];
+    if (Array.isArray(inputs.point) && Array.isArray(outputs.result)) inputs.point.forEach((v, i) => {
+      if (pairs.length < 128 && i !== outputs.item && Array.isArray(v) && Array.isArray(outputs.result[i])) pairs.push([v, outputs.result[i]]);
     });
-    return [
-      ui.column([
-        ui.vector("point", solid ? ["X", "Y", "Z"] : ["X", "Y"], { step: kind === "Point" ? 1 : 0.01 }),
-        ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "result", at: screen.window }),
-      ], { gap: "joined" }),
-      ui.select("kind"),
-      ui.select("to"),
-    ];
+    const board = scope(solid, [...pairs.flat(), ...point ? [point] : [], ...result ? [result] : []], wired ? 0.1 : vector ? 0.5 : 50, (p, at, unit) => {
+      const zero = at([0, 0]);
+      const show = (a: Point, b: Point | null | undefined, faint: boolean) => {
+        const before = at(a), after = b && at(b), opacity = faint ? 0.5 : 1;
+        if (vector) {
+          arrow(p, zero, before, "hand", kind === "Normal", faint);
+          if (after) arrow(p, zero, after, "cable", kind === "Normal", faint);
+        } else if (after) p.path([before, after], { stroke: "#89bcb4", width: faint ? 1 : 1.6, opacity });
+        if (after && (!vector || !Math.hypot(...vectors.minus(after, zero)))) {
+          const same = Math.hypot(...vectors.minus(after, before)) < 8;
+          p.circle(...after, faint ? 2.5 : same ? 9 : 4, same && !faint ? { stroke: "cable", width: 1.6 } : { fill: "cable", opacity });
+        }
+        if (faint) p.circle(...before, 3, { stroke: "hand", width: 1.2, opacity });
+      };
+      pairs.forEach(([a, b]) => show(a, b, true));
+      if (!point) return;
+      show(point, result, false);
+      const [u, v] = solid ? project([1, 0, 0]) : [1, 0], sy = solid ? project([0, 1, 0])[1] : -1;
+      const onDrag: Sets = { point: ({ dx, dy }) => [
+        moved(point[0], dx / u, unit), moved(point[1], (dy - dx / u * v) / sy, unit), point[2] ?? given?.[2] ?? 0,
+      ] };
+      handle(p, at(point), { dot: "hand", onDrag });
+      p.circle(...at(point), 11, { onDrag, cursor: "grab" });
+    });
+    const step = vector ? 0.01 : 1;
+    return plate(
+      row(...["X", "Y", "Z"].slice(0, solid ? 3 : 2).map((label, i) => field("point." + i, { label, step }).width(solid ? 91 : 140))).ports({ input: "point" }),
+      board.ports({ input: "transform" }),
+      to === "To local" && through && !transforms.inverse(through) ? readout("× 0").ports({ output: "result" }) : field(">result", { label: "" }),
+      field("kind", { label: "" }), field("to", { label: "" }),
+    );
   },
 });

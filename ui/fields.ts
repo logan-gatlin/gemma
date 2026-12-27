@@ -25,7 +25,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     return screenOf(value) ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
   }
   function fitting(kinds: readonly Kind[], value: unknown) {
-    const fit = kinds.filter(({ type, length }) => Array.isArray(value) ? type === "vector" && length === value.length : type === typeof value);
+    const fit = kinds.filter(({ type, length, name }) => Array.isArray(value) ? type === "vector" && (name === "color" || length === value.length) : type === typeof value);
     return fit.length ? fit : kinds;
   }
   function spotOf(name: string) {
@@ -33,7 +33,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     return { ...place, name, at, kinds, value, sort: sortOf(kinds, value), driven: output || card.wired(key) || !card.held(key), port: output || Object.hasOwn(card.inputs, key) };
   }
   const onlyNamed = (name: string) => {
-    const { inputs, groups, members: grown, kind } = currentCard(), key = groups.includes(name) ? grown(name)[0] : name;
+    const { inputs, groups, group, kind } = currentCard(), key = groups.includes(name) ? group(name).members[0] : name;
     return !key || Object.hasOwn(inputs, key) && sortOf(members(kind(key)), null) === "screen";
   };
 
@@ -116,10 +116,10 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     });
   }
 
-  function row(name: string, options: Writing): Element {
-    const card = currentCard(), part = fieldFor(name, options), free = !card.wired(name) && card.held(name) && card.inputs[name] === "optional" && card.value(name) !== null;
+  function row(name: string, options: Writing, removable: boolean): Element {
+    const card = currentCard(), part = fieldFor(name, options);
     part.brings = { input: name };
-    if (!free) return part;
+    if (!removable || card.wired(name) || !card.held(name)) return part;
     const { make, label, part: own } = part.seat!, cross = 24;
     return elastic(usual, (width, height, printed) => {
       const made = make(width - cross, height, printed);
@@ -133,7 +133,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       part.brings = broughtBy(placeOf(name));
       return part;
     }
-    const rows = card.members(name).map(member => row(member, options));
+    const { members, min = 0 } = card.group(name), rows = members.map(member => row(member, options, members.length > min));
     if (!card.vacant.includes(name)) rows.push(elastic(usual, (width, height = line) => laid([], width, height), { brings: { input: name } }));
     return kit.column(...rows) as Element;
   }

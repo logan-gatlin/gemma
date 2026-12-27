@@ -32,12 +32,12 @@ function arranged(box: Element, build: (child: Element, i: number) => Data): Dat
   return made;
 }
 function unseen() {
-  const { inputs, groups, vacant, stray, members, shown } = currentCard();
+  const { inputs, groups, vacant, stray, group, shown } = currentCard();
   const open = (name: string) => !shown.has(name) && !vacant.includes(name) && !stray.includes(name) && !onlyNamed(name);
   if (!groups.length) return Object.keys(inputs).filter(open);
-  const grown = new Set(groups.flatMap(members));
+  const lists = groups.map(name => [name, group(name).members] as const), grown = new Set(lists.flatMap(([, members]) => members));
   return [...Object.keys(inputs).filter(name => !grown.has(name) && open(name)),
-    ...groups.flatMap(group => [group, ...members(group)].some(name => shown.has(name)) ? members(group).filter(open) : [group, ...members(group)].some(open) ? [group] : [])];
+    ...lists.flatMap(([name, members]) => [name, ...members].some(key => shown.has(key)) ? members.filter(open) : [name, ...members].some(open) ? [name] : [])];
 }
 const { kit, whole, standard } = (() => {
   const { linear } = gp, RING = 14, RAIL = 68, BARE = 38, HEAD = 32, MARGIN = 17, INK = "#292e32";

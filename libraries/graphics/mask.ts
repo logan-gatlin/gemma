@@ -1,4 +1,5 @@
-import { boolean, choice, input, instruments, node, output, texture, ui, type Picture, setting, typeOf } from "@gemma/core";
+import { boolean, choice, input, node, output, texture, setting, typeOf } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { levels, monitors } from "./monitor.ts";
 import { later, toneOf, tonesOf } from "./pass.ts";
 import { channels, laid } from "./pixels.ts";
@@ -35,13 +36,8 @@ export default node({
     if (mask === null || invert === null) return null;
     return { image: later(image, [mask], () => pass(code(toneOf(mask, colored), invert), { image, mask }).image) };
   },
-  display(context) {
-    const { image, mask } = context.ports, invert = instruments.sample(context, "invert") ?? false;
-    const view = (cutter: Picture) => instruments.faultOf(cutter) ? cutter : levels(cutter, (image.value ?? cutter), { ...context.config, invert });
-    return [
-      monitors(context, { image: image.value, mask: mask.value && view(mask.value) }),
-      ui.select("invert"),
-      ui.select("channel"),
-    ];
+  display({ image, mask, invert, channel }, last) {
+    const cut = mask && levels(mask, image ?? mask, { channel, invert: invert ?? false });
+    return plate(monitors(last.image, { image, mask: cut }), field("invert"), field("channel", { label: "" }));
   },
 });

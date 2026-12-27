@@ -512,22 +512,28 @@ mod tests {
             let port = json!({"name":key,"input":true,"toward":"left"});
             json!({"rides":true,"children":[{"port":port}]})
         };
-        let row = |key: &str| json!({"anchors":[{"input":key}]});
-        let [rings, rows] = [ring as fn(&str) -> Value, row].map(|part| ["a", "b", "c"].map(part));
+        let row = |key: &str| json!({"holds":"row", "anchors":[{"input":key}]});
+        let rings = ["a", "b", "c"].map(ring);
+        let rows = json!([row("a"), {"holds":"column", "children":[row("b"), row("c")]}]);
         let widgets: Vec<Widget> = serde_json::from_value(json!([{
             "type":"card", "root":{"children":rings}, "face":{"holds":"face", "children":rows}
         }]))
         .unwrap();
         let mut card = CardLayout::new(&spec, &widgets);
+        let mut centers = [px(0.); 3];
         card.resolve_nested(&spec, &|_, _| px(0.), |asked| {
             let square =
                 |top: f32, side: f32| Bounds::new(point(px(0.), px(top)), size(px(side), px(side)));
-            let mut top = 0.;
+            let mut top = BODY_TOP;
             let mut rects = HashMap::new();
-            for i in 0..3 {
-                let path = format!("~.{i}");
-                top += asked.pushes.get(&path).copied().unwrap_or_default();
-                rects.insert(path, square(top, 28.));
+            for (i, path) in ["~.0", "~.1.0", "~.1.1"].into_iter().enumerate() {
+                if i == 1 {
+                    top += asked.pushes.get("~.1").copied().unwrap_or_default();
+                }
+                top += asked.pushes.get(path).copied().unwrap_or_default();
+                let rect = square(top, 28.);
+                centers[i] = rect.center().y;
+                rects.insert(path.to_owned(), rect);
                 rects.insert(format!(".{i}"), square(0., 40.));
                 rects.insert(format!(".{i}.0"), square(0., 28.));
                 top += 35.;
@@ -536,10 +542,7 @@ mod tests {
             Found { size, rects }
         });
         let y = |i| card.ports.offset(true, i).y;
-        let parts = &card.widgets[0].children;
-        for (i, part) in parts.iter().enumerate() {
-            assert_eq!(y(i), part.bounds.center().y);
-        }
+        assert_eq!([y(0), y(1), y(2)], centers);
         assert!(y(1) - y(0) >= px(PORT_STEP) && y(2) - y(1) >= px(PORT_STEP));
     }
 

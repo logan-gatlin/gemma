@@ -207,9 +207,9 @@ impl Span {
                 top = top.max(above.last + above.foot + px(PORT_RADIUS) - next.first);
             }
         }
-        for (end, next) in self.ends.iter_mut().zip(row.ends) {
-            *end = next.map(|next| next.moved(top)).or(*end);
-        }
+        self.merge(Self {
+            ends: row.ends.map(|end| end.map(|end| end.moved(top))),
+        });
         top
     }
 }

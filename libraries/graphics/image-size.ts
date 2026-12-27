@@ -1,6 +1,7 @@
-import { gp, input, instruments, node, output, texture, ui, vector } from "@gemma/core";
+import { input, node, output, texture, vector } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
 
-const face = { width: 232, height: 150 }, room = { x: 14, y: 13, width: face.width - 78, height: face.height - 48 };
+const width = 232, height = 150, rule = { stroke: "quiet", width: 1.2 }, digits = { size: 16, color: "cable" };
 
 export default node({
   name: "Image Size",
@@ -13,20 +14,14 @@ export default node({
   inputs: { image: input(texture(), null, "The picture to measure.") },
   outputs: { size: output(vector(2), "The width and height of the picture, in pixels.") },
   execute: ({ image }) => image && { size: [image.width, image.height] },
-  display({ ports, outputs }) {
-    const size = outputs.size, frame = size && gp.fit(size, room);
-    return [ui.ports(instruments.picturePanel(ports.image.value, {
-      ...face, frame,
-      paint(p) {
-        if (!frame) return;
-        const { draw, path, text } = p, { low, mint } = instruments, [x, y, w, h] = frame.box;
-        const right = x + w, bottom = y + h, middle = x + w / 2, center = y + h / 2;
-        draw.rect(x, y, w, h, { stroke: instruments.ivory, strokeWidth: 1.4 });
-        path(`M${x} ${bottom + 5}v11M${right} ${bottom + 5}v11M${x} ${bottom + 10.5}H${right}`, low, 1.2);
-        path(`M${right + 5} ${y}h11M${right + 5} ${bottom}h11M${right + 10.5} ${y}V${bottom}`, low, 1.2);
-        text(String(size[0]), middle, bottom + 28, mint, 14, "middle");
-        text(String(size[1]), right + 21, center + 5, mint, 14, "start");
-      },
-    }), { input: "image", output: "size" })];
-  },
+  display: ({ image }, { size }) => plate(canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!image || !size) return p.show(null, 0, 0, width, height);
+    const [x, y, w, h] = p.show(image, 12, 11, width - 84, height - 50).box, right = x + w, bottom = y + h;
+    p.rect(x, y, w, h, { stroke: "bright", width: 1.4 });
+    p.path(`M${x} ${bottom + 5}v9M${right} ${bottom + 5}v9M${x} ${bottom + 9.5}H${right}`, rule);
+    p.path(`M${right + 5} ${y}h9M${right + 5} ${bottom}h9M${right + 9.5} ${y}V${bottom}`, rule);
+    p.show(String(size[0]), x + w / 2, bottom + 25, undefined, undefined, digits);
+    p.show(String(size[1]), right + 19, y + h / 2, undefined, undefined, { ...digits, align: "start" });
+  }).ports({ input: "image", output: "size" })),
 });

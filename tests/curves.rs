@@ -415,19 +415,27 @@ async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
     let engine = engine("color-wheels").await;
     let card = json!({"nodes":{"card":{"kind":"color-wheels"}}});
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
-    let pull = |key, x, dx, fine| json!({"gesture":"drag","begin":dx == 0.,"data":{"key":key},"x":x,"y":56,"dx":dx,"dy":0,"fine":fine});
-    hand.act("turn", pull("shadows", 103., 0., 1.));
+    let (wheel, [x, y]) = &hand.grips("drag")[0];
+    hand.drag(wheel, [x + 47., *y], &[]);
     assert_eq!(*hand.setting("shadows"), json!([1, 0, 0]));
-    hand.act("turn", pull("shadows", 58., 0., 1.));
+    let wheel = &hand.grips("drag")[0].0;
+    hand.drag(wheel, [x + 2., *y], &[]);
     assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
     for fine in [1., 0.1] {
-        hand.act("turn", pull("shadows", 60., 0., fine));
-        assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
-        hand.act("turn", pull("shadows", 60., 2., fine));
-        assert_eq!(hand.setting("shadows")[1] == 1, fine == 1.);
+        let (grip, [x, y]) = &hand.grips("drag")[1];
+        for dx in [0., 2.] {
+            let event = json!({"gesture":"drag","begin":dx == 0.,"x":x + 4. + dx,"y":y,"dx":dx,"dy":0,"fine":fine});
+            hand.act(grip, event);
+            assert_eq!(hand.setting("shadows")[1] == 1, dx == 0. || fine == 1.);
+        }
     }
-    hand.act("slide", pull("middleLevel", 102.5, 0., 1.));
-    assert_eq!(*hand.setting("middleLevel"), 0.5);
-    hand.act("slide", pull("middleLevel", 74., 0., 1.));
-    assert_eq!(*hand.setting("middleLevel"), 0);
+    hand.set(json!({"shadows":[1,1,1,0.25]}));
+    let (grip, at) = &hand.grips("drag")[1];
+    hand.drag(grip, *at, &[[50., 0.]]);
+    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0, 0.25]));
+    for (x, level) in [(103.5, 0.5), (74., 0.)] {
+        let slider = &hand.grips("drag")[6].0;
+        hand.drag(slider, [x, 15.], &[]);
+        assert_eq!(*hand.setting("middleLevel"), level);
+    }
 }

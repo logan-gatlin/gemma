@@ -1,4 +1,5 @@
-import { choice, input, node, number, output, texture, ui, setting } from "@gemma/core";
+import { choice, input, node, number, output, texture, setting } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { keysOf } from "@gemma/core/internal.ts";
 import { monitors } from "./monitor.ts";
 import { laid } from "./pixels.ts";
@@ -89,12 +90,7 @@ export default node({
     if (opacity === null) return null;
     return pass(code(mode), { foreground, background, opacity });
   },
-  display(context) {
-    const { foreground, background } = context.ports;
-    return [
-      monitors(context, { foreground: foreground.value, background: background.value }, 251),
-      ui.number("opacity"),
-      ui.select("mode"),
-    ];
+  display({ foreground, background }, { image }) {
+    return plate(monitors(image, { foreground, background }, 251), field("opacity"), field("mode", { label: "" }));
   },
 });

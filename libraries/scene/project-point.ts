@@ -1,13 +1,15 @@
-import { boolean, glance, gp, input, instruments, node, number, output, texture, ui, vector, type Picture, type Tools, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { all, boolean, glance, gp, input, node, number, output, texture, vector, type Picture, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { pixelsAs } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { place, positionOf } from "@gemma/motion/elements.ts";
-import { finder, finderSize, mount, type Mounted } from "./panels.ts";
+import { canvas, field, plate, readout, type Pen } from "@gemma/ui";
+import { extent } from "@gemma/graphics/size.ts";
+import { finder, width, height } from "./finder.ts";
+import { mount, type Mounted } from "./panels.ts";
 import { cameraShape, covered, mapFits, project, scaleAt, viewOf, type View } from "./view.ts";
 
 interface Seen { readonly position: Vector2; readonly depth: number; readonly state: keyof typeof states }
-const { width, height: glass } = finderSize, line = instruments.jack;
 const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
@@ -32,7 +34,7 @@ const judged = (camera: View, point: Vector3, visible: boolean | null): Seen => 
   return seen.state === "visible" && visible === false ? { ...seen, state: "hidden" } : seen;
 };
 
-function relief({ draw }: Tools, camera: View, depthMap: Picture, { left, top, w, h }: Mounted) {
+function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mounted) {
   const map = glance(depthMap), { width, height } = depthMap, { frame } = camera;
   if (!map) return;
   const depths = pixelsAs(map, "r32f");
@@ -77,15 +79,15 @@ function relief({ draw }: Tools, camera: View, depthMap: Picture, { left, top, w
       shade = next;
     }
   }
-  paths.forEach((d, i) => d && draw.path(d, { fill: shades[i] }));
+  paths.forEach((d, i) => d && p.path(d, shades[i]));
 }
 
-function mark(p: Tools, camera: View, seen: readonly Seen[], size: number) {
-  const { draw, path } = p, { at } = mount(camera, { x: 0, y: 0, width, height: glass }), cx = width / 2, cy = glass / 2;
+function mark(p: Pen, { at }: Mounted, seen: readonly Seen[], size: number) {
+  const cx = width / 2, cy = height / 2;
   const marks = { visible: "", hidden: "", away: "", arrow: "" }, step = Math.max(1, Math.ceil(seen.length / 600));
   for (let i = 0; i < seen.length; i += step) {
     const { position, state } = seen[i], [x, y] = at(position), dx = x - cx, dy = y - cy;
-    const reach = Math.min((width / 2 - 8) / Math.abs(dx), (glass / 2 - 8) / Math.abs(dy));
+    const reach = Math.min((width / 2 - 8) / Math.abs(dx), (height / 2 - 8) / Math.abs(dy));
     if (reach < 1) {
       const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip: Vector2 = [cx + dx * reach, cy + dy * reach];
       const corner = (side: number): Vector2 => [tip[0] - 7 * ux - side * 4 * uy, tip[1] - 7 * uy + side * 4 * ux];
@@ -95,33 +97,13 @@ function mark(p: Tools, camera: View, seen: readonly Seen[], size: number) {
       marks[state === "visible" || state === "hidden" ? state : "away"] += gp.oval([x, y], r);
     }
   }
-  if (marks.away) draw.path(marks.away, { fill: "#9fb1b1" });
-  if (marks.arrow) draw.path(marks.arrow, { fill: instruments.amber });
-  if (marks.hidden) path(marks.hidden, "#0c1517", 3.4), path(marks.hidden, instruments.ivory, 1.4);
-  if (marks.visible) path(marks.visible, "#0c1517", 2.4, "#0c1517"), draw.path(marks.visible, { fill: instruments.mint });
-}
-
-function ring({ draw }: Tools, camera: View, { position }: Seen) {
-  const [x, y] = mount(camera, { x: 0, y: 0, width, height: glass }).at(position);
-  draw.circle(x, y, 8, { stroke: "#0c1517", strokeWidth: 3.4 });
-  draw.circle(x, y, 8, { stroke: instruments.ivory, strokeWidth: 1.4 });
-}
-
-function register(p: Tools, camera: View | null, seen: Seen | null, verdict: string | undefined) {
-  const { mint, low, dim } = instruments, right = width - 12, left = 12;
-  p.well(0, 0, width, 3 * line);
-  p.path(`M${left} ${line}H${right}M${left} ${2 * line}H${right}`, instruments.grid, 1);
-  const y = (row: number) => (row + 0.5) * line, word = (row: number, text: string, color = text === "—" ? dim : low) => p.text(text, right, y(row) + 5, color, 14, "end", right - left);
-  if (!camera || !seen) return [0, 1].forEach(row => word(row, "—")), p.lamp(null, left + 8, y(2), 6), word(2, verdict ?? "—");
-  const { position, depth, state } = seen;
-  fromMiddle(camera, position).forEach((n, i, peers) => {
-    const half = (right - left) / 2, inset = i ? 10 : 0;
-    p.number(n, { x: left + i * half + inset, y: y(0), width: half - inset, label: "XY"[i], size: 15, digits: 5, peers });
-  });
-  p.number(depth, { x: left, y: y(1), width: right - left, size: 15, digits: 8 });
-  const on = state === "visible";
-  p.lamp(verdict ? null : on, left + 8, y(2), 6);
-  word(2, verdict ?? states[state], on && !verdict ? mint : undefined);
+  if (marks.away) p.path(marks.away, "quiet");
+  if (marks.arrow) p.path(marks.arrow, "hand");
+  if (marks.hidden) {
+    p.path(marks.hidden, { stroke: "#0c1517", width: 3.4 });
+    p.path(marks.hidden, { stroke: "bright", width: 1.4 });
+  }
+  if (marks.visible) p.path(marks.visible, { stroke: "#0c1517", width: 1.4, fill: "cable" });
 }
 
 export default node({
@@ -150,33 +132,37 @@ export default node({
     const camera = viewOf(given), clear = isClear(camera, depthMap, depthMargin), { position, depth, state } = survey(camera, point, clear ? depthMap : null, depthMargin);
     return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
-  display(context) {
-    const { ports, outputs, allOutputs, item } = context, mapped = ports.depthMap.connected, camera = ports.camera.value && viewOf(ports.camera.value), point = positionOf(ports.place.value);
-    const depthMap = mapped ? ports.depthMap.value : undefined, margin = instruments.sample(context, "depthMargin");
-    const clear = camera !== null && isClear(camera, depthMap, margin), seen = camera !== null && point !== null ? judged(camera, point, outputs.visible) : null;
-    const verdict = !camera || clear ? undefined : !depthMap || margin === null ? "—" : "Wrong map shape";
-
-    const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
-      finder(p, camera, { width, height: glass },
-        view => clear && camera && depthMap && relief(p, camera, depthMap, view));
-      if (!camera) return;
-      const visible = allOutputs.visible;
-      const others = ports.place.all.flatMap((place, i) => {
-        const point = i === item ? null : positionOf(place);
-        return point ? [judged(camera, point, visible[i])] : [];
+  display({ camera: given, place, depthMap, depthMargin }, { visible }) {
+    const mapped = !!typeOf("depthMap"), camera = given && viewOf(given), point = positionOf(place);
+    const clear = camera && (!mapped || isClear(camera, depthMap, depthMargin ?? null));
+    const seen = camera && point && judged(camera, point, visible ?? null);
+    const [inputs, outputs] = all<{ place: unknown[] }, { visible: (boolean | null)[] }>();
+    const view = canvas(width, height, p => {
+      if (!camera) return finder(p, null);
+      const frame = mount(camera, { width, height });
+      finder(p, camera, () => {
+        if (clear && depthMap) relief(p, camera, depthMap, frame);
       });
-      mark(p, camera, others, 1);
-      if (seen) mark(p, camera, [seen], 1.35);
-      if (seen && others.length) ring(p, camera, seen);
-    }));
-    const results = instruments.face(width, 3 * line, p => register(p, camera, seen, verdict));
-    return [
-      instruments.mount(view, { camera: (glass - line) / 2, place: (glass + line) / 2 }),
-      instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
-      ui.column([
-        ui.ports(ui.readout(instruments.extent(ports.depthMap.value, true)), { input: "depthMap" }),
-        ui.number("depthMargin", { min: 0 }),
-      ]),
-    ];
+      const others = Array.isArray(outputs.visible) && Array.isArray(inputs.place) ? inputs.place.flatMap((place, i) => {
+        const at = i === outputs.item ? null : positionOf(place);
+        return at ? [judged(camera, at, outputs.visible[i])] : [];
+      }) : [];
+      mark(p, frame, others, 1);
+      if (!seen) return;
+      mark(p, frame, [seen], 1.35);
+      if (others.length) {
+        const at = frame.at(seen.position);
+        p.circle(...at, 8, { stroke: "#0c1517", width: 3.4 });
+        p.circle(...at, 8, { stroke: "bright", width: 1.4 });
+      }
+    });
+    const state = seen && clear ? states[seen.state] : camera && !clear && depthMap && depthMargin !== null ? "Wrong map shape" : null;
+    return plate(
+      view.ports({ input: "camera", at: 0.3 }).ports({ input: "place", at: 0.7 }),
+      field(">position", { label: "" }), field(">depth", { label: "" }),
+      readout(state, { color: visible ? "cable" : "quiet" }).ports({ output: "visible" }),
+      mapped && readout(extent(depthMap)).ports({ input: "depthMap" }),
+      mapped && field("depthMargin", { min: 0 }),
+    );
   },
 });

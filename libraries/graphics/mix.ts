@@ -1,9 +1,10 @@
-import { array, color, gp, input, instruments, node, number, output, ui, type Color, type Gradient, type Kind, type Shadow, type Table, type Vector4, setting, any, optional } from "@gemma/core";
+import { any, array, color, input, node, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
 import { mustMatch } from "@gemma/core/internal.ts";
-import { rgba, rgbaColor } from "./stops.ts";
+import { canvas, column, moved, plate, screen, type Look } from "@gemma/ui";
+import { rgba, rgbaColor, tint } from "./stops.ts";
 
 const { max, min } = Math;
-const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
+const width = 292, left = 76, span = 132, percent = number({ min: 0, max: 1, unit: "%" });
 
 function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly string[], weights: Table<number>, wired?: readonly (number | null)[] | null) {
   if (wired) mustMatch(["Weights", "Color"], wired, colors);
@@ -13,28 +14,8 @@ function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly
   return known.map(n => n === null ? null : total ? n / total : even);
 }
 
-function lamp(value: unknown) {
-  const { colorHex, low, tint } = instruments, { linear } = gp, color = colorHex(value);
-  return ui.fixed(width, height, instruments.face(width, height, p => {
-    const { draw, line } = p;
-    const ring = (inset: number, fill: string | Gradient, shadow?: Shadow, ends = ear, lift = 0) => draw.rect(x - w + ends + inset, y - h + inset - lift,
-      2 * (w - ends - inset), 2 * (h - inset), { radius: 13 - inset, fill, ...(shadow ? { shadow } : {}) });
-    const glow = color ? max(...[1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))) / 255 : 0;
-    ring(0, "#20272a", p.cast(1.6), 0);
-    ring(0.7, linear("#fbfcf9", "#7c888c"), undefined, 0);
-    for (const side of [-1, 1]) p.screw(x + side * (w - 11.5), y, 5);
-    ring(5, linear("#4d585c", "#e4e9e8"));
-    ring(6.2, "#07090a");
-    ring(7.4, color ? tint(color, -0.22) : linear("#1c2729", "#465757"), glow ? { blur: 8 * glow, color: color + "b0" } : undefined);
-    if (!color) return line(x - 9, y, x + 9, y, low, 2);
-    ring(8.5, color, undefined, ear, 1);
-    draw.rect(x - w + 34, y - h + 12, 2 * w - 68, 4, { radius: 2, fill: "#ffffff40" });
-  }));
-}
-
 export default node({
   name: "Mix",
-  types: {} as { data: { fade: number } },
   settings: {
     faders: setting(any() as Kind<Table<number>>, {}, "", { check(weights) { if (!Object.values(weights).every(n => n >= 0 && n < Infinity)) throw "Every weight is at least 0"; } }),
   },
@@ -59,34 +40,31 @@ export default node({
     const mixed: Vector4 = [r / whole, g / whole, b / whole, alpha];
     return { mixed };
   },
-  actions: {
-    fade({ start, names: { color: names }, data: at, dx, moved }) {
-      const weights = start.faders, shares = sharesOf(Object.values(start.color), names, weights), held = shares[at];
-      if (!dx || held === null) return {};
-      const share = moved(held, dx, 1 / instruments.faderTravel, { min: 0, max: 1 }), rest = 1 - held, others = shares.filter(n => n !== null).length - 1;
-      return { faders: Object.fromEntries(shares.map((old, i) => [names[i], old === null ? weights[names[i]] ?? 1
-        : i === at ? share : (1 - share) * (rest ? old / rest : 1 / others)])) };
-    },
-  },
-  display(context) {
-    const { ports, outputs, config } = context, names = ports.color.map(({ name }) => name), { connected: wired, value: weights } = ports.weights;
-    const colors = ports.color.map(({ value }) => value);
-    const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, config.faders, weights) : [];
-    const { numberText, colorHex } = instruments, known = shares.filter(share => share != null).length;
-    const rows = names.map((name, i) => {
-      const share = shares[i] ?? undefined;
-      return ui.ports(instruments.fader({
-        at: share, text: numberText(share ?? 0, { format: "percentage", places: 0 }), live: wired, off: !share, mark: known && 1 / known,
-        meter({ draw }, { x, w, meter }) {
-          draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[i]) ?? "#2b3d41" });
-        },
-        drag: known > 1 && share !== undefined ? ui.action("fade", i) : undefined,
-      }), { input: name });
-    });
-    return [
-      ui.column([...rows, ui.ports(instruments.fader({}), { input: "color" })], { gap: "joined" }),
-      ui.ports(lamp(names.length ? outputs.mixed : null), { input: "weights", ...names.length ? { output: "mixed" } : {} }),
-    ];
+  display({ color, faders, weights }, { mixed }) {
+    const names = Object.keys(color), colors = Object.values(color), wired = !!typeOf("weights");
+    const shares = !wired || weights?.length === names.length ? sharesOf(colors, names, faders, weights) : [];
+    const known = shares.filter(share => share != null).length;
+    const rows = names.map((name, i) => canvas(width, 42, p => {
+      const share = shares[i], local = !typeOf(name), editable = known > 1 && !wired;
+      p.rect(0, 0, width, 42, "glass");
+      p.show(colors[i], 6, 5, local ? 32 : 54, 32, { type: name });
+      if (local) p.show("×", 40, 7, 22, 28, { fill: "key", onPress: { [name]: undefined } });
+      p.rect(left - 2, 15, span + 4, 6, { fill: "hole", radius: 3 });
+      if (share == null) return;
+      const change = (part: number) => Object.fromEntries(shares.map((old, k) => [names[k], old === null ? faders[names[k]] ?? 1
+        : k === i ? part : (1 - part) * (share < 1 ? old / (1 - share) : 1 / (known - 1))]));
+      const at = left + span * share, equal = 1 / known;
+      p.path(`M${left + span * equal} 26v7`, { stroke: "quiet", width: 1.5 });
+      if (editable) {
+        const grip = { cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, { min: 0, max: 1, stops: [equal] })) : undefined } } satisfies Look;
+        p.rect(left - 12, 0, span + 24, 42, grip);
+        p.rect(at - 9, 4, 18, 28, { ...grip, fill: "handle", radius: 4 });
+        p.path(`M${at} 9v18`, { stroke: "bright", width: 2 });
+      } else p.path([[left, 18], [at, 18]], { stroke: "cable", width: 3 });
+      p.show(share, 222, 6, 64, 30, editable ? { id: name, type: percent, onPress: { faders: ({ value }) => change(value) } } : { unit: "%", color: "cable" });
+    }).ports({ input: name }));
+    const add = canvas(width, 30, p => p.show("+", 0, 0, width, 30, { fill: "key", size: 20, onPress: { color: tint(names.length) } }));
+    return plate(column(...rows, add.ports({ input: "color" })), screen(mixed, { width, height: 62 }).ports({ input: "weights", output: "mixed" }));
   },
   description: "Mix colors by their weights",
   tags: ["blend", "weights", "average", "vector", "color", "alpha", "rgba", "halfway"],
