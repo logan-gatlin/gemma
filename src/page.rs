@@ -110,10 +110,11 @@ struct Made {
     lacks: BTreeMap<String, Vec<(String, String)>>,
     plains: BTreeMap<String, Noted>,
     broken: BTreeMap<String, String>,
+    unfit: Vec<String>,
 }
 
-fn perhaps(shape: &Shape) -> bool {
-    shape.is_picture() || matches!(shape, Shape::Any)
+fn unfit(node: &str, port: &str) -> Failure {
+    format!("{node}.{port} is not a picture.").into()
 }
 
 fn drawn<'a>(interfaces: &'a Interfaces, node: &str) -> Option<&'a String> {
@@ -128,7 +129,7 @@ pub fn picture(graph: &Graph, interfaces: &Interfaces) -> Result<Option<Endpoint
         let node = graph.nodes.iter().find(|node| node.id == wire.to.node)?;
         let from = routes.source(&wire.from).filter(|_| node.kind == SCREEN)?;
         let shape = interfaces.get(&from.node)?.outputs.get(&from.port)?;
-        perhaps(shape).then(|| from.clone())
+        shape.may_be_picture().then(|| from.clone())
     });
     if screen.is_some() {
         return Ok(screen);
@@ -427,15 +428,15 @@ fn scene(
     }
     if from.port.is_empty() {
         let mut outputs = interfaces[&from.node].outputs.iter();
-        let unsure = || Some(outputs.find(|(_, shape)| perhaps(shape))?.0);
+        let unsure = || Some(outputs.find(|(_, shape)| shape.may_be_picture())?.0);
         from.port = drawn(&interfaces, &from.node)
             .or_else(unsure)
             .ok_or_else(|| format!("{} gives no picture.", from.node))?
             .clone();
     }
     let shape = interfaces[&from.node].outputs.get(&from.port);
-    if !shape.is_some_and(perhaps) {
-        return Err(format!("{}.{} is not a picture.", from.node, from.port).into());
+    if !shape.is_some_and(Shape::may_be_picture) {
+        return Err(unfit(&from.node, &from.port));
     }
     let (recorded, more) = record(&mut engine, &graph, folder)?;
     notes.extend(more);
@@ -553,6 +554,9 @@ fn make(
     };
     let mut made = pack(&order, Kit::shipped(), folder)?;
     for scene in &mut scenes {
+        if made.unfit.contains(&scene.name) {
+            return Err(unfit(&scene.shown.0, &scene.shown.1));
+        }
         let faults = made.faults.remove(&scene.name).unwrap_or_default();
         let lacks = made.lacks.remove(&scene.name).unwrap_or_default();
         let whole = lacks.is_empty();
@@ -1297,6 +1301,9 @@ mod tests {
             ("say", "write('channel:Height', 7); return { value: 0 };"),
             ("count", "return { value: (last.value ?? 0) + 1 };"),
             ("boom", "throw 'Boom';"),
+            ("wait", "return { value: read('channel:Late') ?? 2 };"),
+            ("scroll", "return { value: read('page:Scroll') ? 1 : 3 };"),
+            ("file", "return { value: read('floor.txt').length };"),
         ];
         for (kind, work) in own {
             let code = format!(
@@ -1311,12 +1318,24 @@ mod tests {
             inputs: { floor: input(number(), 0), progress: input(number(), 0) },
             execute({ floor }) { record(() => new Uint8Array([floor])); return {}; } });";
         fs::write(home.path().join("nodes/keep.ts"), keep).unwrap();
-        let keep = |floor: &str| json!({"kind": "keep", "inputs": {"floor": floor, "progress": "half.value"}});
+        let torn = keep.replace("new Uint8Array([floor])", "{ throw 'Torn'; }");
+        fs::write(home.path().join("nodes/torn.ts"), torn).unwrap();
+        fs::write(home.path().join("floor.txt"), "four").unwrap();
+        let late = "import { address, node, setting, write } from '@gemma/core';
+            export default node({ name: 'Late', outputs: {},
+            settings: { to: setting(address('channel:', { save: true }), 'channel:Late') },
+            execute({ to }) { if (performance.now() >= 100) write(to, 0); return {}; } });";
+        fs::write(home.path().join("nodes/late.ts"), late).unwrap();
+        let kept = |kind: &str, floor: &str| json!({"kind": kind, "inputs": {"floor": floor, "progress": "half.value"}});
+        let keep = |floor: &str| kept("keep", floor);
         let cards = json!({"nodes": {
             "half": {"kind": "@gemma/basics#number"},
             "hear": {"kind": "hear"}, "count": {"kind": "count"}, "boom": {"kind": "boom"},
             "heard": keep("hear.value"), "counted": keep("count.value"), "broken": keep("boom.value"),
-            "say": {"kind": "say"},
+            "wait": {"kind": "wait"}, "scroll": {"kind": "scroll"}, "file": {"kind": "file"},
+            "waited": keep("wait.value"), "scrolled": keep("scroll.value"), "measured": keep("file.value"),
+            "torn": kept("torn", "hear.value"),
+            "say": {"kind": "say"}, "late": {"kind": "late"},
         }});
         fs::write(home.path().join("workspace.json"), cards.to_string()).unwrap();
         let subject = subject(home.path().to_str().unwrap(), Duration::ZERO).unwrap();
@@ -1330,13 +1349,16 @@ mod tests {
         let recorded = recorded
             .iter()
             .map(|(id, file)| (id.as_str(), fs::read(file).unwrap()));
-        assert_eq!(recorded.collect::<Vec<_>>(), [("heard", vec![7])]);
+        assert_eq!(
+            recorded.collect::<Vec<_>>(),
+            [("heard", vec![7]), ("measured", vec![4])]
+        );
         let mut cards: Vec<_> = notes
             .iter()
             .filter_map(|note| note.card.as_deref())
             .collect();
         cards.sort_unstable();
-        assert_eq!(cards, ["boom", "counted"]);
+        assert_eq!(cards, ["boom", "counted", "scrolled", "torn", "waited"]);
     }
 
     #[test]

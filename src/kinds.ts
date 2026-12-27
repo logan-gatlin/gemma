@@ -502,10 +502,10 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
     }
     for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
-    const texts = channels.length ? ["description", "icon", "category"].filter(key => {
+    const texts = ["description", "icon", "category"].filter(key => {
       const kind = own(slots, key)?.kind, { type, address } = kind?.optional ?? kind ?? {};
       return type === "string" && address === undefined;
-    }) : [];
+    });
     return { channels: channels.length ? Object.fromEntries(channels) : undefined, texts: texts.length ? texts : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 

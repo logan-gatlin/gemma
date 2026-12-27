@@ -559,6 +559,15 @@ export default (api: Surroundings) => {
     return sources;
   }
 
+  function likely(files: ReadonlyMap<string, string> | undefined, plan: Iterable<Step>) {
+    const heard = (name: string) => is(name) && !!files && (files.has(prefix) || files.has(name));
+    return Iterator.from(plan).filter(({ id, settings, entry: { interface: { channels, unused } } }) =>
+      Object.entries(channels ?? {}).some(([key, send]) => {
+        const address = settings?.[key];
+        return send && !unused?.includes(key) && typeof address === "string" && heard(unescapeName(address));
+      }) || [latest, writing].some(sent => sent.get(id)?.keys().some(heard))).map(({ id }) => id);
+  }
+
   return {
     begin, within, finish, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
     released,
@@ -580,7 +589,7 @@ export default (api: Surroundings) => {
         if (spot.every((part, i) => part === winner[i])) released.set(key, { id: spot[0], fault });
       }
     },
-    winner, fits, stale,
+    winner, fits, stale, likely,
     claims(name: string) {
       const table = band(), group = table.get(name);
       if (!name.startsWith("midi:")) return group ? [group] : [];

@@ -154,7 +154,7 @@ export default (given: Given) => {
 
   const stepOf = (id: string, asked = id) => graph.live.plan.get(id) ?? fail(asked, "unknown node " + id);
 
-  function upstream(plan: Plan, roots: readonly string[], required?: Map<string, string | undefined>) {
+  function upstream(plan: Plan, roots: readonly string[], required?: Map<string, string | undefined>, likely = false) {
     const needed = new Set(roots);
     for (const root of roots) required?.set(root, undefined);
     for (const id of needed) {
@@ -164,6 +164,7 @@ export default (given: Given) => {
         if (required && !required.has(from.node)) required.set(from.node, undefined);
       }
       for (const sender of addresses.senders(id, required)) needed.add(sender);
+      if (likely) for (const sender of addresses.likely(id, plan.values())) needed.add(sender);
     }
     return needed;
   }
@@ -376,19 +377,19 @@ export default (given: Given) => {
     }
   }
 
+  const isAlwaysTheSame = (step: Step | undefined, { timed, files }: Partial<Sample>) =>
+    !step || !step.held.length && !step.media.remembers && !step.media.stores && !timed && !addresses.changes(files);
+
   function recordings() {
     const { plan, state: { samples, observed = samples } } = exported(), seenOf = (id: string): Partial<Sample> => observed.get(id) ?? {};
     return plan.values().filter(({ def, wired }) => !!def.ahead && wired.has(def.ahead)).map(({ id, def, wires }) => {
       const failed = new Map<string, string | undefined>();
-      const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node), failed);
+      const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node), failed, true);
       for (const from of [...behind, id]) {
         const fault = failed.get(from) ?? seenOf(from).fault;
         if (fault) return [id, from, fault];
       }
-      const moves = [...behind].find(id => {
-        const step = plan.get(id);
-        return step && (step.held.length || step.media.remembers || step.media.stores || seenOf(id).timed || radio.stale(seenOf(id).files));
-      });
+      const moves = [...behind].find(id => !isAlwaysTheSame(plan.get(id), seenOf(id)));
       return [id, seenOf(id).recorded ? moves ?? null : id, null];
     }).toArray();
   }
@@ -867,7 +868,10 @@ export default (given: Given) => {
       case "hang": return hang(arg, config, values, extra);
       case "rest": return graphics("pass.ts").rest();
       case "held": return graphics("pass.ts").budget.taken;
-      case "gave": return (graph.live.state.observed ?? graph.live.state.samples).get(arg)?.value?.[config] ?? null;
+      case "draws": {
+        const value = first((graph.live.state.observed ?? graph.live.state.samples).get(arg)?.value?.[config]) ?? null;
+        return value === null ? null : isPicture(value);
+      }
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg, config);
       case "check": return JSON.stringify(checked(arg, config, values));

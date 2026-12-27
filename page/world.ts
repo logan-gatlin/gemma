@@ -169,7 +169,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
       rest() { ask(["rest"]); },
       get lit() { return hung.lit; },
       get held() { return ask(["held"]) as number; },
-      gave(id: string, port: string) { return ask(["gave", id, port]); },
+      get draws() { return ask(["draws", ...shown]) as boolean | null; },
       get faults(): Table<string> { return JSON.parse(ask(["faults"]) as string); },
     };
   };

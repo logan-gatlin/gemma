@@ -371,7 +371,7 @@ export type Order =
   | Call<"reset", [picks: readonly number[]]>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"check", Taken<"checked">>
   | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
-  | Call<"disable", [id: string, display: boolean]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "gave", [id: string, port: string]> | Call<"photo", [pose: number]>
+  | Call<"disable", [id: string, display: boolean]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>

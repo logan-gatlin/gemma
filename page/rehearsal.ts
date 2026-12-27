@@ -9,7 +9,7 @@ import type { Asset } from "./shims.ts";
 import { worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
 
 type Port = readonly [node: string, port: string];
-interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
+interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly draws: boolean | null; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 const keys = ["Space", "Enter", ...["Up", "Down", "Left", "Right"].map(way => `Arrow${way}`), ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(letter => `Key${letter}`), ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
@@ -42,7 +42,9 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     if (!seen) reads.set(id, seen = new Set());
     for (const path of paths) seen.add(path);
   }
-  const pictures = scene.live[1].flatMap(({ id, interface: { outputs } }) => Object.keys(outputs).filter(port => isPicture(outputs[port])).map((port): Port => [id, port]));
+  const [node, port] = scene.shown;
+  const pictures = scene.live[1].flatMap(({ id, interface: { outputs } }) => Object.keys(outputs).filter(name => isPicture(outputs[name]) || id === node && name === port).map((name): Port => [id, name]));
+  let draws: boolean | null = null;
   async function play(world: World, onto: Canvas, whole: boolean) {
     await world.awake();
     for (let tick = 0; tick < (whole ? 600 : 12); tick++) {
@@ -54,6 +56,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
         if (tick === 420 || tick === 432) world.touch("key:", tick === 420 ? keys : []);
       }
       await world.advance((tick + 0.5) / world.hz, true);
+      if (!draws) draws = world.draws ?? draws;
       if (!whole) world.hang(onto);
       else {
         if (tick % 12 < 2) for (const picture of pictures) {
@@ -80,5 +83,5 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }
   const { told: shaders, lacks: faults } = await noted("bgra8unorm"), { told: plain, broke, lacks, codes } = await noted("rgba8unorm", { maxStorageBuffersInFragmentStage: 0 });
-  return { devices, audible: plays, faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
+  return { devices, draws, audible: plays, faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
 };

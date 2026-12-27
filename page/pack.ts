@@ -173,7 +173,7 @@ export const rehearse = rehearsal({ nodes, helpers });`, [local, packed], { form
   return rehearse;
 }
 
-const written = new Map<string, string | Uint8Array>(), faults: Record<string, readonly (readonly [node: string, said: string])[]> = {}, lacks: typeof faults = {}, plains: Record<string, Told> = {}, broken: Record<string, string> = {}, plans: (readonly [name: string, plan: Plan])[] = [], tooMany = "This graphics card takes only";
+const written = new Map<string, string | Uint8Array>(), faults: Record<string, readonly (readonly [node: string, said: string])[]> = {}, lacks: typeof faults = {}, plains: Record<string, Told> = {}, broken: Record<string, string> = {}, unfit: string[] = [], plans: (readonly [name: string, plan: Plan])[] = [], tooMany = "This graphics card takes only";
 const under = (path: string, folder: string) => path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 const kept = (name: string, bytes: string | Uint8Array) => {
   const end = extname(name), file = `${basename(name, end)}-${hashed(bytes)}${end}`;
@@ -306,11 +306,12 @@ for (const { kept: chosen, ...task } of allScenes) {
   };
   const trial: Scene = { ...task, live: [ids, all, hz] };
   const takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))]));
-  const { faults: trialFaults, devices } = await follow((path, whole) => {
+  const { faults: trialFaults, devices, draws } = await follow((path, whole) => {
     if (cache.has(path)) return cache.get(path);
     const bytes = asset(path, root, whole);
     return Buffer.isBuffer(bytes) ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes;
   }, woven, decode, trial, takes, sounds(root), using);
+  if (draws === false) unfit.push(task.name);
   const nodes = new Map(all.map(step => [step.id, step]));
   for (const id of roots) {
     for (const source of Object.values(nodes.get(id)?.sources ?? {})) roots.add(source.node);
@@ -395,4 +396,4 @@ for (const [file, name] of copies) if (!written.has(name)) {
   sizes.push([name, statSync(file).size]);
   written.set(name, "");
 }
-process.stdout.write(quoted({ sizes, faults, lacks, plains, broken }) + "\n", () => process.exit());
+process.stdout.write(quoted({ sizes, faults, lacks, plains, broken, unfit }) + "\n", () => process.exit());

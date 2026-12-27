@@ -975,6 +975,11 @@ export default (api: Surroundings) => {
 
   return {
     senders: (id: string, required?: Map<string, string | undefined>) => radio.senders(reads.get(id), required),
+    likely: (id: string, plan: Iterable<Step>) => radio.likely(reads.get(id), plan),
+    changes: (files?: ReadonlyMap<string, string>) => files?.entries().some(([key, stamp]) => {
+      const entry = entries.get(key);
+      return radio.is(key) ? !radio.fits(key, stamp) : samples.is(key) || !!entry && !local(entry);
+    }) ?? false,
     density: () => density, outside, radio, samples, mode: api.mode,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, pending, gather, reset,

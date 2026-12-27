@@ -1939,20 +1939,21 @@ impl CompiledGraph<'_> {
         self.engine.request(rest).map_err(Error::Execution)?;
         self.run_at(Duration::ZERO)?;
         self.run()?;
-        let mut ask = |request| self.engine.request(request).map_err(Error::Execution);
-        let found =
-            decode::<Vec<(String, Option<String>, Option<String>)>>(ask(json!(["recordings"]))?)?;
+        let found = self.engine.request(json!(["recordings"]));
+        let found: Vec<(String, Option<String>, Option<String>)> =
+            decode(found.map_err(Error::Execution)?)?;
         let taken = found.into_iter().map(|(id, stopped, fault)| {
             let taken = match stopped {
                 Some(by) => Err((by, fault)),
-                None => match ask(json!(["recording", id]))? {
-                    Response::Buffer { bytes, .. } => Ok(bytes),
-                    _ => return Err(Error::Runtime("Expected a recording".into())),
+                None => match self.engine.request(json!(["recording", id])) {
+                    Ok(Response::Buffer { bytes, .. }) => Ok(bytes),
+                    Ok(_) => Err((id.clone(), Some("It gave no recording.".into()))),
+                    Err(error) => Err((id.clone(), Some(error))),
                 },
             };
-            Ok((id, taken))
+            (id, taken)
         });
-        taken.collect()
+        Ok(taken.collect())
     }
 
     pub fn run(&mut self) -> Result<BTreeMap<String, Values>, Error> {

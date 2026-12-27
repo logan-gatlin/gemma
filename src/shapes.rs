@@ -87,6 +87,14 @@ impl Shape {
         }
     }
 
+    pub fn may_be_picture(&self) -> bool {
+        match self {
+            Self::Any | Self::One | Self::Texture { .. } => true,
+            Self::Union { union } => union.iter().any(Self::may_be_picture),
+            _ => false,
+        }
+    }
+
     pub(crate) fn unknown(&self) -> Self {
         match self {
             Self::One => Self::Any,
