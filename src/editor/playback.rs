@@ -295,7 +295,7 @@ impl Playback {
         };
     }
 
-    fn observe(&mut self, now: Instant, progress: Progress) {
+    fn observe(&mut self, now: Instant, hz: u32, progress: Progress) {
         gemma::profiler::count("ticks", progress.steps as u64);
         self.walked
             .fetch_add(progress.steps as u64, Ordering::Relaxed);
@@ -325,8 +325,10 @@ impl Playback {
             self.slow_since = None;
             return;
         }
-        let Some(next) = progress.next else { return };
-        self.measurement.1 += (next - progress.time) * progress.steps as f64;
+        if progress.next.is_none() {
+            return;
+        }
+        self.measurement.1 += progress.steps as f64 / f64::from(hz);
         let elapsed = now
             .saturating_duration_since(self.measurement.0)
             .as_secs_f64();
@@ -425,7 +427,7 @@ impl Playback {
                 self.restart(now);
                 while !self.progress.reached && !self.progress.pending {
                     match live.rehearse_to(until, busy.as_deref()) {
-                        Ok(progress) => self.observe(now, progress),
+                        Ok(progress) => self.observe(now, live.ticks(), progress),
                         Err(Error::Late(why)) => {
                             live.reset().map_err(|e| e.to_string())?;
                             self.restart(now);
@@ -446,7 +448,7 @@ impl Playback {
                     self.queued += 1;
                 } else {
                     match live.try_step() {
-                        Ok(progress) => self.observe(now, progress),
+                        Ok(progress) => self.observe(now, live.ticks(), progress),
                         Err(Error::Late(why)) => {
                             late = Some(format!("No step was made. {}", trace::message(&why)));
                         }
@@ -531,13 +533,13 @@ impl Playback {
             Err(Error::Late(_)) => return Ok(false),
             progress => progress.map_err(|e| e.to_string())?,
         };
-        self.observe(Instant::now(), progress);
+        self.observe(Instant::now(), live.ticks(), progress);
         if progress.restarted {
             self.devices.iter().for_each(Devices::rest);
         }
         if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
             let again = live.play_to(Duration::from_secs_f64(progress.time));
-            self.observe(dispatch, again.map_err(|e| e.to_string())?);
+            self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
         }
         if progress.tick.is_some()
             && std::mem::take(&mut self.opening)
@@ -577,7 +579,7 @@ mod tests {
             clock.status.running = running;
             for (first, alone) in [(true, false), (false, false), (false, true)] {
                 clock.alone = alone;
-                clock.observe(start, tick(0., 0.01));
+                clock.observe(start, 100, tick(0., 0.01));
                 clock.fault("Broken".into());
                 let later = Instant::now() + AGAIN;
                 assert!(!clock.due(later) && clock.target(later).is_zero());
@@ -586,7 +588,7 @@ mod tests {
                 assert_eq!(clock.sleep_until_look(later), wait);
                 assert_ne!(clock.sleep_until_look(start), Some(Duration::ZERO));
                 clock.restart(later);
-                clock.observe(later, tick(0., 0.01));
+                clock.observe(later, 100, tick(0., 0.01));
                 assert_eq!(clock.sleep_until_next(later).is_some(), running);
                 assert!(clock.status.fell.is_some());
             }
@@ -604,10 +606,10 @@ mod tests {
             tick: Some(0),
             ..tick(0., 0.01)
         };
-        clock.observe(start, running(1));
+        clock.observe(start, 100, running(1));
         assert_eq!(clock.shows_in(start), Some(AGAIN));
         assert_eq!(clock.shows_in(start + AGAIN), Some(Duration::ZERO));
-        clock.observe(start, running(0));
+        clock.observe(start, 100, running(0));
         assert_eq!(clock.shows_in(start), Some(Duration::ZERO));
     }
 
@@ -633,6 +635,7 @@ mod tests {
         let ready = start + Duration::from_secs(10);
         clock.observe(
             ready,
+            100,
             Progress {
                 tick: Some(0),
                 ..tick(0., 0.01)
@@ -643,6 +646,7 @@ mod tests {
         assert_eq!(clock.target(next), Duration::from_millis(50));
         clock.observe(
             next,
+            100,
             Progress {
                 tick: Some(1),
                 steps: 1,
@@ -656,6 +660,7 @@ mod tests {
         for i in 1..20 {
             clock.observe(
                 next + Duration::from_millis(i * 250),
+                100,
                 Progress {
                     tick: Some(i + 1),
                     steps: 1,
@@ -672,6 +677,7 @@ mod tests {
         let mut clock = Playback::new(start);
         clock.observe(
             start,
+            100,
             Progress {
                 tick: Some(0),
                 ..tick(0., 0.01)
@@ -682,6 +688,7 @@ mod tests {
             let now = start + Duration::from_millis(time);
             clock.observe(
                 now - Duration::from_millis(120),
+                100,
                 Progress {
                     pending: true,
                     next: None,
@@ -690,6 +697,7 @@ mod tests {
             );
             clock.observe(
                 now,
+                100,
                 Progress {
                     tick: Some(i),
                     steps: 1,
@@ -713,6 +721,7 @@ mod tests {
             let now = start + Duration::from_secs(i);
             clock.observe(
                 now,
+                8,
                 Progress {
                     time,
                     next: Some(time + 0.125),

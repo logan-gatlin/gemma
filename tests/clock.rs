@@ -357,6 +357,47 @@ async fn reading_the_clock_does_not_schedule_another_async_call() {
 }
 
 #[tokio::test]
+async fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
+    let source = r#"export default {
+        outputs: { now: number(), dt: number() },
+        execute() { return { now: performance.now(), dt: delta() }; }
+    }"#;
+    for nodes in [
+        json!({"t":{"kind":"time"}}),
+        json!({"g":{"independent":true,"nodes":{"t":{"kind":"time"}}}}),
+    ] {
+        let mut engine = editor();
+        engine.register("time", source).await.unwrap();
+        let mut live = engine.live(&graph(100, nodes)).unwrap();
+        let mut previous = 0;
+        for (start, next) in [
+            (0, 10000),
+            (10300, 20000),
+            (20600, 30000),
+            (40000, 50000),
+            (50200, 60000),
+            (84300, 94300),
+            (94700, 104300),
+        ] {
+            let time = Duration::from_micros(start);
+            let progress = live.play_to(time).unwrap();
+            assert_eq!(progress.steps, 1);
+            assert_eq!(
+                Duration::from_secs_f64(progress.next.unwrap()),
+                Duration::from_micros(next)
+            );
+            live.refresh_at(&["t".into()], time).unwrap();
+            let sample = &live.results()["t"];
+            assert!((sample["now"].as_f64().unwrap() - start as f64 / 1000.).abs() < 1e-9);
+            assert!(
+                (sample["dt"].as_f64().unwrap() - (start - previous) as f64 / 1e6).abs() < 1e-9
+            );
+            previous = start;
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
     let mut engine = editor();
     let source = r#"const read = () => performance.now() + " " + delta();

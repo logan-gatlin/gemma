@@ -62,6 +62,7 @@ class Scene {
   began = false;
   carried = 0;
   time = 0;
+  next = 0;
   world?: World;
   onto?: Canvas & { readonly context: GPUCanvasContext };
   card?: ReturnType<typeof webgl> | null;
@@ -230,7 +231,7 @@ class Scene {
 
   async frame(world: World, onto: Canvas, now: number) {
     const start = wall(), behind = world.hanging, passed = this.carried + (this.last === null ? 0 : (start - this.last) / 1000);
-    if (!this.still && !(behind && this.ahead) && (!this.began || passed * world.hz >= 1 || this.touched)) {
+    if (!this.still && !(behind && this.ahead) && (!this.began || this.time + passed >= this.next || this.touched)) {
       this.last = this.near === SEEN ? start : null;
       this.carried = 0;
       this.touched = false;
@@ -238,6 +239,7 @@ class Scene {
       const went = await world.advance(this.time + passed, !this.shown);
       if (this.closed) return;
       this.time = went.separate && this.began ? this.time + passed : went.time;
+      this.next = went.next ?? this.time + 1 / world.hz;
       if (!this.began && went.reached) {
         this.began = true;
         this.last = this.near === SEEN ? wall() : null;

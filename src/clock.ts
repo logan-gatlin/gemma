@@ -13,12 +13,14 @@ export default (AsyncLocalStorage: Storage) => {
   }
   function live(previous: Clock, hz: number, time: number): Clock {
     const tick = previous.tick + 1, ms = tick ? time * 1000 : 0;
-    return { tick, hz, elapsed: { tick, time: tick ? time : 0 }, ms, delta: (ms - previous.ms) / 1000 };
+    const scheduled = position(previous, 1), start = time + 5e-10;
+    const due = start >= scheduled && start < scheduled + 1 / hz ? scheduled * 1000 : ms;
+    return { tick, hz, due, elapsed: { tick, time: tick ? time : 0 }, ms, delta: (ms - previous.ms) / 1000 };
   }
-  function position({ tick, hz, elapsed, ms }: Clock, ahead = 0) {
+  function position({ tick, hz, elapsed, ms, due }: Clock, ahead = 0) {
     if (!elapsed) return Math.max(0, tick + ahead) / hz;
     if (tick === elapsed.tick && !ahead) return elapsed.time;
-    return (ms + ahead * 1000 / hz) / 1000;
+    return ((due ?? ms) + ahead * 1000 / hz) / 1000;
   }
   const idle = fixed(0, 1);
   let current = idle;

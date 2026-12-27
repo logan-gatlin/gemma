@@ -208,7 +208,7 @@ export interface Def {
 export interface Instance extends Def { readonly names: Table<readonly string[]>; readonly connected: readonly string[] }
 
 export type Results = Table<unknown>;
-export interface Clock { readonly tick: number; readonly hz: number; readonly ms: number; readonly elapsed?: { readonly tick: number; readonly time: number }; readonly delta: number; readonly began?: number }
+export interface Clock { readonly tick: number; readonly hz: number; readonly ms: number; readonly due?: number; readonly elapsed?: { readonly tick: number; readonly time: number }; readonly delta: number; readonly began?: number }
 export interface Fault { readonly message: string; readonly passing?: Passes; readonly by?: string }
 export type Trouble = { readonly message?: string; readonly passing?: Passes; readonly by?: string; readonly code?: string; readonly place?: readonly number[]; readonly alone?: boolean };
 export type Passes = "late" | "gone" | "full" | "crowded" | true;
