@@ -79,3 +79,4 @@ export function visible<More>({ all }: Pick<State<More>, "all">, now: number) {
   const seen = all.map(one => one && (one.there || now - one.seen <= hold) ? { ...one, left: one.there ? 1 : 1 - ((now - one.seen) / hold) ** 2 } : null);
   return seen.slice(0, 1 + seen.findLastIndex(Boolean));
 }
+export type Visible<More = object> = ReturnType<typeof visible<More>>;

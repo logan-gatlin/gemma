@@ -1,0 +1,58 @@
+{
+  "main": "eyes",
+  "description": "Stick wobbly toy eyes on a face. They roll about when the head moves",
+  "tags": ["funny", "silly", "cartoon", "toy", "wobble", "jiggle", "pupil", "face filter", "person", "head", "camera", "webcam", "live"],
+  "nodes": {
+    "eyes": {
+      "name": "Googly Eyes",
+      "independent": true,
+      "inputs": { "Image": null },
+      "outputs": { "Image": "over.image" },
+      "ends": [[-440, 440], [4300, 440]],
+      "nodes": {
+        "track": {
+          "kind": "track-face",
+          "at": [0, 0],
+          "settings": { "picks": ["Left pupil", "Right pupil", "Between the eyes", "Upper lip"] },
+          "inputs": { "image": "in.Image" }
+        },
+        "pupils": { "kind": "@gemma/basics#list", "at": [560, 0], "inputs": { "in0": "track.Left pupil", "in1": "track.Right pupil" } },
+        "weight": { "kind": "@gemma/motion#spring", "at": [560, 420], "settings": { "settle": 0.6, "bounce": 0.8 }, "inputs": { "value": "track.Upper lip" } },
+        "roll": { "kind": "@gemma/scene#look-at", "at": [1100, 0], "inputs": { "places": "pupils.value", "target": "weight.result" } },
+        "far": {
+          "kind": "@gemma/motion#falloff",
+          "settings": { "shape": "Circle", "reach": 0, "fadeWidth": 4000 },
+          "at": [560, 960],
+          "inputs": { "place": "track.Between the eyes", "position": "track.Upper lip" }
+        },
+        "scale": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [1200, 960],
+          "settings": { "toLow": 2800, "toHigh": 0 },
+          "inputs": { "progress": "far.weight" }
+        },
+        "ball": { "kind": "shape", "at": [1700, 960], "settings": { "shape": "Ellipse" }, "inputs": { "width": "scale.result", "height": "scale.result" } },
+        "paint": {
+          "kind": "paint",
+          "at": [2200, 700],
+          "inputs": { "path": "ball.path" },
+          "settings": {
+            "gradient": "Radial",
+            "fill0": [0.04, 0.04, 0.05],
+            "fill1": [0.04, 0.04, 0.05],
+            "fill2": [1, 1, 1],
+            "fill3": [1, 1, 1],
+            "radial": [0.36, 0, 1.36, 0],
+            "handles": { "fill1": 0.55, "fill2": 0.57 },
+            "stroke": [0.04, 0.04, 0.05],
+            "thickness": 4
+          }
+        },
+        "both": { "kind": "@gemma/scene#instance", "at": [2740, 0], "inputs": { "original": "paint.drawing", "places": "roll.transforms" } },
+        "size": { "kind": "image-size", "at": [2740, 700], "inputs": { "image": "in.Image" } },
+        "sheet": { "kind": "cel", "at": [3260, 0], "inputs": { "drawing0": "both.copies", "size": "size.size" } },
+        "over": { "kind": "composite", "at": [3800, 0], "inputs": { "foreground": "sheet.image", "background": "in.Image" } }
+      }
+    }
+  }
+}

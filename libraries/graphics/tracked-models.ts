@@ -14,6 +14,8 @@ export async function open(file: Source, report: Report) {
   }
   report("Starting");
   start();
-  return Object.fromEntries(Object.entries(unzip(new Uint8Array(readFileSync(file.file)))).filter(([name]) => name.endsWith(".tflite"))
-    .map(([name, bytes]) => [name.slice(0, name.lastIndexOf(".")), new Net(convert(bytes))]));
+  const nets: { readonly [name: string]: Net } = {};
+  for (const [name, bytes] of Object.entries(unzip(new Uint8Array(readFileSync(file.file))))) if (name.endsWith(".tflite"))
+    Object.defineProperty(nets, name.slice(0, name.lastIndexOf(".")), { get: () => new Net(convert(bytes)) });
+  return nets;
 }

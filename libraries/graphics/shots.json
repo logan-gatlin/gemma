@@ -4156,5 +4156,64 @@
         }
       }
     }
+  },
+  "track-face": {
+    "default": {},
+    "wired": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Upper lip", "Left pupil"] },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "const people = array<vec2f, 1>(vec2f(0, 1));\n\nfn oval(p: vec2f, at: vec2f, r: vec2f) -> f32 { return (length((p - at) / r) - 1) * min(r.x, r.y); }\nfn bow(p: vec2f, at: vec2f, half: f32, bend: f32, r: f32) -> f32 {\n  let x = clamp(p.x - at.x, -half, half);\n  return length(p - at - vec2f(x, bend * x * x / half / half)) - r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  var c = mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y);\n  var all = people;\n  for (var i = 0; i < 1; i++) {\n    let p = (at - vec2f(640 + all[i].x, 360)) / all[i].y;\n    let q = vec2f(abs(p.x), p.y);\n    let shirt = select(vec3f(0.85, 0.42, 0.3), vec3f(0.3, 0.55, 0.62), i % 2 == 1);\n    let skin = vec3f(0.86, 0.62, 0.47);\n    let hair = vec3f(0.2, 0.12, 0.09);\n    let head = max(oval(p, vec2f(0, -50), vec2f(238, 238)), -1e3);\n    let jaw = oval(p, vec2f(0, 20), vec2f(214, 270));\n    c = mix(shirt, c, smoothstep(-1, 1, oval(p, vec2f(0, 480), vec2f(400, 170))));\n    c = mix(0.8 * skin, c, smoothstep(-1, 1, max(q.x - 100, 100 - p.y)));\n    c = mix(hair, c, smoothstep(-1, 1, oval(p, vec2f(0, -90), vec2f(262, 256))));\n    c = mix(0.9 * skin, c, smoothstep(-1, 1, oval(q, vec2f(236, -30), vec2f(26, 52))));\n    c = mix(skin, c, smoothstep(-1, 1, max(min(head, jaw), -268 - p.y)));\n    c = mix(mix(skin, vec3f(0.85, 0.36, 0.3), 0.35), c, smoothstep(-24, 10, oval(q, vec2f(140, 50), vec2f(44, 34))));\n    c = mix(hair, c, smoothstep(-1, 1, bow(q, vec2f(100, -160), 52, 16, 9)));\n    c = mix(vec3f(0.95), c, smoothstep(-1, 1, oval(q, vec2f(95, -98), vec2f(34, 17))));\n    c = mix(vec3f(0.16, 0.28, 0.34), c, smoothstep(-1, 1, max(length(q - vec2f(95, -98)) - 15, oval(q, vec2f(95, -98), vec2f(34, 17)))));\n    c = mix(0.72 * skin, c, smoothstep(-1, 1, bow(p, vec2f(0, 58), 30, -12, 4)));\n    c = mix(vec3f(0.72, 0.26, 0.24), c, smoothstep(-1, 1, oval(p, vec2f(0, 118), vec2f(56, 28))));\n    c = mix(vec3f(0.24, 0.07, 0.08), c, smoothstep(-1, 1, oval(p, vec2f(0, 117), vec2f(46, 4))));\n  }\n  return toLight(vec4f(c, 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "two": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Nose tip"], "count": 2 },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "const people = array<vec2f, 2>(vec2f(-290, 0.8), vec2f(290, 0.72));\n\nfn oval(p: vec2f, at: vec2f, r: vec2f) -> f32 { return (length((p - at) / r) - 1) * min(r.x, r.y); }\nfn bow(p: vec2f, at: vec2f, half: f32, bend: f32, r: f32) -> f32 {\n  let x = clamp(p.x - at.x, -half, half);\n  return length(p - at - vec2f(x, bend * x * x / half / half)) - r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  var c = mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y);\n  var all = people;\n  for (var i = 0; i < 2; i++) {\n    let p = (at - vec2f(640 + all[i].x, 360)) / all[i].y;\n    let q = vec2f(abs(p.x), p.y);\n    let shirt = select(vec3f(0.85, 0.42, 0.3), vec3f(0.3, 0.55, 0.62), i % 2 == 1);\n    let skin = vec3f(0.86, 0.62, 0.47);\n    let hair = vec3f(0.2, 0.12, 0.09);\n    let head = max(oval(p, vec2f(0, -50), vec2f(238, 238)), -1e3);\n    let jaw = oval(p, vec2f(0, 20), vec2f(214, 270));\n    c = mix(shirt, c, smoothstep(-1, 1, oval(p, vec2f(0, 480), vec2f(400, 170))));\n    c = mix(0.8 * skin, c, smoothstep(-1, 1, max(q.x - 100, 100 - p.y)));\n    c = mix(hair, c, smoothstep(-1, 1, oval(p, vec2f(0, -90), vec2f(262, 256))));\n    c = mix(0.9 * skin, c, smoothstep(-1, 1, oval(q, vec2f(236, -30), vec2f(26, 52))));\n    c = mix(skin, c, smoothstep(-1, 1, max(min(head, jaw), -268 - p.y)));\n    c = mix(mix(skin, vec3f(0.85, 0.36, 0.3), 0.35), c, smoothstep(-24, 10, oval(q, vec2f(140, 50), vec2f(44, 34))));\n    c = mix(hair, c, smoothstep(-1, 1, bow(q, vec2f(100, -160), 52, 16, 9)));\n    c = mix(vec3f(0.95), c, smoothstep(-1, 1, oval(q, vec2f(95, -98), vec2f(34, 17))));\n    c = mix(vec3f(0.16, 0.28, 0.34), c, smoothstep(-1, 1, max(length(q - vec2f(95, -98)) - 15, oval(q, vec2f(95, -98), vec2f(34, 17)))));\n    c = mix(0.72 * skin, c, smoothstep(-1, 1, bow(p, vec2f(0, 58), 30, -12, 4)));\n    c = mix(vec3f(0.72, 0.26, 0.24), c, smoothstep(-1, 1, oval(p, vec2f(0, 118), vec2f(56, 28))));\n    c = mix(vec3f(0.24, 0.07, 0.08), c, smoothstep(-1, 1, oval(p, vec2f(0, 117), vec2f(46, 4))));\n  }\n  return toLight(vec4f(c, 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "failed": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Nose tip"], "count": 5 },
+      "error": "The connection failed. The models have to be downloaded once. Check the network and try again.",
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  return toLight(vec4f(mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y), 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "nobody": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Nose tip"] },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  return toLight(vec4f(mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y), 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    }
   }
 }

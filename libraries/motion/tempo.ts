@@ -1,7 +1,7 @@
-import { gp, input, node, number, output, setting, struct, typeOf } from "@gemma/core";
+import { boolean, delta, gp, input, node, number, optional, output, setting, struct, typeOf } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { dial } from "./dial.ts";
-import { wrapped } from "@gemma/core/internal.ts";
+import { clamp, rises, wrapped } from "@gemma/core/internal.ts";
 
 const width = 236, height = 154, left = 14, span = width - 2 * left, crest = 44, foot = 102, shelf = 115;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
@@ -58,6 +58,7 @@ export default node({
   },
   inputs: {
     tempo: input(number({ span: [slowest, fastest], unit: "BPM" }), 120, "How many beats there are in a minute."),
+    beat: input(optional(boolean()), null, "Moves the nearest beat here each time this turns on."),
     beatsPerBar: input(number({ min: 1, max: longest, step: 1 }), 4, "How many beats make a bar."),
   },
   outputs: {
@@ -65,13 +66,14 @@ export default node({
     barPosition: output(number(), "How far the present bar has come, counted in beats."),
     beatDuration: output(number(), "How long a beat lasts, in seconds."),
   },
-  execute({ tempo, beatsPerBar, first }, { since }: { readonly since?: { readonly first: number; readonly tempo: number; readonly at: number; readonly count: number } }) {
+  execute({ tempo, beat, beatsPerBar, first }, { since, ...last }: { readonly beat?: boolean | null; readonly since?: { readonly first: number; readonly tempo: number; readonly at: number; readonly count: number } }) {
     if (tempo === null || beatsPerBar === null) return null;
     const at = performance.now() / 1000, known = since?.first === first;
-    const count = known ? since.count + (at - since.at) * since.tempo / 60 : (at - first) * tempo / 60;
+    const free = known ? since.count + (at - since.at) * since.tempo / 60 : (at - first) * tempo / 60, near = Math.round(free);
+    const count = rises({ beat }, last, "beat") ? clamp(free, near, near + delta() * tempo / 60) : free;
     return {
       beatPhase: wrap(count, 1), barPosition: wrap(count, Math.floor(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null,
-      since: known && since.tempo === tempo ? since : { first, tempo, at, count },
+      since: known && since.tempo === tempo && count === free ? since : { first, tempo, at, count },
     };
   },
   display({ beatsPerBar, taps, tempo: set }, { beatPhase = null, barPosition = null, beatDuration = null }) {
@@ -90,7 +92,7 @@ export default node({
     };
     return plate(
       measure(beatPhase, barPosition, beatDuration, beatsPerBar && Math.floor(beatsPerBar)),
-      pad(beatPhase).id("tap").cursor("pointer").onPress({ first: () => tap().first, taps: () => tap().taps, tempo: () => tap().tempo }, { joins: pause }),
+      pad(beatPhase).id("tap").cursor("pointer").onPress({ first: () => tap().first, taps: () => tap().taps, tempo: () => tap().tempo }, { joins: pause }).ports({ input: "beat" }),
       dial("tempo", set, [slowest, fastest], 1, width),
       field("beatsPerBar"),
     );

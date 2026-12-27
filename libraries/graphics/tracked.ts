@@ -5,14 +5,13 @@ import { follow, nothing, settled, visible, type State, type Steps } from "./tra
 import { fromRecord } from "./pass.ts";
 import { told, type About } from "./model-card.ts";
 import type { Part, Report, Source } from "./onnx-files.ts";
-import type { Look } from "./tracked-look.ts";
 
 export interface Model<More = object> extends About {
   readonly name: string; failed?: unknown;
   missing(): readonly Part[]; parts(): readonly Part[]; open(report: Report): Promise<Steps<More>>;
 }
 export interface Tracking { readonly image: Picture | null; readonly count: number | null }
-export interface Followed<More = object> extends Partial<Tracking> { readonly state?: State<More> & { readonly mark?: number } }
+export interface Followed<More = object> { readonly state?: State<More> & Size & { readonly mark: number; readonly count: number } }
 const { floor, max } = Math;
 
 export const joint = { position: vector(3) };
@@ -53,11 +52,9 @@ export async function tracked<More>({ image, count }: Tracking, last: Followed<M
   const steps = await model.open(() => {}), { look } = await import("./tracked-look.ts");
   told(null);
   if (!image || count === null) return null;
-  const { width, height } = image, known = last.image?.width === width && last.image.height === height ? last.state : null;
-  let seen: Look | undefined;
-  const view = () => seen ??= look(image), same = () => image === last.image || known?.all.some(one => one?.there) && known.mark === view().mark;
-  const fresh = !known || count !== last.count || !same();
+  const { width, height } = image, view = look(image), { mark } = view, known = last.state?.width === width && last.state.height === height ? last.state : null;
+  const fresh = mark !== known?.mark || count !== known.count;
   if (!fresh && settled(known)) return { state: known, seen: visible(known, 0) };
-  const at = performance.now() / 1000, all = follow(known ?? nothing, { view, fresh, now: at, most: max(0, floor(count)), thorough }, steps);
-  return { state: { ...all, mark: seen?.mark ?? known?.mark }, seen: visible(all, at) };
+  const at = performance.now() / 1000, all = follow(known ?? nothing, { view: () => view, fresh, now: at, most: max(0, floor(count)), thorough }, steps);
+  return { state: { ...all, width, height, mark, count }, seen: visible(all, at) };
 }

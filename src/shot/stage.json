@@ -92,5 +92,12 @@
     "two": { "module": "src/shot/track-body.ts" },
     "failed": { "module": "src/shot/track-body.ts" },
     "nobody": { "module": "src/shot/track-body.ts" }
+  },
+  "@gemma/graphics#track-face": {
+    "default": { "module": "src/shot/track-face.ts" },
+    "wired": { "module": "src/shot/track-face.ts" },
+    "two": { "module": "src/shot/track-face.ts" },
+    "failed": { "module": "src/shot/track-face.ts" },
+    "nobody": { "module": "src/shot/track-face.ts" }
   }
 }

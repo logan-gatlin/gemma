@@ -7,11 +7,11 @@ export const glass = { width: wide, height: 176 };
 const dark = "#0b1013c0";
 const line = (chains: readonly Numbers[], at: readonly Vector2[]) => chains.map(chain => gp.trail(chain.map(i => at[i]))).join("");
 
-interface Doll {
+export interface Doll {
   readonly at: readonly Vector2[]; readonly names: readonly (string | null)[]; readonly seen: boolean;
-  readonly key?: { readonly name: string; readonly text: string; readonly x: number }; readonly behind?: (p: Pen) => void;
+  readonly key?: { readonly name: string; readonly text: string; readonly x: number }; readonly behind?: (p: Pen) => void; readonly lines?: string;
 }
-interface Figure { readonly list: Joints; readonly lit: Numbers; readonly tag?: { readonly text: string; readonly on: Numbers; readonly below: number } }
+export interface Figure { readonly list: Joints; readonly lit: Numbers; readonly tag?: { readonly text: string; readonly on: Numbers; readonly below: number } }
 
 export function picture(image: Picture | null, figures: readonly Figure[], chains: readonly Numbers[]) {
   return canvas(wide, glass.height, p => {
@@ -37,9 +37,9 @@ export function board(height: number, dolls: readonly Doll[], chains: readonly N
   const toggle = (name: string) => ({ picks: picked.includes(name) ? picked.filter(other => other !== name) : [...picked, name] });
   return canvas(wide, height, p => {
     p.rect(0, 0, wide, height, "glass");
-    for (const { at, names, seen, key, behind } of dolls) {
+    for (const { at, names, seen, key, behind, lines = line(chains, at) } of dolls) {
       behind?.(p);
-      p.path(line(chains, at), { stroke: seen ? "cable" : "faint", width: 2 });
+      p.path(lines, { stroke: seen ? "cable" : "faint", width: 2 });
       at.forEach(([x, y], i) => {
         const name = names[i], lit = !!name && picked.includes(name);
         if (!name) return;

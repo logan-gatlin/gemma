@@ -239,6 +239,39 @@
       "nodes": { "sound": { "kind": "sound" } }
     }
   },
+  "find-tempo": {
+    "playing": {
+      "inputs": { "sound": "beat.sound" },
+      "after": 12.1,
+      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+    },
+    "between": {
+      "inputs": { "sound": "beat.sound" },
+      "after": 12.35,
+      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+    },
+    "shifted": {
+      "inputs": { "sound": "beat.sound" },
+      "settings": { "shift": 0.3 },
+      "after": 12.1,
+      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+    },
+    "listening": {
+      "inputs": { "sound": "beat.sound" },
+      "after": 1.5,
+      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+    },
+    "noise": {
+      "inputs": { "sound": "tone.sound" },
+      "after": 8,
+      "nodes": { "tone": { "kind": "tone", "settings": { "wave": "Noise" } } }
+    },
+    "gone": {
+      "inputs": { "sound": "sound.sound" },
+      "after": 0.5,
+      "nodes": { "sound": { "kind": "sound" } }
+    }
+  },
   "spectrum": {
     "playing": {
       "inputs": { "sound": "beat.sound" },

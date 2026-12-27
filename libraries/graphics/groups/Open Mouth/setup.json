@@ -1,0 +1,41 @@
+{
+  "main": "mouth",
+  "description": "Tell how far the mouth of a face is open, from 0 for closed to 1 for wide open",
+  "tags": ["face", "lips", "jaw", "talk", "speak", "sing", "scream", "yawn", "gesture", "interactive", "touchless", "camera", "webcam", "live"],
+  "nodes": {
+    "mouth": {
+      "name": "Open Mouth",
+      "independent": true,
+      "inputs": { "Image": null },
+      "outputs": { "Open": "open.progress" },
+      "ends": [[-440, 220], [2640, 220]],
+      "nodes": {
+        "track": {
+          "kind": "track-face",
+          "at": [0, 0],
+          "settings": { "picks": ["Between the eyes", "Upper lip", "Lower lip"] },
+          "inputs": { "image": "in.Image" }
+        },
+        "far": {
+          "kind": "@gemma/motion#falloff",
+          "settings": { "shape": "Circle", "reach": 0, "fadeWidth": 4000 },
+          "at": [560, 520],
+          "inputs": { "place": "track.Between the eyes", "position": "track.Upper lip" }
+        },
+        "scale": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [1200, 520],
+          "settings": { "toLow": 1800, "toHigh": 0 },
+          "inputs": { "progress": "far.weight" }
+        },
+        "gap": {
+          "kind": "@gemma/motion#falloff",
+          "settings": { "shape": "Circle", "reach": 0 },
+          "at": [1560, 0],
+          "inputs": { "place": "track.Upper lip", "position": "track.Lower lip", "fadeWidth": "scale.result" }
+        },
+        "open": { "kind": "@gemma/math#range", "at": [2200, 0], "settings": { "low": 1, "high": 0 }, "inputs": { "value": "gap.weight" } }
+      }
+    }
+  }
+}

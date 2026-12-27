@@ -19,7 +19,7 @@
     "name": "Sound",
     "groups": {
       "Play": ["sound", "tone", "sound-input", "speaker"],
-      "Measure": ["sound-level", "spectrum", "waveform"],
+      "Measure": ["sound-level", "find-tempo", "spectrum", "waveform"],
       "Change": ["sound-mix", "sound-filter", "echo", "room", "pan"]
     },
     "nodes": {
@@ -33,6 +33,7 @@
       "sound-mix": "./sound-mix.ts",
       "pan": "./pan.ts",
       "sound-level": "./sound-level.ts",
+      "find-tempo": "./find-tempo.ts",
       "spectrum": "./spectrum.ts",
       "waveform": "./waveform.ts"
     }

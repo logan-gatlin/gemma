@@ -165,6 +165,7 @@ export function convert(bytes: Uint8Array) {
     9: ([a, b, c], options) => ({ last: active(graph.op("Gemm", [graph.reshape(last(a), -1, shape(b)[1]), last(b), last(c)], { transB: 1 }), options.byte(0)) }),
     14: ([a]) => ({ last: graph.op("Sigmoid", [last(a)]) }),
     17: ([a], options) => ({ first: graph.op("MaxPool", [first(a)], window(a, options, [options.int(4), options.int(3)])) }),
+    19: ([a]) => ({ first: graph.op("Relu", [first(a)]) }),
     22: ([a], _, to) => ({ last: graph.reshape(last(a), ...shape(to)) }),
     23([a], options, to) {
       const [count, height, width, depth] = shape(to), mode = options.byte(2) ? "align_corners" : options.byte(3) ? "half_pixel" : "asymmetric";

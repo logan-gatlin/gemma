@@ -1,0 +1,22 @@
+{
+  "main": "rings",
+  "film": { "from": 8, "seconds": 2, "opens": 0.1 },
+  "nodes": {
+    "rings": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "bar": "tempo.barPosition" },
+      "settings": {
+        "source": "name Rings;\ninput bar: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let far = length(p - vec2f(510, 340));\n  let beat = i32(floor(bar)) + 8;\n  let grown = 1 - exp(-7 * fract(bar));\n  var tones = array(coral, cream, yellow, navy);\n  var c = tones[(beat + 2) % 4];\n  for (var i = 5; i >= 0; i--) { c = over(c, tones[(beat - i + 8) % 4], far - 128 * (f32(i) + grown)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tempo": {
+      "kind": "@gemma/motion#tempo",
+      "inputs": { "tempo": "find-tempo.tempo", "beat": "find-tempo.beat" },
+      "settings": { "first": 0 }
+    },
+    "find-tempo": { "kind": "find-tempo", "inputs": { "sound": "sound.sound" } },
+    "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } }
+  }
+}

@@ -1,12 +1,11 @@
-import { array, choice, gp, input, number, output, points, setting, texture, vector, type Vector2 } from "@gemma/core";
-import { field, plate, type Pen } from "@gemma/ui";
-import { dense, node } from "@gemma/core/internal.ts";
+import { array, gp, output, points, texture, type Vector2 } from "@gemma/core";
+import type { Pen } from "@gemma/ui";
 import { path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
-import { board, glass, picture, strip, wide, type Joints } from "./tracked-card.ts";
-import { flat, joint, modelOf, placed, tracked, type Followed, type Tracking } from "./tracked.ts";
-import { work, type Working } from "./model-card.ts";
+import { wide, type Joints } from "./tracked-card.ts";
+import { flat, joint, modelOf, placed } from "./tracked.ts";
+import { tracker } from "./tracked-node.ts";
 import { covered, foreseen, type Cut } from "./tracked-cut.ts";
 
 const model = modelOf({
@@ -21,11 +20,9 @@ const model = modelOf({
   },
 });
 
-interface Finding extends Tracking { readonly picks: readonly string[] }
-interface Known extends Working { readonly bodies?: readonly (Joints | null)[] | null }
 export interface Whole { readonly cut: Cut }
 const pairs = ["shoulder", "elbow", "wrist", "little finger", "index finger", "thumb", "hip", "knee", "ankle", "heel", "toes"].flatMap(name => [`Left ${name}`, `Right ${name}`]);
-const joints = ["Nose", null, "Left eye", null, null, "Right eye", null, "Left ear", "Right ear", "Left mouth corner", "Right mouth corner", ...pairs], picks = joints.filter(name => name !== null);
+const joints = ["Nose", null, "Left eye", null, null, "Right eye", null, "Left ear", "Right ear", "Left mouth corner", "Right mouth corner", ...pairs];
 const bones = [[7, 3, 2, 1, 0, 4, 5, 6, 8], [9, 10], [11, 12, 24, 23, 11], ...[0, 1].flatMap(side => [[11, 13, 15, 17, 19, 15, 21], [23, 25, 27, 29, 31, 27]].map(chain => chain.map(i => i + side)))];
 const half = [[42, 88], [66, 122], [90, 156], [114, 164], [106, 184], [84, 180], [24, 158], [29, 202], [33, 242], [24, 259], [50, 261]], middle = wide / 2;
 const cloth = "#21363a", limbs: readonly (readonly [number, readonly number[]])[] = [[22, [11, 13, 15]], [30, [23, 25, 27]], [20, [27, 29, 31, 27]], [18, [15, 17, 19, 15, 21]]];
@@ -38,51 +35,41 @@ function mannequin(p: Pen) {
   for (const [width, chain] of limbs) for (const side of [0, 1]) p.path(gp.trail(chain.map(i => drawn[i + side])), { stroke: cloth, width });
 }
 
-export async function find(given: Finding, last: Followed<Whole>, from = model) {
-  const { image, picks } = given, found = await tracked(given, last, from);
-  foreseen();
-  if (!found || !image) return null;
-  const { state, seen } = found, one = seen.find(Boolean), there = seen.filter(one => one !== null);
-  return {
-    state, bodies: seen.map(one => one && placed(one.places.slice(0, joints.length), image)), mask: covered(there, image),
-    bones: together(there.flatMap(({ places }) => bones.map(chain => polyline(chain.map(i => flat(places[i], image)))))),
-    ...Object.fromEntries(picks.map(name => [name, one ? flat(one.places[joints.indexOf(name)], image) : null])),
-  };
-}
+type Bodies = readonly (Joints | null)[] | null | undefined;
+const firstOf = (bodies: Bodies) => bodies?.findIndex(Boolean) ?? -1;
 
-export function card({ image, picks }: Tracking & { readonly picks: readonly (string | null)[] }, last: Known, from = model) {
-  const files = from.missing(), picked = dense(picks), all = last.bodies ?? [], first = all.findIndex(Boolean);
-  const figures = all.flatMap((list, i) => list ? {
-    list, lit: i === first ? picked.map(name => joints.indexOf(name)) : [], ...all.length > 1 && { tag: { text: String(i + 1), on: [11, 12, 23, 24], below: 0 } },
-  } : []);
-  const view = files.length ? work(glass.width, glass.height, from, files, last) : picture(last.error ? null : image, figures, bones);
-  return plate(
-    view.ports({ input: "image" }).ports({ output: "bodies", at: 1 / 6 }).ports({ output: "bones", at: 1 / 2 }).ports({ output: "mask", at: 5 / 6 }),
-    board(288, [{ at: drawn, names: joints, seen: first >= 0, behind: mannequin }], bones, picked), field("count", { min: 1, max: 20 }),
-    ...picked.map(name => strip(name, last[name], picked)),
-  );
-}
-
-export default node({
-  name: "Track Body", accent: "#ffd166",
+export const body = (from = model) => tracker(from, {
+  name: "Track Body",
   description: "Find the people in a picture, follow their joints and mask them. Click a joint to give it a port",
   tags: ["body tracking", "person", "people", "skeleton", "pose", "human", "figure", "arm", "leg", "head", "wrist", "dancer", "silhouette", "cut out", "segmentation", "mask", "mediapipe", "tracking", "landmarks", "camera", "interactive", "gesture", "tracker", "kinect"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="9" cy="3.6" r="1.9"/><path d="M2.6 3.4 5 7.6h8l2.4 3.2M9 7.6v4.2M5.6 16.4 9 11.8l3.4 4.6"/>
   </svg>`,
-  downloads: model.parts,
-  settings: {
-    picks: setting(array(choice(...picks)), [], "", { check(list) { if (new Set(list).size < list.length) throw "Every joint is picked once"; } }),
-  },
-  inputs: { image: input(texture(), null, "The picture to look for people in."), count: input(number({ step: 1 }), 1, "How many people to follow at the same time.") },
-  outputs: ({ picks }) => ({
+  image: "The picture to look for people in.", count: [1, "How many people to follow at the same time."],
+  picks: joints.filter(name => name !== null), jacks: { bodies: 1 / 6, bones: 1 / 2, mask: 5 / 6 }, height: 288, chains: bones, foresee: foreseen,
+  outputs: {
     bodies: output(array(points(joint, "joint")), "The 33 joints of every person; a person who is gone leaves their place empty."),
     bones: output(path(), "The lines between the joints, ready to paint."),
     mask: output(texture(), "White where a person is and black elsewhere."),
-    ...Object.fromEntries(picks.map(name => [name, output(vector(2), "Where this joint is in the picture.", { label: name })])),
-  }),
-  async execute(given, last) {
-    return find({ ...given, picks: dense(given.picks) }, last);
   },
-  display: (given, last) => card(given, last),
+  find(seen, image) {
+    const there = seen.filter(one => one !== null);
+    return {
+      bodies: seen.map(one => one && placed(one.places.slice(0, joints.length), image)), mask: covered(there, image),
+      bones: together(there.flatMap(({ places }) => bones.map(chain => polyline(chain.map(i => flat(places[i], image)))))),
+    };
+  },
+  place(name, seen, image) {
+    const one = seen.find(Boolean);
+    return one ? flat(one.places[joints.indexOf(name)], image) : null;
+  },
+  figures({ bodies }: { readonly bodies?: Bodies }, picked) {
+    const first = firstOf(bodies);
+    return bodies?.flatMap((list, i) => list ? {
+      list, lit: i === first ? picked.map(name => joints.indexOf(name)) : [], ...bodies.length > 1 && { tag: { text: String(i + 1), on: [11, 12, 23, 24], below: 0 } },
+    } : []) ?? [];
+  },
+  dolls: ({ bodies }: { readonly bodies?: Bodies }) => [{ at: drawn, names: joints, seen: firstOf(bodies) >= 0, behind: mannequin }],
 });
+
+export default body();

@@ -265,6 +265,61 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
 }
 
 #[test]
+fn a_beat_is_found_held_through_a_break_and_not_heard_in_noise() {
+    let source = r#"
+        import { array, number } from "@gemma/core";
+        import { beatsOf, listen } from "PULSE";
+        const rate = 48000, bpm = 124, block = 800;
+        let seed = 1;
+        const noise = () => (seed = seed * 48271 % 2147483647) / 1073741824 - 1;
+        const struck = (since, fade) => since < 0 ? 0 : Math.exp(-since / fade);
+        function drums(time) {
+            const beat = time * bpm / 60, whole = Math.floor(beat), since = part => (beat - part) * 60 / bpm;
+            if (whole >= 16 && whole < 24) return 0;
+            const kick = Math.sin(2 * Math.PI * 55 * since(whole)) * struck(since(whole), 0.09);
+            const snare = whole % 2 ? noise() * struck(since(whole), 0.06) : 0;
+            return 0.6 * kick + 0.3 * snare + 0.1 * noise() * struck(since(Math.floor(2 * beat) / 2), 0.02);
+        }
+        function follow(seconds, wave) {
+            const found = [];
+            for (let pulse, at = 0; at < seconds * rate; at += block) {
+                const samples = Float32Array.from({ length: 2 * block }, (_, i) => i % 2 ? 0 : wave((at + i / 2) / rate));
+                pulse = listen(pulse, { rate, samples }, null);
+                found.push([(at + block) / rate, pulse.tempo === null ? null : pulse.pace, beatsOf(pulse)]);
+            }
+            return found;
+        }
+        export default {
+            outputs: { tempo: array(number()), away: number(), noise: number() },
+            execute() {
+                const heard = follow(15, drums).filter(([time]) => time > 5);
+                const off = heard.map(([time, , beats]) => beats - time * bpm / 60);
+                return {
+                    tempo: heard.map(([, tempo]) => tempo), away: Math.max(...off.map(n => Math.abs(n - Math.round(n)))) * 60 / bpm,
+                    noise: follow(8, () => 0.4 * noise()).filter(([, tempo]) => tempo !== null).length,
+                };
+            },
+        };"#;
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let mut engine = engine(folder.path());
+    let source = source.replace(
+        "PULSE",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/sound/pulse.ts"),
+    );
+    engine.register_at("beat", &source, None).unwrap();
+    let project = graph(json!({"beat": {"kind": "beat"}}));
+    let mut live = engine.live(&project).unwrap();
+    live.play_to(Duration::ZERO).unwrap();
+    live.refresh_at(&["beat".into()], Duration::ZERO).unwrap();
+    let found = &live.results()["beat"];
+    for tempo in found["tempo"].as_array().unwrap() {
+        assert!((tempo.as_f64().unwrap() - 124.).abs() < 1., "{found:?}");
+    }
+    assert!(found["away"].as_f64().unwrap() < 0.03, "{found:?}");
+    assert_eq!(found["noise"], 0);
+}
+
+#[test]
 fn sound_mix_adds_all_128_sounds_from_a_list() {
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = engine(folder.path());

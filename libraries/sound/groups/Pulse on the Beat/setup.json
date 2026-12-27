@@ -1,0 +1,43 @@
+{
+  "main": "pulse",
+  "description": "Let a picture jump on every beat of the music. Wire any picture to Image, or use Pulse to move something else",
+  "tags": ["beat", "bounce", "throb", "kick", "music", "audio reactive", "visualizer", "dance", "bpm", "rhythm", "scale", "sync", "heartbeat", "dj"],
+  "nodes": {
+    "pulse": {
+      "name": "Pulse on the Beat",
+      "inputs": { "Sound": null, "Image": "sheet.image" },
+      "outputs": { "Image": "move.image", "Pulse": "fade.result" },
+      "ends": [[-480, 240], [2600, 120]],
+      "nodes": {
+        "hear": { "kind": "find-tempo", "at": [0, 360], "inputs": { "sound": "in.Sound" } },
+        "fade": {
+          "kind": "@gemma/motion#smooth",
+          "at": [500, 360],
+          "settings": { "rise": 0.04, "fall": 0.35 },
+          "inputs": { "value": "hear.beat" }
+        },
+        "grow": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [1000, 360],
+          "settings": { "toLow": 1, "toHigh": 1.4 },
+          "inputs": { "progress": "fade.result" }
+        },
+        "scale": { "kind": "@gemma/scene#transform", "at": [1500, 360], "inputs": { "scale": "grow.result" } },
+        "move": {
+          "kind": "@gemma/graphics#transform-image",
+          "at": [2050, 0],
+          "inputs": { "image": "in.Image", "transform": "scale.transform" }
+        }
+      },
+      "at": [0, 0]
+    },
+    "sheet": { "kind": "@gemma/graphics#cel", "at": [-480, 120], "inputs": { "drawing0": "paint.drawing" } },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "at": [-1220, 120],
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 },
+      "inputs": { "path": "disc.path" }
+    },
+    "disc": { "kind": "@gemma/graphics#shape", "at": [-1720, 120], "settings": { "shape": "Ellipse", "width": 500, "height": 500 } }
+  }
+}

@@ -30,9 +30,9 @@ fn a_mask_lies_where_the_joints_are() {
         execute: () => ({ image: { width: 100, height: 60, data: new Uint8Array(24000).fill(255) } }),
     };";
     let person = format!(
-        "import body, {{ find }} from '{}';
+        "import {{ body }} from '{}';
         import {{ person }} from 'ROOT/tests/fixtures/tracking.js';
-        export default person(body, find);",
+        export default person(body);",
         node_path("track-body")
     );
     let picks = json!({ "picks": ["Nose", "Left hip"] });
@@ -59,9 +59,51 @@ fn a_mask_lies_where_the_joints_are() {
 }
 
 #[test]
+fn a_tilted_face_is_found_where_it_was_drawn() {
+    let photo = "import { boolean, input, texture } from '@gemma/core';
+        import { portrait } from 'ROOT/tests/fixtures/tracking.js';
+        const empty = { width: 200, height: 120, data: new Uint8Array(96000).fill(255) };
+        export default {
+            inputs: { shown: input(boolean(), true) }, outputs: { image: texture() },
+            execute: ({ shown }) => ({ image: shown ? portrait() : empty }),
+        };";
+    let face = format!(
+        "import {{ face }} from '{}';
+        import {{ portrayed }} from 'ROOT/tests/fixtures/tracking.js';
+        export default portrayed(face);",
+        node_path("track-face")
+    );
+    let picks = json!({ "picks": ["Right pupil", "Left pupil", "Upper lip"] });
+    let graph = settled(
+        &[("photo", photo), ("face", &face)],
+        json!({
+            "photo": { "kind": "photo" },
+            "wall": { "kind": "photo", "settings": { "shown": false } },
+            "one": { "kind": "face", "settings": picks, "inputs": { "image": "photo.image" } },
+            "nobody": { "kind": "face", "settings": picks, "inputs": { "image": "wall.image" } },
+            "none": { "kind": "face", "settings": picks },
+        }),
+    );
+    let results = graph.results();
+    for (name, x, y) in [
+        ("Right pupil", -30.0, 20.0),
+        ("Left pupil", 4.0, 8.0),
+        ("Upper lip", -20.0, -16.0),
+    ] {
+        let [across, up] = [0, 1].map(|i| results["one"][name][i].as_f64().unwrap());
+        assert!((across - x).hypot(up - y) < 2.0, "{name}: {across}, {up}");
+        assert_eq!(results["nobody"][name], Value::Null);
+    }
+    assert_eq!(results["nobody"]["faces"], json!([]));
+    for port in ["faces", "outlines", "mesh", "Upper lip"] {
+        assert_eq!(results["none"][port], Value::Null, "{port}");
+    }
+}
+
+#[test]
 fn a_small_model_is_read_with_all_its_weights() {
     let source = "import { net } from 'ROOT/tests/fixtures/tracking.js';
         export default { outputs: { found: array(boolean()) }, execute: () => ({ found: net() }) };";
     let graph = settled(&[("net", source)], json!({ "net": { "kind": "net" } }));
-    assert_eq!(graph.results()["net"]["found"], json!([true, true]));
+    assert_eq!(graph.results()["net"]["found"], json!([true, true, true]));
 }
