@@ -145,8 +145,18 @@ impl Slide {
         let fine = fineness(off, shift);
         let way = self.grip.travel(at, fine);
         let [x, _] = self.grip.place(way, part);
-        let at = x * f64::from(self.grip.scale / f32::from(part.size.width));
-        drag(&mut self.sent, "at", at.min(1.), fine, tell);
+        let [press, _] = self.grip.place([0.; 2], part);
+        let share = f64::from(self.grip.scale / f32::from(part.size.width));
+        drag(
+            &mut self.sent,
+            "at",
+            (x * share).min(1.),
+            fine,
+            |mut event| {
+                event["press"] = (press * share).min(1.).into();
+                tell(event)
+            },
+        );
     }
 }
 

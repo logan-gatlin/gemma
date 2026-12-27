@@ -350,6 +350,7 @@ enum Job {
     Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
     Ends(Vec<Arc<Saved>>, mpsc::Sender<Ends>),
     Check(Target, String, mpsc::Sender<Verdict>),
+    Refuses(WireSource, Endpoint, mpsc::Sender<bool>),
     News,
     Windows,
     Hold(Option<String>),
@@ -1308,6 +1309,7 @@ fn serve(
             | Job::Cast(..)
             | Job::Ends(..)
             | Job::Check(..)
+            | Job::Refuses(..)
             | Job::News
             | Job::Windows
             | Job::Hold(_)
@@ -1371,6 +1373,9 @@ fn serve(
             continue;
         } else if let Job::Check(target, text, verdict) = job {
             checking = Some((target, text, verdict));
+            continue;
+        } else if let Job::Refuses(wire, end, told) = job {
+            let _ = told.send(doc.refuses(wire, end));
             continue;
         } else if let Job::Cast(saved, cast) = job {
             casts.push_back((saved, cast));
@@ -2879,6 +2884,12 @@ impl Worker {
     pub fn ends(&self, all: Vec<Arc<Saved>>) -> mpsc::Receiver<Ends> {
         let (told, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Ends(all, told));
+        answer
+    }
+
+    pub fn refuses(&self, wire: WireSource, end: Endpoint) -> mpsc::Receiver<bool> {
+        let (told, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Refuses(wire, end, told));
         answer
     }
 

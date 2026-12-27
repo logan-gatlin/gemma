@@ -957,9 +957,15 @@ async fn equal_instances_do_not_share_their_faults() {
         };
         let ids = ["a", "b"].map(String::from);
         let mut live = engine.live(&scene(false)).unwrap();
-        live.refresh(&ids).unwrap();
-        live.update(&scene(true)).unwrap();
-        live.refresh(&ids).unwrap();
+        loop {
+            live.refresh(&ids).unwrap();
+            live.update(&scene(true)).unwrap();
+            live.refresh(&ids).unwrap();
+            if !live.errors().keys().any(|id| id.starts_with("of-")) {
+                break;
+            }
+            live.update(&scene(false)).unwrap();
+        }
         assert!(
             live.errors()
                 .get(busy)

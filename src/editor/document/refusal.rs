@@ -38,6 +38,25 @@ fn home<'a>(graph: &'a Graph, id: &str) -> Option<&'a NodeGroup> {
     graph.groups.iter().find(holds)
 }
 
+fn doorway(graph: &Graph, from: &Endpoint, to: &Endpoint) -> Option<Endpoint> {
+    let mut door = None;
+    let mut end = to.clone();
+    while let Some(group) = home(graph, &end.node) {
+        if from.node == group.inlet() || group.members.contains(&from.node) {
+            break;
+        }
+        let inlet = group.inlet();
+        let mut wires = graph.connections.iter();
+        let wire = wires.find(|wire| wire.to == end && wire.from.node == inlet)?;
+        end = Endpoint {
+            node: group.id.clone(),
+            port: wire.from.port.clone(),
+        };
+        door = Some(end.clone());
+    }
+    door
+}
+
 impl Document {
     pub(in crate::editor) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
@@ -130,7 +149,14 @@ impl Document {
                 expected,
             } => {
                 let name = || spec(&to).map(|spec| spec.name(true, &to.port));
-                let port = input.or_else(name).unwrap_or_else(|| to.port.clone());
+                let door = doorway(graph, &from, &to);
+                let whole = door.as_ref().and_then(|door| {
+                    let specs = graph.interfaces(&graph.routes().ok()?, self.live.interfaces());
+                    specs.get(&door.node)?.inputs.get(&door.port).cloned()
+                });
+                let expected = whole.unwrap_or(*expected);
+                let port = door.map(|door| door.port).or(input).or_else(name);
+                let port = port.unwrap_or_else(|| to.port.clone());
                 Refusal {
                     text: self.mismatch(graph, [&from, &to], [&actual, &expected], &port),
                     cards: vec![to.node, from.node],
@@ -173,7 +199,7 @@ mod tests {
         let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
-        assert_eq!(wrong.text, "Color 1 takes a color, not a list of numbers.");
+        assert_eq!(wrong.text, "Color takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
     }
 

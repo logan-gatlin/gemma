@@ -129,6 +129,28 @@ pub(in crate::editor) fn socket(paint: Paint) {
     disks(layers, paint);
 }
 
+pub(in crate::editor) fn shutter(shut: f32, paint: Paint) {
+    const HOLE: f32 = 7.6;
+    const STEPS: u8 = 16;
+    let edge = HOLE * (1. - shut);
+    let half = (edge / HOLE).clamp(0., 1.).acos();
+    for (side, ramp) in [(-1., [0xc3caca, 0x939c9f]), (1., [0x9fa8aa, 0x747e82])] {
+        let bow = (0..=STEPS).map(|step| {
+            let angle = half * (f32::from(step) / f32::from(STEPS) * 2. - 1.);
+            pos(angle.sin(), side * angle.cos()) * HOLE
+        });
+        let edge = &bow.collect::<Vec<_>>();
+        paint(Part::Sleeve { edge, ramp });
+    }
+    let lip = HOLE * half.sin();
+    let ends = &[-1., 1.].map(|side| [-1., 1.].map(|end| pos(end * lip, side * edge)));
+    paint(Part::Lines {
+        ends,
+        width: 0.9,
+        color: 0x2a3338,
+    });
+}
+
 pub(in crate::editor) fn boot(direction: Pos, length: f32, paint: Paint) {
     if length <= 6. {
         return;

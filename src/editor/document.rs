@@ -112,6 +112,7 @@ pub struct Document {
     pub(super) held: Option<String>,
     pub(super) popup: Option<Target>,
     pub(super) faces: Arc<Value>,
+    pub(super) trying: bool,
 }
 
 fn compatible_ports(
@@ -256,6 +257,7 @@ impl Document {
             held: None,
             popup: None,
             faces: Arc::default(),
+            trying: false,
         }
     }
 
@@ -324,6 +326,9 @@ impl Document {
         }
         if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
             return Err(error.into());
+        }
+        if self.trying {
+            return Ok(());
         }
         hold_rows(candidate, next.interfaces());
         let late = candidate.late();

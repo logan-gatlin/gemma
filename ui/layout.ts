@@ -1,6 +1,6 @@
 const { fieldSize, spacing, corners } = host;
 
-interface Measure { readonly profile?: string; readonly unit?: string; readonly from?: number; readonly min?: number; readonly max?: number; readonly step?: number; readonly words?: boolean }
+interface Measure { readonly profile?: string; readonly unit?: string; readonly from?: number; readonly min?: number; readonly max?: number; readonly step?: number; readonly words?: boolean; readonly rail?: Vector2 }
 interface Surface extends Size { readonly root: Data }
 interface Pane { readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly label?: string }
 interface Choice { readonly option: Literal; readonly print: string; readonly wrong?: boolean }

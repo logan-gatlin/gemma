@@ -780,6 +780,17 @@ impl Document {
         Err(last)
     }
 
+    pub fn refuses(&mut self, wire: WireSource, end: Endpoint) -> bool {
+        let wire = match wire {
+            WireSource::Insert(wire) => WireSource::Move(wire),
+            wire => wire,
+        };
+        self.trying = true;
+        let refused = self.join(wire, end).is_err();
+        self.trying = false;
+        refused
+    }
+
     pub fn join(&mut self, wire: WireSource, end: Endpoint) -> Result<(), Refusal> {
         let card = end.node.clone();
         self.join_among(wire, end, &card, &[])

@@ -26,6 +26,11 @@ const ABOVE: &str = "export default {
     execute: ({ a, b }) => ({ result: a > b }),
 }";
 
+const COUNT: &str = "export default {
+    inputs: { list: array(union(number(), string())) }, outputs: { count: number() },
+    execute: ({ list }) => ({ count: list.length }),
+}";
+
 const SENDER: &str = "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: union(any(), array(any())) }, outputs: {},
     execute({ transmits, value }) { if (transmits) write(transmits, value); },
 }";
@@ -46,6 +51,7 @@ fn engine() -> Engine {
         (gemma::TRANSMITTER, SENDER.to_owned()),
         (gemma::RECEIVER, RECEIVER.to_owned()),
         ("above", ABOVE.to_owned()),
+        ("count", COUNT.to_owned()),
     ] {
         engine.register_at(kind, &source, None).unwrap();
     }
@@ -200,9 +206,11 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     let graph = graph(json!({
         "a":{"kind":"fixed"},
         "g":{
-            "inputs":{"number":"a.value","word":null,"spare":null},
+            "inputs":{"number":"a.value","word":null,"numbers":null,"spare":null},
             "outputs":{"number":"relay.value","open":"compare.result","spare":null},
             "nodes":{
+                "count":{"kind":"count","inputs":{"list":"in.numbers"}},
+                "each":{"kind":"above","inputs":{"a":"in.numbers"}},
                 "compare":{"kind":"above","inputs":{"a":"in.number"}},
                 "relay":{"kind":"relay","inputs":{"value":"in.number"}},
                 "loud":{"kind":"loud","inputs":{"text":"in.word"}}
@@ -217,6 +225,7 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     let inputs = &ports["g"].inputs;
     assert_eq!(inputs["number"], Shape::Number);
     assert_eq!(inputs["word"], Shape::String);
+    assert_eq!(inputs["numbers"], Shape::array(Shape::Number, None));
     assert_eq!(inputs["spare"], Shape::Any);
     assert_eq!(ports["g"].role("word"), Role::Required);
     assert_eq!(ports["g"].role("spare"), Role::Optional);

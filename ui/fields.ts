@@ -188,7 +188,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     const place = numberAt(name), { low = 0, high = 1, value, rules, driven, pull, key } = place, share = value === null ? 0 : (value - low) / (high - low), middle = low < 0 && high > 0 ? low / (low - high) : 0;
     return elastic(usual, width => {
       const face = colors.slider(share, (draw, x, y, w, h) => draw.rect(x + w * Math.min(share, middle), y + h / 2 - 1.5, w * Math.abs(share - middle), 3, { radius: 1.5, fill: instruments.amber }), { width, wired: driven, off: value === null, middle });
-      return { width, height: 40, root: pulled(face as Element, pull(press("slide", { binding: key, rules: { ...rules, min: low, max: high } }))) };
+      return { width, height: 40, root: pulled(face as Element, pull(press("slide", { binding: key, rules: { ...rules, min: low, max: high, rail: colors.railOf(width) } }))) };
     }, { brings: broughtBy(place), part: partOf(place) });
   };
   const wheel = (name: string) => {

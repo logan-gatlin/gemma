@@ -399,7 +399,7 @@ impl Graph {
     }
 
     pub fn interfaces(&self, routes: &Routes, nodes: &Interfaces) -> Interfaces {
-        let mut wanted: HashMap<&Endpoint, (&Shape, Role)> = HashMap::new();
+        let mut wanted: HashMap<&Endpoint, (Shape, Role)> = HashMap::new();
         for Connection { from, to, .. } in &self.connections {
             let Some(spec) = nodes.get(&to.node) else {
                 continue;
@@ -409,8 +409,9 @@ impl Graph {
             };
             let role = spec.role(&to.port);
             for port in routes.passed(from) {
-                let (strictest, strongest) = wanted.entry(port).or_insert((shape, role));
-                if strictest.sure_of(shape) {
+                let new = || (shape.clone(), role);
+                let (strictest, strongest) = wanted.entry(port).or_insert_with(new);
+                if let Some(shape) = strictest.narrowed(shape) {
                     *strictest = shape;
                 }
                 if role == Role::Required || *strongest == Role::Optional {
@@ -419,7 +420,7 @@ impl Graph {
             }
         }
         let wanted = |port: &Endpoint| match wanted.get(port) {
-            Some(&(shape, role)) => (shape.clone(), role),
+            Some(wanted) => wanted.clone(),
             None => (Shape::Any, Role::Optional),
         };
         let give = |spec: &mut Interface, port: Endpoint| {

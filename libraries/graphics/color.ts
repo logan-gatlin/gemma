@@ -46,6 +46,7 @@ export default node({
         if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full });
         p.rect(strip, top - 2, 8, 2 * reach + 4, "hole");
         p.rect(strip + 24, top - 2, 14, 2 * reach + 4, { fill: [full ?? "#828b8d", "#000000"], radius: 4 });
+        p.rect(strip - 12, top - 12, 32, 2 * reach + 24, { cursor: "ns-resize", onDrag: { brightness: ({ from, dy }) => moved(1, from.y - top + dy, -1 / (2 * reach), { min: 0, max: 1 }) } });
         if (brightness !== null) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", cursor: "ns-resize", onDrag: { brightness: ({ dy }) => moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) } }, () =>
           p.path([[strip - 6, top + 2 * reach * (1 - brightness)], [strip + 14, top + 2 * reach * (1 - brightness)]], { stroke: "bright", width: 3 }));
       }),

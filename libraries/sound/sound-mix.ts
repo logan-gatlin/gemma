@@ -2,7 +2,7 @@ import { any, array, input, node, number, optional, output, setting, sound, type
 import { combine, format, overflow, stereo, type Channels } from "@gemma/core/blocks.ts";
 import { mustMatch, period, soundSpan } from "@gemma/core/internal.ts";
 import { strips, unplugged } from "./samples.ts";
-import { canvas, column, moved, plate, type Look } from "@gemma/ui";
+import { canvas, column, moved, plate } from "@gemma/ui";
 import { loudness } from "./analysis.ts";
 import { lamps, peaks, type Peaks } from "./meter.ts";
 
@@ -30,13 +30,12 @@ function strip(name: string, lit: number, level?: number, faders?: Table<number>
       return;
     }
     const change = (value: number) => ({ ...faders, [name]: value });
-    const grip = { cursor: "ew-resize", onDrag: { faders({ dx }) {
-      if (!dx) return faders;
+    const slid = (from: number, dx: number) => {
       const at = moved(from, dx, 1 / span, { min: 0, max: 1, stops: [whole] });
       return change(at === whole ? 1 : Number(levelAt(at).toPrecision(4)));
-    } } } satisfies Look;
-    p.rect(0, 0, span + 2 * rim, height, grip);
-    p.rect(x - 8, 4, 16, 24, { fill: "handle", color: "#b8bfbf", radius: 3, ...grip });
+    };
+    p.rect(0, 0, span + 2 * rim, height, { cursor: "ew-resize", onDrag: { faders: ({ from, dx }) => slid(0, from.x - rim + dx) } });
+    p.rect(x - 8, 4, 16, 24, { fill: "handle", color: "#b8bfbf", radius: 3, cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? slid(from, dx) : faders } });
     p.path(`M${x} 8v16`, { stroke: "#804b24", width: 2 });
     p.show(level, 208, 7, width - 216, 33, { id: name, type: number({ min: 0, unit: "%" }), onPress: { faders: ({ value }) => change(value) } });
   }).ports({ input: name });

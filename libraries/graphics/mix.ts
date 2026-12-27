@@ -1,6 +1,6 @@
 import { any, array, color, input, node, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
 import { mustMatch } from "@gemma/core/internal.ts";
-import { canvas, column, moved, plate, screen, type Look } from "@gemma/ui";
+import { canvas, column, moved, plate, screen } from "@gemma/ui";
 import { rgba, rgbaColor, tint } from "./stops.ts";
 
 const { max, min } = Math;
@@ -56,9 +56,9 @@ export default node({
       const at = left + span * share, equal = 1 / known;
       p.path(`M${left + span * equal} 26v7`, { stroke: "quiet", width: 1.5 });
       if (editable) {
-        const grip = { cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, { min: 0, max: 1, stops: [equal] })) : faders } } satisfies Look;
-        p.rect(left - 12, 0, span + 24, 42, grip);
-        p.rect(at - 9, 4, 18, 28, { ...grip, fill: "handle", radius: 4 });
+        const limits = { min: 0, max: 1, stops: [equal] };
+        p.rect(left - 12, 0, span + 24, 42, { cursor: "ew-resize", onDrag: { faders: ({ from, dx }) => change(moved(0, from.x - left + dx, 1 / span, limits)) } });
+        p.rect(at - 9, 4, 18, 28, { fill: "handle", radius: 4, cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, limits)) : faders } });
         p.path(`M${at} 9v18`, { stroke: "bright", width: 2 });
       } else p.path([[left, 18], [at, 18]], { stroke: "cable", width: 3 });
       p.show(share, 222, 6, 64, 30, editable ? { id: name, type: percent, onPress: { faders: ({ value }) => change(value) } } : { unit: "%", color: "cable" });

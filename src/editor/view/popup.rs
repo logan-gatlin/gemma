@@ -266,12 +266,24 @@ impl Editor {
         };
         let (popup, margin) = (self.held_popup(target)?, px(MARGIN));
         let size = size(px(popup.width + 2.), px(popup.height + 2.));
-        let below = swatch.bottom() + px(APART);
-        let above = swatch.top() - px(APART) - size.height;
-        let fits = below + size.height <= view.height - margin || above < margin + px(BAR);
         let most = view - size - gpui::size(margin, margin);
-        let left = swatch.left().min(most.width).max(margin);
-        let top = if fits { below } else { above };
+        let beside = || {
+            self.layouts.get(&target.node)?;
+            self.seen_at(&target.node)?;
+            let card = self.card_bounds(&target.node);
+            let right = card.right() + px(APART);
+            let left = card.left() - px(APART) - size.width;
+            let left = if right <= most.width { right } else { left };
+            let free = card.contains(&swatch.center()) && left >= margin;
+            free.then_some((left, swatch.center().y - size.height / 2.))
+        };
+        let (left, top) = beside().unwrap_or_else(|| {
+            let below = swatch.bottom() + px(APART);
+            let above = swatch.top() - px(APART) - size.height;
+            let fits = below <= most.height || above < margin + px(BAR);
+            let left = swatch.left().min(most.width).max(margin);
+            (left, if fits { below } else { above })
+        });
         Some(Bounds::new(
             gpui::point(left, top.min(most.height).max(margin + px(BAR))),
             size,

@@ -125,6 +125,7 @@ impl<'a> Connections<'a> {
 pub(super) struct Ring {
     color: Option<u32>,
     lit: bool,
+    shut: f32,
 }
 
 impl Ring {
@@ -132,6 +133,7 @@ impl Ring {
         Self {
             color: cable::collar(Some(role)),
             lit,
+            shut: 0.,
         }
     }
 
@@ -139,7 +141,12 @@ impl Ring {
         Self {
             color: cable::collar(None),
             lit,
+            shut: 0.,
         }
+    }
+
+    pub fn shuttered(self, shut: f32) -> Self {
+        Self { shut, ..self }
     }
 
     pub fn color(self) -> Option<u32> {
@@ -147,7 +154,11 @@ impl Ring {
     }
 
     pub fn add(lit: bool) -> Self {
-        Self { color: None, lit }
+        Self {
+            color: None,
+            lit,
+            shut: 0.,
+        }
     }
 }
 
@@ -219,16 +230,21 @@ impl Fitting {
         self.cap(head.angle + std::f32::consts::PI, turn, pen);
     }
 
-    fn paint(&self, mount: &Mount, way: Way, ring: Option<Ring>, pen: &mut Pen) {
+    fn paint(&self, mount: &Mount, seat: Berth, ring: Ring, pen: &mut Pen) {
+        let way = seat.way;
         let &Mount {
             port,
             angle,
             ref branches,
             ..
         } = mount;
-        if let Some(ring) = ring {
-            cable::ring(ring.color, ring.lit, &mut |part| self.draw(part, pen));
+        let Ring { color, lit, shut } = ring;
+        if !seat.bare {
+            cable::ring(color, lit, &mut |part| self.draw(part, pen));
             cable::socket(&mut |part| self.draw(part, pen));
+        }
+        if shut > 0. {
+            cable::shutter(shut, &mut |part| self.draw(part, pen));
         }
         let offset = |x, lift| Self {
             center: self.at(way.out(x)),
@@ -325,7 +341,6 @@ impl Jack {
 fn port(mount: Mount, seat: Berth, scale: f32, ring: Ring) -> Div {
     let port = mount.port;
     let room = seat.way.span(port.span(), PORT_RADIUS);
-    let ring = (!seat.bare).then_some(ring);
     cards::place(div(), group::scaled(room, scale) + seat.at)
         .when(matches!(port, Port::Joined(_) | Port::Feed { .. }), |s| {
             s.cursor(CursorStyle::OpenHand)
@@ -336,7 +351,7 @@ fn port(mount: Mount, seat: Berth, scale: f32, ring: Ring) -> Div {
                     center: bounds.origin - room.origin * scale,
                     scale,
                 }
-                .paint(&mount, seat.way, ring, pen)
+                .paint(&mount, seat, ring, pen)
             })
             .size_full(),
         )

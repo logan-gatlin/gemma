@@ -166,6 +166,19 @@ impl Shape {
         way.filter(|_| !self.holds(output))
     }
 
+    pub(super) fn narrowed(&self, other: &Self) -> Option<Self> {
+        if self.sure_of(other) {
+            return Some(other.clone());
+        }
+        let of = |list: &Self, item: &Self| match list {
+            Self::Array { items, length } if !item.is_list() && items.sure_of(item) => {
+                Some(Self::array(item.clone(), *length))
+            }
+            _ => None,
+        };
+        of(self, other).or_else(|| of(other, self))
+    }
+
     pub fn rewrites(&self, output: &Self) -> bool {
         matches!(self.turned(output), Some((Turn::Number | Turn::Text, _)))
     }

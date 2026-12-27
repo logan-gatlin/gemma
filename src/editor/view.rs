@@ -238,7 +238,10 @@ impl Editor {
         }
         let input = Input::Name(Target::new(data.id, ""));
         if let Some(field) = self.name_field(&input, 16., scale, cx) {
-            return field.flex_1().h(unit(23.));
+            return match data.layout.own {
+                true => field.w_full().h(unit(23.)),
+                false => field.flex_1().h(unit(23.)),
+            };
         }
         let node = Some(&definition.metadata.name).filter(|node| *node != name);
         let hint = match (title, node) {
@@ -248,7 +251,22 @@ impl Editor {
         };
         let hint = hint.and_then(|hint| self.hint(data.id, &hint));
         let title = self.film_waits(data.id).or(title).unwrap_or(name);
-        line(title).relative().children(hint)
+        Self::renames(line(title).relative().children(hint), data.id, cx)
+    }
+
+    fn renames(title: Div, card: &str, cx: &mut Context<Self>) -> Div {
+        let card = card.to_owned();
+        let press =
+            move |this: &mut Self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+                let plain = !e.modifiers.modified() && this.wire_source.is_none();
+                if e.click_count == 2 && plain {
+                    cx.stop_propagation();
+                    this.select_card(&card, false);
+                    this.begin_rename(&card);
+                    cx.notify();
+                }
+            };
+        title.on_mouse_down(MouseButton::Left, cx.listener(press))
     }
 
     fn state(
@@ -618,10 +636,15 @@ impl Editor {
                 } else {
                     Ring::output(lit)
                 };
+                let shut = if held.is_some() {
+                    self.cables.shut(marked)
+                } else {
+                    0.
+                };
                 jacks.push(Jack {
                     mount,
                     seat,
-                    ring,
+                    ring: ring.shuttered(shut),
                     face: if closed {
                         Face::Cap(self.worker.snapshot.port_cap.clone())
                     } else {
@@ -636,7 +659,7 @@ impl Editor {
     fn opens(&self, port: &Socket) -> bool {
         let mut coming = self.worker.pending_connections();
         coming.any(|(from, to)| from.from_input() != port.input && *to == port.endpoint)
-            || self.target_port().as_ref() == Some(port)
+            || self.target_port().as_ref() == Some(port) && !self.cables.bars(port)
     }
 
     fn spares(&self, data: CardData<'_>, held: Option<&Ports>) -> impl Iterator<Item = Jack> {
@@ -867,6 +890,9 @@ impl Editor {
 
     fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
         let socket = self.hovered_port.as_ref()?;
+        if self.plugged.as_ref() == Some(socket) {
+            return None;
+        }
         let port = &socket.endpoint;
         let interface = self.worker.snapshot.interfaces.get(&port.node)?;
         let side = if socket.input {
@@ -1235,7 +1261,9 @@ impl Render for Editor {
         let time = self.animation_time();
         let mut wires = Vec::new();
         let aim = self.target_port();
-        let guiding = self.guide_head(aim.as_ref().map(|s| &s.endpoint));
+        let touched = aim.clone().or_else(|| self.mismatched());
+        let shutting = self.try_socket(touched.as_ref());
+        let guiding = self.guide_head(touched.as_ref()) || shutting;
         let mut connections = Connections::new(&self.cables);
         let snapshot = &self.worker.snapshot;
         let near = world.dilate(Plan::MARGIN);

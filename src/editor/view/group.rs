@@ -208,7 +208,8 @@ impl Editor {
                 let shown = title.map_or(&*group.name, |title| title);
                 let shown = self.film_waits(&group.id).unwrap_or(shown);
                 let hint = title.and_then(|_| self.hint(&group.id, &group.name));
-                instruments::title(shown, scale).relative().children(hint)
+                let title = instruments::title(shown, scale).relative();
+                Self::renames(title.children(hint), &group.id, cx)
             }),
             data.layout,
             scale,

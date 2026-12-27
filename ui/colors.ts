@@ -139,7 +139,7 @@ const colors = (() => {
     });
   }
 
-  const end = 14, thumb = 20;
+  const end = 14, thumb = 20, railOf = (span: number): Vector2 => [end / span, thumb / 2 / span];
   const slid = ({ from, taken, settled }: Pull, held: number, { width: span = width, min: low = 0, max: high = 1, stops }: { width?: number; min?: number; max?: number; stops?: number | Numbers } = {}) => {
     const travel = span - 2 * end, long = high - low, at = taken([end + travel * unit((held - low) / long), from.y], thumb / 2);
     return at && max(low, min(high, settled(low + long * (at[0] - end) / travel, long / travel, stops)));
@@ -238,5 +238,5 @@ const colors = (() => {
     return connected ? box.locked() : box;
   }
 
-  return { side, gap, strip, box, mixing, read, split, typed, turn, palette, slider, dial: dialFace };
+  return { side, gap, strip, box, mixing, read, split, typed, turn, palette, slider, railOf, dial: dialFace };
 })();

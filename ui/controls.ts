@@ -133,10 +133,14 @@ function openEdit(element: Data, config: Table<unknown>, refused: Table<Refused>
 
 interface Changed {
   readonly config: Table<unknown>; readonly start: Table<unknown>; readonly binding: string; readonly path: string; readonly rules: Measure; readonly gesture: string;
-  readonly text: string; readonly at?: number; readonly pixels?: number; readonly room?: number; readonly fine?: number; readonly first?: unknown;
+  readonly text: string; readonly at?: number; readonly press?: number; readonly pixels?: number; readonly room?: number; readonly fine?: number; readonly first?: unknown;
 }
 const knobTurn = 150;
-function editedNumber({ config, start, binding, path, rules, text, at, pixels = NaN, room, fine = 1 }: Omit<Changed, "text"> & { readonly text?: string }) {
+function railed([end, reach]: Vector2, share: number, at: number, press = at) {
+  const travel = 1 - 2 * end, cap = end + travel * share, off = Math.abs(cap - press) <= reach ? cap - press : 0;
+  return off && at === press ? null : Math.max(0, Math.min(1, (at + off - end) / travel));
+}
+function editedNumber({ config, start, binding, path, rules, text, at, press, pixels = NaN, room, fine = 1 }: Omit<Changed, "text"> & { readonly text?: string }) {
   const { from, min = -Infinity, max = Infinity, step, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
   const profile = numberProfiles[name], options = { ...rules, integer }, within = (value: number) => Math.min(max, Math.max(min, value)), held = (config: Table<unknown>) => {
     const value = from ?? valueAt(config[binding], path) ?? 0;
@@ -146,8 +150,10 @@ function editedNumber({ config, start, binding, path, rules, text, at, pixels = 
   const typed = text?.trim(), begun = held(start), near = within(begun);
   if (pixels === 0 || (begun - near) * pixels > 0) return begun;
   const long = max - min, scale = room === undefined ? knobTurn : long <= 1000 * (step ?? profile.least(0)) ? room : Infinity;
+  const along = rules.rail && at !== undefined ? railed(rules.rail, (near - min) / long, at, press) : at;
+  if (along === null) return begun;
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
-    : at !== undefined ? placed(at, options, fine)
+    : along !== undefined ? placed(along, options, fine)
     : room === undefined && step !== undefined ? scrubbed(near, pixels, step)
     : drawn(near, room === undefined ? pixels / fine : pixels, { ...options, span: long < Infinity ? long / scale : 0, fine }, profile.least);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";

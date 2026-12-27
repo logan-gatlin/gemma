@@ -441,6 +441,7 @@ pub struct Editor {
     selected_wire: Option<Connection>,
     hovered_wire: Option<Connection>,
     hovered_port: Option<Socket>,
+    plugged: Option<Socket>,
     away: bool,
     hovered_since: std::time::Instant,
     controls: controls::Controls,
@@ -668,6 +669,7 @@ impl Editor {
             selected_wire: None,
             hovered_wire: None,
             hovered_port: None,
+            plugged: None,
             away: false,
             hovered_since: std::time::Instant::now(),
             controls: Default::default(),
@@ -1590,8 +1592,9 @@ impl Editor {
             self.cancel_wire();
             return;
         }
-        self.drop_head(&end.endpoint);
+        self.drop_head(&end);
         let from = self.wire_source.take().unwrap();
+        self.plugged = Some(end.clone());
         self.worker.queue(Edit::Connect(from, end.endpoint));
     }
 
@@ -1726,6 +1729,7 @@ impl Editor {
             } else {
                 wire = self.wire_at(self.pointer).cloned();
             }
+            self.plugged = self.plugged.take().filter(|end| port.as_ref() == Some(end));
         }
         let changed_port = self.hovered_port != port;
         if changed_port || self.hovered_wire != wire {

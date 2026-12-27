@@ -7,6 +7,7 @@ pub(super) use plug::*;
 use sound::Click;
 use std::{
     f32::consts::{PI, TAU},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -24,6 +25,7 @@ const WITHDRAW: u64 = 45;
 const RELEASE: u64 = UNLOCK + WITHDRAW;
 const REEL: u64 = 150;
 const TRANSFER: u64 = 90;
+const SHUT: u64 = 110;
 
 fn stage(age: Duration, before: u64, length: u64) -> f32 {
     let length = motion::span(length);
@@ -249,16 +251,42 @@ impl Glide {
     }
 }
 
+struct Trial {
+    wire: WireSource,
+    end: Socket,
+    answer: Option<mpsc::Receiver<bool>>,
+    refused: bool,
+}
+
+struct Shutter {
+    socket: Socket,
+    start: Instant,
+    from: f32,
+    shut: bool,
+}
+
+impl Shutter {
+    fn end(&self) -> Instant {
+        self.start + motion::span(SHUT)
+    }
+
+    fn shown(&self, now: Instant) -> f32 {
+        let goal = if self.shut { 1. } else { 0. };
+        let age = now.saturating_duration_since(self.start);
+        self.from + (goal - self.from) * ease(stage(age, 0, SHUT))
+    }
+}
+
 struct Guide {
-    target: Option<Endpoint>,
+    target: Option<(Socket, bool)>,
     shown: Head,
     glide: Option<Glide>,
 }
 
 impl Guide {
-    fn aim(&mut self, now: Instant, target: Option<&Endpoint>, goal: Head) {
-        if self.target.as_ref() != target {
-            self.target = target.cloned();
+    fn aim(&mut self, now: Instant, target: Option<(Socket, bool)>, goal: Head) {
+        if self.target != target {
+            self.target = target;
             self.glide = Some(Glide {
                 start: now,
                 from: self.shown,
@@ -395,6 +423,8 @@ pub(super) struct Cables {
     pickups: HashMap<Endpoint, Pickup>,
     input_pickups: HashMap<Endpoint, Pickup>,
     guide: Option<Guide>,
+    trial: Option<Trial>,
+    shutters: Vec<Shutter>,
     dropped: HashMap<Endpoint, Glide>,
     lifting: Option<(Instant, Joint)>,
     incoming: HashMap<Endpoint, Landing>,
@@ -408,6 +438,8 @@ impl Default for Cables {
             pickups: HashMap::new(),
             input_pickups: HashMap::new(),
             guide: None,
+            trial: None,
+            shutters: vec![],
             dropped: HashMap::new(),
             lifting: None,
             incoming: HashMap::new(),
@@ -439,6 +471,41 @@ impl Cables {
     fn end_pickup(&mut self) {
         self.guide = None;
         self.lifting = None;
+    }
+
+    pub fn bars(&self, socket: &Socket) -> bool {
+        let trial = self.trial.as_ref().filter(|trial| trial.refused);
+        trial.is_some_and(|trial| trial.end == *socket)
+    }
+
+    pub fn shut(&self, marked: impl Fn(&Socket) -> bool) -> f32 {
+        let shutter = self.shutters.iter().find(|s| marked(&s.socket));
+        shutter.map_or(0., |shutter| shutter.shown(self.now))
+    }
+
+    fn move_shutters(&mut self) -> bool {
+        let now = self.now;
+        let barred = self.trial.as_ref().filter(|trial| trial.refused);
+        let barred = barred.map(|trial| trial.end.clone());
+        for shutter in &mut self.shutters {
+            let shut = barred.as_ref() == Some(&shutter.socket);
+            if shut != shutter.shut {
+                shutter.from = shutter.shown(now);
+                (shutter.start, shutter.shut) = (now, shut);
+            }
+        }
+        if let Some(socket) = barred
+            && self.shutters.iter().all(|s| s.socket != socket)
+        {
+            self.shutters.push(Shutter {
+                socket,
+                start: now,
+                from: 0.,
+                shut: true,
+            });
+        }
+        self.shutters.retain(|s| s.shut || now < s.end());
+        self.shutters.iter().any(|s| now < s.end())
     }
 
     pub fn lifting(&self) -> Option<Joint> {
@@ -622,6 +689,53 @@ impl Editor {
         other.filter(|end| end.input != start.from_input() && !self.capped(end))
     }
 
+    pub(super) fn mismatched(&self) -> Option<Socket> {
+        let start = self.wire_source.as_ref().filter(|_| self.laid.is_none())?;
+        let (_, end) = self.node_at(self.pointer)?;
+        end.filter(|end| {
+            end.input == start.from_input()
+                && !self.grips(end)
+                && !self.shut(end)
+                && self.port_seat(&end.endpoint, end.input).is_some()
+        })
+    }
+
+    pub(super) fn try_socket(&mut self, end: Option<&Socket>) -> bool {
+        let trial = self.cables.trial.take();
+        self.cables.trial = if let Some(wire) = &self.wire_source {
+            end.map(|end| {
+                let same = |trial: &Trial| trial.end == *end && trial.wire == *wire;
+                trial.filter(same).unwrap_or_else(|| {
+                    let refused = end.input == wire.from_input();
+                    let (wire, end) = (wire.clone(), end.clone());
+                    let asked = (wire.clone(), end.endpoint.clone());
+                    let answer = (!refused).then(|| self.worker.refuses(asked.0, asked.1));
+                    Trial {
+                        wire,
+                        end,
+                        answer,
+                        refused,
+                    }
+                })
+            })
+        } else {
+            trial.filter(|trial| {
+                let mut coming = self.worker.pending_connections();
+                coming.any(|(wire, end)| *wire == trial.wire && *end == trial.end.endpoint)
+            })
+        };
+        let mut waits = false;
+        if let Some(trial) = &mut self.cables.trial
+            && let Some(answer) = &trial.answer
+        {
+            match answer.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => waits = true,
+                told => (trial.answer, trial.refused) = (None, told == Ok(true)),
+            }
+        }
+        self.cables.move_shutters() || waits
+    }
+
     pub(super) fn transfer(&self, wire: &Connection) -> Option<Transfer> {
         let landing = self.cables.incoming.get(&wire.to)?;
         if matches!(landing.approach, Approach::FromInput) {
@@ -680,7 +794,13 @@ impl Editor {
     }
 
     fn entrance(&self, target: &Endpoint, reverse: bool) -> Option<Head> {
-        self.port_seat(target, !reverse).map(Head::seated)
+        let end = Socket {
+            endpoint: target.clone(),
+            input: !reverse,
+        };
+        let seat = self.port_seat(target, end.input)?;
+        let reach = if self.cables.bars(&end) { CLEAR } else { 0. };
+        Some(Head::seated(seat.out(reach)))
     }
 
     pub(super) fn anchor(&self, end: &Endpoint, input: bool) -> Option<Berth> {
@@ -808,7 +928,7 @@ impl Editor {
         self.laid = None;
     }
 
-    pub(super) fn guide_head(&mut self, target: Option<&Endpoint>) -> bool {
+    pub(super) fn guide_head(&mut self, target: Option<&Socket>) -> bool {
         let Some(wire) = &self.wire_source else {
             return false;
         };
@@ -831,7 +951,10 @@ impl Editor {
                 .map(Head::seated)
                 .unwrap_or_else(|| self.free_head(wire, source));
             self.cables.guide = Some(Guide {
-                target: origin.cloned(),
+                target: origin.map(|to| {
+                    let (endpoint, input) = (to.clone(), true);
+                    (Socket { endpoint, input }, false)
+                }),
                 shown,
                 glide: None,
             });
@@ -840,9 +963,10 @@ impl Editor {
             return false;
         }
         let goal = target
-            .and_then(|end| self.entrance(end, wire.from_input()))
+            .and_then(|end| self.entrance(&end.endpoint, !end.input))
             .unwrap_or_else(|| self.free_head(wire, source));
         let now = self.cables.now;
+        let target = target.map(|end| (end.clone(), self.cables.bars(end)));
         let guide = self.cables.guide.as_mut().unwrap();
         guide.aim(now, target, goal);
         guide.glide.is_some()
@@ -862,11 +986,15 @@ impl Editor {
         )
     }
 
-    pub(super) fn drop_head(&mut self, target: &Endpoint) {
+    pub(super) fn drop_head(&mut self, target: &Socket) {
         self.cables.lifting = None;
         self.guide_head(Some(target));
         if let Some(glide) = self.cables.guide.take().and_then(|g| g.glide) {
-            let input = self.wire_source.as_ref().unwrap().input_end(target);
+            let input = self
+                .wire_source
+                .as_ref()
+                .unwrap()
+                .input_end(&target.endpoint);
             self.cables.dropped.insert(input.clone(), glide);
         }
         self.cables.end_pickup();
@@ -1241,14 +1369,15 @@ mod tests {
     fn entering_retargeting_and_leaving_a_port_continue_from_the_visible_pose() {
         let now = Instant::now();
         let at = |fraction| now + motion::span(ALIGN).mul_f32(fraction);
-        let target = Endpoint {
-            node: "mix".into(),
-            port: "in0".into(),
+        let socket = |port: &str| Socket {
+            endpoint: Endpoint {
+                node: "mix".into(),
+                port: port.into(),
+            },
+            input: true,
         };
-        let other = Endpoint {
-            port: "in1".into(),
-            ..target.clone()
-        };
+        let target = Some((socket("in0"), false));
+        let other = Some((socket("in1"), false));
         let free = Head::pulled(leaves(Pos::default()), pos(302., 78.), 1.);
         let open = Head::straight(pos(330., 80.), 0.);
         let busy = Head::straight(pos(330., 126.), 0.);
@@ -1261,15 +1390,15 @@ mod tests {
             assert_eq!(a.shoulder, b.shoulder);
             assert_eq!(a.angle, b.angle);
         };
-        guide.aim(now, Some(&target), open);
+        guide.aim(now, target.clone(), open);
         same_pose(guide.shown, free);
-        guide.aim(at(0.4), Some(&target), open);
+        guide.aim(at(0.4), target.clone(), open);
         let partial = guide.shown;
         assert!(partial.angle > 0. && partial.angle < free.angle);
-        guide.aim(at(0.4), Some(&other), busy);
+        guide.aim(at(0.4), other.clone(), busy);
         same_pose(guide.shown, partial);
         for i in 1..=11 {
-            guide.aim(at(0.4 + i as f32 / 10.), Some(&other), busy);
+            guide.aim(at(0.4 + i as f32 / 10.), other.clone(), busy);
         }
         same_pose(guide.shown, busy);
         guide.aim(at(1.6), None, free);
