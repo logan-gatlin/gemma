@@ -13,7 +13,7 @@ use crate::{
     editor::{
         disk::{SILENT, apart, ask, guard, read},
         files::{Put, Ware},
-        motion::{Clock, Glide, QUICK, Slide},
+        motion::{Clock, Glide, QUICK, Slide, TRAVEL},
         project_preview::bounded,
         projects,
         view::pictures::{self, Likeness, Picture, Pictures, developed, drawing, picture},
@@ -41,6 +41,8 @@ use std::{
 };
 
 const MORE: f32 = 46.;
+const FILM_WIDTH: f32 = 504.;
+const FILM_PAD: f32 = 12.;
 const CHOOSE: f32 = 390.;
 const NAME: f32 = 150.;
 const NARROW: f32 = 760.;
@@ -65,6 +67,7 @@ const PICTURES: [&str; 11] = [
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum FilmChoice {
     Rate,
     Shutter,
@@ -135,7 +138,8 @@ pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
     pub(super) exposure: Option<gemma::Exposure>,
-    choosing: Option<FilmChoice>,
+    choice: FilmChoice,
+    pub(super) film_options: Glide,
     vast: bool,
     text: String,
     name: String,
@@ -255,7 +259,8 @@ impl Browser {
             input,
             length,
             exposure: None,
-            choosing: None,
+            choice: FilmChoice::Rate,
+            film_options: Glide::rest(0.),
             vast: false,
             text: String::new(),
             name: String::new(),
@@ -313,7 +318,7 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history().to_owned();
         self.wish = wish;
-        self.choosing = None;
+        self.film_options = Glide::rest(0.);
         self.project = project;
         self.write("", window, cx);
         self.vast = false;
@@ -356,7 +361,7 @@ impl Browser {
     ) {
         self.rest();
         self.exposure = exposure;
-        self.choosing = None;
+        self.film_options = Glide::rest(0.);
         self.vast = false;
         self.length.update(cx, |field, cx| {
             field.set_value(names::length(seconds), window, cx);
@@ -1024,7 +1029,11 @@ impl Browser {
         let command = stroke.modifiers.secondary(cx);
         let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
-            "enter" | "return" if held => {}
+            "enter" | "return" | "escape" if held => {}
+            "enter" | "return" | "escape" if self.film_options.end() > 0. => {
+                self.film_options.coast_to(0., TRAVEL, Instant::now());
+                cx.notify();
+            }
             "enter" | "return" if recording => self.submit_take(window, cx),
             "enter" | "return" => self.submit(window, cx),
             "up" | "down" if length => self.stretch(stroke.key == "up", window, cx),
@@ -1489,8 +1498,13 @@ impl Browser {
             "The cable at File names the file.".into()
         };
         let save = button("Save", YELLOW, cx, Self::submit_take).h(px(FIELD));
-        wide_slip(if self.exposure.is_some() { 504. } else { 320. })
-            .p(px(12.))
+        let width = if self.exposure.is_some() {
+            FILM_WIDTH
+        } else {
+            320.
+        };
+        wide_slip(width)
+            .p(px(FILM_PAD))
             .child(headline(title.to_owned()).px(px(6.)))
             .child(said(file).px(px(6.)))
             .child(self.duration(true, Some(save), cx))
@@ -1499,68 +1513,75 @@ impl Browser {
             })
     }
 
-    fn duration(&self, live: bool, save: Option<Div>, cx: &Context<Self>) -> Div {
-        if let Some(FilmChoice::Shutter) = self.choosing {
-            let choices = gemma::Exposure::ANGLES.map(|shutter| {
-                let exposure = gemma::Exposure {
+    fn option_row(&self, exposure: gemma::Exposure, cx: &Context<Self>) -> Option<Div> {
+        let now = Instant::now();
+        let open = self.film_options.end() > 0.;
+        if !open && !self.film_options.moving(now) {
+            return None;
+        }
+        let show = self.film_options.at(now);
+        let option = |label, value| {
+            let face = if exposure == value { YELLOW } else { PALE };
+            button(label, face, cx, move |this, _, _| {
+                this.exposure = Some(value);
+                this.film_options.coast_to(0., TRAVEL, Instant::now());
+            })
+            .px(px(if self.choice == FilmChoice::Rate {
+                8.
+            } else {
+                14.
+            }))
+            .h(px(FIELD))
+        };
+        let choices = row().justify_between().h(px(FIELD));
+        let choices = match self.choice {
+            FilmChoice::Rate => choices.children(
+                gemma::FrameRate::CHOICES
+                    .map(|fps| option(fps.label(), gemma::Exposure { fps, ..exposure })),
+            ),
+            FilmChoice::Shutter => choices.children(gemma::Exposure::ANGLES.map(|shutter| {
+                let value = gemma::Exposure {
                     shutter,
-                    ..self.exposure.unwrap_or_default()
+                    ..exposure
                 };
-                let face = if self.exposure == Some(exposure) {
-                    YELLOW
-                } else {
-                    PALE
-                };
-                button(exposure.label(), face, cx, move |this, _, cx| {
-                    this.exposure = Some(exposure);
-                    this.choosing = None;
-                    cx.notify();
-                })
-                .h(px(FIELD))
-            });
-            return row().justify_between().h(px(FIELD)).children(choices);
-        }
-        if let Some(FilmChoice::Rate) = self.choosing {
-            let choices = gemma::FrameRate::CHOICES.map(|rate| {
-                let face = if self.exposure.map(|film| film.fps) == Some(rate) {
-                    YELLOW
-                } else {
-                    PALE
-                };
-                button(rate.label(), face, cx, move |this, _, cx| {
-                    this.exposure.get_or_insert_default().fps = rate;
-                    this.choosing = None;
-                    cx.notify();
-                })
-                .px(px(8.))
-                .h(px(FIELD))
-            });
-            return row().justify_between().h(px(FIELD)).children(choices);
-        }
-        let rate = self.exposure.map(|exposure| {
-            button(
-                format!("{} fps", exposure.fps.label()),
-                PALE,
-                cx,
-                |this, _, cx| {
-                    this.choosing = Some(FilmChoice::Rate);
-                    cx.notify();
-                },
+                option(value.label(), value)
+            })),
+        };
+        let panel = wide_slip(FILM_WIDTH)
+            .p(px(FILM_PAD))
+            .opacity(show)
+            .child(choices)
+            .when(!open, |s| s.child(div().absolute().inset_0().occlude()));
+        let width = FILM_WIDTH - 2. * FILM_PAD;
+        let options = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Local)
+            .attach(
+                Bounds::new(Pos::default(), size(px(width), px(FIELD))),
+                gpui::Anchor::BottomLeft,
             )
+            .offset(pos(-FILM_PAD, 8. + 8. * show))
+            .child(panel);
+        Some(div().absolute().top_0().left_0().child(options))
+    }
+
+    fn duration(&self, live: bool, save: Option<Div>, cx: &Context<Self>) -> Div {
+        let toggle = |choice, text| {
+            let active = self.film_options.end() > 0. && self.choice == choice;
+            let face = if active { YELLOW } else { PALE };
+            button(text, face, cx, move |this, _, _| {
+                this.choice = choice;
+                this.film_options
+                    .coast_to(f32::from(!active), TRAVEL, Instant::now());
+            })
             .h(px(FIELD))
-        });
-        let shutter = self.exposure.map(|exposure| {
-            button(
-                format!("Shutter {}", exposure.label()),
-                PALE,
-                cx,
-                |this, _, cx| {
-                    this.choosing = Some(FilmChoice::Shutter);
-                    cx.notify();
-                },
-            )
-            .h(px(FIELD))
-        });
+        };
+        let rate = self
+            .exposure
+            .map(|film| toggle(FilmChoice::Rate, format!("{} fps", film.fps.label())));
+        let shutter = self
+            .exposure
+            .map(|film| toggle(FilmChoice::Shutter, format!("Shutter {}", film.label())));
+        let options = self.exposure.and_then(|film| self.option_row(film, cx));
         let step = |text, longer| {
             button(text, PALE, cx, move |this: &mut Self, window, cx| {
                 this.stretch(longer, window, cx);
@@ -1583,6 +1604,7 @@ impl Browser {
             .children(shutter)
             .children(vast)
             .children(save)
+            .children(options)
     }
 
     fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {

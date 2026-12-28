@@ -482,6 +482,9 @@ impl Editor {
             self.browser.update(cx, |browser, _| browser.rest());
             return None;
         }
+        if self.browser.read(cx).film_options.moving(now) {
+            window.request_animation_frame();
+        }
         if bar.recording().is_some() {
             return None;
         }

@@ -72,6 +72,7 @@ impl Heart {
 pub(super) enum Stand {
     Always,
     Sometimes(bool),
+    Between(usize, usize, bool),
 }
 
 #[derive(Clone, Default)]
@@ -833,6 +834,30 @@ mod tests {
         assert_eq!(shown(pos(9., 9.)), Some(HUB));
         let alone = taken(&[(1, None), (3, Some(true)), (0, Some(false))]);
         assert_eq!(alone(pos(0., -400.)), None);
+    }
+
+    #[test]
+    fn inserting_a_petal_keeps_even_the_optional_petals_in_place() {
+        let mut choices = vec![
+            Choice::new(Item::AddNode, ""),
+            Choice::new(Item::Channels, ""),
+            Choice::new(Item::Playback, ""),
+            Choice::new(Item::Leave, "").sometimes(true),
+            Choice::new(Item::More, "").seat(0).sometimes(true),
+            Choice::new(Item::More, "").seat(2).sometimes(true),
+            Choice::new(Item::More, "").seat(8).sometimes(true),
+        ];
+        let form = |list| Form::of(&arrange(list, 0, Heart::default()), None);
+        let before = form(choices.clone());
+        choices.push(Choice::new(Item::SelectAll, "").between(1, 2, true));
+        let after = form(choices);
+        assert_eq!(after.seats.len(), 8);
+        for seat in before.seats.iter().copied() {
+            assert_eq!(
+                before.petal(seat, 1., 0., 0.),
+                after.petal(seat, 1., 0., 0.)
+            );
+        }
     }
 
     #[test]

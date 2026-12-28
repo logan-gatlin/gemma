@@ -147,6 +147,7 @@ pub(super) enum Item {
     Sure(Action),
     Ask(Want, String),
     AddNode,
+    SelectAll,
     Transfer(Transfer),
     Channels,
     Wireless(Vec<Connection>),
@@ -249,6 +250,7 @@ impl Item {
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Playback => (Art::Clock, VIOLET, 7),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
+            Self::SelectAll => (Art::Dots, YELLOW, 6),
             Self::Channels => (Art::Radio, CREAM, 5),
             Self::Wireless(_) => (Art::Radio, YELLOW, 6),
             Self::Insert(_) => (Art::Insert, PINK, 7),
@@ -392,8 +394,16 @@ impl Choice {
         Self { stand, ..self }
     }
 
+    pub fn between(self, a: usize, b: usize, there: bool) -> Self {
+        let stand = Stand::Between(a, b, there);
+        Self { stand, ..self }
+    }
+
     pub fn there(&self) -> bool {
-        self.stand != Stand::Sometimes(false)
+        !matches!(
+            self.stand,
+            Stand::Sometimes(false) | Stand::Between(_, _, false)
+        )
     }
 
     pub fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
@@ -954,6 +964,9 @@ impl Editor {
                 .sometimes(self.open_group().is_some()),
             self.clock_choice(),
             Choice::new(Item::Channels, "Channels"),
+            Choice::new(Item::SelectAll, "Select all")
+                .keys("Ctrl+A")
+                .between(TOP, 2, self.selectable_cards().next().is_some()),
         ];
         self.way_choices().into_iter().chain(rest).collect()
     }
@@ -1114,6 +1127,7 @@ impl Editor {
             Item::AddNode if held => self.lay_wire(at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
+            Item::SelectAll => self.select_all_cards(),
             Item::Channels => self.open_channels(None, window, cx),
             Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
             Item::Insert(wire) => self.insert_node(wire, at, window, cx),

@@ -797,13 +797,13 @@ impl Editor {
         }
     }
 
+    pub(super) fn selectable_cards(&self) -> impl Iterator<Item = &str> {
+        self.canvas_cards().filter(|id| !self.is_end(id))
+    }
+
     pub(super) fn select_all_cards(&mut self) {
         self.selected_wire = None;
-        self.selected = self
-            .canvas_cards()
-            .filter(|id| !self.is_end(id))
-            .map(str::to_owned)
-            .collect();
+        self.selected = self.selectable_cards().map(str::to_owned).collect();
     }
 
     fn camera_over(&self, selection: bool, view: gpui::Size<Pixels>) -> Option<Camera> {
@@ -817,8 +817,7 @@ impl Editor {
         let Some(whole) = self.camera_over(selection, view) else {
             return;
         };
-        self.settle_view();
-        self.camera = whole;
+        self.move_view(whole);
     }
 
     pub(super) fn look_over(&mut self, at: Pos, view: gpui::Size<Pixels>) {

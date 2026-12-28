@@ -156,7 +156,8 @@ impl Form {
         there: impl Fn(usize) -> bool,
         held: Option<(usize, f32)>,
     ) -> Self {
-        let taken = Self::ring(|seat| stand(seat).is_some());
+        let between = |seat| matches!(stand(seat), Some(Stand::Between(..)));
+        let taken = Self::ring(|seat| stand(seat).is_some() && !between(seat));
         let firm = taken.iter().any(|seat| stand(*seat) == Some(Stand::Always));
         let firm = |seat: usize| !firm || stand(seat) == Some(Stand::Always);
         let seats = Self::ring(|seat| taken.contains(&seat) && firm(seat));
@@ -199,6 +200,11 @@ impl Form {
                 form.ways[**seat] = start + n as f32 * step + between;
             }
         }
+        for seat in AROUND {
+            if let Some(Stand::Between(a, b, _)) = stand(seat) {
+                form.ways[seat] = form.ways[a] + turn(form.ways[a], form.ways[b]) / 2.;
+            }
+        }
         if let Some((held, way)) = held {
             let off = way - form.ways[held];
             form.ways = form.ways.map(|way| way + off);
@@ -213,7 +219,8 @@ impl Form {
             }
         });
         let slim = Cut::of(SLIM);
-        for seat in taken.iter().copied().filter(|seat| !firm(*seat)) {
+        let ring = Self::ring(|seat| stand(seat).is_some());
+        for seat in ring.iter().copied().filter(|seat| !firm(*seat)) {
             let others = taken.iter().copied().filter(|at| *at != seat);
             let far = others.map(|at| {
                 let way = apart(form.ways[at], form.ways[seat]);
@@ -233,7 +240,7 @@ impl Form {
             let far = far.fold(near, f32::max).min(FARTHEST);
             form.longer[seat] = (slim.tip + far - near) / slim.tip;
         }
-        form.ring = taken;
+        form.ring = ring;
         for seat in form.seats.clone() {
             form.words[seat] = form.middle(seat);
         }
