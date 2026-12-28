@@ -1,4 +1,4 @@
-import { array, number, string, struct, vector, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { array, number, rgba, string, struct, vector, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { drawing, drawings, frozen, gathered, lookOf, mapped, partsOf, type Drawing, type Look, type Part } from "./drawing.ts";
 import { typeset, type Printed } from "./typeset.ts";
 import type { Contour, Knot, Path } from "./knots.ts";
@@ -88,4 +88,4 @@ export function assemble(elements: readonly Standing[]): Drawing {
 let example: readonly Piece[] | undefined;
 export const specimen = () => example ??= cut(typeset({
   text: "Aa Bb\nCc Dd", size: 168, weight: "Medium", align: "Center", position: [0, 0], tracking: 0, leading: 1.25,
-}), "Letters", [0.12, 0.16, 0.16, 1]);
+}), "Letters", rgba(0.12, 0.16, 0.16));

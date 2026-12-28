@@ -5,7 +5,7 @@ import { fitBoard, outline, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure, trim } from "./measure.ts";
-import { bracket, carriage, chevron, inside, neat, practice, rider, stand, type Rail } from "./rail.ts";
+import { bracket, carriage, chevron, inside, neat, notch, practice, rider, stand, type Rail } from "./rail.ts";
 
 const { abs } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", keys = ["start", "end", "offset"] as const;
@@ -62,12 +62,13 @@ export default node({
       const grip = (key: Key, side: number) => {
         const { place, along: [ux, uy] } = stand(line, places[key], side, at), [x, y] = place;
         if (!inside(place, sheet)) return;
-        const locked = !!typeOf(key), out = roomy ? 0 : 9 * side;
-        if (side) bracket(p, place, [side * ux, side * uy], locked);
+        const out = roomy ? 0 : 9 * side;
+        if (side) bracket(p, place, [side * ux, side * uy], key);
         else {
-          const ink = carriage(p, place, [ux, uy], locked);
-          for (const along of [-3, 3]) chevron(p, place, [ux, uy], along, ink);
+          carriage(p, place, [ux, uy], key);
+          for (const along of [-3, 3]) chevron(p, place, [ux, uy], along, key);
         }
+        notch(p, place, [ux, uy], key);
         const move = rider(line, places[key], at.scale, key === "offset" ? (start + end) / 2 : offset);
         const other = key === "start" ? "end" : "start", wall = values[other], free = key === "offset" || typeOf(other);
         const onDrag = { [key]: (pull: Pull) => {

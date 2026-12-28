@@ -1,5 +1,5 @@
 import { gp, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { clamp, rangeOf, stays } from "@gemma/core/internal.ts";
+import { clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
 import { data, lightness, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
@@ -56,6 +56,12 @@ export function paper(p: Surface, { width, height }: Size, tone = 0) {
   for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
   p.draw.path(grid, { stroke: gp.fade(gp.blend("#5f97a8", "#cfe8ee", tone), 0.24), strokeWidth: 0.8, round: true });
   p.draw.path(`M${width / 2} 1V${height}M1 ${height / 2}H${width - 1}`, { stroke: gp.fade(gp.blend("#5c6f76", "#dcebee", tone), 0.5), strokeWidth: 1, round: true });
+}
+
+export function cooled(p: Pen, { width, height }: Size, ...ports: readonly string[]) {
+  const opacity = 1 - Math.max(...ports.map(port => loose(port)));
+  if (opacity) p.rect(0, 0, width, height, { fill: "glass", opacity });
+  return opacity;
 }
 
 export const glass = ({ draw }: Surface, { width, height }: Size) => draw.checks(0, 0, width, height, pitch);
@@ -124,16 +130,28 @@ export function outline({ draw }: Surface, path: Path | null, { matrix }: Pick<V
     for (let i = 0; i < line.length - 1; i += 4000) draw.path(gp.trail(line.slice(i, i + 4001)), stroke);
 }
 
-interface Handle extends Pick<Look, "onDrag" | "onPress" | "onRightPress" | "cursor" | "id"> {
-  readonly cross?: boolean; readonly dot?: Look["color"]; readonly r?: number; readonly hitRadius?: number; readonly driven?: boolean;
+interface Handle extends Pick<Look, "onDrag" | "onPress" | "onRightPress" | "cursor" | "id" | "opacity"> {
+  readonly cross?: boolean; readonly dot?: Look["color"]; readonly r?: number; readonly hitRadius?: number;
 }
 export function gripLook(hitRadius: number, look: Look, hitCenter?: Vector2) {
   return { fill: "handle", cursor: "grab", ...look, hitRadius, hitCenter } as const;
 }
 export function handle(p: Pen, [x, y]: Vector2, { r = 6.5, hitRadius = 11, cross, dot = "bright", ...hand }: Handle) {
   p.circle(x, y, r, gripLook(hitRadius, hand));
-  if (cross) p.path(`M${x - r / 2} ${y}h${r}M${x} ${y - r / 2}v${r}`, { stroke: dot, width: 1.5 });
-  else p.circle(x, y, r * 0.33, dot);
+  const opacity = (hand.opacity ?? 1) * loose(...Object.keys(hand.onDrag || {}));
+  if (cross) p.path(`M${x - r / 2} ${y}h${r}M${x} ${y - r / 2}v${r}`, { stroke: dot, width: 1.5, opacity });
+  else p.circle(x, y, r * 0.33, { fill: dot, opacity });
+}
+
+export function traced(p: Pen, d: string, opacity: number) {
+  if (!opacity) return;
+  p.path(d, { stroke: "#0b101390", width: 3.6, opacity });
+  p.path(d, { stroke: "cable", width: 1.8, opacity });
+}
+export function chosen(p: Pen, at: Vector2, r: number, width: number, port: string, ink = "hand") {
+  const free = loose(port);
+  p.circle(...at, r, { stroke: ink, width, opacity: free });
+  if (free < 1) p.circle(...at, 6, { stroke: "cable", width: 1.2, opacity: 1 - free });
 }
 
 export function apart(places: readonly Vector2[]) {

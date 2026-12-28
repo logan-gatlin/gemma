@@ -171,6 +171,7 @@ const ROOM: Duration = Duration::from_millis(8);
 
 enum Submission {
     Discrete,
+    Restore,
     Held,
     Scrub(Instant),
 }
@@ -437,7 +438,7 @@ pub enum Reply {
     RestoreFailed(String),
     SourcesChanged(Checks),
     ReloadStatus(Option<String>),
-    ReloadAgain,
+    ReloadAgain(Checks),
     Ui {
         files: Box<Sources>,
         library: Library,
@@ -1065,7 +1066,7 @@ impl Restart {
 
 fn refused(files: &Sources, error: String) -> Reply {
     if files.misfits() {
-        Reply::ReloadAgain
+        Reply::ReloadAgain(Checks::new())
     } else {
         Reply::ReloadStatus(Some(error))
     }
@@ -1565,7 +1566,8 @@ fn serve(
                     if paint
                         .send(Box::new(move |_| {
                             Some(match check() {
-                                Ok((library, port_cap, displays)) => Reply::Ui {
+                                Ok(Err(checks)) => Reply::ReloadAgain(checks),
+                                Ok(Ok((library, port_cap, displays))) => Reply::Ui {
                                     library,
                                     port_cap,
                                     displays,
@@ -2550,6 +2552,10 @@ impl Worker {
         changed
     }
 
+    pub(super) fn restore_field(&mut self, id: &str, key: &str, value: Value) {
+        self.submit(id, Values::from([(key.into(), value)]), Submission::Restore);
+    }
+
     pub fn drag_field(&mut self, id: &str, key: &str, value: Value) {
         self.submit(id, Values::from([(key.into(), value)]), Submission::Held);
     }
@@ -2576,9 +2582,11 @@ impl Worker {
             });
         }
         gemma::Settings::normalize(&mut values);
-        if values
-            .iter()
-            .all(|(key, value)| spec.written(key) == Some(value))
+        if values.is_empty()
+            || !matches!(source, Submission::Restore)
+                && values
+                    .iter()
+                    .all(|(key, value)| spec.written(key) == Some(value))
         {
             return;
         }
@@ -2622,7 +2630,7 @@ impl Worker {
                 scrub,
                 values,
             },
-            !matches!(source, Submission::Discrete),
+            matches!(source, Submission::Held | Submission::Scrub(_)),
         );
     }
 
@@ -3038,7 +3046,7 @@ impl Worker {
                 self.file.iter_mut().for_each(file::File::refused);
             }
             Reply::ReloadStatus(error) => self.reload_error = error,
-            Reply::ReloadAgain => self.dirty = Some(Checks::new()),
+            Reply::ReloadAgain(checks) => _ = self.dirty.get_or_insert(checks),
             Reply::Ui {
                 library,
                 port_cap,
@@ -5391,6 +5399,23 @@ mod tests {
             let reply = next_from_graph(&mut worker, &mut events).await;
             worker.receive(reply).unwrap();
             assert_eq!(worker.snapshot.interfaces[node].config["x"], x, "{node}");
+            worker.dispatch_controls();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slider_can_be_restored_before_its_first_click_is_answered() {
+        let (_folder, mut worker, mut events) = fader().await;
+        worker.set_field("n", "x", 10.into());
+        let reply = next_from_graph(&mut worker, &mut events).await;
+        worker.receive(reply).unwrap();
+        let click = serde_json::json!({"gesture":"drag","begin":true,"binding":"x","at":0.8,"press":0.8,"rules":{"min":0,"max":100,"step":1}});
+        assert!(worker.action("n", EDIT_ACTION, click));
+        worker.restore_field("n", "x", 10.into());
+        for x in [80, 10] {
+            let reply = next_from_graph(&mut worker, &mut events).await;
+            worker.receive(reply).unwrap();
+            assert_eq!(worker.snapshot.node("n").unwrap().config["x"], x);
             worker.dispatch_controls();
         }
     }

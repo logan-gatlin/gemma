@@ -9,7 +9,7 @@ mod wgpu_renderer;
 
 pub use cosmic_text_system::*;
 #[cfg(not(target_family = "wasm"))]
-pub use eye::{Picture, look, seen};
+pub use eye::{Exposure, Picture, look, seen, shut};
 pub use posing::{CURVES, Rooms, TILES};
 pub use wgpu;
 pub use wgpu_atlas::*;

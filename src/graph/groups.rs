@@ -163,8 +163,8 @@ impl Graph {
         found
     }
 
-    pub fn reached<'a>(&'a self, specs: &'a Interfaces, to: &'a Endpoint) -> BTreeSet<&'a str> {
-        let mut nodes = BTreeSet::new();
+    pub fn reached<'a>(&'a self, to: &'a Endpoint) -> Vec<&'a Endpoint> {
+        let mut ends = vec![];
         let mut seen = HashSet::new();
         let mut next = vec![to];
         while let Some(to) = next.pop() {
@@ -185,18 +185,10 @@ impl Graph {
                     next.extend(leaving.map(|wire| &wire.to));
                 }
                 Some(_) => {}
-                None if nodes.insert(to.node.as_str()) => {
-                    for receiver in self.listeners(specs, &to.node) {
-                        nodes.insert(&receiver.id);
-                        let leaving = self.connections.iter();
-                        let leaving = leaving.filter(|wire| wire.from.node == receiver.id);
-                        next.extend(leaving.map(|wire| &wire.to));
-                    }
-                }
-                None => {}
+                None => ends.push(to),
             }
         }
-        nodes
+        ends
     }
 
     pub fn fed<'a>(&'a self, group: &NodeGroup, port: &str) -> Vec<&'a Endpoint> {
@@ -238,7 +230,8 @@ impl Graph {
         while let Some(id) = next.pop() {
             if found.insert(id) {
                 let leaving = self.connections.iter().filter(|wire| wire.from.node == id);
-                next.extend(leaving.flat_map(|wire| self.reached(specs, &wire.to)));
+                let ends = leaving.flat_map(|wire| self.reached(&wire.to));
+                next.extend(ends.map(|end| &*end.node));
                 next.extend(self.listeners(specs, id).map(|node| &*node.id));
             }
         }
@@ -435,8 +428,8 @@ impl Graph {
             let source = routes.source(&port);
             let source = source.and_then(|from| Some((nodes.get(&from.node)?, &from.port)));
             let shape = source.and_then(|(from, output)| from.outputs.get(output));
-            if source.is_some_and(|(from, output)| from.undecided.contains(output)) {
-                spec.undecided.insert(port.port.clone());
+            if let Some(could) = source.and_then(|(from, output)| from.could.get(output)) {
+                spec.could.insert(port.port.clone(), could.clone());
             }
             spec.outputs
                 .insert(port.port, shape.cloned().unwrap_or(Shape::NULL));

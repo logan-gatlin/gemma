@@ -3342,6 +3342,118 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+
+    /// One of the pictures given to [`crate::App::set_cursor_pictures`]
+    Picture(u16),
+}
+
+/// The pictures an application draws its own cursors with.
+#[derive(Clone, Copy)]
+pub struct CursorPictures {
+    /// The size of every picture at a scale of 1, for a system cursor of the usual size.
+    pub size: [f32; 2],
+    /// The point of every picture that lies under the pointer.
+    pub hotspot: [f32; 2],
+    /// Draws a picture at a scale, with its hotspot at a point, as straight RGBA of a size.
+    pub draw: fn(u16, f32, [f32; 2], [u32; 2]) -> Vec<u8>,
+}
+
+/// A cursor to hand to the system.
+#[expect(missing_docs)]
+pub struct CursorPicture {
+    pub size: [u32; 2],
+    pub hotspot: [u32; 2],
+    pub pixels: [u32; 2],
+    pub rgba: Vec<u8>,
+}
+
+static CURSOR_PICTURES: std::sync::OnceLock<CursorPictures> = std::sync::OnceLock::new();
+
+pub(crate) fn set_cursor_pictures(pictures: CursorPictures) {
+    _ = CURSOR_PICTURES.set(pictures);
+}
+
+impl CursorPicture {
+    /// Draws a picture `grown` times its usual size in units of which each is `scale` pixels.
+    pub fn new(picture: u16, grown: f32, scale: f32) -> Option<Self> {
+        let pictures = CURSOR_PICTURES.get()?;
+        let size = pictures.size.map(|n| (n * grown / 4.).ceil() as u32 * 4);
+        let hotspot = pictures.hotspot.map(|n| (n * grown).round() as u32);
+        let pixels = size.map(|n| (n as f32 * scale).round() as u32);
+        let point = hotspot.map(|n| n as f32 * scale);
+        let rgba = (pictures.draw)(picture, grown * scale, point, pixels);
+        Some(Self {
+            size,
+            hotspot,
+            pixels,
+            rgba,
+        })
+    }
+}
+
+/// Cursors the system holds, of which the ones that were not used for long are let go.
+pub struct HeldCursors<Key, Held> {
+    recent: FxHashMap<Key, Held>,
+    older: FxHashMap<Key, Held>,
+    bytes: usize,
+}
+
+impl<Key, Held> Default for HeldCursors<Key, Held> {
+    fn default() -> Self {
+        Self {
+            recent: FxHashMap::default(),
+            older: FxHashMap::default(),
+            bytes: 0,
+        }
+    }
+}
+
+impl<Key: Copy + Eq + std::hash::Hash, Held: Clone> HeldCursors<Key, Held> {
+    const MOST: usize = 32 << 20;
+
+    /// Finds a cursor, or keeps the one that is made, with the bytes that it takes.
+    /// The cursors to let go are returned too.
+    pub fn get_or_keep(
+        &mut self,
+        key: Key,
+        make: impl FnOnce() -> Option<(Held, usize)>,
+    ) -> Option<(Held, Vec<Held>)> {
+        if let Some(held) = self.recent.get(&key) {
+            return Some((held.clone(), vec![]));
+        }
+        let (held, bytes) = match self.older.remove(&key) {
+            Some(held) => (held, 0),
+            None => make()?,
+        };
+        self.recent.insert(key, held.clone());
+        self.bytes += bytes;
+        if self.bytes < Self::MOST {
+            return Some((held, vec![]));
+        }
+        self.bytes = 0;
+        let recent = std::mem::take(&mut self.recent);
+        let gone = std::mem::replace(&mut self.older, recent);
+        Some((held, gone.into_values().collect()))
+    }
+
+    /// Takes every cursor out, to let it go.
+    pub fn take_all(&mut self) -> Vec<Held> {
+        let all = std::mem::take(self);
+        all.recent
+            .into_values()
+            .chain(all.older.into_values())
+            .collect()
+    }
+}
+
+/// Turns straight RGBA into native-endian ARGB with its colors multiplied by their alpha.
+pub fn covered_argb(rgba: &[u8]) -> Vec<u8> {
+    let pixels = rgba.chunks_exact(4).flat_map(|pixel| {
+        let alpha = u16::from(pixel[3]);
+        let covered = |at: usize| ((u16::from(pixel[at]) * alpha + 127) / 255) as u8;
+        u32::from_be_bytes([pixel[3], covered(0), covered(1), covered(2)]).to_ne_bytes()
+    });
+    pixels.collect()
 }
 
 /// A clipboard item that should be copied to the clipboard

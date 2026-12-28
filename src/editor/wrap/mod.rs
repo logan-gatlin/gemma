@@ -1,20 +1,80 @@
 use super::Pos;
 use gemma_shared::system;
 use gpui::{App, Window, px};
+use hold::{Hold, State, Told};
+use std::rc::Rc;
 
+mod hold;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "linux")]
+mod x11;
+
+#[derive(Clone)]
+struct Held {
+    hold: Rc<Hold>,
+    start: Pos,
+    at: Pos,
+    drift: Option<Pos>,
+}
 
 const X11_STRETCH: f64 = 65536. / 65535.;
+const STILL: f64 = 2.;
 
 #[derive(Default)]
 pub(super) struct Cursor {
     pub touched: bool,
     #[cfg(target_os = "linux")]
-    wayland: Option<std::rc::Rc<wayland::Session>>,
+    wayland: Option<Rc<wayland::Session>>,
 }
 
 impl Cursor {
+    pub fn hold(&mut self, start: Pos, window: &Window, cx: &App) -> Option<Travel> {
+        if self.touched {
+            return None;
+        }
+        let x11 = cx.compositor_name() == "X11";
+        Some(Travel {
+            held: Some(Held {
+                hold: self.holding(start, x11, window)?,
+                start,
+                at: start,
+                drift: None,
+            }),
+            steers: true,
+            warps: true,
+            x11,
+            ..Default::default()
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn holding(&mut self, start: Pos, x11: bool, window: &Window) -> Option<Rc<Hold>> {
+        if x11 {
+            let scale = window.scale_factor();
+            return Hold::new(|_| {}, move |line| x11::Fence::around(scale, line));
+        }
+        if self.wayland.is_none() {
+            self.wayland = wayland::Session::open(window);
+        }
+        self.wayland.as_ref()?.hold(start, window)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn holding(&mut self, _: Pos, _: bool, _: &Window) -> Option<Rc<Hold>> {
+        macos::hold()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn holding(&mut self, _: Pos, _: bool, window: &Window) -> Option<Rc<Hold>> {
+        let press = windows::Press::new(window.scale_factor());
+        Hold::new(|_| {}, move |line| windows::Hook::new(press, line))
+    }
+
     pub fn begin(&mut self, window: &Window, cx: &App) -> Travel {
         if self.touched {
             return Travel::default();
@@ -43,10 +103,13 @@ impl Cursor {
 #[derive(Clone, Default)]
 pub(super) struct Travel {
     #[cfg(target_os = "linux")]
-    grab: Option<std::rc::Rc<wayland::Grab>>,
+    grab: Option<Rc<wayland::Grab>>,
+    held: Option<Held>,
+    pub steers: bool,
     warps: bool,
     x11: bool,
     offset: Pos,
+    seen: Pos,
     pending: Option<(Pos, Pos)>,
 }
 
@@ -55,11 +118,75 @@ impl Travel {
         if self.x11 { X11_STRETCH } else { 1. }
     }
 
+    pub fn holds(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.drift.is_none())
+    }
+
+    pub fn news(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| {
+            let told = held.hold.told();
+            match told.state {
+                State::Waits => false,
+                State::Holds => held.start + self.way(told) != held.at,
+                State::Free => held.drift != Some(self.drift(told)),
+            }
+        })
+    }
+
+    fn way(&self, told: Told) -> Pos {
+        self.stretched(hold::point(told.way))
+    }
+
+    fn drift(&self, told: Told) -> Pos {
+        let pinned = told.pinned.unwrap_or(told.way);
+        self.way(told) - self.stretched(hold::point(pinned))
+    }
+
+    fn follow(&mut self, held: &mut Held, told: Told) {
+        let drift = self.drift(told);
+        self.offset += drift - held.drift.replace(drift).unwrap_or_default();
+    }
+
+    fn steered(&mut self) -> Option<Pos> {
+        let mut held = self.held.take()?;
+        let told = held.hold.told();
+        match told.state {
+            State::Waits => {}
+            State::Holds => held.at = held.start + self.way(told),
+            State::Free => self.follow(&mut held, told),
+        }
+        let at = held.at;
+        self.held = Some(held);
+        (told.state == State::Holds).then_some(at)
+    }
+
+    pub fn finish(&mut self, cursor: Option<Pos>) -> Option<Pos> {
+        let mut held = self.held.take()?;
+        let told = held.hold.end();
+        if held.drift.is_some() {
+            self.follow(&mut held, told);
+            let cursor = cursor.filter(|cursor| (*cursor - self.seen).magnitude() >= STILL);
+            return Some(self.observe(cursor.unwrap_or(self.seen)));
+        }
+        let Some(pinned) = told.pinned else {
+            return cursor;
+        };
+        let pinned = held.start + self.stretched(hold::point(pinned));
+        let moved = cursor.map(|cursor| cursor - pinned);
+        let moved = moved.filter(|way| way.magnitude() >= STILL);
+        Some(pinned + self.drift(told) + moved.unwrap_or_default())
+    }
+
+    fn stretched(&self, way: Pos) -> Pos {
+        way * self.stretch() as f32
+    }
+
     fn jump(&mut self, from: Pos, to: Pos) {
-        self.pending = Some((from, to * self.stretch() as f32));
+        self.pending = Some((from, self.stretched(to)));
     }
 
     fn observe(&mut self, cursor: Pos) -> Pos {
+        self.seen = cursor;
         if let Some((from, to)) = self.pending {
             let crossed = |p: gpui::Pixels, a: gpui::Pixels, b: gpui::Pixels| {
                 (a - b).abs() < px(1.) || (p - b).abs() < (b - a).abs() * 0.5
@@ -85,6 +212,9 @@ impl Travel {
         #[cfg(target_os = "linux")]
         if let Some(grab) = &self.grab {
             grab.dispatch();
+        }
+        if let Some(at) = self.steered() {
+            return at;
         }
         let continuous = self.observe(cursor);
         if self.warps
@@ -188,8 +318,8 @@ pub(super) fn move_pointer(x: i32, y: i32) -> Option<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pos;
     use super::*;
-    use crate::editor::pos;
 
     fn edge(travel: &mut Travel, cursor: Pos, vertical: bool) -> Pos {
         let next = destination(cursor, pos(800., 550.), vertical).unwrap();
@@ -217,6 +347,50 @@ mod tests {
             pos(1002., 0.)
         );
         assert_eq!(travel.observe(pos(772., 40.)) - start, pos(982., 0.));
+    }
+
+    #[test]
+    fn movements_told_after_the_pointer_was_let_go_still_count_once() {
+        struct Gone;
+        impl hold::Grasp for Gone {
+            fn tend(&mut self, _: &hold::Line) -> bool {
+                false
+            }
+        }
+        let told = Rc::new(std::cell::Cell::new(None));
+        let late = told.clone();
+        let hears = move |line: &hold::Line| {
+            if let Some((way, pinned)) = late.take() {
+                line.dragged([way, 0.], pinned);
+            }
+        };
+        let grasp = |line: &hold::Line| {
+            line.holds();
+            Some(Gone)
+        };
+        let start = pos(100., 40.);
+        let mut travel = Travel {
+            held: Some(Held {
+                hold: Hold::new(hears, grasp).unwrap(),
+                start,
+                at: start,
+                drift: None,
+            }),
+            steers: true,
+            ..Default::default()
+        };
+        travel.held.as_ref().unwrap().hold.end();
+        let mut drag = |way, pinned, cursor| {
+            told.set(Some((way, pinned)));
+            assert_eq!(travel.steered(), None);
+            travel.observe(cursor)
+        };
+        assert_eq!(drag(5., false, pos(105., 40.)), pos(105., 40.));
+        assert_eq!(drag(30., true, pos(105., 40.)), pos(135., 40.));
+        assert_eq!(drag(20., true, pos(105., 40.)), pos(155., 40.));
+        assert_eq!(drag(0., true, pos(115., 40.)), pos(165., 40.));
+        told.set(Some((10., true)));
+        assert_eq!(travel.finish(Some(pos(115., 40.))), Some(pos(175., 40.)));
     }
 
     #[test]

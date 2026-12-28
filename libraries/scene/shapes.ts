@@ -1,6 +1,6 @@
-import { array, color, boolean, choice, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, color, boolean, choice, mesh, number, rgba, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
 import { memo, spaces, literal } from "@gemma/core/internal.ts";
-import { rgba } from "@gemma/graphics/stops.ts";
+import { boundedColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
 import { isTable, named, spots, type Listed } from "./places.ts";
 import { clearSky } from "./sky.ts";
@@ -21,8 +21,8 @@ const lightShape = struct({
 }, "light");
 export const light = () => lightShape;
 export const lights = {
-  from({ color = [1, 1, 1, 1], intensity = 1, cone = 360, size = 0, shadows = false, detail = 1, corners = true, ...rest }: Partial<Light> = {}): Light {
-    return { ...rest, color: rgba(color), intensity, cone, size, shadows, detail, corners };
+  from({ color = rgba(1, 1, 1), intensity = 1, cone = 360, size = 0, shadows = false, detail = 1, corners = true, ...rest }: Partial<Light> = {}): Light {
+    return { ...rest, color: boundedColor(color), intensity, cone, size, shadows, detail, corners };
   },
 };
 export const isAmbient = (light: Light) => !light.toward;
@@ -52,8 +52,8 @@ export const materialShape = struct({
 export const material = () => materialShape;
 type Look = Omit<Partial<Material>, "repeat"> & { readonly repeat?: number | Vector2 };
 export const materials = {
-  from({ tint = [1, 1, 1, 1], alpha = "Cutout", roughness = 1, metal = 0, height = 10, repeat, ...rest }: Look = {}): Material {
-    return { ...rest, tint: rgba(tint), alpha, roughness, metal, height, ...repeat !== undefined && { repeat: typeof repeat === "number" ? [repeat, repeat] : repeat } };
+  from({ tint = rgba(1, 1, 1), alpha = "Cutout", roughness = 1, metal = 0, height = 10, repeat, ...rest }: Look = {}): Material {
+    return { ...rest, tint: boundedColor(tint), alpha, roughness, metal, height, ...repeat !== undefined && { repeat: typeof repeat === "number" ? [repeat, repeat] : repeat } };
   },
 };
 export const objectShape = struct({

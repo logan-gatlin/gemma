@@ -745,8 +745,7 @@ export default (api: Shared) => {
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
         const way = spreads(step.wants[name], value, name) ? " A Pick in between gives it one at a time." : "";
-        const source = step.entry.sources[name], sent = source ? ` Received from ${source.node}.${source.port}.` : "";
-        result = { error: sentenceOf(step.labels[name], step.wants[name], value, way + sent) };
+        result = { error: sentenceOf(step.labels[name], step.wants[name], value, way) };
       }
       seen?.set(value as object, result);
     }

@@ -36,7 +36,7 @@ async fn a_camera_takes_over_what_is_wired_and_knows_what_is_up() {
         let made = engine.execute("camera", &values(settings), &values(inputs));
         made.map(|made| made["camera"].clone())
     };
-    let lens = json!({"lens":"Orthographic","angle":40,"height":11,"frame":[8, 9],"clip":[1, 2]});
+    let lens = json!({"lens":"Orthographic","angle":40,"height":11,"frame":[8, 9],"clip":[1, 2],"shift":[0.5, 0]});
     let camera = made(json!({}), json!({"position":[1, 2, 3],"lens":lens})).unwrap();
     assert_eq!(camera["position"], json!([1, 2, 3]));
     for (name, value) in lens.as_object().unwrap() {
@@ -94,7 +94,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
     ] {
         let camera = json!({
             "position": [0, 0, 10], "target": [0, 0, 0], "lens": lens, "angle": 90, "height": 20,
-            "frame": [200, 100], "clip": [1, 100], "up": [0, 1, 0],
+            "frame": [200, 100], "clip": [1, 100], "up": [0, 1, 0], "shift": [0, 0],
         });
         for &(point, position, depth, visible) in shared.iter().chain(own) {
             let found = project(&camera, json!(point));
@@ -104,7 +104,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
     }
     let camera = json!({
         "position":[0, 0, 10],"target":[0, 0, 0], "up": [0, 1, 0], "lens": "Perspective",
-        "angle": 40, "height": 600, "frame": [1920, 1080], "clip": [1, 100_000],
+        "angle": 40, "height": 600, "frame": [1920, 1080], "clip": [1, 100_000], "shift": [0, 0],
     });
     assert_eq!(
         project(&camera, json!([0, 0, 0])),
@@ -138,14 +138,14 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
         for (let i = 0; i < 4000; i++) {
           const camera = viewOf({
             position: point(), target: point(), up: point(), lens: ['Perspective', 'Orthographic'][i % 2], angle: random(5, 165), height: random(1, 30),
-            frame: [random(1, 3000), random(1, 3000)], clip: [0.1, random(5, 100)],
+            frame: [random(1, 3000), random(1, 3000)], clip: [0.1, random(5, 100)], shift: [random(-2, 2), random(-2, 2)],
           });
-          const { frame: [width, height], eye, forward, right, up, near, far: end } = camera, m = depthMatrix(camera, [0, 0, 0], near, end);
+          const { frame: [width, height], shift: [across, rise], eye, forward, right, up, near, far: end } = camera, m = depthMatrix(camera, [0, 0, 0], near, end);
           const at = point(), { position, depth, state } = project(camera, at);
           const [x, y, z, w] = [0, 1, 2, 3].map(row => m[row] * at[0] + m[4 + row] * at[1] + m[8 + row] * at[2] + m[12 + row]);
           const axes = [right, up, forward].flatMap((a, i, all) => all.map(b => a.reduce((sum, n, k) => sum + n * b[k], 0)));
           const center = eye.map((n, k) => n + forward[k] * camera.distance);
-          const errors = [far(axes, [1, 0, 0, 0, 1, 0, 0, 0, 1]), far(project(camera, center).position, [width / 2, height / 2])];
+          const errors = [far(axes, [1, 0, 0, 0, 1, 0, 0, 0, 1]), far(project(camera, center).position, [width * (0.5 - across), height * (0.5 + rise)])];
           if (depth > 0.1 && position.every(n => Math.abs(n) < 1e5)) {
             const inside = [x / w, y / w].every(n => Math.abs(n) <= 1) && z / w >= 0 && z / w <= 1;
             if (inside !== (state === 'visible')) throw Error('clip space disagrees about ' + JSON.stringify([camera, at]));

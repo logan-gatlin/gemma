@@ -23,9 +23,9 @@ interface Tools extends Size {
   wire(d: string, width: number, metal?: Metal): void;
   disc(x: number, y: number, r: number, metal?: Metal, look?: { readonly shadow?: boolean }): void;
   screw(x: number, y: number, r?: number): void;
-  driven(d: string): void;
-  handle(x: number, y: number, width: number, height: number, radius: number, locked: boolean, color?: string): string;
-  bead(x: number, y: number, r: number, locked: boolean, color?: string): string;
+  handle(x: number, y: number, width: number, height: number, radius: number, color?: string): void;
+  trace(d: string): void;
+  mark(x: number, y: number, width: number, height: number): void;
 }
 
 interface PaneLook extends Pane, Digits {
@@ -37,7 +37,7 @@ interface Row extends Omit<PaneLook, "color"> {
   readonly live: boolean; readonly field?: Edited | null;
 }
 const knobSize = 82;
-const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace } = (() => {
+const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, knobFace, meterFace } = (() => {
   const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red } = host, paper = "#f1ecdb", odd = "#b04e00", wrongInk = "#b92a1a";
   const low = "#b1c4c4", dim = "#597074";
   type Axes = readonly [string, string, string];
@@ -68,6 +68,19 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     frame.moving = true;
     return at(part);
   };
+  const cabled = (names: string, driven: boolean) => {
+    const key = "cabled:" + names, share = travel(key, driven ? 1 : 0);
+    current().motion?.asked?.delete(key);
+    return share;
+  };
+  const loose = (names: readonly string[]) => {
+    const ports = portsIn(names);
+    return ports.length ? 1 - cabled(ports.join(), ports.every(currentCard().wired)) : 1;
+  };
+  function swapped(names: string, driven: boolean, free: () => Element, shown: () => Element): Element {
+    const share = cabled(names, driven), layer = (face: Element, opacity: number) => face.absolute().inset(0).opacity(opacity);
+    return !share ? free() : share === 1 ? shown() : gp.div().relative().sizeFull().child(layer(free(), 1 - share)).child(layer(shown(), share));
+  }
 
   const tint = (color: string, fraction: number) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
   function well(draw: Paper, x: number, y: number, w: number, h: number, r = corners.display) {
@@ -192,34 +205,42 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     }
     line(...point(angle, r * 0.81), ...point(angle, r * 0.99), "#ff973e", 3.2);
   }
+  function bearing(value: unknown, [min, max]: Span) {
+    const { bounded, share } = round(min, max);
+    return isNumber(value) ? share(value) * (bounded ? 270 : 360) : 0;
+  }
   function knobFace(value: number | null, span: Span, size = knobSize) {
-    return face(size, size, p => turning(p, value, span, size / 2, size / 2, size));
+    const knob = face(size, size, p => turning(p, value, span, size / 2, size / 2, size));
+    knob.data.turn = bearing(value, span);
+    return knob;
   }
-  function dialFace(value: number | null, [min, max]: Span, size = knobSize) {
-    const x = size / 2, { bounded, point, marks, share, turn, spoke } = round(min, max, x), r = x - 5, path = r - 13;
-    return face(size, size, p => {
-      p.draw.circle(x, x, r + 2, { fill: linear("#676d6e", "#ffffff") });
-      p.draw.circle(x, x, r + 1, { fill: linear("#090f10", "#323c3d") });
-      p.draw.circle(x, x, r - 1, { fill: linear("#101c20", "#1b3031"), stroke: "#0c1517" });
-      for (const [every, reach, color, weight] of [[1, 8, dim, 1.1], [5, 9.5, low, 1.6]] as const)
-        p.path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r - reach, r - 4)).join(""), color, weight);
-      if (!isNumber(value)) return p.line(x - 7, x, x + 7, x, dim, 2);
-      const at = share(value), angle = turn(at);
-      if (bounded && at) p.path(`M${gp.point(point(turn(0), path))}A${path} ${path} 0 ${at > 2 / 3 ? 1 : 0} 1 ${gp.point(point(angle, path))}`, mint, 4);
-      p.line(...point(angle, bounded ? r - 9 : 6), ...point(angle, r - 4), mint, 2.6);
-    }).locked();
+  function meter(p: Tools, value: unknown, [min, max]: Span, x: number, y: number, size: number) {
+    const { bounded, marks, share } = round(min, max), long = size / 2, foot = bounded ? y + 0.27 * size : y, { PI } = Math;
+    const spoke = (at: number, from: number, to: number) => {
+      const angle = PI * (bounded ? 0.8 - 0.6 * at : 0.5 - 2 * at), [c, s] = [Math.cos(angle), Math.sin(angle)];
+      return gp.trail([[x + from * c, foot - from * s], [x + to * c, foot - to * s]]);
+    };
+    const rim = bounded ? 1.06 * long : long - 7;
+    if (bounded) p.well(x - long, y - 0.36 * size, size, 0.72 * size);
+    else p.well(x - long, y - long, size, size);
+    for (const [every, reach, color, weight] of [[1, 0.08, dim, 1.1], [5, 0.15, low, 1.6]] as const)
+      p.path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(i / 20, rim - reach * size, rim)).join(""), color, weight);
+    if (isNumber(value)) p.path(spoke(share(value), bounded ? 0.16 * size : 0, rim), mint, 1.6);
+    else p.line(x - 7, y, x + 7, y, dim, 2);
   }
-  function gauge({ draw, line }: Tools, x: number, y: number, w: number, h: number, share: number, from = 0) {
+  const meterFace = (value: number | null, span: Span, size = knobSize) => face(size, size, p => meter(p, value, span, size / 2, size / 2, size));
+  function gauge({ draw, line }: Tools, x: number, y: number, w: number, h: number, share: number | null, from = 0) {
     const tall = h > w;
     draw.rect(x, y, w, h, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
     for (let i = 0; i <= 10; i++) {
-      const long = i % 5 ? 3 : 6, at = 2 + ((tall ? h : w) - 4) * i / 10;
-      if (tall) line(x + w - 3 - long, y + at, x + w - 3, y + at, low, 1);
-      else line(x + at, y + h - 1 - long, x + at, y + h - 1, low, 1);
+      const long = i % 5 ? 4 : 7, at = 2 + ((tall ? h : w) - 4) * i / 10;
+      if (tall) line(x + w - 3 - long, y + at, x + w - 3, y + at, i % 5 ? dim : low, 1);
+      else line(x + at, y + h - 2 - long, x + at, y + h - 2, i % 5 ? dim : low, 1);
     }
-    const full = (tall ? h : w) - 4, long = full * Math.abs(share - from);
-    const place: Vector4 = tall ? [x + 4, y + 2 + full * (1 - Math.max(share, from)), 7, long] : [x + 2 + full * Math.min(share, from), y + 3, long, 5];
-    if (long) draw.rect(...place, { radius: 1.5, fill: mint });
+    if (share === null) return;
+    const full = (tall ? h : w) - 6, [end, start] = [share, from].map(n => 3 + full * (tall ? 1 - n : n));
+    if (tall) line(x + 6, y + start, x + 6, y + end, mint, 2.4);
+    else line(x + start, y + 5, x + end, y + 5, mint, 2.4);
   }
 
   const edge = paneEdge, grounds = {
@@ -294,13 +315,13 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     const children = [...layers, ...suffix];
     if (press && field) children.push(sideKey(press, height));
     if (ruled && field) {
-      const [min, max] = span, whole = look.format === "integer";
+      const [min, max] = span;
       children.push({
         style: {
           position: "Absolute", inset: { left: 100 * from / width + "%", top: length(0), bottom: length(0) },
           size: { width: 100 * (to - from) / width + "%" }, mouse_cursor: "ResizeLeftRight",
         },
-        drag: { type: "slide", binding: field.binding, rules: rulesOf(field.binding, { min, max, step: field.rules?.step ?? (whole ? 1 : (max - min) / 100), format: whole ? "integer" : "default" }), path: field.path },
+        drag: { type: "slide", binding: field.binding, rules: rulesOf(field.binding, { min, max, step: field.rules?.step ?? (max - min) / 100, format: "default" }), path: field.path },
       });
     }
     return { width, height, root: { ...back, ...text, children, ...(field === null && { locked: true }) } };
@@ -309,8 +330,8 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
       .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
-  return { pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace, instruments: Object.freeze({
+  return { pane, inkOf, portCap, wrongInk, turning, bearing, meter, knobFace, meterFace, instruments: Object.freeze({
     ink, legend, ivory, glass, paper, mint, amber, red, low, dim, odd, axisInk, axisGlow, tint, travel, glow,
-    face, numberText, crossKey, gauge, ...panels, ...prints,
+    cabled, loose, swapped, face, numberText, crossKey, gauge, ...panels, ...prints,
   }) };
 })();

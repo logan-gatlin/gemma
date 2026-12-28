@@ -213,11 +213,7 @@ impl Document {
                 retune(node, specs, channel, "", true);
             }
         }
-        let wires = graph.connections.iter();
-        let wires =
-            wires.filter(|wire| wire.from.node == target.node || wire.to.node == target.node);
-        let ends: Vec<_> = wires.map(|wire| wire.to.clone()).collect();
-        self.commit_wires(graph, &ends)?;
+        self.commit_wires(graph, &[])?;
         self.note = lost;
         Ok(())
     }
@@ -231,14 +227,9 @@ impl Document {
             old,
             &channel.name,
         )?;
-        let live = self.live.broadcasts.contains_key(old);
-        let live = || live.then(|| Channel::called(old));
-        let kept = self.graph.channel(specs, old).or_else(live);
-        let kept = kept.ok_or(CHANNEL_GONE)?;
-        let by = self.live.broadcasts.get(old).map(|(by, _)| by);
-        let by = by.or_else(|| Some(&self.graph.sender(specs, old)?.id));
-        let spec = by.and_then(|by| specs.get(by)).map(|spec| &**spec);
-        let channel = channel.unbacked(kept, spec);
+        if self.graph.channel(specs, old).is_none() && !self.live.broadcasts.contains_key(old) {
+            return Err(CHANNEL_GONE.into());
+        }
         let mut graph = self.graph.clone();
         if old != name {
             let address = Channel::address(&name);
@@ -568,35 +559,6 @@ mod tests {
         let new = Channel::called("Pulse");
         assert!(doc.tell_channel("Beat", new).is_err());
         assert_eq!(doc.graph.channels, [told]);
-    }
-
-    #[tokio::test]
-    async fn a_channel_keeps_only_the_words_that_its_sender_does_not_give() {
-        const SENDER: &str = "export default { settings: {
-            out: setting(address('channel:', {save: true}), 'channel:Beat'),
-            description: setting(string(), 'From the node'), icon: setting(string(), 'clock')
-        } }";
-        let mut doc = Document::demo().await.unwrap();
-        doc.live.register("sender", SENDER).await.unwrap();
-        let id = doc.add("sender").unwrap();
-        let shown = |doc: &Document| {
-            let specs = doc.live.interfaces();
-            let channel = doc.graph.channel(specs, "Beat").unwrap();
-            channel.backed(Some(&specs[&id]))
-        };
-        let mut told = shown(&doc);
-        assert_eq!(
-            (&*told.description, &*told.icon),
-            ("From the node", "clock")
-        );
-        told.description = "By hand".into();
-        doc.tell_channel("Beat", told.clone()).unwrap();
-        assert_eq!(shown(&doc), told);
-        let kept = Channel {
-            description: "By hand".into(),
-            ..Channel::called("Beat")
-        };
-        assert_eq!(doc.graph.channels, [kept]);
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ use super::{
 use crate::editor::{
     controls::{Controls, Field, Frame, Gesture, Input, Target},
     display::{Display, legible},
+    hand::Grasp,
     layout::{Asked, Found, Lean, Shows, Slot, What},
     placement::Placement,
     pull::{Grip, Slide},
@@ -308,6 +309,21 @@ impl<'a> Tree<'a> {
         });
         if let Some((.., Some(written))) = &edit {
             let shown = part.text.as_deref().unwrap_or_default();
+            if matches!(part.drag, Some(SurfaceDrag::Slide { .. })) {
+                let digits = div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(colors::CREAM))
+                    .text_color(rgb(colors::INK))
+                    .text_size(px(16. * scale))
+                    .rounded(px(4. * scale));
+                return el
+                    .child(Editor::typed(digits, *written, shown, scale, cx))
+                    .into_any_element();
+            }
             el = Editor::typed(el, *written, shown, scale, cx);
         } else if let Some(text) = &part.text {
             el = if edit.is_some() {
@@ -332,6 +348,12 @@ impl<'a> Tree<'a> {
         }
         if super::print::printing() {
             return el.into_any_element();
+        }
+        if let Some((editor, _)) = self.card
+            && editor.aimed.is(self.node)
+        {
+            let grasps = Grasp::of(part);
+            el = el.children(grasps.map(|grasp| editor.aimed.mark(grasp)));
         }
         if self.card.is_some() && part.takes_left() {
             el = Editor::chooses(el, self.node, cx);
@@ -393,6 +415,30 @@ impl<'a> Tree<'a> {
         if let Some(style) = &part.hover {
             let style = style.project(scale);
             el = el.hover(move |_| style);
+        }
+        if let Some(Press::Add { name }) = &part.press {
+            let socket = Socket {
+                endpoint: Endpoint {
+                    node: self.node.to_owned(),
+                    port: name.clone(),
+                },
+                input: true,
+            };
+            el = el.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    if this.drag.is_some() || this.wire_source.is_some() || this.shut(&socket) {
+                        return;
+                    }
+                    window.prevent_default();
+                    this.commit_entry();
+                    this.drag = Some(Drag::Jack {
+                        socket: socket.clone(),
+                        press: e.position,
+                    });
+                    cx.notify();
+                }),
+            );
         }
         if let Some(Press::Open { name }) = &part.press {
             let target = Target::new(self.node, name);
@@ -490,6 +536,7 @@ impl<'a> Tree<'a> {
                         | Press::Channel { .. }
                         | Press::Learn { .. }
                         | Press::Open { .. }
+                        | Press::Add { .. }
                         | Press::Hand { .. }
                         | Press::Action { .. } => {
                             unreachable!()
@@ -542,6 +589,9 @@ impl<'a> Tree<'a> {
             };
             el = controls::draggable(el, gesture, area, scale, cx);
         }
+        if part.turn.is_some() {
+            el.style().mouse_cursor = Some(glove::KNOB);
+        }
         let hand = match (&part.drag, &part.press) {
             (Some(_), _) => Some(CursorStyle::OpenHand),
             (_, Some(_)) => Some(CursorStyle::PointingHand),
@@ -550,12 +600,10 @@ impl<'a> Tree<'a> {
         if let Some(cursor) = hand {
             el.style().mouse_cursor.get_or_insert(cursor);
         }
-        if let Some((Input::Field(field), edit, None | Some((_, false)))) = edit {
-            let cursor = match field.rules {
-                Some(_) => CursorStyle::ResizeLeftRight,
-                None => CursorStyle::IBeam,
-            };
-            el.style().mouse_cursor.get_or_insert(cursor);
+        if let Some((Input::Field(field), edit, None | Some((_, false)))) = edit
+            && !matches!(part.drag, Some(SurfaceDrag::Slide { .. }))
+        {
+            el.style().mouse_cursor.get_or_insert(CursorStyle::IBeam);
             el = Editor::editable(el, field, edit.text.clone(), cx);
         }
         if let Some(style) = &part.active {

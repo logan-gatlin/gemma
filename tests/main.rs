@@ -25,6 +25,8 @@ mod limits;
 mod lists;
 mod loops;
 mod matte;
+#[cfg(unix)]
+mod mcp;
 mod mesh;
 #[cfg(target_os = "linux")]
 mod meter;

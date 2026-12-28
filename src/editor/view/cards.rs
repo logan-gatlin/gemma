@@ -1463,7 +1463,8 @@ impl Editor {
         let held = |target: &crate::editor::controls::Target| {
             target.node == id || self.holder(&target.node) == id
         };
-        self.held_target().is_some_and(held)
+        self.aimed.is(id)
+            || self.held_target().is_some_and(held)
             || controls
                 .entry
                 .as_ref()

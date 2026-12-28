@@ -44,6 +44,10 @@ impl Glides {
         };
     }
 
+    pub fn rest(&self) -> bool {
+        self.under.is_empty() && self.stood.is_empty()
+    }
+
     pub fn measured(&mut self) {
         self.fresh = false;
     }

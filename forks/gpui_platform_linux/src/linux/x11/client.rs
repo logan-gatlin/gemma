@@ -28,6 +28,7 @@ use x11rb::{
     cursor,
     errors::ConnectionError,
     protocol::randr::ConnectionExt as _,
+    protocol::render::ConnectionExt as _,
     protocol::xinput::ConnectionExt,
     protocol::xkb::ConnectionExt as _,
     protocol::xproto::{
@@ -62,11 +63,11 @@ use crate::linux::{
 use crate::linux::{LinuxCommon, LinuxKeyboardLayout, X11Window, modifiers_from_xinput_info};
 
 use gpui::{
-    AnyWindowHandle, Bounds, ClipboardItem, CursorStyle, FileDropEvent, FrameRequestSource,
-    Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, Pixels, PlatformDisplay,
-    PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point,
-    RequestFrameOptions, ScrollDelta, Size, TouchEvent, TouchId, TouchPhase, WindowButtonLayout,
-    WindowParams, WindowVisibility, point, px,
+    AnyWindowHandle, Bounds, ClipboardItem, CursorPicture, CursorStyle, FileDropEvent, HeldCursors,
+    FrameRequestSource, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, Pixels,
+    PlatformDisplay, PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow,
+    Point, RequestFrameOptions, ScrollDelta, Size, TouchEvent, TouchId, TouchPhase,
+    WindowButtonLayout, WindowParams, WindowVisibility, point, px,
 };
 use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext, WgpuRenderer};
 
@@ -231,6 +232,7 @@ pub struct X11ClientState {
     pub(crate) cursor_handle: cursor::Handle,
     pub(crate) cursor_styles: FxHashMap<xproto::Window, CursorStyle>,
     pub(crate) cursor_cache: FxHashMap<CursorStyle, Option<xproto::Cursor>>,
+    pub(crate) drawn_cursors: HeldCursors<u16, xproto::Cursor>,
     pub(crate) invisible_cursor_cache: Option<xproto::Cursor>,
     pub(crate) cursor_hidden_window: Option<xproto::Window>,
 
@@ -548,6 +550,7 @@ impl X11Connection {
                 cursor_handle,
                 cursor_styles: FxHashMap::default(),
                 cursor_cache: FxHashMap::default(),
+                drawn_cursors: HeldCursors::default(),
                 cursor_hidden_window: None,
                 invisible_cursor_cache: None,
 
@@ -1264,6 +1267,7 @@ impl X11Client {
             Event::XinputButtonPress(event) => {
                 let window = self.get_window(event.event)?;
                 let mut state = self.0.borrow_mut();
+                state.restore_cursor_after_hide();
 
                 let modifiers = modifiers_from_xinput_info(event.mods);
                 state.modifiers = modifiers;
@@ -2129,6 +2133,11 @@ impl X11ClientState {
     }
 
     fn get_cursor_icon(&mut self, style: CursorStyle) -> Option<xproto::Cursor> {
+        if let CursorStyle::Picture(picture) = style
+            && let Some(cursor) = self.picture_cursor(picture)
+        {
+            return Some(cursor);
+        }
         if let Some(cursor) = self.cursor_cache.get(&style) {
             return *cursor;
         }
@@ -2190,6 +2199,33 @@ impl X11ClientState {
 
         self.cursor_cache.insert(style, cursor);
         cursor
+    }
+
+    fn picture_cursor(&mut self, picture: u16) -> Option<xproto::Cursor> {
+        let mut drawn = std::mem::take(&mut self.drawn_cursors);
+        let cursor = drawn.get_or_keep(picture, || self.draw_cursor(picture));
+        self.drawn_cursors = drawn;
+        let (cursor, gone) = cursor?;
+        for cursor in gone {
+            self.xcb_connection.free_cursor(cursor).log_err();
+        }
+        Some(cursor)
+    }
+
+    fn draw_cursor(&self, picture: u16) -> Option<(xproto::Cursor, usize)> {
+        let set = std::env::var("XCURSOR_SIZE").ok();
+        let set = set.and_then(|size| size.parse().ok());
+        let set = set.or_else(|| {
+            (self.resource_database)
+                .get_value("Xcursor.size", "")
+                .ok()?
+        });
+        let grown = set.map_or(0., |size: u16| f32::from(size) / 24.);
+        let picture = CursorPicture::new(picture, self.scale_factor.max(grown), 1.)?;
+        let cursor = create_picture_cursor(&self.xcb_connection, self.x_root_index, &picture)
+            .context("X11: error while creating a cursor from a picture")
+            .log_err()?;
+        Some((cursor, picture.rgba.len()))
     }
 
     fn get_or_create_invisible_cursor(&mut self) -> Option<xproto::Cursor> {
@@ -2645,6 +2681,58 @@ fn make_scroll_wheel_event(
         touch_phase: TouchPhase::default(),
         source: gpui::ScrollSource::Pointer,
     }
+}
+
+fn create_picture_cursor(
+    connection: &XCBConnection,
+    screen: usize,
+    picture: &CursorPicture,
+) -> anyhow::Result<xproto::Cursor> {
+    let formats = connection.render_query_pict_formats()?.reply()?;
+    let argb = |format: &&render::Pictforminfo| {
+        let at = format.direct;
+        let shifts = [at.alpha_shift, at.red_shift, at.green_shift, at.blue_shift];
+        format.depth == 32 && at.alpha_mask == 255 && shifts == [24, 16, 8, 0]
+    };
+    let format = formats.formats.iter().find(argb);
+    let format = format.context("no format has 8 bits of alpha")?.id;
+    let [width, height] = picture.pixels.map(|n| n as u16);
+    let [x, y] = picture.hotspot.map(|n| n as u16);
+    let mut pixels = gpui::covered_argb(&picture.rgba);
+    let native = if cfg!(target_endian = "little") {
+        xproto::ImageOrder::LSB_FIRST
+    } else {
+        xproto::ImageOrder::MSB_FIRST
+    };
+    if connection.setup().image_byte_order != native {
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.reverse();
+        }
+    }
+    let root = connection.setup().roots[screen].root;
+    let pixmap = xproto::PixmapWrapper::create_pixmap(connection, 32, root, width, height)?;
+    let pixmap = pixmap.pixmap();
+    let gc = xproto::GcontextWrapper::create_gc(connection, pixmap, &Default::default())?;
+    let layout = xproto::ImageFormat::Z_PIXMAP;
+    connection.put_image(
+        layout,
+        pixmap,
+        gc.gcontext(),
+        width,
+        height,
+        0,
+        0,
+        0,
+        32,
+        &pixels,
+    )?;
+    let source =
+        render::PictureWrapper::create_picture(connection, pixmap, format, &Default::default())?;
+    let cursor = connection.generate_id()?;
+    connection
+        .render_create_cursor(cursor, source.picture(), x, y)?
+        .check()?;
+    Ok(cursor)
 }
 
 fn create_invisible_cursor(

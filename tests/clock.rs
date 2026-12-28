@@ -34,6 +34,30 @@ fn reader(ticking: bool) -> String {
 }
 
 #[tokio::test]
+async fn a_film_clock_reaches_a_cue_on_its_exact_picture() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("clock", library_node("clock"))
+        .await
+        .unwrap();
+    let graph = graph(10, json!({"clock":{"kind":"clock"}}));
+    for (rate, frame, cue) in [
+        (gemma::FrameRate(24_000, 1001), 168, 7.007),
+        (gemma::FrameRate(30_000, 1001), 13, 13013. / 30_000.),
+        (gemma::FrameRate(24, 1), 13, 13. / 24.),
+    ] {
+        let mut film = engine.compile_at(&graph, rate).unwrap();
+        let mut now = |frame| {
+            film.run_frame(frame, rate).unwrap()["clock"]["elapsed"]
+                .as_f64()
+                .unwrap()
+        };
+        assert!(now(frame - 1) < cue);
+        assert_eq!(now(frame), cue);
+    }
+}
+
+#[tokio::test]
 async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     engine.register("pure", reader(false)).await.unwrap();

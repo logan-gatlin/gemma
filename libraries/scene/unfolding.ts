@@ -1,4 +1,4 @@
-import type { Vector2, Vector4 } from "@gemma/core";
+import { rgba, type Vector2, type Vector4 } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { polyline, together } from "@gemma/graphics";
 import { chain, drawings, still, type Drawing, type Layer } from "@gemma/graphics/drawing.ts";
@@ -77,7 +77,7 @@ function join(edges: readonly Edge[], near: number) {
 const frame = (points: readonly Vector2[]) => points.reduce<Vector4>(([left, bottom, right, top], [x, y]) =>
   [min(left, x), min(bottom, y), max(right, x), max(top, y)], [Infinity, Infinity, -Infinity, -Infinity]);
 
-const paper: Vector4 = [0.97, 0.953, 0.9, 1], ink: Vector4 = [0.15, 0.19, 0.21, 1];
+const paper = rgba(0.97, 0.953, 0.9), ink = rgba(0.15, 0.19, 0.21);
 
 export function rhythm([from, to]: readonly Vector2[], pen: number): Vector2 {
   const length = distance(from, to), step = length / (max(1, round((length / pen + 3) / 7)) - 3 / 7);

@@ -30,7 +30,7 @@ export interface Pull {
 }
 export type Sets = { readonly [name: string]: ((pull: Pull) => unknown) | string | number | boolean | null | undefined | object };
 export type Look = (look: Box) => Box;
-export interface Limits { readonly format?: "default" | "integer" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
+export interface Limits { readonly format?: "default" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
 type Cursor = "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize" | "Arrow" | "OperationNotAllowed" | "DragCopy" | "ResizeUpLeftDownRight" | "ResizeUpRightDownLeft";
 export interface Edit extends Limits, Writing {
   readonly path?: Path; readonly text?: string; readonly below?: Path; readonly next?: Path; readonly previous?: Path; readonly words?: boolean;

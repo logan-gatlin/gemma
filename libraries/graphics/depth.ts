@@ -3,17 +3,15 @@ import { again, exporting, soon, ticking } from "@gemma/core/internal.ts";
 import { columnOf } from "./internal.ts";
 import { flatten, type Image } from "./matte-pixels.ts";
 import { ready, told, type About, type Fetched } from "./model-card.ts";
-import { faultOf, helper } from "./onnx-helper.ts";
+import { service } from "./onnx-helper.ts";
 import { fetched, parts } from "./onnx-runtime.ts";
-import { fromRecord, order, software } from "./pass.ts";
+import { fromRecord, order } from "./pass.ts";
 import { resample, resampling } from "./resample.ts";
 import { foreseePass, shaded } from "./shading.ts";
 import type { Part, Source } from "./onnx-files.ts";
-import type { Reply } from "./onnx-job.ts";
 
 export interface Order extends Image { readonly module: string; readonly gpu: boolean }
 export interface Eye extends About, Fetched { readonly module: string; parts(): readonly Part[] }
-interface Waiting { readonly picture: Image; resolve(found: Float32Array): void; reject(error: unknown): void }
 interface Look { readonly image: Picture; readonly small: Picture; readonly left: number; readonly at: number }
 export interface Asked { readonly turn: string; readonly image: Picture; readonly small: Picture; readonly at: number }
 interface State { readonly looks: readonly Look[]; readonly asked: Asked | null; readonly mark: string; readonly known: readonly number[] | null; readonly gain: Vector2; readonly at: number; readonly shown: Picture | null; readonly still: number }
@@ -60,38 +58,7 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 const format = { format: "r32f" } as const;
 
-let gpu = true, hired: { readonly module: string; ask(waiting: Waiting): void } | undefined;
-function hire(module: string) {
-  const waits: Waiting[] = [];
-  function failed(left: readonly Waiting[], error: string) {
-    if (gpu) left.forEach(repeat);
-    else for (const { reject } of left) reject(faultOf(error, "The model"));
-    gpu = false;
-  }
-  const repeat = (waiting: Waiting) => queueMicrotask(() => askOf(module, waiting));
-  const child = helper<Reply<Float32Array>>(new URL("./depth-job.ts", import.meta.url), {
-    heard({ result, error = "", retry }) {
-      const one = waits.shift();
-      if (result) one?.resolve(result);
-      else if (retry && one) failed([one], error);
-      else one?.reject(error);
-    },
-    ended(error, clean) {
-      if (hired === own) hired = undefined;
-      const left = waits.splice(0);
-      if (clean) left.forEach(repeat);
-      else if (left.length) failed(left, error);
-    },
-  });
-  const own = { module, ask(waiting: Waiting) {
-    waits.push(waiting);
-    child.send({ module, gpu: gpu && !software(), ...waiting.picture } satisfies Order);
-  } };
-  return hired = own;
-}
-function askOf(module: string, waiting: Waiting) {
-  (hired?.module === module ? hired : hire(module)).ask(waiting);
-}
+const askOf = service<Omit<Order, "gpu">, Float32Array>(new URL("./depth-job.ts", import.meta.url));
 
 export function eyeOf({ file, ...about }: About & { readonly name: string; readonly file: Source; readonly module: string }): Eye {
   return { ...about, ...fetched(about.name, [file]), parts: () => parts([file]) };
@@ -99,10 +66,9 @@ export function eyeOf({ file, ...about }: About & { readonly name: string; reado
 
 const answers = new Map<string, { readonly found?: Float32Array; readonly error?: unknown }>();
 function ask(module: string, picture: Image) {
-  const turn = crypto.randomUUID(), { promise, resolve, reject } = Promise.withResolvers<Float32Array>();
+  const turn = crypto.randomUUID(), promise = askOf({ module, ...picture });
   answers.set(turn, {});
   for (const old of answers.keys()) if (answers.size > most) answers.delete(old);
-  askOf(module, { picture, resolve, reject });
   return { turn, done: promise.then(found => { answers.set(turn, { found }); }, error => { answers.set(turn, { error }); }) };
 }
 

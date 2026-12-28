@@ -102,7 +102,7 @@ impl Flap {
     }
 }
 
-fn measured(seat: Gap) -> impl IntoElement {
+pub(super) fn measured(seat: Gap) -> impl IntoElement {
     let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
         if seat.replace(bounds) != bounds {
             window.on_next_frame(|window, _| window.refresh());
@@ -115,6 +115,20 @@ impl Tabs {
     pub(in crate::editor) fn strip(&self, window: &Window, cx: &App) -> [f32; 2] {
         let edge = margin(window.viewport_size().width.into());
         [edge + KEY + 18. + LEAN, self.till(window, cx) - LEAN]
+    }
+
+    pub(in crate::editor) fn tab_sign(&self, window: &Window, cx: &App) -> Option<Pos> {
+        let tab = self.open.iter().find(|tab| self.shows(tab))?;
+        let [left, wide] = self.ways.seat(tab.id)?;
+        let [from, till] = self.strip(window, cx);
+        let spots = [0.4, 0.2, 0.6].map(|share| pos(left + share * wide, MIDDLE));
+        let mut spots = spots.into_iter();
+        let within = |at: &Pos| (px(from)..px(till)).contains(&at.x);
+        spots.find(|at| within(at) && self.tab_at(*at, window, cx) == Some((tab.id, false)))
+    }
+
+    pub(in crate::editor) fn home_sign(window: &Window) -> Pos {
+        pos(margin(window.viewport_size().width.into()) + 10., MIDDLE)
     }
 
     fn named(&self) -> Option<usize> {

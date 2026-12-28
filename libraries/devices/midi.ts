@@ -6,7 +6,7 @@ import { unpack } from "./osc-message.ts";
 const axes = ["Left stick sideways", "Left stick up and down", "Right stick sideways", "Right stick up and down"];
 const buttons = ["Lower button", "Right button", "Left button", "Upper button", "Left shoulder", "Right shoulder", "Left trigger", "Right trigger", "Select", "Start", "Left stick press", "Right stick press", "Cross up", "Cross down", "Cross left", "Cross right", "Home button"];
 const notes = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const midi = (name: string) => `midi:${escapeName(name)}` as const;
+export const midi = (name: string) => `midi:${escapeName(name)}` as const;
 export const small = (n: number) => Math.round(clamp(n) * 127);
 
 export function played(part: string, device: string, take: (part: string, kind: number, a: number, b: number) => void) {

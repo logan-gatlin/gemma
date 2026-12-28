@@ -334,33 +334,32 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
 }
 
 #[tokio::test]
-async fn a_window_keeps_what_lies_on_the_glass_and_moves_what_lies_behind_it() {
+async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
     let mut engine = library(&[]).await;
     let window = format!("export {{ default }} from {:?};", node_file("window"));
     engine.register("window", window).await.unwrap();
-    let (points, eye) = (
-        [[800., 40., 700.], [1100., 50., 600.]],
-        [-300., 260., 1420.],
+    let seen = format!(
+        "import {{ project, viewOf }} from {:?};
+        export default {{ inputs: {{ camera: any(), corners: any() }}, outputs: {{ at: any() }},
+            execute: ({{ camera, corners }}) => ({{ at: corners.map(corner => project(viewOf(camera), corner).position) }}) }};",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/scene/view.ts")
     );
-    let thing = |origin: [f64; 3]| {
-        let placement = json!({"x":[1,0,0],"y":[0,1,0],"z":[0,0,1],"origin":origin});
-        json!([{"geometry": [{"position": [0, 0, 0]}], "placement": placement}])
-    };
+    engine.register("seen", seen).await.unwrap();
     let screen = json!({"x":[0,0,1],"y":[0,1,0],"z":[-1,0,0],"origin":[800,0,800]});
-    let [glass, behind] = points.map(thing);
-    let given =
-        json!({"object0": glass, "object1": behind, "light0": null, "screen": screen, "eye": eye});
+    let given = json!({"screen": screen, "eye": [-300, 260, 1420], "size": [1600, 900]});
     let out = engine.execute("window", &Values::new(), &values(given));
-    let out = out.unwrap();
-    let local = |[x, y, z]: [f64; 3]| [z - 800., y, 800. - x];
-    let pierced = |[ex, ey, ez]: [f64; 3], [x, y, z]: [f64; 3]| {
-        [x * ez - z * ex, y * ez - z * ey].map(|n| n / (ez - z))
-    };
-    close(&out["camera"]["position"], json!([eye[0], 0, 800]));
-    for (i, point) in points.into_iter().enumerate() {
-        let leaned = numbers(&out["objects"][i]["placement"]["origin"]);
-        let leaned = local(leaned.try_into().unwrap());
-        let ahead = pierced([0., 0., 800. - eye[0]], leaned);
-        close(&json!(ahead), json!(pierced(local(eye), local(point))));
-    }
+    let camera = &out.unwrap()["camera"];
+    let corners = json!([
+        [800, 450, 0],
+        [800, 450, 1600],
+        [800, -450, 1600],
+        [800, -450, 0]
+    ]);
+    let given = json!({"camera": camera, "corners": corners});
+    let out = engine.execute("seen", &Values::new(), &values(given));
+    let [w, h] = [0, 1].map(|i| camera["frame"][i].as_f64().unwrap());
+    close(
+        &out.unwrap()["at"],
+        json!([[0., 0.], [w, 0.], [w, h], [0., h]]),
+    );
 }

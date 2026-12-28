@@ -351,7 +351,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   function framed(stage: number, ids: string[], whole: boolean, held?: string[]): Frame {
     const known = instances.length, frame = ask("frame", stage, ids, whole, held);
     homesOf.get(stage)!.push(...instances.slice(known).filter(one => one !== null));
-    const prints = Object.fromEntries(frame.prints.map(print => [print, wasm.picture(stage, print)]));
+    const prints = Object.fromEntries(Object.entries(frame.prints).map(([print, lives]) => [print, lives ? wasm.picture(stage, +print) : null]));
     return { ...frame, prints };
   }
 

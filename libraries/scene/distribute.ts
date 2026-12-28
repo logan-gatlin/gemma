@@ -1,4 +1,4 @@
-import { dense, any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Gappy, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { dense, any, array, choice, gp, input, node, number, output, points, rgba, transforms, union, vector, type Drawing, type Gappy, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
 import { memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { canvas, column, field, moved, plate, readout, row } from "@gemma/ui";
@@ -171,10 +171,10 @@ const filled = (given?: Gappy<Path> | Gappy<Drawn> | Exclude<Guide, Path | Drawn
 const shapes = union(path(), drawing(), geometry, objectShape, array(objectShape));
 
 function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Listed | null, view: Vector2) {
-  const things = solids.map(({ mesh, placement }): Solid => objects.from({ geometry: mesh, placement, material: materials.from({ tint: [0.13, 0.27, 0.26, 1] }) })), box = reachOf(things);
+  const things = solids.map(({ mesh, placement }): Solid => objects.from({ geometry: mesh, placement, material: materials.from({ tint: rgba(0.13, 0.27, 0.26) }) })), box = reachOf(things);
   if (!places || !box) return null;
   const size = min(0.08, 1.6 / sqrt(max(1, places.length))) * max(...box.map(([low, high]) => high - low));
-  const marks: Solid[] = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: materials.from({ tint: [0.6, 1, 0.85, 1] }) }] : [];
+  const marks: Solid[] = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: materials.from({ tint: rgba(0.6, 1, 0.85) }) }] : [];
   return portrait([...things, ...marks], view);
 }
 
@@ -303,8 +303,7 @@ export default node({
       for (const { at, from } of pins) if (from) p.path([from, at], { stroke: "steel", width: 2 });
       for (const { at, cross, onDrag } of pins) {
         if (!inside(...at)) continue;
-        const locked = Object.keys(onDrag).every(key => typeOf(key));
-        handle(p, at, { cross, onDrag, dot: locked ? "cable" : "bright" });
+        handle(p, at, { cross, onDrag });
       }
     });
     const stepped = { step: 1 };

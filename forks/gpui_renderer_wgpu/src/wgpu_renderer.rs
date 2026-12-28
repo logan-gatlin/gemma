@@ -1,6 +1,6 @@
 // Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 #[cfg(not(target_family = "wasm"))]
-use crate::eye::{self, Picture};
+use crate::eye::{self, Exposure};
 use crate::{
     CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext,
     posing::{self, Batch, Posed, Posing},
@@ -1310,7 +1310,7 @@ impl WgpuRenderer {
         #[cfg(not(target_family = "wasm"))]
         if eye::looks() {
             match core.picture(scene, size, self.surface_config.format) {
-                Ok(picture) => eye::see(picture),
+                Ok(exposure) => eye::see(exposure),
                 Err(error) => log::error!("{error:#}"),
             }
         }
@@ -1473,7 +1473,7 @@ impl WgpuRendererCore {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    fn read_texture(&self, texture: &wgpu::Texture) -> anyhow::Result<Picture> {
+    fn expose(&self, texture: &wgpu::Texture) -> anyhow::Result<Exposure> {
         let width = texture.width();
         let height = texture.height();
         let bytes_per_row = width
@@ -1526,54 +1526,24 @@ impl WgpuRendererCore {
                 depth_or_array_layers: 1,
             },
         );
-        let submission = self
-            .resources
+        self.resources
             .queue
             .submit(std::iter::once(encoder.finish()))
-            .context("headless readback submission did not start")?;
-        let (sender, receiver) = std::sync::mpsc::channel();
+            .context("readback submission did not start")?;
+        let (sender, mapped) = std::sync::mpsc::channel();
         readback_buffer
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                if sender.send(result).is_err() {
-                    log::error!("Headless readback receiver was dropped before mapping completed");
-                }
+                let _ = sender.send(result);
             });
-        self.resources
-            .device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: Some(std::time::Duration::from_secs(30)),
-            })
-            .map_err(|error| anyhow::anyhow!("Failed to wait for headless rendering: {error}"))?;
-        receiver
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
-            .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
-
-        let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
-        let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
-            .map_err(|_| anyhow::anyhow!("Headless image size exceeds addressable memory"))?;
-        let mut pixels = Vec::with_capacity(pixel_capacity);
-        for row in mapped_data
-            .chunks_exact(padded_bytes_per_row as usize)
-            .take(height as usize)
-        {
-            pixels.extend_from_slice(&row[..bytes_per_row as usize]);
-        }
-        drop(mapped_data);
-        readback_buffer.unmap();
-
-        if texture.format().remove_srgb_suffix() == wgpu::TextureFormat::Bgra8Unorm {
-            for pixel in pixels.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-        }
-
-        Ok(Picture {
+        Ok(Exposure {
+            device: Arc::clone(&self.resources.device),
+            buffer: readback_buffer,
+            mapped,
             width,
             height,
-            pixels,
+            padded: padded_bytes_per_row,
+            swapped: texture.format().remove_srgb_suffix() == wgpu::TextureFormat::Bgra8Unorm,
         })
     }
 
@@ -1583,7 +1553,7 @@ impl WgpuRendererCore {
         scene: &Scene,
         size: Size<DevicePixels>,
         format: wgpu::TextureFormat,
-    ) -> anyhow::Result<Picture> {
+    ) -> anyhow::Result<Exposure> {
         let texture = self
             .resources
             .device
@@ -1604,7 +1574,7 @@ impl WgpuRendererCore {
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.render_frame(scene, &view, size, wgpu::Color::TRANSPARENT, None)?;
-        self.read_texture(&texture)
+        self.expose(&texture)
     }
 
     fn render_frame(
@@ -2922,7 +2892,7 @@ impl WgpuHeadlessRenderer {
             .render_target
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?;
-        let picture = self.core.read_texture(&target.texture)?;
+        let picture = self.core.expose(&target.texture)?.developed()?;
         self.check_gpu_errors()?;
         image::RgbaImage::from_raw(picture.width, picture.height, picture.pixels)
             .ok_or_else(|| anyhow::anyhow!("Failed to create image from headless pixel data"))

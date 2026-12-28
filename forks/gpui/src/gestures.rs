@@ -623,6 +623,26 @@ impl TouchGestureRecognizer {
         }
     }
 
+    pub(crate) fn let_go(&mut self) -> SmallVec<[RecognizedTouchGesture; 2]> {
+        self.momentum = None;
+        let touch = match &self.state {
+            TouchGestureState::Idle => return SmallVec::new(),
+            TouchGestureState::Pending { touch, .. }
+            | TouchGestureState::Panning { touch, .. }
+            | TouchGestureState::Caught(touch)
+            | TouchGestureState::LongPressing(touch)
+            | TouchGestureState::TouchDragging(touch) => touch,
+        };
+        let cancelled = TouchEvent {
+            id: touch.id,
+            phase: TouchPhase::Cancelled,
+            position: touch.last_position,
+            predicted_position: None,
+            force: None,
+        };
+        self.handle_event(&cancelled)
+    }
+
     pub(crate) fn handle_event(
         &mut self,
         event: &TouchEvent,

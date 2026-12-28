@@ -3,8 +3,7 @@ import { models } from "@gemma/graphics/matte-sources.ts";
 import { cutOut } from "@gemma/graphics/matte.ts";
 
 const whole = `import ${JSON.stringify(models.module)}; export const separate = async ({ picture: { width, height } }) => new Uint8Array(width * height).fill(255);`;
-const there = { name: "", missing: () => [], open: async () => {} };
-const own = { needed: () => there, parts: () => [], module: "data:text/javascript," + encodeURIComponent(whole) };
+const own = { needed: () => ({ name: "Cut", missing: () => [], open: async () => true }), parts: () => [], module: "data:text/javascript," + encodeURIComponent(whole) };
 
 export default node({
   name: "Cut",

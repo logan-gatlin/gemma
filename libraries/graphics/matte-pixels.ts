@@ -7,18 +7,22 @@ type Look<T> = (i: number) => T;
 
 const cubic = (x: number) => x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
 
-function kernels(size: number, target: number) {
-  const scale = size / target, stretch = Math.max(1, scale), reach = 2 * stretch;
+function kernels(size: number, target: number, filter?: number) {
+  const scale = size / target, stretch = Math.max(1, scale), reach = (filter === 2 ? 1 : 2) * stretch;
   return Array.from({ length: target }, (_, i) => {
     const middle = (i + 0.5) * scale, from = Math.max(0, Math.floor(middle - reach + 0.5)), to = Math.min(size, Math.floor(middle + reach + 0.5));
-    const weights = Float32Array.from({ length: to - from }, (_, n) => cubic(Math.abs(from + n + 0.5 - middle) / stretch));
+    const weights = Array.from({ length: to - from }, (_, n) => {
+      const x = Math.abs(from + n + 0.5 - middle) / stretch;
+      return filter === 2 ? Math.max(0, 1 - x) : filter ? cubic(x) : Math.fround(cubic(x));
+    });
     const sum = weights.reduce((a, b) => a + b, 0);
-    return { from, weights: weights.map(weight => weight / sum) };
+    return { from, weights: Float32Array.from(weights, weight => filter ? Math.round(weight / sum * 2 ** 22) / 2 ** 22 : weight / sum) };
   });
 }
 
-function resample({ data, width, height, step = 1, offset = 0 }: Plane, wide: number, high: number) {
-  const across = kernels(width, wide), down = kernels(height, high);
+export function resample({ data, width, height, step = 1, offset = 0 }: Plane, wide: number, high: number, filter?: 2 | 3) {
+  const across = kernels(width, wide, filter), down = kernels(height, high, filter);
+  const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
   const ring = new Map<number, Float32Array>(), out = new Float32Array(wide * high);
   const line = (y: number) => {
     const row = new Float32Array(wide), start = y * width * step + offset;
@@ -26,19 +30,23 @@ function resample({ data, width, height, step = 1, offset = 0 }: Plane, wide: nu
       const { from, weights } = across[x];
       let sum = 0;
       for (let n = 0, i = start + from * step; n < weights.length; n++, i += step) sum += weights[n] * data[i];
-      row[x] = sum;
+      row[x] = filter ? byte(sum) : sum;
     }
     return row;
   };
+  const sums = filter && new Float64Array(wide);
   for (let y = 0; y < high; y++) {
+    sums?.fill(0);
     const { from, weights } = down[y], at = y * wide;
     for (const key of ring.keys()) if (key < from) ring.delete(key);
     for (let n = 0; n < weights.length; n++) {
       let row = ring.get(from + n);
       if (!row) ring.set(from + n, row = line(from + n));
       const weight = weights[n];
-      for (let x = 0; x < wide; x++) out[at + x] += weight * row[x];
+      if (sums) for (let x = 0; x < wide; x++) sums[x] += weight * row[x];
+      else for (let x = 0; x < wide; x++) out[at + x] += weight * row[x];
     }
+    if (sums) for (let x = 0; x < wide; x++) out[at + x] = byte(sums[x]);
   }
   return out;
 }

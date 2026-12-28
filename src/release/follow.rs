@@ -3,7 +3,7 @@ use super::{
     crash::{self, Crash, crashed},
     home::Home,
     name,
-    needs::Note,
+    needs::{Note, told},
     record::{Folder, Record},
 };
 use gemma_shared::system;
@@ -21,14 +21,40 @@ use std::{
 
 const BEFORE: &str = "GEMMA_BEFORE";
 const BACK: &str = "GEMMA_BACK";
+const LEFT: &str = "GEMMA_LEFT";
 const RESUMES: &str = "GEMMA_RESUMES";
 const PATIENCE: Duration = Duration::from_secs(60);
 const PAUSE: Duration = Duration::from_millis(100);
+const AGAIN: Duration = Duration::from_mins(1);
 
 static THEN: Mutex<Option<(Command, Option<File>)>> = Mutex::new(None);
 static SIGN: OnceLock<OsString> = OnceLock::new();
 static SAID: OnceLock<OsString> = OnceLock::new();
-static FAILED: OnceLock<Folder> = OnceLock::new();
+static BROKEN: OnceLock<Broken> = OnceLock::new();
+static TROUBLE: OnceLock<Option<String>> = OnceLock::new();
+
+enum Broken {
+    Failed(Folder),
+    Left(Folder),
+}
+
+impl Broken {
+    fn note(&self) -> io::Result<()> {
+        judge(|record, me| match self {
+            Self::Failed(next) => record.fails(next),
+            Self::Left(from) => record.go_back(from, me),
+        })?;
+        if let Self::Left(from) = self {
+            crash::forget(from);
+        }
+        Ok(())
+    }
+
+    fn trouble(&self) -> Option<&'static str> {
+        let trouble = TROUBLE.get_or_init(|| self.note().err().map(told));
+        trouble.as_deref()
+    }
+}
 
 pub enum Way {
     Own,
@@ -48,9 +74,15 @@ pub(super) fn then(program: Command, held: Option<File>) {
     *THEN.lock().unwrap() = Some((program, held));
 }
 
-pub(super) fn back(program: &Path, why: &str) -> Command {
+pub(super) fn back(program: &Path, broken: &Folder, noted: bool) -> Command {
     let mut program = Command::new(program);
-    program.env(BACK, why);
+    let broken_name = called(&broken.version());
+    if noted {
+        program.env(BACK, format!("{broken_name} crashed"));
+    } else {
+        program.env(BACK, format!("{broken_name} may open again"));
+        program.env(LEFT, &broken.0);
+    }
     program
 }
 
@@ -73,6 +105,10 @@ fn take(key: &str, into: &OnceLock<OsString>) -> bool {
 
 pub fn way() -> Way {
     let sent = take(BEFORE, &SIGN) | take(BACK, &SAID);
+    if let Ok(left) = env::var(LEFT) {
+        let _ = BROKEN.set(Broken::Left(Folder(left)));
+        unsafe { env::remove_var(LEFT) };
+    }
     let Some(home) = Home::here().filter(|_| !sent) else {
         return Way::Own;
     };
@@ -113,7 +149,7 @@ pub fn way() -> Way {
         };
         match started {
             Ok(true) => return Way::Gone,
-            Ok(false) => _ = FAILED.set(next.clone()),
+            Ok(false) => _ = BROKEN.set(Broken::Failed(next.clone())),
             Err(_) => {}
         }
     }
@@ -149,28 +185,88 @@ pub fn opened() {
         gemma::left();
         process::exit(1);
     }
-    if let Some(failed) = FAILED.get() {
-        spawn(|| judge(|record, _| record.fails(failed)));
+    if let Some(broken) = BROKEN.get() {
+        spawn(|| {
+            let mut noted = broken.trouble().is_none();
+            while !noted {
+                sleep(AGAIN);
+                noted = broken.note().is_ok();
+            }
+        });
     }
 }
 
-fn judge(change: impl FnOnce(&mut Record, &Folder)) {
+fn judge(change: impl FnOnce(&mut Record, &Folder)) -> io::Result<()> {
     if let Some(home) = Home::here()
         && let Some(me) = &home.me
     {
-        let _ = home.change(|record| change(record, me));
-        let _ = home.greet();
-        home.clear();
+        home.change(|record| change(record, me))?;
+        settle(&home);
+    }
+    Ok(())
+}
+
+fn settle(home: &Home) {
+    let _ = home.greet();
+    home.clear();
+}
+
+#[derive(Default)]
+struct Verdict {
+    well: bool,
+    over: bool,
+    written: Option<Record>,
+}
+
+impl Verdict {
+    fn note(&mut self, record: &mut Record, me: &Folder) {
+        if self.written.as_ref() == Some(record) {
+            return;
+        }
+        if self.well {
+            record.works(me);
+        } else {
+            self.over = record.doubts(me);
+        }
+        self.written = Some(record.clone());
+    }
+
+    fn save(&mut self, home: &Home, me: &Folder) -> bool {
+        if self.written.is_none()
+            && let Some(mut record) = home.record()
+        {
+            self.over = !self.well && record.doubts(me);
+        }
+        crash::stay(self.over);
+        let saved = home.change(|record| self.note(record, me)).is_ok();
+        crash::stay(!saved && self.over);
+        saved
     }
 }
 
 pub fn judged(well: bool) {
-    judge(|record, me| {
-        if well {
-            record.works(me);
-        } else {
-            record.doubts(me);
+    if let Some(home) = Home::here()
+        && let Some(me) = home.me.clone()
+    {
+        judged_at(home, me, well, settle);
+    }
+}
+
+fn judged_at(home: Home, me: Folder, well: bool, settle: fn(&Home)) {
+    static TURN: Mutex<()> = Mutex::new(());
+    if !well {
+        crash::stay(true);
+    }
+    spawn(move || {
+        let _turn = TURN.lock().unwrap();
+        let mut verdict = Verdict {
+            well,
+            ..Verdict::default()
+        };
+        while !verdict.save(&home, &me) {
+            sleep(AGAIN);
         }
+        settle(&home);
     });
 }
 
@@ -179,10 +275,62 @@ pub fn resumes() -> bool {
 }
 
 pub fn notes() -> Vec<Note> {
-    let failed = FAILED.get().map(Folder::version);
-    let failed = failed.map(|failed| format!("{} did not start", called(&failed)));
-    let said = || Some(SAID.get()?.to_string_lossy().into_owned());
-    let why = failed.or_else(said).into_iter();
-    why.map(|why| Note::new(why, format!("{} is back.", name())))
-        .collect()
+    let broken = BROKEN.get();
+    let word = match broken {
+        Some(Broken::Failed(next)) => Some(format!("{} did not start", called(&next.version()))),
+        Some(Broken::Left(from)) => Some(format!("{} crashed", called(&from.version()))),
+        None => SAID.get().map(|said| said.to_string_lossy().into_owned()),
+    };
+    let said = match broken.and_then(Broken::trouble) {
+        Some(trouble) => format!(
+            "{} is back, but maybe not at the next start, because Gemma cannot save this yet: {trouble}",
+            name()
+        ),
+        None => format!("{} is back.", name()),
+    };
+    word.map(|word| Note::new(word, said)).into_iter().collect()
+}
+
+#[test]
+fn a_verdict_that_could_not_be_saved_counts_once() {
+    let [old, new] = [1, 2].map(|patch| Folder(format!("v0.0.{patch}-x")));
+    let mut record = Record::new(old);
+    record.stage(&new);
+    for (over, opens) in [(false, true), (true, false)] {
+        let mut verdict = Verdict::default();
+        let mut lost = record.clone();
+        verdict.note(&mut lost, &new);
+        for _ in 0..2 {
+            verdict.note(&mut record, &new);
+        }
+        assert_eq!(record, lost);
+        assert_eq!((verdict.over, record.opens() == &new), (over, opens));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_bad_verdict_outlives_an_end_while_it_cannot_be_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut home = Home {
+        folder: folder.path().join("gemma"),
+        me: None,
+    };
+    let [old, new] = [1, 2].map(|patch| home.sample(patch));
+    home.me = Some(old.clone());
+    home.change(|record| {
+        record.works(&old);
+        record.stage(&new);
+        record.doubts(&new);
+    })
+    .unwrap();
+    home.me = Some(new.clone());
+    let marks = tempfile::tempdir().unwrap();
+    crash::open(marks.path(), &new);
+    let lock = home.lock().unwrap();
+    judged_at(home.clone(), new.clone(), false, |_| {});
+    crash::end();
+    assert!(crash::left(marks.path(), &new).len() == 1);
+    assert_eq!(home.record().unwrap().way_back(&new), Some(&old));
+    drop(lock);
 }

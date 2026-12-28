@@ -1,5 +1,5 @@
 import { choice, gp, typeOf, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, rangeOf, vectors } from "@gemma/core/internal.ts";
+import { clamp, loose, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { handle } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
@@ -109,7 +109,7 @@ export function scene(given: Scene | null) {
       p.show(square, 38, height - 22, 68, 17, { color: "quiet", align: "start", size: 11 });
       if (deep) axisGlow.forEach((stroke, i) => p.path([[width - 26, height - 24], [width - 26 + 15 * eye.right[i], height - 24 - 15 * eye.up[i]]], { stroke, width: 2 }));
     });
-    if (wired || !target || !goals.length) return;
+    if (!loose("target") || wired || !target || !goals.length) return;
     const [goal] = goals, spot = seen(place(goal));
     if (!deep) return handle(p, spot, { dot: "hand", hitRadius: 14, onDrag: { target: ({ dx, dy }) => dx || dy ? [moved(target[0], dx, step), moved(target[1], -dy, step)] : target } });
     const slope = hypot(eye.up[0], eye.up[2]), over = (x: number, z: number) => [x, z].map((n, k) => moved(goal[2 * k], n, step));

@@ -8,14 +8,14 @@ export type View = ReturnType<typeof seenBy>;
 type State = "visible" | "outside" | "behind" | "near" | "far";
 export const lenses = ["Perspective", "Orthographic"] as const;
 
-const lens = { lens: choice(...lenses), angle: number(), height: number(), frame: vector(2), clip: vector(2) };
+const lens = { lens: choice(...lenses), angle: number(), height: number(), frame: vector(2), clip: vector(2), shift: vector(2) };
 export const lensShape = struct(lens, "lens");
 export const cameraShape = struct({ position: vector(3), target: vector(3), up: vector(3), ...lens }, "camera");
-export const optics: Lens = { lens: "Perspective", angle: 40, height: 600, frame: [1920, 1080], clip: [10, 100_000] };
+export const optics: Lens = { lens: "Perspective", angle: 40, height: 600, frame: [1920, 1080], clip: [10, 100_000], shift: [0, 0] };
 export const cameras = {
   from(given: Partial<Camera> = {}): Camera {
-    const { position = [500, 400, 700], target = [0, 0, 0], up = [0, 1, 0], lens = optics.lens, angle = optics.angle, height = optics.height, frame = [...optics.frame], clip = [...optics.clip], ...rest } = given;
-    return { ...rest, position, target, up, lens, angle, height, frame, clip };
+    const { position = [500, 400, 700], target = [0, 0, 0], up = [0, 1, 0], lens = optics.lens, angle = optics.angle, height = optics.height, frame = [...optics.frame], clip = [...optics.clip], shift = [...optics.shift], ...rest } = given;
+    return { ...rest, position, target, up, lens, angle, height, frame, clip, shift };
   },
 };
 export const stand = cameras.from();
@@ -23,7 +23,7 @@ export const stand = cameras.from();
 const parking = 1000;
 const slack = 1e-9;
 
-const { cross, dot, minus, mix, times, unit } = vectors;
+const { cross, dot, minus, mix, plus, times, unit } = vectors;
 const tangent = (angle: number) => Math.tan(angle * Math.PI / 360);
 
 export function aim(eye: Vector3, target: Vector3, up: Vector3) {
@@ -36,7 +36,7 @@ export function aim(eye: Vector3, target: Vector3, up: Vector3) {
 }
 
 const isPositive = (pair: Vector2) => pair.every(n => Number.isFinite(n) && n > 0);
-export function lensFault({ lens, angle, height, frame, clip }: Lens) {
+export function lensFault({ lens, angle, height, frame, clip }: Omit<Lens, "shift">) {
   if (!isPositive(frame)) return "The picture size must be above 0";
   if (!isPositive(clip) || clip[0] >= clip[1]) return "Near must be above 0 and below Far";
   if (lens === "Perspective") return angle > 0 && angle < 180 ? null : "The view angle must be above 0 and below 180";
@@ -44,20 +44,21 @@ export function lensFault({ lens, angle, height, frame, clip }: Lens) {
 }
 
 function seenBy(camera: Camera) {
-  const { position: eye, target, up, lens, angle, height, frame, clip } = camera;
+  const { position: eye, target, up, lens, angle, height, frame, clip, shift } = camera;
   const pose = aim(eye, target, up), fault = lensFault({ lens, angle, height, frame, clip }), [near, far] = clip;
   if (!pose) throw "Position and Target are the same point";
   if (fault) throw fault;
-  return { eye, ...pose, ...lens === "Perspective" ? { angle, height: 2 * pose.distance * tangent(angle) } : { angle: 0, height }, frame, near, far };
+  return { eye, ...pose, ...lens === "Perspective" ? { angle, height: 2 * pose.distance * tangent(angle) } : { angle: 0, height }, frame, near, far, shift };
 }
 const known = memo(seenBy);
 export const viewOf = (camera: Camera): View => Object.isFrozen(camera) && Object.values(camera).every(Object.isFrozen) ? known(camera) : seenBy(camera);
 
 export function depthMatrix(camera: View, from: Vector3, near: number, far: number) {
-  const { eye, right, up, forward, angle, frame } = camera, scale = 2 * scaleAt(camera, 1), away = minus(from, eye);
+  const { eye, right, up, forward, angle, frame, shift } = camera, scale = 2 * scaleAt(camera, 1), away = minus(from, eye);
   const row = (axis: Vector3, size: number, offset = 0) => [...times(axis, size), offset + dot(axis, away) * size];
+  const side = (axis: Vector3, i: 0 | 1) => angle ? row(plus(times(axis, scale / frame[i]), forward, -2 * shift[i]), 1) : row(axis, scale / frame[i], -2 * shift[i]);
   const deep = angle ? near / (far - near) : 1 / (far - near), start = angle ? near / (1 - near / far) : far / (far - near);
-  const rows = [row(right, scale / frame[0]), row(up, scale / frame[1]), row(forward, -deep, start), angle ? row(forward, 1) : [0, 0, 0, 1]];
+  const rows = [side(right, 0), side(up, 1), row(forward, -deep, start), angle ? row(forward, 1) : [0, 0, 0, 1]];
   return [0, 1, 2, 3].flatMap(column => rows.map(row => row[column]));
 }
 
@@ -70,14 +71,16 @@ export function scaleAt({ angle, height, frame }: Pick<View, "angle" | "height" 
   return frame[1] / (angle ? 2 * tangent(angle) * depth : height);
 }
 
+export const centerOf = ({ frame, shift }: Pick<View, "frame" | "shift">): Vector2 => [frame[0] * (0.5 - shift[0]), frame[1] * (0.5 + shift[1])];
+
 function place(camera: View, [x, y, depth]: Vector3): Vector2 {
-  const { angle, frame: [width, height] } = camera;
+  const { angle, frame: [, height] } = camera, [across, down] = centerOf(camera);
   const reach = Math.hypot(x, y), scale = scaleAt(camera, depth), limit = parking * height;
   if (angle && !(depth > 0 && reach * scale < limit)) {
     const [dx, dy] = reach > 0 ? [x / reach, -y / reach] : [0, 1];
-    return [width / 2 + dx * limit, height / 2 + dy * limit];
+    return [across + dx * limit, down + dy * limit];
   }
-  return [width / 2 + x * scale, height / 2 - y * scale];
+  return [across + x * scale, down - y * scale];
 }
 
 export function project(camera: View, point: Vector3) {
@@ -108,8 +111,8 @@ export function projectLine(camera: View, from: Vector3, to: Vector3) {
 }
 
 export function unproject(camera: View, [x, y]: Vector2, depth: number) {
-  const { eye, right, up, forward, frame: [width, height] } = camera, size = 1 / scaleAt(camera, depth);
-  return three(i => eye[i] + forward[i] * depth + ((x - width / 2) * right[i] + (height / 2 - y) * up[i]) * size);
+  const { eye, right, up, forward } = camera, [across, down] = centerOf(camera), size = 1 / scaleAt(camera, depth);
+  return three(i => eye[i] + forward[i] * depth + ((x - across) * right[i] + (down - y) * up[i]) * size);
 }
 
 export function mapFits({ frame }: Pick<View, "frame">, { width, height }: Size) {

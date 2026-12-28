@@ -17,6 +17,7 @@ interface Held {
   glimpse?(at: number): Glimpse;
 }
 interface Items extends Held {
+  readonly tail?: Kept;
   readonly row: NonNullable<Reading["row"]>; readonly stale: Table<Saved> | null; readonly invalid?: Uint8Array;
   readonly passing: readonly number[]; readonly untils: readonly (readonly [number, Until])[]; readonly faults: readonly (readonly [number, string])[];
 }
@@ -328,7 +329,8 @@ export default (api: Surroundings) => {
       const path = [...trail, 0];
       draft.whole = wholes;
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port]);
-      const reusable = !def.saves && !draft.fresh && old?.by === structure;
+      let tail = draft.ordered ? old?.tail ?? null : undefined;
+      const reusable = !draft.ordered && !def.saves && !draft.fresh && old?.by === structure;
       const changed = shared.filter(name => !sameValue(inputs[name], previous?.inputs[name])).map(name => step.asked[name]);
       const into = Object.fromEntries(names.map(name => [name, new Array<unknown>(count)])), columns = Object.values(into), past = names.map(name => previous?.outputs[name]);
       const moment = now(), { reads } = media, read: Record<string, Uint8Array> = Object.create(null), row: Items["row"] = { read, count, index: 0 };
@@ -429,7 +431,10 @@ export default (api: Surroundings) => {
           const place = placeOf(i);
           restore(i, place);
           retain(i, place);
-        } else keep(i, one.state);
+        } else {
+          keep(i, one.state);
+          if (draft.ordered) tail = { inputs: one.inputs!, outputs: Object.fromEntries(names.map(name => [name, into[name][i]])), state: one.state ?? null };
+        }
       }
       function fail(i: number, one: Draft, error: unknown) {
         const { passing: passes } = troubleOf(error), place = placeOf(i);
@@ -453,7 +458,7 @@ export default (api: Surroundings) => {
           for (const state of kept) if (state) Object.freeze(state);
           pictures.hold(kept);
         }
-        const held: Items = { first, inputs, invalid, by: structure, ids, count, row, states: kept, stale, passing, untils: [...untils], faults: [...faults], error: draft.error };
+        const held: Items = { first, inputs, tail, invalid, by: structure, ids, count, row, states: kept, stale, passing, untils: [...untils], faults: [...faults], error: draft.error };
         draft.state = held;
         for (const until of untils.values()) follow(draft, until);
         outside().stays(trail, count, ids);
@@ -472,7 +477,7 @@ export default (api: Surroundings) => {
           (invalid ??= new Uint8Array(count))[i] = 1;
           throw errors.get(i);
         }
-        const previous = one.past = memoryAt(place);
+        const previous = one.past = tail === undefined ? memoryAt(place) : tail;
         for (let k = 0; k < parts.length; k++) {
           const name = parts[k], value = sent[name];
           if (typeof value === "object" && value !== null) {

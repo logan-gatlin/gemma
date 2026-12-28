@@ -2,14 +2,14 @@ import { gp, type Picture, type Vector2, type Vector3, type Vector4 } from "@gem
 import { vectors } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 import { crop } from "./clipping.ts";
-import { projectLine, trim, unproject, type View } from "./view.ts";
+import { centerOf, projectLine, trim, unproject, type View } from "./view.ts";
 
 export const width = 284, height = 158;
 const inner: Vector4 = [3, 3, width - 6, height - 6], margin = 12, { plus, times } = vectors;
 const sides = (([x, y, w, h]) => [([px]: Vector2) => px - x, ([, py]: Vector2) => py - y, ([px]: Vector2) => x + w - px, ([, py]: Vector2) => y + h - py])(inner);
 
 export type Sight = (a: Vector3, b: Vector3) => readonly [Vector2, Vector2] | null;
-export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: Sight) => void, under?: Picture) {
+export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: Sight, middle: Vector2) => void, under?: Picture) {
   p.rect(0, 0, width, height, "glass");
   if (!camera) return void p.show(null, 0, 0, width, height);
   const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { width, height }, margin), seen = ([x, y]: Vector2): Vector2 => [left + x * scale, top + y * scale];
@@ -37,7 +37,7 @@ export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: 
     if (line) p.path(line, { stroke: name, width: 1.8 });
     if (line && beyond) p.show(name.toUpperCase(), ...beyond[1], undefined, undefined, { color: name, size: 11 });
   });
-  scene?.(sight);
+  scene?.(sight, seen(centerOf(camera)));
 
   const [r, b] = [left + w, top + h], c = Math.min(9, w / 3, h / 3);
   p.path(`M${gp.trail(corners, true).slice(1)}M${left} ${top}V${b}H${r}V${top}Z`, "#0a1113a8");

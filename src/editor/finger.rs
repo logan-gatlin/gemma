@@ -97,7 +97,7 @@ impl Tabs {
                 first.take_if(|_| ends);
                 let away = ends.then(|| PlatformInput::MouseExited(Default::default()));
                 for event in [PlatformInput::Touch(touch)].into_iter().chain(away) {
-                    let sent = cx.update(|window, cx| window.dispatch_event(event, cx));
+                    let sent = cx.update(|window, cx| window.dispatch_real_event(event, cx));
                     if sent.is_err() {
                         return;
                     }

@@ -1,5 +1,5 @@
 import { any, boolean, input, node, number, output, union, type Kind, setting, optional, array, string, typeOf } from "@gemma/core";
-import { forward, literal } from "@gemma/core/internal.ts";
+import { forward, literal, loose } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { reading } from "./reading.ts";
 
@@ -57,8 +57,10 @@ export default node({
       });
       const y = Math.min(row(count - 1), travel("contact", position < 0 ? pitch : row(position)));
       if (y > pitch) p.path([[pane + 10, y], [axis, y]], { stroke: "steel", width: 8 });
-      p.rect(axis - 12, y - 10, 24, 20, { fill: locked ? "handle" : auto ? "steel" : "brass", radius: 5, lift: 1 });
-      for (const offset of [-4, 0, 4]) p.rect(axis - 7, y + offset, 14, 1.2, locked ? "cable" : "quiet");
+      const free = loose("index");
+      if (free < 1) p.circle(axis, y, 4, { fill: "cable", stroke: "#101415", opacity: 1 - free });
+      p.rect(axis - 12, y - 10, 24, 20, { fill: auto ? "steel" : "brass", radius: 5, lift: 1, opacity: free });
+      for (const offset of [-4, 0, 4]) p.rect(axis - 7, y + offset, 14, 1.2, { fill: "quiet", opacity: free });
       if (!locked) p.rect(pane, 36, rail, height - 36, { cursor: "ns-resize", onDrag: {
         chosen: ({ y }) => names[Math.min(count, Math.floor(y / pitch)) - 1] ?? null,
       } });

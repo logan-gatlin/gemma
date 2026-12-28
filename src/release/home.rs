@@ -5,7 +5,7 @@ use super::{
 };
 use crate::keeping::recordings;
 use gemma::SHIPPED;
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, Stamp, system};
 use gemma_start::{PROGRAM, SHOWS, running};
 use semver::Version;
 use std::{
@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
     thread::sleep,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const CURRENT: &str = "current";
@@ -24,7 +24,8 @@ const LOCK: &str = ".lock";
 const LOADING: &str = ".loading";
 const FRESH_LINK: &str = ".current";
 const FRESH_RECORD: &str = "versions.fresh";
-const PATIENCE: Duration = Duration::from_secs(3);
+const PAUSE: Duration = Duration::from_millis(20);
+const TRIES: usize = 150;
 const INSTALLS: bool = SHIPPED && cfg!(target_os = "linux");
 
 #[derive(Clone)]
@@ -77,7 +78,8 @@ impl Home {
     }
 
     pub fn record(&self) -> Option<Record> {
-        self.read().or_else(|| self.me.clone().map(Record::new))
+        let own = || self.me.clone().filter(|me| self.stands(me));
+        self.read().or_else(|| own().map(Record::new))
     }
 
     pub fn change(&self, change: impl FnOnce(&mut Record)) -> io::Result<()> {
@@ -99,18 +101,30 @@ impl Home {
         door.is_ok_and(|door| door.as_os_str() == &*to.0)
     }
 
-    fn lock(&self) -> io::Result<File> {
-        let file = File::create(self.folder.join(LOCK))?;
-        let late = Instant::now() + PATIENCE;
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(TryLockError::WouldBlock) if Instant::now() < late => {
-                    sleep(Duration::from_millis(20));
-                }
-                Err(error) => return Err(error.into()),
+    pub(super) fn lock(&self) -> io::Result<File> {
+        self.lock_after(|| sleep(PAUSE))
+    }
+
+    fn lock_after(&self, mut pause: impl FnMut()) -> io::Result<File> {
+        let place = self.folder.join(LOCK);
+        for _ in 0..TRIES {
+            if self.me.is_none() {
+                fs::create_dir_all(&self.folder)?;
             }
+            let file = File::create(&place)?;
+            match file.try_lock() {
+                Ok(()) => {
+                    let ours = Stamp::opened(&file)?;
+                    if Stamp::of(&place).is_some_and(|there| there.same_file(&ours)) {
+                        return Ok(file);
+                    }
+                }
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => return Err(error),
+            }
+            pause();
         }
+        Err(io::ErrorKind::WouldBlock.into())
     }
 
     pub fn hold(&self, folder: &Folder) -> Option<File> {
@@ -124,16 +138,30 @@ impl Home {
         version: &Version,
         fill: impl FnOnce(&Path) -> io::Result<()>,
     ) -> io::Result<(Folder, File)> {
+        let lock = self.lock()?;
         let place = tempfile::Builder::new()
             .prefix(&format!("v{version}-"))
             .tempdir_in(&self.folder)?;
         let held = File::open(&place)?;
         held.try_lock_shared()?;
+        drop(lock);
         fill(place.path())?;
         system::write_down(place.path())?;
         let place = place.keep();
         let name = place.file_name().unwrap().to_string_lossy();
         Ok((Folder(name.into_owned()), held))
+    }
+
+    fn stay(&mut self) -> io::Result<File> {
+        if let Some(me) = &self.me {
+            let _lock = self.lock()?;
+            return self.hold(me).ok_or(io::ErrorKind::NotFound.into());
+        }
+        let from = beside()?;
+        from.metadata()?;
+        let (fresh, held) = self.fresh(&own(), |to| copy(&from, to))?;
+        self.me = Some(fresh);
+        Ok(held)
     }
 
     fn folders(&self) -> impl Iterator<Item = (Folder, PathBuf)> {
@@ -144,7 +172,35 @@ impl Home {
         })
     }
 
+    fn alone(&self) -> io::Result<Option<Vec<(PathBuf, File)>>> {
+        let mut alone = vec![];
+        for (_, path) in self.folders() {
+            let folder = File::open(&path)?;
+            if folder.try_lock().is_err() {
+                return Ok(None);
+            }
+            alone.push((path, folder));
+        }
+        Ok(Some(alone))
+    }
+
+    fn empty(&self, alone: Vec<(PathBuf, File)>) -> io::Result<()> {
+        for file in [CURRENT, RECORD, FRESH_LINK, FRESH_RECORD] {
+            gone(fs::remove_file(self.folder.join(file)))?;
+        }
+        for (path, _held) in alone {
+            fs::remove_dir_all(path)?;
+        }
+        gone(fs::remove_dir_all(self.loading()))?;
+        gone(fs::remove_file(self.folder.join(LOCK)))?;
+        let _ = fs::remove_dir(&self.folder);
+        Ok(())
+    }
+
     pub fn clear(&self) {
+        let Ok(_lock) = self.lock() else {
+            return;
+        };
         let idle = |folder: &Folder| {
             let record = self.read();
             !self.leads(folder) && record.is_some_and(|record| !record.names(folder))
@@ -168,6 +224,12 @@ impl Home {
             .to_string()
     }
 
+    fn runs(&self, link: Option<PathBuf>) -> Option<PathBuf> {
+        let door = PathBuf::from(self.opens());
+        let link = link.filter(|link| fs::read_link(link).is_ok_and(|to| to == door));
+        Some(link.unwrap_or(door)).filter(|program| program.exists())
+    }
+
     fn is_ours(&self, path: &Path) -> bool {
         match fs::read_link(path) {
             Ok(link) => link == self.folder.join(CURRENT).join(PROGRAM),
@@ -176,14 +238,13 @@ impl Home {
     }
 
     fn leave(&self) -> io::Result<Removal> {
-        let mut alone = vec![];
-        for (_, path) in self.folders() {
-            let folder = File::open(path)?;
-            if folder.try_lock().is_err() {
-                return Ok(Removal::Open);
-            }
-            alone.push(folder);
-        }
+        let _lock = match self.lock() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Removal::Done),
+            lock => lock?,
+        };
+        let Some(alone) = self.alone()? else {
+            return Ok(Removal::Open);
+        };
         let shows = dirs::cache_dir().map(|cache| cache.join("gemma").join(SHOWS));
         if let Some(name) = shows.and_then(|shows| running(&shows)) {
             return Ok(Removal::Shows(name));
@@ -197,15 +258,8 @@ impl Home {
             let folder = folder.map(|folder| folder.join("gemma"));
             folder.map_or(Ok(()), |folder| gone(fs::remove_dir_all(folder)))?;
         }
-        for file in [CURRENT, RECORD, FRESH_LINK, FRESH_RECORD, LOCK] {
-            gone(fs::remove_file(self.folder.join(file)))?;
-        }
-        for (_, path) in self.folders() {
-            fs::remove_dir_all(path)?;
-        }
-        gone(fs::remove_dir_all(self.loading()))?;
         let _ = recordings().and_then(fs::remove_dir);
-        let _ = fs::remove_dir(&self.folder);
+        self.empty(alone)?;
         Ok(Removal::Done)
     }
 
@@ -302,13 +356,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
 
 fn settle() -> io::Result<()> {
     let mut home = Home::usual()?;
-    fs::create_dir_all(&home.folder)?;
-    let mut _held = None;
-    if home.me.is_none() {
-        let from = beside()?;
-        let (fresh, held) = home.fresh(&own(), |to| copy(&from, to))?;
-        (home.me, _held) = (Some(fresh), Some(held));
-    }
+    let _held = home.stay()?;
     home.change(|record| {
         record.forgive(&own().to_string());
         home.me.iter().for_each(|me| record.put(me));
@@ -335,6 +383,23 @@ pub fn install() -> (bool, [String; 2]) {
     ));
     let done = format!("{} is installed. It is in the menu.", full());
     (true, [done, notes.join("\n\n")])
+}
+
+pub fn program() -> io::Result<PathBuf> {
+    let home = Home::here().and_then(|home| home.runs(None));
+    home.map_or_else(system::own, Ok)
+}
+
+pub fn command() -> String {
+    let link = signs().map(|[_, _, link]| link);
+    let home = Home::here().and_then(|home| home.runs(link));
+    let program = home.or_else(|| env::current_exe().ok());
+    let program = program.map_or_else(|| PROGRAM.into(), |program| program.display().to_string());
+    if program.contains(' ') {
+        format!("\"{program}\"")
+    } else {
+        program
+    }
 }
 
 pub fn licenses() -> Option<PathBuf> {
@@ -375,6 +440,15 @@ fn gone(done: io::Result<()>) -> io::Result<()> {
     })
 }
 
+#[cfg(all(test, unix))]
+impl Home {
+    pub(super) fn sample(&self, patch: u64) -> Folder {
+        let fill = |at: &Path| system::let_run(&File::create(at.join(PROGRAM))?);
+        self.fresh(&Version::new(0, 0, patch), fill).unwrap().0
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn a_folder_goes_only_when_nothing_names_or_runs_it() {
     let folder = tempfile::tempdir().unwrap();
@@ -383,7 +457,7 @@ fn a_folder_goes_only_when_nothing_names_or_runs_it() {
         me: None,
     };
     let make = |patch| {
-        let fill = |at: &Path| fs::copy("/bin/true", at.join(PROGRAM)).map(drop);
+        let fill = |at: &Path| system::let_run(&File::create(at.join(PROGRAM))?);
         home.fresh(&Version::new(0, 0, patch), fill).unwrap()
     };
     let ((a, _), (b, runs), (c, _), (d, _)) = (make(1), make(2), make(3), make(4));
@@ -408,5 +482,61 @@ fn a_folder_goes_only_when_nothing_names_or_runs_it() {
     assert_eq!(works(&d), [true, true, false, true]);
     drop(runs);
     assert_eq!(works(&d), [true, false, false, true]);
+    let door = Some(PathBuf::from(home.opens()));
+    let [ours, foreign] = ["ours", "foreign"].map(|name| folder.path().join(name));
+    system::link(home.opens(), &ours).unwrap();
+    system::link("/bin/true", &foreign).unwrap();
+    assert_eq!(home.runs(Some(foreign)), door);
+    assert_eq!(home.runs(Some(ours.clone())), Some(ours));
     assert!(home.leads(&d));
+}
+
+#[cfg(unix)]
+#[test]
+fn removing_takes_no_version_that_is_being_installed() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut home = Home {
+        folder: folder.path().join("gemma"),
+        me: None,
+    };
+    let make = |home: &Home, patch| {
+        let fill = |at: &Path| {
+            assert!(home.alone()?.is_none());
+            system::let_run(&File::create(at.join(PROGRAM))?)
+        };
+        home.fresh(&Version::new(0, 0, patch), fill).unwrap().0
+    };
+    let remove_first = |home: &Home| {
+        let mut removes = Some((home.lock().unwrap(), home.alone().unwrap().unwrap()));
+        home.lock_after(|| {
+            if let Some((_lock, alone)) = removes.take() {
+                home.empty(alone).unwrap();
+            }
+        })
+    };
+    let old = make(&home, 1);
+    drop(remove_first(&home).unwrap());
+    let new = make(&home, 2);
+    assert!(home.stands(&new) && !home.stands(&old));
+
+    home.me = Some(new);
+    assert_eq!(
+        remove_first(&home).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert!(home.stay().is_err() && home.change(|_| {}).is_err());
+    assert!(!home.folder.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_may_be_a_link_and_waiting_for_it_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let home = Home {
+        folder: folder.path().to_owned(),
+        me: None,
+    };
+    system::link("elsewhere", folder.path().join(LOCK)).unwrap();
+    let _lock = home.lock().unwrap();
+    assert!(home.lock_after(|| {}).is_err());
 }

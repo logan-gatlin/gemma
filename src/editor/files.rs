@@ -52,7 +52,7 @@ impl From<io::Error> for Failure {
 pub(super) enum Ware {
     Project,
     Picture(Arc<Shot<Photo>>),
-    Film(Arc<Shot<Film>>, f64),
+    Film(Arc<Shot<Film>>, f64, gemma::FrameRate),
     Program(Arc<Parcel>, BTreeSet<String>),
     Page(Arc<Web>),
 }
@@ -62,7 +62,7 @@ impl PartialEq for Ware {
         match (self, other) {
             (Self::Project, Self::Project) => true,
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
-            (Self::Film(a, t), Self::Film(b, s)) => Arc::ptr_eq(a, b) && t == s,
+            (Self::Film(a, t, f), Self::Film(b, s, g)) => Arc::ptr_eq(a, b) && t == s && f == g,
             (Self::Program(a, left), Self::Program(b, spared)) => {
                 Arc::ptr_eq(a, b) && left == spared
             }

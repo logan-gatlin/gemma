@@ -2,7 +2,7 @@ use super::{
     BAR, Editor, Pos,
     disk::{self, Occupied, SILENT},
     finger::Finger,
-    middle, motion, pos,
+    glove, hand, middle, motion, pos,
     projects::{self, home, tints},
     sources::Paths,
     stash::Refusal,
@@ -43,6 +43,7 @@ pub(super) enum TabEvent {
     Names,
     About(Pos),
     Version,
+    Connect,
     Asks(Command),
     Goes(PathBuf),
     Preview(PathBuf, Picture),
@@ -125,6 +126,12 @@ impl Tab {
         let own = self.editor.as_ref().map(Entity::entity_id);
         own.or(self.held) == Some(editor)
     }
+
+    pub fn desk(&self, id: EntityId) -> Option<&Entity<Editor>> {
+        self.editor
+            .as_ref()
+            .filter(|editor| editor.entity_id() == id)
+    }
 }
 
 pub(super) struct Pull {
@@ -186,6 +193,7 @@ pub struct Tabs {
     pub(super) finger: Finger,
     moving: Vec<PathBuf>,
     waits: Option<Task<()>>,
+    pub(super) hand: hand::Hand,
 }
 
 const SLACK: Pixels = px(4.);
@@ -227,6 +235,7 @@ impl Tabs {
         motion::ask(cx);
         super::view::paper::prepare();
         let tabs = cx.weak_entity();
+        glove::put_on(tabs.clone(), cx);
         window.on_window_should_close(cx, move |window, cx| {
             let asked = tabs.update(cx, |tabs, cx| tabs.asked_to_quit(window, cx));
             asked.unwrap_or(true)
@@ -294,6 +303,7 @@ impl Tabs {
             finger: Finger::default(),
             moving: vec![],
             waits: None,
+            hand: hand::Hand::default(),
         };
         Self::hear(&front, window, cx);
         front.update(cx, |front, cx| front.come_back(true, cx));
@@ -341,6 +351,7 @@ impl Tabs {
         .detach();
         #[cfg(target_os = "linux")]
         tabs.feel(window, cx);
+        crate::mcp::open(window, cx);
         cx.spawn(async move |this, cx| {
             let (mut calm, mut bad) = (0, 0);
             while calm < CALM {
@@ -354,10 +365,10 @@ impl Tabs {
                     None => 1,
                 };
                 if !doubted && bad >= STUCK {
-                    cx.background_spawn(async { release::judged(false) }).await;
+                    release::judged(false);
                 }
             }
-            cx.background_spawn(async { release::judged(true) }).await;
+            release::judged(true);
             Some(())
         })
         .detach();
@@ -372,6 +383,10 @@ impl Tabs {
         }
         let ready = self.kept.is_some() && self.spare.is_some();
         (ready && engines.all(|engine| !engine.read(cx).starting())).then_some(true)
+    }
+
+    pub fn ready(&self, cx: &App) -> bool {
+        self.kept.is_some() && self.runs(cx).is_some()
     }
 
     fn untouched(&self, cx: &App) -> bool {
@@ -432,6 +447,7 @@ impl Tabs {
                 }
                 TabEvent::About(at) => this.ask_about(*at, window, cx),
                 TabEvent::Version => this.offer.update(cx, Offer::show_version),
+                TabEvent::Connect => this.offer.update(cx, Offer::show_connect),
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Stays => this.stop_finding(window, cx),
                 TabEvent::Goes(path) => this.go_to(path, None, window, cx),
@@ -1978,6 +1994,7 @@ impl Render for Tabs {
             .children(layers)
             .children(self.pulling(cx))
             .children(self.peek(window, cx))
+            .children(self.hand_layer(window, cx))
             .children(rims(window))
     }
 }

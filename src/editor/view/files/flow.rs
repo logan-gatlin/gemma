@@ -909,6 +909,7 @@ mod tests {
                 work: Arc::new(LazyLock::new(Box::new(|| Err(String::new())))),
             }),
             seconds,
+            gemma::FrameRate::default(),
         )
     }
 

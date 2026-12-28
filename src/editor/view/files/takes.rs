@@ -11,7 +11,6 @@ use crate::editor::{
 use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
 
-const USUAL: f64 = 10.;
 pub(in crate::editor) const SAVE: &str = "@gemma/data#save";
 const CEL: &str = "@gemma/graphics#cel";
 const SHEET: &str = "image";
@@ -222,7 +221,7 @@ impl Editor {
                 from,
                 work: film.clone(),
             };
-            let ware = Ware::Film(Arc::new(shot), self.film_length());
+            let ware = Ware::Film(Arc::new(shot), self.film_length(), self.film_rate());
             self.browser
                 .update(cx, |browser, _| browser.goods = Some(Ok(ware)));
             return (title, Some(film));
@@ -261,7 +260,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn film_length(&self) -> f64 {
-        self.lasting.unwrap_or(USUAL)
+        self.lasting
+            .map_or(crate::editor::shoot::USUAL, |(seconds, _)| seconds)
+    }
+
+    pub(in crate::editor) fn film_rate(&self) -> gemma::FrameRate {
+        self.lasting.map(|(_, fps)| fps).unwrap_or_default()
     }
 }
 

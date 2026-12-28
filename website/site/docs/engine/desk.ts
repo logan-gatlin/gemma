@@ -34,7 +34,7 @@ export class Desk {
   declare signs: Ports["signs"];
   declare displays: Frame["displays"];
   declare parts: Frame["parts"];
-  declare prints: Frame["prints"];
+  declare prints: Record<string, Uint8Array>;
   declare errors: Frame["errors"];
   declare layouts: Record<string, Layout>;
   declare notes: Record<string, Note>;
@@ -123,11 +123,10 @@ export class Desk {
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
     Object.assign(this.notes, notes);
-    for (const [id, part] of Object.entries(parts)) {
-      if (part === null) delete this.parts[id];
-      else this.parts[id] = part;
+    for (const [mine, news] of [[this.parts, parts], [this.prints, prints]] as const) for (const [id, part] of Object.entries(news)) {
+      if (part === null) delete mine[id];
+      else mine[id] = part;
     }
-    Object.assign(this.prints, prints);
     Object.assign(this, { errors, late, went, outside, moving: animate || transitioning });
     return { displays, layouts, notes };
   }

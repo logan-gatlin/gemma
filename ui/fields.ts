@@ -138,8 +138,12 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       part.brings = broughtBy(placeOf(name));
       return part;
     }
-    const { members, min = 0 } = card.group(name), rows = members.map(member => row(member, options, members.length > min));
-    if (!card.vacant.includes(name)) rows.push(elastic(usual, (width, height = line) => laid([], width, height), { brings: { input: name } }));
+    const { members: keys, min = 0, shape } = card.group(name), rows = keys.map(member => row(member, options, keys.length > min));
+    if (!card.vacant.includes(name)) rows.push(elastic(usual, (width, height = line) => {
+      const root = new Element().sizeFull();
+      if (sortOf(members(shape), null) === "color") root.onPress(press("add", { name }));
+      return { width, height, root };
+    }, { brings: { input: name } }));
     return kit.column(...rows) as Element;
   }
 
@@ -173,7 +177,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   const knobFor = (name: string): Element => {
     const place = numberAt(name), { low, high, value, rules, driven, pull, key } = place;
     return elastic(knobSize, (width, height = width) => {
-      const side = Math.min(width, height), face: Element = driven ? dialFace(value, [low, high], side) : knobFace(value, [low, high], side).cursor("ns-resize");
+      const side = Math.min(width, height), face = instruments.swapped(name, driven, () => knobFace(value, [low, high], side).cursor("ns-resize"), () => meterFace(value, [low, high], side));
       const root = pulled(face, pull(press("scrub", { binding: key, rules })));
       if (width === height) return { width, height, root };
       return laid([lay(root.sizeFull(), (width - side) / 2, (height - side) / 2, side, side)], width, height);
@@ -187,16 +191,18 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   const fader = (name: string) => {
     const place = numberAt(name), { low = 0, high = 1, value, rules, driven, pull, key } = place, share = value === null ? 0 : (value - low) / (high - low), middle = low < 0 && high > 0 ? low / (low - high) : 0;
     return elastic(usual, width => {
-      const face = colors.slider(share, (draw, x, y, w, h) => draw.rect(x + w * Math.min(share, middle), y + h / 2 - 1.5, w * Math.abs(share - middle), 3, { radius: 1.5, fill: instruments.amber }), { width, wired: driven, off: value === null, middle });
-      return { width, height: 40, root: pulled(face as Element, pull(press("slide", { binding: key, rules: { ...rules, min: low, max: high, rail: colors.railOf(width) } }))) };
+      const free = () => colors.slider(share, (draw, x, y, w, h) => draw.rect(x + w * Math.min(share, middle), y + h / 2 - 1.5, w * Math.abs(share - middle), 3, { radius: 1.5, fill: instruments.amber }), { width, off: value === null });
+      const face = instruments.swapped(name, driven, free, () => colors.level(value === null ? null : share, width, middle));
+      if (!driven) face.data.edit = given({ binding: key, path: place.at || undefined, rules });
+      return { width, height: 40, root: pulled(face, pull(press("slide", { binding: key, rules: { ...rules, min: low, max: high, rail: colors.railOf(width) } }))) };
     }, { brings: broughtBy(place), part: partOf(place) });
   };
   const wheel = (name: string) => {
-    const spot = spotOf(name), { key, at, value, driven } = spot, shade = Array.isArray(value) ? colors.split(value as unknown as Color) : null, wired = { hue: driven, saturation: driven, value: driven };
+    const spot = spotOf(name), { key, at, value, driven } = spot, shade = Array.isArray(value) ? colors.split(value as unknown as Color) : null;
     const { side, gap, strip } = colors, usual = side + gap + strip;
     return elastic(usual, (width, height) => {
       const scale = Math.min(width / usual, (height ?? Infinity) / side), high = side * scale, left = (width - usual * scale) / 2;
-      const [dial, bar] = colors.mixing(shade, part => !driven && press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at || undefined, scale }) }), wired);
+      const [dial, bar] = colors.mixing(shade, part => !driven && press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at || undefined, scale }) }), driven, name);
       return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
     }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
   };

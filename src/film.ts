@@ -112,7 +112,8 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
     if (patient && reader.wish) settle(reader, at, reader.wish);
     if (reader.error) throw reader.error;
     let best = reader.shown?.span, slot: number | undefined;
-    for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best, at)) [slot, best] = [place, span];
+    const fits = !reader.shown || reader.shown.turn === reader.turn;
+    if (fits) for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best, at)) [slot, best] = [place, span];
     if (best && slot !== undefined && reader.facts)
       reader.shown = { span: best, turn: reader.turn, picture: graphics("develop.ts").develop({ ...reader.facts, parts: best[2] }, load(reader, slot)) };
     return reader.shown?.picture ?? null;

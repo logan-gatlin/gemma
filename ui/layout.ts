@@ -58,7 +58,6 @@ function numberRules({ format = "default", unit, from, min, max, step, words }: 
   const limits = [min, max, step].filter(n => n !== undefined);
   if (![from ?? 0, ...limits].every(Number.isFinite) || (min ?? -Infinity) > (max ?? Infinity) || (step ?? 1) <= 0)
     throw RangeError("Expected finite limits and a positive step");
-  if (format === "integer" && !limits.every(Number.isSafeInteger)) throw TypeError("Expected whole limits and a whole step");
   return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step, words });
 }
 

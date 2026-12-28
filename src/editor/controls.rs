@@ -363,7 +363,7 @@ impl Entry {
             return None;
         };
         Some(Dial {
-            whole: rules["profile"] == "integer",
+            whole: rules["words"] == true && rules["step"].as_f64() == Some(1.),
             pointed: self.turns.pointed,
         })
     }
@@ -596,6 +596,7 @@ impl Entry {
 }
 
 const PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+const FEEL: std::time::Duration = std::time::Duration::from_millis(8);
 
 #[derive(Default)]
 struct Series(Option<(Target, std::time::Instant, u64)>);
@@ -616,6 +617,7 @@ impl Series {
 
 #[derive(Default)]
 pub struct Controls {
+    tapped: Option<(Field, String, Value, u64)>,
     pub(super) sliding: Option<(Target, std::time::Instant)>,
     series: Series,
     pub entry: Option<Entry>,
@@ -686,7 +688,7 @@ pub struct ControlDrag {
 
 impl ControlDrag {
     pub(super) fn relative(&self) -> bool {
-        matches!(self.gesture, Gesture::Scrub { .. } | Gesture::Draw { .. })
+        self.travel.steers || matches!(self.gesture, Gesture::Scrub { .. } | Gesture::Draw { .. })
     }
 }
 
@@ -759,11 +761,70 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn drop_control(&mut self, drag: ControlDrag) {
+    pub(super) fn drop_control(&mut self, mut drag: ControlDrag) {
+        let shift = drag.last.1;
+        let pointer = self.last_turn(&mut drag, None, shift);
         if matches!(drag.gesture, Gesture::Hand { .. }) {
-            let (pointer, shift) = drag.last;
             self.finish_control(drag, pointer, shift);
         }
+    }
+
+    pub(super) fn last_turn(
+        &mut self,
+        drag: &mut ControlDrag,
+        cursor: Option<Pos>,
+        shift: bool,
+    ) -> Pos {
+        if drag.travel.steers
+            && let Some(at) = drag.travel.finish(cursor)
+            && at != drag.last.0
+        {
+            self.update_control(drag, at, shift);
+        }
+        drag.last.0
+    }
+
+    pub(super) fn turned(&self) -> Option<f32> {
+        let Some(Drag::Control(drag)) = &self.drag else {
+            return None;
+        };
+        self.turn_of(drag.gesture.target())
+    }
+
+    pub(super) fn turn_of(&self, control: &Target) -> Option<f32> {
+        let displays = &self.worker.previews.displays;
+        displays.get(&control.node)?.turned(&control.key)
+    }
+
+    pub(super) fn feel(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(FEEL).await;
+                let holds = this.update_in(cx, |this, window, cx| {
+                    let Some(Drag::Control(drag)) = &this.drag else {
+                        return false;
+                    };
+                    let (holds, moves) = (drag.travel.holds(), drag.travel.news());
+                    if holds && window.held_button().is_none() {
+                        this.drop_held(cx);
+                        return false;
+                    }
+                    if moves {
+                        let still = MouseMoveEvent {
+                            position: this.pointer,
+                            pressed_button: Some(MouseButton::Left),
+                            modifiers: window.modifiers(),
+                        };
+                        this.motion(&still, window, cx);
+                    }
+                    holds
+                });
+                if !matches!(holds, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     pub(super) fn turning(&self) -> bool {
@@ -775,8 +836,45 @@ impl Editor {
         turned.or_else(|| self.controls.sliding.as_ref().map(|(target, _)| target))
     }
 
+    pub(super) fn press_slide(&mut self, field: &Field, twice: bool) -> bool {
+        if let Some((held, text, value, step)) = self.controls.tapped.take()
+            && twice
+            && held == *field
+        {
+            let Target { node, key } = &held.target;
+            self.worker
+                .within(step, |worker| worker.restore_field(node, key, value));
+            self.controls.entry = Some(self.entry_of(held, text));
+            return true;
+        }
+        let Target { node, key } = &field.target;
+        if let Some((digits, text)) = self
+            .fields(node)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|(other, _)| other == field)
+            && let Some(value) = self
+                .worker
+                .snapshot
+                .interfaces
+                .get(node)
+                .and_then(|spec| spec.written(key))
+        {
+            self.controls.tapped = Some((digits, text, value.clone(), self.worker.step()));
+        }
+        false
+    }
+
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos, shift: bool) {
         match &mut drag.gesture {
+            Gesture::Slide { field, slide } => {
+                slide.to(pointer, drag.bounds, shift, true, |event| {
+                    self.worker.edit_value(field, event)
+                });
+                if slide.moved() {
+                    self.controls.tapped = None;
+                }
+            }
             Gesture::Draw { field, draw, text } if draw.clicks() => {
                 let (field, text) = (field.clone(), std::mem::take(text));
                 self.controls.entry = Some(self.entry_of(field, text));
@@ -834,7 +932,7 @@ impl Editor {
                 worker.act(&target.node, &target.key, event, source);
             }
             Gesture::Slide { field, slide } => {
-                slide.to(pointer, part, shift, |event| {
+                slide.to(pointer, part, shift, false, |event| {
                     worker.edit_value(field, event)
                 });
             }
@@ -902,7 +1000,7 @@ impl Editor {
         }
     }
 
-    fn leave_entry(&mut self) {
+    pub(super) fn leave_entry(&mut self) {
         if let Some(entry) = self.controls.entry.take()
             && let Some((field, before, step)) = &entry.turns.before
         {

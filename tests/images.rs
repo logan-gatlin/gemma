@@ -134,11 +134,11 @@ impl Bench {
         (results, Some(picture))
     }
 
-    fn light(
+    fn light<const N: usize>(
         &mut self,
         node: &str,
         config: Value,
-        wires: [(&str, Option<&Picture>); 2],
+        wires: [(&str, Option<&Picture>); N],
     ) -> Option<Vec<[f64; 4]>> {
         if !graphics() {
             return None;
@@ -184,7 +184,10 @@ fn bytes(buffer: MediaBuffer) -> Vec<u8> {
 }
 
 fn light(level: u8) -> f64 {
-    let n = f64::from(level) / 255.;
+    lit(f64::from(level) / 255.)
+}
+
+fn lit(n: f64) -> f64 {
     if n <= 0.04045 {
         n / 12.92
     } else {
@@ -200,17 +203,12 @@ fn painted(light: f64) -> f64 {
     }
 }
 
-fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] {
-    let part = |p: [u8; 4], share: f64| {
-        let alpha = f64::from(p[3]) / 255. * share;
-        [
-            light(p[0]) * alpha,
-            light(p[1]) * alpha,
-            light(p[2]) * alpha,
-            alpha,
-        ]
-    };
-    let (f, b) = (part(front, opacity), part(back, 1.));
+fn veiled([r, g, b, a]: [u8; 4], opacity: f64) -> [f64; 4] {
+    let alpha = f64::from(a) / 255. * opacity;
+    [light(r) * alpha, light(g) * alpha, light(b) * alpha, alpha]
+}
+
+fn blended(mode: &str, f: [f64; 4], b: [f64; 4]) -> [f64; 4] {
     let (near, far) = (f[3], b[3]);
     let mut mixed = std::array::from_fn(|c| {
         let apart = f[c] * (1. - far) + b[c] * (1. - near);
@@ -226,9 +224,8 @@ fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] 
                 "Subtract" => (under - over).max(0.),
                 "Difference" => (over - under).abs(),
                 _ => {
-                    let [top, base] = [front[c], back[c]].map(|level| f64::from(level) / 255.);
-                    let shown = base + (2. * top - 1.) * base.min(1. - base);
-                    light((shown * 255.).round() as u8) * near * far
+                    let [top, base] = [f, b].map(|p| painted(p[c] / p[3].max(1e-9)));
+                    lit(base + (2. * top - 1.) * base.min(1. - base)) * near * far
                 }
             }
     });
@@ -266,7 +263,7 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
                 } else {
                     [0; 4]
                 };
-                let exact = blended(mode, opacity, from, back.at(x, y));
+                let exact = blended(mode, veiled(from, opacity), veiled(back.at(x, y), 1.));
                 let pixel = out[64 * y + x];
                 for (a, e) in pixel.into_iter().zip(exact) {
                     assert!(
@@ -280,45 +277,43 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
 }
 
 #[tokio::test]
-async fn three_layers_in_one_pass_are_three_single_ones() {
-    if !graphics() {
-        return;
-    }
+async fn layers_blend_from_the_lowest_up() {
     let mut bench = Bench::new(COMPOSITE).await;
-    let modes = [("Multiply", 0.7), ("Difference", 0.9), ("Soft Light", 0.4)];
-    let mut whole = json!({"order": ["layer1", "layer2", "layer0"]});
-    let mut nodes = json!({});
-    let mut cables = vec![wire(["p3", "image", "n", "background"])];
-    for i in 0..4 {
-        let Wire(kind, _, config) = Picture::noise(40 - 3 * i, 30 + 4 * i, 21 + i as u32).node();
-        nodes[format!("p{i}")] = json!({"kind": kind, "settings": config});
-    }
-    let mut below = "p3".to_owned();
-    for i in [0, 2, 1] {
-        let (mode, opacity) = modes[i];
-        let [picture, layer, single] = ["p", "layer", "single"].map(|name| format!("{name}{i}"));
-        whole[format!("mode{i}")] = json!(mode);
-        whole[format!("opacity{i}")] = json!(opacity);
-        nodes[&single] =
-            json!({"kind": COMPOSITE, "settings": {"mode0": mode, "opacity0": opacity}});
-        cables.push(wire([&picture, "image", "n", &layer]));
-        cables.push(wire([&picture, "image", &single, "layer0"]));
-        cables.push(wire([&below, "image", &single, "background"]));
-        below = single;
-    }
-    nodes["n"] = json!({"kind": COMPOSITE, "settings": whole});
-    let mut plan = bench.0.compile(&wired(nodes, cables)).unwrap();
-    plan.run().unwrap();
-    let [together, apart] = ["n", &below].map(|node| {
-        let read = plan.read_buffer(node, "image", Some("rgba16f"));
-        let Ok(MediaBuffer::F32(light)) = read else {
-            panic!("{read:?}");
-        };
-        light
+    let back = Picture::noise(40, 30, 21);
+    let sizes = [(36, 34), (30, 30), (44, 26)];
+    let [zero, one, two] = sizes.map(|(w, h)| Picture::noise(w, h, w as u32));
+    let config = json!({
+        "order": ["layer1", "layer2", "layer0"],
+        "mode0": "Multiply", "opacity0": 0.7, "mode1": "Difference", "opacity1": 0.9,
+        "mode2": "Subtract", "opacity2": 0.4,
     });
-    assert_eq!(together.len(), apart.len());
-    for (a, b) in together.iter().zip(&apart) {
-        assert!((a - b).abs() < 0.004, "{a}, not {b}");
+    let wires = [
+        ("background", Some(&back)),
+        ("layer0", Some(&zero)),
+        ("layer1", Some(&one)),
+        ("layer2", Some(&two)),
+    ];
+    let Some(out) = bench.light(COMPOSITE, config, wires) else {
+        return;
+    };
+    let rising = [
+        ("Multiply", 0.7, zero),
+        ("Subtract", 0.4, two),
+        ("Difference", 0.9, one),
+    ];
+    for (i, pixel) in out.into_iter().enumerate() {
+        let (x, y) = (i % 40, i / 40);
+        let mut exact = veiled(back.at(x, y), 1.);
+        for (mode, opacity, layer) in &rising {
+            let (u, v) = (x + layer.width / 2, y + layer.height / 2);
+            if (20..20 + layer.width).contains(&u) && (15..15 + layer.height).contains(&v) {
+                let front = veiled(layer.at(u - 20, v - 15), *opacity);
+                exact = blended(mode, front, exact);
+            }
+        }
+        for (a, e) in pixel.into_iter().zip(exact) {
+            assert!((a - e).abs() < 0.02, "{x} {y}: {pixel:?}, not {exact:?}");
+        }
     }
 }
 

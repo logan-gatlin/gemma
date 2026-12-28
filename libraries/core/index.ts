@@ -60,6 +60,10 @@ export function vector<N extends number>(length: N, options: Range & Pick<Shape,
 export function color() {
   return kindOf<Color>({ ...vector(4, { min: 0, max: 1 }), type: "color", name: "color" });
 }
+export function rgba(r: number, g: number, b: number, a = 1): Color {
+  if (![r, g, b, a].every(Number.isFinite)) throw TypeError("rgba() takes red, green, blue and an optional alpha, each a number");
+  return [r, g, b, a];
+}
 export function struct<F extends Table<Kind>>(fields: F, name?: string) {
   return kindOf<Fields<F>>({ type: "struct", fields, ...name !== undefined && { name } });
 }

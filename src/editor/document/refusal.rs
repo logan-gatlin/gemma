@@ -118,7 +118,7 @@ impl Document {
         let mut found = Misplaced::new();
         for (end, error) in self.graph.astray(routes, self.live.interfaces()) {
             let text = match error {
-                GraphError::Complaint { message, .. } => message,
+                GraphError::Complaint { message, .. } => message.into(),
                 error => self.explain(error, &self.graph, None).text,
             };
             found.entry(end.node).or_default().insert(end.port, text);
@@ -195,11 +195,14 @@ mod tests {
     async fn refusals_name_cards_and_ports_like_the_canvas() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
+        let number = doc.add("number").unwrap();
+        doc.connect(port(&number, "value"), port(&repeat, "list"))
+            .unwrap();
         let mix = "mix-3".to_owned();
         let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
-        assert_eq!(wrong.text, "Color takes a color, not a list of numbers.");
+        assert_eq!(wrong.text, "Color takes a color, not a list of 2 numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
     }
 

@@ -22,6 +22,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
+    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -127,8 +128,20 @@ pub(super) struct Checks {
     files: Option<Arc<Sources>>,
     entries: BTreeMap<String, NodeKind>,
     error: Option<String>,
+    looks: usize,
     pub anew: bool,
 }
+
+struct Shown {
+    displays: Displays,
+    late: bool,
+    lost: Option<String>,
+}
+
+type Rebuilt = (Library, Arc<Drawing>, Displays);
+
+const LOOKS: usize = 10;
+const PAUSE: Duration = Duration::from_millis(20);
 
 impl Checks {
     pub fn new() -> Self {
@@ -636,16 +649,22 @@ impl Catalog {
         &self,
         doc: &mut Document,
         files: Sources,
-        checks: Checks,
-    ) -> impl FnOnce() -> Result<(Library, Arc<Drawing>, Displays), String> + Send + use<> {
+        mut checks: Checks,
+    ) -> impl FnOnce() -> Result<Result<Rebuilt, Checks>, String> + Send + use<> {
         let catalog = self.clone();
         let mut entries = self.entries.clone();
         let check = Self::check_instances(doc, &entries);
         move || {
             catalog.check_templates(&files, &checks, &mut entries)?;
+            let shown = check(&files.ui)?;
+            checks.looks += 1;
+            if shown.late && checks.looks < LOOKS {
+                sleep(PAUSE);
+                return Ok(Err(checks));
+            }
+            shown.lost.map_or(Ok(()), Err)?;
             let port_cap = port_cap(&mut files.engine()?)?;
-            let displays = check(&files.ui)?;
-            Ok((entries, port_cap, displays))
+            Ok(Ok((entries, port_cap, shown.displays)))
         }
     }
 
@@ -657,7 +676,16 @@ impl Catalog {
         entries: &mut Library,
     ) -> Result<(), String> {
         self.check_templates(files, checks, entries)?;
-        Self::check_instances(doc, entries)(&files.ui)?;
+        let mut lost = None;
+        for _ in 0..LOOKS {
+            let shown = Self::check_instances(doc, entries)(&files.ui)?;
+            lost = shown.lost;
+            if !shown.late {
+                break;
+            }
+            sleep(PAUSE);
+        }
+        lost.map_or(Ok(()), Err)?;
         doc.live.install_ui(&files.ui).map_err(|e| e.to_string())
     }
 
@@ -699,7 +727,7 @@ impl Catalog {
     fn check_instances(
         doc: &mut Document,
         entries: &Library,
-    ) -> impl FnOnce(&str) -> Result<BTreeMap<String, Arc<Display>>, String> + Send + use<> {
+    ) -> impl FnOnce(&str) -> Result<Shown, String> + Send + use<> {
         let nodes = doc.graph.nodes.iter();
         let names: BTreeMap<_, _> = nodes
             .filter_map(|node| {
@@ -710,22 +738,29 @@ impl Catalog {
         let ids: Vec<_> = names.keys().cloned().collect();
         let check = doc.live.prepare_ui_check(&ids);
         move |source| {
-            let (old, new) = check(source).map_err(|e| e.to_string())?;
+            let ([old, new], late) = check(source).map_err(|e| e.to_string())?;
             let current = old.displays;
             let next = new.displays;
+            let lost = current.keys().find(|id| !next.contains_key(*id));
+            let lost = lost.map(|id| format!("{}: its face is never ready.", names[id]));
             let mut ready = BTreeMap::new();
             for (id, raw) in next {
                 let display: Display =
                     serde_json::from_value(raw).unwrap_or_else(|e| Display::failed(&e));
                 if let Some(error) = &display.error
-                    && serde_json::from_value::<Display>(current[&id].clone())
+                    && let Some(old) = current.get(&id)
+                    && serde_json::from_value::<Display>(old.clone())
                         .is_ok_and(|old| old.error.is_none())
                 {
                     return Err(format!("{}: {error}", names[&id]));
                 }
                 ready.insert(id, Arc::new(display));
             }
-            Ok(ready)
+            Ok(Shown {
+                displays: ready,
+                late,
+                lost,
+            })
         }
     }
 
@@ -1151,6 +1186,20 @@ mod tests {
     }
 
     #[test]
+    fn a_remembered_node_can_still_give_what_it_could() {
+        let files = Paths::local().read().unwrap();
+        let mut live = files.engine().unwrap();
+        let either = "export default { inputs: { in: optional(any()) },
+            outputs: () => ({ out: typeOf('in') ?? number() }) }";
+        let (asked, page) = NodeKind::stage_page(&mut live, &files, "either", either).unwrap();
+        let kept = serde_json::to_string(&page).unwrap();
+        let kept: Page = serde_json::from_str(&kept).unwrap();
+        let kept = kept.node(either).unwrap().interface.could;
+        assert!(!kept.is_empty());
+        assert_eq!(kept, asked.interface.could);
+    }
+
+    #[test]
     fn the_toolkit_and_a_node_can_change_a_name_in_the_same_save() {
         let mut files = Paths::local().read().unwrap();
         files.nodes.clear();
@@ -1327,6 +1376,41 @@ mod tests {
         doc.live.refresh(&ids).unwrap();
         assert_eq!(doc.live.results()[&id]["foo"], 9);
         assert!(catalog.entries[node_kind(&doc, &id)].rejected.is_none());
+    }
+
+    #[test]
+    fn a_toolkit_is_tried_with_a_card_whose_places_nobody_has_read() {
+        if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
+            return;
+        }
+        let (_folder, paths) = Paths::fixture();
+        let mut files = paths.read().unwrap();
+        let places = "
+            import { computeColumns } from 'ROOT/libraries/graphics/pass.ts';
+            import { words } from '@gemma/ui';
+            const code = `@group(0) @binding(1) var<storage, read_write> position: array<f32>;
+                @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = 1; }`;
+            export default {
+                outputs: { places: points({ position: vector(3) }) },
+                execute: () => ({ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }),
+                display: (_, { places }) => gp.text(places?.position?.[0] ? words(31) : ''),
+            };";
+        let places = places.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+        files.nodes.insert("places".into(), places);
+        let (mut doc, mut catalog) = Catalog::open(files.clone()).unwrap();
+        let (key, _) = catalog
+            .entries
+            .iter()
+            .find(|(_, t)| t.stem == "places")
+            .unwrap();
+        let key = key.clone();
+        catalog.ensure(&mut doc, &key).unwrap();
+        doc.add(&key).unwrap();
+        doc.live.step().unwrap();
+        files.ui += "\n{ const plain = numberProfiles.default; numberProfiles.default = { ...plain, format(n, ...more) {
+            if (n === 31) throw Error('no words'); return plain.format(n, ...more); } }; }";
+        let refused = catalog.reload(&mut doc, files).unwrap_err();
+        assert!(refused.contains("no words"), "{refused}");
     }
 
     #[test]

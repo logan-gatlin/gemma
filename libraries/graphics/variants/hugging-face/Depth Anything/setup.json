@@ -1,0 +1,39 @@
+{
+  "main": "model",
+  "description": "Find near and far as shades of gray with Depth Anything V2 Small",
+  "tags": [
+    "depth-estimation",
+    "depth-anything-v2-small"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "onnx-community/depth-anything-v2-small",
+        "revision": {
+          "name": "onnx-community/depth-anything-v2-small",
+          "commit": "4472b7362082ad9968fee890ca0f1e5aca36b93d",
+          "task": "depth-estimation",
+          "license": "apache-2.0",
+          "files": [
+            {
+              "name": "onnx/model_fp16.onnx",
+              "hash": "2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04",
+              "size": 49642442
+            },
+            {
+              "name": "config.json",
+              "hash": "e6abe62678884ee132d00225851fd4b79c943edb",
+              "size": 38
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "a75aa1ee872be3855a1d40c3050dbea9063e411f",
+              "size": 461
+            }
+          ]
+        }
+      }
+    }
+  }
+}

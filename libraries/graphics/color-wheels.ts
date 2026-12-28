@@ -1,4 +1,4 @@
-import { color, input, node, number, output, texture, type Sets, type Color } from "@gemma/core";
+import { color, input, node, number, output, rgba, texture, type Sets } from "@gemma/core";
 import { filled, shades } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
@@ -25,7 +25,7 @@ fn draw(at: vec2f) -> vec4f {
 const keys = ["shadows", "middle", "highlights"] as const;
 const levelOf = (key: typeof keys[number]) => `${key}Level` as const, levels = keys.map(levelOf);
 const side = 112, half = side / 2, reach = side * 78 / 188, tau = 2 * Math.PI, rail = 147, mid = rail / 2, run = 60;
-const neutral: Color = [1, 1, 1, 1];
+const neutral = rgba(1, 1, 1);
 const tinted = (tone: string) => input(color(), neutral, `The color to tint the ${tone} parts with.`);
 const brighter = (tone: string) => input(number({ min: -1, max: 1, unit: "%" }), 0, `How much brighter the ${tone} parts get, from -1 to 1.`, { label: "Brightness" });
 
@@ -64,7 +64,7 @@ export default node({
       } });
       const wheel = canvas(side, side, p => {
         p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: turn(false) });
-        if (tint) p.circle(half + x, half - y, 9.5, { fill: "handle", color: [tint[0], tint[1], tint[2], 1], lift: 1.5, cursor: "grab", onDrag: turn(true) });
+        if (tint) p.circle(half + x, half - y, 9.5, { fill: "handle", color: rgba(tint[0], tint[1], tint[2]), lift: 1.5, cursor: "grab", onDrag: turn(true) });
       });
       const slide = canvas(rail, 28, p => {
         const at = mid + run * (value ?? 0), limits = { min: -1, max: 1, stops: [0] };

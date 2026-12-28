@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::release::{self, Crash, Removal};
-use gpui::{FocusHandle, Render};
+use gpui::{FocusHandle, Render, WeakEntity};
 
 type Answers = &'static [(&'static str, u32, Step)];
 
@@ -43,6 +43,7 @@ impl Told {
     pub fn new(said: [String; 2], window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        glove::put_on(WeakEntity::new_invalid(), cx);
         Self {
             said,
             answers: CLOSE,

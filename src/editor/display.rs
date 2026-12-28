@@ -124,6 +124,21 @@ impl Display {
         }
     }
 
+    pub fn turned(&self, control: &str) -> Option<f32> {
+        let mut turned = None;
+        let mut look = |part: &Primitive| {
+            if part.drag.iter().any(|drag| drag.moves(control)) {
+                turned = turned.or(part.turn);
+            }
+        };
+        self.visit(&mut look);
+        let popup = self.popup.iter().filter_map(|popup| popup.surface.as_ref());
+        for surface in self.lines.iter().map(|line| &line.surface).chain(popup) {
+            surface.root.visit(&mut look);
+        }
+        turned
+    }
+
     pub fn lamps(&self, node: &str) -> Vec<String> {
         let mut lamps = vec![];
         self.visit(&mut |part| {

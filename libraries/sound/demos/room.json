@@ -16,7 +16,7 @@
       "inputs": { "value": "sound-level.level" },
       "settings": { "back": 0.7, "count": 43 }
     },
-    "sound-level": { "kind": "sound-level", "inputs": { "sound": "room.sound" } },
+    "sound-level": { "kind": "sound-level", "inputs": { "sound": "room.wet" } },
     "room": {
       "kind": "room",
       "inputs": { "sound": "math.result" },

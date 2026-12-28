@@ -170,8 +170,6 @@
         "left-window": {
           "kind": "window",
           "inputs": {
-            "object0": "in.Object",
-            "light0": "in.Light",
             "screen": "left-screen.transform",
             "eye": "in.Eye",
             "size": "size.value"
@@ -181,8 +179,6 @@
         "right-window": {
           "kind": "window",
           "inputs": {
-            "object0": "in.Object",
-            "light0": "in.Light",
             "screen": "right-screen.transform",
             "eye": "in.Eye",
             "size": "size.value"
@@ -193,16 +189,16 @@
           "kind": "render",
           "inputs": {
             "camera": "left-window.camera",
-            "object0": "left-window.objects",
-            "light0": "left-window.lights"
+            "object0": "in.Object",
+            "light0": "in.Light"
           }
         },
         "right-picture": {
           "kind": "render",
           "inputs": {
             "camera": "right-window.camera",
-            "object0": "right-window.objects",
-            "light0": "right-window.lights"
+            "object0": "in.Object",
+            "light0": "in.Light"
           }
         }
       }

@@ -558,6 +558,27 @@ impl Editor {
         self.canvas.routes().course(&wire.to, route)
     }
 
+    pub(super) fn wire_spots(&self, wire: &Connection) -> Vec<Pos> {
+        const APART: f32 = 12.;
+        let plan = self.plan();
+        let connections = &self.worker.snapshot.graph.connections;
+        let mut cables = plan.cables.iter();
+        let Some(cable) = cables.find(|cable| connections[cable.wire] == *wire) else {
+            return vec![];
+        };
+        let course = self.course(wire, cable.ends(self));
+        let mut spots = vec![];
+        course.path.segments(|line| {
+            let steps = (line.length() / APART).ceil().max(1.) as u32;
+            let along = (0..steps).map(|step| line.sample((step as f32 + 0.5) / steps as f32));
+            spots.extend(along.map(|at| self.camera.pan + Pos::from(at)));
+        });
+        let middle = spots.len() / 2;
+        let mut spots: Vec<_> = spots.into_iter().enumerate().collect();
+        spots.sort_by_key(|(at, _)| at.abs_diff(middle));
+        spots.into_iter().map(|(_, at)| at).collect()
+    }
+
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {
         let scale = self.camera.scale();
         let radius = GRASP + cable::RADIUS * scale;

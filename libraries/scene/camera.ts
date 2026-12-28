@@ -1,5 +1,5 @@
 import { gp, input, node, number, output, setting, transform, typeOf, union, vector, optional, type Pull, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, vectors } from "@gemma/core/internal.ts";
+import { clamp, loose, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words, column, type Pen } from "@gemma/ui";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -67,11 +67,12 @@ function around({ position, target, up, orbit }: Settings, initial: Given["posit
 }
 
 function body(p: Pen, [x, y]: Vector2, [ahead, aside]: Vector2, onDrag: Sets) {
+  const opacity = loose("position");
   const slab = (a: number, b: number, w: number) => gp.trail([[a, -w], [b, -w], [b, w], [a, w]].map(([far, side]): Vector2 => [x + ahead * far - aside * side, y + aside * far + ahead * side]), true);
   p.path(slab(4, 13, 4.5), { fill: "handle", lift: 1.6, onDrag, cursor: "grab" });
   p.path(slab(-8, 4.5, 8), { fill: "handle", lift: 1.6, onDrag, cursor: "grab" });
-  p.path(slab(12.4, 13.6, 4), "bright");
-  p.circle(x - 1.5 * ahead, y - 1.5 * aside, 2.6, "quiet");
+  p.path(slab(12.4, 13.6, 4), { fill: "bright", opacity });
+  p.circle(x - 1.5 * ahead, y - 1.5 * aside, 2.6, { fill: "quiet", opacity });
 }
 const plus = ([x, y]: Vector2, r: number) => `M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`;
 
@@ -88,10 +89,10 @@ function table(p: Pen, given: Given, settings: Settings, camera: View | null | u
     p.show("X", plan - 9, half - 10, undefined, undefined, { color: "x", size: 12 });
     p.show("Z", center[0] + 8, board - 10, undefined, undefined, { color: "z", size: 12 });
     if (camera) {
-      const { eye, right, forward, distance, height, frame, angle } = camera, depth = settings.oriented ? Math.min(camera.far, 20 * held) : distance;
-      const wide = height * frame[0] / frame[1] / 2 * (angle ? depth / distance : 1), start = angle ? 0 : wide;
+      const { eye, right, forward, distance, height, frame, angle, shift } = camera, depth = settings.oriented ? Math.min(camera.far, 20 * held) : distance;
+      const wide = height * frame[0] / frame[1] * (angle ? depth / distance : 1), start = angle ? 0 : wide, sides = [shift[0] - 0.5, shift[0] + 0.5];
       const at = (depth: number, side: number) => [0, 2].map((i, axis) => center[axis] + (eye[i] + forward[i] * depth + right[i] * side) * scale) as unknown as Vector2;
-      p.path(gp.trail([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], true), { fill: "#23877330", stroke: "#237a68", width: 1.2 });
+      p.path(gp.trail([at(0, sides[0] * start), at(depth, sides[0] * wide), at(depth, sides[1] * wide), at(0, sides[1] * start)], true), { fill: "#23877330", stroke: "#237a68", width: 1.2 });
     }
     p.path(`M${plan - 9 - pitch} ${board - 15}v6h${pitch}v-6`, { stroke: "quiet", width: 1.5 });
     p.show(words(held), plan - 9, board - 24, undefined, undefined, { color: "quiet", size: 12, align: "end" });
@@ -101,7 +102,11 @@ function table(p: Pen, given: Given, settings: Settings, camera: View | null | u
     p.path(`M${x} ${half + i * pitch}h${way * (i % reach ? 2 : 4)}`, { stroke: "quiet" });
   p.path([[heights + 2, half], [width - 2, half]], { stroke: "y", width: 1.2 });
   p.show("Y", heights + rail / 2, 11, undefined, undefined, { color: "y", size: 12 });
-  for (const x of Object.values(rods)) p.path([[x, 8], [x, board - 8]], { stroke: "steel", width: 4 });
+  for (const [key, x] of Object.entries(rods)) {
+    const free = loose(key);
+    if (free < 1) p.path([[x, 8], [x, board - 8]], { stroke: "quiet", opacity: 1 - free });
+    p.path([[x, 8], [x, board - 8]], { stroke: "steel", width: 4, opacity: free });
+  }
 
   const flat = camera ? Math.hypot(camera.forward[0], camera.forward[2]) : 0;
   const heading: Vector2 = !camera ? [0, -1] : flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : [camera.up[0], camera.up[2]];
@@ -161,10 +166,10 @@ export default node({
     const settings = settingsOf(given, ["target", "lens"].filter(name => typeOf(name))), { target, oriented } = settings;
     return plate(column(
       canvas(width, glass, p => {
-        finder(p, camera, sight => {
-          const plumb = !oriented && !!target?.[1] && sight(target, [target[0], 0, target[2]]), [x, y] = [width / 2, glass / 2];
+        finder(p, camera, (sight, [x, y]) => {
+          const plumb = !oriented && !!target?.[1] && sight(target, [target[0], 0, target[2]]);
           if (plumb) p.path(plumb, { stroke: "hand", width: 1.2, opacity: 0.6 });
-          p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, { stroke: "hand", width: 1.6 });
+          if (x > 12 && x < width - 12 && y > 12 && y < glass - 12) p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, { stroke: "hand", width: 1.6 });
         });
         if (camera) p.rect(0, 0, width, glass, { cursor: "grab", onDrag: around(settings, given.position) });
       }).ports({ output: "camera" }),

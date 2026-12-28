@@ -1,7 +1,7 @@
 import { array, choice, gp, input, node, number, output, setting, struct, texture, typeOf, union, vector, type Picture, type Pull, type Sets, type Size, type Vector2, type Vector3 } from "@gemma/core";
-import { memo, vectors } from "@gemma/core/internal.ts";
+import { loose, memo, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
-import { handle } from "./board.ts";
+import { chosen as ringed, handle } from "./board.ts";
 import { coordinates, face, pulled } from "./pins.ts";
 import { copies, edgeKinds, foreseeCopies, layered, scaled } from "./resample.ts";
 import { shaded } from "./shading.ts";
@@ -194,7 +194,7 @@ export default node({
         if (i !== undefined) return replace(i, homes[i]);
       } };
       const ink = locked ? "cable" : "hand", onRightPress = !locked && reset;
-      p.rect(4, 4, face.width - 8, face.height - 8, { onDrag, onRightPress, cursor: locked ? "pointer" : "grab" }, () => {
+      p.rect(4, 4, face.width - 8, face.height - 8, { onDrag, onRightPress, cursor: "grab" }, () => {
         p.path(net, { stroke: "#0b101370", width: 2.6 });
         p.path(net, { stroke: "bright", opacity: 0.85 });
         if (away && !locked) {
@@ -203,17 +203,15 @@ export default node({
           if (pins.every(at => hypot(...minus(at, home)) > 9)) p.circle(...home, 10, { cursor: "pointer", onPress: { points: replace(chosen, homes[chosen]) } });
         }
         const pin = (pos: Vector2, top = false) => {
-          const active = top || pos !== pins[chosen], dot = top ? ink : "bright";
-          handle(p, pos, { r, hitRadius: r, dot, ...active && { onDrag, onRightPress, cursor: locked ? "pointer" : "grab" } });
-          if (locked) p.circle(...pos, r - 1, { stroke: "cable", width: 1.4 });
+          handle(p, pos, { r, hitRadius: r, dot: top ? ink : "bright", onDrag, onRightPress });
         };
         if (seen.length <= 64) for (const pos of seen) pin(pos);
         else {
-          p.path(dots(seen, r), { fill: "#0f1416" });
+          p.path(dots(seen, r), { fill: "#0f1416", opacity: loose("points") });
           p.path(dots(seen, r / 2), { fill: locked ? "cable" : "bright" });
         }
         pin(pins[chosen], true);
-        p.circle(...pins[chosen], r + 3, { stroke: ink, width: 1.8 });
+        ringed(p, pins[chosen], r + 3, 1.8, "points");
       });
     });
     const divisions = canvas(face.width, 30, p => {

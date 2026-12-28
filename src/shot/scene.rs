@@ -559,18 +559,23 @@ mod tests {
         }
     }
 
-    fn half<T>(all: impl IntoIterator<Item = T>, first: usize) -> impl Iterator<Item = T> {
-        all.into_iter().skip(first).step_by(2)
+    fn third<T>(all: impl IntoIterator<Item = T>, first: usize) -> impl Iterator<Item = T> {
+        all.into_iter().skip(first).step_by(3)
     }
 
     #[test]
-    fn every_even_saved_state_is_a_valid_graph() {
+    fn the_first_third_of_saved_states_are_valid_graphs() {
         check_states(0);
     }
 
     #[test]
-    fn every_odd_saved_state_is_a_valid_graph() {
+    fn the_second_third_of_saved_states_are_valid_graphs() {
         check_states(1);
+    }
+
+    #[test]
+    fn the_last_third_of_saved_states_are_valid_graphs() {
+        check_states(2);
     }
 
     fn check_states(first: usize) {
@@ -595,7 +600,7 @@ mod tests {
         };
         check(
             &project,
-            &half(&scenes, first).map(read).collect::<Vec<_>>(),
+            &third(&scenes, first).map(read).collect::<Vec<_>>(),
         );
     }
 
@@ -617,18 +622,23 @@ mod tests {
     }
 
     #[test]
-    fn every_even_shipped_demo_is_a_valid_graph() {
+    fn the_first_third_of_shipped_demos_are_valid_graphs() {
         check_demos(0);
     }
 
     #[test]
-    fn every_odd_shipped_demo_is_a_valid_graph() {
+    fn the_second_third_of_shipped_demos_are_valid_graphs() {
         check_demos(1);
+    }
+
+    #[test]
+    fn the_last_third_of_shipped_demos_are_valid_graphs() {
+        check_demos(2);
     }
 
     fn check_demos(first: usize) {
         let showcase = showcase();
-        let demos = half(showcase.demos(), first).map(|film| {
+        let demos = third(showcase.demos(), first).map(|film| {
             let demo = demos::read(&film);
             let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
             (film.file, graph)

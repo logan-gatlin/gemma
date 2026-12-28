@@ -42,26 +42,20 @@ function materials({ draw, path, line }: Pick<Tools, "draw" | "path" | "line">) 
     draw.rect(x, y, width, height, { radius, fill: linear("#5e686b", "#ffffff") });
     draw.rect(x + 1, y + 1, width - 2, height - 2, { radius: radius - 1, fill });
   };
-  const still = { edge: "#0c1517", fill: "#17302f" };
-  const driven: Tools["driven"] = (d) => {
-    draw.path(d, { stroke: still.edge, strokeWidth: 3.6, round: true });
-    draw.path(d, { fill: still.fill, stroke: host.mint, strokeWidth: 1.2, round: true });
+  const handle: Tools["handle"] = (x, y, width, height, radius, color) => {
+    const lay = (by: number, look: Parameters<Paper["rect"]>[4]) => draw.rect(x + by, y + by, width - 2 * by, height - 2 * by, { radius: Math.max(0, radius - by), ...look });
+    lay(0, { fill: "#0f1416", ...(!color && { shadow: cast(1.3) }) });
+    lay(color ? 1.4 : 0.9, { fill: color ? linear(gp.blend(color, "#ffffff", 0.4), color) : linear("#626d72", "#1a2023") });
   };
-  const handle: Tools["handle"] = (x, y, width, height, radius, locked, color) => {
-    const { ivory, mint } = host, lay = (by: number, look: Parameters<Paper["rect"]>[4]) => draw.rect(x + by, y + by, width - 2 * by, height - 2 * by, { radius: Math.max(0, radius - by), ...look });
-    if (locked) {
-      lay(0, { fill: still.edge });
-      lay(0.9, { fill: still.fill, stroke: mint, strokeWidth: 1.2 });
-    } else {
-      lay(0, { fill: "#0f1416", ...(!color && { shadow: cast(1.3) }) });
-      lay(color ? 1.4 : 0.9, { fill: color ? linear(gp.blend(color, "#ffffff", 0.4), color) : linear("#626d72", "#1a2023") });
-    }
-    return locked ? mint : ivory;
+  const trace: Tools["trace"] = d => {
+    path(d, "#0b101390", 2.8);
+    path(d, host.mint, 1.3);
   };
-  const bead: Tools["bead"] = (x, y, r, locked, color) => {
-    const ink = handle(x - r, y - r, 2 * r, 2 * r, r, locked, color);
-    if (locked && color) draw.circle(x, y, 0.32 * r, { fill: ink });
-    return ink;
+  const mark: Tools["mark"] = (x, y, width, height) => {
+    const [mx, my] = [x + width / 2, y + height / 2];
+    if (width !== height) return trace(width > height ? `M${x + 2} ${my}H${x + width - 2}` : `M${mx} ${y + 2}V${y + height - 2}`);
+    draw.circle(mx, my, 2.9, { fill: "#0b101390" });
+    draw.circle(mx, my, 2, { fill: host.mint });
   };
-  return { cast, rod, wire, disc, screw, opening, driven, handle, bead };
+  return { cast, rod, wire, disc, screw, opening, handle, trace, mark };
 }

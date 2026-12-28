@@ -338,8 +338,6 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub channels: IndexMap<String, bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub texts: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub speakers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileSlot>,
@@ -370,8 +368,8 @@ pub struct Interface {
     pub asked: std::collections::BTreeSet<String>,
     #[serde(skip)]
     pub deciding: std::collections::BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub undecided: std::collections::BTreeSet<String>,
+    #[serde(skip)]
+    pub could: std::collections::BTreeMap<String, Could>,
     #[serde(default)]
     pub labels: Labels,
     #[serde(default)]
@@ -380,6 +378,12 @@ pub struct Interface {
     #[serde(default)]
     pub groups: InputGroups,
     pub outputs: Ports,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Could {
+    pub kinds: Vec<Shape>,
+    pub lists: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -467,18 +471,6 @@ impl Interface {
         let sides = [&self.words.inputs, &self.words.outputs];
         let mut told = sides.into_iter().flat_map(|words| words.values());
         told.any(|text| has(text))
-    }
-
-    pub(crate) fn decide(&mut self, source: impl Fn(&str) -> Option<bool>) {
-        let missing = |port: &String| match self.role(port) {
-            Role::Required => true,
-            Role::Override => self.deciding.contains(port),
-            Role::Optional => false,
-        };
-        let mut ports = self.inputs.keys();
-        let open = ports.any(|port| source(port).unwrap_or_else(|| missing(port)));
-        let outputs = self.outputs.keys().filter(|_| open);
-        self.undecided = outputs.cloned().collect();
     }
 
     pub fn role(&self, input: &str) -> Role {

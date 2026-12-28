@@ -449,6 +449,12 @@ impl FileBar {
                 editor
                     .browser
                     .update(cx, |browser, cx| browser.recording(title, &path, cx))
+                    .children(editor.loudness_by(id).map(|report| {
+                        div()
+                            .px(px(6.))
+                            .text_size(px(13.))
+                            .child(format!("Last save\n{report}"))
+                    }))
             }
             Step::Asking(question, at) => self.question(question, *at, cx),
             Step::Running(request) if self.covers() => {

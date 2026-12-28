@@ -74,7 +74,7 @@ export function paint(camera: View, size: Size & { readonly least?: number }, th
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
-  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix, points: max(size.width, camera.frame[0]) }]);
+  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix, point: 1 / (max(size.width / camera.frame[0], 1) * scaleAt(camera, 1)) }]);
   const across = (size: Size & { readonly least?: number }) => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }], picks: seen.picks });
   const images: (Picture | Inner | null)[] = [sheet], codes: string[] = [], shaders: Shader[] = [], at = <T>(list: T[], item: T) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = (picture: Picture | Inner | null | undefined) => picture ? at(images, picture) : null;

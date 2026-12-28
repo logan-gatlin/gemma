@@ -28,7 +28,7 @@ override gemmaCurved: bool = false;
 override gemmaBare: bool = false;
 override gemmaBumpy: bool = false;
 struct GemmaView {
-  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f,
+  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, shift: vec4f, least: f32, across: f32, corner: vec2f,
 }
 struct GemmaThing {
   x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f,
@@ -78,15 +78,19 @@ fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) 
   return GemmaPoint(gemmaView.matrix * vec4f(p, 1), p, n / max(length(n), 1e-30), uv, vec4f(paint, t.tint.a * spot.opacity * saturate(color.a)),
     uv, thing, u32(face), select(0u, select(1u, 2u, dot(axes[0], sides[0]) < 0.0), closed), 0.0, copy${shifts ? ", gemmaShifted(way, mat3x3f(spot.x, spot.y, spot.z) * position + spot.origin, normal, copy)" : ""});
 }
-fn gemmaPixel(p: vec3f) -> f32 {
+fn gemmaRight() -> vec3f {
   let m = gemmaView.matrix;
-  return 2.0 * (m * vec4f(p, 1)).w / (length(vec3f(m[0].x, m[1].x, m[2].x)) * gemmaView.size.x);
+  return vec3f(m[0].x, m[1].x, m[2].x) + 2.0 * gemmaView.shift.x * gemmaView.forward;
+}
+fn gemmaUp() -> vec3f {
+  let m = gemmaView.matrix;
+  return vec3f(m[0].y, m[1].y, m[2].y) + 2.0 * gemmaView.shift.y * gemmaView.forward;
+}
+fn gemmaPixel(p: vec3f) -> f32 {
+  return 2.0 * (gemmaView.matrix * vec4f(p, 1)).w / (length(gemmaRight()) * gemmaView.size.x);
 }
 fn gemmaBroad(wide: f32, share: f32, p: vec3f) -> f32 { return select(0.0, max(wide, share * gemmaView.least * gemmaPixel(p)), wide > 0.0); }
-fn gemmaTurned(v: vec2f) -> vec3f {
-  let m = gemmaView.matrix;
-  return normalize(vec3f(m[0].x, m[1].x, m[2].x)) * v.x + normalize(vec3f(m[0].y, m[1].y, m[2].y)) * v.y;
-}
+fn gemmaTurned(v: vec2f) -> vec3f { return normalize(gemmaRight()) * v.x + normalize(gemmaUp()) * v.y; }
 fn gemmaToEye(p: vec3f) -> vec3f { return select(-gemmaView.forward, normalize(-p), gemmaView.perspective > 0.0); }
 ${real}
 @vertex fn gemmaDot(@builtin(vertex_index) index: u32, @builtin(instance_index) copy: u32, @location(0) spot: vec3f, @location(3) scale: f32, @location(4) color: vec4f, @location(5) thing: u32) -> GemmaPoint {
@@ -236,8 +240,7 @@ ${shadowing}
 ${lighting}
 ${bumping(marks.fine, marks.relief)}
 fn gemmaFacing(normal: vec3f, toEye: vec3f) -> vec2f {
-  let m = gemmaView.matrix;
-  let right = normalize(cross(vec3f(m[0].y, m[1].y, m[2].y), toEye));
+  let right = normalize(cross(gemmaUp(), toEye));
   return vec2f(dot(normal, right), dot(normal, cross(toEye, right)));
 }
 fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {

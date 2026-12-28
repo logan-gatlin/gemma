@@ -122,28 +122,20 @@ impl Snapshot {
         self.graph.channel(&self.interfaces, name)
     }
 
-    fn backed(&self, channel: Channel) -> Channel {
-        let spec = self.sender(&channel.name);
-        let spec = spec.and_then(|sender| self.interfaces.get(&sender.id));
-        channel.backed(spec.map(|spec| &**spec))
-    }
-
     fn receivers(&self, name: &str) -> impl Iterator<Item = &Node> {
         self.graph.receivers(&self.interfaces, name)
     }
 
     fn channel(&self, name: &str) -> Option<Channel> {
         let heard = || Some(Channel::called(self.broadcasts.get_key_value(name)?.0));
-        let channel = self.declared_channel(name).or_else(heard);
-        channel.map(|channel| self.backed(channel))
+        self.declared_channel(name).or_else(heard)
     }
 
     pub(super) fn channels(&self) -> impl Iterator<Item = Channel> {
         let declared = self.graph.channels(&self.interfaces);
         let heard = self.broadcasts.keys();
         let heard = heard.filter(|name| self.declared_channel(name).is_none());
-        let all = declared.chain(heard.map(|name| Channel::called(name)));
-        all.map(|channel| self.backed(channel))
+        declared.chain(heard.map(|name| Channel::called(name)))
     }
 
     fn sent(&self, channel: &str) -> Option<&Endpoint> {

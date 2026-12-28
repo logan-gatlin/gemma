@@ -1,4 +1,5 @@
 use crate::{
+    FrameRate,
     project::moved,
     scripts::{Scripts, embedded_ui, wrapped},
 };
@@ -299,11 +300,11 @@ pub(crate) struct PlanStep {
 #[derive(Default)]
 pub(crate) struct Plan {
     steps: Vec<Arc<PlanStep>>,
-    hz: u32,
+    ticks: FrameRate,
 }
 
 impl Plan {
-    fn new(steps: Vec<Arc<PlanStep>>, hz: u32, previous: Option<&Plan>) -> Self {
+    fn new(steps: Vec<Arc<PlanStep>>, ticks: FrameRate, previous: Option<&Plan>) -> Self {
         let old: HashMap<_, _> = previous
             .into_iter()
             .flat_map(|plan| &plan.steps)
@@ -316,7 +317,7 @@ impl Plan {
                 _ => step,
             })
             .collect();
-        Self { steps, hz }
+        Self { steps, ticks }
     }
 
     fn has(&self, step: &Arc<PlanStep>) -> bool {
@@ -341,7 +342,7 @@ impl Plan {
 
     fn request(&self, operation: &str, previous: Option<&Plan>) -> Vec<u8> {
         let known: HashMap<_, _> = previous
-            .filter(|plan| plan.hz == self.hz)
+            .filter(|plan| plan.ticks == self.ticks)
             .into_iter()
             .flat_map(|plan| &plan.steps)
             .map(|step| (step.id.as_str(), step))
@@ -361,7 +362,13 @@ impl Plan {
             }
             bytes.extend(&step.json);
         }
-        bytes.extend(format!("],{}]\n", self.hz).bytes());
+        bytes.extend(b"],");
+        if operation == "compile" {
+            serde_json::to_writer(&mut bytes, &self.ticks).expect("film rate");
+        } else {
+            bytes.extend(self.ticks.0.to_string().bytes());
+        }
+        bytes.extend(b"]\n");
         bytes
     }
 }
@@ -369,11 +376,16 @@ impl Plan {
 struct Stuck {
     step: Arc<PlanStep>,
     display: bool,
+    stops: u32,
 }
 
 impl Stuck {
     fn request(&self) -> Vec<u8> {
-        format!("{}\n", json!(["disable", self.step.id, self.display])).into_bytes()
+        format!(
+            "{}\n",
+            json!(["disable", self.step.id, self.display, self.stops])
+        )
+        .into_bytes()
     }
 }
 
@@ -389,12 +401,20 @@ impl Disabled {
             return false;
         };
         let display = code % 2 == 1;
-        let known = |old: &Stuck| old.display == display && Arc::ptr_eq(&old.step, step);
-        if self.0.iter().any(known) {
-            return false;
+        if let Some(old) = self
+            .0
+            .iter_mut()
+            .find(|old| old.display == display && Arc::ptr_eq(&old.step, step))
+        {
+            old.stops += 1;
+            return display;
         }
         let step = step.clone();
-        self.0.push(Stuck { step, display });
+        self.0.push(Stuck {
+            step,
+            display,
+            stops: 1,
+        });
         true
     }
 
@@ -458,7 +478,7 @@ pub(crate) struct Bun {
 }
 
 pub(crate) fn recorded(steps: Vec<Arc<PlanStep>>, hz: u32) -> Vec<u8> {
-    Plan::new(steps, hz, None).request("live", None)
+    Plan::new(steps, hz.into(), None).request("live", None)
 }
 
 pub fn program(name: &str) -> PathBuf {
@@ -539,6 +559,34 @@ impl Bun {
             "mute":REHEARSES.load(Ordering::Relaxed),
         }]))?;
         Ok(bun)
+    }
+
+    pub fn isolated(&self) -> Result<Self, String> {
+        let init: Value = serde_json::from_slice(&self.setup[0]).map_err(|e| e.to_string())?;
+        let overlay = init[1]["overlay"]
+            .as_array()
+            .and_then(|pair| Some((Path::new(pair[0].as_str()?), pair[1].as_str()?)));
+        let budget = (!cfg!(target_family = "wasm")).then_some(Duration::from_secs(1));
+        Self::new(
+            &self.root,
+            self.scripts.clone(),
+            &self.prelude,
+            &self.ui,
+            budget,
+            overlay,
+            None,
+        )
+    }
+
+    pub fn last_registration(&self) -> usize {
+        self.setup.len() - 1
+    }
+
+    pub fn repeat(&mut self, original: &Self, at: usize) -> Result<Response, String> {
+        let source = &original.setup[at];
+        let response = self.call(source, &[])?;
+        Arc::make_mut(&mut self.setup).push(source.clone());
+        Ok(response)
     }
 
     pub fn validation(&self, overlay: Option<(&Path, &str)>) -> Result<Self, String> {
@@ -712,6 +760,10 @@ impl Bun {
         self.forward_blocks(bytes, blocks)
     }
 
+    pub fn query(&mut self, bytes: &[u8]) -> Result<Response, String> {
+        self.call(bytes, &[])
+    }
+
     pub fn request(&mut self, request: &Value) -> Result<Response, String> {
         self.request_with(request, &[])
     }
@@ -755,7 +807,7 @@ impl Bun {
         &mut self,
         operation: &'static str,
         steps: Vec<Arc<PlanStep>>,
-        hz: u32,
+        ticks: FrameRate,
     ) -> Result<(), String> {
         if self.plan.is_none() && self.root.is_absolute() {
             drain(Some(&self.root));
@@ -765,7 +817,7 @@ impl Bun {
             .as_ref()
             .filter(|(installed, _)| *installed == operation && operation == "live")
             .map(|(_, plan)| plan.clone());
-        let plan = Plan::new(steps, hz, previous.as_deref());
+        let plan = Plan::new(steps, ticks, previous.as_deref());
         self.call(&plan.request(operation, previous.as_deref()), &[])?;
         self.samples.forget(&plan, previous.as_deref());
         self.disabled.keep(&plan);

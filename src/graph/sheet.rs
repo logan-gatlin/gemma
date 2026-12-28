@@ -44,6 +44,7 @@ pub struct Sheet {
     pub description: Option<String>,
     pub tags: Vec<String>,
     pub film: Option<Film>,
+    pub fps: Option<crate::FrameRate>,
     pub project: Option<PathBuf>,
     pub view: Option<View>,
     pub graph: Graph,
@@ -100,6 +101,12 @@ struct Page {
         skip_serializing_if = "Option::is_none"
     )]
     film: Option<Film>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    fps: Option<crate::FrameRate>,
     #[serde(
         default,
         deserialize_with = "there",
@@ -680,10 +687,17 @@ impl Page {
             ),
             ("tags", self.tags.is_some() && form != Form::Setup),
             ("film", self.film.is_some() && form != Form::Demo),
+            ("fps", self.fps.is_some() && form != Form::Project),
         ] {
             if foreign {
                 return Err(Flaw::new(&[word], format!("unknown field `{word}`")));
             }
+        }
+        if self
+            .fps
+            .is_some_and(|fps| !crate::FrameRate::CHOICES.contains(&fps))
+        {
+            return Err(Flaw::new(&["fps"], "unknown film rate"));
         }
         if !(1..=MOST_TICKS).contains(&ticks) {
             let why = format!("ticks must be from 1 to {MOST_TICKS}");
@@ -709,6 +723,7 @@ impl Page {
                 description: self.description,
                 tags: self.tags.unwrap_or_default(),
                 film: self.film,
+                fps: self.fps,
                 project: self.project,
                 view: self.view,
                 graph: Graph {
@@ -750,6 +765,7 @@ impl Sheet {
             description: self.description.clone(),
             tags: Some(self.tags.clone()).filter(|tags| !tags.is_empty()),
             film: self.film.clone(),
+            fps: self.fps,
             project: self.project.clone(),
             ticks: Some(self.graph.ticks).filter(|ticks| *ticks != DEFAULT_TICKS),
             view: self.view.clone(),

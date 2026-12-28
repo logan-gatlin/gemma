@@ -71,7 +71,7 @@ export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boole
       if (occupied.some(at => Math.hypot(...vectors.minus(end, at)) < 16)) continue;
       occupied.push(end);
       const onDrag = drag(i ? 1 : -1);
-      handle(p, end, { r: 5.6, hitRadius: 10, dot: color, onDrag });
+      handle(p, end, { r: 5.6, hitRadius: 10, dot: "hand", onDrag });
     }
     if (long < 32 || occupied.some(([u, v]) => Math.abs(x - u) < 35 && Math.abs(y - v) < 16)) return;
     occupied.push([x, y]);

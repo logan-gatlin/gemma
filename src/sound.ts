@@ -1,3 +1,4 @@
+import { measure, readings, type Pass } from "../libraries/core/r128.ts";
 import type { SoundFile } from "../libraries/core/internal.ts";
 import type { Fail, Helper, RanAt, Reels, Sharing } from "./types.ts";
 
@@ -221,8 +222,41 @@ export default (api: Surroundings) => {
     trim();
   }
 
+  async function loudness(file: string) {
+    const port = helper(file);
+    let answer: Answer | undefined;
+    async function read() {
+      while (!answer) {
+        answer = port.hear?.() ?? answer;
+        if (!answer) await Bun.sleep(1);
+      }
+      const result = answer;
+      answer = undefined;
+      return result;
+    }
+    try {
+      const { rate, frames, chunk, guard } = await read();
+      if (!rate || !frames || !chunk || guard === undefined) return null;
+      let pass: Pass | undefined;
+      for (let first = 0; first < frames; first += chunk) {
+        port.window(() => first / chunk, result => { answer = result; });
+        const { samples } = await read();
+        if (!samples) return null;
+        const block = samples.subarray(2 * guard, 2 * (guard + Math.min(chunk, frames - first)));
+        pass = measure({ rate, samples: block }, first, pass);
+      }
+      const { integrated, short, left, right, time } = readings(pass);
+      const show = (n: number | null) => n?.toFixed(1) ?? "−∞";
+      const whole = frames >= 0.4 * rate ? show(integrated) : "—";
+      const peak = time === null ? "" : ` at ${time.toFixed(3)} s`;
+      return `${whole} LUFS    3 s max  ${frames >= 3 * rate ? show(short) : "—"} LUFS\nL ${show(left)}   R ${show(right)} dBTP${peak}`;
+    } finally {
+      port.shut?.();
+    }
+  }
+
   return {
-    open, news, flush,
+    open, news, flush, loudness,
     loading: () => !!waiting,
     reading() { const pending = waiting!; waiting = undefined; return pending; },
     opening: () => readers.values().reduce((sum, { port, error, facts }) => sum + Number(!!port.shape && !error && !facts?.shape.length), 0),

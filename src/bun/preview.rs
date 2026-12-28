@@ -476,6 +476,7 @@ struct Paint<'a> {
 #[derive(Deserialize)]
 struct Painted {
     hands: Vec<(String, u64, f64)>,
+    recovered: Vec<String>,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Vec<(u32, Arc<RawValue>)>,
     prints: Vec<(u32, Option<u64>)>,
@@ -840,6 +841,9 @@ impl Easel {
                 serde_json::to_vec(&(operation, &paint)).map_err(|e| e.to_string())?;
             request.push(b'\n');
             let (painted, blocks): (Painted, _) = decode(bun.forward_blocks(&request, &blocks)?)?;
+            self.disabled
+                .0
+                .retain(|old| !old.display || !painted.recovered.contains(&old.step.id));
             animate |= painted.animate;
             transitioning |= painted.transitioning;
             settling |= painted.settling;
@@ -868,6 +872,11 @@ impl Easel {
             if !painted.parts.is_empty() || !painted.dropped.is_empty() {
                 let parts = Arc::make_mut(&mut shown.parts);
                 parts.extend(painted.parts);
+                for number in &painted.dropped {
+                    parts.remove(number);
+                }
+            }
+            if !painted.prints.is_empty() || !painted.dropped.is_empty() {
                 let prints = Arc::make_mut(&mut shown.prints);
                 let mut blocks = blocks.into_iter().map(Arc::new);
                 for (part, number) in painted.prints {
@@ -877,9 +886,8 @@ impl Easel {
                     };
                     prints.insert(part, bytes.ok_or("A picture of the display is missing")?);
                 }
-                for number in painted.dropped {
-                    parts.remove(&number);
-                    prints.remove(&number);
+                for number in &painted.dropped {
+                    prints.remove(number);
                 }
             }
             if painted.missing.is_empty() {

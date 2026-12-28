@@ -1,13 +1,13 @@
 const reach = 0.12, slices = 2, steps = 8, halvings = 3;
 
 export const cornering = `
-struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f }
+struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, shift: vec4f, least: f32, across: f32, corner: vec2f }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var drawn: texture_depth_multisampled_2d;
 @group(0) @binding(2) var given: texture_2d<f32>;
 @group(0) @binding(3) var deep: texture_storage_2d<r32float, write>;
 @group(0) @binding(4) var dark: texture_storage_2d<rg32float, write>;
-fn scaleOf() -> f32 { return 0.5 * view.size.x * length(vec3f(view.matrix[0].x, view.matrix[1].x, view.matrix[2].x)); }
+fn scaleOf() -> f32 { return 0.5 * view.size.x * length(vec3f(view.matrix[0].x, view.matrix[1].x, view.matrix[2].x) + 2.0 * view.shift.x * view.forward); }
 fn reachAt(depth: f32) -> f32 { return ${reach} * view.size.y / scaleOf() * select(1.0, depth, view.perspective > 0.0); }
 @compute @workgroup_size(8, 8) fn deepen(@builtin(global_invocation_id) id: vec3u) {
   let corner = vec2u(view.corner) / 2u;
@@ -21,7 +21,7 @@ fn reachAt(depth: f32) -> f32 { return ${reach} * view.size.y / scaleOf() * sele
   textureStore(deep, id.xy, vec4f(select(depth, 0.0, z <= 0.0)));
 }
 fn placed(p: vec2f, depth: f32) -> vec3f {
-  let at = 2.0 * p + vec2f(0.375, 0.125) - 0.5 * view.size;
+  let at = 2.0 * p + vec2f(0.375, 0.125) - (0.5 - view.shift.xy * vec2f(1, -1)) * view.size;
   return vec3f(at * vec2f(1, -1) * select(1.0, depth, view.perspective > 0.0) / scaleOf(), depth);
 }
 fn sideOf(p: vec2i, step: vec2i, here: vec3f) -> vec3f {

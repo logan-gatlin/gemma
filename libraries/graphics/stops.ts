@@ -1,4 +1,4 @@
-import { any, array, color, input, number, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { any, array, color, input, number, rgba, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, mustMatch } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 
@@ -8,12 +8,12 @@ const { abs, hypot, max } = Math;
 
 type Colors = readonly (Color | null | undefined)[];
 
-export const rgba = (color: Color): Color => color[3] < 0 || color[3] > 1 ? [color[0], color[1], color[2], clamp(color[3])] : color;
-export const opaque = ([r, g, b]: Color): Color => [r, g, b, 1];
+export const boundedColor = (color: Color): Color => color[3] < 0 || color[3] > 1 ? [color[0], color[1], color[2], clamp(color[3])] : color;
+export const opaque = ([r, g, b]: Color) => rgba(r, g, b);
 
-const tints: readonly Color[] = [[1, 0.62, 0.42, 1], [0.42, 1, 0.62, 1], [0.62, 0.42, 1, 1]];
+const tints = [rgba(1, 0.62, 0.42), rgba(0.42, 1, 0.62), rgba(0.62, 0.42, 1)];
 export const tint = (i: number) => tints[i % 3];
-export const fresh = (i: number): Color => i > 1 ? tint(i) : [i, i, i, 1];
+export const fresh = (i: number) => i > 1 ? tint(i) : rgba(i, i, i);
 
 export function places(stops: Held, names: readonly string[], { ends = false }: { readonly ends?: boolean } = {}) {
   const last = names.length - 1;
@@ -30,7 +30,7 @@ export function ramp(values: Colors, names: readonly string[], handles: Held, li
   if (listed && title) mustMatch(["Stops", title], listed, values);
   const known = names.flatMap((name, i) => {
     const color = values[i], at = listed ? listed[i] : 0;
-    return color && at != null ? { name, at, color: rgba(color) } : [];
+    return color && at != null ? { name, at, color: boundedColor(color) } : [];
   });
   if (known.length < 2) return null;
   let reached = 0;

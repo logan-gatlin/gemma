@@ -68,7 +68,7 @@ const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
     Put(Put),
-    Record(f64),
+    Record(f64, Option<gemma::FrameRate>),
     NewFolder(PathBuf, String, Pos),
     See(String, String),
     Leave,
@@ -129,6 +129,8 @@ impl Wish {
 pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
+    pub(super) fps: Option<gemma::FrameRate>,
+    choosing_rate: bool,
     vast: bool,
     text: String,
     name: String,
@@ -247,6 +249,8 @@ impl Browser {
         Self {
             input,
             length,
+            fps: None,
+            choosing_rate: false,
             vast: false,
             text: String::new(),
             name: String::new(),
@@ -304,6 +308,7 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history().to_owned();
         self.wish = wish;
+        self.choosing_rate = false;
         self.project = project;
         self.write("", window, cx);
         self.vast = false;
@@ -337,8 +342,16 @@ impl Browser {
         cx.notify();
     }
 
-    pub(super) fn record(&mut self, seconds: f64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn record(
+        &mut self,
+        seconds: f64,
+        fps: Option<gemma::FrameRate>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.rest();
+        self.fps = fps;
+        self.choosing_rate = false;
         self.vast = false;
         self.length.update(cx, |field, cx| {
             field.set_value(names::length(seconds), window, cx);
@@ -446,8 +459,8 @@ impl Browser {
             Errand::Target => return Deed::Pick(target),
             Errand::Save => Ware::Project,
             _ => match &self.goods {
-                Some(Ok(Ware::Film(plan, _))) => match self.seconds(cx) {
-                    Some(seconds) => Ware::Film(plan.clone(), seconds),
+                Some(Ok(Ware::Film(plan, _, fps))) => match self.seconds(cx) {
+                    Some(seconds) => Ware::Film(plan.clone(), seconds, self.fps.unwrap_or(*fps)),
                     None => return Deed::Length,
                 },
                 Some(Ok(goods)) => goods.clone(),
@@ -913,7 +926,7 @@ impl Browser {
 
     fn submit_take(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(seconds) = self.seconds(cx) {
-            cx.emit(BrowserEvent::Record(seconds));
+            cx.emit(BrowserEvent::Record(seconds, self.fps));
         }
     }
 
@@ -1435,7 +1448,7 @@ impl Browser {
             "The cable at File names the file.".into()
         };
         let save = button("Save", YELLOW, cx, Self::submit_take).h(px(FIELD));
-        wide_slip(320.)
+        wide_slip(if self.fps.is_some() { 370. } else { 320. })
             .p(px(12.))
             .child(headline(title.to_owned()).px(px(6.)))
             .child(said(file).px(px(6.)))
@@ -1446,6 +1459,26 @@ impl Browser {
     }
 
     fn duration(&self, live: bool, save: Option<Div>, cx: &Context<Self>) -> Div {
+        if self.choosing_rate {
+            let choices = gemma::FrameRate::CHOICES.map(|rate| {
+                let face = if self.fps == Some(rate) { YELLOW } else { PALE };
+                button(rate.label(), face, cx, move |this, _, cx| {
+                    this.fps = Some(rate);
+                    this.choosing_rate = false;
+                    cx.notify();
+                })
+                .px(px(8.))
+                .h(px(FIELD))
+            });
+            return row().justify_between().h(px(FIELD)).children(choices);
+        }
+        let rate = self.fps.map(|fps| {
+            button(format!("{} fps", fps.label()), PALE, cx, |this, _, cx| {
+                this.choosing_rate = true;
+                cx.notify();
+            })
+            .h(px(FIELD))
+        });
         let step = |text, longer| {
             button(text, PALE, cx, move |this: &mut Self, window, cx| {
                 this.stretch(longer, window, cx);
@@ -1464,6 +1497,7 @@ impl Browser {
             .child(field.when(save.is_none(), |s| s.flex_none().w(px(96.))))
             .child(step("−", false))
             .child(step("+", true))
+            .children(rate)
             .children(vast)
             .children(save)
     }

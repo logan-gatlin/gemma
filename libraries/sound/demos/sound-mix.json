@@ -1,6 +1,6 @@
 {
   "main": "faders",
-  "film": { "from": 0.5 },
+  "film": { "from": 2, "seconds": 2, "opens": 0.23 },
   "nodes": {
     "faders": {
       "kind": "@gemma/graphics#shader",
@@ -19,17 +19,24 @@
     },
     "list": {
       "kind": "@gemma/basics#list",
-      "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
+      "inputs": { "in0": "left.result", "in1": "right.result", "in2": "number-3.value" }
     },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "left": { "kind": "@gemma/math#math", "inputs": { "a": "middle.value", "b": "sweep.result" }, "settings": { "op": "Add" } },
+    "right": { "kind": "@gemma/math#math", "inputs": { "a": "middle.value", "b": "sweep.result" }, "settings": { "op": "Subtract" } },
+    "middle": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "sweep": { "kind": "@gemma/math#math", "inputs": { "a": "wave.result", "b": "reach.value" }, "settings": { "op": "Multiply" } },
+    "reach": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "wave": { "kind": "@gemma/math#trig", "inputs": { "angle": "turn.result" } },
+    "turn": { "kind": "@gemma/math#math", "inputs": { "a": "clock.elapsed", "b": "pace.value" }, "settings": { "op": "Multiply" } },
+    "pace": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
+    "clock": { "kind": "@gemma/motion#clock" },
     "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } },
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "tone.sound" },
       "settings": { "window": 0.02, "count": 90 }
     },
-    "tone": { "kind": "tone", "settings": { "frequency": 100, "wave": "Sine" } },
+    "tone": { "kind": "tone", "settings": { "frequency": 90, "wave": "Sine" } },
     "waveform-2": {
       "kind": "waveform",
       "inputs": { "sound": "tone-2.sound" },
@@ -41,7 +48,7 @@
       "inputs": { "sound": "tone-3.sound" },
       "settings": { "window": 0.02, "count": 90 }
     },
-    "tone-3": { "kind": "tone", "settings": { "frequency": 200, "wave": "Saw" } },
+    "tone-3": { "kind": "tone", "settings": { "frequency": 210, "wave": "Saw" } },
     "waveform-4": {
       "kind": "waveform",
       "inputs": { "sound": "sound-mix.mixed" },
@@ -49,8 +56,7 @@
     },
     "sound-mix": {
       "kind": "sound-mix",
-      "inputs": { "sound0": "tone.sound", "sound1": "tone-2.sound", "sound2": "tone-3.sound" },
-      "settings": { "faders": { "sound0": 0.64, "sound1": 0.28, "sound2": 0.48 } }
+      "inputs": { "sound0": "tone.sound", "sound1": "tone-2.sound", "sound2": "tone-3.sound", "weights": "list.value" }
     }
   }
 }

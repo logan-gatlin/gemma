@@ -315,7 +315,7 @@ function slot(config: Table<unknown>, key: string, at: string, change?: (text: s
   if (change) Reflect.set(config, key, change(text));
   return text;
 }
-function leanest({ interface: { labels: { inputs: labels }, words: _, refused: __, wgsl, config, locals, ...spec }, ...step }: Step, root: string): Step {
+function leanest({ title: ___, sourceGroups: ____, interface: { labels: { inputs: labels }, words: _, refused: __, wgsl, config, locals, ...spec }, ...step }: Step, root: string): Step {
   for (const { key, at, role } of spec.files ?? []) slot(config, key, at, text => masked(text, root, role === "folder"));
   for (const [key, at] of wgsl ?? []) slot(config, key, at, shader);
   const own = locals && Object.fromEntries(Object.keys(locals).map(key => [key, config[key]]));

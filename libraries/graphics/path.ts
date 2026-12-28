@@ -1,5 +1,5 @@
 import { dense, array, choice, gp, input, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
-import { memo, literal } from "@gemma/core/internal.ts";
+import { loose, memo, literal } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
@@ -170,6 +170,7 @@ export default node({
     const near = points.map((point, i): [Vector2, number] => [at.at(point), i]).filter(([place]) => inside(place)), gap = apart(near.map(([place]) => place));
     const roomy = near.length <= maxPins && gap >= 12, pins = near.filter(([, i]) => roomy || i === selected);
     const onDrag = pulling(config, known, selected, contour ?? { closed: false, knots: [] }, at, sheet.square, wired);
+    const { points: _, ...bending } = onDrag;
     const face = plot({ ...sheet, lines: p => outline(p, path, at, paper, accent) }, p => {
       if (!points.length) {
         if (wired) p.show(null, 0, 0, paper.width, paper.height);
@@ -187,11 +188,11 @@ export default node({
       if (!wired || points.length) p.rect(0, 0, paper.width, paper.height, { onDrag, cursor: wired ? "pointer" : "crosshair" });
       for (const [place, i] of pins.toSorted(([, a], [, b]) => Number(a === selected) - Number(b === selected))) {
         const held = all || i === selected;
-        if (held) p.circle(...place, 9.4, { fill: "brass", lift: 1 });
-        handle(p, place, { r: held ? 6.2 : 5.5, driven: wired, onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
+        if (held) p.circle(...place, 9.4, { fill: "brass", lift: 1, opacity: loose("points") });
+        handle(p, place, { r: held ? 6.2 : 5.5, onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
       }
       for (const hand of hands) if (inside(hand)) {
-        handle(p, hand, { r: 5, hitRadius: 10, dot: "#00000000", onDrag });
+        handle(p, hand, { r: 5, hitRadius: 10, dot: "#00000000", onDrag: bending });
       }
     });
     const bend = own.bends[max(0, selected)] ?? config.bend, mixed = all && own.bends.some(other => other !== bend);

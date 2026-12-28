@@ -233,7 +233,7 @@ struct State {
     positions: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
-    film: Option<f64>,
+    film: Option<(f64, gemma::FrameRate)>,
 }
 
 impl State {
@@ -298,17 +298,18 @@ struct View<'a> {
     positions: &'a HashMap<String, Pos>,
     order: &'a [String],
     closed: &'a Vec<Socket>,
-    film: Option<f64>,
+    film: Option<(f64, gemma::FrameRate)>,
 }
 
 struct Cards<'a> {
     positions: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
-    film: &'a mut Option<f64>,
+    film: &'a mut Option<(f64, gemma::FrameRate)>,
 }
 
 struct Step {
+    id: u64,
     name: &'static str,
     state: State,
     aside: Aside,
@@ -317,6 +318,7 @@ struct Step {
 
 struct Trip {
     way: Way,
+    id: u64,
     name: &'static str,
     from: State,
     to: State,
@@ -460,6 +462,7 @@ pub struct History {
     past: Vec<Step>,
     future: Vec<Step>,
     kept: Vec<Step>,
+    count: u64,
     open: Option<u64>,
     drag: Option<(u64, State)>,
     trip: Option<Trip>,
@@ -548,14 +551,16 @@ impl History {
         self.future.clear();
         self.past
             .pop_if(|last| !last.aside.acts() && last.state.same(&before));
-        self.push(name, before, aside);
+        self.count += 1;
+        self.push(self.count, name, before, aside);
     }
 
-    fn push(&mut self, name: &'static str, state: State, aside: Aside) {
+    fn push(&mut self, id: u64, name: &'static str, state: State, aside: Aside) {
         if let Some(last) = self.past.last_mut() {
             last.bytes = last.state.weight(&state) + last.aside.weight();
         }
         self.past.push(Step {
+            id,
             name,
             state,
             aside,
@@ -581,6 +586,15 @@ impl History {
         steps.last().map(|step| step.name)
     }
 
+    pub fn entries(&self, way: Way, most: usize) -> Vec<(u64, &'static str)> {
+        let steps = match way {
+            Way::Undo => &self.past,
+            Way::Redo => &self.future,
+        };
+        let newest = steps.iter().rev().take(most);
+        newest.map(|step| (step.id, step.name)).collect()
+    }
+
     fn depart(&mut self, way: Way, now: State) -> Option<Goal> {
         self.open = None;
         let steps = match way {
@@ -599,13 +613,14 @@ impl History {
         };
         let trip = Trip {
             way,
+            id: step.id,
             name: step.name,
             from: now,
             to: step.state,
             aside: step.aside,
         };
         let back = trip.aside.clone().reversed();
-        self.follow(way, trip.name, trip.from.clone(), back);
+        self.follow(way, trip.id, trip.name, trip.from.clone(), back);
         self.trip = Some(trip);
         Some(goal)
     }
@@ -618,20 +633,24 @@ impl History {
         self.trip.as_ref()?.aside.title.clone()
     }
 
-    fn follow(&mut self, way: Way, name: &'static str, state: State, aside: Aside) {
+    fn follow(&mut self, way: Way, id: u64, name: &'static str, state: State, aside: Aside) {
         match way {
             Way::Undo => self.future.push(Step {
+                id,
                 name,
                 state,
                 aside,
                 bytes: 0,
             }),
-            Way::Redo => self.push(name, state, aside),
+            Way::Redo => self.push(id, name, state, aside),
         }
     }
 
     fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            count: self.count,
+            ..Self::default()
+        };
     }
 
     fn arrive(&mut self, there: bool, code: Option<&Rewrite>) -> Option<Trip> {
@@ -649,7 +668,7 @@ impl History {
         }
         if left.is_some() {
             steps.pop();
-            self.follow(way, trip.name, trip.to, trip.aside);
+            self.follow(way, trip.id, trip.name, trip.to, trip.aside);
         }
         None
     }

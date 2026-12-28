@@ -990,6 +990,11 @@
     }
   },
   "camera": {
+    "shifted": {
+      "settings": { "position": [0, 0, 900], "target": [0, 0, 0] },
+      "inputs": { "lens": "lens.lens" },
+      "nodes": { "lens": { "kind": "lens", "settings": { "shift": [0.3, 0.35] } } }
+    },
     "orthographic": {
       "inputs": { "lens": "lens.lens" },
       "nodes": { "lens": { "kind": "lens", "settings": { "projection": "Orthographic" } } }
@@ -1057,11 +1062,14 @@
   },
   "lens": {
     "orthographic": { "settings": { "projection": "Orthographic" } },
+    "shifted": { "settings": { "shift": [-0.35, 0.8] } },
+    "far": { "settings": { "shift": [6, -4], "size": [1080, 1920] } },
     "driven": {
       "inputs": {
         "viewAngle": "viewAngle.value",
         "size": "list.value",
         "clipping": "list-2.value",
+        "shift": "shift.value",
         "viewHeight": "viewHeight.value"
       },
       "nodes": {
@@ -1080,6 +1088,13 @@
         },
         "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 50 } },
         "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 4000 } },
+        "shift": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "shift-0.value", "in1": "shift-1.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "shift-0": { "kind": "@gemma/basics#number", "settings": { "value": 0.2 } },
+        "shift-1": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
         "viewHeight": { "kind": "@gemma/basics#number", "settings": { "value": 800 } }
       }
     },
@@ -1093,37 +1108,9 @@
     }
   },
   "window": {
-    "nodes": {
-      "lamp": { "kind": "lamp", "settings": { "position": [0, 500, 300] } },
-      "box": {
-        "kind": "mesh",
-        "settings": { "width": 420, "height": 420, "depth": 420, "divisions": 1 }
-      },
-      "turn": {
-        "kind": "transform-3d",
-        "settings": { "position": [-380, -120, -500], "rotation": [0, 30, 0] }
-      },
-      "crate": { "kind": "object", "inputs": { "geometry": "box.mesh", "transform": "turn.transform" } },
-      "ball": {
-        "kind": "mesh",
-        "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300 }
-      },
-      "aside": { "kind": "transform-3d", "settings": { "position": [420, 60, -260] } },
-      "globe": {
-        "kind": "object",
-        "inputs": { "geometry": "ball.mesh", "transform": "aside.transform" }
-      },
-      "ring": {
-        "kind": "distribute",
-        "settings": { "plane": "Floor", "count": 9, "rows": 5, "spacing": [160, 160] }
-      }
-    },
-    "aside": {
-      "settings": { "eye": [620, 260, 900] },
-      "inputs": { "object0": "crate.object", "object1": "globe.object" }
-    },
+    "aside": { "settings": { "eye": [620, 260, 900] } },
     "wired": {
-      "inputs": { "object0": "crate.object", "object1": "globe.object", "light0": "lamp.light", "eye": "eye.value" },
+      "inputs": { "eye": "eye.value" },
       "nodes": {
         "eye": {
           "kind": "@gemma/basics#list",
@@ -1135,15 +1122,11 @@
         "eye-2": { "kind": "@gemma/basics#number", "settings": { "value": 1400 } }
       }
     },
-    "dots": { "settings": { "eye": [-300, 0, 600] }, "inputs": { "object0": "ring.places" } },
-    "near": {
-      "settings": { "eye": [20, 0, 0], "size": [1600, 900] },
-      "inputs": { "object0": "globe.object" }
-    },
+    "near": { "settings": { "eye": [20, 0, 0], "size": [1600, 900] } },
     "tall": { "settings": { "eye": [0.6, 0.4, 2.5], "size": [1.2, 3.2] } },
     "side": {
       "settings": { "eye": [300, 0, 900] },
-      "inputs": { "object0": "crate.object", "object1": "globe.object", "screen": "side.transform" },
+      "inputs": { "screen": "side.transform" },
       "nodes": {
         "side": {
           "kind": "transform-3d",
@@ -1152,7 +1135,7 @@
       }
     },
     "nobody": {
-      "inputs": { "object0": "globe.object", "eye": "previous.previous" },
+      "inputs": { "eye": "previous.previous" },
       "nodes": {
         "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "eye.value" } },
         "eye": {
@@ -1173,9 +1156,8 @@
         "text": { "kind": "@gemma/basics#text", "settings": { "text": "{\"position\": [1, 2]}" } }
       }
     },
-    "missing": { "inputs": { "object0": "object.object" }, "nodes": { "object": { "kind": "object" } } },
     "crowd": {
-      "inputs": { "object0": "crate.object", "eye": "eyes.value" },
+      "inputs": { "eye": "eyes.value" },
       "nodes": {
         "eyes": { "kind": "@gemma/basics#list", "inputs": { "in0": "one.value", "in1": "two.value" } },
         "one": {

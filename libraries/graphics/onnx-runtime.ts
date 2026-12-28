@@ -10,9 +10,10 @@ import { folder, make, megabytes, turn, unpack, type Part, type Report, type Sou
 
 type Values = Float32Array | Uint16Array;
 export interface Session {
+  readonly inputMetadata: readonly { readonly name: string; readonly shape: readonly number[]; readonly type: number }[];
   loadModel(file: string, options: object): void;
   loadModel(bytes: ArrayBufferLike, from: number, length: number, options: object): void;
-  run(given: Table<Tensor>, wanted: Table<null>, options: object): Table<Tensor>;
+  run(given: Table<Tensor<Values | BigInt64Array>>, wanted: Table<null>, options: object): Table<Tensor>;
   dispose(): void;
 }
 interface Binding { readonly InferenceSession: new () => Session; initOrtOnce(level: number, tensor: typeof Tensor, more: boolean): void }
@@ -36,25 +37,28 @@ export function missing(files: readonly Source[]) {
   return existsSync(library) ? absent : [runtime, ...absent];
 }
 
-export async function obtain(files: readonly Source[], report: Report) {
-  if (!missing(files).length) return;
+export async function obtain(files: readonly Source[], report: Report, signal?: AbortSignal) {
+  const absent = missing(files), total = megabytes(absent);
+  if (!absent.length) return;
   if (!machines.includes(machine)) throw `This node does not work on this kind of computer (${machine})`;
-  const release = await turn(() => report("Waiting its turn"));
-  try {
-    const absent = missing(files), total = megabytes(absent);
-    let before = 0;
-    for (const file of absent) {
-      report("Downloading", before, total);
-      await transfer(file, have => report("Downloading", before + have / 1e6, total));
-      before += megabytes([file]);
+  let before = 0;
+  for (const file of absent) {
+    signal?.throwIfAborted();
+    const release = await turn(() => report("Waiting its turn"), file.file, signal);
+    try {
+      if (file !== runtime || !existsSync(library)) {
+        report("Downloading", before, total);
+        await transfer(file, have => report("Downloading", before + have / 1e6, total), signal);
+        if (file === runtime) {
+          const place = `package/bin/napi-v6/${platform}/${arch}/`;
+          unpack(runtime.file, name => name.startsWith(place), library);
+          rmSync(runtime.file, { force: true });
+        }
+      }
+    } finally {
+      release();
     }
-    if (!existsSync(library)) {
-      const place = `package/bin/napi-v6/${platform}/${arch}/`;
-      unpack(runtime.file, name => name.startsWith(place), library);
-    }
-    rmSync(runtime.file, { force: true });
-  } finally {
-    release();
+    before += megabytes([file]);
   }
 }
 
@@ -67,13 +71,13 @@ export function sweep() {
   for (const name of readdirSync(make(folder("models")))) if (name.endsWith(".graph")) rmSync(folder("models", name), { force: true });
 }
 
-class Tensor {
+class Tensor<T extends Values | BigInt64Array = Values> {
   readonly type: string;
-  readonly data: Values;
+  readonly data: T;
   readonly dims: readonly number[];
   readonly location = "cpu";
 
-  constructor(type: string, data: Values, dims: readonly number[]) {
+  constructor(type: string, data: T, dims: readonly number[]) {
     this.type = type;
     this.data = data;
     this.dims = dims;
@@ -89,6 +93,10 @@ export function start() {
 }
 
 export const tensor = (data: Float32Array, ...dims: number[]) => new Tensor("float32", data, dims);
+export const halfTensor = (data: Float32Array, ...dims: number[]) => new Tensor("float16", new Uint16Array(Float16Array.from(data).buffer), dims);
+export const floats = ({ data, type }: Tensor) => type === "float16"
+  ? Float32Array.from(new Float16Array(data.buffer, data.byteOffset, data.byteLength / 2)) : data;
+export const integers = (data: BigInt64Array, ...dims: number[]) => new Tensor("int64", data, dims);
 
 const plain = ({ type, data, dims }: Tensor) => new Tensor(type, type === "float16" ? new Uint16Array(data.buffer, data.byteOffset, data.byteLength / 2) : data, dims);
 
@@ -159,8 +167,10 @@ export class Net {
   }
 }
 
-export function open(file: string, gpu: boolean): Session {
+export function open(file: string | Uint8Array, gpu: boolean): Session {
   const session = new binding.InferenceSession();
-  session.loadModel(file, { ...placed(gpu), intraOpNumThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)), logSeverityLevel: 4, extra: { session: calm } });
+  const options = { ...placed(gpu), intraOpNumThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)), logSeverityLevel: 4, extra: { session: calm } };
+  if (typeof file === "string") session.loadModel(file, options);
+  else session.loadModel(file.buffer, file.byteOffset, file.byteLength, options);
   return session;
 }

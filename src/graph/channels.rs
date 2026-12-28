@@ -57,13 +57,21 @@ impl Freight {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Air {
     address: String,
     said: Option<Shape>,
 }
 
 impl Air {
+    pub(super) fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub(super) fn said(&self) -> Option<&Shape> {
+        self.said.as_ref()
+    }
+
     pub(crate) fn fill(&self, typed: &mut Ports, fed: Option<&Shape>) {
         let suits = |shape: &&Shape| {
             self.said.as_ref().is_none_or(|said| {
@@ -93,35 +101,6 @@ impl Channel {
             ..Self::default()
         }
     }
-
-    fn words(&mut self) -> [(&'static str, &mut String); 3] {
-        [
-            ("description", &mut self.description),
-            ("icon", &mut self.icon),
-            ("category", &mut self.category),
-        ]
-    }
-
-    pub fn backed(mut self, spec: Option<&Interface>) -> Self {
-        for (key, word) in self.words() {
-            if let Some(said) = spec.and_then(|spec| spec.text(key))
-                && word.is_empty()
-            {
-                said.clone_into(word);
-            }
-        }
-        self
-    }
-
-    pub fn unbacked(mut self, mut kept: Self, spec: Option<&Interface>) -> Self {
-        for ((key, word), (_, kept)) in self.words().into_iter().zip(kept.words()) {
-            let said = spec.and_then(|spec| spec.text(key));
-            if kept.is_empty() && said == Some(word.as_str()) {
-                word.clear();
-            }
-        }
-        self
-    }
 }
 
 pub fn on_air(node: &str) -> Endpoint {
@@ -135,11 +114,6 @@ impl Interface {
     pub fn wave(&self) -> Option<(&str, bool)> {
         let (key, &send) = self.channels.first().filter(|_| self.channels.len() == 1)?;
         Some((key, send))
-    }
-
-    fn text(&self, key: &str) -> Option<&str> {
-        let told = self.texts.iter().any(|text| text == key) && !self.unused.contains(key);
-        self.config.get(key).filter(|_| told)?.as_str()
     }
 
     pub fn tuned(&self) -> impl Iterator<Item = (&str, bool, Cow<'_, str>)> {

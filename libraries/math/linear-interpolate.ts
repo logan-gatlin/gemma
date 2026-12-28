@@ -53,8 +53,8 @@ function course(points: readonly (Vector3 | null)[], at: Vector3 | null, deep: b
   return scope(deep, [low, high, now].filter(point => point !== null), [low, high].flat().some(n => n) ? 0.1 : 50, (p, on, unit) => {
     if (low && high) p.path([on(low), on(high)], { stroke: "#89bcb4", width: 1.6 });
     [low, high].forEach((point, i) => {
-      const locked = !!typeOf(names[i]), onDrag: Sets = { [names[i]]: by => shifted(point ?? [0, 0], by, unit, deep).slice(0, deep ? 3 : 2) };
-      if (point) handle(p, on(point), locked ? { dot: "cable" } : { dot: "hand", onDrag });
+      const onDrag: Sets = { [names[i]]: by => shifted(point ?? [0, 0], by, unit, deep).slice(0, deep ? 3 : 2) };
+      if (point) handle(p, on(point), { dot: "hand", onDrag });
     });
     if (now) p.circle(...on(now), 5, { fill: "#d83a26", lift: 1 });
   });

@@ -4302,6 +4302,28 @@
       }
     }
   },
+  "hugging-face": {
+    "default": {},
+    "unknown": { "settings": { "model": "unknown" } },
+    "ready": { "settings": { "model": "ready" } },
+    "downloading": { "settings": { "model": "downloading" } },
+    "failed": { "settings": { "model": "failed" } },
+    "boxes": {
+      "settings": { "model": "boxes" },
+      "inputs": { "image": "image.image" },
+      "nodes": { "image": { "kind": "image", "settings": { "file": "tests/images/figure.png" } } }
+    },
+    "words": {
+      "settings": { "model": "words" },
+      "inputs": { "image": "image.image" },
+      "nodes": { "image": { "kind": "image", "settings": { "file": "tests/images/figure.png" } } }
+    },
+    "running": {
+      "settings": { "model": "running" },
+      "inputs": { "image": "image.image" },
+      "nodes": { "image": { "kind": "image", "settings": { "file": "tests/images/figure.png" } } }
+    }
+  },
   "find-depth": {
     "default": {},
     "wired": {

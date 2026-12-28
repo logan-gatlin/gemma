@@ -1,5 +1,6 @@
 import { any, input, node, output, read, string, typeOf } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
+import { arrivals, latest } from "./arrivals.ts";
 import { listen } from "./learn.ts";
 import { isPort, noPort, portInput, ports, slashed } from "./network.ts";
 import { unpack, words } from "./osc-message.ts";
@@ -17,22 +18,26 @@ export default node({
     address: input(string(), "/value", "The name of the messages to listen for, such as /value."),
     port: portInput(8000, "The network port to listen on."),
   },
-  outputs: { value: output(any(), "What the last message said.") },
+  outputs: {
+    value: output(any(), "What the last message said."),
+    arrived: arrivals(any(), "matching message"),
+  },
   execute({ address, port: given }, last) {
-    const port = portOf(given);
-    if (address === null || port === null || !isPort(port)) return { value: null, error: port !== null && !isPort(port) ? noPort : null };
-    let value = last.pulse ? false : last.address === address && last.port === given ? last.value ?? null : null, pulse = false;
+    const port = portOf(given), arrived: unknown[] = [];
+    if (address === null || port === null || !isPort(port)) return { value: null, arrived, error: port !== null && !isPort(port) ? noPort : null };
+    const previous = last.address === address && last.port === given ? last.pulse ? false : last.value : null;
+    let pulse = false;
     for (const packet of read(`udp:${port}`) ?? []) unpack(packet, slashed(address), (parts, tapped) => {
       pulse = tapped;
-      value = parts.length === 1 ? parts[0] : parts;
+      arrived.push(parts.length === 1 ? parts[0] : parts);
     });
-    return { value, pulse, error: null };
+    return { value: latest(arrived, previous), arrived, pulse, error: null };
   },
   display(given, { value }) {
     const port = portOf(given.port);
     return plate(
       readout(value == null ? null : words(value), { align: "center", size: 20, color: "cable" }).height(50).ports({ output: "value" }),
-      listen("address", { device: `port ${port}` }, !!typeOf("address") || !isPort(port)),
+      listen("address", { device: `port ${port}` }, !!typeOf("address") || !isPort(port)).ports({ output: "arrived" }),
       field("address"), field("port", ports),
     );
   },

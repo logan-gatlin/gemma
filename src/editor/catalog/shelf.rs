@@ -1,6 +1,6 @@
 use super::{Display, Drawing, Library, NodeKind, Sources};
 use crate::editor::sources::program;
-use gemma::{Interface, LiveGraph, Metadata, Ports};
+use gemma::{Could, Interface, LiveGraph, Metadata, Ports};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -25,6 +25,7 @@ pub(super) struct Page {
     interface: Interface,
     kept: Ports,
     spread: Vec<Vec<String>>,
+    could: BTreeMap<String, Could>,
     display: Value,
 }
 
@@ -35,6 +36,7 @@ impl Page {
             metadata: live.metadata(kind).unwrap().clone(),
             kept: interface.kept.clone(),
             spread: interface.spread.clone(),
+            could: interface.could.clone(),
             interface,
             display,
         })
@@ -56,6 +58,7 @@ impl Page {
             interface: Interface {
                 kept: self.kept.clone(),
                 spread: self.spread.clone(),
+                could: self.could.clone(),
                 ..self.interface.clone()
             },
             display: Arc::new(display),

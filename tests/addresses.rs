@@ -644,6 +644,96 @@ fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
     assert_eq!(live.0.said(), said(61));
 }
 
+fn check_bursts(kind: &str, settings: Value, line: &str, bursts: Vec<(Vec<Value>, Value)>) {
+    let place = Place::new();
+    let mut engine = place.engine(&[]);
+    engine.register_at(kind, &library_node(kind), None).unwrap();
+    let mut graph = plan(json!({"input":{"kind":kind, "settings":settings}}));
+    graph.ticks = 10;
+    let mut live = engine.live(&graph).unwrap();
+    live.perform(true).unwrap();
+    let mut time = Duration::ZERO;
+    let mut picture = |packets: Vec<Value>| {
+        for packet in packets {
+            live.touch(&[News(line.into(), packet, None)]).unwrap();
+        }
+        time += Duration::from_millis(100);
+        live.advance_to(time, 1).unwrap();
+        live.refresh_at(&["input".into()], time).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        json!(live.results()["input"])
+    };
+    picture(vec![]);
+    for (packets, want) in bursts {
+        let got = picture(packets);
+        for (key, value) in want.as_object().unwrap() {
+            assert_eq!(&got[key], value, "{kind} {got}");
+        }
+        assert_eq!(picture(vec![])["arrived"], json!([]), "{kind}");
+    }
+}
+
+#[test]
+fn osc_keeps_equal_messages_in_order() {
+    let osc = json!(b"/value\0\0,i\0\0\0\0\0\x07");
+    check_bursts(
+        "osc",
+        json!({}),
+        "udp:8000",
+        vec![(
+            vec![osc.clone(), osc, json!(b"/value\0\0,T\0\0")],
+            json!({"arrived":[7,7,true],"value":true}),
+        )],
+    );
+}
+
+#[test]
+fn serial_keeps_whole_lines_and_the_unfinished_tail() {
+    check_bursts(
+        "serial",
+        json!({"device":"serial:Desk"}),
+        "serial:Desk?9600",
+        vec![
+            (
+                vec![json!(b"1\n2,"), json!(b"3\nok\npar")],
+                json!({"arrived":[1,[2,3],"ok"],"value":"ok"}),
+            ),
+            (
+                vec![json!(b"t\n")],
+                json!({"arrived":["part"],"value":"part"}),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn notes_keeps_a_tap_between_two_pictures() {
+    check_bursts(
+        "notes",
+        json!({"keyboard":"Notes on Desk","count":1}),
+        "midi:Desk",
+        vec![
+            (
+                vec![json!([144, 61, 127]), json!([128, 61, 0])],
+                json!({"arrived":[
+                    {"pitch":61,"velocity":1,"pressed":true},{"pitch":61,"velocity":0,"pressed":false}
+                ],"pressed":[false]}),
+            ),
+            (
+                vec![
+                    json!([144, 61, 127]),
+                    json!([144, 63, 127]),
+                    json!([176, 123, 0]),
+                ],
+                json!({"arrived":[
+                    {"pitch":61,"velocity":1,"pressed":true},{"pitch":63,"velocity":1,"pressed":true},
+                    {"pitch":61,"velocity":0,"pressed":false},{"pitch":63,"velocity":0,"pressed":false}
+                ],"pressed":[false]}),
+            ),
+        ],
+    );
+}
+
 #[test]
 fn a_serial_line_gives_bytes_and_takes_a_text() {
     let place = Place::new();
@@ -1374,4 +1464,26 @@ fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
         });
         live.0.perform(false).unwrap();
     }
+}
+
+#[test]
+fn what_leads_to_a_node_counts_a_script_that_sends_nothing_yet() {
+    let send = "settings: { to: setting(string(), '') }, outputs: {},
+        execute({ to }) { write(to, null); return {}; }";
+    let hear = "outputs: { value: any() }, execute: () => ({ value: read('channel:a') })";
+    let nodes = json!({
+        "quiet": {"kind": "send", "settings": {"to": "channel:a"}},
+        "other": {"kind": "send", "settings": {"to": "channel:b"}},
+        "hear": {"kind": "hear"},
+    });
+    let mut live = Place::new().live(&[("send", send), ("hear", hear)], nodes);
+    live.now("quiet");
+    live.now("other");
+    live.gives("hear", &json!({"value": null}));
+    let from = gemma::Endpoint {
+        node: "hear".into(),
+        port: "value".into(),
+    };
+    let feeds = live.0.feeds(&from).unwrap().nodes;
+    assert_eq!(feeds, ["hear", "quiet"].map(String::from).into());
 }

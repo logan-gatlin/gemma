@@ -1,4 +1,4 @@
-import { dense, input, gp, node, output, struct, union, type Kind, type Pull, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
+import { dense, input, gp, node, output, struct, union, type Kind, type Limits, type Pull, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
 import { cellEdit, memo, literal } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
@@ -21,7 +21,7 @@ const typed = memo((fields: Fields) => {
   return fields.map((field, i) => ({ port: key(field), title: titles[i], ...entryOf(field.text) }));
 });
 
-const formatOf = (value: unknown) => typeof value !== "number" ? undefined : Number.isInteger(value) ? "integer" : "default";
+const rulesOf = (value: unknown): Limits => typeof value !== "number" ? {} : { format: "default", ...Number.isInteger(value) && { step: 1 } };
 
 export default node({
   name: "Record",
@@ -78,7 +78,7 @@ export default node({
       if (i < count) sheet.ports({ input: key(fields[i]), at: (i + 0.5) * pitch / height });
       sheet.child(cell("fields", [gutter + 1, y, names - 2, h], name, { path: [i, "name"], below: [i + 1, "name"] }, { title: values[i]?.title }).onPress({ fields: fill }));
       if (!wired(i)) sheet.child(cell("fields", [split + 1, y, words - 3, h], text, {
-        path: [i, "text"], below: [under(i + 1), "text"], format: formatOf(values[i]?.value),
+        path: [i, "text"], below: [under(i + 1), "text"], ...rulesOf(values[i]?.value),
       }, { side: "Right" }).onPress({ fields: fill }));
     }
     return plate(sheet);

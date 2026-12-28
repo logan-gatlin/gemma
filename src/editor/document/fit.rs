@@ -32,7 +32,7 @@ impl Document {
 
     pub fn recode(&mut self, graph: &Graph) -> Result<(), Error> {
         let brought = self.untouched();
-        self.apply_graph(&mut graph.clone(), &[], &[])?;
+        self.apply_graph(&mut graph.clone(), &[], None)?;
         self.recall(brought);
         Ok(())
     }

@@ -110,6 +110,12 @@ pub(in crate::editor) struct Flowers {
     fold: Option<Fold>,
 }
 
+impl Flowers {
+    pub fn folds(&self) -> bool {
+        self.fold.is_some()
+    }
+}
+
 struct Fold {
     levels: Vec<(Level, Option<usize>)>,
     into: Option<usize>,

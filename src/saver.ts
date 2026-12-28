@@ -4,7 +4,7 @@ import type { Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
-import type { Clocks, Fail, Helper, Media, RanAt, Reels, Values } from "./types.ts";
+import type { Clocks, Fail, FrameRate, Helper, Media, RanAt, Reels, Values } from "./types.ts";
 
 interface Slot { readonly number: number; readonly at: number; readonly size: number; busy?: boolean }
 interface Shot { readonly handle: Picture | null; readonly time: number }
@@ -38,7 +38,7 @@ export default (api: Surroundings) => {
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
-  let performing = false, quiet = false, fixed: number | undefined, fps: number | undefined, selected: string | undefined;
+  let performing = false, quiet = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
 
   const idle: Saver = Object.freeze({
     selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null,
@@ -474,7 +474,7 @@ export default (api: Surroundings) => {
     fault(id: string) {
       for (const saver of savers.values()) if (saver.id === id && (faultOf(saver) || saver.warning)) return faultOf(saver) ?? saver.warning;
     },
-    frame(ms: number, mute: boolean, rate: number) {
+    frame(ms: number, mute: boolean, rate: FrameRate) {
       fixed = ms;
       fps = rate;
       quiet = mute;
@@ -509,7 +509,8 @@ export default (api: Surroundings) => {
     clear() {
       close();
       selected = undefined;
-      fixed = fps = undefined;
+      fixed = undefined;
+      fps = undefined;
       performing = quiet = false;
       savers.clear();
       touched.clear();

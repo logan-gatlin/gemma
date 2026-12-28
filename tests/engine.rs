@@ -699,7 +699,7 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
 
 #[tokio::test]
 async fn input_shapes_propagate_through_a_graph_before_execution() {
-    let (mut engine, _) = mixer();
+    let mut engine = Engine::new().unwrap();
     engine
         .register("repeat", library_node("repeat"))
         .await
@@ -732,11 +732,18 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         )
         .await
         .unwrap();
+    engine
+        .register(
+            "red",
+            "export default { outputs: { color: color() }, execute: () => ({ color: [1, 0, 0, 1] }) }",
+        )
+        .await
+        .unwrap();
     let mut g = graph(json!({"nodes":{
         "end":{"kind":"sink"},
         "r":{"kind":"repeat","inputs":{"list":"p.y"}},
         "p":{"kind":"pass"},
-        "c":{"kind":"tint","settings":{"color":[1,0,0,1]}}
+        "c":{"kind":"red"}
     }}));
     let open = engine.check(&g).unwrap();
     assert_eq!(open["p"].outputs["y"], Shape::Any);

@@ -1,0 +1,49 @@
+{
+  "main": "model",
+  "description": "Rate how well a picture fits each word or phrase with TinyCLIP.",
+  "tags": [
+    "zero-shot-image-classification",
+    "TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX",
+        "revision": {
+          "name": "onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX",
+          "commit": "9463a9c508a344c837ffefe9d724f3827bf2dc79",
+          "task": "zero-shot-image-classification",
+          "license": "mit",
+          "files": [
+            {
+              "name": "onnx/model.onnx",
+              "hash": "31d28cb07209533d10fc4fef73ac324ce17de6741a2372e7e1531a4ac8fdaeb2",
+              "size": 94071688
+            },
+            {
+              "name": "config.json",
+              "hash": "16ce9285b1cb515cf91d1b2c79390b57efd292a0",
+              "size": 850
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "36598b309c6f7a665f53b7cfff7fb7d69fecc43a",
+              "size": 468
+            },
+            {
+              "name": "tokenizer.json",
+              "hash": "bd1e367764006ad6a2249b1dcc0b20879c7c211f",
+              "size": 3642073
+            },
+            {
+              "name": "tokenizer_config.json",
+              "hash": "d104242d2b21ced492e0337e3d144209ca52b341",
+              "size": 726
+            }
+          ]
+        }
+      }
+    }
+  }
+}

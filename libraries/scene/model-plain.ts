@@ -1,5 +1,5 @@
 import { librariesOf, materialLines, objText } from "./model-sources.ts";
-import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/core";
+import { rgba, type Mesh, type Picture, type Size, type Transform, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { brimOf, damaged, openPly, seatOf, tints, veils, viewOf, type Field } from "./ply.ts";
 import { triangles } from "./triangles.ts";
@@ -147,7 +147,7 @@ async function looksOf(libraries: readonly string[], { fetch, picture, lacks }: 
     try { all = text(await fetch(library)); } catch (reason) { lacks.add(reason); continue; }
     for (const { word, rest, map } of materialLines(all)) {
       const [n] = rest.map(Number);
-      if (word === "newmtl") looks.set(rest.join(" "), look = { tint: [1, 1, 1, 1], alpha: "Cutout", repeat: [1, 1] });
+      if (word === "newmtl") looks.set(rest.join(" "), look = { tint: rgba(1, 1, 1), alpha: "Cutout", repeat: [1, 1] });
       if (!look) continue;
       const [r, g, b, a] = look.tint;
       if (word === "Kd") look.tint = [...three(k => clamp(Number(rest[k]) || 0)), a];

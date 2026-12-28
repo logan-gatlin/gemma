@@ -10,10 +10,10 @@ export function silence(rate = standard): Sound {
 
 export interface Source { rate?: number; key?: string; conversion?: Conversion; tail?: { samples: Float32Array; from: number } }
 
-export function incoming(sound: Sound | null, last?: Source | null): { sound: Sound; source: Source; ended: boolean } | null {
-  if (last?.key && last.key !== soundKey("sound")) last = null;
+export function incoming(sound: Sound | null, last?: Source | null, port = "sound"): { sound: Sound; source: Source; ended: boolean } | null {
+  if (last?.key && last.key !== soundKey(port)) last = null;
   if (!sound) {
-    if (!typeOf("sound")) return null;
+    if (!typeOf(port)) return null;
     const block = silence(last?.rate), { samples } = block, source: Source = { rate: block.rate, ...last?.key && { key: last.key } };
     let tail = last?.tail;
     if (!samples.length && last?.conversion) source.conversion = last.conversion;
@@ -31,7 +31,7 @@ export function incoming(sound: Sound | null, last?: Source | null): { sound: So
   delta();
   if (sound.rate >= 8000 && sound.rate <= 192000) return { sound, source: { rate: sound.rate }, ended: false };
   const block = convert(sound, standard, last?.conversion);
-  return { sound: block.sound, ended: false, source: { rate: standard, ...block.state && { key: soundKey("sound"), conversion: block.state } } };
+  return { sound: block.sound, ended: false, source: { rate: standard, ...block.state && { key: soundKey(port), conversion: block.state } } };
 }
 
 export function strips(sound: Table<readonly (Sound | null)[] | null | undefined>, levels?: Table<number>) {
@@ -47,12 +47,12 @@ export function strips(sound: Table<readonly (Sound | null)[] | null | undefined
   });
 }
 
-export function unplugged(sound: Table<unknown>, mixed: Sound, channels: Channels, previous?: Channels) {
+export function unplugged(sound: Table<unknown> | null, mixed: Sound, channels: Channels, previous?: Channels) {
   if (!previous) return;
   for (const key in previous) {
     const last = previous[key];
-    if (!last.end || channels[key] || Object.hasOwn(sound, key.split(/[.:]/, 1)[0])) continue;
+    if (!last.end || channels[key] || sound && Object.hasOwn(sound, key.split(/[.:]/, 1)[0])) continue;
     const end = leave(last.end, mixed.samples, mixed.rate);
-    if (end) channels[key] = { ...last, end, waiting: 0, conversion: undefined, dropped: undefined };
+    if (end) channels[key] = { source: last.source, rate: last.rate, gain: last.gain, fade: last.fade, end, waiting: 0 };
   }
 }

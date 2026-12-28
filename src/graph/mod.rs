@@ -9,6 +9,7 @@ use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
 pub mod address;
 mod channels;
+mod could;
 mod groups;
 mod loops;
 mod misfits;
@@ -16,6 +17,7 @@ mod sheet;
 mod spread;
 
 pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
+pub(crate) use could::{Found, Open};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
 pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, node_id};
@@ -176,7 +178,8 @@ pub enum GraphError {
     Complaint {
         from: Endpoint,
         to: Endpoint,
-        message: String,
+        message: Box<str>,
+        open: bool,
     },
     #[error("Feedback needs a finite, stable type. Check for recursive shapes in {}.", some(.0))]
     FeedbackType(Vec<String>),
@@ -188,6 +191,7 @@ pub(crate) struct Step<'a> {
     pub owner: String,
     pub via: BTreeMap<String, Vec<(String, bool)>>,
     pub sources: BTreeMap<String, Endpoint>,
+    pub source_groups: BTreeMap<String, String>,
     pub broadcast: Option<Endpoint>,
     pub air: Option<Air>,
     pub late: BTreeSet<String>,
@@ -204,6 +208,8 @@ pub(crate) struct Group<'a> {
 
 pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
+    pub given: Ports,
+    pub possible: Ports,
     pub actual: Ports,
     pub typed: Ports,
     pub unsure: Vec<String>,
@@ -218,6 +224,7 @@ impl<'a> Step<'a> {
             owner: String::new(),
             via: BTreeMap::new(),
             sources: BTreeMap::new(),
+            source_groups: BTreeMap::new(),
             broadcast: None,
             air: None,
             late: BTreeSet::new(),
@@ -243,6 +250,13 @@ impl<'a> Step<'a> {
         let sources = self.sources.iter();
         let typed = sources.filter_map(|(port, from)| Some((port.clone(), given(from)?)));
         typed.chain(self.untyped()).collect()
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        self.sources
+            .keys()
+            .chain(&self.open)
+            .chain(self.misfits.keys())
     }
 
     fn untyped(&self) -> impl Iterator<Item = (String, Shape)> {
@@ -332,6 +346,8 @@ impl<'a> Step<'a> {
         }
         Ok(InputShapes {
             levels,
+            given,
+            possible: Ports::new(),
             typed,
             actual: shapes,
             unsure,
@@ -379,6 +395,7 @@ impl Graph {
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
         let inlets: BTreeSet<_> = self.groups.iter().map(NodeGroup::inlet).collect();
+        let titles: BTreeMap<_, _> = self.groups.iter().map(|g| (&g.id, &g.name)).collect();
         let mut held = Vec::new();
         for (from, to) in cables {
             let late = routes.late(from, to);
@@ -391,6 +408,8 @@ impl Graph {
             let target = &mut steps[target];
             if inlets.contains(&from.node) {
                 target.doors.insert(to.port.clone());
+            } else if let Some(&name) = titles.get(&from.node) {
+                target.source_groups.insert(to.port.clone(), name.clone());
             }
             match routes.source(from) {
                 Some(source) => {
@@ -475,7 +494,7 @@ fn depth_first(ways: &[Vec<usize>], starts: impl Iterator<Item = usize>) -> Vec<
     order
 }
 
-pub(crate) fn extent(outputs: &Ports) -> (usize, usize) {
+pub(crate) fn extent<'a>(shapes: impl Iterator<Item = &'a Shape>) -> (usize, usize) {
     fn within<'a>(parts: impl Iterator<Item = &'a Shape>) -> (usize, usize) {
         parts.map(size).fold((0, 0), |(count, depth), part| {
             (count + part.0, depth.max(part.1))
@@ -490,5 +509,5 @@ pub(crate) fn extent(outputs: &Ports) -> (usize, usize) {
         };
         (count + 1, depth + 1)
     }
-    within(outputs.values())
+    within(shapes)
 }

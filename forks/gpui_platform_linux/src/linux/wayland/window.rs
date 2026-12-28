@@ -340,21 +340,20 @@ fn icon_buffer(
     if width != height {
         return Err(io::Error::other("the picture is not square"));
     }
-    let bytes: Vec<u8> = pixels
-        .chunks_exact(4)
-        .flat_map(|pixel| {
-            let alpha = u16::from(pixel[3]);
-            let covered = |channel: u8| ((u16::from(channel) * alpha + 127) / 255) as u8;
-            let [red, green, blue] = [0, 1, 2].map(|at| covered(pixel[at]));
-            u32::from_be_bytes([pixel[3], red, green, blue]).to_ne_bytes()
-        })
-        .collect();
-    let file = unsafe { libc::memfd_create(c"window-icon".as_ptr(), libc::MFD_CLOEXEC) };
+    picture_buffer(globals, [width, height], &gpui::covered_argb(pixels))
+}
+
+pub(super) fn picture_buffer(
+    globals: &Globals,
+    [width, height]: [u32; 2],
+    bytes: &[u8],
+) -> io::Result<wl_buffer::WlBuffer> {
+    let file = unsafe { libc::memfd_create(c"picture".as_ptr(), libc::MFD_CLOEXEC) };
     if file < 0 {
         return Err(io::Error::last_os_error());
     }
     let mut file = unsafe { File::from_raw_fd(file) };
-    file.write_all(&bytes)?;
+    file.write_all(bytes)?;
     let pool = globals
         .shm
         .create_pool(file.as_fd(), bytes.len() as i32, &globals.qh, ());
@@ -1770,6 +1769,10 @@ impl WaylandWindowStatePtr {
 
     pub fn primary_output_scale(&self) -> i32 {
         self.state.borrow_mut().primary_output_scale()
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.state.borrow().scale
     }
 }
 

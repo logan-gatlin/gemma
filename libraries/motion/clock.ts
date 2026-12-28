@@ -1,11 +1,12 @@
 import { node, number, output } from "@gemma/core";
+import { elapsed } from "@gemma/core/internal.ts";
 import { plate } from "@gemma/ui";
 import { clockFace } from "./clock-face.ts";
 
 export default node({
   name: "Clock",
   outputs: { elapsed: output(number(), "The seconds since the project started.") },
-  execute: () => ({ elapsed: performance.now() / 1000 }),
+  execute: () => ({ elapsed: elapsed() }),
   display: (_, { elapsed = null }) => plate(clockFace(elapsed)),
 
   description: "Read the simulation time in seconds",

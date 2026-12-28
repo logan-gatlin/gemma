@@ -102,6 +102,29 @@
       }
     }
   },
+  "resonator": {
+    "struck": {
+      "inputs": { "strike": "beat.sound" },
+      "settings": { "pitch": 1.87, "ring": 0.64, "selected": 3 },
+      "after": 0.35,
+      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+    },
+    "empty": { "settings": { "modes": [] } },
+    "long": { "settings": { "modes": [{ "frequency": 89, "decay": 3.16, "gain": -0.143 }] } }
+  },
+  "duck": {
+    "dipping": {
+      "inputs": { "sound": "bed.sound", "key": "key.sound" },
+      "settings": { "depth": 24, "attack": 0.04, "release": 0.8 },
+      "after": 0.15,
+      "nodes": { "bed": { "kind": "tone" }, "key": { "kind": "tone", "settings": { "wave": "Square" } } }
+    },
+    "instant": { "settings": { "attack": 0, "release": 0, "depth": 48 } },
+    "wired": {
+      "inputs": { "depth": "depth.value" },
+      "nodes": { "depth": { "kind": "@gemma/basics#number", "settings": { "value": 18 } } }
+    }
+  },
   "echo": {
     "sounding": {
       "inputs": { "sound": "tone.sound" },
@@ -159,6 +182,15 @@
     }
   },
   "sound-mix": {
+    "solo": {
+      "inputs": { "sound0": "bed.sound", "sound1": "tone.sound" },
+      "settings": { "solo": "sound1", "faders": { "sound0": 0.125, "sound1": 1.4 } },
+      "after": 0.25,
+      "nodes": {
+        "bed": { "kind": "tone", "name": "Travelling motor" },
+        "tone": { "kind": "tone", "name": "Keeper" }
+      }
+    },
     "one": {
       "inputs": { "sound0": "beat.sound" },
       "after": 1.1,
@@ -237,6 +269,24 @@
       "inputs": { "sound": "sound.sound" },
       "after": 0.5,
       "nodes": { "sound": { "kind": "sound" } }
+    }
+  },
+  "loudness": {
+    "first": {
+      "inputs": { "sound": "tone.sound" },
+      "after": 0.65,
+      "nodes": { "tone": { "kind": "tone" } }
+    },
+    "whole": {
+      "inputs": { "sound": "tone.sound" },
+      "after": 3.5,
+      "nodes": { "tone": { "kind": "tone", "settings": { "frequency": 997 } } }
+    },
+    "gap": { "inputs": { "sound": "empty.sound" }, "after": 0.5, "nodes": { "empty": { "kind": "sound" } } },
+    "silence": {
+      "inputs": { "sound": "tone.sound" },
+      "after": 3.2,
+      "nodes": { "tone": { "kind": "tone", "settings": { "frequency": 0 } } }
     }
   },
   "find-tempo": {

@@ -13,8 +13,10 @@ mod film;
 mod finger;
 mod gather;
 mod glide;
+pub mod glove;
 mod groups;
 mod guests;
+mod hand;
 mod held_key;
 mod helper;
 mod history;
@@ -490,6 +492,7 @@ pub struct Editor {
     passages: view::Passages,
     near_popup: Option<controls::Target>,
     flowers: view::Flowers,
+    aimed: view::Aimed,
     stash: view::Stash,
     strip: view::Strip,
     authoring: view::Authoring,
@@ -498,7 +501,7 @@ pub struct Editor {
     remembered: Option<std::path::PathBuf>,
     asked: view::Stakes,
     given: view::Stakes,
-    lasting: Option<f64>,
+    lasting: Option<(f64, gemma::FrameRate)>,
     pointer: Pos,
     place: Option<Pos>,
     remark: Option<view::Remark>,
@@ -734,6 +737,7 @@ impl Editor {
             passages: Default::default(),
             near_popup: None,
             flowers: view::Flowers::default(),
+            aimed: view::Aimed::default(),
             stash: Default::default(),
             strip: view::Strip::default(),
             authoring: view::Authoring::default(),
@@ -893,7 +897,7 @@ impl Editor {
                 | Reply::RestoreFailed(_)
                 | Reply::SourcesChanged(_)
                 | Reply::ReloadStatus(_)
-                | Reply::ReloadAgain
+                | Reply::ReloadAgain(_)
                 | Reply::SimulationDue
                 | Reply::Nudge
                 | Reply::Transport(..)
@@ -1830,6 +1834,13 @@ impl Editor {
         if !held || self.picker.is_some() || self.authoring.editing() {
             return;
         }
+        if let Some(Drag::Control(drag)) = &self.drag
+            && drag.travel.steers
+            && !e.dragging()
+        {
+            self.drop_held(cx);
+            return;
+        }
         self.pointer = e.position;
         if let Some(Drag::Jack { socket, press }) = &self.drag
             && (self.pointer - *press).magnitude() >= 3.
@@ -1950,8 +1961,13 @@ impl Editor {
             self.save_workspace(cx);
         }
         let drag = match drag {
-            Drag::Control(control) => {
-                self.finish_control(*control, e.position, e.modifiers.shift);
+            Drag::Control(mut control) => {
+                let (steers, shift) = (control.travel.steers, e.modifiers.shift);
+                let at = match steers {
+                    true => self.last_turn(&mut control, Some(e.position), shift),
+                    false => e.position,
+                };
+                self.finish_control(*control, at, shift);
                 if self.settle_drags() {
                     self.save_as_it_is(cx);
                 }

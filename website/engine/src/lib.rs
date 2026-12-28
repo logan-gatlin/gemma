@@ -13,6 +13,8 @@ mod graph;
 mod measure;
 #[path = "../../../src/project.rs"]
 mod project;
+#[path = "../../../src/rate.rs"]
+mod rate;
 #[path = "../../../src/runtime.rs"]
 mod runtime;
 #[path = "../../../src/scripts.rs"]
@@ -27,6 +29,7 @@ mod words;
 use bun::*;
 use graph::*;
 use measure::*;
+use rate::FrameRate;
 use runtime::*;
 use scripts::*;
 use shapes::*;

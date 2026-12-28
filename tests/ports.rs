@@ -461,3 +461,300 @@ fn a_result_of_several_kinds_fits_a_cable_before_its_input_has_one() {
     live.update(&graph(nodes)).unwrap();
     assert_eq!(seen(&mut live, "w")["told"], r#"{"x":"hi"}"#);
 }
+
+#[test]
+fn what_fits_at_the_end_can_be_connected_in_every_order() {
+    let mut engine = engine(&[
+        GIVES,
+        (
+            "row",
+            "inputs: { in: () => input(optional(any()), null) },
+            outputs: () => ({ all: array(Object.values(typeOf('in') ?? {})[0] ?? number()) })",
+        ),
+        (
+            "first",
+            "inputs: { list: array(any()) }, outputs: () => ({ item: typeOf('list')?.items ?? number() })",
+        ),
+        (
+            "twice",
+            "inputs: { n: input(number(), 1) }, outputs: { n: number() }",
+        ),
+        ("shown", &format!("inputs: {{ x: texture() }}, {TOLD}")),
+        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
+    ]);
+    let texture = json!({"type": "texture"});
+    let vector = json!({"type": "vector", "items": {"type": "number"}, "length": 3});
+    let chains = [
+        (
+            &texture,
+            "shown",
+            ["row", "first"],
+            ["in0", "list", "x"],
+            ["v", "all", "item"],
+        ),
+        (
+            &vector,
+            "place",
+            ["twice", "twice"],
+            ["n", "n", "x"],
+            ["v", "n", "n"],
+        ),
+    ];
+    for (of, end, [one, two], inputs, outputs) in chains {
+        let kinds = [("s", "gives"), ("a", one), ("b", two), ("e", end)];
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let mut nodes: Value = kinds
+                .iter()
+                .map(|(id, kind)| (*id, json!({"kind": kind})))
+                .collect();
+            nodes["s"]["settings"] = json!({"of": of});
+            for (count, at) in order.into_iter().enumerate() {
+                let from = format!("{}.{}", kinds[at].0, outputs[at]);
+                nodes[kinds[at + 1].0]["inputs"] = json!({inputs[at]: from});
+                let specs = engine.check(&graph(nodes.clone()));
+                assert!(specs.is_ok(), "{end} {order:?} {count}: {:?}", specs.err());
+            }
+            let specs = engine.check(&graph(nodes.clone())).unwrap();
+            assert_eq!(&json!(specs["b"].outputs[outputs[2]]), of);
+            nodes["s"]["settings"] = json!({"of": {"type": "sound"}});
+            assert!(engine.check(&graph(nodes)).is_err());
+        }
+    }
+}
+
+#[test]
+fn a_cable_that_could_still_fit_is_let_through() {
+    let mut engine = engine(&[
+        GIVES,
+        (
+            "dye",
+            "inputs: { hue: input(number(), 0) }, outputs: { v: color() }",
+        ),
+        (
+            "row",
+            "inputs: { in: () => input(optional(any()), null) }, outputs() {
+                const kinds = Object.values(typeOf('in') ?? {});
+                return { one: kinds.length > 1 ? union(...kinds) : any(), all: array(number(), kinds.length) };
+            }",
+        ),
+        (
+            "same",
+            "inputs: { n: input(number(), 1) }, outputs: { n: number() }",
+        ),
+        (
+            "both",
+            "inputs: { a: optional(any()), b: optional(any()) }, outputs: () =>
+                ({ v: typeOf('a')?.type === 'number' && typeOf('b')?.type === 'string' ? texture() : number() })",
+        ),
+        (
+            "endless",
+            "inputs: { a: optional(any()) }, outputs() { while (typeOf('a')); return { v: number() }; }",
+        ),
+        ("shown", &format!("inputs: {{ x: texture() }}, {TOLD}")),
+        ("flat", &format!("inputs: {{ x: vector(2) }}, {TOLD}")),
+        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
+    ]);
+    let receiver = "@gemma/signals#receiver";
+    let source = library_node("receiver");
+    engine.register_at(receiver, &source, None).unwrap();
+    let number = json!({"type": "number"});
+    let deep = (0..10).fold(
+        number.clone(),
+        |items, _| json!({"type": "array", "items": items}),
+    );
+    let gives = |of: &Value| json!({"kind": "gives", "settings": {"of": of}});
+    let dye = json!({"kind": "dye"});
+    let vector = json!({"type": "vector", "items": number, "length": 3});
+    let row = json!({"kind": "row", "inputs": {"in0": "s.v", "in1": "t.v"}});
+    let short = json!({"kind": "row", "inputs": {"in0": "s.v"}});
+    let same = json!({"kind": "same", "inputs": {"n": "s.v"}});
+    let graphs = [
+        (
+            json!({"s": dye, "t": gives(&vector), "m": row, "e": {"kind": "place", "inputs": {"x": "m.one"}}}),
+            true,
+        ),
+        (
+            json!({"s": gives(&deep), "m": same, "e": {"kind": "same", "inputs": {"n": "m.n"}}}),
+            true,
+        ),
+        (
+            json!({"s": gives(&number), "m": short, "e": {"kind": "flat", "inputs": {"x": "m.all"}}}),
+            true,
+        ),
+        (
+            json!({"s": dye, "e": {"kind": "place", "inputs": {"x": "s.v"}}}),
+            true,
+        ),
+        (
+            json!({"s": dye, "m": same, "e": {"kind": "place", "inputs": {"x": "m.n"}}}),
+            false,
+        ),
+        (
+            json!({"m": {"kind": "both"}, "e": {"kind": "shown", "inputs": {"x": "m.v"}}}),
+            true,
+        ),
+        (
+            json!({"m": {"kind": "same"}, "e": {"kind": "shown", "inputs": {"x": "m.n"}}}),
+            false,
+        ),
+        (
+            json!({
+                "m": {"kind": receiver, "settings": {"receives": "channel:a"}},
+                "e": {"kind": "shown", "inputs": {"x": "m.value"}},
+            }),
+            true,
+        ),
+        (
+            json!({"m": {"kind": "endless"}, "e": {"kind": "shown", "inputs": {"x": "m.v"}}}),
+            true,
+        ),
+    ];
+    for (nodes, fits) in graphs {
+        let specs = engine.check(&graph(nodes.clone()));
+        assert_eq!(specs.is_ok(), fits, "{nodes}: {:?}", specs.err());
+    }
+}
+
+#[test]
+fn an_interrupted_trial_cannot_change_the_running_node() {
+    let engine = engine(&[(
+        "trial",
+        r#"
+        inputs: { x: optional(any()) },
+        outputs() {
+            if (typeOf("x")) globalThis.tried = true;
+            while (typeOf("x")?.type === "boolean") {}
+            return { v: boolean() };
+        },
+        execute: () => ({ v: !!typeOf("x") || !!globalThis.tried })
+    "#,
+    )]);
+    let mut live = engine.live(&graph(json!({"n":{"kind":"trial"}}))).unwrap();
+    assert_eq!(seen(&mut live, "n")["v"], false);
+}
+
+#[test]
+fn a_setting_read_only_before_trying_inputs_changes_the_offer() {
+    let mut engine = engine(&[(
+        "choice",
+        r#"
+        settings: { enabled: setting(boolean(), false) },
+        inputs: { a: optional(number()), b: optional(number()) },
+        outputs(m) {
+            if (typeOf("a")) return { v: number() };
+            return { v: m.enabled && typeOf("b") ? boolean() : number() };
+        }
+    "#,
+    )]);
+    for enabled in [false, true, false] {
+        let config = Values::from([("enabled".into(), json!(enabled))]);
+        let spec = engine.resolve("choice", &config).unwrap();
+        assert_eq!(spec.gives("v", &gemma::Shape::Boolean), enabled);
+    }
+}
+
+fn with_input(kind: &str, input: &str) -> Engine {
+    let mut engine = engine(&[("source", input)]);
+    engine.register_at(kind, &library_node(kind), None).unwrap();
+    engine
+}
+
+#[test]
+fn a_removed_record_leaves_the_saved_field_open_to_a_different_kind() {
+    let engine = with_input("pick", "outputs: { data: struct({ Value: boolean() }) }");
+    let mut nodes = json!({
+        "s":{"kind":"source"},
+        "p":{"kind":"pick","settings":{"picks":[{"port":"v","path":["Value"],"type":"number","lists":0}]}}
+    });
+    let empty = graph(nodes.clone());
+    let mut live = engine.live(&empty).unwrap();
+    let first = live.interfaces()["p"].clone();
+    assert!(first.gives("v", &gemma::Shape::Boolean));
+    nodes["p"]["inputs"] = json!({"data":"s.data"});
+    live.update(&graph(nodes)).unwrap();
+    assert_eq!(live.interfaces()["p"].outputs["v"], gemma::Shape::Boolean);
+    live.update(&empty).unwrap();
+    assert_eq!(live.interfaces()["p"], first);
+}
+
+#[test]
+fn an_input_can_change_its_declaration_when_the_source_becomes_known() {
+    let mut engine = with_input(
+        "linear-interpolate",
+        "inputs: { x: optional(any()) }, outputs: () => ({ v: typeOf('x') ?? any(), p: number() })",
+    );
+    let specs = engine
+        .check(&graph(json!({
+            "s":{"kind":"source"},
+            "n":{"kind":"linear-interpolate","inputs":{"progress":"s.p","toHigh":"s.v"}}
+        })))
+        .unwrap();
+    assert!(specs["n"].gives("result", &gemma::Shape::Sound));
+}
+
+#[test]
+fn unknown_items_can_still_spread_over_color_components() {
+    let mut engine = with_input(
+        "trig",
+        "inputs: { x: array(any()) }, outputs: () => ({ v: array(typeOf('x')?.items ?? any()) })",
+    );
+    let specs = engine
+        .check(&graph(json!({
+            "s":{"kind":"source"},
+            "n":{"kind":"trig","inputs":{"angle":"s.v"}}
+        })))
+        .unwrap();
+    assert!(specs["n"].gives(
+        "result",
+        &gemma::Shape::vector(Some(4), Some("color".into()))
+    ));
+}
+
+#[test]
+fn spreading_numbers_cannot_make_them_boolean() {
+    let mut engine = with_input(
+        "list",
+        "inputs: { low: number(), high: number() }, outputs: { v: number() }",
+    );
+    engine
+        .register_at("button", "export default {outputs:{b:boolean()}}", None)
+        .unwrap();
+    let specs = engine.check(&graph(json!({
+        "s":{"kind":"source"}, "b":{"kind":"button"},
+        "n":{"kind":"list","inputs":{"in0":"b.b","in1":"s.v"}}
+    })));
+    let error = specs.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Item 1 is a number, but item 0 is true or false")
+    );
+    assert!(matches!(
+        error,
+        gemma::Error::Graph(gemma::GraphError::Complaint { open: false, .. })
+    ));
+}
+
+#[test]
+fn more_rows_cannot_shorten_an_existing_list() {
+    let mut engine = with_input("list", "outputs: { v: number() }");
+    let color = gemma::Shape::vector(Some(4), Some("color".into()));
+    for count in [1, 2, 3, 4, 5, 6, 12, 16] {
+        let rows: Value = (0..count)
+            .map(|i| (format!("in{i}"), json!("s.v")))
+            .collect();
+        let specs = engine
+            .check(&graph(
+                json!({"s":{"kind":"source"},"n":{"kind":"list","inputs":rows}}),
+            ))
+            .unwrap();
+        assert_eq!(specs["n"].gives("value", &color), count <= 4, "{count}");
+    }
+}

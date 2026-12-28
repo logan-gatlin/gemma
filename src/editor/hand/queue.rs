@@ -1,0 +1,492 @@
+use super::{
+    meant::Meant,
+    names::Names,
+    proof::{Proof, Sign},
+    step::{Deed, coming},
+};
+use crate::mcp::Answer;
+use gemma::words;
+use gpui::EntityId;
+use std::collections::{BTreeSet, VecDeque};
+
+const KEPT: usize = 50;
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub id: String,
+    pub deed: Deed,
+    pub trouble: Option<String>,
+    pub news: Option<String>,
+    pub proof: Option<Proof>,
+    pub parts: Vec<String>,
+    meant: Option<Meant>,
+    now: Option<Meant>,
+    seen: Option<Meant>,
+}
+
+impl Step {
+    pub fn weigh(&mut self, now: Meant, trouble: Option<String>, own: bool) {
+        let meant = self.meant.get_or_insert_with(|| now.clone());
+        meant.adopt(&now, &self.deed.ids());
+        if own && self.news.is_none() {
+            meant.clone_from(&now);
+        }
+        let news = now.since(meant);
+        self.news = news.map(|news| format!("changed since you queued this: {news}"));
+        self.now = Some(now);
+        self.trouble = trouble;
+    }
+
+    pub fn travelled(&mut self, entry: u64) {
+        if let Some(meant) = &mut self.meant {
+            meant.travelled(entry);
+        }
+    }
+
+    fn agree(&mut self) {
+        if self.news.is_some() && self.seen == self.now {
+            self.meant.clone_from(&self.now);
+            self.news = None;
+        }
+    }
+
+    fn fits(&self) -> bool {
+        self.trouble.is_none() && self.news.is_none()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Batch {
+    pub id: String,
+    pub guest: usize,
+    pub task: String,
+    pub desk: EntityId,
+    pub steps: Vec<Step>,
+    pub done: Vec<String>,
+    pub count: usize,
+}
+
+#[derive(Clone)]
+struct Ended {
+    batch: String,
+    guest: usize,
+    answer: Answer,
+    told: bool,
+}
+
+impl Batch {
+    pub fn add(&mut self, at: usize, deed: Deed) {
+        self.count += 1;
+        let step = Step {
+            id: format!("{}.{}", self.id, self.count),
+            deed,
+            trouble: None,
+            news: None,
+            proof: None,
+            parts: vec![],
+            meant: None,
+            now: None,
+            seen: None,
+        };
+        self.steps.insert(at, step);
+    }
+
+    pub fn drop(&mut self, at: usize) {
+        let step = self.steps.remove(at);
+        self.done.extend(step.parts);
+    }
+
+    fn landed(&self) -> String {
+        let parts = self.steps.iter().flat_map(|step| &step.parts);
+        let done: Vec<_> = self.done.iter().chain(parts).cloned().collect();
+        match done.is_empty() {
+            true => "Nothing was changed.".into(),
+            false => done.join("\n"),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Queue {
+    pub batches: Vec<Batch>,
+    ended: VecDeque<Ended>,
+}
+
+fn said(text: String) -> Answer {
+    Ok(vec![crate::mcp::Content::Text(text)])
+}
+
+impl Queue {
+    pub fn of(&self, guest: usize) -> impl Iterator<Item = &Batch> {
+        self.batches
+            .iter()
+            .filter(move |batch| batch.guest == guest)
+    }
+
+    pub fn steps(&self, guest: usize) -> impl Iterator<Item = &Step> {
+        self.of(guest).flat_map(|batch| &batch.steps)
+    }
+
+    pub fn seat(&self, step: &str) -> Option<(usize, usize)> {
+        let mut batches = self.batches.iter().enumerate();
+        batches.find_map(|(at, batch)| {
+            let place = batch.steps.iter().position(|own| own.id == step)?;
+            Some((at, place))
+        })
+    }
+
+    pub fn next(&self, guest: usize) -> Option<&Step> {
+        self.steps(guest).next()
+    }
+
+    pub fn step_mut(&mut self, step: &str) -> Option<&mut Step> {
+        let (batch, at) = self.seat(step)?;
+        Some(&mut self.batches[batch].steps[at])
+    }
+
+    fn own(&mut self, guest: usize) -> impl Iterator<Item = &mut Step> {
+        let own = self.batches.iter_mut();
+        let own = own.filter(move |batch| batch.guest == guest);
+        own.flat_map(|batch| &mut batch.steps)
+    }
+
+    pub fn alias(&self, guest: usize, name: &str) -> Option<String> {
+        let mut new = self.steps(guest).filter_map(|step| coming(&step.deed));
+        let own = new.find(|own| own.id.is_none() && own.name == name)?;
+        Some(own.alias?.to_owned())
+    }
+
+    pub fn arrive(&mut self, guest: usize, name: &str, id: &str) {
+        self.own(guest).for_each(|step| step.deed.arrive(name, id));
+    }
+
+    pub fn renew(&mut self, desk: EntityId, names: &Names) {
+        let own = self.batches.iter_mut().filter(|batch| batch.desk == desk);
+        let mut guests = BTreeSet::new();
+        for batch in own {
+            guests.insert(batch.guest);
+            let steps = batch.steps.iter_mut();
+            steps.for_each(|step| step.deed.renew(names));
+        }
+        for guest in guests {
+            self.free_names(guest, names);
+        }
+    }
+
+    fn free_names(&mut self, guest: usize, names: &Names) {
+        let steps = self.own(guest).filter(|step| step.proof.is_none());
+        let made = steps.filter_map(|step| {
+            let (base, name) = step.deed.makes()?;
+            Some((base.to_owned(), name.clone()))
+        });
+        let made: Vec<_> = made.collect();
+        let mut taken: Vec<_> = made.iter().map(|(_, name)| name.clone()).collect();
+        for (base, old) in made.iter().filter(|(_, name)| names.find(name).is_some()) {
+            let others: Vec<_> = taken.iter().map(String::as_str).collect();
+            let new = names.free(base, &others);
+            for step in self.own(guest) {
+                step.deed.rename(old, &new);
+                if let Some((_, name)) = step.deed.makes().filter(|(_, name)| *name == old) {
+                    name.clone_from(&new);
+                }
+            }
+            taken.push(new);
+        }
+    }
+
+    pub fn pass(&mut self, step: &str, sign: Sign) {
+        if let Some(step) = self.step_mut(step) {
+            step.proof = Some(Proof::new(sign));
+        }
+    }
+
+    pub fn passed(&self, guest: usize) -> bool {
+        self.steps(guest).any(|step| step.proof.is_some())
+    }
+
+    pub fn agree(&mut self, guest: usize) -> bool {
+        self.own(guest).for_each(Step::agree);
+        self.fits(guest)
+    }
+
+    pub fn fits(&self, guest: usize) -> bool {
+        self.steps(guest).all(Step::fits)
+    }
+
+    pub fn land(&mut self, step: &str, told: String) {
+        if let Some((batch, at)) = self.seat(step) {
+            self.batches[batch].steps.remove(at);
+            self.batches[batch].done.push(told);
+        }
+        self.sweep();
+    }
+
+    pub fn fail(&mut self, step: &str, why: &str) {
+        let Some((at, _)) = self.seat(step) else {
+            return;
+        };
+        let batch = self.batches.remove(at);
+        let mut lines = batch.steps.iter().map(|step| step.deed.line());
+        let first = lines.next().unwrap_or_default();
+        let left: Vec<_> = lines.collect();
+        let left = match left.is_empty() {
+            true => String::new(),
+            false => format!("\nNot played: {}.", left.join("; ")),
+        };
+        let told = format!("“{first}” didn't work: {why}\n{}{left}", batch.landed());
+        self.end(&batch, Err(told));
+    }
+
+    pub fn sweep(&mut self) {
+        while let Some(at) = self.batches.iter().position(|batch| batch.steps.is_empty()) {
+            let batch = self.batches.remove(at);
+            let told = batch.landed();
+            self.end(&batch, said(told));
+        }
+    }
+
+    pub fn leave(&mut self, guest: usize) {
+        let own: Vec<_> = self.of(guest).map(|batch| batch.id.clone()).collect();
+        for batch in own {
+            let steps = self.batches.iter_mut().find(|own| own.id == batch);
+            let steps = steps.into_iter().flat_map(|own| &mut own.steps);
+            steps.for_each(|step| step.proof = None);
+            self.recall(&batch);
+        }
+    }
+
+    pub fn recall(&mut self, batch: &str) {
+        let Some(at) = self.batches.iter().position(|own| own.id == batch) else {
+            return;
+        };
+        let own = &mut self.batches[at];
+        for step in (0..own.steps.len()).rev() {
+            if own.steps[step].proof.is_none() {
+                own.drop(step);
+            }
+        }
+        if own.steps.is_empty() {
+            let batch = self.batches.remove(at);
+            let told = format!("It was called back. {}", batch.landed());
+            self.end(&batch, Err(told));
+        }
+    }
+
+    fn end(&mut self, batch: &Batch, answer: Answer) {
+        self.ended.push_back(Ended {
+            batch: batch.id.clone(),
+            guest: batch.guest,
+            answer,
+            told: false,
+        });
+        if self.ended.len() > KEPT {
+            self.ended.pop_front();
+        }
+    }
+
+    pub fn ended(&mut self, batch: &str) -> Option<Answer> {
+        let found = self.ended.iter_mut().find(|own| own.batch == batch)?;
+        found.told = true;
+        Some(found.answer.clone())
+    }
+
+    pub fn untold(&self, guest: usize) -> bool {
+        let mut own = self.ended.iter().filter(|own| own.guest == guest);
+        own.any(|own| !own.told)
+    }
+
+    pub fn results(&mut self, guest: usize) -> Vec<String> {
+        let own = self.ended.iter_mut();
+        own.filter(|own| own.guest == guest && !own.told)
+            .map(|own| {
+                own.told = true;
+                match &own.answer {
+                    Ok(parts) => {
+                        let texts = parts.iter().filter_map(|part| match part {
+                            crate::mcp::Content::Text(text) => Some(text.as_str()),
+                            crate::mcp::Content::Picture(_) => None,
+                        });
+                        format!("{} is done:\n{}", own.batch, texts.collect::<String>())
+                    }
+                    Err(why) => format!("{} stopped. {why}", own.batch),
+                }
+            })
+            .collect()
+    }
+
+    pub fn begun(&self, guest: usize) -> Vec<String> {
+        let parts = |batch: &Batch| batch.steps.iter().any(|step| !step.parts.is_empty());
+        let begun = self.of(guest);
+        let begun = begun.filter(|batch| !batch.done.is_empty() || parts(batch));
+        begun
+            .map(|batch| format!("Played of {} so far:\n{}", batch.id, batch.landed()))
+            .collect()
+    }
+
+    pub fn progress(&self, batch: &str) -> Option<String> {
+        let batch = self.batches.iter().find(|own| own.id == batch)?;
+        let done = batch.done.len();
+        Some(format!(
+            "Step {} of {}.",
+            done + 1,
+            done + batch.steps.len()
+        ))
+    }
+
+    pub fn show(&mut self, guest: usize) -> String {
+        self.own(guest)
+            .for_each(|step| step.seen.clone_from(&step.now));
+        let mut text = String::new();
+        for batch in self.of(guest) {
+            text += &format!("{} to {}:\n", batch.id, batch.task);
+            for step in &batch.steps {
+                text += &format!("  {} {}", step.id, step.deed.line());
+                if !step.parts.is_empty() {
+                    text += &format!("  (so far: {})", step.parts.join(" "));
+                }
+                if step.proof.is_some() {
+                    text += "  (being played)";
+                } else if let Some(trouble) = &step.trouble {
+                    text += &format!("  <- no longer fits: {trouble}");
+                } else if let Some(news) = &step.news {
+                    text += &format!("  <- {news}");
+                }
+                text.push('\n');
+            }
+        }
+        match text.is_empty() {
+            true => "Your queue is empty.".into(),
+            false => format!("Your queue:\n{}", text.trim_end()),
+        }
+    }
+
+    pub fn size(&self, guest: usize) -> String {
+        match self.steps(guest).count() {
+            0 => "Your queue is empty.".into(),
+            1 => "1 step of yours is queued.".into(),
+            count => format!("{} of yours are queued.", words::count(count, "step")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        super::{
+            names::Side,
+            scene::Card,
+            step::{Fact, Spot, Whom},
+        },
+        *,
+    };
+    use crate::editor::history::Way;
+
+    fn queue(batches: &[(usize, &[Deed])]) -> Queue {
+        let mut queue = Queue::default();
+        for (guest, deeds) in batches {
+            let mut batch = Batch {
+                id: format!("q{guest}"),
+                guest: *guest,
+                task: "count".into(),
+                desk: EntityId::from(1),
+                steps: vec![],
+                done: vec![],
+                count: 0,
+            };
+            for (at, deed) in deeds.iter().enumerate() {
+                batch.add(at, deed.clone());
+            }
+            queue.batches.push(batch);
+        }
+        queue
+    }
+
+    #[test]
+    fn a_step_keeps_what_it_was_meant_for_until_its_own_ai_agrees() {
+        let place = Deed::Place {
+            kind: "number".into(),
+            base: "Number".into(),
+            name: "Number".into(),
+            alias: None,
+            beside: None,
+        };
+        let card = Whom {
+            name: "Number".into(),
+            id: None,
+        };
+        let part = Some((Side::Setting, "value".into(), "Value".into()));
+        let what = Spot { card, part };
+        let set = Deed::Set { what, to: 5.into() };
+        let both = [place, set];
+        let mut queue = queue(&[(1, &both), (2, &both)]);
+        queue.arrive(1, "Number", "a");
+        let mut meant = queue.batches.iter().map(|own| own.steps[1].deed.clone());
+        assert_eq!(meant.next().unwrap().ids(), ["a"]);
+        assert!(meant.next().unwrap().ids().is_empty());
+
+        let there = |value: &str| {
+            let mut now = Meant::default();
+            let part = (("Value".into(), Side::Setting), Fact::new(value, value));
+            let card = Card {
+                name: "Number".into(),
+                parts: [part].into(),
+                ..Card::default()
+            };
+            now.facts.cards.insert("a".into(), card);
+            now
+        };
+        let weigh = |queue: &mut Queue, value: &str| {
+            let step = queue.step_mut("q1.2").unwrap();
+            step.weigh(there(value), None, false);
+        };
+        weigh(&mut queue, "0");
+        assert!(queue.agree(1));
+        weigh(&mut queue, "7");
+        assert!(!queue.agree(1));
+        assert!(queue.show(1).contains("Number.Value is 7, it was 0"));
+        weigh(&mut queue, "7");
+        assert!(!queue.fits(1));
+        weigh(&mut queue, "8");
+        assert!(!queue.agree(1));
+        queue.show(1);
+        assert!(queue.agree(1));
+    }
+
+    #[test]
+    fn what_a_step_has_done_stays_with_it_when_the_turn_ends() {
+        let undo = Deed::Travel {
+            way: Way::Undo,
+            times: 2,
+        };
+        let mut queue = queue(&[(1, &[undo.clone(), undo])]);
+        let there = |entries: &[u64]| Meant {
+            entries: entries.iter().map(|id| (*id, "add")).collect(),
+            ..Meant::default()
+        };
+        let step = queue.step_mut("q1.1").unwrap();
+        step.weigh(there(&[2, 1]), None, false);
+        step.parts.push("Undone: add.".into());
+        step.travelled(2);
+        step.weigh(there(&[1]), None, false);
+        assert!(queue.fits(1));
+        queue
+            .step_mut("q1.1")
+            .unwrap()
+            .weigh(there(&[3]), None, false);
+        assert!(!queue.fits(1));
+
+        queue.pass("q1.2", Sign::Joined);
+        queue.recall("q1");
+        assert_eq!(queue.steps(1).count(), 1);
+        assert!(queue.passed(1));
+        let undo = queue.next(1).unwrap().deed.clone();
+        queue.batches[0].add(1, undo);
+        assert_eq!(queue.batches[0].steps[1].id, "q1.3");
+        queue.land("q1.2", "Done.".into());
+        queue.recall("q1");
+        let Some(Err(told)) = queue.ended("q1") else {
+            panic!("it is still queued");
+        };
+        assert!(told.contains("Undone: add.\nDone."));
+    }
+}

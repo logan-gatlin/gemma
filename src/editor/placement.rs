@@ -339,7 +339,7 @@ impl Editor {
         cards.iter().map(Spot::room).collect()
     }
 
-    fn footprint_of(&self, id: &str) -> Option<Bounds<Pixels>> {
+    pub(super) fn footprint_of(&self, id: &str) -> Option<Bounds<Pixels>> {
         Some(self.layouts.get(id)?.footprint() + *self.positions.get(id)?)
     }
 
@@ -483,6 +483,24 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) -> Pos {
         self.room_near(block, &self.occupied(), aim, Some(view))
+    }
+
+    pub(super) fn block_beside(
+        &self,
+        block: Bounds<Pixels>,
+        card: Bounds<Pixels>,
+        side: hand::Beside,
+    ) -> Pos {
+        let room = px(4. * GRID);
+        let middle = card.center() - block.center();
+        let at = match side {
+            hand::Beside::Left => point(card.left() - room - block.right(), middle.y),
+            hand::Beside::Right => point(card.right() + room - block.left(), middle.y),
+            hand::Beside::Above => point(middle.x, card.top() - room - block.bottom()),
+            hand::Beside::Below => point(middle.x, card.bottom() + room - block.top()),
+            hand::Beside::Near => middle,
+        };
+        free_position(&[block], &self.occupied(), snap_to_grid(at))
     }
 
     pub(super) fn shape_of(

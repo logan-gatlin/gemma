@@ -107,7 +107,7 @@ export default node({
         });
         if (!tiny) grip(p, middle, move, true);
         p.path(`M${gp.point(on(angle + 0.65))}A${ring} ${ring} 0 0 1 ${gp.point(on(angle - 0.65))}`, { stroke: locked ? "cable" : "fault", width: 2.5 });
-        handle(p, knob, { r: 8, hitRadius: 13, dot: locked ? "cable" : "fault", onDrag: turn });
+        handle(p, knob, { r: 8, hitRadius: 13, dot: "fault", onDrag: turn });
       });
     });
     const measures = canvas(face.width, 30, p => {

@@ -31,9 +31,12 @@ export async function ready(model: Fetched) {
 }
 
 function act(p: Pen, width: number, foot: number, files: readonly Part[], { progress, error }: Working) {
-  const bar = width - 24;
   if (!busy()) return p.show(error ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start", 8, foot, width - 16, 38, { fill: "key", onPress: {} });
-  const { stage = "Starting", done = 0, total = 0 } = progress ?? {}, share = travel("share", total ? Math.min(1, done / total) : 0);
+  progressBar(p, width, foot, progress ?? { stage: "Starting" });
+}
+
+export function progressBar(p: Pen, width: number, foot: number, { stage, done = 0, total = 0 }: Progress) {
+  const bar = width - 24, share = travel("share", total ? Math.min(1, done / total) : 0);
   p.show(stage, 12, foot - 2, bar, 19, { color: "hand", size: 13 });
   p.rect(12, foot + 20, bar, 5, { fill: "faint", radius: 2 });
   if (share) p.rect(12, foot + 20, bar * share, 5, { fill: "hand", radius: 2 });

@@ -1,9 +1,11 @@
 import type { Pull, Size, Vector2, View } from "@gemma/core";
+import { loose } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
+import { traced } from "./board.ts";
 import type { Contour, Path } from "./knots.ts";
 
 export interface Rail { readonly length: number; readonly ring: boolean; at(distance: number): { readonly position: Vector2; readonly tangent: Vector2 } }
-type Lay = (color: string, wide: number, down?: number) => void;
+type Lay = (look: { readonly stroke: string; readonly width: number; readonly opacity: number }, down?: number) => void;
 const { abs, ceil, hypot, max, min, round } = Math;
 
 function pull({ length, ring, at }: Rail, from: number, now: number, [dx, dy]: Vector2, scale: number) {
@@ -47,28 +49,31 @@ export function stand({ length, at }: Rail, fraction: number, side: number, view
 }
 export const inside = ([x, y]: Vector2, { width, height }: Size, rim = 8) => x > -rim && x < width + rim && y > -rim && y < height + rim;
 
-const ivory = "#fffef5", mint = "#78eacd";
+const ivory = "#fffef5";
 const spot = ([x, y]: Vector2, [ux, uy]: Vector2) => (along: number, aside: number, down = 0) => `${x + along * ux - aside * uy} ${y + along * uy + aside * ux + down}`;
 
-function bar(lay: Lay, wide: number, locked: boolean) {
-  if (locked) return lay("#0c1517", wide), lay(mint, wide - 1.8), lay("#17302f", wide - 4.2), mint;
-  lay("#0b101338", wide, 1.8);
-  lay("#0f1416", wide);
-  lay("#2a3337", wide - 1.8);
-  lay("#66737a", wide * 0.32, -wide * 0.22);
-  return ivory;
+function bar(lay: Lay, width: number, port: string) {
+  const opacity = loose(port);
+  lay({ stroke: "#0b101338", width, opacity }, 1.8);
+  lay({ stroke: "#0f1416", width, opacity });
+  lay({ stroke: "#2a3337", width: width - 1.8, opacity });
+  lay({ stroke: "#66737a", width: width * 0.32, opacity }, -width * 0.22);
 }
-export function carriage(p: Pen, place: Vector2, way: Vector2, locked: boolean) {
+export function carriage(p: Pen, place: Vector2, way: Vector2, port: string) {
   const at = spot(place, way);
-  return bar((color, wide, down) => p.path(`M${at(-7.5, 0, down)}L${at(7.5, 0, down)}`, { stroke: color, width: wide }), 13, locked);
+  bar((look, down) => p.path(`M${at(-7.5, 0, down)}L${at(7.5, 0, down)}`, look), 13, port);
 }
-export function bracket(p: Pen, place: Vector2, way: Vector2, locked: boolean) {
+export function bracket(p: Pen, place: Vector2, way: Vector2, port: string) {
   const at = spot(place, way);
-  bar((color, wide, down) => p.path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, { stroke: color, width: wide }), 6, locked);
+  bar((look, down) => p.path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, look), 6, port);
 }
-export function chevron(p: Pen, place: Vector2, way: Vector2, along: number, color: string) {
+export function chevron(p: Pen, place: Vector2, way: Vector2, along: number, port: string) {
   const at = spot(place, way);
-  p.path(`M${at(along - 1.5, 3)}L${at(along + 1.5, 0)}L${at(along - 1.5, -3)}`, { stroke: color, width: 1.7 });
+  p.path(`M${at(along - 1.5, 3)}L${at(along + 1.5, 0)}L${at(along - 1.5, -3)}`, { stroke: ivory, width: 1.7, opacity: loose(port) });
+}
+export function notch(p: Pen, place: Vector2, way: Vector2, port: string) {
+  const at = spot(place, way);
+  traced(p, `M${at(0, -8)}L${at(0, 8)}`, 1 - loose(port));
 }
 
 export const practice: Path = { contours: [Object.freeze<Contour>({ closed: false, knots: [

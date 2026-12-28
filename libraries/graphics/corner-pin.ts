@@ -1,7 +1,7 @@
 import { array, gp, input, node, number, output, setting, texture, typeOf, vector, type Picture, type Sets, type Size, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { canvas, moved, plate } from "@gemma/ui";
-import { clip, handle } from "./board.ts";
+import { chosen as ringed, clip, handle } from "./board.ts";
 import { coordinates, face, pulled } from "./pins.ts";
 import { copies, foreseeCopies, layered, scaled } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -112,9 +112,8 @@ export default node({
           const at = gp.within(length && length < 26 ? plus(middle, away, 26 / length) : spot, face, 15);
           if (hypot(...minus(at, spot)) > 1) p.path([spot, at], { stroke: ink, opacity: 0.65 });
           const onDrag: Sets = { selected: i, corners: pull => pull.dx || pull.dy ? replace(i, pulled(points[i], own(image)[i], unit, pull)) : corners };
-          if (i === chosen) p.circle(...at, 10.5, { stroke: ink, width: 2 });
-          handle(p, at, { r: 8, hitRadius: 13, dot: i === chosen ? ink : "bright", onDrag, cursor: locked ? "pointer" : "grab" });
-          if (locked) p.circle(...at, 7, { stroke: "cable", width: 1.4 });
+          if (i === chosen) ringed(p, at, 10.5, 2, "corners", ink);
+          handle(p, at, { r: 8, hitRadius: 13, dot: i === chosen ? ink : "bright", onDrag });
         });
       });
       if (fault) p.show(fault, 6, face.height - 21, face.width - 12, 16, { color: "fault", size: 12 });

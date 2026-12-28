@@ -1,5 +1,5 @@
 import { array, choice, gp, input, node, number, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, filled, grid } from "@gemma/core/internal.ts";
+import { clamp, filled, grid, loose, plural } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -134,7 +134,7 @@ export default node({
       ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
   },
   display(given, last) {
-    const { image, channel, selected } = given, key = keyOf(channel), locked = !!typeOf(key);
+    const { image, channel, selected } = given, key = keyOf(channel), locked = !!typeOf(key), free = loose(key);
     const points = given[key] && pointsOf(given[key]), chosen = points ? min(Math.floor(selected), points.length - 1) : 0;
     const counts = image && histogram(image, holdsNumbers(kindOf(image)) ? "Level" : channel);
     const scope = canvas(graph.width, graph.height, p => {
@@ -151,15 +151,15 @@ export default node({
         const [x, y] = held(point);
         const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : given[key] };
         const remove = points.length > 2 ? { [key]: points.toSpliced(i, 1), selected: i > chosen ? chosen : max(0, chosen - 1) } : {};
-        if (i === chosen) p.circle(x, y, 11, { stroke: locked ? "cable" : "hand", width: 2 });
-        handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, dot: i === chosen ? "hand" : "bright" });
+        if (i === chosen) p.circle(x, y, 11, { stroke: "hand", width: 2, opacity: free });
+        handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, opacity: free, dot: i === chosen ? "hand" : "bright" });
       });
     });
     const choices = canvas(rail, graph.height, p => p.show(channel, 0, 0, rail, graph.height,
       { type: "channel", onPress: { channel: ({ value }) => value } }));
     keys.forEach((input, i) => choices.ports({ input, at: (2 + (i + 0.5) * seat) / graph.height }));
     const width = rail + graph.width + 7;
-    const pair = canvas(width, 30, p => [0, 1].forEach(axis => {
+    const pair = canvas(width, 30, p => locked ? p.show(points && plural(points.length, "point"), 0, 0, width, 30, { fill: "glass", color: "cable" }) : [0, 1].forEach(axis => {
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);
       p.show(points?.[chosen][axis], axis * 138, 0, 131, 30, {
         type: `${key}.${chosen}.${axis}`, label: "XY"[axis], unit: "%", min: least, max: max(least, most),

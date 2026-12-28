@@ -1,5 +1,6 @@
-import { boolean, color, gp, input, node, number, output, setting, typeOf, type Pull, type Shade, type Vector2 } from "@gemma/core";
-import { shades } from "@gemma/core/internal.ts";
+import { boolean, color, gp, input, node, number, output, rgba, setting, typeOf, type Pull, type Shade, type Vector2 } from "@gemma/core";
+import { loose, shades } from "@gemma/core/internal.ts";
+import { traced } from "./board.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 
 const { split, join, read } = shades;
@@ -11,7 +12,7 @@ const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue,
 
 export default node({
   name: "Color",
-  settings: ({ color: first }) => ({ color: setting(color(), [1, 0.5, 0, 1]), alpha: setting(boolean(), !!first && first[3] < 1) }),
+  settings: ({ color: first }) => ({ color: setting(color(), rgba(1, 0.5, 0)), alpha: setting(boolean(), !!first && first[3] < 1) }),
   inputs({ color, alpha }) {
     const first = settings(split(color));
     return {
@@ -32,6 +33,7 @@ export default node({
       const across = (from.x + dx - half) / reach, up = (half - from.y - dy) / reach;
       return settings({ hue: (Math.atan2(up, across) / (2 * Math.PI) + 1) % 1, saturation: Math.min(1, Math.hypot(across, up)), value: 1 });
     };
+    const near = (pull: Pull) => pull.dx || pull.dy ? under({ ...pull, from: { x: spot[0], y: spot[1] } }) : { hue: hue ?? undefined, saturation: saturation ?? undefined };
     const typed = (part: keyof ReturnType<typeof settings> | "opacity") => ({ value }: Pull) => {
       const ink = read(value, color?.[3]), shade = settings(split(ink));
       return part === "opacity" ? ink[3] : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
@@ -40,14 +42,16 @@ export default node({
     const wired = (["hue", "saturation", "brightness", ...alpha ? ["opacity"] : []]).every(key => typeOf(key));
     return plate(
       canvas(252, side, p => {
+        const free = loose("brightness");
         p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: { hue: pull => under(pull).hue, saturation: pull => under(pull).saturation } });
         const full = hue === null || saturation === null ? null : gp.hex(join({ hue: hue / 360, saturation, value: 1 }));
-        if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full });
-        p.rect(strip, top - 2, 8, 2 * reach + 4, "hole");
+        if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full, cursor: "grab", onDrag: { hue: pull => near(pull).hue, saturation: pull => near(pull).saturation } });
+        p.rect(strip, top - 2, 8, 2 * reach + 4, { fill: "hole", opacity: free });
         p.rect(strip + 24, top - 2, 14, 2 * reach + 4, { fill: [full ?? "#828b8d", "#000000"], radius: 4 });
         p.rect(strip - 12, top - 12, 32, 2 * reach + 24, { cursor: "ns-resize", onDrag: { brightness: ({ from, dy }) => moved(1, from.y - top + dy, -1 / (2 * reach), { min: 0, max: 1 }) } });
-        if (brightness !== null) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", cursor: "ns-resize", onDrag: { brightness: ({ dy }) => moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) } }, () =>
+        if (brightness !== null) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", opacity: free, cursor: "ns-resize", onDrag: { brightness: ({ dy }) => moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) } }, () =>
           p.path([[strip - 6, top + 2 * reach * (1 - brightness)], [strip + 14, top + 2 * reach * (1 - brightness)]], { stroke: "bright", width: 3 }));
+        if (brightness !== null) traced(p, `M${strip + 21} ${top + 2 * reach * (1 - brightness)}h20`, 1 - free);
       }),
       row(
         canvas(166, bar, p => p.show(color, 0, 0, 166, bar, "glass")),

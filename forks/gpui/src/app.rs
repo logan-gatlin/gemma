@@ -966,6 +966,8 @@ enum PlatformOwnedDragState {
     RestoredInSourceWindow,
 }
 
+type CursorChoice = Rc<dyn Fn(CursorStyle, &Window, &mut App) -> CursorStyle>;
+
 /// Contains the state of the full application, and passed as a reference to a variety of callbacks.
 /// Other [Context] derefs to this type.
 /// You need a reference to an `App` to access the state of a [Entity].
@@ -1063,6 +1065,7 @@ pub struct App {
     pub(crate) window_update_stack: Vec<WindowUpdateEntry>,
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
+    pub(crate) cursor_choice: Option<CursorChoice>,
     pub(crate) reduce_motion: bool,
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
@@ -1182,6 +1185,7 @@ impl App {
                 quit_mode: QuitMode::default(),
                 quitting: false,
                 cursor_hide_mode: CursorHideMode::default(),
+                cursor_choice: None,
                 reduce_motion: false,
                 synced_animation_epoch,
                 power_mode,
@@ -1508,6 +1512,20 @@ impl App {
     /// to keyboard input.
     pub fn set_cursor_hide_mode(&mut self, mode: CursorHideMode) {
         self.cursor_hide_mode = mode;
+    }
+
+    /// Gives the pictures of [`CursorStyle::Picture`].
+    pub fn set_cursor_pictures(&mut self, pictures: crate::CursorPictures) {
+        crate::platform::set_cursor_pictures(pictures);
+    }
+
+    /// Lets a function choose the cursor that is shown for each cursor that elements ask for.
+    /// [`Window::refresh_cursor`] asks it again.
+    pub fn choose_cursor(
+        &mut self,
+        choose: impl Fn(CursorStyle, &Window, &mut App) -> CursorStyle + 'static,
+    ) {
+        self.cursor_choice = Some(Rc::new(choose));
     }
 
     /// Returns whether the cursor is currently visible according to the

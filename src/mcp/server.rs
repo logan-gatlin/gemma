@@ -1,0 +1,483 @@
+use super::{
+    docs, picture,
+    table::{Does, Table as _},
+    wire,
+};
+use crate::{editor::Tabs, release::VERSION};
+use serde_json::{Map, Value, json};
+use socket2::Socket;
+use std::{
+    collections::BTreeMap,
+    io::{BufRead as _, Write as _, stdin, stdout},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        mpsc::{Receiver, channel},
+    },
+    thread,
+};
+
+const NEW: &str = "2026-07-28";
+const OLD: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const META: &str = "io.modelcontextprotocol";
+const FRESH: u64 = 3_600_000;
+const LONGEST: usize = 24;
+const LEAST: u64 = 50;
+
+const BAD_MESSAGE: i32 = -32600;
+const NO_METHOD: i32 = -32601;
+const BAD_WORDS: i32 = -32602;
+const BAD_JSON: i32 = -32700;
+const OTHER_VERSION: i32 = -32022;
+
+const FIRST: &str = "Gemma is a node editor that is open on the user's screen. You sit beside them at the same table: you have a pointer of your own with your name on it, and they see what you do.
+
+- Begin with `call_me`: say your name and get your mark, the `as` of every other call. Then `look`: it says in text what the user sees. That is enough to find your way; `picture` and `film` are only for judging how something looks or moves.
+- Only one of you has control at a time, at first the user. A switch on their screen hands it over. While the user has it you may `look`, `find` and `point`; what you `do` goes into your queue, and the switch says “Claude wants to <task>”. So write `task` as a short, honest sentence (“count the button presses”).
+- `wait` for control. Meanwhile you can still `look` and change your queue. If control doesn't come, end your turn and tell the user that the switch in Gemma lets you go on. Never send a batch twice.
+- When control comes, `wait` tells what the user changed and which queued steps no longer fit. Put them right with `queue`, then `go`.
+- While you have control your steps are played before the user's eyes and their hands are off the project. `give_back` as soon as you are done or need an answer from them.
+- `point` at things when you explain them, and leave alone what you were not asked about.
+- `docs` has the pages of the website about writing nodes, with a link for every part. Give the user these links.";
+
+const WAIT: &str = "Wait until there is something for you: control comes to you, the user takes it back or changes what your queue builds on, or the given batch has ended. Your other calls go on meanwhile. Ends by itself after a while; then wait again or end your turn.";
+const CALL_ME: &str = "Take a seat: your name on your pointer as the user should read it, e.g. \"Claude\". Answers with your mark, the `as` of every other call. Once at the start of a conversation; with `as`, a new name for the pointer you have.";
+const MARK: &str = "Your mark, from `call_me`.";
+const CLOSED: &str = "Gemma was closed before it answered. The next call opens it again. `look` at what is there before you do anything again.";
+
+struct Call {
+    id: Value,
+    token: Option<Value>,
+    new: bool,
+    sent: bool,
+    beats: u64,
+}
+
+#[derive(Default)]
+struct Desk {
+    calls: BTreeMap<u64, Call>,
+    count: u64,
+    editor: Option<Arc<Socket>>,
+    patience: u64,
+}
+
+enum Post {
+    Order(u64, Value),
+    Back(u64),
+}
+
+#[derive(Clone, Default)]
+struct Server(Arc<Mutex<Desk>>);
+
+fn send(message: &Value) {
+    let mut line = message.to_string();
+    line.push('\n');
+    let mut out = stdout().lock();
+    let _ = out.write_all(line.as_bytes()).and_then(|()| out.flush());
+}
+
+fn answer(id: &Value, new: bool, mut result: Value) {
+    if new {
+        result["resultType"] = "complete".into();
+        result["_meta"] = json!({ format!("{META}/serverInfo"): own() });
+    }
+    send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+}
+
+fn refuse(id: &Value, code: i32, message: &str, data: Value) {
+    let mut error = json!({"code": code, "message": message});
+    if !data.is_null() {
+        error["data"] = data;
+    }
+    send(&json!({"jsonrpc": "2.0", "id": id, "error": error}));
+}
+
+fn own() -> Value {
+    json!({"name": "gemma", "title": "Gemma", "version": VERSION, "websiteUrl": docs::SITE})
+}
+
+fn said(text: &str, failed: bool) -> Value {
+    json!({"content": [{"type": "text", "text": text}], "isError": failed})
+}
+
+fn tools() -> Vec<Value> {
+    let tool = |name: &str, told: &str, schema: Value, does: Does| {
+        let changes = matches!(does, Does::Changes | Does::Queues);
+        json!({
+            "name": name,
+            "description": told,
+            "inputSchema": schema,
+            "annotations": {
+                "readOnlyHint": does == Does::Reads,
+                "destructiveHint": changes,
+                "openWorldHint": false
+            }
+        })
+    };
+    let seated = |mut schema: Value, needed: bool| {
+        schema["properties"]["as"] = json!({"type": "string", "description": MARK});
+        if needed {
+            let mut required = vec![json!("as")];
+            required.extend(schema["required"].as_array().into_iter().flatten().cloned());
+            schema["required"] = required.into();
+        }
+        schema
+    };
+    let wait = json!({
+        "type": "object",
+        "properties": {
+            "batch": {"type": "string", "description": "Ends also when this batch has ended, e.g. \"q3\"."}
+        },
+        "additionalProperties": false
+    });
+    let name = json!({
+        "type": "object",
+        "properties": {"name": {"type": "string", "maxLength": LONGEST}},
+        "required": ["name"],
+        "additionalProperties": false
+    });
+    let table = Tabs::tools().into_iter();
+    let table = table.map(|own| {
+        tool(
+            own.name,
+            own.description,
+            seated(own.schema, true),
+            own.does,
+        )
+    });
+    let door = [
+        tool("call_me", CALL_ME, seated(name, false), Does::Shows),
+        tool("wait", WAIT, seated(wait, true), Does::Reads),
+        tool("docs", docs::TOLD, docs::schema(), Does::Reads),
+        tool(
+            "picture",
+            picture::PICTURE,
+            picture::schema(false),
+            Does::Reads,
+        ),
+        tool("film", picture::FILM, picture::schema(true), Does::Reads),
+    ];
+    table.chain(door).collect()
+}
+
+fn takes(schema: &Value) -> String {
+    let empty = Map::new();
+    let known = schema["properties"].as_object().unwrap_or(&empty);
+    let needed = schema["required"].as_array();
+    let known = known.keys().map(|key| {
+        let needed = needed.is_some_and(|needed| needed.iter().any(|own| own == key));
+        format!("`{key}`{}", if needed { "" } else { " (can be left out)" })
+    });
+    let known: Vec<_> = known.collect();
+    match known.is_empty() {
+        true => "It takes nothing.".into(),
+        false => format!("It takes {}.", known.join(", ")),
+    }
+}
+
+fn wrong(name: &str, schema: &Value, with: &mut Value) -> Option<String> {
+    if with.is_null() {
+        *with = json!({});
+    }
+    let Some(with) = with.as_object_mut() else {
+        return Some(format!("The arguments of `{name}` must be an object."));
+    };
+    with.retain(|_, value| !value.is_null() && value != "");
+    let trouble = with.iter().find_map(|(key, value)| {
+        let Some(wanted) = schema["properties"].get(key) else {
+            return Some(format!("`{name}` has no `{key}`."));
+        };
+        let kind = wanted["type"].as_str()?;
+        let (fits, said) = match kind {
+            "string" => (value.is_string(), "a text"),
+            "number" => (value.is_number(), "a number"),
+            "array" => (value.is_array(), "a list"),
+            _ => return None,
+        };
+        if !fits {
+            return Some(format!("`{key}` must be {said}, not {value}."));
+        }
+        let number = value.as_f64();
+        let least = wanted["minimum"].as_f64().zip(number);
+        let most = wanted["maximum"].as_f64().zip(number);
+        let out = least.is_some_and(|(least, own)| own < least)
+            || most.is_some_and(|(most, own)| own > most);
+        let (least, most) = (&wanted["minimum"], &wanted["maximum"]);
+        out.then(|| format!("`{key}` must be from {least} to {most}, not {value}."))
+    });
+    let lacks = || {
+        let mut needed = schema["required"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str);
+        let key = needed.find(|key| !with.contains_key(*key))?;
+        Some(match key {
+            "as" => format!("`{name}` needs `as`, your mark. `call_me` gives you one."),
+            _ => format!("`{name}` needs `{key}`."),
+        })
+    };
+    let trouble = trouble.or_else(lacks)?;
+    Some(format!("{trouble} {}", takes(schema)))
+}
+
+fn patience(client: &Value) -> u64 {
+    let name = client["name"].as_str().unwrap_or_default();
+    if name.starts_with("claude-code") {
+        3600
+    } else if name.starts_with("codex") {
+        270
+    } else {
+        LEAST
+    }
+}
+
+impl Server {
+    fn desk(&self) -> MutexGuard<'_, Desk> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn editor(&self) -> Result<Arc<Socket>, String> {
+        if let Some(editor) = &self.desk().editor {
+            return Ok(editor.clone());
+        }
+        let editor = Arc::new(wire::reach()?);
+        self.desk().editor = Some(editor.clone());
+        let (server, hears) = (self.clone(), editor.clone());
+        thread::spawn(move || {
+            wire::lines(&hears, |told| server.hear(&told));
+            server.lost();
+        });
+        Ok(editor)
+    }
+
+    fn lost(&self) {
+        let mut desk = self.desk();
+        desk.editor = None;
+        let gone = desk.calls.extract_if(.., |_, call| call.sent);
+        for (_, call) in gone.collect::<Vec<_>>() {
+            answer(&call.id, call.new, said(CLOSED, true));
+        }
+    }
+
+    fn hear(&self, told: &Value) {
+        let Some(at) = told["call"].as_u64() else {
+            return;
+        };
+        let mut desk = self.desk();
+        if let Some(waits) = told["waits"].as_str() {
+            if let Some(call) = desk.calls.get_mut(&at)
+                && let Some(token) = &call.token
+            {
+                call.beats += 1;
+                let beat =
+                    json!({"progressToken": token, "progress": call.beats, "message": waits});
+                send(
+                    &json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": beat}),
+                );
+            }
+            return;
+        }
+        let Some(call) = desk.calls.remove(&at) else {
+            return;
+        };
+        drop(desk);
+        let result =
+            match told["failed"].as_str() {
+                Some(why) => said(why, true),
+                None => {
+                    let content = told["said"].as_array().into_iter().flatten();
+                    let content = content.map(|part| match part["picture"].as_str() {
+                    Some(data) => {
+                        let kind = if data.starts_with("/9j/") { "jpeg" } else { "png" };
+                        json!({"type": "image", "data": data, "mimeType": format!("image/{kind}")})
+                    }
+                    None => json!({"type": "text", "text": part["text"]}),
+                });
+                    json!({"content": content.collect::<Vec<_>>(), "isError": false})
+                }
+            };
+        answer(&call.id, call.new, result);
+    }
+
+    fn carry(&self, posts: &Receiver<Post>) {
+        for post in posts {
+            match post {
+                Post::Order(at, order) => {
+                    let sent = self.sends(at, &order);
+                    if let Err(why) = sent
+                        && let Some(call) = self.desk().calls.remove(&at)
+                    {
+                        answer(&call.id, call.new, said(&why, true));
+                    }
+                }
+                Post::Back(at) => {
+                    let editor = self.desk().editor.clone();
+                    if let Some(editor) = editor {
+                        let _ = wire::say(&editor, &json!({ "back": at }));
+                    }
+                }
+            }
+        }
+    }
+
+    fn sends(&self, at: u64, order: &Value) -> Result<(), String> {
+        if !self.desk().calls.contains_key(&at) {
+            return Ok(());
+        }
+        let editor = self.editor()?;
+        match self.desk().calls.get_mut(&at) {
+            Some(call) => call.sent = true,
+            None => return Ok(()),
+        }
+        wire::say(&editor, order).map_err(|_| CLOSED.into())
+    }
+
+    fn back(&self, id: &Value) -> Option<Post> {
+        let mut desk = self.desk();
+        let at = desk.calls.iter().find(|(_, call)| call.id == *id);
+        let at = at.map(|(at, _)| *at)?;
+        desk.calls.remove(&at);
+        Some(Post::Back(at))
+    }
+
+    fn order(&self, call: Call, tool: &str, mut with: Value, patience: u64) -> Post {
+        let own = with
+            .as_object_mut()
+            .and_then(|with| with.shift_remove("as"));
+        let mut desk = self.desk();
+        desk.count += 1;
+        let at = desk.count;
+        desk.calls.insert(at, call);
+        let mut order = json!({"call": at, "tool": tool, "with": with});
+        if let Some(own) = own {
+            order["as"] = own;
+        }
+        if tool == "wait" {
+            order["patience"] = patience.into();
+        }
+        Post::Order(at, order)
+    }
+}
+
+pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
+    match words.next().as_deref() {
+        None => serve(),
+        Some(word) if wire::starts(word) => return wire::start(),
+        Some(_) => {
+            eprintln!("Usage: gemma mcp");
+            return 2;
+        }
+    }
+    0
+}
+
+fn serve() {
+    let server = Server::default();
+    let (post, posts) = channel();
+    let carrier = server.clone();
+    thread::spawn(move || carrier.carry(&posts));
+    for line in stdin().lock().lines().map_while(Result::ok) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            refuse(&Value::Null, BAD_JSON, "This is not JSON.", Value::Null);
+            continue;
+        };
+        let Some(method) = message["method"].as_str() else {
+            if message["result"].is_null() && message["error"].is_null() {
+                refuse(
+                    &message["id"],
+                    BAD_MESSAGE,
+                    "This is no request.",
+                    Value::Null,
+                );
+            }
+            continue;
+        };
+        let words = &message["params"];
+        let Some(id) = message.get("id") else {
+            if method == "notifications/cancelled"
+                && let Some(back) = server.back(&words["requestId"])
+            {
+                let _ = post.send(back);
+            }
+            continue;
+        };
+        let meta = |key: &str| words["_meta"].get(format!("{META}/{key}"));
+        let version = meta("protocolVersion").and_then(Value::as_str);
+        let new = version.is_some();
+        if let Some(version) = version.filter(|version| *version != NEW) {
+            let known = json!({"supported": [NEW], "requested": version});
+            refuse(id, OTHER_VERSION, "Unsupported protocol version", known);
+            continue;
+        }
+        if new && meta("clientCapabilities").is_none() {
+            refuse(
+                id,
+                BAD_WORDS,
+                "clientCapabilities is missing in _meta.",
+                Value::Null,
+            );
+            continue;
+        }
+        let can = json!({"tools": {}});
+        match method {
+            "initialize" => {
+                server.desk().patience = patience(&words["clientInfo"]);
+                let asked = words["protocolVersion"].as_str().unwrap_or_default();
+                let version = if OLD.contains(&asked) { asked } else { OLD[0] };
+                let hello = json!({"protocolVersion": version, "capabilities": can, "serverInfo": own(), "instructions": FIRST});
+                answer(id, false, hello);
+            }
+            "server/discover" if new => {
+                let hello = json!({"supportedVersions": [NEW], "capabilities": can, "instructions": FIRST, "ttlMs": FRESH, "cacheScope": "public"});
+                answer(id, true, hello);
+            }
+            "ping" => answer(id, new, json!({})),
+            "tools/list" => {
+                let mut list = json!({ "tools": tools() });
+                if new {
+                    list["ttlMs"] = FRESH.into();
+                    list["cacheScope"] = "public".into();
+                }
+                answer(id, new, list);
+            }
+            "tools/call" => {
+                let tool = words["name"].as_str().unwrap_or_default();
+                let own = tools().into_iter().find(|own| own["name"] == tool);
+                let Some(own) = own else {
+                    let why = format!("There is no tool called {tool}.");
+                    refuse(id, BAD_WORDS, &why, Value::Null);
+                    continue;
+                };
+                let mut with = words["arguments"].clone();
+                if let Some(why) = wrong(tool, &own["inputSchema"], &mut with) {
+                    answer(id, new, said(&why, true));
+                } else if tool == "docs" {
+                    let told = docs::answer(&with);
+                    let failed = told.is_err();
+                    answer(id, new, said(&told.unwrap_or_else(|why| why), failed));
+                } else {
+                    let patience = match meta("clientInfo") {
+                        Some(client) => patience(client),
+                        None => server.desk().patience.max(LEAST),
+                    };
+                    let call = Call {
+                        id: id.clone(),
+                        token: words["_meta"].get("progressToken").cloned(),
+                        new,
+                        sent: false,
+                        beats: 0,
+                    };
+                    let _ = post.send(server.order(call, tool, with, patience));
+                }
+            }
+            _ => refuse(
+                id,
+                NO_METHOD,
+                &format!("There is no method called {method}."),
+                Value::Null,
+            ),
+        }
+    }
+}

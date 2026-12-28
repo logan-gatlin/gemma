@@ -131,7 +131,7 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
       return [...move, by.position[2]];
     } };
     p.path([a, b], { stroke: "steel", width: 3 });
-    handle(p, b, { onDrag, dot: typeOf("move") ? "cable" : "bright" });
+    handle(p, b, { onDrag });
   });
 }
 

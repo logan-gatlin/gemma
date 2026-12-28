@@ -122,7 +122,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     read?.add(name);
     if (Object.hasOwn(types, name)) {
       if (!asked && watch.node?.display && !watch.node.step.wired.has(name)) return;
-      return types[name].literal === null ? undefined : named(types[name]);
+      return types[name].literal === null ? undefined : asked?.trial?.[name] ?? named(types[name]);
     }
     if (name.startsWith("channel:")) return api.onAir(name);
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
@@ -369,7 +369,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     let first: Ports;
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
-      declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
+      declares, first, fixedSettings: typeof settings !== "function", known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
       execute, display, accent, saves, ahead, whole,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
@@ -510,11 +510,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
     }
     for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
-    const texts = ["description", "icon", "category"].filter(key => {
-      const kind = own(slots, key)?.kind, { type, address } = kind?.optional ?? kind ?? {};
-      return type === "string" && address === undefined;
-    });
-    return { channels: channels.length ? Object.fromEntries(channels) : undefined, texts: texts.length ? texts : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
+    return { channels: channels.length ? Object.fromEntries(channels) : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 
   function resolveInputs(kind: string, saved: Config, names: readonly string[] = [], open: readonly string[] = [], given: Table<Kind> = {}) {
@@ -558,16 +554,92 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     return first ? others.length ? core.union(first, ...others) : first : literal(null);
   }
 
-  function resolveOutputs({ declares }: Def, config: Config, types: Table<Kind>, names: Table<readonly string[]>, feedback = false) {
-    const read = new Set<string>(), slots = within({ types: freezeTree(types), def: { names }, read }, () => declares.outputs(freezeTree(config)));
+  function outputsOf({ declares }: Def, facts: Facts, config: Config, read: Set<string>, consulted?: (key?: PropertyKey) => void) {
+    const groups = Object.keys(facts.def.names), values = new Proxy(config, {
+      get(values, key) {
+        consulted?.(key);
+        if (typeof key === "string") {
+          for (const name of groups) if (key.startsWith(name)) read.add(name);
+        }
+        return Reflect.get(values, key);
+      },
+      has(values, key) { consulted?.(key); return Reflect.has(values, key); },
+      getOwnPropertyDescriptor(values, key) { consulted?.(key); return Reflect.getOwnPropertyDescriptor(values, key); },
+      ownKeys(values) {
+        consulted?.();
+        for (const name of groups) read.add(name);
+        return Reflect.ownKeys(values);
+      },
+    });
+    return within({ ...facts, read }, () => declares.outputs(values));
+  }
+
+  function resolveOutputs(def: Def, config: Config, types: Table<Kind>, names: Table<readonly string[]>, feedback = false) {
+    const read = new Set<string>(), slots = outputsOf(def, { types: freezeTree(types), def: { names } }, freezeTree(config), read);
     for (const key of Object.keys(slots)) if (Object.hasOwn(names, key)) fail("outputs." + key, "a group of inputs has this name");
     return {
       outputs: mapRecord(slots, "outputs", ({ kind }) => feedback ? feedbackShape(bare(kind)) : bare(kind)),
       labels: Object.fromEntries(Object.entries(slots).map(([key, { label }]) => [key, print(key, label)])),
       words: Object.fromEntries(Object.entries(slots).filter(([, { words }]) => words).map(([key, { words }]) => [key, words])),
       asked: [...read],
+      missing: Object.keys(slots).filter(key => slots[key].kind === ANY),
     };
   }
 
-  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, plugged, kindOf, saidKind, within, shape, doubtful, judged };
+  const RUNS = 400, BRIEF = 100;
+  function couldGive(kind: string, saved: Config, names: readonly string[], types: Table<Kind>, [ways, deciding]: readonly [Table<readonly Table<Kind>[]>, readonly string[] | null]) {
+    const def = definitions.get(kind) ?? fail(kind, "unknown node kind");
+    return watch.limit(() => {
+      const found: Record<string, Map<string, Kind>> = {}, known = new Map<string, Now>();
+      let left = RUNS, missing = false;
+      const absent = () => { missing = true; };
+      const settings = new Set<string>();
+      let allSettings = false;
+      const consulted = (key?: PropertyKey) => {
+        if (typeof key === "string") settings.add(key);
+        else allSettings = true;
+      };
+      const usesValues = () => def.heard.types.size > 0 && (allSettings || [...settings].some(key => !def.fixedSettings || !Object.hasOwn(def.first.settings, key)));
+      const explore = (more: Table<Kind>, open: readonly string[], first?: readonly string[] | null): boolean => {
+        const read = new Set(first);
+        if (!first) try {
+          const given = { ...types, ...more }, all = [...new Set([...names, ...Object.keys(more)])];
+          const trial: Record<string, Kind> = Object.create(null);
+          for (const [name, kind] of Object.entries(more)) if (kind.fields && !Object.keys(kind.fields).length) {
+            const fields = new Proxy(kind.fields, {
+              get(_, key) { if (typeof key === "string" && key !== "toJSON") absent(); },
+              has() { absent(); return false; },
+              getOwnPropertyDescriptor() { absent(); return undefined; },
+            });
+            trial[name] = { ...named(kind), fields };
+          }
+          const run = () => {
+            const heard = usesValues() ? [...def.heard.types] : [];
+            const about = heard.length && Object.entries(given).filter(([name]) => heard.some(part => name.startsWith(part)));
+            const key = JSON.stringify([all, about]), now = known.get(key) ?? declared(def, saved, all, given);
+            known.set(key, now);
+            try { return outputsOf(def, { ...now.facts, types: given, trial }, now.values, read, consulted); } catch { return {}; }
+          };
+          const before = usesValues();
+          let made = run();
+          if (!before && usesValues()) made = run();
+          if (Object.keys(more).length) for (const [key, { kind }] of Object.entries(made)) {
+            const plain = bare(kind);
+            (found[key] ??= new Map()).set(JSON.stringify(plain), plain);
+          }
+        } catch {}
+        if (missing) return false;
+        const asked = open.filter(name => read.has(name));
+        if (asked.reduce((runs, name) => runs * ways[name].length, 1) > left--) return false;
+        return asked.every(name => {
+          open = open.filter(other => other !== name);
+          return ways[name].every(way => explore({ ...more, ...way }, open));
+        });
+      };
+      const kinds = explore({}, Object.keys(ways), deciding) ? mapRecord(found, "outputs", kinds => [...kinds.values()]) : null;
+      return { kinds, read: allSettings ? null : [...new Set([...settings, ...def.heard.values])] };
+    }, BRIEF);
+  }
+
+  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf, saidKind, within, shape, doubtful, judged };
 };

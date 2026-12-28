@@ -1,3 +1,4 @@
+export { measure, readings, type Pass } from "./r128.ts";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Press, Pull, Shade } from "./face.ts";
@@ -62,7 +63,7 @@ export function asClock<T extends object>(options: T): T {
 }
 
 export function momentOf(given: { readonly time?: number | null }) {
-  return given.time === undefined ? performance.now() / 1000 : given.time;
+  return given.time === undefined ? elapsed() : given.time;
 }
 export function wrapped(position: number, length: number): number;
 export function wrapped(position: number | null, length: number | null, loop?: boolean | null): number | null;
@@ -147,10 +148,14 @@ interface Tools {
   nodeId(): string;
   cabled(output: string): boolean;
   plugged(input: string): boolean;
+  sourceTitle(input: string): string | undefined;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
   soundFile(path: string): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number): Float32Array | null }) | null;
   openFilm(path: string): Film | null;
+  connection(address: string): number;
+  elapsed(): number;
+  deliver(batch: string, rows: readonly Table<unknown>[]): void;
   period(): number;
   simulated(): number;
   densityOfPage(): number;
@@ -163,6 +168,7 @@ interface Tools {
   recorded(): unknown;
   record(make: () => unknown): void;
   again(): boolean;
+  runOnPress(): void;
   response(every?: number): { readonly issue?: string; readonly charset?: string };
   warn(words: string): void;
   report(values: Table<unknown>): void;
@@ -178,10 +184,14 @@ export const raw = tool("raw");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
 export const plugged = tool("plugged");
+export const sourceTitle = tool("sourceTitle");
 export const soundKey = tool("soundKey");
 export const soundSpan = tool("soundSpan");
 export const soundFile = tool("soundFile");
 export const openFilm = tool("openFilm");
+export const connection = tool("connection");
+export const elapsed = tool("elapsed");
+export const deliver = tool("deliver");
 export const period = tool("period");
 export const simulated = tool("simulated");
 export const monitor = tool("monitor");
@@ -194,6 +204,7 @@ export const saver = tool("saver");
 export const recorded = tool("recorded");
 export const record = tool("record");
 export const again = tool("again");
+export const runOnPress = tool("runOnPress");
 export const response = tool("response");
 export const warn = tool("warn");
 export const report = tool("report");
@@ -421,6 +432,10 @@ export function stays(key: string, value: number, low: number, high: number): bo
 
 export function grid(p: object, left: number, top: number, right: number, bottom: number, columns?: number, rows?: number) {
   toolkit().grid(p, left, top, right, bottom, columns, rows);
+}
+
+export function loose(...names: readonly string[]): number {
+  return toolkit().loose(names);
 }
 
 export function recordKey(port: string, x: number, y: number, on: boolean, down: boolean): Box {

@@ -1,10 +1,10 @@
 type Dial = { readonly side: number; readonly rim: number; readonly disc: number };
-type Wired = Partial<Record<keyof Shade, boolean>>;
+interface Ties { readonly hue?: number; readonly saturation?: number; readonly whole?: number }
 type Pull = Pick<Hand, "from" | "taken" | "settled">;
 interface Swatch extends Size { readonly code: number; readonly free: boolean }
 interface Coded extends Size { readonly color?: Color | null; readonly opens?: boolean; readonly connected?: boolean; readonly path?: Path }
 const colors = (() => {
-  const sized = (side: number, rim: number): Dial => ({ side, rim, disc: side - 2 * rim }), large = sized(188, 16), { rim, disc, side } = large, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7, knob = 9.5;
+  const sized = (side: number, rim: number): Dial => ({ side, rim, disc: side - 2 * rim }), large = sized(188, 16), { rim, disc, side } = large, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7, knob = 9.5, veil = "#0d1417a6";
   const { linear } = gp, { min, max, hypot, PI } = Math, unit = (n: number) => max(0, min(1, n));
 
   const { split, join, read } = current().shades;
@@ -82,10 +82,13 @@ const colors = (() => {
     return made;
   }
 
-  function dialFace(color: Shade | null, wired: Wired = {}, size = large, handle = true): Element {
+  function dialFace(color: Shade | null, { hue = 0, saturation = 0, whole = 0 }: Ties = {}, size = large, handle = true): Element {
     const { side, rim, disc } = size, middle = side / 2, reach = disc / 2;
-    const layer = (paint: (p: Tools) => void) => instruments.face(side, side, paint).absolute().inset(0);
-    return gp.div().relative().size(side)
+    const layer = (paint: (p: Tools) => void, opacity = 1) => {
+      const face = instruments.face(side, side, paint).absolute().inset(0);
+      return opacity < 1 ? face.opacity(opacity) : face;
+    };
+    const dial = gp.div().relative().size(side)
       .child(layer(({ draw }) => {
         const ring = (inset: number, fill: Paint, look?: { readonly shadow: Shadow }) => draw.circle(middle, middle, middle - inset, { fill, ...look });
         ring(0, linear("#43474a", "#ffffff"), { shadow: { y: 2, blur: 2, color: "#00000070" } });
@@ -95,33 +98,33 @@ const colors = (() => {
         ring(rim * 11 / 16, linear("#080b0b", "#757d81"));
         ring(rim - 1, "#0b1012");
       }))
-      .child(rainbow(size))
-      .child(layer(({ draw, line, head }) => {
-        if (!color) return;
-        const { mint, ivory } = instruments, around = (r: number) => r > 0 ? gp.oval([middle, middle], r) : "";
-        const angle = -2 * PI * color.hue, [c, s] = wayOf(color), sight = spotOf(color, size), out = color.saturation * reach, end = reach - slot;
-        const spot = (along: number, across: number) => `${middle + along * c - across * s} ${middle + along * s + across * c}`;
-        const lane = wired.hue === wired.saturation ? "" : wired.saturation ? around(out + slot) + around(out - slot)
-          : `M${spot(0, -slot)}L${spot(end, -slot)}A${slot} ${slot} 0 0 1 ${spot(end, slot)}L${spot(0, slot)}A${slot} ${slot} 0 0 1 ${spot(0, -slot)}Z`;
-        if (wired.hue || wired.saturation) draw.path(around(reach) + lane, { fill: "#0d1417c4" });
-        if (wired.hue && wired.saturation) {
-          line(middle, middle, middle + c * reach, middle + s * reach, mint, 1.4);
-          draw.circle(middle, middle, out, { stroke: mint, strokeWidth: 1.4 });
-          return draw.circle(...sight, 5, { fill: gp.hex(join(color)), stroke: mint, strokeWidth: 2 });
-        }
-        if (lane) {
-          draw.path(lane, { stroke: "#0b1012", strokeWidth: 1.6 });
-          if (wired.hue) for (let i = 0; i <= 10; i++) for (const side of [1, -1])
-            draw.path(`M${spot(end * i / 10, side * (slot + 3))}L${spot(end * i / 10, side * (slot + (i % 5 ? 6 : 9)))}`, { stroke: instruments.low, strokeWidth: 1.2 });
-          for (const side of [1, -1]) head(sight[0] + side * 13 * (wired.hue ? c : -s), sight[1] + side * 13 * (wired.hue ? s : c), angle + (side < 0 ? PI : 0) + (wired.hue ? 0 : PI / 2), ivory);
-        }
-        if (!handle) return;
+      .child(rainbow(size));
+    if (color) {
+      const around = (r: number) => r > 0 ? gp.oval([middle, middle], r) : "";
+      const angle = -2 * PI * color.hue, [c, s] = wayOf(color), sight = spotOf(color, size), end = reach - slot, out = color.saturation * reach;
+      const spot = (along: number, across: number) => `${middle + along * c - across * s} ${middle + along * s + across * c}`;
+      const lane = (path: string, [x, y]: Vector2, turn: number, ticks: string) => ({ draw, head }: Tools) => {
+        draw.path(around(reach) + path, { fill: veil });
+        draw.path(path, { stroke: "#0b1012", strokeWidth: 1.6 });
+        if (ticks) draw.path(ticks, { stroke: instruments.low, strokeWidth: 1.2 });
+        for (const side of [1, -1]) head(sight[0] + side * 13 * x, sight[1] + side * 13 * y, turn + (side < 0 ? PI : 0), instruments.ivory);
+      };
+      const ruler = Array.from({ length: 11 }, (_, i) => [1, -1].map(side => `M${spot(end * i / 10, side * (slot + 3))}L${spot(end * i / 10, side * (slot + (i % 5 ? 6 : 9)))}`).join("")).join("");
+      if (hue) dial.child(layer(lane(`M${spot(0, -slot)}L${spot(end, -slot)}A${slot} ${slot} 0 0 1 ${spot(end, slot)}L${spot(0, slot)}A${slot} ${slot} 0 0 1 ${spot(0, -slot)}Z`, [c, s], angle, ruler), hue));
+      if (saturation) dial.child(layer(lane(around(out + slot) + around(out - slot), [-s, c], angle + PI / 2, ""), saturation));
+      if (handle && whole < 1) dial.child(layer(({ draw }) => {
         const ring = (inset: number, fill: Paint, look?: { readonly shadow: Shadow }) => draw.circle(...sight, knob - inset, { fill, ...look });
         ring(0, "#15191b", { shadow: { y: 2.6, blur: 2.4, color: "#030507d9" } });
         ring(1, linear("#ffffff", "#83898a"));
         ring(3, linear("#111717", "#545e5d"));
         ring(4.5, gp.hex(join(color)));
-      }));
+      }, 1 - whole));
+    }
+    if (whole) dial.child(layer(({ draw, mark }) => {
+      draw.circle(middle, middle, reach, { fill: veil });
+      if (color && handle) mark(...spotOf(color, size), 0, 0);
+    }, whole));
+    return dial;
   }
 
   function stripFace(color: Shade | null, wired?: boolean): Element {
@@ -129,7 +132,7 @@ const colors = (() => {
       const { draw } = p;
       draw.rect(35, rim - 2, 16, disc + 4, { radius: 4, fill: linear("#0c1013", "#3e4648"), shadow: { y: 1, blur: 0.4, color: "#ffffffcc" } });
       draw.rect(37, rim, 12, disc, { radius: 2, fill: linear(color ? gp.hex(join({ ...color, value: 1 })) : "#828b8d", "#000000") });
-      if (wired) return instruments.gauge(p, 8, rim - 2, 24, disc + 4, color?.value ?? 0);
+      if (wired) return instruments.gauge(p, 8, rim - 2, 24, disc + 4, color && color.value);
       draw.rect(13, rim, 6, disc, { radius: 3, fill: linear("#0b1011", "#353c3e"), shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
       for (let i = 0; i <= 10; i++) draw.rect(25, rim + disc * i / 10 - 0.5, i % 5 ? 3 : 6, 1, { fill: i % 5 ? "#656d6f" : instruments.ink });
       if (!color) return;
@@ -147,11 +150,10 @@ const colors = (() => {
     const travel = span - 2 * end, long = high - low, at = taken([end + travel * unit((held - low) / long), from.y], thumb / 2);
     return at && max(low, min(high, settled(low + long * (at[0] - end) / travel, long / travel, stops)));
   };
-  type Slider = [number, (draw: Paper, x: number, y: number, width: number, height: number) => void, { width?: number; off?: boolean; wired?: boolean; middle?: number }?];
-  function slider(share: number, ground: Slider[1], { width: span = width, off = false, wired = false, middle }: Slider[2] = {}): Element {
+  type Slider = [number, (draw: Paper, x: number, y: number, width: number, height: number) => void, { width?: number; off?: boolean }?];
+  function slider(share: number, ground: Slider[1], { width: span = width, off = false }: Slider[2] = {}): Element {
     const travel = span - 2 * end;
     return instruments.face(span, 40, p => {
-      if (wired) return instruments.gauge(p, end - 2, 11, travel + 4, 17, share, middle);
       const { draw, line } = p, left = end + travel * unit(share) - thumb / 2;
       draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: linear("#6e7678", "#ffffff") });
       draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
@@ -167,6 +169,7 @@ const colors = (() => {
       draw.rect(left + 8.5, 6, 3, 25.5, { fill: instruments.ivory });
     }).cursor("ew-resize");
   }
+  const level = (share: number | null, width: number, middle = 0) => instruments.face(width, 40, p => instruments.gauge(p, end - 2, 11, width - 2 * end + 4, 17, share === null ? null : unit(share), middle));
   const opacity = ([r, g, b, alpha]: Color, options: Slider[2] = {}): Element => slider(alpha, (draw, ...room) => {
     const tint = options.off ? "#828b8d" : gp.hex([r, g, b]);
     draw.checks(...room, 6);
@@ -193,11 +196,11 @@ const colors = (() => {
   }
 
   const place = <B extends Box>(box: B, left: number, top: number) => box.absolute().left(left).top(top);
-  function mixing(color: Shade | null, drag: (part: string) => Press | Sets | Off, wired: Wired = {}): [Element, Element] {
-    const held = (part: string, cursor: string, locked: boolean | undefined, face: Element) => face.cursor(cursor).onDrag(!locked && drag(part));
+  function mixing(color: Shade | null, drag: (part: string) => Press | Sets | Off, wired = false, name = ""): [Element, Element] {
+    const held = (part: string, cursor: string, face: Element) => face.cursor(cursor).onDrag(!wired && drag(part)), bar = (wired: boolean) => () => stripFace(color, wired).size(strip, side);
     return [
-      held("wheel", "crosshair", wired.hue && wired.saturation, dialFace(color, wired)),
-      held("value", "ns-resize", wired.value, stripFace(color, wired.value).size(strip, side)),
+      held("wheel", "crosshair", dialFace(color, { whole: name ? instruments.cabled(name, wired) : 0 })),
+      held("value", "ns-resize", instruments.swapped(name, wired, bar(false), bar(true))),
     ];
   }
 
@@ -241,5 +244,5 @@ const colors = (() => {
     return connected ? box.locked() : box;
   }
 
-  return { side, gap, strip, box, mixing, read, split, turn, palette, slider, railOf, dial: dialFace };
+  return { side, gap, strip, box, mixing, read, split, turn, palette, slider, level, railOf, dial: dialFace };
 })();

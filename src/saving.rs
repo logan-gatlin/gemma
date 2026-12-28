@@ -9,7 +9,7 @@ use exr::{
     prelude::f16,
 };
 use gemma::{
-    Interrupt, Picture, project,
+    FrameRate, Interrupt, Picture, project,
     sound::{RATE, Sample},
 };
 use gemma_shared::{Wary, calm, system, watch};
@@ -215,8 +215,8 @@ fn leader((width, height): (u32, u32), audio: bool) -> Vec<u8> {
     .concat()
 }
 
-fn block(track: u8, at: u64, pace: u32, size: usize) -> Vec<u8> {
-    let at = u128::from(at) * 1_000_000_000 / u128::from(pace);
+fn block(track: u8, at: u64, pace: FrameRate, size: usize) -> Vec<u8> {
+    let at = u128::from(at) * u128::from(pace.1) * 1_000_000_000 / u128::from(pace.0);
     let at = element(b"\xe7", &(at as u64).to_be_bytes());
     let block = [
         &b"\xa3"[..],
@@ -500,7 +500,7 @@ fn effort((width, height): (u32, u32), live: bool) -> &'static str {
 
 #[derive(Clone, Copy)]
 pub struct FilmFormat {
-    pub fps: u32,
+    pub fps: FrameRate,
     pub size: Option<(u32, u32)>,
     pub audio: bool,
     pub live: bool,
@@ -571,19 +571,22 @@ impl Recorder {
         }
         let effort = effort((width, height), live);
         let sound = if audio { "-c:a aac -b:a 320k" } else { "-an" };
+        let FrameRate(num, den) = fps;
         let timing = if live {
             "-fps_mode vfr".to_owned()
         } else {
-            let (mut a, mut b) = (RATE, fps);
+            let (mut a, mut b) = (RATE, num);
             while b != 0 {
                 (a, b) = (b, a % b);
             }
-            let scale = RATE / a * fps;
-            format!("-fps_mode cfr -r {fps} -movie_timescale {RATE} -video_track_timescale {scale}")
+            let scale = RATE / a * num;
+            format!(
+                "-fps_mode cfr -r {num}/{den} -movie_timescale {RATE} -video_track_timescale {scale}"
+            )
         };
         let codec = format!(
             "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-            {timing} -enc_time_base:v 1:{fps} -c:v libx264 {effort} -crf 14 \
+            {timing} -enc_time_base:v {den}:{num} -c:v libx264 {effort} -crf 14 \
             {sound} -max_muxing_queue_size 4096 -flush_packets 1 \
             -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f mp4",
         );
@@ -604,7 +607,7 @@ impl Recorder {
         early.rewind()?;
         let (mut at, mut sound) = (0, Vec::new());
         while (&mut early).take(1 << 16).read_to_end(&mut sound)? > 0 {
-            maker.feed(&block(2, at, RATE, sound.len()))?;
+            maker.feed(&block(2, at, RATE.into(), sound.len()))?;
             maker.feed(&sound)?;
             at += sound.len() as u64 / SAMPLE as u64;
             sound.clear();
@@ -651,7 +654,10 @@ impl Recorder {
     }
 
     pub fn hold(&mut self) -> Result<(), Failure> {
-        if self.fresh || !self.film.live || self.ticks >= self.fed + self.film.fps / STILL {
+        if self.fresh
+            || !self.film.live
+            || self.ticks >= self.fed + self.film.fps.0 / self.film.fps.1 / STILL
+        {
             self.show(self.ticks)?;
         }
         self.ticks += 1;
@@ -679,7 +685,7 @@ impl Recorder {
         match &mut self.camera {
             Some((camera, _)) => {
                 let at = self.heard as u64;
-                camera.feed(&block(2, at, RATE, sound.len()))?;
+                camera.feed(&block(2, at, RATE.into(), sound.len()))?;
                 camera.feed(&sound)?;
             }
             None => Wary(self.early.as_mut().ok_or("This film has no sound track.")?)
@@ -700,7 +706,7 @@ impl Recorder {
         let camera = self.camera.take();
         let (camera, _) = camera.ok_or("The node gives no picture in this time.")?;
         camera.finish()?;
-        let pictures = f64::from(self.ticks) / f64::from(self.film.fps);
+        let pictures = self.film.fps.seconds(self.ticks);
         let lasts = if self.film.live || self.silent {
             end.unwrap_or(pictures)
         } else {
@@ -966,7 +972,7 @@ mod tests {
     fn an_unfinished_film_ends_the_sound_with_its_last_picture() {
         let folder = tempfile::tempdir().unwrap();
         let film = FilmFormat {
-            fps: 60,
+            fps: FrameRate::default(),
             size: None,
             audio: true,
             live: false,
@@ -998,7 +1004,7 @@ mod tests {
         for (heard, killed) in [(true, false), (false, false), (true, true)] {
             let folder = tempfile::tempdir().unwrap();
             let film = FilmFormat {
-                fps: 60,
+                fps: FrameRate::default(),
                 size: None,
                 audio: true,
                 live: false,

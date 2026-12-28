@@ -8,7 +8,7 @@ use crate::{
     },
 };
 use gemma::{
-    CompiledGraph, Interrupt, Picture,
+    FrameRate, Interrupt, Picture,
     project::moved,
     sound::{RATE, Sample},
 };
@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-pub const FPS: u32 = 60;
+const FPS: u32 = 60;
 const NEAR: f64 = 0.9;
 const PATIENCE: Duration = Duration::from_secs(10);
 const REST: Duration = Duration::from_secs(1);
@@ -33,7 +33,7 @@ const REST: Duration = Duration::from_secs(1);
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Order {
-    Open(PathBuf, bool, Option<u32>),
+    Open(PathBuf, bool, Option<FrameRate>),
     Publish(bool),
     Rescue(PathBuf, PathBuf),
     Picture(Option<Place>, f64),
@@ -539,7 +539,7 @@ fn save(
     home: &Path,
     ring: &File,
     audio: bool,
-    fps: Option<u32>,
+    fps: Option<FrameRate>,
 ) -> Result<Option<Kept>, String> {
     let folder = recordings().unwrap_or_default();
     let recording = Recording::fresh(goal).map_err(|error| sentence(&error, &folder))?;
@@ -643,7 +643,7 @@ fn record(
     mut pieces: impl Iterator<Item = Piece>,
     ring: &File,
     audio: bool,
-    fps: Option<u32>,
+    fps: Option<FrameRate>,
 ) -> Result<(), Failure> {
     let ending = ending(&recording.goal());
     let look = |place: &Place| -> io::Result<Picture> {
@@ -724,14 +724,14 @@ fn record(
 struct Shoot {
     recorder: Recorder,
     made: u32,
-    fps: Option<u32>,
+    fps: Option<FrameRate>,
     next: Option<Option<Picture>>,
 }
 
 impl Shoot {
-    fn new(made: (File, PathBuf), audio: bool, fps: Option<u32>) -> io::Result<Self> {
+    fn new(made: (File, PathBuf), audio: bool, fps: Option<FrameRate>) -> io::Result<Self> {
         let film = FilmFormat {
-            fps: fps.unwrap_or(FPS),
+            fps: fps.unwrap_or_default(),
             size: None,
             audio,
             live: fps.is_none(),
@@ -748,10 +748,7 @@ impl Shoot {
 
     fn wait(&mut self, time: f64) -> Result<(), Failure> {
         let until = match self.fps {
-            Some(fps) => u32::try_from(CompiledGraph::frames_before(
-                Duration::from_secs_f64(time),
-                fps,
-            ))?,
+            Some(fps) => u32::try_from(fps.before(Duration::from_secs_f64(time)))?,
             None => (time * f64::from(FPS)).round() as u32,
         };
         while self.made < until {

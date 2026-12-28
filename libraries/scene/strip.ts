@@ -1,5 +1,5 @@
 import type { Color } from "@gemma/core";
-import { rgba } from "@gemma/graphics/stops.ts";
+import { boundedColor } from "@gemma/graphics/stops.ts";
 import { canvas } from "@gemma/ui";
 
 const { floor, max, min } = Math;
@@ -18,7 +18,7 @@ export function strip(width: number, { values, top }: Bars) {
       if (typeof value === "number") {
         const h = max(1, 20 * max(0, value) / top);
         p.rect(x, 25 - h, step - min(1.4, step * 0.3), h, "cable");
-      } else if (value) p.rect(x, 6, step + (i < count - 1 ? 0.3 : 0), 18, rgba(value));
+      } else if (value) p.rect(x, 6, step + (i < count - 1 ? 0.3 : 0), 18, boundedColor(value));
     }
   });
 }

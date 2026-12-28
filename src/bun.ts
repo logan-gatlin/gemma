@@ -414,7 +414,7 @@ async function handle(request: Request): Promise<Result> {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "draw", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows"].includes(op);
+  const own = ["advance", "play", "refresh", "draw", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows", "could"].includes(op);
   return run(() => dispatch(request as Order), own) as Result;
 }
 

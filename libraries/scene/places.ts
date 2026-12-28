@@ -7,7 +7,7 @@ import { positionOf } from "@gemma/motion/elements.ts";
 import { numbersOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { upright } from "./on-card.ts";
-import { rgba, type Stop } from "@gemma/graphics/stops.ts";
+import { boundedColor, type Stop } from "@gemma/graphics/stops.ts";
 
 export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
@@ -36,7 +36,7 @@ const cells = {
   position: positionOf,
   rotation: (turn: number | Vector3 = 0): Vector3 => typeof turn === "number" ? [0, 0, turn] : turn,
   scale: (size: number | Numbers = 1): Vector3 => typeof size === "number" ? [size, size, size] : [size[0], size[1], size[2] ?? 1],
-  color: (paint?: Color | null): Vector4 => paint ? rgba(paint) : [0, 0, 0, 0],
+  color: (paint?: Color | null): Vector4 => paint ? boundedColor(paint) : [0, 0, 0, 0],
   opacity: (share = 1) => clamp(share),
 };
 type Cell = { cell(given?: unknown): number | Vector3 | Vector4 | null }["cell"];

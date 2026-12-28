@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_platform_linux 0.3.0.
 mod client;
 mod clipboard;
 mod cursor;
@@ -17,7 +18,7 @@ use gpui::CursorStyle;
 
 pub(super) fn to_shape(style: CursorStyle) -> Shape {
     match style {
-        CursorStyle::Arrow => Shape::Default,
+        CursorStyle::Arrow | CursorStyle::Picture(_) => Shape::Default,
         CursorStyle::IBeam => Shape::Text,
         CursorStyle::Crosshair => Shape::Crosshair,
         CursorStyle::ClosedHand => Shape::Grabbing,

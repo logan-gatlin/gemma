@@ -231,7 +231,7 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     assert_eq!(ports["g"].role("spare"), Role::Optional);
     assert_eq!(ports["g"].outputs["number"], Shape::Number);
     assert_eq!(ports["g"].outputs["spare"], nothing);
-    assert_eq!(ports["g"].undecided, ["open".into()].into());
+    assert!(ports["g"].could.keys().eq(["open"]));
     assert_eq!(ports["g/in"].outputs["word"], nothing);
     assert!(Shape::String.accepts(&nothing));
     assert_eq!(ports["g/out"].inputs["number"], Shape::Any);

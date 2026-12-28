@@ -107,10 +107,10 @@ export default node({
       if (!found.place || !found.length || progress === null) return;
       const line = found.line as Rail, { place, along } = stand(line, progress, 0, to);
       if (!inside(place, sheet)) return;
-      const ink = carriage(p, place, along, !!typeOf("progress"));
+      carriage(p, place, along, "progress");
       cross(p, place, along, 36);
       p.circle(...place, 3.4, "#0f1416");
-      p.circle(...place, 2.2, ink);
+      p.circle(...place, 2.2, typeOf("progress") ? "cable" : "#fffef5");
       const move = rider(line, progress, to.scale);
       p.circle(...place, 13, { id: "carriage", cursor: "grab", onDrag: { progress: pull => {
         if (!pull.dx && !pull.dy) return progress;

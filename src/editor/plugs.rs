@@ -3,7 +3,7 @@ use super::{
     document::{Document, NODE_GONE, Refusal},
 };
 use gemma::{
-    Connection, Endpoint, Graph, Interface, Interfaces, Role, Shape, Values,
+    Connection, Could, Endpoint, Graph, Interface, Interfaces, Role, Shape, Values,
     words::{kind, plural},
 };
 use serde_json::Value;
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 pub struct Want {
     shape: Shape,
     input: bool,
-    undecided: bool,
+    could: Option<Could>,
     onward: Option<Shape>,
     name: Option<String>,
 }
@@ -32,6 +32,7 @@ enum Fit {
     Bends,
     Any,
     Turns,
+    Could,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -46,6 +47,7 @@ pub enum Grade {
     Bends,
     Side,
     Turns,
+    Could,
 }
 
 const MOST: usize = 5;
@@ -74,6 +76,7 @@ impl Grade {
             (Fit::Gathers, true) => Self::SideGathers,
             (Fit::Bends, false) => Self::Bends,
             (Fit::Turns, _) => Self::Turns,
+            (Fit::Could, _) => Self::Could,
             (_, true) => Self::Side,
         }
     }
@@ -228,6 +231,10 @@ fn has_rows(shape: &Shape) -> bool {
     members(shape).into_iter().filter_map(Shape::item).any(gaps)
 }
 
+fn could(wanted: &Shape, given: &Shape) -> bool {
+    !wanted.takes(&given.among(wanted))
+}
+
 pub fn seats(wanted: &Shape, given: &Shape) -> bool {
     matches!(fit(wanted, given), Some(Fit::Same | Fit::Gathers))
 }
@@ -315,8 +322,8 @@ impl Whole {
                         continue;
                     }
                     let key = whole.seat(false, card, port, spec);
-                    if spec.undecided.contains(port) {
-                        whole.ends.undecided.insert(key.clone());
+                    if let Some(could) = spec.could.get(port) {
+                        whole.ends.could.insert(key.clone(), could.clone());
                     }
                     whole.ends.outputs.insert(key, shape.clone());
                 }
@@ -366,10 +373,11 @@ impl Want {
             WireSource::Insert(wire) => specs.get(&wire.to.node)?.inputs.get(&wire.to.port),
             _ => None,
         };
+        let could = spec.could.get(port).filter(|_| !input);
         Some(Self {
             shape: shape.cloned().unwrap_or(Shape::Any),
             input,
-            undecided: !input && spec.undecided.contains(port),
+            could: could.cloned(),
             onward: onward.cloned(),
             name: Some(spec.name(input, port)),
         })
@@ -402,6 +410,9 @@ impl Want {
         let bare = |shape: &Shape| matches!(core(shape), Shape::Number);
         let more = |shape: &Shape| !bare(shape) && *core(shape) != Shape::Sound;
         let rich = |(port, given): (&String, &Shape)| {
+            if could(wanted, given) {
+                return false;
+            }
             let given = &spec.meant(port, given, wanted);
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
@@ -486,7 +497,9 @@ impl Want {
 
     pub fn takes(&self, spec: &Interface, output: &str) -> bool {
         let given = spec.outputs.get(output);
-        given.is_some_and(|given| self.suits(&spec.meant(output, given, &self.shape)))
+        given.is_some_and(|given| {
+            !could(&self.shape, given) && self.suits(&spec.meant(output, given, &self.shape))
+        })
     }
 
     pub fn suits(&self, given: &Shape) -> bool {
@@ -586,11 +599,11 @@ impl Want {
     }
 
     fn given(&self, wanted: &Shape) -> Shape {
-        if self.undecided {
-            self.shape.among(wanted)
-        } else {
-            self.shape.clone()
-        }
+        let could = self.could.as_ref();
+        could.map_or_else(
+            || self.shape.clone(),
+            |could| could.meant(&self.shape, wanted),
+        )
     }
 
     fn fills(&self, spec: &Interface, port: &str) -> bool {
@@ -619,12 +632,14 @@ impl Want {
             return Some(Fit::Same);
         };
         let exits = spec.outputs.keys().zip(spec.fed(port, given));
-        let exits = exits.map(|(port, given)| spec.meant(port, &given, on));
-        let exits = exits.filter(|given| on.takes(given));
-        let exits = exits.map(|given| {
-            if on.rewrites(&given) {
+        let exits = exits.map(|(port, given)| (spec.meant(port, &given, on), given));
+        let exits = exits.filter(|(meant, _)| on.takes(meant));
+        let exits = exits.map(|(meant, given)| {
+            if could(on, &given) {
+                Fit::Could
+            } else if on.rewrites(&meant) {
                 Fit::Turns
-            } else if vague(on) || vague(&given) {
+            } else if vague(on) || vague(&meant) {
                 Fit::Any
             } else {
                 Fit::Same
@@ -667,7 +682,16 @@ impl Want {
                     } else {
                         forms(shape, &given).is_some()
                     };
-                let fit = if free { Fit::Form } else { fit };
+                let own = if self.input {
+                    could(&given, shape)
+                } else {
+                    could(shape, &self.shape)
+                };
+                let fit = match (own, free) {
+                    (true, _) => Fit::Could,
+                    (_, true) => Fit::Form,
+                    _ => fit,
+                };
                 let exit = self.onward(spec, name, &given)?;
                 let role = spec.role(name);
                 let side = match needy {
@@ -832,7 +856,7 @@ mod tests {
         Want {
             shape,
             input,
-            undecided: false,
+            could: None,
             onward: None,
             name: None,
         }

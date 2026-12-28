@@ -6,7 +6,7 @@ use crate::{
 };
 use gemma::{
     CORE, Endpoint, Engine, Graph, Interface, Interfaces, Interrupt, Kit, Project, Shape,
-    bun_command, embedded_prelude, libraries, project::linked, toolkit,
+    bun_command, embedded_prelude, libraries, project::linked, toolkit, words::moment,
 };
 use gemma_shared::{Real as _, Sequence, Stamp};
 use image::{
@@ -292,7 +292,8 @@ fn at_time(
     plan.export_only(from, FPS)?;
     let values = plan.run_at(at)?;
     *kept = cached(plan.inventory()?);
-    let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
+    let place = format!("at {}", moment(at.as_secs_f64()));
+    let shot = read_frame(&mut plan, from, &values, &place)?;
     plan.finish()?;
     notes.extend(plan.warned().into_iter().map(|(id, text)| Trouble {
         card: Some(id),
@@ -1411,6 +1412,37 @@ mod tests {
         if let Some(note) = scenes[0].notes.first() {
             panic!("{}", note.text);
         }
+    }
+
+    #[test]
+    fn a_page_keeps_who_sends_on_a_channel_that_was_silent_in_the_trial() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("Quiet");
+        fs::create_dir_all(project.join("nodes")).unwrap();
+        let send = "import { address, setting, write } from '@gemma/core'; export default { name: 'Send', settings: { to: setting(address('channel:', { save: true })) }, outputs: {},
+            execute({ to }) { write(to, performance.now() < 60000 ? null : 1); return {}; } }";
+        let hear = "import { address, read, setting, texture } from '@gemma/core'; export default { name: 'Hear', settings: { from: setting(address('channel:')) }, outputs: { image: texture() },
+            execute: ({ from }) => ({ image: { width: 1, height: 1, data: new Uint8Array(4).fill(read(from) ?? 0) } }) }";
+        fs::write(project.join("nodes/send.ts"), send).unwrap();
+        let after = "import { write } from '@gemma/core'; export default { name: 'After', inputs: { image: texture() }, outputs: {},
+            execute() { write('channel:a', performance.now() < 60000 ? null : 1); return {}; } }";
+        fs::write(project.join("nodes/hear.ts"), hear).unwrap();
+        fs::write(project.join("nodes/after.ts"), after).unwrap();
+        let cards = json!({ "nodes": {
+            "late": { "kind": "send", "settings": { "to": "channel:a" } },
+            "other": { "kind": "send", "settings": { "to": "channel:b" } },
+            "hear": { "kind": "hear", "settings": { "from": "channel:a" } },
+            "after": { "kind": "after", "inputs": { "image": "hear.image" } },
+        } });
+        fs::write(project.join("workspace.json"), cards.to_string()).unwrap();
+        let out = home.path().join("page");
+        let words = [project.display().to_string()];
+        export(&words, &out, &Wish::default(), false).unwrap();
+        let plan = fs::read(out.join("Quiet.json")).unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&plan).unwrap();
+        let ids = plan["live"][0].as_array().unwrap();
+        let there = ["hear", "late", "after", "other"].map(|id| ids.contains(&json!(id)));
+        assert_eq!(there, [true, true, true, false]);
     }
 
     #[test]

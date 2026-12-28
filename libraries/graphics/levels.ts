@@ -1,5 +1,5 @@
 import { gp, input, node, number, output, texture, typeOf, type Pull, type Sets, type Vector2 } from "@gemma/core";
-import { clamp, filled, memo } from "@gemma/core/internal.ts";
+import { clamp, filled, loose, memo } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, roundUp, row, screen } from "@gemma/ui";
 import { guide } from "./ring.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -85,7 +85,7 @@ export default node({
       const onDrag: Sets = Object.fromEntries(keys.map((key, i) => [key, slide(i)]));
       for (const i of [1, 0, 2]) {
         const at = room.x + places[i], y = foot + 19;
-        p.path(`M${at} ${y - 13}l7 9h-14Z`, { fill: typeOf(keys[i]) ? "cable" : "bright" });
+        p.path(`M${at} ${y - 13}l7 9h-14Z`, { fill: "bright", opacity: loose(keys[i]) });
         p.circle(at, y, 8.5, { fill: "handle", color: shades[i], stroke: "quiet", width: 1, onDrag: typeOf(keys[i]) ? { [keys[i]]: slide(i) } : onDrag, cursor: "ew-resize" });
       }
       p.rect(0, 0, chart.width, chart.height, { cursor: "ew-resize", onDrag });

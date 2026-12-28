@@ -1,4 +1,4 @@
-import { color, gp, input, node, number, output, texture, type Color, type Numbers, type Sets, type Vector3 } from "@gemma/core";
+import { color, gp, input, node, number, output, rgba, texture, type Color, type Numbers, type Sets, type Vector3 } from "@gemma/core";
 import { clamp, filled, light } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
@@ -105,7 +105,7 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to take the color out of."),
-    color: input(color(), [0, 0.7, 0.25, 1], "The color that becomes clear."),
+    color: input(color(), rgba(0, 0.7, 0.25), "The color that becomes clear."),
     tolerance: input(number({ min: 0, max: 1, unit: "%" }), 0.25, "How different a color may be and still vanish, from 0 to 1."),
     softness: input(number({ min: 0, unit: "%" }), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
   },

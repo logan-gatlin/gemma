@@ -167,7 +167,7 @@ function reflect(hall: Room, rate: number, dry: Float32Array) {
     if (!hall.phase) turn(hall, rate);
     const { history, held, from, to, before, after, at, lap } = hall;
     const t = (hall.phase + 1) / lines, u = between(hall.start, hall.end, t), mix = u * u * (3 - 2 * u);
-    let left = dry[j], right = dry[j + 1], silent = !left && !right;
+    let left = 0, right = 0, silent = !dry[j] && !dry[j + 1];
     for (let i = 0; i < lines; i++) {
       const a = (at < from[i] ? at + lap : at) - from[i];
       let tap = history[Math.floor(a / page)][a % page * lines + i];
@@ -197,8 +197,8 @@ function reflect(hall: Room, rate: number, dry: Float32Array) {
 
 export default node({
   name: "Room", accent: "#f0a35e",
-  description: "A sound as it is heard in a room, from a small chamber to a cathedral",
-  tags: ["audio", "reverb", "reverberation", "hall", "church", "cathedral", "chamber", "plate", "space", "ambience", "echo", "effect"],
+  description: "Only the reflections of a sound in a room, from a small chamber to a cathedral",
+  tags: ["audio", "wet", "return", "reverb", "reverberation", "hall", "church", "cathedral", "chamber", "plate", "space", "ambience", "echo", "effect"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
   </svg>`,
@@ -207,18 +207,18 @@ export default node({
     size: input(number({ min: smallest, max: largest, unit: "m" }), 12, "How large the room is, in meters."),
     decay: input(number({ min: briefest, max: longest, unit: "s" }), 1.5, "How long the sound lingers, in seconds."),
   },
-  outputs: { sound: output(sound(), "The sound as heard in the room.") },
+  outputs: { wet: output(sound(), "Only the reflections, ready to mix with the original sound.") },
   execute({ sound, size, decay }, { hall }: { hall?: Room }) {
     const input = incoming(sound, hall);
-    if (!input || size === null || decay === null) return { sound: null, hall: null };
+    if (!input || size === null || decay === null) return { wet: null, hall: null };
     const { rate, samples: dry } = input.sound;
-    if (!sound && !hall) return { sound: input.sound, hall: null };
+    if (!sound && !hall) return { wet: input.sound, hall: null };
     const state = room(rate, size, decay, dry.length / 2, hall?.rate === rate ? hall : undefined), samples = reflect(state, rate, dry);
     const done = input.ended && state.quiet >= state.lap;
-    return { sound: { ...input.sound, samples }, hall: done ? null : { ...state, ...input.source } };
+    return { wet: { ...input.sound, samples }, hall: done ? null : { ...state, ...input.source } };
   },
   display: ({ sound, size, decay }) => plate(
-    row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "sound" }),
+    row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "wet" }),
     field("size", { step: 1 }), field("decay"),
   ),
 });

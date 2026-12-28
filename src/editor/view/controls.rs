@@ -52,6 +52,12 @@ pub(super) fn draggable(
         }
         let bounds = rect.get();
         window.prevent_default();
+        if let Gesture::Slide { field, .. } = &gesture
+            && this.press_slide(field, e.click_count == 2)
+        {
+            cx.notify();
+            return;
+        }
         let mut drag = ControlDrag {
             travel: Default::default(),
             gesture: gesture.clone(),
@@ -62,10 +68,17 @@ pub(super) fn draggable(
         if held {
             this.worker.begin_drag(&drag.gesture.target().node);
         }
+        let turns = held && this.turn_of(drag.gesture.target()).is_some();
+        let hold = turns.then(|| this.cursor.hold(e.position, window, cx));
+        let hold = hold.flatten();
+        if hold.is_some() {
+            this.feel(window, cx);
+        }
         if let Gesture::Scrub { scrub, .. } = &mut drag.gesture {
             *scrub = Scrub::at(e.position);
-            drag.travel = this.cursor.begin(window, cx);
+            drag.travel = hold.unwrap_or_else(|| this.cursor.begin(window, cx));
         } else {
+            drag.travel = hold.unwrap_or_default();
             this.update_control(&mut drag, e.position, e.modifiers.shift);
         }
         if held {

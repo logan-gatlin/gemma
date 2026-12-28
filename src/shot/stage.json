@@ -87,6 +87,15 @@
       "open": "HDMI-A-1"
     }
   },
+  "@gemma/graphics#hugging-face": {
+    "unknown": { "module": "src/shot/hugging-face.ts" },
+    "ready": { "module": "src/shot/hugging-face.ts" },
+    "downloading": { "module": "src/shot/hugging-face.ts" },
+    "running": { "module": "src/shot/hugging-face.ts" },
+    "boxes": { "module": "src/shot/hugging-face.ts" },
+    "words": { "module": "src/shot/hugging-face.ts" },
+    "failed": { "module": "src/shot/hugging-face.ts" }
+  },
   "@gemma/graphics#find-depth": {
     "default": { "module": "src/shot/find-depth.ts" },
     "wired": { "module": "src/shot/find-depth.ts" },

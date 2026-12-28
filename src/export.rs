@@ -4,7 +4,8 @@ use crate::{
     saving::{self, Failure, FilmFormat, Recorder, filmed, folder},
 };
 use gemma::{
-    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, words,
+    CompiledGraph, Endpoint, Engine, FrameRate, Graph, Interrupt, MediaBuffer, Picture, Project,
+    Values, words,
 };
 use gemma_shared::{Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -81,6 +82,7 @@ pub enum Export {
         graph: Graph,
         id: String,
         end: Duration,
+        fps: Option<FrameRate>,
     },
 }
 
@@ -92,7 +94,7 @@ pub struct Pictures {
     pub file: PathBuf,
     pub frames: Range<u32>,
     pub end: Option<Duration>,
-    pub fps: u32,
+    pub fps: FrameRate,
     pub size: Option<(u32, u32)>,
     pub taken: Taken,
 }
@@ -111,6 +113,8 @@ type Shot = (PathBuf, IndexSet<(String, String)>);
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Done {
     pub file: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<String>,
     pub warnings: Vec<Trouble>,
 }
 
@@ -140,6 +144,10 @@ pub fn saved(file: &Path) -> String {
 impl Done {
     pub fn said(&self) -> String {
         let mut said = saved(&self.file);
+        if let Some(report) = &self.loudness {
+            said += "\n";
+            said += report;
+        }
         let shown = TOLD
             + self
                 .warnings
@@ -207,11 +215,11 @@ fn close(said: &mut String) {
     }
 }
 
-fn when(error: &gemma::Error, at: f64) -> Failure {
+fn when(error: &gemma::Error, place: &str) -> Failure {
     let said = error.to_string();
     let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
     let said = said.trim_end_matches('.');
-    let text = format!("{said} (at {}){trace}", words::moment(at));
+    let text = format!("{said} ({place}){trace}");
     match error {
         gemma::Error::Late(_) => Trouble { card: None, text }.into(),
         _ => text.into(),
@@ -237,7 +245,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         file: file.into(),
         frames: 0..0,
         end: None,
-        fps: 60,
+        fps: FrameRate::default(),
         size: None,
         taken: Taken::Refuse,
     };
@@ -247,7 +255,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         match arg.as_str() {
             "--start" => start = value()?.parse()?,
             "--frames" => count = value()?.parse()?,
-            "--fps" => job.fps = value()?.parse()?,
+            "--fps" => job.fps = value()?.parse::<u32>()?.into(),
             "--force" => job.taken = Taken::Replace,
             "--size" => {
                 let size = value()?;
@@ -325,12 +333,35 @@ impl Export {
         }
         let selected = select(&project, &mut engine, graph, Some(id))?;
         let mut beside = vec![];
+        let mut loudness = None;
         let made = {
-            let mut plan = engine.compile_loosely(&selected.graph)?;
+            let clock = match &self {
+                Self::Picture(job) => Some(job.fps),
+                Self::Save { fps, .. } => *fps,
+            };
+            let ticks = clock.unwrap_or_else(|| selected.graph.ticks.into());
+            let mut plan = engine.compile_at(&selected.graph, ticks)?;
             let made = match &self {
                 Self::Picture(job) => job.make(&mut plan, stop, tell, &mut beside),
-                Self::Save { id, end, .. } => save(&mut plan, id, *end, tell),
+                Self::Save { id, end, fps, .. } => {
+                    save(&mut plan, id, *end, fps.unwrap_or_default(), tell)
+                }
             };
+            if made.is_ok()
+                && matches!(self, Self::Save { .. })
+                && graph
+                    .connections
+                    .iter()
+                    .any(|wire| wire.to.node == id && wire.to.port == "sound")
+            {
+                match plan.loudness(id) {
+                    Ok(Some(report)) => loudness = Some(report),
+                    Ok(None) => {
+                        beside.push("Could not read the saved sound to measure loudness.".into())
+                    }
+                    Err(error) => beside.push(format!("Could not measure loudness. {error}")),
+                }
+            }
             if made.is_err()
                 && let Err(error) = plan.abort()
                 && !stop.ended()
@@ -352,7 +383,11 @@ impl Export {
         let beside = beside.map(|text| Trouble { card: None, text });
         let mut warnings: Vec<_> = beside.chain(warnings).collect();
         warnings.extend(selected.warnings);
-        Ok(Done { file, warnings })
+        Ok(Done {
+            file,
+            loudness,
+            warnings,
+        })
     }
 }
 
@@ -380,11 +415,11 @@ fn save(
     plan: &mut CompiledGraph<'_>,
     id: &str,
     end: Duration,
+    fps: FrameRate,
     tell: Option<Tell>,
 ) -> Result<Shot, Failure> {
-    let fps = crate::saver::FPS;
     plan.save_only(id, fps)?;
-    let frames = u32::try_from(CompiledGraph::frames_before(end, fps))?;
+    let frames = u32::try_from(fps.before(end))?;
     let steps = frames.min(STEPS as u32);
     for step in 0..steps {
         let frame = (u64::from(step) * u64::from(frames) / u64::from(steps)) as u32;
@@ -412,7 +447,7 @@ impl Pictures {
         if !film && !ending.eq_ignore_ascii_case("png") {
             return Err("A film needs the ending .mp4, a picture .png.".into());
         }
-        if !(1..=1000).contains(&self.fps) {
+        if !(1.0..=1000.0).contains(&self.fps.hz()) {
             return Err("A film has 1 to 1000 pictures a second.".into());
         }
         if self.frames.is_empty() {
@@ -536,23 +571,26 @@ impl Pictures {
         pictures: Option<&mut Sequence>,
     ) -> Result<Option<String>, Failure> {
         let Endpoint { node, port } = &self.from;
-        let at = f64::from(frame) / f64::from(self.fps);
+        let at = words::moment(self.fps.seconds(frame));
+        let place = format!("picture {frame} at {at}");
         let values = plan.run_frame(frame, self.fps);
-        let values = values.map_err(|error| when(&error, at))?;
+        let values = values.map_err(|error| when(&error, &place))?;
         if let Some(recorder) = recorder {
-            let taken = plan.filmed(node, port).map_err(|error| when(&error, at))?;
+            let taken = plan
+                .filmed(node, port)
+                .map_err(|error| when(&error, &place))?;
             let plain = |taken: &Picture| {
                 taken.pixels.len() == saving::Paint::Rgba8.weigh(taken.width, taken.height)
             };
             let taken = taken.map(|taken| if plain(&taken) { filmed(taken) } else { taken });
             return recorder.expose(taken).map(|()| None);
         }
-        let taken = read_frame(plan, &self.from, &values, at)?;
+        let taken = read_frame(plan, &self.from, &values, &place)?;
         self.still(taken, frame, pictures)
     }
 
     fn time(&self, frame: u32) -> Duration {
-        Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps))
+        Duration::from_secs_f64(self.fps.seconds(frame))
     }
 
     fn shot(&self, frame: u32) -> PathBuf {
@@ -598,7 +636,7 @@ pub fn read_frame(
     plan: &mut CompiledGraph<'_>,
     from: &Endpoint,
     values: &BTreeMap<String, Values>,
-    at: f64,
+    place: &str,
 ) -> Result<Picture, Failure> {
     let Endpoint { node, port } = from;
     let given = values.get(node).and_then(|given| given.get(port));
@@ -616,11 +654,11 @@ pub fn read_frame(
                 pixels,
             }),
             Ok(MediaBuffer::F32(_)) => None,
-            Err(error) => return Err(when(&error, at)),
+            Err(error) => return Err(when(&error, place)),
         },
         None => None,
     };
-    taken.ok_or_else(|| format!("There is no picture at {}.", words::moment(at)).into())
+    taken.ok_or_else(|| format!("Nothing was drawn ({place}).").into())
 }
 
 pub fn refused(file: &Path, error: Failure) -> Failure {
@@ -665,7 +703,7 @@ mod tests {
             file: folder.path().join("a.png"),
             frames: 0..1,
             end: None,
-            fps: 60,
+            fps: FrameRate::default(),
             size: None,
             taken: Taken::Refuse,
         };
@@ -690,10 +728,11 @@ mod tests {
     #[test]
     fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
         let paint = "{ name: 'Paint', outputs: { image: texture() }, execute() {
-            if (performance.now() > 250) throw Error('No paint left');
+            if (performance.now() > 2.5) throw Error('No paint left');
             return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
         let (folder, mut job) = job(&[("paint", paint)]);
-        (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
+        (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 1000.into());
+        job.graph.ticks = 1000;
         fs::write(&job.file, "older").unwrap();
         fs::write(folder.path().join("a unfinished.mp4"), "first try").unwrap();
         job.taken = Taken::Replace;
@@ -704,7 +743,7 @@ mod tests {
         let kept = folder.path().join("a unfinished 2.mp4");
         assert!(
             said.contains(&format!(
-                "No paint left (at 0:00.3). The film up to there is saved as {}.",
+                "No paint left (picture 3 at 0:00.01). The film up to there is saved as {}.",
                 kept.display()
             )),
             "{said}"

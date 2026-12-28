@@ -1,18 +1,49 @@
+// Changed for Gemma from gpui_platform_linux 0.3.0.
+use super::window::picture_buffer;
 use crate::linux::Globals;
 use crate::linux::{DEFAULT_CURSOR_ICON_NAME, log_cursor_icon_warning};
 use anyhow::{Context as _, anyhow};
+use gpui::{CursorPicture, HeldCursors};
 use gpui_util::ResultExt;
 
 use wayland_client::Connection;
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::protocol::{wl_pointer::WlPointer, wl_shm::WlShm};
+use wayland_client::protocol::{wl_buffer::WlBuffer, wl_pointer::WlPointer, wl_shm::WlShm};
 use wayland_cursor::{CursorImageBuffer, CursorTheme};
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+
+const USUAL_SIZE: u32 = 24;
+
+#[derive(Clone)]
+struct Picture {
+    buffer: WlBuffer,
+    size: [i32; 2],
+    hotspot: [i32; 2],
+}
+
+#[derive(Default)]
+struct Pictures {
+    size: u32,
+    scale: f32,
+    drawn: HeldCursors<u16, Picture>,
+}
+
+impl Drop for Pictures {
+    fn drop(&mut self) {
+        for picture in self.drawn.take_all() {
+            picture.buffer.destroy();
+        }
+    }
+}
 
 pub(crate) struct Cursor {
     loaded_theme: Option<LoadedTheme>,
     size: u32,
     scaled_size: u32,
     surface: WlSurface,
+    picture_surface: WlSurface,
+    viewport: Option<WpViewport>,
+    pictures: Pictures,
     shm: WlShm,
     connection: Connection,
 }
@@ -27,16 +58,29 @@ impl Drop for Cursor {
     fn drop(&mut self) {
         self.loaded_theme.take();
         self.surface.destroy();
+        if let Some(viewport) = self.viewport.take() {
+            viewport.destroy();
+        }
+        self.picture_surface.destroy();
     }
 }
 
 impl Cursor {
-    pub fn new(connection: &Connection, globals: &Globals, size: u32) -> Self {
+    pub fn new(connection: &Connection, globals: &Globals) -> Self {
+        let size = std::env::var("XCURSOR_SIZE").ok();
+        let size = size.and_then(|size| size.parse().ok()).filter(|n| *n > 0);
+        let size = size.unwrap_or(USUAL_SIZE);
+        let picture_surface = globals.compositor.create_surface(&globals.qh, ());
+        let viewporter = globals.viewporter.as_ref();
+        let viewport = viewporter.map(|all| all.get_viewport(&picture_surface, &globals.qh, ()));
         let mut this = Self {
             loaded_theme: None,
             size,
             scaled_size: size,
             surface: globals.compositor.create_surface(&globals.qh, ()),
+            picture_surface,
+            viewport,
+            pictures: Pictures::default(),
             shm: globals.shm.clone(),
             connection: connection.clone(),
         };
@@ -89,6 +133,57 @@ impl Cursor {
     pub fn set_size(&mut self, size: u32) {
         self.size = size;
         self.set_scaled_size(size);
+    }
+
+    pub fn set_picture(
+        &mut self,
+        globals: &Globals,
+        wl_pointer: &WlPointer,
+        serial_id: u32,
+        picture: u16,
+        scale: f32,
+    ) -> bool {
+        let scale = if self.viewport.is_some() {
+            scale
+        } else {
+            scale.ceil()
+        };
+        if (self.pictures.size, self.pictures.scale) != (self.size, scale) {
+            self.pictures = Pictures {
+                size: self.size,
+                scale,
+                drawn: HeldCursors::default(),
+            };
+        }
+        let grown = self.size as f32 / USUAL_SIZE as f32;
+        let drawn = self.pictures.drawn.get_or_keep(picture, || {
+            let image = CursorPicture::new(picture, grown, scale)?;
+            let bytes = gpui::covered_argb(&image.rgba);
+            let buffer = picture_buffer(globals, image.pixels, &bytes).log_err()?;
+            let made = Picture {
+                buffer,
+                size: image.size.map(|n| n as i32),
+                hotspot: image.hotspot.map(|n| n as i32),
+            };
+            Some((made, bytes.len()))
+        });
+        let Some((picture, gone)) = drawn else {
+            return false;
+        };
+        let ([width, height], [x, y]) = (picture.size, picture.hotspot);
+        let surface = &self.picture_surface;
+        match &self.viewport {
+            Some(viewport) => viewport.set_destination(width, height),
+            None => surface.set_buffer_scale(scale as i32),
+        }
+        wl_pointer.set_cursor(serial_id, Some(surface), x, y);
+        surface.attach(Some(&picture.buffer), 0, 0);
+        surface.damage(0, 0, width, height);
+        surface.commit();
+        for picture in gone {
+            picture.buffer.destroy();
+        }
+        true
     }
 
     pub fn set_icon(

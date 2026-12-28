@@ -856,6 +856,39 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
 }
 
 #[tokio::test]
+async fn a_new_picture_comes_with_its_pixels_beside_the_same_old_one() {
+    let mut engine = editor();
+    let source = r#"export default {
+            settings: { level: setting(number(), 1) },
+            inputs: { still: optional(texture()) },
+            outputs: { image: texture() },
+            execute: ({ level }) => ({ image: { width: 1, height: 1, data: new Uint8Array([level, level, level, 255]) } }),
+            display: ({ level, still }, { image }) => gp.div().children([still, level < 2 ? still : image, ...level ? [] : [still]].flatMap(one => one ? [gp.image({ ...one }, { width: 1, height: 1 })] : [])),
+        }"#;
+    engine.register("pair", source).await.unwrap();
+    let mut graph: Graph = serde_json::from_value(json!({"nodes": {
+        "n": {"kind": "pair", "inputs": {"still": "still.image"}},
+        "still": {"kind": "pair"},
+    }}))
+    .unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for level in 0..4 {
+        let node = graph.nodes.iter_mut().find(|node| node.id == "n");
+        node.unwrap().config.insert("level".into(), json!(level));
+        live.update(&graph).unwrap();
+        live.advance_to(Duration::ZERO, 1).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+        let shown = common::face(&frame, "n");
+        let image = &shown["card"]["root"]["children"][1]["image"];
+        let part = image.as_u64().map(|part| frame.parts[&(part as u32)].get());
+        let image = part.map_or(image.clone(), |part| serde_json::from_str(part).unwrap());
+        let pixels = image["pixels"].as_u64().unwrap() as u32;
+        assert_eq!(frame.prints[&pixels][0], [1, level][usize::from(level > 1)]);
+    }
+}
+
+#[tokio::test]
 async fn a_card_keeps_the_error_until_the_picture_is_replaced() {
     let mut engine = editor();
     let source = r#"let tries = 0;
@@ -1964,7 +1997,7 @@ async fn a_dragged_number_lands_on_round_values() {
         (json!({"min":0,"max":1}), 5., 25., 1., 5.),
         (json!({"min":0,"max":1}), 5., -25., 1., 0.75),
         (
-            json!({"min":1,"max":65535,"profile":"integer"}),
+            json!({"min":1,"max":65535,"step":1,"words":true}),
             80.,
             8.,
             1.,

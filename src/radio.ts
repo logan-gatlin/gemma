@@ -1,7 +1,7 @@
 import { unescapeName } from "../libraries/core/internal.ts";
 import { plainSound, Stream } from "./streams.ts";
 import type { Kind } from "../libraries/core/index.ts";
-import type { Active, Clock, Doer, Errand, Given, Spot, Step, Values } from "./types.ts";
+import type { Active, Clock, Doer, Errand, Given, Plan, Spot, Step, Values } from "./types.ts";
 
 interface Voice { readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
 type Band = Map<string, ReadonlyMap<string, Voice>>;
@@ -9,7 +9,7 @@ type Reads = ReadonlyMap<string, ReadonlyMap<string, string>>;
 type Senders = Map<string, Map<number, number>>;
 interface Group { readonly nodes: number[]; waits: number; weakest: number }
 type Run = Errand<Doer>;
-type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using" | "clocks">;
+type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using" | "clocks"> & { plan(): Plan };
 
 export default (api: Surroundings) => {
   "use strict";
@@ -160,8 +160,18 @@ export default (api: Surroundings) => {
     schedule = undefined;
   }
 
+  const foreseen = new Map<string, Set<string>>();
+  function foresee(name: string, id: string) {
+    if (!api.using) return;
+    const known = foreseen.get(name) ?? new Set();
+    if (known.has(id)) return;
+    foreseen.set(name, known.add(id));
+    for (const sender of likely(new Map([[name, ""]]), api.plan().values())) api.using(id, sender);
+  }
+
   function read(name: string, spot: Spot, item?: Active) {
     learn(readers, spot[0]);
+    foresee(name, spot[0]);
     if (name === prefix) {
       const { value, stamp, senders } = channels(item);
       if (api.using) for (const sender of senders) api.using(spot[0], sender);
@@ -216,6 +226,7 @@ export default (api: Surroundings) => {
       local.offered.set(name, senders.add(key));
     }
     learn(writers, id);
+    if (api.using) for (const heard of [name, prefix]) for (const reader of foreseen.get(heard) ?? []) api.using(reader, id);
     let batch = writing.get(id);
     if (!batch) writing.set(id, batch = new Map());
     batch.set(name, offered ? turn : batch.get(name) ?? latest.get(id)?.get(name) ?? 0);
@@ -541,6 +552,7 @@ export default (api: Surroundings) => {
     writers.clear();
     latest.clear();
     writing.clear();
+    foreseen.clear();
     turn = 1;
     released.clear();
     staged = tick = arranged = schedule = undefined;

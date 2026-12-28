@@ -11,7 +11,7 @@ interface Seen { readonly stamp: string; at: number; readonly since: number; rea
 interface Pile { readonly spot?: Spot; list: unknown[]; size: number; full?: boolean }
 interface Entry extends Source {
   every?: Map<string, number>;
-  readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string; anew?: boolean;
+  readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string; anew?: boolean; connection?: number;
   readonly lent: Map<string, { readonly from: Held; readonly value: unknown }>; readonly piles: Map<string, Pile>;
 }
 interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
@@ -873,8 +873,11 @@ export default (api: Surroundings) => {
         } else change(entry, { value: still(value) });
         continue;
       }
+      if (value === true && (entry.socket || entry.kind === "news" && !entry.anew && (entry.trouble || entry.held.fault))) {
+        entry.piles.clear();
+        Object.assign(entry, { queue: { list: [], size: 0 }, anew: true, connection: ++orders });
+      }
       if (trouble || value !== null) entry.trouble = trouble ?? undefined;
-      if (entry.socket && value === true) Object.assign(entry, { queue: { list: [], size: 0 }, anew: true });
       if (trouble) quit(entry);
       else if (value !== null) receive(entry, entry.queue ??= { list: [], size: 0 }, value);
     }
@@ -929,8 +932,10 @@ export default (api: Surroundings) => {
     if (tick !== turned) for (const entry of entries.values().filter(stirs)) {
       if (entry.anew) {
         entry.anew = false;
-        for (const id of renew(entry, { value: null })) woken.add(id);
-        continue;
+        if (entry.socket) {
+          for (const id of renew(entry, { value: null })) woken.add(id);
+          continue;
+        }
       }
       if (entry.trouble) {
         quit(entry);
@@ -994,6 +999,7 @@ export default (api: Surroundings) => {
       const entry = entries.get(key);
       return radio.is(key) ? !radio.fits(key, stamp) : samples.is(key) || !!entry && !local(entry);
     }) ?? false,
+    connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, pending, gather, reset,

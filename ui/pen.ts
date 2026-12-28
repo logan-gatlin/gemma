@@ -26,21 +26,21 @@ const { painted, inWords, isColored } = (() => {
       return { size, bare: colors.dial(null, {}, size) };
     });
     if (!onDrag) return wheel.bare;
-    const { wired, kind, value } = currentCard(), keys = Object.keys(onDrag);
+    const { kind, value } = currentCard(), keys = Object.keys(onDrag);
     const channel = (unit: string) => keys.find(key => members(kind(key)).some(k => k.type === "number" && k.unit === unit));
     const angle = channel("°"), strength = channel("%");
-    if (!angle || !strength || wired(angle) === wired(strength)) return wheel.bare;
-    const hue = value(angle), saturation = value(strength);
-    return isNumber(hue) && isNumber(saturation)
-      ? colors.dial({ hue: hue / 360, saturation, value: 1 }, { hue: wired(angle), saturation: wired(strength) }, wheel.size, false)
-      : wheel.bare;
+    const both = angle && strength, [turn, reach] = (both ? [[angle], [strength]] : [keys, keys]).map(names => 1 - instruments.loose(names));
+    if (!turn && !reach) return wheel.bare;
+    if (!both) return colors.dial(null, { whole: turn }, wheel.size, false);
+    const hue = value(angle), saturation = value(strength), whole = turn * reach, known = isNumber(hue) && isNumber(saturation);
+    return colors.dial(known ? { hue: hue / 360, saturation, value: 1 } : null, { hue: turn - whole, saturation: reach - whole, whole }, wheel.size, false);
   }
   const isColored = (value: unknown, kind?: Kind): value is Color => Array.isArray(value) && value.length === 4
     && (kind ? members(kind).some(({ name }) => name === "color") : value.every(part => typeof part === "number" && part >= 0 && part <= 1));
 
   function penOf(p: Tools): Pen & { finish(): void } {
     const draw = p.draw as Drawing, size = { width: p.width, height: p.height }, area = { size: [p.width, p.height] as const }, under = ground.tone ?? "metal", inked = !!ground.inked;
-    let hits: Element[] = [];
+    let hits: Element[] = [], turn = 0;
     const laid: { readonly box: Vector4; readonly tone: Ground }[] = [];
     const over = (x: number, y: number) => laid.findLast(({ box: [left, top, width, height] }) => x >= left && x <= left + width && y >= top && y <= top + height)?.tone;
     function ink(tint: string | Color, x: number, y: number): string;
@@ -65,19 +65,20 @@ const { painted, inWords, isColored } = (() => {
       draw.layers.push(draw.commands, ...hits);
       draw.commands = [], hits = [];
     }
-    function put(element: Element) {
+    function put(element: Element, part = "~") {
       flush();
+      element.slot = part + turn;
       draw.layers.push(element);
     }
     function apart(paint: () => void, clip?: Numbers) {
-      const { commands, layers } = draw, before = hits;
+      const { commands, layers } = draw, before = hits, own = turn;
       draw.commands = [], draw.layers = [], hits = [];
       try {
         paint();
         flush();
         return gp.div().absolute().left(0).top(0).size(size.width, size.height).children(layered(draw.layers, size, clip));
       } finally {
-        draw.commands = commands, draw.layers = layers, hits = before;
+        draw.commands = commands, draw.layers = layers, hits = before, turn = own;
       }
     }
     const placed = <B extends Box>(element: B, [x, y, width, height]: Vector4) => element.absolute().left(x).top(y).size(width, height);
@@ -90,9 +91,11 @@ const { painted, inWords, isColored } = (() => {
       const names = [onPress, onDrag, onRightPress].flatMap(sets => sets ? Object.keys(sets) : []);
       return names.length > 0 && names.every(currentCard().wired);
     };
+    const cabled = ({ onPress, onDrag }: PenLook) => 1 - instruments.loose(Object.keys(onDrag || onPress || {}));
     const handed = ({ onPress, onDrag, onRightPress }: PenLook) => onPress !== undefined || !!(onDrag || onRightPress);
     function answering(element: Element, { onPress, onDrag, onRightPress, cursor, id }: PenLook, place: Area) {
       element.area = place;
+      element.slot = "." + turn;
       if (onPress !== undefined) element.onPress(onPress);
       if (onDrag) element.onDrag(onDrag);
       if (onRightPress) element.onRightPress(onRightPress);
@@ -100,6 +103,7 @@ const { painted, inWords, isColored } = (() => {
       return id === undefined ? element : element.id(id);
     }
 
+    const spanOf = (look: PenLook) => [look.min ?? look.span?.[0], look.max ?? look.span?.[1]] as const;
     interface Form { readonly box: Vector4; readonly value?: unknown; readonly radius?: number; readonly round?: boolean }
     function tonesOf(color: string): Tone {
       const face = sideOf(color) === "glass" ? "#ffffff" : host.ink;
@@ -131,18 +135,19 @@ const { painted, inWords, isColored } = (() => {
         else inset(0, edge), inset(0.8, linear(light, dark)), inset(2, linear(gp.blend(light, mid, 0.4), mid));
       } else if (word === "screw") p.screw(mx, my, min(width, height) / 2);
       else if (word === "handle") {
-        const tint = color && ink(color as string, mx, my), held = look.driven || locked(look);
-        if (round) p.bead(mx, my, corner, held, tint);
-        else p.handle(...box, corner, held, tint);
+        p.handle(...box, corner, color && ink(color as string, mx, my));
       } else if (word === "key" || word === "down") {
         const tone = locked(look) ? keyTones.locked : color ? tonesOf(plain(ink(color, mx, my))) : keyTones.white;
         draw.rect(x, y, width, height, { radius: corner, fill: bed });
         const sunk = depth ?? keyDepth(x, y, word);
         cap(draw, [x, y + sunk, width, height - sunk], corner, tone, word === "down");
-      } else if (word === "knob") turning(p, value, [look.min ?? look.span?.[0], look.max ?? look.span?.[1]], mx, my, min(width, height));
-      else if (word === "wheel") {
+      } else if (word === "knob") {
+        const share = cabled(look), rest = [value, spanOf(look), mx, my, min(width, height)] as const;
+        seen(1 - share, () => turning(p, ...rest));
+        seen(share, () => meter(p, ...rest));
+      } else if (word === "wheel") {
         const side = min(width, height);
-        put(placed(gp.div().child(rainbow(side, look.onDrag)), [mx - side / 2, my - side / 2, side, side]) as Element);
+        put(placed(gp.div().child(rainbow(side, look.onDrag)), [mx - side / 2, my - side / 2, side, side]) as Element, "=");
       }
       else if (paint && !shadow.length) draw.rect(x, y, width, height, { radius: corner, fill: paint });
       if (!stroke) return;
@@ -181,28 +186,33 @@ const { painted, inWords, isColored } = (() => {
         };
         if (!key) {
           const { frame, whole, face } = make();
-          return put(frame.child(answering(face.child(whole), look, at)));
+          return put(frame.child(answering(face.child(whole), look, at)), ".");
         }
         const cap = caps(key, () => {
           const { frame, whole, face: { data: { style, hover, active } } } = make(), { still } = currentCard();
           return { frame: still(frame.data.style!), face: { style: still(style!), hover: still(hover!), active: still(active!), children: still([whole.build(undefined, undefined, 0, "")]) } };
         });
         if (tone) laid.push({ box, tone });
-        return put(new Element({ style: cap.frame }).child(answering(new Element({ ...cap.face }), look, at)));
+        return put(new Element({ style: cap.frame }).child(answering(new Element({ ...cap.face }), look, at)), ".");
       }
+      const share = look.fill === "handle" ? cabled(look) : 0;
       seen(look.opacity, () => {
-        lay(form, look);
-        contents();
+        seen(1 - share, () => {
+          lay(form, look);
+          contents();
+        });
+        seen(share, () => p.mark(...box));
       });
       if (!handed(look)) return;
       const radius = look.hitRadius ?? (round ? width / 2 : undefined), rim = round ? width / 2 : form.radius ?? corners.control;
       const hit = radius === undefined ? placed(gp.div(), box).rounded(look.fill === "handle" ? rim : corner) as Element : new Element().absolute().rounded(radius);
-      if (look.fill === "handle") {
+      if (look.fill === "handle" && share < 1) {
         const glow = gp.fade(amber, 0.25);
         if (look.hitRadius) hit.opacity(0).hover(look => look.opacity(1)).child(gp.div().absolute()
           .left(look.hitRadius - width / 2).top(look.hitRadius - height / 2).size(width, height).rounded(rim).bg(glow));
         else hit.hover(look => look.bg(glow));
       }
+      if (look.fill === "knob" && look.onDrag) hit.data.turn = bearing(form.value, spanOf(look));
       hits.push(answering(hit, look, radius === undefined ? { ...area, at: [x, y] } : { ...area, d: gp.oval([x + width / 2, y + height / 2], radius), filled: true }));
     }
 
@@ -211,15 +221,18 @@ const { painted, inWords, isColored } = (() => {
       if (points && points.length < 2) return;
       const { fill, stroke, width = 1, opacity, lift, glow } = look;
       const flat = typeof fill === "string" && Object.hasOwn(flats, fill) ? flats[fill] : undefined, paint = flat?.[0] ?? pairs(fill, fill => ink(fill, x, y)), line = isMetal(stroke) ? undefined : pairs(stroke, stroke => ink(stroke, x, y));
-      if (lift) put(apart(() => draw.path(d, { ...paint && { fill: "#0b1013" }, ...stroke && { stroke: "#0b1013", strokeWidth: width, round: true } })).top(lift).opacity(0.4));
+      const share = fill === "handle" ? cabled(look) : 0;
+      if (lift) seen(1 - share, () => put(apart(() => draw.path(d, { ...paint && { fill: "#0b1013" }, ...stroke && { stroke: "#0b1013", strokeWidth: width, round: true } })).top(lift).opacity(0.4)));
       seen(opacity, () => {
         if (glow) for (const share of [1, 0.5]) draw.path(d, { stroke: gp.fade(plain(line ?? paint ?? ink("hand", x, y)).slice(0, 7), 0.16), strokeWidth: (stroke ? width : 0) + glow * share, round: true });
-        if (fill === "handle" && locked(look)) return p.driven(d);
-        if (paint) draw.path(d, { fill: paint, ...flat && { stroke: flat[1], strokeWidth: 0.8 } });
-        if (isMetal(stroke)) {
-          if (points?.length === 2) p.rod(...points[0], ...points[1], width, stroke);
-          else p.wire(d, width, stroke);
-        } else if (line) draw.path(d, { stroke: line, strokeWidth: width, round: true });
+        seen(1 - share, () => {
+          if (paint) draw.path(d, { fill: paint, ...flat && { stroke: flat[1], strokeWidth: 0.8 } });
+          if (isMetal(stroke)) {
+            if (points?.length === 2) p.rod(...points[0], ...points[1], width, stroke);
+            else p.wire(d, width, stroke);
+          } else if (line) draw.path(d, { stroke: line, strokeWidth: width, round: true });
+        });
+        seen(share, () => look.hitCenter ? p.mark(...look.hitCenter, 0, 0) : p.trace(d));
       });
       if (handed(look)) hits.push(answering(new Element().absolute(), look, look.hitCenter && look.hitRadius
         ? { ...area, d: gp.oval(look.hitCenter, look.hitRadius), filled: true }
@@ -348,20 +361,21 @@ const { painted, inWords, isColored } = (() => {
       }
     }
 
-    function lookOf(look: PenLook | Tint = {}): PenLook {
+    function lookOf(look: PenLook | Tint = {}, holds = false): PenLook {
       checkShapes(++draw.shapes);
+      if (holds || !isTint(look) && handed(look)) turn++;
       if (isTint(look)) return { fill: look };
       if (Object.hasOwn(look, "onPress")) checkPress(look.onPress);
       return look;
     }
     return {
       rect(x, y, width, height, look, inside) {
-        const own = lookOf(look);
+        const own = lookOf(look, !!inside);
         shape({ box: [x, y, width, height], radius: own.radius }, own, inside);
       },
-      circle: (x, y, radius, look, inside) => shape({ box: [x - radius, y - radius, 2 * radius, 2 * radius], round: true }, lookOf(look), inside),
+      circle: (x, y, radius, look, inside) => shape({ box: [x - radius, y - radius, 2 * radius, 2 * radius], round: true }, lookOf(look, !!inside), inside),
       path: (d, look) => way(d, lookOf(look)),
-      show: (value, x, y, width, height, look) => show(value, x, y, width, height, lookOf(look)),
+      show: (value, x, y, width, height, look) => show(value, x, y, width, height, lookOf(look, true)),
       finish: flush,
     };
   }

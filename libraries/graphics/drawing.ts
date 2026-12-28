@@ -1,7 +1,7 @@
 import { array, choice, color, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Color, type Vector4 } from "@gemma/core";
 import { clamp, light, memo } from "@gemma/core/internal.ts";
 import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
-import { finer, rgba, type Stop } from "./stops.ts";
+import { boundedColor, finer, type Stop } from "./stops.ts";
 import { dash, outline, penOf } from "./stroke.ts";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
@@ -38,8 +38,8 @@ export const once = <T>(build: (contour: Contour) => T) => {
 };
 
 const isColor = (paint: Paint): paint is Color => Array.isArray(paint);
-const inked = (paint: Paint): Paint => isColor(paint) ? rgba(paint)
-  : { ...paint, stops: paint.stops.map(([at, ...color]): Stop => [at, ...rgba(color)]) };
+const inked = (paint: Paint): Paint => isColor(paint) ? boundedColor(paint)
+  : { ...paint, stops: paint.stops.map(([at, ...color]): Stop => [at, ...boundedColor(color)]) };
 export const lookOf = ({ fill, stroke }: Omit<Layer, "path">) => ({
   ...(fill && { fill: inked(fill) }), ...(stroke && { stroke: { ...stroke, paint: inked(stroke.paint) } }),
 });

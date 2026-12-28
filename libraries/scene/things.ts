@@ -1,4 +1,4 @@
-import type { Bounds, Mesh, Numbers, Picture, Transform, Vector2, Vector3 } from "@gemma/core";
+import { rgba, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { clamp, light, memo, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { longestOf, simplified, type Level } from "./coarse.ts";
@@ -28,7 +28,7 @@ export interface Part extends Body {
 export type Objects = readonly (Solid | null)[];
 export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
-const clay = materials.from({ tint: [0.84, 0.84, 0.82, 1] }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
+const clay = materials.from({ tint: rgba(0.84, 0.84, 0.82) }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
 export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
 
 export const lit = (n: number) => light.linear(max(0, n));

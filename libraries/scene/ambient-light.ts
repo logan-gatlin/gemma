@@ -1,4 +1,4 @@
-import { boolean, color, gp, input, node, number, output, texture, optional, type Color, type Vector2 } from "@gemma/core";
+import { boolean, color, gp, input, node, number, output, rgba, texture, optional, type Color, type Vector2 } from "@gemma/core";
 import { canvas, column, field, plate, row, screen } from "@gemma/ui";
 import { rgb } from "./light-dial.ts";
 import { light, lights } from "./shapes.ts";
@@ -33,7 +33,7 @@ export default node({
   </svg>`,
   inputs: {
     intensity: input(number({ min: 0, unit: "%" }), 0.3, "How bright the light is, where 1 is normal."),
-    color: input(color(), [1, 1, 1, 1], "The color of the light."),
+    color: input(color(), rgba(1, 1, 1), "The color of the light."),
     image: input(optional(texture()), null, "The surroundings that shine and are mirrored, as a picture all around.", { label: "Sky image" }),
     corners: input(boolean({ names: ["Even", "Dark corners"] }), true, "Whether less of this light gets into corners and gaps."),
   },

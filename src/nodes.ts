@@ -3,7 +3,7 @@ import { fileFilters, light, literal, plural } from "../libraries/core/internal.
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options, Progress } from "./simulation.ts";
-import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
+import type { Canvas, Config, Doer, Draft, Entry, Fail, FrameRate, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
 
 interface Module { readonly default: Parameters<Kinds["register"]>[1] }
 type Compiled = NonNullable<Shared["graph"]["compiled"]>;
@@ -29,7 +29,7 @@ export default (given: Given) => {
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
   const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, supplied, kept, sameValue, Reading } = values, fail: Fail = values.fail;
-  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, plugged, kindOf, doubtful, judged } = kinds;
+  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf, doubtful, judged } = kinds;
   const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, opening, unpack, briefly, pictures } = media, { isPicture } = pictures;
   const {
     each, disable, warned, devices, sound, reels, viewer, film, eyes, savers, handing, tools, runNode, resolveValues, buildPlan,
@@ -172,10 +172,12 @@ export default (given: Given) => {
   function feeds(id: string, port: string) {
     const { samples, observed = samples } = graph.live.state;
     stepOf(id, "feeds");
-    const needed = upstream(graph.live.plan, [id]);
+    const needed = upstream(graph.live.plan, [id], undefined, true);
     let seconds: number | null = null;
     for (const id of needed) {
-      const { outputs, shapes } = stepOf(id), { value, inputs } = observed.get(id) ?? {};
+      const step = graph.live.plan.get(id);
+      if (!step) continue;
+      const { outputs, shapes } = step, { value, inputs } = observed.get(id) ?? {};
       const span = outputs.duration ? value?.duration : shapes.duration && inputs?.duration;
       if (typeof span === "number" && span > 0 && span < Infinity) seconds = Math.max(seconds ?? 0, span);
     }
@@ -282,9 +284,10 @@ export default (given: Given) => {
     return JSON.stringify(warned.splice(0));
   }
 
-  function compile(order: readonly string[], entries: readonly Entry[], hz: number) {
+  function compile(order: readonly string[], entries: readonly Entry[], rate: FrameRate) {
+    const hz = rate[0] / rate[1];
     radio.reset();
-    graph.compiled = Object.assign(new Simulation(buildPlan(order, entries), hz, undefined, true), { began: clocks.date() });
+    graph.compiled = Object.assign(new Simulation(buildPlan(order, entries), hz, undefined, rate), { began: clocks.date() });
     saved = undefined;
     const saves = graph.compiled.steps.some(step => step.def.saves);
     warned.length = 0;
@@ -295,7 +298,7 @@ export default (given: Given) => {
     function* frames(time: number | null) {
       exposed.clear();
       const sim = exported(), { wanted } = sim;
-      const rewound = time !== null && Simulation.tickAt(time, hz) < sim.state.clock.tick;
+      const rewound = time !== null && Simulation.tickAt(time, hz, rate) < sim.state.clock.tick;
       if (rewound) {
         yield closeFilm();
         savers.clear();
@@ -394,7 +397,7 @@ export default (given: Given) => {
     }).toArray();
   }
 
-  function exportOnly(wanted: Source | null, fps: number) {
+  function exportOnly(wanted: Source | null, fps: FrameRate) {
     filmRate = fps;
     const sim = exported();
     sim.wanted = wanted ?? undefined;
@@ -445,6 +448,7 @@ export default (given: Given) => {
   interface Press { readonly changes: Map<string, { before: Config; step: Step }>; readonly hand?: boolean; again?: string }
   const presses: Press[] = [];
   let pressed: string | undefined, action: string | undefined;
+  let runOnPress = false;
 
   function again(id: string, retry = false) {
     const last = presses.at(-1);
@@ -470,9 +474,10 @@ export default (given: Given) => {
         const keys = Object.keys(next.values).filter(key => (id === action || typeof next.values[key] === "boolean") && !sameValue(next.values[key], was.values[key]));
         if (keys.length) changes.set(id, { before: Object.fromEntries(keys.map(key => [key, was.values[key]])), step: next });
       }
-      if (changes.size) presses.push({ changes, hand: !!action || waiting() });
+      if (changes.size) presses.push({ changes, hand: !!action || waiting(), again: runOnPress && action && changes.has(action) ? action : undefined });
     }
     action = undefined;
+    runOnPress = false;
   }
 
   function admit(press: Press, { plan }: Simulation) {
@@ -593,7 +598,7 @@ export default (given: Given) => {
 
   const noticed = () => { learned = true; };
   const pace = make.pace(clocks.wall);
-  let filmRate = 60;
+  let filmRate: FrameRate = [60, 1];
   const doors = make.doors({ clocks, trace, troubleOf, ready: workedOut, shown() { pace.shown(graph.live.state.clock.tick); }, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
     const picture = fit(image, size);
     if (!isPicture(picture)) fail("fit", "expected a picture");
@@ -715,7 +720,7 @@ export default (given: Given) => {
     learned = true;
   }
 
-  const radio = make.radio({ ...values, watch, clocks, core: given.core, using: given.using });
+  const radio = make.radio({ ...values, watch, clocks, core: given.core, using: given.using, plan: () => graph.live.plan });
   const addresses = make.addresses({ ...given, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
   const background = make.background({
@@ -803,9 +808,10 @@ export default (given: Given) => {
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      ...tools, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate : pace.rate() ?? 60; }, monitor: () => schemes.entered("screen:", pages.monitor(watch.node?.id ?? "") ?? "") || undefined, delta: clocks.delta,
+      ...tools, connection: addresses.connection, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate[0] / filmRate[1] : pace.rate() ?? 60; }, monitor: () => schemes.entered("screen:", pages.monitor(watch.node?.id ?? "") ?? "") || undefined, delta: clocks.delta,
       take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
       model: (mesh: Mesh) => media.models.get(mesh),
+      runOnPress() { runOnPress = true; },
       view(handle: Picture) {
         const view = pictures.viewOf(forDisplay(handle));
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
@@ -829,6 +835,7 @@ export default (given: Given) => {
     switch (operation) {
       case "installUi": return installUi(arg, config);
       case "uiAction": {
+        runOnPress = false;
         const updates = uiAction(stepOf(arg, "action"), config, values, extra);
         if (values?.gesture === "press" && Object.keys(updates).length) action = arg;
         return JSON.stringify({ values: updates, free: Object.keys(updates).filter(key => updates[key] === undefined) });
@@ -836,7 +843,7 @@ export default (given: Given) => {
       case "letGo": return letGo();
       case "disable": {
         const step = graph.live.plan.get(arg);
-        if (step) disable(step, { display: config }, true);
+        if (step) disable(step, { display: config }, values);
         return;
       }
       case "finish":
@@ -888,6 +895,7 @@ export default (given: Given) => {
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, extra, more));
       case "outputs": return JSON.stringify(resolveOutputs(known(arg), config, values, more as Table<readonly string[]>, extra));
+      case "could": return JSON.stringify(couldGive(arg, config, values, extra, more));
       case "execute":
         exposed.clear();
         return Promise.resolve(inMode("exact", () => patiently(() => standalone(arg, config, values)))).then(result => JSON.stringify(briefly(expose(arg, result))));
@@ -999,6 +1007,9 @@ export default (given: Given) => {
         exported().selected = arg;
         savers.select(arg);
         return exportOnly({ node: arg, port: "savedFile" }, config);
+      case "loudness":
+        if (saved?.id !== arg || !saved.file) return "null";
+        return sound.loudness(saved.file).then(report => JSON.stringify(report));
       case "saved": return JSON.stringify(saved?.id === arg ? saved.file : null);
       case "recordings": return JSON.stringify(recordings());
       case "recording": return exported().state.samples.get(arg)?.recorded?.();

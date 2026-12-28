@@ -4,6 +4,7 @@ mod fonts;
 mod glsl;
 mod icons;
 mod keeping;
+mod mcp;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
 mod meter;
@@ -115,6 +116,9 @@ fn main() {
         exit(i32::from(editor::inspect().is_err()));
     }
     let mut code = 0;
+    if first.as_deref() == Some("mcp") {
+        exit(mcp::command(words));
+    }
     let leaves = first.as_deref() == Some("remove");
     if !leaves {
         release::hold();
@@ -156,7 +160,7 @@ fn main() {
         Some(path) if editor::ask_for(path) => begin(),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [PROJECT | play | pack | page | profile | export | shot | demos | windows | kinds | version | install | remove]"
+                "Usage: gemma [PROJECT | play | pack | page | profile | export | shot | demos | windows | kinds | mcp | version | install | remove]"
             );
             exit(2)
         }

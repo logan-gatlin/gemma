@@ -141,10 +141,10 @@ function railed([end, reach]: Vector2, share: number, at: number, press = at) {
   return off && at === press ? null : Math.max(0, Math.min(1, (at + off - end) / travel));
 }
 function editedNumber({ config, start, binding, path, rules, text, at, press, pixels = NaN, room, fine = 1 }: Omit<Changed, "text"> & { readonly text?: string }) {
-  const { from, min = -Infinity, max = Infinity, step, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
-  const profile = numberProfiles[name], options = { ...rules, integer }, within = (value: number) => Math.min(max, Math.max(min, value)), held = (config: Table<unknown>) => {
+  const { from, min = -Infinity, max = Infinity, step, unit, words } = rules, whole = !!words && step === 1;
+  const profile = numberProfiles[rules.profile ?? "default"], options = { ...rules, whole }, within = (value: number) => Math.min(max, Math.max(min, value)), held = (config: Table<unknown>) => {
     const value = from ?? valueAt(config[binding], path) ?? 0;
-    return rules.words ? profile?.parse(String(value).replace(",", ".")) : value as number;
+    return words ? profile?.parse(String(value).replace(",", ".")) : value as number;
   };
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim(), begun = held(start), near = within(begun);
@@ -154,10 +154,10 @@ function editedNumber({ config, start, binding, path, rules, text, at, press, pi
   if (along === null) return begun;
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : along !== undefined ? placed(along, options, fine)
-    : room === undefined && step !== undefined ? scrubbed(near, pixels, step)
+    : room === undefined && step !== undefined && !words ? scrubbed(near, pixels, step)
     : drawn(near, room === undefined ? pixels / fine : pixels, { ...options, span: long < Infinity ? long / scale : 0, fine }, profile.least);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
-  if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
+  if (whole) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return within(value);
 }
 function editedWords(event: Changed) {

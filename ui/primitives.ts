@@ -25,6 +25,7 @@ interface Data {
   press?: Act;
   rightPress?: Act;
   drag?: Act;
+  turn?: number;
   edit?: Edited;
   hover?: Style;
   active?: Style;
@@ -157,6 +158,7 @@ function moored(data: Data, brings: Brought = {}) {
     data.anchors = [...data.anchors ?? [], { [side]: key }];
   }
 }
+const portsIn = (names: readonly string[]) => names.filter(name => Object.hasOwn(currentCard().inputs, name));
 const layered = (layers: readonly (Command[] | Element)[], size: Size, clip?: Numbers) => layers.filter(layer => layer instanceof Element || layer.length)
   .map(layer => layer instanceof Element ? layer : new Element({ canvas: { ...size, commands: layer, ...given({ clip }) } }).absolute().inset(0));
 const pixelsOf = (length: unknown) => typeof length === "string" && length.endsWith("px") ? parseFloat(length) : undefined;
@@ -170,6 +172,7 @@ class Element implements Box {
   hands?: { [K in Way]?: Sets };
   area?: Area;
   seat?: Seating;
+  slot?: string;
   button?: Button;
   brings?: Brought;
   room?: number;
@@ -378,7 +381,7 @@ class Element implements Box {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
   #held(data: Data, at: string) {
-    const { hands, wired, known, serial } = currentCard();
+    const { hands, wired, known, serial } = currentCard(), ports = portsIn(Object.keys(this.hands?.drag ?? {}));
     for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
       const cell = way === "press" && data.edit?.next;
       const names = Object.keys(sets), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
@@ -396,6 +399,7 @@ class Element implements Box {
         const { binding, path, rules, ...edit } = data.edit, value = valueAt(currentCard().value(binding), path);
         data.edit = given({ ...edit, binding, path, action: name, text: rules && !rules.words ? undefined : edit.text ?? data.text ?? value, rules: rules && !rules.words ? { from: value as number, ...rules } : rules });
       } else data[way] = given({ type: "hand", name, area: this.area });
+      if (way === "drag" && ports.length && ports.every(wired)) data.style = { ...data.style, mouse_cursor: "PointingHand" };
     }
   }
   build(width?: number, height?: number, depth = 0, at = seatOf()): Data {
@@ -443,7 +447,7 @@ class Element implements Box {
       data.canvas = { ...size, commands, ...given({ open }) };
       if (over.length) items = [...layered(over, size), ...items];
     }
-    const build = (child: Element, i: number) => child.build(width, height, depth + 1, at + "/" + i);
+    const build = (child: Element, i: number) => child.build(width, height, depth + 1, at + "/" + (child.slot ?? i));
     if (items.length || data.holds === "face") data.children = [...data.children ?? [], ...data.holds ? arranged(this, build) : items.map(build)];
     if (this.brings || data.anchors) moored(data, this.brings);
     return data;

@@ -36,12 +36,12 @@ function placed(at: number, { min = 0, max = 1, step }: Measure, fine = 1) {
 }
 
 const grain = (unit: number) => Number((1 / gp.roundUp(1 / unit)).toPrecision(1));
-interface Drawn extends Measure { readonly integer: boolean; readonly span: number; readonly fine: number }
-function drawn(initial: number, pixels: number, { step, unit, integer, span, fine }: Drawn, least: Profile["least"]) {
+interface Drawn extends Measure { readonly whole: boolean; readonly span: number; readonly fine: number }
+function drawn(initial: number, pixels: number, { step, unit, whole, span, fine }: Drawn, least: Profile["least"]) {
   if (!pixels) return initial;
   const base = span ? step ?? 0 : step ?? least(initial);
   const size = span ? 1.5 * span : Math.abs(initial) / 100, coarse = size > base ? Math.max(base, grain(size)) : base;
-  const rate = span || coarse / (integer ? 4 : 2), pixel = fine * rate, straight = initial + pixels * pixel;
+  const rate = span || coarse / (whole ? 4 : 2), pixel = fine * rate, straight = initial + pixels * pixel;
   const even = span || unit === "°" ? Infinity : Math.max(200 * rate, Math.abs(initial)), beyond = Math.abs(straight) - even;
   const value = beyond > 0 ? Math.sign(straight) * even * Math.exp(beyond / even) : straight, stop = 45 * Math.round(value / 45);
   const wide = beyond > 0 ? Math.max(coarse, grain(Math.abs(value) / 200)) : coarse, by = fine < 1 ? grain(wide * fine) : wide;
@@ -81,7 +81,6 @@ numberProfiles.default = {
   parse: parseScalar,
   least: value => value ? grain(Math.max(0.01, Math.min(0.1, Math.abs(value) / 10))) : 0.1,
 };
-numberProfiles.integer = { ...numberProfiles.default, least: () => 1 };
 function shiftDecimal(token: string, amount: number) {
   const [base, power = 0] = token.split(/e/i);
   return base + "e" + (Number(power) + amount);

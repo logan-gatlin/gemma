@@ -70,7 +70,7 @@ fn vec3(value: &Value) -> Vec3 {
 fn camera(more: Value) -> Value {
     let mut camera = json!({
         "position": [500, 400, 700], "target": [0, 0, 0], "lens": "Perspective",
-        "up": [0, 1, 0], "angle": 40, "height": 600, "frame": [65, 37], "clip": [10, 100_000],
+        "up": [0, 1, 0], "angle": 40, "height": 600, "frame": [65, 37], "clip": [10, 100_000], "shift": [0, 0],
     });
     let fields = more.as_object().unwrap().clone();
     camera.as_object_mut().unwrap().extend(fields);
@@ -243,6 +243,7 @@ fn world(camera: &Value, things: &[Thing], light: Vec3, fill: f64) -> World {
             number("height") / 2.
         },
         clip: [0, 1].map(|k| camera["clip"][k].as_f64().unwrap()),
+        shift: [0, 1].map(|k| camera["shift"][k].as_f64().unwrap()),
         triangles: Vec::new(),
         light,
         fill,
@@ -357,6 +358,12 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first() {
             json!({"position":[310, -420, 530]}),
             sun(70., -35.),
             0.1,
+        ),
+        (
+            "through a shifted lens",
+            json!({"position":[160, 90, 860],"height":400,"shift":[0.3, -0.25]}),
+            sun(-20., 50.),
+            0.15,
         ),
         (
             "cut open",
@@ -805,7 +812,10 @@ async fn a_pick_meets_the_first_thing_on_its_ray() {
     let Some(engine) = library("pick-object").await else {
         return;
     };
-    let (camera, things) = (camera(json!({"frame":[97, 55]})), things());
+    let (camera, things) = (
+        camera(json!({"frame":[97, 55],"shift":[0.1, -0.05]})),
+        things(),
+    );
     let world = world(&camera, &things, [0.; 3], 0.);
     let [ground, front] = [&things[..1], &things[1..]].map(records);
     let aimed = |[x, y]: [f64; 2]| {

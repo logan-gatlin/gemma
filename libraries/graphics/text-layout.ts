@@ -1,10 +1,10 @@
-import { dense, choice, color, gp, input, node, number, output, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
+import { dense, choice, color, gp, input, node, number, output, rgba, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
 import { filled, keysOf } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
 import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareRule, toneFor, view } from "./board.ts";
 import { boxOf, drawing, drawings } from "./drawing.ts";
 import { weights } from "./font.ts";
-import { rgba } from "./stops.ts";
+import { boundedColor } from "./stops.ts";
 import { path } from "./knots.ts";
 import { assemble, compose, cut, groups, pieces, silhouette, units, type Rows, type Unit } from "./pieces.ts";
 import { typeset, type Align } from "./typeset.ts";
@@ -57,7 +57,7 @@ export default node({
     size: input(number({ min: 0, step: 10 }), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
     tracking: input(number({ step: 10 }), 0, "How much room is added between letters, in thousandths of their size."),
-    color: input(color(), [0, 0, 0, 1], "The color of the letters."),
+    color: input(color(), rgba(0, 0, 0), "The color of the letters."),
   },
   outputs: {
     drawing: output(drawing(), "The finished text."),
@@ -67,14 +67,14 @@ export default node({
   execute({ text, position, size, leading, tracking, color, align, weight, unit }, { rows: known }: { readonly rows?: Rows }) {
     const type = { text, position, size, leading, tracking };
     if (!filled(type) || !color) return null;
-    const fill = rgba(color), { elements, path, rows } = compose(typeset({ ...type, align, weight }), unit, fill, known);
+    const fill = boundedColor(color), { elements, path, rows } = compose(typeset({ ...type, align, weight }), unit, fill, known);
     return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements, rows };
   },
   display(given, last) {
     const { align, unit, square, color, size } = given, position = given.position ?? [0, 0];
     const preview = !typeOf("text") && !given.text, text = preview ? specimen : given.text ?? "";
     const layout = filled(given, ...measures) ? typeset({ ...given, text }) : null;
-    const sample = preview && layout && color ? cut(layout, unit, rgba(color)) : null;
+    const sample = preview && layout && color ? cut(layout, unit, boundedColor(color)) : null;
     const result = sample ? assemble(sample) : dense(last.drawing ?? null), lines = sample ? silhouette(sample) : dense(last.path ?? null);
     const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), square), at = view(scaled), tone = toneFor(result);
     const face = plot({

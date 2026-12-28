@@ -24,6 +24,7 @@ impl EventEmitter<Restart> for Offer {}
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Version,
+    Connect(bool),
     Note(usize),
 }
 
@@ -96,6 +97,11 @@ impl Offer {
     pub fn show_version(&mut self, cx: &mut Context<Self>) {
         self.open = Some(Page::Version);
         self.look(false, cx);
+    }
+
+    pub fn show_connect(&mut self, cx: &mut Context<Self>) {
+        self.open = Some(Page::Connect(false));
+        cx.notify();
     }
 
     fn hear(&mut self, news: News, cx: &mut Context<Self>) {
@@ -183,8 +189,10 @@ impl Offer {
                 this.notes.remove(at);
             }
         });
-        let Page::Note(at) = page else {
-            return Some(self.version(close, cx));
+        let at = match page {
+            Page::Version => return Some(self.version(close, cx)),
+            Page::Connect(copied) => return Some(Self::connect(copied, close, cx)),
+            Page::Note(at) => at,
         };
         let note = self.notes.get(at)?;
         let page = notice(&note.word, &note.said, close);
@@ -202,6 +210,29 @@ impl Offer {
             ]
         });
         Some(page.children(cure.into_iter().flatten()))
+    }
+
+    fn connect(copied: bool, close: Div, cx: &Context<Self>) -> Div {
+        let line = format!(
+            "Add an MCP server called gemma for all my projects. Its command is: {} mcp",
+            release::command()
+        );
+        let sign = if copied { "Copied" } else { "Copy" };
+        let copy = button(sign, YELLOW, cx, {
+            let line = line.clone();
+            move |this: &mut Self, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(line.clone()));
+                this.open = Some(Page::Connect(true));
+                cx.notify();
+            }
+        });
+        notice(
+            "Connect an AI",
+            "Give this line to Claude Code, Codex or another AI that can use tools:",
+            close,
+        )
+        .child(div().font_family(fonts::CODE).child(line))
+        .child(buttons().child(copy))
     }
 
     fn version(&self, close: Div, cx: &Context<Self>) -> Div {

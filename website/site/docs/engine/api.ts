@@ -27,7 +27,7 @@ export type Mode = "live" | "advance" | "step";
 export type Note = Pick<Trace, "reads" | "parts" | "fell"> & { got: Files; gave: Files | null };
 export interface Outside { controls: string[]; driven: [string, string][] }
 export interface Frame {
-  displays: Record<string, Display>; parts: Record<string, unknown>; prints: Record<string, Uint8Array>;
+  displays: Record<string, Display>; parts: Record<string, unknown>; prints: Record<string, Uint8Array | null>;
   errors: Files; flowing: [string, string][]; animate: boolean; transitioning: boolean; late: boolean;
 }
 interface Played extends Frame {
@@ -61,7 +61,7 @@ export interface Commands extends Shared, Drawing {
   live: Shared["advance"]; step: Shared["advance"];
   close(stage: number): null;
   windows(stage: number, given: Windows): null;
-  frame(stage: number, ids: string[], whole: boolean, held?: string[]): Omit<Frame, "prints"> & { prints: number[] };
+  frame(stage: number, ids: string[], whole: boolean, held?: string[]): Omit<Frame, "prints"> & { prints: Record<string, boolean> };
 }
 export interface Calls extends Shared {
   open(kinds: string[], files: Files, graph: Graph): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;

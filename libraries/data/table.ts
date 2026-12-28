@@ -1,4 +1,4 @@
-import { dense, any, array, gp, node, output, struct, type Pull, type Color, setting, string, number } from "@gemma/core";
+import { dense, any, array, gp, node, output, struct, type Limits, type Pull, type Color, setting, string, number } from "@gemma/core";
 import { cellEdit, clamp, memo, palette, readHex } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
@@ -129,10 +129,10 @@ export default node({
       for (const i of seen) {
         const opens = empty && i === first, text = lines[i]?.[k] ?? "", shade = shadeAt(table, i, k);
         const code = opens ? wide - 25 : tinted ? Math.min(wide - 26, kind === "glass" ? 98 : 80) : wide - 2;
-        const format = !text || reads(text) !== "number" ? undefined : whole ? "integer" : "default";
+        const rules: Limits = !text || reads(text) !== "number" ? {} : { format: "default", ...whole && { step: 1 } };
         const size = shade ? Math.min(13, (code - 12) / (text.length * 0.64)) : 13, wrong = !!(wanted && text && reads(text) !== wanted);
         sheet.child(cell("table", [x(k) + (tinted ? wide - 1 - code : 1), y(i) + 1, code, pitch - 2], text, {
-          ...near(i * count + k), format,
+          ...near(i * count + k), ...rules,
         }, { side, size, wrong }).onPress(edits));
         if (!opens && !tinted) continue;
         const w = wide - code - (opens ? 3 : 5), h = pitch - 6;

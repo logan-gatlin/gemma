@@ -7,7 +7,7 @@ import { canvas, field, plate, readout, type Pen } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { finder, width, height } from "./finder.ts";
 import { mount, type Mounted } from "./panels.ts";
-import { cameraShape, covered, mapFits, project, scaleAt, viewOf, type View } from "./view.ts";
+import { cameraShape, centerOf, covered, mapFits, project, scaleAt, viewOf, type View } from "./view.ts";
 
 interface Seen { readonly position: Vector2; readonly depth: number; readonly state: keyof typeof states }
 const states = {
@@ -35,7 +35,7 @@ const judged = (camera: View, point: Vector3, visible: boolean | null): Seen => 
 };
 
 function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mounted) {
-  const map = glance(depthMap), { width, height } = depthMap, { frame } = camera;
+  const map = glance(depthMap), { width, height } = depthMap, { frame } = camera, [middle, horizon] = centerOf(camera);
   if (!map) return;
   const depths = pixelsAs(map, "r32f");
   const spots = (count: number, small: number, size: number) => Array.from({ length: count }, (_, i) => {
@@ -50,8 +50,8 @@ function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mo
     const [x, column] = across[i % columns], [y, row] = down[Math.floor(i / columns)];
     const depth = depths[y * map.width + x], size = 1 / scaleAt(camera, depth);
     zs[i] = depth < none ? depth : Infinity;
-    xs[i] = ((column + 0.5) / width - 0.5) * frame[0] * size;
-    ys[i] = (0.5 - (row + 0.5) / height) * frame[1] * size;
+    xs[i] = ((column + 0.5) / width * frame[0] - middle) * size;
+    ys[i] = (horizon - (row + 0.5) / height * frame[1]) * size;
   }
   const beside = (i: number, before: boolean, after: boolean, step: number) => {
     const a = before ? Math.abs(zs[i - step] - zs[i]) : Infinity, b = after ? Math.abs(zs[i + step] - zs[i]) : Infinity;

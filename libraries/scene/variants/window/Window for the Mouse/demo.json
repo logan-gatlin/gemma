@@ -38,11 +38,11 @@
     },
     "ceiling-mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 1600, "height": 1100, "divisions": 1 }
+      "settings": { "shape": "Plane", "width": 1700, "height": 1200, "divisions": 1 }
     },
     "ceiling-place": {
       "kind": "transform-3d",
-      "settings": { "position": [0, 533.5, -550.0], "rotation": [90, 0, 0] }
+      "settings": { "position": [0, 533.5, -600], "rotation": [90, 0, 0] }
     },
     "ceiling-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "ceiling": {
@@ -55,7 +55,7 @@
     },
     "back-mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 1600, "height": 1067, "divisions": 1 }
+      "settings": { "shape": "Plane", "width": 1700, "height": 1167, "divisions": 1 }
     },
     "back-place": { "kind": "transform-3d", "settings": { "position": [0, 0, -1100] } },
     "back-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
@@ -69,11 +69,11 @@
     },
     "left-mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 1100, "height": 1067, "divisions": 1 }
+      "settings": { "shape": "Plane", "width": 1200, "height": 1167, "divisions": 1 }
     },
     "left-place": {
       "kind": "transform-3d",
-      "settings": { "position": [-800.0, 0, -550.0], "rotation": [0, 90, 0] }
+      "settings": { "position": [-800.0, 0, -600], "rotation": [0, 90, 0] }
     },
     "left-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "left": {
@@ -86,11 +86,11 @@
     },
     "right-mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 1100, "height": 1067, "divisions": 1 }
+      "settings": { "shape": "Plane", "width": 1200, "height": 1167, "divisions": 1 }
     },
     "right-place": {
       "kind": "transform-3d",
-      "settings": { "position": [800.0, 0, -550.0], "rotation": [0, -90, 0] }
+      "settings": { "position": [800.0, 0, -600], "rotation": [0, -90, 0] }
     },
     "right-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "right": {
@@ -198,7 +198,7 @@
     },
     "window": {
       "kind": "window",
-      "inputs": { "eye": "eye.value", "object0": "scene.value", "light0": "lights.value" },
+      "inputs": { "eye": "eye.value" },
       "settings": { "size": [1600, 1067] }
     },
     "eye": {
@@ -223,8 +223,8 @@
       "kind": "render",
       "inputs": {
         "camera": "window.camera",
-        "object0": "window.objects",
-        "light0": "window.lights"
+        "object0": "scene.value",
+        "light0": "lights.value"
       }
     },
     "cursor-path": {

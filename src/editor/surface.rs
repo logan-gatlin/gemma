@@ -50,6 +50,7 @@ pub struct Primitive {
     #[serde(rename = "rightPress")]
     pub right_press: Option<Press>,
     pub drag: Option<Drag>,
+    pub turn: Option<f32>,
     pub edit: Option<Edit>,
     #[serde(default)]
     pub locked: bool,
@@ -191,6 +192,9 @@ pub enum Press {
     Open {
         name: String,
     },
+    Add {
+        name: String,
+    },
     Hand {
         name: String,
         area: Option<Area>,
@@ -273,7 +277,7 @@ impl Press {
             | Self::Folder { binding }
             | Self::Target { binding, .. }
             | Self::File { binding, .. } => Some(binding),
-            Self::Action { .. } | Self::Open { .. } | Self::Hand { .. } => None,
+            Self::Action { .. } | Self::Open { .. } | Self::Add { .. } | Self::Hand { .. } => None,
         }
     }
 
@@ -319,6 +323,17 @@ pub enum Drag {
         name: String,
         area: Option<Area>,
     },
+}
+
+impl Drag {
+    pub fn moves(&self, control: &str) -> bool {
+        let numbered = |name: &str| name.rsplit_once(' ').map(|(name, _)| name.to_owned());
+        match self {
+            Self::Slide { binding, .. } | Self::Scrub { binding, .. } => binding == control,
+            Self::Action { name, .. } => name == control,
+            Self::Hand { name, .. } => numbered(name) == numbered(control),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -555,6 +570,15 @@ pub struct Drawing {
     pub commands: Vec<Shared<Command>>,
     pub open: Option<usize>,
     pub clip: Option<[f32; 5]>,
+}
+
+impl Drawing {
+    pub fn texts(&self) -> impl Iterator<Item = String> + '_ {
+        self.commands.iter().filter_map(|command| match &**command {
+            Command::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+    }
 }
 
 #[derive(Deserialize, PartialEq)]

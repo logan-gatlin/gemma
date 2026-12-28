@@ -90,7 +90,7 @@ function aimed({ soft, spread, margin, far, ...camera }: Sight, points: number) 
 }
 
 export const sceneView = (matrix: Numbers, camera: View, count: number, { width, height, least = 0 }: Size & { readonly least?: number }, far = camera.far) => Float32Array.of(
-  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, width, 0, 0);
+  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, ...camera.angle ? camera.shift : [0, 0], 0, 0, least, width, 0, 0);
 
 export const drawn = ({ runs }: Seen, part: Part) => {
   const { vertex, columns, width, count, levels, instances, spots, each, wires, args, bare, fine, relief, wrapped } = part;

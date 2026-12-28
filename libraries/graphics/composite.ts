@@ -1,4 +1,4 @@
-import { array, choice, gp, input, node, number, optional, output, setting, string, texture, typeOf, union, type Picture, type Pull } from "@gemma/core";
+import { array, choice, gp, input, node, number, optional, output, setting, string, texture, typeOf, union, type Picture, type Pull, type Sets } from "@gemma/core";
 import { canvas, column, field, moved, plate, row, travel, type Pen } from "@gemma/ui";
 import { keysOf, mustMatch, plugged } from "@gemma/core/internal.ts";
 import { laid } from "./pixels.ts";
@@ -212,8 +212,9 @@ export default node({
           p.rect(inset, front, long, 13, { fill: glass.edge, radius: 2 });
           if (level) p.rect(inset, front, long * level, 13, { fill: glass.lit, radius: 2 });
           if (mode !== "Over") p.show(mode, inset + 9, front, long - 18, 13, { size: 11, align: level > 0.5 ? "start" : "end", color: "#101a1a" });
-          p.rect(inset + max(0, min(long - 8, long * level - 4)), front - 2, 8, 17, { fill: "handle", radius: 2.5 });
-          p.rect(inset, front - 2, long, 18, { cursor: "ew-resize", onDrag: { chosen: ({ held }: Pull) => held ? undefined : name, [own("opacity", name)]: ({ dx }: Pull) => moved(level, dx, 1 / long, { min: 0, max: 1 }) } });
+          const onDrag: Sets = { chosen: ({ held }: Pull) => held ? undefined : name, [own("opacity", name)]: ({ dx }: Pull) => moved(level, dx, 1 / long, { min: 0, max: 1 }) };
+          p.rect(inset + max(0, min(long - 8, long * level - 4)), front - 2, 8, 17, { fill: "handle", radius: 2.5, cursor: "ew-resize", onDrag });
+          p.rect(inset, front - 2, long, 18, { cursor: "ew-resize", onDrag });
         }
         if (name === held && stack.length > 1) p.rect(inset - 2, 1, long + 4, high - 2, { stroke: "hand", width: 2, radius: 5 });
       });

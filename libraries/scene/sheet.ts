@@ -1,7 +1,7 @@
 import { gp, transforms, typeOf, type Pull, type Sets, type Transform, type Vector2 } from "@gemma/core";
-import { each, memo, vectors } from "@gemma/core/internal.ts";
+import { each, loose, memo, vectors } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
-import { gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
+import { cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
 
 interface Given { readonly square: number; readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
 interface Result { readonly transform?: Transform<2> | null; readonly position?: Vector2 | null }
@@ -24,11 +24,11 @@ function pin(frame: Transform<2>, result: Vector2, slide: Sets, unit: number, in
 }
 
 function dial(p: Pen, center: Vector2) {
-  const ring = gp.oval(center, radius);
-  p.path(ring, { stroke: "#738084", width: 10 });
-  p.path(ring, { stroke: "#fdfbf1", width: 8 });
+  const ring = gp.oval(center, radius), opacity = loose("rotation");
+  p.path(ring, { stroke: "#738084", width: 10, opacity });
+  p.path(ring, { stroke: "#fdfbf1", width: 8, opacity });
   const marks = ticks.map((way, i) => gp.trail([plus(center, way, radius - 4), plus(center, way, radius + (i % 3 ? -1 : 3))])).join("");
-  p.path(marks, { stroke: "#54656a" });
+  p.path(marks, { stroke: typeOf("rotation") ? "quiet" : "#54656a" });
 }
 
 function turn(p: Pen, center: Vector2, rotation: number, axis: Vector2, side: number) {
@@ -69,7 +69,7 @@ function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, valu
     if (!clear(grip) || showCorner && hypot(...minus(grip, corner)) < 14) continue;
     occupied.push(grip);
     const onDrag: Sets = { scale: ({ dx, dy }) => dx || dy ? scale.with(i, moved(scale[i], dot([dx, dy], directions[i]), 1 / factor)) : value };
-    handle(p, grip, { dot: color, onDrag, r: 5.5, hitRadius: 10 });
+    handle(p, grip, { dot: color, onDrag, r: 5.5, hitRadius: 10, opacity: loose("scale") });
   }
   const main = abs(scale[0]) >= abs(scale[1]) ? scale[0] : scale[1], far = hypot(...arm), way = vectors.unit(arm);
   if (!way || !showCorner) return;
@@ -78,7 +78,7 @@ function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, valu
     const next = moved(main, dot([dx, dy], way), main / far);
     return typeof value === "number" ? next : each(scale, n => Number((n * next / main).toPrecision(12)));
   } };
-  p.rect(corner[0] - 6, corner[1] - 6, 12, 12, gripLook(11, { color: "#e4e8e4", radius: 2, onDrag, cursor: "crosshair" }));
+  p.rect(corner[0] - 6, corner[1] - 6, 12, 12, gripLook(11, { color: "#e4e8e4", radius: 2, onDrag, cursor: "crosshair", opacity: loose("scale") }));
 }
 
 export function sheet({ square: chosen, position, rotation, scale, pivot }: Given, { transform, position: result }: Result) {
@@ -87,6 +87,13 @@ export function sheet({ square: chosen, position, rotation, scale, pivot }: Give
   const { at, scale: zoom } = view(board), unit = board.square / pitch;
   return plot(board, p => {
     if (!position || !pivot || rotation === null || scale === null || !transform || !result) return void p.show(null, 0, 0, width, height);
+    const cold = cooled(p, board, "position", "rotation", "scale", "pivot");
+    if (cold) {
+      let grid = "";
+      for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height}`;
+      for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
+      p.path(grid, { stroke: "#2c4746", width: 0.8, opacity: cold });
+    }
     const hub = at(result), [x, y] = hub, origin = at(transform.origin);
     const slide = (key: "pivot" | "position", axis?: number): Sets => ({
       [key]: ({ dx, dy }: Pull) => {
@@ -95,16 +102,18 @@ export function sheet({ square: chosen, position, rotation, scale, pivot }: Give
       },
     });
     p.rect(0, 0, width, height, { cursor: "grab", onDrag: slide("position") });
-    p.path([[x, 12], hub, [12, y]], { stroke: "steel", width: 3 });
+    const free = loose("position");
+    if (free < 1) p.path([[x, 12], hub, [12, y]], { stroke: "quiet", opacity: 1 - free });
+    p.path([[x, 12], hub, [12, y]], { stroke: "steel", width: 3, opacity: free });
     for (const i of [0, 1]) {
       const [a, b] = i ? [12, y] : [x, 12], onDrag = slide("position", i), cursor = i ? "ns-resize" : "ew-resize";
       p.rect(a - (i ? 7 : 11), b - (i ? 11 : 7), i ? 14 : 22, i ? 22 : 14, gripLook(12, { radius: 3, onDrag, cursor }));
-      p.path(i ? `M${a - 4} ${b}h8` : `M${a} ${b - 4}v8`, { stroke: "bright", width: 2 });
+      p.path(i ? `M${a - 4} ${b}h8` : `M${a} ${b - 4}v8`, { stroke: "bright", width: 2, opacity: free });
     }
     dial(p, hub);
     sample(p, origin, hub, transform, scale, rotation, pivot, zoom);
     const onDrag = pin(transform, result, slide("pivot"), unit, { position, pivot });
-    p.circle(x, y, 9, { fill: "brass", lift: 1 });
+    p.circle(x, y, 9, { fill: "brass", lift: 1, opacity: loose(...Object.keys(onDrag)) });
     handle(p, hub, { cross: true, onDrag, cursor: "crosshair" });
   }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });
 }

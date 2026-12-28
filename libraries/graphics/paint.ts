@@ -1,13 +1,13 @@
-import { dense, choice, color, gp, input, node, number, output, vector, type Color, type Pull, type Sets, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
+import { dense, choice, color, gp, input, node, number, output, rgba, vector, type Color, type Pull, type Sets, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
+import { memo, vectors } from "@gemma/core/internal.ts";
 import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
-import { around, clip, fitBoard, glass, hairline, picture, plot, squareRule, view } from "./board.ts";
+import { around, clip, fitBoard, glass, gripLook, hairline, picture, plot, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { ellipse } from "./outlines.ts";
-import { band, grabbed, handlesSetting, ramp, rgba, opaque, stopsPort, tint, type Listed } from "./stops.ts";
+import { band, grabbed, handlesSetting, ramp, boundedColor, opaque, stopsPort, tint, type Listed } from "./stops.ts";
 
-const { abs, hypot, max, round } = Math;
+const { abs, hypot, max, round } = Math, { minus } = vectors;
 const sample = { width: 212, height: 36 }, sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
 const example = ellipse({ width: 440, height: 440 });
 const parts = (n: number) => round(1000 * n) / 1000;
@@ -32,13 +32,13 @@ function rod(config: Pick<Brush, "gradient" | "linear" | "radial">, path: Path) 
 }
 
 function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[], title?: string) {
-  const layer: { -readonly [K in keyof Sketch]: Sketch[K] } = { path }, colors = fill.filter(color => color != null).map(rgba);
+  const layer: { -readonly [K in keyof Sketch]: Sketch[K] } = { path }, colors = fill.filter(color => color != null).map(boundedColor);
   if (colors.length > 1 && closed(path)) {
     const line = rod(config, path), shade = ramp(fill, names, config.handles, config.stops, { title });
     if (line && shade) layer.fill = { gradient: config.gradient, from: line.from, to: line.to, stops: shade.colors.map((color, i) => [shade.stops[i], ...color]) };
   } else if (colors.length && closed(path)) layer.fill = colors[0];
   if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) layer.stroke = {
-    paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
+    paint: boundedColor(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
   };
   return drawings.from([layer]);
 }
@@ -69,9 +69,12 @@ function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, 
       });
       return { ends: ends.map(parts) };
     });
-    const inner = i > 0 && i < last, onDrag: Sets = { ...!locked && { [line]: pull => change(pull).ends }, ...!brush.stops && { handles: pull => change(pull).handles } };
-    p.circle(...place, inner ? 6.5 : locked ? 4 : 8, { fill: locked && !inner ? "cable" : "handle", color: brush.stops || locked && !inner ? undefined : colors[i] });
-    if (Object.keys(onDrag).length) p.circle(...place, 11, { cursor: "grab", id: used[i], onDrag });
+    const inside = (k: number) => k > 0 && k < last, inner = inside(i), met = spots.some((spot, k) => inside(k) !== inner && hypot(...minus(spot, place)) < 0.5);
+    const onDrag: Sets = {
+      ...(inner ? met && !locked : !met || !locked) && { [line]: pull => change(pull).ends },
+      ...(inner || met) && !brush.stops && { handles: pull => change(pull).handles },
+    };
+    p.circle(...place, inner ? 6.5 : 8, gripLook(11, { color: brush.stops ? undefined : colors[i], id: used[i], onDrag }));
   });
   if (brush.stops) found.forEach((t, i) => p.circle(...spotAt(t), 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));
 }
@@ -110,7 +113,7 @@ export default node({
       ...blends && gradient === "Linear" && { linear: input(vector(4), [-1, 0, 1, 0], "The start and the end of the gradient, from -1 to 1 across the path.") },
       ...blends && gradient === "Radial" && { radial: input(vector(4), [0, 0, 1, 0], "The middle and the rim of the gradient, from -1 to 1 across the path.") },
       ...blends && { stops: stopsPort },
-      stroke: input(color(), [0, 0, 0, 1], "The color of the outline."),
+      stroke: input(color(), rgba(0, 0, 0), "The color of the outline."),
       thickness: input(number({ min: 0 }), 8, "How thick the outline is."),
       dash: input(vector(2, { min: 0 }), [0, 0], "How long the dashes and the gaps between them are."),
       ...(typeOf("dash") !== undefined || Array.isArray(dash) && dash[1] > 0) && { dashOffset: input(number({ step: 5 }), 0, "How far the dashes are pushed along the outline.") },

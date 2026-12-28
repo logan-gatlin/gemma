@@ -103,9 +103,9 @@ const none: Span = [Infinity, -Infinity], join = ([a, b]: Span, [c, d]: Span): S
 const wholeSpan = (way: Vector3, rooms: readonly Room[]) => rooms.reduce((span, room) => join(span, spanAlong(way, room)), none);
 const between = (way: Vector3, [low, high]: Span): Plane[] => [{ way, at: low }, { way: times(way, -1), at: -high }];
 
-function sightPlanes({ right, up, forward, angle, height, frame, near, far }: View) {
+function sightPlanes({ right, up, forward, angle, height, frame, near, far, shift: [x, y] }: View) {
   const half = angle ? tan(angle * PI / 360) : height / 2, wide = half * frame[0] / frame[1];
-  const sides: readonly (readonly [Vector3, number])[] = [[right, wide], [times(right, -1), wide], [up, half], [times(up, -1), half]];
+  const sides: readonly (readonly [Vector3, number])[] = [[right, wide * (1 - 2 * x)], [times(right, -1), wide * (1 + 2 * x)], [up, half * (1 - 2 * y)], [times(up, -1), half * (1 + 2 * y)]];
   return [...between(forward, [near, far]), ...sides.map(([way, half]) => angle ? { way: plus(times(forward, half), way), at: 0 } : { way, at: -half })];
 }
 

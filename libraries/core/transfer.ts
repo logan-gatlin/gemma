@@ -1,11 +1,12 @@
 import { createReadStream, lstatSync, promises } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { cacheFolder } from "./internal.ts";
 
 export interface Part { readonly file: string; readonly size: number }
-export interface Source extends Part {
-  readonly url: string; readonly sha256: string; readonly resume: boolean; readonly patience?: number; readonly pause?: number;
-}
+export type Source = Part & {
+  readonly url: string; readonly resume: boolean; readonly patience?: number; readonly pause?: number;
+} & ({ readonly sha256: string } | { readonly blob: string });
 interface Web { readonly url: string; readonly file: string; readonly most: number; readonly answers: string; readonly stop: AbortController }
 
 export const cached = (file: string, size?: number) => {
@@ -32,26 +33,31 @@ async function prepare(folder: string, resume: boolean) {
 const unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again.";
 const attempts = 4, day = 864e5;
 
-export async function transfer(source: Source | Web, progress?: (have: number) => void) {
-  const { file, url } = source, name = basename(file), folder = dirname(file), model = "sha256" in source ? source : null;
+export async function transfer(source: Source | Web, progress?: (have: number) => void, signal?: AbortSignal) {
+  const { file, url } = source, name = basename(file), folder = dirname(file), model = "most" in source ? null : source;
+  const expected = model && ("blob" in model ? model.blob : model.sha256);
   if (cached(file, model?.size)) return { path: file };
   const part = model?.resume ? file + ".part" : join(folder, ".gemma-" + crypto.randomUUID());
   let damaged = false;
   for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
     const stop = "stop" in source ? source.stop : new AbortController();
+    const cancelled = () => stop.abort();
+    signal?.addEventListener("abort", cancelled);
     const late = setTimeout(() => stop.abort(), model?.patience ?? 30_000);
     let have = 0, total = model?.size, begun = false, created = false;
     try {
-      const hash = model && new Bun.CryptoHasher("sha256");
+      const hash = model && ("blob" in model ? new Bun.CryptoHasher("sha1").update(`blob ${model.size}\0`) : new Bun.CryptoHasher("sha256"));
       if (model?.resume && hash) {
         const old = lstatSync(part, { throwIfNoEntry: false });
         if (old && (!old.isFile() || old.nlink > 1 || old.size > model.size)) await promises.rm(part);
         else if (old) {
           have = old.size;
-          for await (const bytes of createReadStream(part)) { late.refresh(); hash.update(bytes); }
+          for await (const bytes of createReadStream(part, { signal })) { late.refresh(); hash.update(bytes); }
         }
       }
       if (have !== total) {
+        stop.signal.throwIfAborted();
         const headers = { "accept-encoding": "identity", ...have && { range: `bytes=${have}-` } };
         const { ok, status, body, headers: reply } = await fetch(url, { headers, signal: stop.signal });
         if (!ok || !body || !have && status === 206) {
@@ -73,6 +79,7 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
         created = true;
         try {
           for await (const bytes of body) {
+            stop.signal.throwIfAborted();
             late.refresh();
             if ((have += bytes.length) > (total ?? Infinity)) break;
             await draft.writeFile(bytes);
@@ -83,7 +90,7 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
         } finally { await draft.close(); }
       }
       stop.signal.throwIfAborted();
-      if ((total === undefined || have === total) && (!hash || hash.digest("hex") === model?.sha256)) {
+      if ((total === undefined || have === total) && (!hash || hash.digest("hex") === expected)) {
         await promises.rename(part, file);
         created = false;
         return { path: file };
@@ -95,6 +102,7 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
         damaged = true;
       }
     } catch (error) {
+      signal?.throwIfAborted();
       if (typeof error === "string") throw error;
       const { code } = error as NodeJS.ErrnoException;
       if (code === "ENOSPC" || code === "EDQUOT") throw model ? `There is not enough disk space for the models. They need ${Math.max(1, Math.round((model.size - have) / 1e6))} MB more.` : `The disk is full: ${name}`;
@@ -102,11 +110,12 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
       if (!model) throw begun ? `${name} came only in part. Try it again.` : `${new URL(url).host} can't be reached`;
       if (attempt >= attempts) throw unplugged;
     } finally {
+      signal?.removeEventListener("abort", cancelled);
       clearTimeout(late);
       stop.abort();
       if (created && !model?.resume) await promises.rm(part, { force: true });
     }
     if (attempt >= 2 * attempts) throw unplugged;
-    await Bun.sleep((model.pause ?? 1000) * attempt);
+    await pause((model.pause ?? 1000) * attempt, undefined, { signal });
   }
 }

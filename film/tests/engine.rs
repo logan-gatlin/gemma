@@ -108,6 +108,49 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
 }
 
 #[test]
+fn a_replaced_film_changes_its_length_with_its_picture() {
+    if !graphics() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let [place, fresh] = ["film", "fresh"].map(|name| folder.path().join(name));
+    let put = |name| {
+        fs::copy(film(name), &fresh).unwrap();
+        fs::rename(&fresh, &place).unwrap();
+    };
+    let source = "import { openFilm } from '@gemma/core/internal.ts';
+        export default {
+            settings: { path: setting(string(), '') }, outputs: { short: boolean(), blue: boolean() },
+            execute({ path }) {
+                const film = openFilm(path), light = film?.show(Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0)?.data;
+                return light ? { short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : null;
+            },
+        };";
+    let mut engine = Engine::new().unwrap();
+    engine.register_at("watch", source, None).unwrap();
+    put("plain.mp4");
+    let nodes = json!({"watch":{"kind":"watch","settings":{"path":place}}});
+    let mut live = engine.live(&graph(&nodes)).unwrap();
+    let mut time = Duration::ZERO;
+    for (i, name) in ["plain.mp4", "blue-709.mp4"]
+        .into_iter()
+        .cycle()
+        .take(6)
+        .enumerate()
+    {
+        put(name);
+        until(|| {
+            time += Duration::from_nanos(16_666_667);
+            live.advance_to(time, usize::MAX).unwrap();
+            live.refresh_at(&["watch".into()], time).unwrap();
+            let shown = &live.results()["watch"];
+            assert_eq!(shown["short"], shown["blue"], "{i}");
+            shown["short"] == (i % 2 == 1)
+        });
+    }
+}
+
+#[test]
 fn every_film_shows_its_own_colors() {
     if !graphics() {
         return;

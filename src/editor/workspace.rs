@@ -128,6 +128,7 @@ pub(super) struct Layout {
     order: Vec<String>,
     closed: BTreeMap<String, Vec<String>>,
     camera: Option<View>,
+    fps: Option<gemma::FrameRate>,
 }
 
 fn xy(p: Pos) -> Spot {
@@ -295,6 +296,7 @@ impl From<Sheet> for Workspace {
                 order: sheet.order,
                 closed: sheet.closed,
                 camera: sheet.view,
+                fps: sheet.fps,
             },
             brought: sheet.brought,
             files: vec![],
@@ -365,6 +367,7 @@ impl Workspace {
         Sheet {
             project: self.project.clone(),
             view: layout.camera.clone(),
+            fps: layout.fps,
             graph: self.graph.clone(),
             places: layout.positions.clone(),
             order: layout.order.clone(),
@@ -504,6 +507,7 @@ impl Layout {
             order: order.to_vec(),
             closed: BTreeMap::new(),
             camera: view,
+            fps: None,
         };
         for Socket { endpoint, input } in closed {
             let ports = layout.closed.entry(endpoint.node.clone()).or_default();
@@ -704,7 +708,10 @@ impl Editor {
         let goal = self.destination();
         let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
         let view = viewport.seen(camera);
-        Layout::new(&self.positions, &self.order, &self.controls.closed, view)
+        let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, view);
+        let fps = self.film_rate();
+        layout.fps = (fps != gemma::FrameRate::default()).then_some(fps);
+        layout
     }
 
     pub(super) fn layout_of(&self, graph: &Graph) -> Layout {
@@ -797,7 +804,7 @@ impl Editor {
         if kept {
             self.keep_work();
         } else {
-            self.lasting = None;
+            self.lasting = layout.fps.map(|fps| (super::shoot::USUAL, fps));
         }
         *self.positions = layout.places();
         let seats = self.positions.keys().map(|id| {

@@ -22,7 +22,7 @@ const band = (edge: number | null) => canvas(138, 58, p => {
     p.rect(68 - radius, 6, 2, 46, color);
   }
   p.rect(68 + radius, 6, 2, 46, color);
-  handle(p, [69 + radius, 29], { r: 8, hitRadius: 14, dot: color, cursor: "ew-resize",
+  handle(p, [69 + radius, 29], { r: 8, hitRadius: 14, dot: "hand", cursor: "ew-resize",
     onDrag: { edgeWidth: ({ dx }) => moved(edge, dx, widest / 54, { min: 0, max: widest }) } });
 });
 

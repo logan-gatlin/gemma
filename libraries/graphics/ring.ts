@@ -40,7 +40,7 @@ export function guide(p: Pen, path: string, locked: boolean, center?: Vector2) {
 }
 
 export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
-  handle(p, at, { r: 8, hitRadius: 13, cross, dot: Object.keys(onDrag).every(name => typeOf(name)) ? "cable" : cross ? "bright" : "hand", onDrag });
+  handle(p, at, { r: 8, hitRadius: 13, cross, dot: cross ? "bright" : "hand", onDrag });
 }
 
 export function ring(image: Picture | null | undefined, radius: number | Vector2 | null) {

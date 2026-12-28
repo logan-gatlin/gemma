@@ -97,10 +97,12 @@ impl Record {
         }
     }
 
-    pub fn doubts(&mut self, folder: &Folder) {
-        if self.next.as_ref() == Some(folder) && replace(&mut self.doubted, true) {
+    pub fn doubts(&mut self, folder: &Folder) -> bool {
+        let over = self.next.as_ref() == Some(folder) && replace(&mut self.doubted, true);
+        if over {
             self.fails(folder);
         }
+        over
     }
 
     pub fn way_back(&self, from: &Folder) -> Option<&Folder> {

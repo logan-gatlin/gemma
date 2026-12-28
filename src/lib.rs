@@ -13,6 +13,8 @@ mod patience;
 pub use gemma_shared::profiler;
 pub mod project;
 pub use project::{Project, SHIPPED, libraries};
+mod rate;
+pub use rate::FrameRate;
 mod runtime;
 mod scripts;
 mod shapes;

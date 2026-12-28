@@ -1,6 +1,6 @@
 import { gp, typeOf, type Drawing, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, moved } from "@gemma/ui";
-import { filled } from "@gemma/core/internal.ts";
+import { filled, loose } from "@gemma/core/internal.ts";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { paintSolid, rimsOf, sight, thinned, type Body, type Sight } from "./solid-view.ts";
 import { stepsOf } from "./surface.ts";
@@ -100,21 +100,24 @@ export function paintSweep(draw: Drawing, look: Sight & { readonly out: number }
 const die = 77, middle = die / 2, seat = 30, hole = 23;
 export function dieFace(config: Pick<Setup, "curveSteps">, profile: Path | null, rotation: number | null) {
   const { x, y, caps, walls } = profile ? profiles(profile, config) : { x: [], y: [], caps: [], walls: [] };
-  const wired = typeOf("rotation") !== undefined, edge = wired ? "cable" : "#fff6dc90";
+  const wired = typeOf("rotation") !== undefined, free = loose("rotation"), edge = wired ? "cable" : "#fff6dc90";
   let near = rotation ?? 0;
   return canvas(die, die, p => {
     const on = (far: number, degrees: number): Vector2 => [middle + far * cos(degrees * PI / 180), middle - far * sin(degrees * PI / 180)];
     p.circle(middle, middle, middle - 1, "steel");
     p.path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 33 : 36, 15 * i)])).join(""), { stroke: "#4d585c" });
-    p.circle(middle, middle, seat, { fill: wired ? "glass" : "brass", onDrag: { rotation: ({ from, dx, dy }) => {
+    if (free < 1) {
+      p.circle(middle, middle, seat, "glass");
+      p.circle(middle, middle, seat - 2, { stroke: "cable", width: 1.3 });
+    }
+    p.circle(middle, middle, seat, { fill: "brass", opacity: free, onDrag: { rotation: ({ from, dx, dy }) => {
       if (rotation === null || !dx && !dy) return rotation;
       const x = from.x - middle, y = middle - from.y, a = x + dx, b = y - dy;
       if (hypot(a, b) < 3) return;
       const angle = rotation + Math.atan2(b * x - a * y, a * x + b * y) * 180 / PI;
       near = angle + 360 * Math.round((near - angle) / 360);
       return moved(rotation, near - rotation, 1, { stops: 45 });
-    } }, cursor: wired ? undefined : "grab" });
-    if (wired) p.circle(middle, middle, seat - 2, { stroke: "cable", width: 1.3 });
+    } }, cursor: "grab" });
     if (rotation === null) return;
     const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(rotation * PI / 180) * scale);
     const at = (point: number): Vector2 => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];

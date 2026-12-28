@@ -204,15 +204,15 @@
     },
     "window": {
       "kind": "window",
-      "inputs": { "object0": "scene.value", "light0": "lights.value", "eye": "eye.value" },
+      "inputs": { "eye": "eye.value" },
       "settings": { "size": [1200, 800] }
     },
     "render": {
       "kind": "render",
       "inputs": {
         "camera": "window.camera",
-        "object0": "window.objects",
-        "light0": "window.lights"
+        "object0": "scene.value",
+        "light0": "lights.value"
       }
     },
     "unlit": {

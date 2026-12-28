@@ -11,10 +11,14 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::{self, Command},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 
 static OPEN: Mutex<Option<Mark>> = Mutex::new(None);
+static STAYS: AtomicBool = AtomicBool::new(false);
 
 struct Mark {
     place: PathBuf,
@@ -46,7 +50,7 @@ fn folder() -> Option<PathBuf> {
     dirs::runtime_dir().or(own)
 }
 
-fn left(folder: &Path, program: &Folder) -> Vec<PathBuf> {
+pub(super) fn left(folder: &Path, program: &Folder) -> Vec<PathBuf> {
     let prefix = prefix(program);
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries
@@ -60,7 +64,7 @@ pub fn crashed(program: &Folder) -> bool {
     folder().is_some_and(|folder| !left(&folder, program).is_empty())
 }
 
-fn forget(program: &Folder) {
+pub(super) fn forget(program: &Folder) {
     let left = folder().map(|folder| left(&folder, program));
     for mark in left.into_iter().flatten() {
         let _ = fs::remove_file(mark);
@@ -70,8 +74,12 @@ fn forget(program: &Folder) {
 pub fn begin() {
     if let Some((folder, me)) = folder().zip(Home::here().and_then(|home| home.me)) {
         forget(&me);
-        *OPEN.lock().unwrap() = Mark::new(&folder, &me, process::id()).ok();
+        open(&folder, &me);
     }
+}
+
+pub(super) fn open(folder: &Path, me: &Folder) {
+    *OPEN.lock().unwrap() = Mark::new(folder, me, process::id()).ok();
 }
 
 pub fn fault(text: &str) {
@@ -85,8 +93,14 @@ pub fn fault(text: &str) {
     }
 }
 
+pub(super) fn stay(stays: bool) {
+    STAYS.store(stays, Relaxed);
+}
+
 pub fn end() {
-    if let Some(mark) = OPEN.lock().unwrap().take() {
+    if let Some(mark) = OPEN.lock().unwrap().take()
+        && !STAYS.load(Relaxed)
+    {
         mark.end();
     }
 }
@@ -124,11 +138,11 @@ impl Crash {
             to,
             held,
         } = self;
-        if home.change(|record| record.go_back(&broken, &to)).is_ok() {
+        let noted = home.change(|record| record.go_back(&broken, &to)).is_ok();
+        if noted {
             forget(&broken);
         }
-        let why = format!("{} crashed", called(&broken.version()));
-        then(back(&home.program(&to), &why), Some(held));
+        then(back(&home.program(&to), &broken, noted), Some(held));
     }
 }
 

@@ -42,10 +42,16 @@ sleep 3
 import -window root "$out/start.png"
 shown() { cards Shipped $1 film blur model bodies render; }
 saved() { test -s "$shipped/$1"; }
+lasts() { ffprobe -v error -select_streams "$1" -show_entries stream=duration -of csv=p=0 "$shipped/film.mp4"; }
+loudest() { ffmpeg -nostdin -v error -i "$shipped/film.mp4" -af asetnsamples=4800,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=- -f null - | sed -n 's/.*RMS_level=//p' | sort -g | tail -n 1; }
 open() { xdotool mousemove 400 250 sleep 0.3 click 1; soon 20 saved level.json; }
 soon 300 open || { shown 0; fail "the project does not open, or Save writes no level.json"; }
 shown 180
 for file in render.png film.mp4; do soon 300 saved $file || { shown 0; fail "Save writes no $file"; }; done
+seen=$(lasts v || true) heard=$(lasts a || true)
+awk -v seen="${seen:-0}" -v heard="${heard:-0}" 'BEGIN { exit !(seen > 0.5 && heard > seen - 0.1 && heard < seen + 0.1) }' || fail "film.mp4 has ${seen:-0} s of pictures and ${heard:-0} s of sound"
+loud=$(loudest || true)
+awk -v loud="${loud:--inf}" 'BEGIN { exit !(loud != "-inf" && loud + 0 > -40) }' || fail "film.mp4 is silent, its loudest part has ${loud:-no} dB"
 begun=$(starts); sleep 5
 shown 30
 import -window root "$out/shipped.png"

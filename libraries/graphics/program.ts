@@ -1,6 +1,6 @@
 import { array, boolean, color, gp, input, number, string, texture, vector, type Color, type Input, type Kind, type Limits, type Numbers, type Picture, type Table, type Vector2, optional } from "@gemma/core";
 import { light, shades } from "@gemma/core/internal.ts";
-import { rgba } from "./stops.ts";
+import { boundedColor } from "./stops.ts";
 import { field } from "@gemma/ui";
 import type { Stored } from "./pass-worker.ts";
 import { check, fromRecord, isPicture, kindOf, levelsOf, paintedOf } from "./pass.ts";
@@ -39,7 +39,7 @@ const one = (value: unknown) => rowOf(1)([value]), inkOf = rowOf(4);
 function lit(value: unknown) {
   const ink = inkOf(value);
   if (!ink) return null;
-  const [r, g, b, alpha] = rgba(ink as Color);
+  const [r, g, b, alpha] = boundedColor(ink as Color);
   return [light.linear(r) * alpha, light.linear(g) * alpha, light.linear(b) * alpha, alpha];
 }
 

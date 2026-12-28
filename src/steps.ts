@@ -72,8 +72,9 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (data) try { each([data], data => data.read()); } catch {}
       return;
     }
-    const step = frame && graph.live.plan.get(frame.id);
-    if (!step) throw error;
+    const known = frame && graph.live.plan.get(frame.id);
+    if (!known) throw error;
+    const step = frame.display ? frame.step : known;
     if (frame.look) return keepLook(step, frame, stopped(step, `function ${frame.look.name}`), false, true);
     const timeout = disable(step, { ...frame, timed });
     data?.expire(timeout.error);
@@ -85,12 +86,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     return `${whose} ${what}. It ${part ? "is drawn" : "runs"} again when an input or a setting changes.`;
   }
 
-  function disable(step: Step, { display, raw, timed, cache }: Partial<Pick<Frame, "display" | "raw" | "cache">> & Pick<Timeout, "timed">, stuck = false) {
+  function disable(step: Step, { display, raw, timed, cache }: Partial<Pick<Frame, "display" | "raw" | "cache">> & Pick<Timeout, "timed">, stops = 0) {
     const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall(), first = 5 * watch.budget;
-    const again = past && (past.tries || now < past.until + past.wait + (display ? first : 0)) ? past : null;
-    const wait = stuck ? Infinity : again ? 2 * again.wait : display ? watch.budget : first;
-    const tries = stuck || !display ? 0 : again ? Math.max(0, again.tries - 1) : TRIES;
-    return step[key] = { error: stopped(step, display && "face", stuck ? Infinity : undefined), raw, timed, cache, wait, until: now + wait, tries, moving: false, waiting: false };
+    const again = past && !past.over && (past.tries || now < past.until + past.wait + (display ? first : 0)) ? past : null;
+    const wait = stops ? display ? watch.budget * 2 ** Math.min(4, stops - 1) : Infinity : again ? 2 * again.wait : display ? watch.budget : first;
+    const tries = stops || !display ? 0 : again ? Math.max(0, again.tries - 1) : TRIES;
+    return step[key] = { error: stopped(step, display && "face", stops ? Infinity : undefined), raw, timed, cache, wait, until: now + wait, tries, resume: !!display && stops === 1, moving: false, waiting: false };
   }
 
   function retry(step: Step, key: "timeout" | "displayTimeout") {
@@ -229,12 +230,25 @@ export default (api: Shared & Values & Kinds & Media) => {
       step.media.tells = true;
       return step.cabled.includes(output);
     },
+    sourceTitle(input: string) {
+      const step = watch.node?.step, source = step?.entry.sources[input];
+      const group = step?.entry.sourceGroups?.[input];
+      if (group) return group;
+      if (!step || !source) return;
+      step.media.names = true;
+      const from = graph.live.plan.get(source.node);
+      return from?.entry.title ?? from?.entry.interface.labels.title ?? from?.def.title;
+    },
     soundKey(input: string) {
       const source = watch.node?.step.entry.sources[input];
       return input + "." + JSON.stringify([source?.node, source?.port]);
     },
     soundSpan: (rate: number) => span(rate, true),
     soundFile: sound.open, openFilm: film.open,
+    elapsed: clocks.elapsed,
+    deliver(batch: string, rows: readonly Results[]) {
+      own("deliver").events = { batch, rows };
+    },
     period: () => 1 / (watch.node?.clock?.hz ?? graph.live.hz),
     simulated: () => {
       const seconds = clocks.delta(), clock = watch.node?.clock;
@@ -612,7 +626,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     const plan: Plan = new Map(), cables = Map.groupBy(order.flatMap(id => Object.values((entries.get(id) ?? previous?.plan.get(id)?.entry)?.sources ?? {})), ({ node }) => node);
     for (const id of order) {
       const old = previous?.plan.get(id), cabled = [...new Set(cables.get(id)?.map(({ port }) => port))].sort();
-      const entry = entries.get(id) ?? (old?.media.tells && !sameValue(old.cabled, cabled) ? { ...old.entry, signature: undefined } : undefined);
+      const renamed = old?.media.names && old.wires.some(([, { node }]) => entries.has(node));
+      const entry = entries.get(id) ?? (renamed || old?.media.tells && !sameValue(old.cabled, cabled) ? { ...old.entry, signature: undefined } : undefined);
       if (!entry) {
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
@@ -684,7 +699,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         structure,
         signature,
         sink: Object.keys(outputs).length === 0 || def.saves,
-        layout: same && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
+        layout: same && !renamed && sameValue(reusable.entry.sourceGroups, entry.sourceGroups) && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
@@ -739,11 +754,11 @@ export default (api: Shared & Values & Kinds & Media) => {
   };
   const items = make.items({ arrange, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, outside, clocks, bundler, now: () => watch.moment ?? null });
 
-  function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample | (() => Sample | undefined) {
+  function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking, ordered = false): Sample | (() => Sample | undefined) {
     const required = strict && (graph.compiled?.required?.has(step.id) ?? true);
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
     const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
-    const notes: (() => void)[] = [], draft: Draft = { notes, required, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan, scope: state.scope };
+    const notes: (() => void)[] = [], draft: Draft = { notes, required, ordered, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan, scope: state.scope };
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
@@ -790,6 +805,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         const taken = spread && draft.inputs || inputs;
         const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
           raw, inputs: taken, value, offered: draft.offered, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
+          events: draft.events, ordered: draft.ordered,
           tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, drawn,
           previous: { inputs: taken, outputs: value, state: draft.state ?? null },
         };

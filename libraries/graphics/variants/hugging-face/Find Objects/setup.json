@@ -1,0 +1,39 @@
+{
+  "main": "model",
+  "description": "Find objects with YOLOS Tiny and give each a name, a score, a position, a width and a height",
+  "tags": [
+    "object-detection",
+    "yolos-tiny"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "Xenova/yolos-tiny",
+        "revision": {
+          "name": "Xenova/yolos-tiny",
+          "commit": "4c9a10a995f309a4183e74e0f5e9963418e7462d",
+          "task": "object-detection",
+          "license": "apache-2.0",
+          "files": [
+            {
+              "name": "onnx/model.onnx",
+              "hash": "0dbdd37573fb6b6ed836aa980ab729c81b659deec900799f37b6a09a57762e88",
+              "size": 26227993
+            },
+            {
+              "name": "config.json",
+              "hash": "98743f6a9f19d09ddaec5045b6a9699efc8f6d82",
+              "size": 4145
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "7991f8c88fd0f4f21395c107960cf316d8a6bdfd",
+              "size": 457
+            }
+          ]
+        }
+      }
+    }
+  }
+}

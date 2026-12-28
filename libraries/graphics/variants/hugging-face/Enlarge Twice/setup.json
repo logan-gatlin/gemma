@@ -1,0 +1,39 @@
+{
+  "main": "model",
+  "description": "Double both dimensions of a small picture with Swin2SR",
+  "tags": [
+    "image-to-image",
+    "swin2SR-classical-sr-x2-64"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "Xenova/swin2SR-classical-sr-x2-64",
+        "revision": {
+          "name": "Xenova/swin2SR-classical-sr-x2-64",
+          "commit": "71e28a83cfb61f5dc95bafdeebf2815167914f2b",
+          "task": "image-to-image",
+          "license": "apache-2.0",
+          "files": [
+            {
+              "name": "onnx/model.onnx",
+              "hash": "6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd",
+              "size": 54428699
+            },
+            {
+              "name": "config.json",
+              "hash": "c7bd8d56c27649ec45614f2c95a21ee2f07a64ee",
+              "size": 825
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "539dbfb6265f0ece81a881579565e88b90668fc4",
+              "size": 152
+            }
+          ]
+        }
+      }
+    }
+  }
+}

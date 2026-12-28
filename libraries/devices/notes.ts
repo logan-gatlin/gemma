@@ -1,10 +1,12 @@
-import { array, boolean, input, node, number, output, setting, string, typeOf } from "@gemma/core";
-import { noteName } from "@gemma/core/internal.ts";
+import { array, boolean, input, node, number, output, setting, string, struct, typeOf } from "@gemma/core";
+import { cabled, connection, deliver, noteName } from "@gemma/core/internal.ts";
 import { canvas, field, piano, plate } from "@gemma/ui";
-import { played } from "./midi.ts";
+import { arrivals } from "./arrivals.ts";
+import { midi, played } from "./midi.ts";
 import { binding, listen, parted, width } from "./learn.ts";
 
-interface Voice { pitch: number; velocity: number; pressed: boolean; since: number }
+interface Note { pitch: number; velocity: number; pressed: boolean }
+interface Voice extends Note { since: number }
 const wish = { part: "Notes" };
 const still = (): Voice => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = (voices: readonly Voice[]) => ({ pitch: voices.map(voice => voice.pitch), velocity: voices.map(voice => voice.velocity), pressed: voices.map(voice => voice.pressed) });
@@ -25,24 +27,35 @@ export default node({
       pitch: output(array(number(), count), "The pitch of each note, where 60 is middle C."),
       velocity: output(array(number(), count), "How hard each note was struck, from 0 to 1."),
       pressed: output(array(boolean(), count), "Whether each note is still held."),
+      arrived: arrivals(struct({ pitch: number(), velocity: number(), pressed: boolean() }), "key press and release"),
     };
   },
   execute({ count, keyboard }, last) {
     if (count === null) return null;
-    const same = keyboard === last.keyboard;
+    const [part, device] = parted(keyboard), session = device ? connection(midi(device)) : 0;
+    const same = keyboard === last.keyboard && last.session === session, arrived: Note[] = [];
+    const listenToVoices = cabled("pitch") || cabled("velocity") || cabled("pressed"), rows: ReturnType<typeof lists>[] = [];
+    const held = new Set<number>(same ? last.held : []);
     const voices: Voice[] = Array.from({ length: Math.floor(count) }, (_, i) => same && last.voices?.[i] ? { ...last.voices[i] } : still());
-    let time = last.time ?? 0;
-    const [part, device] = parted(keyboard);
+    let time = same ? last.time ?? 0 : 0;
     if (device && voices.length) played(part, device, (_, kind, pitch, velocity) => {
       const all = kind === 11 && (pitch === 120 || pitch === 123);
-      if (kind === 8 || kind === 9 && !velocity || all) {
-        for (const voice of voices) if (voice.pressed && (all || voice.pitch === pitch)) Object.assign(voice, { pressed: false, velocity: 0, since: ++time });
-      } else if (kind === 9) {
-        const voice = voices.find(voice => voice.pressed && voice.pitch === pitch) ?? voices.reduce(earlier);
-        Object.assign(voice, { pitch, pressed: true, velocity: velocity / 127, since: ++time });
-      }
+      if (all) {
+        for (const pitch of held) arrived.push({ pitch, velocity: 0, pressed: false });
+        held.clear();
+        for (const voice of voices) if (voice.pressed) Object.assign(voice, { pressed: false, velocity: 0, since: ++time });
+      } else if (kind === 8 || kind === 9) {
+        const pressed = kind === 9 && velocity > 0, note = { pitch, velocity: pressed ? velocity / 127 : 0, pressed };
+        arrived.push(note);
+        if (pressed) held.add(pitch);
+        else held.delete(pitch);
+        const voice = voices.find(voice => voice.pressed && voice.pitch === pitch) ?? (pressed ? voices.reduce(earlier) : null);
+        if (voice) Object.assign(voice, note, { since: ++time });
+      } else return;
+      if (listenToVoices) rows.push(lists(voices));
     });
-    return { ...lists(voices), voices, time };
+    deliver("arrived", rows);
+    return { ...lists(voices), arrived, voices, time, held: [...held], session };
   },
   display({ keyboard }, outputs) {
     const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];
@@ -62,6 +75,6 @@ export default node({
       });
     });
     rows.forEach((output, i) => voices.ports({ output, at: (i + 0.5) / rows.length }));
-    return plate(binding(keyboard), keys, listen("keyboard", wish), field("count"), voices);
+    return plate(binding(keyboard), keys.ports({ output: "arrived" }), listen("keyboard", wish), field("count"), voices);
   },
 });

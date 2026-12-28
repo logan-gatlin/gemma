@@ -59,10 +59,10 @@ export default node({
       });
       p.rect(room.x, foot + 3, room.w, 7, ["#000000", "#ffffff", 90]);
       if (threshold === null) return;
-      const color = typeOf("threshold") ? "cable" : "hand", limits = { min: 0, max: 1 };
+      const limits = { min: 0, max: 1 };
       p.rect(0, 0, strip.width, strip.height, { cursor: "ew-resize", onDrag: { threshold: ({ from, dx }: Pull) => moved(0, from.x - room.x + dx, 1 / room.w, limits) } });
-      p.path(`M${x} ${room.y - 3}V${rail}`, { stroke: color, width: 1.6 });
-      p.circle(x, rail, 8, gripLook(14, { color, cursor: "ew-resize", onDrag: { threshold: ({ dx }: Pull) => dx ? moved(share, dx, 1 / room.w, limits) : threshold } }));
+      p.path(`M${x} ${room.y - 3}V${rail}`, { stroke: typeOf("threshold") ? "cable" : "hand", width: 1.6 });
+      p.circle(x, rail, 8, gripLook(14, { color: "hand", cursor: "ew-resize", onDrag: { threshold: ({ dx }: Pull) => dx ? moved(share, dx, 1 / room.w, limits) : threshold } }));
     });
     return plate(face, row(field("threshold").size(side, strip.height).fontSize(17), cut));
   },

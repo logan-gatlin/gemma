@@ -198,7 +198,7 @@ export function format(parts: readonly Part[], previous: Channels | undefined, s
   return { ...clock, rate, delay, count, waiting: due - count };
 }
 
-export function combine(parts: readonly Part[], channels: Channels, previous: Channels | undefined, period: number, layout: ReturnType<typeof format>, product = false): Sound {
+export function combine(parts: readonly Part[], channels: Channels, previous: Channels | undefined, period: number, layout: ReturnType<typeof format> & { fadeEdges?: boolean }, product = false): Sound {
   const { rate, delay, count, waiting, live } = layout, samples = stereo(count), { frames, wait } = glide(rate, period, count, live);
   if (layout.empty) return { ...parts[0][1], samples, rate };
   if (product) samples.fill(1);
@@ -206,7 +206,7 @@ export function combine(parts: readonly Part[], channels: Channels, previous: Ch
     const prior = previous?.[key], last = prior?.end?.[2] ? undefined : prior;
     const gain = ramp(last?.gain, level, frames, wait);
     const { sound, state, dropped } = convert(block, rate, last?.conversion, count, delay, waiting);
-    const changed = last && (block.rate !== last.source || rate !== last.rate);
+    const changed = last ? block.rate !== last.source || rate !== last.rate : layout.fadeEdges && previous && layout.first > 0;
     const fade = ramp(changed ? ramp(undefined, 0, 0) : last?.fade, 1, Math.round(rate * 0.005));
     channels[key] = { gain, source: block.rate, rate, fade, waiting, ...state && { conversion: state }, ...dropped && { dropped } };
     const data = sound.samples;
@@ -221,7 +221,10 @@ export function combine(parts: readonly Part[], channels: Channels, previous: Ch
       }
     }
     const levelAtEnd = gain.value * fade.value;
-    if (layout.playing) channels[key].end = count ? ending(data[data.length - 2] * levelAtEnd, data[data.length - 1] * levelAtEnd) : last?.end;
+    if (layout.playing || layout.fadeEdges) {
+      const end = count ? ending(data[data.length - 2] * levelAtEnd, data[data.length - 1] * levelAtEnd) : last?.end;
+      if (end) channels[key].end = end;
+    }
   }
   return { ...parts[0][1], rate, samples };
 }

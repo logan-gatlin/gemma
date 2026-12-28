@@ -1,7 +1,7 @@
-import { boolean, color, gp, input, number, typeOf, type Color, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { light as rules, memo } from "@gemma/core/internal.ts";
+import { boolean, color, gp, input, number, rgba, typeOf, type Color, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { light as rules, loose, memo } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, row, travel, type Pen } from "@gemma/ui";
-import { handle } from "@gemma/graphics/board.ts";
+import { handle, traced } from "@gemma/graphics/board.ts";
 import { lightFrom, lights } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -9,6 +9,11 @@ interface Aimed { readonly rotation?: number | null; readonly tilt?: number | nu
 interface Beam { readonly rotation?: number; readonly tilt?: number; readonly intensity: number; readonly color: Color; readonly size: number; readonly shadows: boolean; readonly shadowDetail?: number }
 const dish = 132, wide = 137, middle = dish / 2, knob = 8, ball = 44, ring = middle - 1 - knob - ball, behind = 75;
 const radians = Math.PI / 180;
+
+const marks = Array.from({ length: 24 }, (_, i) => {
+  const angle = i * Math.PI / 12, on = (r: number) => gp.point([middle + r * Math.cos(angle), middle + r * Math.sin(angle)]);
+  return `M${on(middle - (i % 6 ? 9 : 12))}L${on(middle - 5)}`;
+}).join("");
 
 function seat([x, y, z]: Vector3): Vector2 {
   const flat = Math.hypot(x, y), past = Math.min(1, (Math.acos(Math.max(-1, Math.min(1, z))) / radians - 90) / behind);
@@ -65,7 +70,10 @@ function dial({ rotation, tilt, color, intensity, cone }: Aimed) {
     if (round) return;
     const at = seat(seen), onDrag = aim(at, rotation ?? 0, tilt ?? 0);
     p.circle(middle, middle, middle, { cursor: "crosshair", onDrag });
-    handle(p, at, { r: knob, hitRadius: knob + 3, dot: typeOf("rotation") && typeOf("tilt") ? "cable" : "hand", onDrag });
+    const share = 1 - loose("rotation", "tilt");
+    if (share) p.path(marks, { stroke: "quiet", width: 1.2, opacity: share });
+    traced(p, gp.trail([[middle, middle], at]), share);
+    handle(p, at, { r: knob, hitRadius: knob + 3, dot: "hand", onDrag });
   }).ports({ output: "light" });
 }
 
@@ -73,7 +81,7 @@ const aimed = {
   rotation: input(number({ unit: "°" }), -20, "The compass direction the light comes from, in degrees."),
   tilt: input(number({ unit: "°" }), 50, "How high the light stands, in degrees; 90 is straight above."),
   intensity: input(number({ min: 0, unit: "%" }), 1, "How bright the light is, where 1 is normal."),
-  color: input(color(), [1, 1, 1, 1], "The color of the light."),
+  color: input(color(), rgba(1, 1, 1), "The color of the light."),
   shadows: input(boolean({ names: ["No shadows", "Shadows"] }), true, "Whether things cast shadows in this light."),
   shadowDetail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the shadows are drawn; less is coarser and faster."),
 };

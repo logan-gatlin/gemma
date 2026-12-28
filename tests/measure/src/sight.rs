@@ -33,6 +33,7 @@ pub struct World {
     pub perspective: bool,
     pub half: f64,
     pub clip: [f64; 2],
+    pub shift: [f64; 2],
     pub triangles: Vec<Triangle>,
     pub light: Vec3,
     pub fill: f64,
@@ -77,8 +78,13 @@ impl World {
     pub fn ray(&self, [x, y]: [f64; 2]) -> (Vec3, Vec3) {
         let [eye, right, up, forward] = self.axes;
         let [w, h] = self.frame;
-        let across = add([0.; 3], right, (2. * x / w - 1.) * self.half * w / h);
-        let side = add(across, up, (1. - 2. * y / h) * self.half);
+        let [aside, rise] = self.shift.map(|n| 2. * n);
+        let across = add(
+            [0.; 3],
+            right,
+            (2. * x / w - 1. + aside) * self.half * w / h,
+        );
+        let side = add(across, up, (1. - 2. * y / h + rise) * self.half);
         if self.perspective {
             (eye, add(forward, side, 1.))
         } else {

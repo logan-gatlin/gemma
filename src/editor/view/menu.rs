@@ -131,6 +131,7 @@ impl Choices {
 #[derive(Clone)]
 pub(super) enum Item {
     Version,
+    Connect,
     Licenses,
     Turn(Page),
     More,
@@ -203,6 +204,7 @@ impl Item {
     fn look(&self) -> (Art, u32, Option<usize>) {
         let (art, color, seat) = match self {
             Self::Version => (Art::Update, GREEN, TOP),
+            Self::Connect => (Art::Plug, VIOLET, 5),
             Self::Licenses => (Art::Words, SKY, 7),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
@@ -386,7 +388,7 @@ impl Choice {
         self.stand != Stand::Sometimes(false)
     }
 
-    fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
+    pub fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
         let mut options = choices.into_iter().filter(Self::there);
         let Some(one) = options.next() else {
             debug_assert_ne!(self.stand, Stand::Always, "{} leads nowhere", self.text);
@@ -795,7 +797,12 @@ impl Editor {
         )
     }
 
-    fn page_choices(&self, choices: &Choices, page: Page, cx: &gpui::App) -> Vec<Choice> {
+    pub(super) fn page_choices(
+        &self,
+        choices: &Choices,
+        page: Page,
+        cx: &gpui::App,
+    ) -> Vec<Choice> {
         let at = self.popup.as_ref().map(|popup| popup.at);
         let at = at.unwrap_or(choices.wish);
         match (&choices.whose, page) {
@@ -806,7 +813,8 @@ impl Editor {
                 let licenses = licensed.then(|| Choice::new(Item::Licenses, "Licenses"));
                 let version = if *newer { "New version" } else { "Version" };
                 let version = Choice::new(Item::Version, version);
-                licenses.into_iter().chain([version]).collect()
+                let connect = Choice::new(Item::Connect, "Connect an AI");
+                licenses.into_iter().chain([version, connect]).collect()
             }
             (Whose::Start, _) => vec![
                 Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, ORANGE, TOP),
@@ -1144,6 +1152,7 @@ impl Editor {
             }
             Item::Tab(id, deed) => cx.emit(TabEvent::Does(id, deed, at)),
             Item::Version => cx.emit(TabEvent::Version),
+            Item::Connect => cx.emit(TabEvent::Connect),
             Item::Licenses => {
                 if let Some(folder) = release::licenses() {
                     cx.open_with_system(&folder);

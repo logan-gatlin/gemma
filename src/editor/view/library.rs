@@ -5,7 +5,7 @@ mod packages;
 mod plan;
 mod search;
 mod sheet;
-mod stock;
+pub(super) mod stock;
 
 use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
@@ -1310,6 +1310,30 @@ impl Editor {
                 let _ = this.update(cx, |this, cx| this.redraw(cx));
             })
         });
+    }
+
+    pub(in crate::editor) fn tile_seat(
+        &mut self,
+        kind: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Pos> {
+        let key = self.kinds().tile(kind).to_owned();
+        let room = &mut self.showroom;
+        let at = room.plan.find(&key)?;
+        let now = Instant::now();
+        let goal = room.plan.reveal(at, room.scroll.end(), &room.space);
+        if goal != room.scroll.end() {
+            room.scroll.go(goal, room.most());
+        }
+        if !room.scroll.landed(now) {
+            self.redraw(cx);
+            return None;
+        }
+        let corner = pos(
+            room.space.left() + room.pages.board,
+            BAR + HEAD - room.scroll.at(now),
+        );
+        Some(corner + room.plan.tiles[at].picture.center())
     }
 
     pub(super) fn library_travel(&self, now: Instant) -> f32 {

@@ -1,0 +1,39 @@
+{
+  "main": "model",
+  "description": "Give the five most likely names for a picture with MobileNet V4",
+  "tags": [
+    "image-classification",
+    "mobilenetv4s-webnn"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "onnx-community/mobilenetv4s-webnn",
+        "revision": {
+          "name": "onnx-community/mobilenetv4s-webnn",
+          "commit": "4d0797f67ae5973e65432967711289f4f2f47190",
+          "task": "image-classification",
+          "license": "apache-2.0",
+          "files": [
+            {
+              "name": "onnx/model.onnx",
+              "hash": "ca5b8dbf490f54e83c5d72f787821565447ea94347935f6b834cf0a4af0e8d37",
+              "size": 15086122
+            },
+            {
+              "name": "config.json",
+              "hash": "01dc6fb4e79070bfa8f44a9d992c7e853a1cd85b",
+              "size": 70106
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "6e787e1b99198923e91dcaa9538091f7f8838e97",
+              "size": 441
+            }
+          ]
+        }
+      }
+    }
+  }
+}

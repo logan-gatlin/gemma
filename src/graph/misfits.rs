@@ -37,7 +37,6 @@ impl Step<'_> {
         };
         for port in &ports {
             self.sources.remove(port);
-            self.open.insert(port.clone());
             self.misfits.insert(port.clone(), error.clone());
         }
         !ports.is_empty()

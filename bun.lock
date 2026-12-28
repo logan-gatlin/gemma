@@ -70,6 +70,9 @@
     "libraries/graphics": {
       "name": "@gemma/graphics",
       "version": "0.1.0",
+      "dependencies": {
+        "@huggingface/tokenizers": "0.3.0",
+      },
       "optionalDependencies": {
         "webgpu": "0.6.2",
       },
@@ -195,6 +198,8 @@
     "@gemma/sound": ["@gemma/sound@workspace:libraries/sound"],
 
     "@gemma/ui": ["@gemma/ui@workspace:libraries/ui"],
+
+    "@huggingface/tokenizers": ["@huggingface/tokenizers@0.3.0", "", {}, "sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA=="],
 
     "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 

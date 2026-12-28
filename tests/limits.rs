@@ -1,6 +1,6 @@
 use crate::common::{self, graph};
 use crate::{patience::until, shown::look};
-use gemma::{Engine, Graph, LiveGraph, Presenter};
+use gemma::{Ahead, Engine, Graph, LiveGraph, Presenter, PreviewFrame};
 use serde_json::{Value, json};
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -18,11 +18,17 @@ fn ms(ms: u64) -> Duration {
 
 fn live(budget: u64, nodes: &[(&str, &str)], graph: &Graph) -> LiveGraph {
     let prelude = include_str!("../src/prelude.ts");
-    let mut engine = Engine::for_editor(prelude, ms(budget)).unwrap();
-    for (kind, source) in nodes {
-        engine.register_at(kind, source, None).unwrap();
-    }
-    engine.live(graph).unwrap()
+    until(|| {
+        let mut engine = Engine::for_editor(prelude, ms(budget))?;
+        for (kind, source) in nodes {
+            engine.register_at(kind, source, None)?;
+        }
+        engine.live(graph)
+    })
+}
+
+fn update(live: &mut LiveGraph, graph: &Graph) {
+    until(|| live.update(graph));
 }
 
 const VALUE: &str = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() }, execute: (given) => given };";
@@ -98,7 +104,7 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
     let mut before = runs(&mut live);
     for (tick, (n, fails)) in (1..).zip([(5000, true), (6, false), (5000, true), (4999, true)]) {
         for new in [true, false, false] {
-            live.update(&with(n)).unwrap();
+            update(&mut live, &with(n));
             live.advance_to(ms(10 * tick), 100).unwrap();
             let frame = look(&mut live, &ids, None);
             assert_eq!(frame.errors.contains_key("w"), fails, "{n}");
@@ -187,7 +193,7 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     }
     graph.nodes[1].config.insert("on".into(), json!(false));
-    live.update(&graph).unwrap();
+    update(&mut live, &graph);
     live.advance_to(ms(50), 100).unwrap();
     let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
@@ -227,6 +233,45 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
 }
 
 #[test]
+fn a_blocked_face_retries_once_even_if_its_outputs_keep_changing() {
+    let _turn = alone();
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let view = r#"import { appendFileSync } from "node:fs";
+        export default { outputs: { time: number() },
+            execute: () => ({ time: performance.now() }),
+            display() {
+                appendFileSync("tries", "-");
+                Bun.sleepSync(60_000);
+            } };"#;
+    let mut engine = Engine::in_project(
+        folder.path(),
+        include_str!("../src/prelude.ts"),
+        Some(ms(100)),
+    )
+    .unwrap();
+    engine.register_at("view", view, None).unwrap();
+    let mut live = engine
+        .live(&graph(json!({"view":{"kind":"view"}})))
+        .unwrap();
+    let mut presenter = Presenter::default();
+    let mut show = |tick| {
+        live.advance_to(ms(tick), 1).unwrap();
+        live.prepare_frame(&["view".into()], None, false)(&mut presenter).unwrap()
+    };
+    let first = show(0);
+    assert!(first.late && first.animate);
+    until(|| !show(0).late);
+    crate::patience::pause(250);
+    for tick in [100, 200, 300] {
+        assert!(!show(tick).late);
+    }
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("tries")).unwrap(),
+        "--"
+    );
+}
+
+#[test]
 fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let _turn = alone();
     let with = |n: i32| {
@@ -242,20 +287,23 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {
         live.advance_to(ms(0), 1).unwrap();
-        live.prepare_preview(&["view".into()], None, false)(&mut presenter).unwrap()
+        live.prepare_frame(&["view".into()], None, false)(&mut presenter).unwrap()
     };
-    assert!(show(&mut live).displays["view"]["error"].is_null());
-    live.update(&with(5000)).unwrap();
+    let error = |frame: &PreviewFrame| {
+        let shown = frame.displays.contains_key("view");
+        shown.then(|| common::face(frame, "view")["error"].clone())
+    };
+    assert!(error(&show(&mut live)).unwrap().is_null());
+    update(&mut live, &with(5000));
     until(|| {
         let frame = show(&mut live);
-        let error = frame.displays.get("view").map(|face| &face["error"]);
-        error.is_some_and(|error| error.to_string().contains("took longer"))
+        error(&frame).is_some_and(|error| error.to_string().contains("took longer"))
     });
-    live.update(&with(6)).unwrap();
+    update(&mut live, &with(6));
     until(|| {
         let frame = show(&mut live);
-        let well = frame.displays["view"]["error"].is_null();
-        assert!(well || frame.animate);
+        let well = error(&frame).unwrap().is_null();
+        assert!(well || frame.animate && frame.late);
         well
     });
 }
@@ -305,6 +353,80 @@ fn a_picture_or_face_that_is_slow_once_comes_by_itself_and_one_that_never_ends_i
         let said = format!("This {part} took longer than 0.1 s");
         assert!(face.contains(&said), "{face}");
     }
+}
+
+#[test]
+fn a_face_that_is_slow_now_and_then_never_stops() {
+    let _turn = alone();
+    let with = |n: i32| {
+        let nodes = json!({
+            "n":{"kind":"value","settings":{"n":n}},
+            "view":{"kind":"view","inputs":{"n":"n.n"}}
+        });
+        graph(nodes)
+    };
+    let view = "let last = 0, stalls = 0;
+        export default { inputs: { n: number() },
+            display({ n }) { if (last !== n) [last, stalls] = [n, 2]; if (stalls) { stalls--; for (;;); } return gp.text(String(n)); } };";
+    let mut live = live(100, &[("value", VALUE), ("view", view)], &with(0));
+    let mut presenter = Presenter::default();
+    let mut quickest = Duration::MAX;
+    for n in 0..4 {
+        let start = Instant::now();
+        update(&mut live, &with(n));
+        live.advance_to(ms(0), 1).unwrap();
+        until(|| {
+            let shown =
+                live.prepare_preview(&["view".into()], None, false)(&mut presenter).unwrap();
+            let face = shown.displays.get("view").ok_or("late")?;
+            assert!(face["error"].is_null(), "{n}: {face}");
+            face.to_string()
+                .contains(&format!("\"{n}\""))
+                .then_some(())
+                .ok_or("old")
+        });
+        if n > 1 {
+            quickest = quickest.min(start.elapsed());
+        }
+    }
+    assert!(quickest < ms(1200), "{quickest:?}");
+}
+
+#[test]
+fn a_face_that_ends_in_no_place_of_a_drag_is_seldom_tried() {
+    let _turn = alone();
+    let view = "let stops = 0;
+        export default { settings: { n: setting(number(), 0) },
+            display({ n }) { if (n) { stops++; for (;;) Bun.sleepSync(1); } return gp.text(`${stops} stops`); } };";
+    let nodes = graph(json!({"view":{"kind":"view"}}));
+    let mut live = live(100, &[("view", view)], &nodes);
+    let mut presenter = Presenter::default();
+    let ids = ["view".to_owned()];
+    live.advance_to(ms(0), 1).unwrap();
+    let frame = live.prepare_frame(&ids, None, false)(&mut presenter).unwrap();
+    let mut drag = |n: u32| {
+        let ahead = Ahead {
+            begin: n == 1,
+            steps: vec![(None, json!({"n": n % 9}))],
+        };
+        until(|| presenter.steer(frame.basis.only("view").unwrap(), &ahead))
+    };
+    let start = Instant::now();
+    for n in 1..9 {
+        drag(n);
+    }
+    let stops = until(|| {
+        let frame = drag(9);
+        let shown = common::face(&frame, "view").to_string();
+        let before = shown.split(" stops").next().unwrap();
+        let digits = before.rsplit('"').next().unwrap();
+        digits
+            .parse()
+            .ok()
+            .filter(|stops: &u32| *stops > 0)
+            .ok_or("late")
+    });
+    assert!(ms(100) * (2 * stops - 1) <= start.elapsed(), "{stops}");
 }
 
 #[test]

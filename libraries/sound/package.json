@@ -19,8 +19,8 @@
     "name": "Sound",
     "groups": {
       "Play": ["sound", "tone", "sound-input", "speaker"],
-      "Measure": ["sound-level", "find-tempo", "spectrum", "waveform"],
-      "Change": ["sound-mix", "sound-filter", "echo", "room", "pan"]
+      "Measure": ["sound-level", "loudness", "find-tempo", "spectrum", "waveform"],
+      "Change": ["sound-mix", "sound-filter", "resonator", "duck", "echo", "room", "pan"]
     },
     "nodes": {
       "sound": "./sound.ts",
@@ -28,11 +28,14 @@
       "speaker": "./speaker.ts",
       "tone": "./tone.ts",
       "sound-filter": "./sound-filter.ts",
+      "resonator": "./resonator.ts",
+      "duck": "./duck.ts",
       "echo": "./echo.ts",
       "room": "./room.ts",
       "sound-mix": "./sound-mix.ts",
       "pan": "./pan.ts",
       "sound-level": "./sound-level.ts",
+      "loudness": "./loudness.ts",
       "find-tempo": "./find-tempo.ts",
       "spectrum": "./spectrum.ts",
       "waveform": "./waveform.ts"

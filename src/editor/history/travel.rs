@@ -227,7 +227,11 @@ impl Editor {
         if landing.trip.from.film != landing.trip.to.film {
             self.say(
                 None,
-                format!("Films last {} s again.", self.film_length()),
+                format!(
+                    "Films last {} s at {} fps again.",
+                    self.film_length(),
+                    self.film_rate().label()
+                ),
                 cx,
             );
         }

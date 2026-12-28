@@ -6,7 +6,7 @@ import type { Run } from "@gemma/graphics/mesh-worker.ts";
 export type Seen = ReturnType<typeof seenIn>;
 type Plane = readonly [number, number, number, number];
 type Matrix = Numbers | Float32Array;
-const { abs, hypot, max, min } = Math, margin = 1.02, sides = [[0, 1], [0, -1], [1, 1], [1, -1], [3, 0]];
+const { abs, max, min } = Math, margin = 1.02, sides = [[0, 1], [0, -1], [1, 1], [1, -1], [3, 0]];
 
 const planesOf = (matrix: Matrix) => sides.map(([row, sign]): Plane => {
   const [x, y, z, w] = [0, 4, 8, 12].map(at => margin * matrix[at + 3] + sign * matrix[at + row]);
@@ -24,10 +24,10 @@ function nearestOf([, , , a, , , , b, , , , c, , , , d]: Matrix, rooms: Numbers,
   return max(0, near);
 }
 
-export function seenIn({ parts, rooms }: Pick<Arranged, "parts" | "rooms">, views: readonly { readonly values: Matrix; readonly points?: number }[]) {
+export function seenIn({ parts, rooms }: Pick<Arranged, "parts" | "rooms">, views: readonly { readonly values: Matrix; readonly point?: number }[]) {
   const picks: number[] = [], runs = new Map(parts.map((part): [Part, Run[]] => [part, []]));
-  for (const { values, points } of views) {
-    const planes = planesOf(values), point = points ? 2 / (points * hypot(values[0], values[4], values[8])) : 0;
+  for (const { values, point = 0 } of views) {
+    const planes = planesOf(values);
     for (const part of parts) {
       const { first, instances, copies, guessed, levels, longest = 1 } = part, from = picks.length;
       for (let i = first; i < first + instances / copies; i++) if (guessed || !isOut(planes, rooms, 6 * i)) picks.push(i);

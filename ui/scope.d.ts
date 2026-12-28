@@ -23,7 +23,7 @@ declare global {
   type Mesh = gemma.Mesh;
   type Align = gemma.Align;
   type Pen = parts.Pen;
-  type PenLook = parts.Look & { readonly hitRadius?: number; readonly hitCenter?: Vector2; readonly driven?: boolean };
+  type PenLook = parts.Look & { readonly hitRadius?: number; readonly hitCenter?: Vector2 };
   type Tint = parts.Tint;
   type Writing = parts.Writing;
   type Given = Box | null | false | undefined;
@@ -108,7 +108,7 @@ declare global {
     value(name: string, output?: boolean): unknown;
     kind(name: string, output?: boolean): Kind | undefined;
     label(name: string, output?: boolean): string;
-    group(name: string): { readonly members: readonly string[]; readonly min?: number };
+    group(name: string): { readonly members: readonly string[]; readonly min?: number; readonly shape: Kind };
     readonly settings: readonly string[];
     readonly shown: Set<string>;
     readonly ends: Map<string, { anchors?: Ends[] } | null>;

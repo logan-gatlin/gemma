@@ -1,4 +1,4 @@
-import { dense, array, choice, input, node, number, output, setting, optional, typeOf } from "@gemma/core";
+import { dense, array, choice, input, node, number, output, rgba, setting, optional, typeOf } from "@gemma/core";
 import { column, field, plate, readout, row, words } from "@gemma/ui";
 import { plural } from "@gemma/core/internal.ts";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
@@ -14,8 +14,8 @@ import { net, unfold } from "./unfolding.ts";
 
 const low = 230, least = 0.001;
 const sticker: Drawing = { layers: [
-  { path: ellipse({ width: 127, height: 127 }), fill: [1, 0.42, 0.2, 1] },
-  { path: polygon({ width: 77, height: 77, sides: 3 }), fill: [1, 0.93, 0.6, 1] },
+  { path: ellipse({ width: 127, height: 127 }), fill: rgba(1, 0.42, 0.2) },
+  { path: polygon({ width: 77, height: 77, sides: 3 }), fill: rgba(1, 0.93, 0.6) },
 ] };
 
 const wrapped = kept((faces: Faces, face: number, u: number, v: number, rotation: number, unit: number, sheet: string, ...drawings: readonly Drawing[]) => {

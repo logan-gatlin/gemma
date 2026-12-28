@@ -1,5 +1,5 @@
 import { gp, typeOf, type Bounds, type Picture, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { loose, vectors } from "@gemma/core/internal.ts";
 import { glass, handle, picture, plot } from "@gemma/graphics/board.ts";
 import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
 import { axisGlow, front, measures, orbit, spin, type Eye } from "./orbit.ts";
@@ -37,7 +37,7 @@ function calm({ center, scale, view }: Told): Frame {
 function lift(p: Pen, [x, y]: Vector2, level: number, unit: number) {
   const locked = typeOf("floor"), onDrag: Sets = { floor: ({ dy }) => moved(level, -dy, unit, { stops: [0] }) };
   const left = x + (x > width / 2 ? -78 : 16);
-  if (!locked) for (const side of [-1, 1]) p.path(`M${x - 4} ${y + 8.5 * side}l4 ${3 * side}l4 ${-3 * side}`, { stroke: "#ffb45c", width: 1.6 });
+  for (const side of [-1, 1]) p.path(`M${x - 4} ${y + 8.5 * side}l4 ${3 * side}l4 ${-3 * side}`, { stroke: "#ffb45c", width: 1.6, opacity: loose("floor") });
   p.show(level, left, y - 10, 62, 20, { fill: locked ? "glass" : "paper", color: locked ? "cable" : "y", size: 13, cursor: "ns-resize", onDrag });
   handle(p, [x, y], { onDrag, cursor: "ns-resize" });
 }

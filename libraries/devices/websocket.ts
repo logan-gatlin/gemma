@@ -1,6 +1,7 @@
 import { any, array, boolean, gp, input, node, optional, output, read, string, typeOf, union, write } from "@gemma/core";
 import { mediaIn, plural, sendLamp, soon } from "@gemma/core/internal.ts";
 import { canvas, plate, travel, words } from "@gemma/ui";
+import { arrivals, latest } from "./arrivals.ts";
 import { addressOf, unveiled, veiled } from "./web-address.ts";
 
 const glow = 150, width = 244, row = 44, cord = 76, glass = 2 * row + cord, strip = 34, height = glass + 13 + strip;
@@ -48,7 +49,7 @@ export default node({
   outputs: {
     message: output(string(), "The newest text message of this connection."),
     connected: output(boolean(), "On while the other program is there."),
-    arrived: output(array(string()), "Every text message since the last picture, in order."),
+    arrived: arrivals(string(), "text message"),
   },
   execute({ message, address: given }, last) {
     const address = given === null ? null : addressOf(given);
@@ -56,10 +57,10 @@ export default node({
     const same = last.to === address, { connected, lost, came, news } = heard(address), text = written(message), stays = same && connected && !!last.connected;
     let said = stays ? last.said ?? null : null;
     if (stays && text !== said) said = text === null || write(`${address}${address.includes("?") ? "&" : "?"}append`, text) ? text : said;
-    const old = same && !connected || stays ? last : nothing, latest = came.length ? came[came.length - 1] : old.message ?? null, odd = news === undefined ? old.odd ?? null : news;
+    const old = same && !connected || stays ? last : nothing, odd = news === undefined ? old.odd ?? null : news;
     const until = news !== undefined ? performance.now() + glow : same ? last.until ?? 0 : 0, lit = until > 0 && performance.now() < until;
     if (lit || connected && !stays) soon();
-    return { message: latest, arrived: came, connected, lost, odd, to: address, said, until: lit ? until : 0 };
+    return { message: latest(came, old.message, "message"), arrived: came, connected, lost, odd, to: address, said, until: lit ? until : 0 };
   },
   display({ message, address }, { message: latest, connected, lost, odd, said, until }) {
     const wired = !!typeOf("address"), shown = veiled(address ?? "");

@@ -328,7 +328,7 @@ impl Held {
         match &mut self.gesture {
             Gesture::Hand(grip) => return json!({ "event": grip.hand(at, part, shift, true) }),
             Gesture::Action(grip) => return json!({ "event": grip.to(at, part, frame, shift) }),
-            Gesture::Slide(slide) => slide.to(at, part, shift, tell),
+            Gesture::Slide(slide) => slide.to(at, part, shift, true, tell),
             Gesture::Scrub(scrub) => scrub.to(at, part, 1., shift, tell),
             Gesture::Draw(draw) => draw.to(at, part, 1., shift, |event, anew| {
                 told = json!({ "event": event, "anew": anew });

@@ -758,6 +758,8 @@ pub struct DismissEvent;
 
 type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
+type Keeper = Rc<dyn Fn(&PlatformInput, &mut Window, &mut App) -> bool>;
+
 pub(crate) type AnyMouseListener =
     Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
 
@@ -1683,7 +1685,10 @@ pub struct Window {
     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
+    keeper: Option<Keeper>,
+    kept_input_handler: Option<PlatformInputHandler>,
     mouse_position: Point<Pixels>,
+    held_button: Option<MouseButton>,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -2738,7 +2743,7 @@ impl Window {
                                 listener(touch);
                                 DispatchEventResult::default()
                             }
-                            (event, _) => window.dispatch_event(event, cx),
+                            (event, _) => window.dispatch_real_event(event, cx),
                         }
                     })
                     .with_context(|| {
@@ -2927,7 +2932,10 @@ impl Window {
             focus_lost_listeners: SingleSubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
+            keeper: None,
+            kept_input_handler: None,
             mouse_position,
+            held_button: None,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -3637,7 +3645,9 @@ impl Window {
         }
         self.viewport_size = self.platform_window.content_size();
         cx.sync_window_update_display(self);
-        self.mouse_position = self.platform_window.mouse_position();
+        if self.keeper.is_none() {
+            self.mouse_position = self.platform_window.mouse_position();
+        }
 
         self.refresh();
 
@@ -4424,7 +4434,7 @@ impl Window {
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the
         // expected position.
-        if let Some(input_handler) = self.platform_window.take_input_handler() {
+        if let Some(input_handler) = self.take_input_handler() {
             if let Some(slot) = self
                 .rendered_frame
                 .input_handlers
@@ -4483,7 +4493,7 @@ impl Window {
             .find_map(|h| h.take())
         {
             let accepts_text_input = input_handler.accepts_text_input(self, cx);
-            self.platform_window.set_input_handler(input_handler);
+            self.set_input_handler(input_handler);
             self.focus.filter(|_| accepts_text_input)
         } else {
             None
@@ -7140,10 +7150,10 @@ impl Window {
     /// input handler the default configuration applies, so a field's
     /// preferences don't outlive its focus.
     fn apply_text_input_configuration(&mut self, cx: &mut App) {
-        let configuration = match self.platform_window.take_input_handler() {
+        let configuration = match self.take_input_handler() {
             Some(mut input_handler) => {
                 let configuration = input_handler.text_input_configuration(self, cx);
-                self.platform_window.set_input_handler(input_handler);
+                self.set_input_handler(input_handler);
                 configuration
             }
             None => TextInputConfiguration::default(),
@@ -7273,8 +7283,91 @@ impl Window {
             let style = cx
                 .active_drag_cursor_style()
                 .or_else(|| self.rendered_frame.cursor_style(self))
+                .filter(|_| self.keeper.is_none())
                 .unwrap_or(CursorStyle::Arrow);
+            let style = match cx.cursor_choice.clone() {
+                Some(choose) => choose(style, self, cx),
+                None => style,
+            };
             cx.platform.set_cursor_style(style);
+        }
+    }
+
+    /// Chooses the cursor again without drawing the window.
+    pub fn refresh_cursor(&self, cx: &mut App) {
+        self.reset_cursor_style(cx);
+    }
+
+    /// The mouse button that is held in this window.
+    pub fn held_button(&self) -> Option<MouseButton> {
+        self.held_button.filter(|_| self.keeper.is_none())
+    }
+
+    /// Whether someone other than the person at the window gives its input.
+    pub fn keeps_input(&self) -> bool {
+        self.keeper.is_some()
+    }
+
+    #[allow(missing_docs)]
+    pub fn keep_input(
+        &mut self,
+        keeper: Option<impl Fn(&PlatformInput, &mut Window, &mut App) -> bool + 'static>,
+    ) {
+        let input_handler = self.take_input_handler();
+        self.keeper = keeper.map(|keeper| Rc::new(keeper) as Keeper);
+        if let Some(input_handler) = input_handler {
+            self.set_input_handler(input_handler);
+        }
+        if self.keeper.is_none() {
+            self.mouse_position = self.platform_window.mouse_position();
+            self.modifiers = self.platform_window.modifiers();
+        }
+        self.refresh();
+    }
+
+    #[allow(missing_docs)]
+    pub fn let_go_of_touches(&mut self, cx: &mut App) {
+        self.long_press_timer.take();
+        for gesture in self.touch_gestures.let_go() {
+            self.dispatch_recognized_touch_gesture(gesture, cx);
+        }
+    }
+
+    #[allow(missing_docs)]
+    pub fn dispatch_real_event(
+        &mut self,
+        event: PlatformInput,
+        cx: &mut App,
+    ) -> DispatchEventResult {
+        let Some(keeper) = self.keeper.clone() else {
+            return self.dispatch_event(event, cx);
+        };
+        if !keeper(&event, self, cx) {
+            return DispatchEventResult {
+                propagate: true,
+                default_prevented: false,
+            };
+        }
+        let (mouse_position, modifiers) = (self.mouse_position, self.modifiers);
+        let result = self.dispatch_event(event, cx);
+        if self.keeper.is_some() {
+            self.mouse_position = mouse_position;
+            self.modifiers = modifiers;
+        }
+        result
+    }
+
+    fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
+        match self.keeper {
+            Some(_) => self.kept_input_handler.take(),
+            None => self.platform_window.take_input_handler(),
+        }
+    }
+
+    fn set_input_handler(&mut self, input_handler: PlatformInputHandler) {
+        match self.keeper {
+            Some(_) => self.kept_input_handler = Some(input_handler),
+            None => self.platform_window.set_input_handler(input_handler),
         }
     }
 
@@ -7295,10 +7388,10 @@ impl Window {
         }
 
         if let Some(input) = keystroke.key_char
-            && let Some(mut input_handler) = self.platform_window.take_input_handler()
+            && let Some(mut input_handler) = self.take_input_handler()
         {
             input_handler.dispatch_input(&input, self, cx);
-            self.platform_window.set_input_handler(input_handler);
+            self.set_input_handler(input_handler);
             return true;
         }
 
@@ -7352,16 +7445,19 @@ impl Window {
             // API for the mouse position can only occur on the main thread.
             PlatformInput::MouseMove(mouse_move) => {
                 self.mouse_position = mouse_move.position;
+                self.held_button = mouse_move.pressed_button;
                 self.modifiers = mouse_move.modifiers;
                 PlatformInput::MouseMove(mouse_move)
             }
             PlatformInput::MouseDown(mouse_down) => {
                 self.mouse_position = mouse_down.position;
+                self.held_button = Some(mouse_down.button);
                 self.modifiers = mouse_down.modifiers;
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {
                 self.mouse_position = mouse_up.position;
+                self.held_button = None;
                 self.modifiers = mouse_up.modifiers;
                 PlatformInput::MouseUp(mouse_up)
             }
@@ -7752,11 +7848,11 @@ impl Window {
         if !prefer_character_input {
             return InputPreference::KeyBindings;
         }
-        let Some(mut input_handler) = self.platform_window.take_input_handler() else {
+        let Some(mut input_handler) = self.take_input_handler() else {
             return InputPreference::KeyBindings;
         };
         let accepts_text_input = input_handler.accepts_text_input(self, cx);
-        self.platform_window.set_input_handler(input_handler);
+        self.set_input_handler(input_handler);
         if accepts_text_input {
             InputPreference::CharacterInput
         } else {
@@ -7808,10 +7904,12 @@ impl Window {
             self.pending_modifier.saw_other_input = true;
             keystroke = Some(key_down_event.keystroke.clone());
             if key_down_event.keystroke.key_char.is_some()
+                && self.keeper.is_none()
                 && matches!(
                     cx.cursor_hide_mode,
                     CursorHideMode::OnTyping | CursorHideMode::OnTypingAndAction
                 )
+                && self.held_button.is_none()
             {
                 cx.platform.hide_cursor_until_mouse_moves();
             }
@@ -7874,10 +7972,10 @@ impl Window {
             let text_input_requires_timeout = event
                 .downcast_ref::<KeyDownEvent>()
                 .filter(|key_down| key_down.keystroke.key_char.is_some())
-                .and_then(|_| self.platform_window.take_input_handler())
+                .and_then(|_| self.take_input_handler())
                 .map_or(false, |mut input_handler| {
                     let accepts = input_handler.accepts_text_input(self, cx);
-                    self.platform_window.set_input_handler(input_handler);
+                    self.set_input_handler(input_handler);
                     accepts
                 });
 
@@ -8222,10 +8320,10 @@ impl Window {
                 continue 'replay;
             }
             if let Some(input) = replay.keystroke.key_char.as_ref().cloned()
-                && let Some(mut input_handler) = self.platform_window.take_input_handler()
+                && let Some(mut input_handler) = self.take_input_handler()
             {
                 input_handler.dispatch_input(&input, self, cx);
-                self.platform_window.set_input_handler(input_handler)
+                self.set_input_handler(input_handler)
             }
         }
     }
@@ -8251,6 +8349,7 @@ impl Window {
         if !cx.propagate_event
             && cx.cursor_hide_mode == CursorHideMode::OnTypingAndAction
             && self.last_input_was_keyboard()
+            && self.held_button.is_none()
         {
             cx.platform.hide_cursor_until_mouse_moves();
         }
@@ -8422,11 +8521,11 @@ impl Window {
     /// Updates the IME panel position suggestions for languages like japanese, chinese.
     pub fn invalidate_character_coordinates(&self) {
         self.on_next_frame(|window, cx| {
-            if let Some(mut input_handler) = window.platform_window.take_input_handler() {
+            if let Some(mut input_handler) = window.take_input_handler() {
                 if let Some(bounds) = input_handler.selected_bounds(window, cx) {
                     window.platform_window.update_ime_position(bounds);
                 }
-                window.platform_window.set_input_handler(input_handler);
+                window.set_input_handler(input_handler);
             }
         });
     }

@@ -61,8 +61,6 @@
           "kind": "window",
           "at": [1848, 792],
           "inputs": {
-            "object0": "in.Object",
-            "light0": "in.Light",
             "screen": "left-screen.transform",
             "eye": "in.Eye",
             "size": "size.value"
@@ -73,8 +71,6 @@
           "kind": "window",
           "at": [1848, 0],
           "inputs": {
-            "object0": "in.Object",
-            "light0": "in.Light",
             "screen": "right-screen.transform",
             "eye": "in.Eye",
             "size": "size.value"
@@ -86,8 +82,8 @@
           "at": [2464, 792],
           "inputs": {
             "camera": "left-window.camera",
-            "object0": "left-window.objects",
-            "light0": "left-window.lights"
+            "object0": "in.Object",
+            "light0": "in.Light"
           }
         },
         "right-picture": {
@@ -95,8 +91,8 @@
           "at": [2464, 0],
           "inputs": {
             "camera": "right-window.camera",
-            "object0": "right-window.objects",
-            "light0": "right-window.lights"
+            "object0": "in.Object",
+            "light0": "in.Light"
           }
         }
       }

@@ -232,6 +232,32 @@ fn hold_rows(graph: &mut Graph, specs: &Interfaces) {
     }
 }
 
+fn trim_mixers(graph: &mut Graph) {
+    let mut mixers = graph.nodes.iter_mut().filter(|node| {
+        node.kind == "@gemma/sound#sound-mix"
+            && (node.config.contains_key("solo") || node.config.contains_key("faders"))
+    });
+    let Some(first) = mixers.next() else {
+        return;
+    };
+    let wired: HashSet<_> = graph
+        .connections
+        .iter()
+        .map(|c| (&c.to.node, &*c.to.port))
+        .collect();
+    for node in std::iter::once(first).chain(mixers) {
+        let connected = |port: &str| wired.contains(&(&node.id, port));
+        if let Some(Value::String(solo)) = node.config.get("solo")
+            && !connected(solo)
+        {
+            node.config.shift_remove("solo");
+        }
+        if let Some(Value::Object(faders)) = node.config.get_mut("faders") {
+            faders.retain(|port, _| connected(port));
+        }
+    }
+}
+
 fn carry(wires: &mut Vec<Connection>, index: usize, to: &Endpoint) -> bool {
     let moved = wires.remove(index);
     if let Some(other) = wires.iter().position(|wire| wire.to == *to) {
@@ -292,18 +318,18 @@ impl Document {
     }
 
     pub(super) fn commit(&mut self, candidate: Graph) -> Result<(), Refusal> {
-        self.commit_with(candidate, &[], &[])
+        self.commit_with(candidate, &[], None)
     }
 
     fn commit_wires(&mut self, candidate: Graph, ends: &[Endpoint]) -> Result<(), Refusal> {
-        self.commit_with(candidate, &[], ends)
+        self.commit_with(candidate, &[], Some(ends))
     }
 
     fn commit_with(
         &mut self,
         mut candidate: Graph,
         changed: &[String],
-        ends: &[Endpoint],
+        ends: Option<&[Endpoint]>,
     ) -> Result<(), Refusal> {
         let result = self.apply_graph(&mut candidate, changed, ends);
         result.map_err(|error| self.refuse(error, &candidate))
@@ -313,8 +339,11 @@ impl Document {
         &mut self,
         candidate: &mut Graph,
         changed: &[String],
-        ends: &[Endpoint],
+        ends: Option<&[Endpoint]>,
     ) -> Result<(), Error> {
+        if candidate.connections != self.graph.connections {
+            trim_mixers(candidate);
+        }
         let mut next = self.live.prepare(candidate)?;
         let mut renamed = false;
         for id in changed {
@@ -324,7 +353,7 @@ impl Document {
         if renamed {
             next = self.live.prepare(candidate)?;
         }
-        if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
+        if let Some(error) = ends.and_then(|ends| self.unfit(candidate, ends, next.interfaces())) {
             return Err(error.into());
         }
         if self.trying {
@@ -417,26 +446,31 @@ impl Document {
                 return Some(GraphError::UnknownInput(to.clone()));
             }
         }
-        let reached: HashSet<_> = wires
-            .iter()
-            .flat_map(|wire| candidate.reached(next, &wire.to))
-            .collect();
-        let mut found = None;
-        for (id, spec) in next.iter().filter(|_| !wires.is_empty()) {
-            let old = self.live.interfaces().get(id);
-            for (port, error) in &spec.misfits {
-                let own = ends.iter().any(|end| end.node == *id && end.port == *port);
-                let old = old.and_then(|old| old.misfits.get(port));
-                let fresh = old.is_none_or(|old| old.giver() != error.giver());
-                if own {
-                    return Some(error.clone());
-                }
-                if fresh && (error.is_loop() || reached.contains(&**id)) {
-                    found.get_or_insert(error);
-                }
-            }
-        }
-        found.cloned()
+        let known = |id: &str, port: &str| self.live.interfaces().get(id)?.misfits.get(port);
+        let complained =
+            |id: &str, port: &str| matches!(known(id, port), Some(GraphError::Complaint { .. }));
+        let mut reached = ends.iter().flat_map(|end| candidate.reached(end));
+        let misfit = reached.find_map(|end| {
+            let mut misfits = next.get(&end.node)?.misfits.iter();
+            misfits.find_map(|(port, error)| {
+                let here = *port == end.port;
+                let refused = match error {
+                    GraphError::Complaint { open: true, .. } => false,
+                    GraphError::Complaint { .. } => here || !complained(&end.node, port),
+                    _ => here,
+                };
+                refused.then_some(error)
+            })
+        });
+        let looped = || {
+            next.iter().find_map(|(id, spec)| {
+                spec.misfits.iter().find_map(|(port, error)| {
+                    let fresh = !known(id, port).is_some_and(GraphError::is_loop);
+                    (fresh && error.is_loop()).then_some(error)
+                })
+            })
+        };
+        misfit.or_else(looped).cloned()
     }
 
     pub fn add(&mut self, kind: &str) -> Result<String, Refusal> {
@@ -816,7 +850,7 @@ impl Document {
                 node.config.insert(key, value);
             }
         }
-        self.commit_with(graph, &changed, &[])?;
+        self.commit_with(graph, &changed, None)?;
         Ok(changed)
     }
 }
@@ -1244,11 +1278,11 @@ mod tests {
     #[tokio::test]
     async fn rejected_drops_leave_no_slots_and_wired_nulls_keep_their_slot() {
         let mut doc = Document::demo().await.unwrap();
-        let vector = doc.add("list").unwrap();
+        let number = doc.add("number").unwrap();
         let empty_mix = doc.add("mix").unwrap();
         let ghost = port("mix-3", "color");
         let before = doc.graph.connections.clone();
-        for output in [port(&vector, "value"), port("mix-3", "missing")] {
+        for output in [port(&number, "value"), port("mix-3", "missing")] {
             assert!(doc.connect(output, ghost.clone()).is_err());
             assert_eq!(doc.graph.connections, before);
             assert_eq!(
@@ -1346,19 +1380,19 @@ mod tests {
         let repeat = doc.add("repeat").unwrap();
         doc.connect(port("color-1", "color"), port(&repeat, "list"))
             .unwrap();
-        let vector = doc.swap("color-1", "list").unwrap();
+        let number = doc.swap("color-1", "number").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert_eq!(
             doc.graph
                 .connections
                 .iter()
-                .filter(|wire| wire.from == port(&vector, "value"))
+                .filter(|wire| wire.from == port(&number, "value"))
                 .count(),
             1
         );
         assert!(!doc.live.interfaces().contains_key("color-1"));
-        assert_eq!(doc.live.interfaces()[&vector].config["kind"], "List");
-        let color = doc.swap(&vector, "color").unwrap();
+        assert!(!doc.live.interfaces()[&number].config.contains_key("hue"));
+        let color = doc.swap(&number, "color").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert!(
             doc.graph
@@ -1527,10 +1561,10 @@ mod tests {
     async fn a_swap_checks_the_type_of_the_return_leg() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        let vector = doc.add("list").unwrap();
+        let number = doc.add("number").unwrap();
         let target = port(&repeat, "list");
         let original = doc.graph.connections[0].clone();
-        doc.connect(port(&vector, "value"), target.clone()).unwrap();
+        doc.connect(port(&number, "value"), target.clone()).unwrap();
         refresh(&mut doc);
         let before = serde_json::to_value(&doc.graph).unwrap();
         let color = doc.live.results()["mix-3"]["mixed"].clone();
@@ -1617,7 +1651,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_a_source_rechecks_downstream_shapes() {
+    async fn removing_a_source_opens_what_it_decided() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         doc.set(&repeat, Values::from([("count".into(), json!(1))]))
@@ -1627,14 +1661,71 @@ mod tests {
         doc.connect(port(&repeat, "repeated"), port("mix-3", "color0"))
             .unwrap();
         doc.delete(&HashSet::from(["color-1".into()])).unwrap();
+        assert!(doc.misfits(&doc.routes()).is_empty());
+        let number = doc.add("number").unwrap();
+        doc.connect(port(&number, "value"), port(&repeat, "list"))
+            .unwrap();
         assert_eq!(
             doc.misfits(&doc.routes())["mix-3"]["color0"],
-            "Color 1 takes a color, not a list of numbers."
+            "Color 1 takes a color, not a list of 1 number."
         );
+        doc.disconnect(&port(&repeat, "list"), true).unwrap();
+        assert!(doc.misfits(&doc.routes()).is_empty());
         let output = &doc.live.interfaces()[&repeat].outputs["repeated"];
         assert_eq!(
             json!(output),
             json!({"type":"array", "items":{"type":"number"}})
         );
+    }
+
+    #[tokio::test]
+    async fn a_pair_can_be_connected_and_removed_one_cable_at_a_time() {
+        let mut doc = Document::demo().await.unwrap();
+        let pair = r#"export default {
+            inputs: { a: optional(number()), b: optional(number()) },
+            outputs() {
+                if (!!typeOf("a") !== !!typeOf("b")) throw "Connect both inputs";
+                return { v: number() };
+            }
+        }"#;
+        doc.live.register("pair-needed", pair).await.unwrap();
+        let id = doc.add("pair-needed").unwrap();
+        let source = port(&doc.add("number").unwrap(), "value");
+        for [a, b] in [["a", "b"], ["b", "a"]] {
+            doc.connect(source.clone(), port(&id, a)).unwrap();
+            assert!(doc.misfits(&doc.routes())[&id][a].starts_with("Connect both inputs"));
+            doc.connect(source.clone(), port(&id, b)).unwrap();
+            assert!(doc.misfits(&doc.routes()).is_empty());
+            doc.disconnect(&port(&id, a), true).unwrap();
+            doc.disconnect(&port(&id, b), true).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_card_refuses_a_cable_that_no_other_cable_makes_right() {
+        let mut doc = Document::demo().await.unwrap();
+        let alike =
+            "export default { inputs: { a: optional(any()), b: optional(any()) }, outputs() {
+            const [a, b] = ['a', 'b'].map(name => typeOf(name)?.type);
+            if (a && b && a !== b) throw Error('A and B differ');
+            if (a === 'number' && !b) throw Error('B is missing');
+            return { both: any() };
+        } }";
+        doc.live.register("alike", alike).await.unwrap();
+        let id = doc.add("alike").unwrap();
+        let [number, text] = ["number", "text"].map(|kind| doc.add(kind).unwrap());
+        let (number, text) = (port(&number, "value"), port(&text, "text"));
+        let [a, b] = ["a", "b"].map(|name| port(&id, name));
+        doc.connect(text.clone(), a.clone()).unwrap();
+        doc.connect(text, b.clone()).unwrap();
+        let before = doc.graph.clone();
+        let refused = doc.connect(number.clone(), a.clone()).unwrap_err();
+        assert!(refused.text.starts_with("alike: A and B differ"));
+        assert_eq!(doc.graph, before);
+        doc.disconnect(&b, true).unwrap();
+        doc.connect(number.clone(), a).unwrap();
+        assert!(doc.misfits(&doc.routes())[&id]["a"].starts_with("B is missing"));
+        doc.connect(number, b).unwrap();
+        assert!(doc.misfits(&doc.routes()).is_empty());
     }
 }

@@ -123,9 +123,13 @@ impl Stage {
         for id in self.sent.extract_if(|id| frame.parts.get(id).is_none()) {
             parts.insert(id, None);
         }
-        let prints = frame.prints.iter().map(|(&print, _)| print);
-        let prints = prints.filter(|print| self.prints.get(print).is_none());
-        let prints: Vec<_> = prints.collect();
+        let new = |(&print, _)| self.prints.get(&print).is_none().then_some((print, true));
+        let mut prints: BTreeMap<_, _> = frame.prints.iter().filter_map(new).collect();
+        for (&print, _) in self.prints.iter() {
+            if frame.prints.get(&print).is_none() {
+                prints.insert(print, false);
+            }
+        }
         let answer = json!({
             "displays": fresh, "parts": parts, "prints": prints, "errors": frame.errors,
             "flowing": frame.flowing.iter().map(|end| (&end.node, &end.port)).collect::<Vec<_>>(),

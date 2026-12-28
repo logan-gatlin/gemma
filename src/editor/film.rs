@@ -164,9 +164,10 @@ impl Editor {
                     cx.notify();
                     return true;
                 }
-                let Some(picture) = seen() else {
+                let Some(exposure) = seen() else {
                     return true;
                 };
+                let picture = exposure.developed().expect("a picture");
                 let picture = RgbaImage::from_raw(picture.width, picture.height, picture.pixels);
                 let picture = picture.expect("a whole picture");
                 let scale = window.scale_factor();

@@ -127,6 +127,10 @@ pub struct Slide {
 }
 
 impl Slide {
+    pub fn moved(&self) -> bool {
+        self.grip.moved
+    }
+
     pub fn new(scale: f32) -> Self {
         Self {
             grip: Grip::new(scale),
@@ -139,11 +143,15 @@ impl Slide {
         at: Pos,
         part: Bounds<Pixels>,
         shift: bool,
+        released: bool,
         tell: impl FnOnce(Value) -> bool,
     ) {
         let [_, off] = beyond(at, part);
         let fine = fineness(off, shift);
         let way = self.grip.travel(at, fine);
+        if !released && !self.moved() {
+            return;
+        }
         let [x, _] = self.grip.place(way, part);
         let [press, _] = self.grip.place([0.; 2], part);
         let share = f64::from(self.grip.scale / f32::from(part.size.width));
@@ -174,6 +182,10 @@ impl Scrub {
             start,
             ..Self::default()
         }
+    }
+
+    pub fn moves(&self) -> bool {
+        self.across.is_some()
     }
 
     pub fn to(

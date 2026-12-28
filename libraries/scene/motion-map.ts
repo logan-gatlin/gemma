@@ -54,11 +54,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(seenBefore, id.xy, vec4f(found.z));
 }`;
 
-const side = 64, wheel = fromRecord(texture(), { width: side, height: side, data: () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
+const { dot, plus, times } = vectors, side = 64, wheel = fromRecord(texture(), { width: side, height: side, data: () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
 }) });
-const follows = (a: View, b: View) => !a.angle === !b.angle && vectors.dot(a.forward, b.forward) > 0;
+const follows = (a: View, b: View) => !a.angle === !b.angle && dot(a.forward, b.forward) > 0;
 
 export default node({
   name: "Motion Map",
@@ -82,9 +82,10 @@ export default node({
     const { objects, depthMap: depth, objectMap: ids } = scene, camera = viewOf(scene.camera);
     const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, viewOf(before.camera)), last = reuse ? before : scene, was = viewOf(last.camera), { width, height } = depth;
     const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
-    const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
+    const [across, up] = [camera.right, camera.up].map((axis, i) => times(axis, camera.frame[i] / scaleAt(camera, 1)));
+    const aside = plus(times(across, camera.shift[0]), times(up, camera.shift[1])), [eye, ahead] = camera.angle ? [camera.eye, plus(camera.forward, aside)] : [plus(camera.eye, aside), camera.forward];
     const data = new Float32Array([...depthMatrix(was, [0, 0, 0], was.near, was.far), ...was.eye, Number(reuse), ...was.forward, Number(camera.angle > 0),
-      ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
+      ...eye, 0, ...ahead, 0, ...across, 0, ...up, 0,
       ...models]);
     return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });

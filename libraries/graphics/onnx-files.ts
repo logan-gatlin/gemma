@@ -37,17 +37,24 @@ export function unpack(archive: string, wanted: (name: string) => boolean, targe
   renameSync(fresh, target);
 }
 
-export async function turn(waiting = () => {}, path = folder()) {
-  const { Database } = await import("bun:sqlite"), lock = new Database(join(make(path), "turn.sqlite"));
+export async function turn(waiting = () => {}, file?: string, signal?: AbortSignal) {
+  const path = file ? join(make(folder("locks")), basename(file) + ".sqlite") : join(make(folder()), "turn.sqlite");
+  const { Database } = await import("bun:sqlite"), lock = new Database(path);
   lock.exec("PRAGMA busy_timeout = 0");
-  for (;;) {
-    try {
-      lock.exec("BEGIN EXCLUSIVE");
-      return () => lock.close();
-    } catch (error) {
-      if (!codeOf(error).startsWith("SQLITE_BUSY")) throw error;
-      waiting();
-      await Bun.sleep(150);
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      try {
+        lock.exec("BEGIN EXCLUSIVE");
+        return () => lock.close();
+      } catch (error) {
+        if (!codeOf(error).startsWith("SQLITE_BUSY")) throw error;
+        waiting();
+        await Bun.sleep(150);
+      }
     }
+  } catch (error) {
+    lock.close();
+    throw error;
   }
 }

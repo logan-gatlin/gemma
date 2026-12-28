@@ -1,7 +1,7 @@
 import { any, array, color, input, node, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
-import { mustMatch } from "@gemma/core/internal.ts";
+import { loose, mustMatch } from "@gemma/core/internal.ts";
 import { canvas, column, moved, plate, screen } from "@gemma/ui";
-import { rgba, tint } from "./stops.ts";
+import { boundedColor, tint } from "./stops.ts";
 
 const { max, min } = Math;
 const width = 292, left = 76, span = 132, percent = number({ min: 0, max: 1, unit: "%" });
@@ -33,7 +33,7 @@ export default node({
     shares.forEach((share, i) => {
       const value = colors[i];
       if (!share || !value) return;
-      const [r, g, b, a] = rgba(value), part = share * a;
+      const [r, g, b, a] = boundedColor(value), part = share * a;
       [r, g, b, 1].forEach((n, k) => sum[k] += n * part);
     });
     const [r, g, b, alpha] = sum, whole = alpha || 1;
@@ -55,12 +55,17 @@ export default node({
         : k === i ? part : (1 - part) * (share < 1 ? old / (1 - share) : 1 / (known - 1))]));
       const at = left + span * share, equal = 1 / known;
       p.path(`M${left + span * equal} 26v7`, { stroke: "quiet", width: 1.5 });
+      const free = known > 1 ? loose("weights") : 0;
       if (editable) {
         const limits = { min: 0, max: 1, stops: [equal] };
         p.rect(left - 12, 0, span + 24, 42, { cursor: "ew-resize", onDrag: { faders: ({ from, dx }) => change(moved(0, from.x - left + dx, 1 / span, limits)) } });
-        p.rect(at - 9, 4, 18, 28, { fill: "handle", radius: 4, cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, limits)) : faders } });
-        p.path(`M${at} 9v18`, { stroke: "bright", width: 2 });
-      } else p.path([[left, 18], [at, 18]], { stroke: "cable", width: 3 });
+        p.rect(at - 9, 0, 18, 42, { cursor: "ew-resize", onDrag: { faders: ({ dx }) => dx ? change(moved(share, dx, 1 / span, limits)) : faders } });
+      }
+      if (free < 1) p.path([[left, 18], [at, 18]], { stroke: "cable", width: 3, opacity: 1 - free });
+      if (free) {
+        p.rect(at - 9, 4, 18, 28, { fill: "handle", radius: 4, opacity: free });
+        p.path(`M${at} 9v18`, { stroke: "bright", width: 2, opacity: free });
+      }
       p.show(share, 222, 6, 64, 30, editable ? { id: name, type: percent, onPress: { faders: ({ value }) => change(value) } } : { unit: "%", color: "cable" });
     }).ports({ input: name }));
     const add = canvas(width, 30, p => p.show("+", 0, 0, width, 30, { fill: "key", size: 20, onPress: { color: tint(names.length) } }));
