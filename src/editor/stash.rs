@@ -255,6 +255,20 @@ impl Fit {
         if matches!(self.goal, Goal::Swap(..)) && nodes.all(|node| node.id != main) {
             return Err("A group cannot replace a node.".into());
         }
+        if !matches!(self.goal, Goal::Add { .. }) {
+            let routes = clip.graph.routes().map_err(|e| e.to_string())?;
+            let mut home = routes.home(&main);
+            while let Some(id) = home {
+                if clip
+                    .graph
+                    .group(id)
+                    .is_some_and(|group| group.variants.is_some())
+                {
+                    return Err(super::document::SHARED.into());
+                }
+                home = routes.home(id);
+            }
+        }
         let kinds = Kinds::of(&catalog.entries);
         if let Some(trouble) = kinds.trouble(&self.saved) {
             return Err(trouble);

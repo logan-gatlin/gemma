@@ -32,6 +32,7 @@ const PINGS: (u32, Duration, Duration) =
 pub struct Update {
     pub owners: Owners,
     pub groups: BTreeSet<String>,
+    pub screens: BTreeSet<String>,
     pub beat: Beat,
     pub applied: Sender<Result<(), String>>,
 }
@@ -52,6 +53,7 @@ pub enum Order {
         anew: bool,
         update: Update,
     },
+    Refused,
     Fault(String),
     Lost(String),
     Back(String),
@@ -76,6 +78,7 @@ struct Shared {
     guard: Mutex<Guard>,
     lease: Mutex<Option<Lease>>,
     depot: Mutex<Depot>,
+    setup: Option<String>,
     report: Mutex<Report>,
     tell: Box<dyn Fn(Order) + Send + Sync>,
 }
@@ -101,6 +104,7 @@ async fn finish(line: &Connection, mut says: SendStream) {
 impl Lender {
     pub fn open(
         on: SocketAddr,
+        setup: Option<String>,
         ferry: Ferry,
         tell: impl Fn(Order) + Send + Sync + 'static,
     ) -> Result<(Self, SocketAddr), String> {
@@ -122,6 +126,7 @@ impl Lender {
             guard: Mutex::default(),
             lease: Mutex::default(),
             depot: Mutex::new(depot),
+            setup,
             report: Mutex::default(),
             tell: Box::new(tell),
         }));
@@ -489,12 +494,21 @@ impl Lender {
                     file,
                     text,
                     groups,
+                    screens,
                     list,
                 }) => {
                     let wanted = {
                         let mut depot = lock(&self.0.depot);
-                        if depot.show(file, text).is_none() {
-                            return false;
+                        match depot.show(file, text, self.0.setup.as_deref()) {
+                            None => return false,
+                            Some(Err(reason)) => {
+                                drop(depot);
+                                (self.0.tell)(Order::Refused);
+                                self.answer(words, Word::Failed(reason));
+                                reopen = true;
+                                continue;
+                            }
+                            Some(Ok(())) => {}
                         }
                         let Some(wanted) = depot.expect(list) else {
                             return false;
@@ -543,6 +557,7 @@ impl Lender {
                                 owners,
                                 applied,
                                 groups,
+                                screens,
                                 beat,
                             },
                         });

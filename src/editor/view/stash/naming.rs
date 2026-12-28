@@ -33,6 +33,7 @@ enum Goal {
     Folder(PathBuf),
     Package(Want, String, Option<String>),
     Address(String),
+    Variant(Option<String>, bool),
 }
 
 enum Made {
@@ -65,7 +66,9 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
-            Goal::Address(group) => snapshot.graph.group(group).is_some(),
+            Goal::Variant(Some(group), _) | Goal::Address(group) => {
+                snapshot.graph.group(group).is_some()
+            }
             _ => true,
         }
     }
@@ -215,6 +218,33 @@ impl Editor {
         };
         let name = name.unwrap_or_default();
         self.open_naming(Goal::Package(want, owner, card), name, at, window, cx);
+    }
+
+    pub(in crate::editor::view) fn name_variant(
+        &mut self,
+        id: Option<String>,
+        name: Option<String>,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rename = name.is_some();
+        let name = name.unwrap_or_else(|| {
+            let graph = &self.worker.snapshot.graph;
+            let base = if id.is_some() { "Variant" } else { "Setup" };
+            let used = |name: &String| match &id {
+                Some(group) => graph
+                    .group(group)
+                    .and_then(|g| g.variants.as_ref())
+                    .is_some_and(|v| v.names().any(|n| n == name)),
+                None => graph.setups.iter().any(|s| s.name == *name),
+            };
+            (2..)
+                .map(|n| format!("{base} {n}"))
+                .find(|name| !used(name))
+                .unwrap()
+        });
+        self.open_naming(Goal::Variant(id, rename), name, at, window, cx);
     }
 
     pub(in crate::editor::view) fn name_address(
@@ -406,10 +436,20 @@ impl Editor {
     fn own_nodes(&self, graph: &gemma::Graph) -> Vec<(Own, Option<bool>)> {
         let project = &self.worker.snapshot.project;
         let twins = Twins::of(&self.worker.library);
-        let kinds: HashSet<_> = graph.nodes.iter().map(|node| &*node.kind).collect();
-        let kinds = kinds
-            .into_iter()
-            .filter_map(|kind| self.worker.library.get(kind));
+        let library = &self.worker.library;
+        let index = self.kinds();
+        let kinds: HashSet<_> = graph
+            .project()
+            .filter_map(|entry| {
+                let kind = entry.kind?;
+                if entry.parked {
+                    index.key(kind)
+                } else {
+                    Some(kind)
+                }
+            })
+            .collect();
+        let kinds = kinds.into_iter().filter_map(|id| library.get(id));
         let mut own: Vec<_> = kinds
             .filter_map(|kind| {
                 let same = twins.of_kind(kind).map(|twin| twin.same);
@@ -484,6 +524,21 @@ impl Editor {
                 if !text.is_empty() {
                     self.package_named(want, owner, card, text, window, cx);
                 }
+                return Ok(None);
+            }
+            Goal::Variant(id, rename) => {
+                let id = id.clone();
+                let name = crate::editor::document::tidy(&text);
+                if name.is_empty() {
+                    return Err("Give it a name.".into());
+                }
+                let change = if *rename {
+                    gemma::Change::Rename(name)
+                } else {
+                    gemma::Change::New(name)
+                };
+                self.shut_popup(window, cx);
+                self.change_variant(id, change);
                 return Ok(None);
             }
             Goal::Address(group) => {
@@ -768,6 +823,11 @@ impl Editor {
         let (heading, choice) = match &naming.goal {
             Goal::Rename(_) => (None, None),
             Goal::Folder(_) => (Some("New folder".into()), None),
+            Goal::Variant(group, rename) => {
+                let verb = if *rename { "Rename" } else { "New" };
+                let what = if group.is_some() { "variant" } else { "setup" };
+                (Some(format!("{verb} {what}")), None)
+            }
             Goal::Address(_) => (Some("Address of the computer".into()), None),
             Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
@@ -819,7 +879,8 @@ impl Editor {
         let verb = match &naming.goal {
             Goal::Address(_) if busy => "Calling",
             _ if busy => "Saving",
-            Goal::Rename(_) => "Rename",
+            Goal::Variant(_, true) | Goal::Rename(_) => "Rename",
+            Goal::Variant(_, false) => "Make",
             Goal::Folder(_) => "Make",
             Goal::Address(_) => "Call",
             Goal::Package(want, ..) => want.verb(),

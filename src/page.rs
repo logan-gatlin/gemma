@@ -25,7 +25,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
+const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--setup NAME] [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
 const WIDEST: u32 = 1920;
 const BLOCK: usize = 16;
 const FPS: u32 = 60;
@@ -781,12 +781,12 @@ pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     lines
 }
 
-fn subject(word: &str, at: Duration) -> Result<Subject, Failure> {
+fn subject(word: &str, at: Duration, setup: Option<&str>) -> Result<Subject, Failure> {
     let (path, asked) = match word.rsplit_once('#') {
         Some((path, asked)) if !Path::new(word).exists() => (path, Some(asked)),
         _ => (word, None),
     };
-    let (file, root, graph) = editor::load_project(path.into())?;
+    let (file, root, graph) = editor::load_project(path.into(), setup)?;
     let mut name = editor::project_name(&file);
     let from = asked.map(|asked| {
         let (node, port) = asked.split_once('.').unwrap_or((asked, ""));
@@ -812,12 +812,15 @@ fn subject(word: &str, at: Duration) -> Result<Subject, Failure> {
 
 #[derive(Default)]
 struct Wish {
+    setup: Option<String>,
     settings: Vec<Setting>,
     at: Duration,
 }
 
 fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result<(), Failure> {
-    let subjects = projects.iter().map(|word| subject(word, wish.at));
+    let subjects = projects
+        .iter()
+        .map(|word| subject(word, wish.at, wish.setup.as_deref()));
     let mut subjects = subjects.collect::<Result<Vec<_>, _>>()?;
     for setting in &wish.settings {
         let mut filled = false;
@@ -880,8 +883,9 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
     Ok(())
 }
 
-fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
+fn run(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> Result<(), Failure> {
     let (mut wish, mut force, mut places) = (Wish::default(), false, vec![]);
+    wish.setup = setup.map(str::to_owned);
     while let Some(word) = words.next() {
         let mut value = || words.next().ok_or(USAGE);
         match &*word {
@@ -898,7 +902,7 @@ fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
     export(&places, Path::new(&out), &wish, force)
 }
 
-pub fn command(words: impl Iterator<Item = String>) -> i32 {
+pub fn command(words: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
     let mut words = words.peekable();
     if words.next_if(|word| word == "-").is_some() {
         let work = |job: Job, stop: &Interrupt| {
@@ -917,7 +921,7 @@ pub fn command(words: impl Iterator<Item = String>) -> i32 {
         editor::serve(work, News::Failed);
         return 0;
     }
-    let Err(error) = run(words) else {
+    let Err(error) = run(words, setup) else {
         return 0;
     };
     eprintln!("gemma page: {}", plainly(error).text);
@@ -1344,7 +1348,7 @@ mod tests {
             "say": {"kind": "say"}, "late": {"kind": "late"},
         }});
         fs::write(home.path().join("workspace.json"), cards.to_string()).unwrap();
-        let subject = subject(home.path().to_str().unwrap(), Duration::ZERO).unwrap();
+        let subject = subject(home.path().to_str().unwrap(), Duration::ZERO, None).unwrap();
         let project = Project::open(&subject.root).unwrap();
         let mut engine = Engine::under(&Interrupt::default(), &subject.root).unwrap();
         let graph = select(&project, &mut engine, &subject.graph, None)
@@ -1376,7 +1380,7 @@ mod tests {
             "tint": { "kind": "@gemma/graphics#shader", "settings": { "source": shader, "resize": true, "size": [2, 2] } }
         }});
         fs::write(&project, cards.to_string()).unwrap();
-        let subject = subject(project.to_str().unwrap(), Duration::ZERO).unwrap();
+        let subject = subject(project.to_str().unwrap(), Duration::ZERO, None).unwrap();
         let (_, scenes) = make(vec![subject], home.path(), &Interrupt::default()).unwrap();
         if let Some(note) = scenes[0].notes.first() {
             panic!("{}", note.text);
@@ -1407,7 +1411,7 @@ mod tests {
         .unwrap();
         let cards = json!({"nodes": {"a": {"kind": "own"}}});
         fs::write(project.join("workspace.json"), cards.to_string()).unwrap();
-        let subject = subject(project.to_str().unwrap(), Duration::ZERO).unwrap();
+        let subject = subject(project.to_str().unwrap(), Duration::ZERO, None).unwrap();
         let (_, scenes) = make(vec![subject], home.path(), &Interrupt::default()).unwrap();
         if let Some(note) = scenes[0].notes.first() {
             panic!("{}", note.text);

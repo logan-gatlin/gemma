@@ -56,7 +56,7 @@ impl Stage {
             mut doc,
             catalog,
             paths,
-        } = match Show::open(file, "lend") {
+        } = match Show::open(file, "lend", None) {
             Ok(show) => show,
             Err(error) => {
                 let _ = update.applied.try_send(Err(error.to_string()));
@@ -158,7 +158,7 @@ fn settle(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run(on: SocketAddr) -> Result<(), String> {
+fn run(on: SocketAddr, setup: Option<&str>) -> Result<(), String> {
     let root = depot().ok_or("There is no folder for lent projects.")?;
     settle(&root).map_err(|error| error.to_string())?;
     remember();
@@ -167,7 +167,7 @@ fn run(on: SocketAddr) -> Result<(), String> {
     let (events, news) = mpsc::channel();
     let (ferry, orders) = (Ferry::default(), events.clone());
     let tell = move |order| drop(orders.send(Event::Order(order)));
-    let (lender, on) = Lender::open(on, ferry.clone(), tell)?;
+    let (lender, on) = Lender::open(on, setup.map(str::to_owned), ferry.clone(), tell)?;
     hears_lines(events.clone());
     println!("{} can now be lent, at {on}.", lender.name());
     println!("Choose it in Gemma on another computer, in the menu of a group that runs by itself.");
@@ -216,18 +216,21 @@ fn run(on: SocketAddr) -> Result<(), String> {
                 text,
                 anew,
                 update,
-            }) => match &stage.show {
-                Some(show) if !anew => {
-                    let revision = Revision::scene(text);
-                    let _ = show
-                        .jobs
-                        .send(Job::Restore(revision, Some(file), Some(update)));
+            }) => {
+                let revision = Revision::scene(text);
+                match &stage.show {
+                    Some(show) if !anew => {
+                        let _ = show
+                            .jobs
+                            .send(Job::Restore(revision, Some(file), Some(update)));
+                    }
+                    _ => {
+                        println!("Runs a part of a project of {by}.");
+                        stage.open(file, update);
+                    }
                 }
-                _ => {
-                    println!("Runs a part of a project of {by}.");
-                    stage.open(file, update);
-                }
-            },
+            }
+            Event::Order(Order::Refused) => stage.end(),
             Event::Order(Order::Fault(fault)) => stage.fault(Some(fault)),
             Event::Order(Order::Lost(by)) => {
                 println!("{by} is gone. What runs here goes on.");
@@ -245,7 +248,7 @@ fn run(on: SocketAddr) -> Result<(), String> {
     Ok(())
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
+pub fn command(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
     let (first, rest) = (words.next(), words.next());
     let on = match (first.as_deref(), rest) {
         (Some("--forget"), None) => {
@@ -269,10 +272,10 @@ pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
         _ => None,
     };
     let Some(on) = on else {
-        eprintln!("Usage: gemma lend [ADDRESS[:PORT] | --forget]");
+        eprintln!("Usage: gemma lend [ADDRESS[:PORT]] [--setup NAME] | --forget");
         return 2;
     };
-    let ended = run(on);
+    let ended = run(on, setup);
     release();
     match ended {
         Ok(()) => 0,

@@ -72,6 +72,7 @@ fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeG
     NodeGroup {
         independent: false,
         identity: None,
+        variants: None,
         id: id.into(),
         name: id.into(),
         members,

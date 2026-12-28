@@ -23,7 +23,7 @@ mod variants;
 
 pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
-pub use groups::{LONGEST_NAME, TOO_FEW, dissolve, tidy};
+pub use groups::{LONGEST_NAME, SHARED, TOO_FEW, dissolve, tidy};
 pub use refusal::{Misplaced, Refusal};
 
 pub const NODE_GONE: &str = "That node is gone.";
@@ -212,7 +212,7 @@ pub fn fresh_id(graph: &Graph, kind: &str, next: &mut usize) -> String {
     loop {
         let id = format!("{stem}-{next}");
         *next += 1;
-        if graph.place(&id).is_none() {
+        if !graph.project().any(|entry| entry.id == id) {
             return id;
         }
     }
@@ -356,6 +356,7 @@ impl Document {
         if let Some(error) = ends.and_then(|ends| self.unfit(candidate, ends, next.interfaces())) {
             return Err(error.into());
         }
+        candidate.check_variants(next.interfaces())?;
         if self.trying {
             return Ok(());
         }

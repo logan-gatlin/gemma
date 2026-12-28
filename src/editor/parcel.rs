@@ -60,6 +60,8 @@ impl Hold {
 }
 
 pub struct Lacking {
+    pub path: PathBuf,
+    pub owner: String,
     pub file: String,
     pub node: String,
 }
@@ -244,9 +246,9 @@ impl Parcel {
             files.whole = false;
             portion.keep(&mut workspace, &mut hold).map_err(fault)?;
         }
-        for pick in &workspace.files {
-            files.look(&mut workspace.graph, pick).map_err(fault)?;
-        }
+        workspace
+            .each_file(|config, pick| files.look(config, pick))
+            .map_err(fault)?;
         let whole = files.whole;
         let mut reads = BTreeMap::new();
         for (id, path, key) in inventory.read.drain(..) {
@@ -262,15 +264,33 @@ impl Parcel {
             .map_err(fault)?;
         }
         let mut goods = files.load(&mut hold).map_err(fault)?;
+        if portion.is_some() && !goods.lacking.is_empty() {
+            let routes = workspace.graph.routes().map_err(|e| e.to_string())?;
+            for missing in &mut goods.lacking {
+                missing.owner = routes.owner(&missing.owner).to_owned();
+            }
+        }
         workspace.project = None;
         workspace.brought.clear();
-        let kinds = workspace
+        let mut kinds: BTreeSet<_> = workspace
             .graph
-            .nodes
-            .iter()
-            .filter(|node| portion.is_none_or(|part| part.nodes.contains(&node.id)))
-            .map(|node| &*node.kind);
-        let kinds: BTreeSet<_> = kinds.collect();
+            .project()
+            .filter_map(|entry| {
+                let kind = entry.kind?;
+                if let Some(part) = portion {
+                    return part.nodes.contains(entry.id).then_some(kind);
+                }
+                (!entry.parked || sources.nodes.contains_key(kind)).then_some(kind)
+            })
+            .collect();
+        if portion.is_some() {
+            kinds.retain(|kind| sources.nodes.contains_key(*kind));
+            for entry in library.values() {
+                if entry.rejected.as_ref().is_some_and(|bad| bad.placeholder) {
+                    kinds.remove(entry.stem.as_str());
+                }
+            }
+        }
         if let Some(gone) = kinds
             .iter()
             .find(|kind| !sources.nodes.contains_key(**kind))

@@ -153,6 +153,7 @@ pub(super) struct Playback {
     pub ferry: Ferry,
     pub fleet: Option<Fleet>,
     pub lender: Option<Lender>,
+    pub screens: std::collections::BTreeSet<String>,
     told: Option<(bool, Option<String>)>,
     run: Option<u64>,
     applying: Option<smol::channel::Sender<Result<(), String>>>,
@@ -202,6 +203,7 @@ impl Playback {
             ferry: Ferry::default(),
             fleet: None,
             lender: None,
+            screens: Default::default(),
             told: Default::default(),
             run: None,
             applying: None,
@@ -264,6 +266,7 @@ impl Playback {
     }
 
     pub fn apply(&mut self, update: Update) {
+        self.screens = update.screens;
         self.ferry.follow(update.groups, update.owners);
         self.ferry.beat(update.beat);
         self.applying = Some(update.applied);

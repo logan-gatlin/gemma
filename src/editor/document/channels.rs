@@ -67,17 +67,24 @@ pub fn channel_name(
     Ok(name)
 }
 
-fn retune(node: &mut Node, specs: &Interfaces, old: &str, new: &str, send_only: bool) {
-    let spec = specs.get(&node.id);
+fn retune(
+    id: &str,
+    config: &mut gemma::Settings,
+    specs: &Interfaces,
+    old: &str,
+    new: &str,
+    send_only: bool,
+) {
+    let spec = specs.get(id);
     for (key, send, name) in spec.into_iter().flat_map(|spec| spec.addressed()) {
         if name == old && (send || !send_only) {
-            node.config.insert(key.to_owned(), new.into());
+            config.insert(key.to_owned(), new.into());
         }
     }
     let dormant = |key: &String| {
         spec.is_none_or(|spec| spec.stray.contains(key) && !spec.channels.contains_key(key))
     };
-    for (key, value) in node.config.iter_mut().filter(|_| !send_only) {
+    for (key, value) in config.iter_mut().filter(|_| !send_only) {
         let name = value.as_str().and_then(Channel::from_address);
         if name.is_some_and(|name| name == old) && dormant(key) {
             *value = new.into();
@@ -85,29 +92,68 @@ fn retune(node: &mut Node, specs: &Interfaces, old: &str, new: &str, send_only: 
     }
 }
 
+fn redirect(
+    graph: &mut Graph,
+    specs: &Interfaces,
+    selected: impl Fn(&str) -> bool,
+    old: &str,
+    new: &str,
+) {
+    graph.update_project(|node| {
+        if !selected(node.id) {
+            return;
+        }
+        if let Some(resources) = node.resources {
+            resources.channels.retain(|key, (_, name)| {
+                if name != old {
+                    return true;
+                }
+                node.config.insert(key.clone(), new.into());
+                let Some(next) = Channel::from_address(new) else {
+                    return false;
+                };
+                *name = next.into_owned();
+                true
+            });
+        } else if specs.contains_key(node.id) {
+            retune(node.id, node.config, specs, old, new, false);
+        }
+    });
+}
+
 impl Document {
     pub(super) fn join_channels(
         &mut self,
         graph: &mut Graph,
-        new: &HashSet<&String>,
+        new: &HashSet<&str>,
         brought: Vec<Channel>,
         ours: bool,
     ) -> Result<(), String> {
         let next = self.live.prepare(graph).map_err(|e| e.to_string())?;
         let specs = next.interfaces();
         let live = self.live.broadcasts.iter();
-        let live = live.filter(|(_, (by, _))| !new.contains(by) && graph.place(by).is_some());
+        let live =
+            live.filter(|(_, (by, _))| !new.contains(by.as_str()) && graph.place(by).is_some());
         let mut here: HashSet<_> = live.map(|(name, _)| name.clone()).collect();
         let (mut heard, mut sent, mut tuned) = (HashSet::new(), HashSet::new(), HashSet::new());
-        for (id, spec) in specs {
-            for (_, send, name) in spec.tuned() {
-                let names = match (new.contains(id), send) {
+        for entry in graph.project() {
+            let mut record = |send: bool, name: String| {
+                let names = match (new.contains(entry.id), send) {
                     (true, true) => &mut sent,
                     (true, false) => &mut tuned,
                     (false, true) => &mut here,
                     (false, false) => &mut heard,
                 };
-                names.insert(name.into_owned());
+                names.insert(name);
+            };
+            if let Some(resources) = entry.resources {
+                for (send, name) in resources.channels.values() {
+                    record(*send, name.clone());
+                }
+            } else if let Some(spec) = specs.get(entry.id) {
+                for (_, send, name) in spec.tuned() {
+                    record(send, name.into_owned());
+                }
             }
         }
         let before = self.live.interfaces().values();
@@ -138,9 +184,7 @@ impl Document {
             }
             let fresh = free_name(&name, &taken);
             let address = Channel::address(&fresh);
-            for node in graph.nodes.iter_mut().filter(|node| new.contains(&node.id)) {
-                retune(node, specs, &name, &address, false);
-            }
+            redirect(graph, specs, |id| new.contains(id), &name, &address);
             taken.push(fresh.clone());
             graph.channels.push(Channel { name: fresh, ..own });
         }
@@ -210,7 +254,7 @@ impl Document {
                 node.config
                     .insert(target.key.clone(), Channel::address(channel).into());
             } else if send {
-                retune(node, specs, channel, "", true);
+                retune(&node.id, &mut node.config, specs, channel, "", true);
             }
         }
         self.commit_wires(graph, &[])?;
@@ -233,9 +277,7 @@ impl Document {
         let mut graph = self.graph.clone();
         if old != name {
             let address = Channel::address(&name);
-            for node in &mut graph.nodes {
-                retune(node, specs, old, &address, false);
-            }
+            redirect(&mut graph, specs, |_| true, old, &address);
         }
         graph.channels.retain(|channel| channel.name != old);
         graph.channels.push(Channel { name, ..channel });
@@ -244,9 +286,7 @@ impl Document {
 
     pub fn drop_channel(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        for node in &mut graph.nodes {
-            retune(node, self.live.interfaces(), id, "", false);
-        }
+        redirect(&mut graph, self.live.interfaces(), |_| true, id, "");
         graph.channels.retain(|channel| channel.name != id);
         self.commit(graph)
     }

@@ -81,9 +81,15 @@ fn end_of<'a>(graph: &'a mut Graph, end: &str) -> Option<(&'a mut NodeGroup, boo
     })
 }
 
+pub const SHARED: &str = "Keep just one variant before ungrouping.";
+
 pub fn dissolve(graph: &mut Graph, id: &str) -> Result<(), String> {
     let index = graph.groups.iter().position(|group| group.id == id);
-    let group = graph.groups.remove(index.ok_or(GROUP_GONE)?);
+    let index = index.ok_or(GROUP_GONE)?;
+    if graph.groups[index].variants.is_some() {
+        return Err(SHARED.into());
+    }
+    let group = graph.groups.remove(index);
     let (inlet, outlet) = (group.inlet(), group.outlet());
     for other in &mut graph.groups {
         if let Some(at) = other.members.iter().position(|member| member == id) {
@@ -150,6 +156,7 @@ impl Document {
         let mut group = NodeGroup {
             independent: false,
             identity: None,
+            variants: None,
             id: fresh_id(&self.graph, "group", &mut next),
             name: free_name("Group", &names),
             members: ids.to_vec(),
@@ -244,6 +251,7 @@ impl Document {
         let routes = self.routes();
         let boundary = graph.group(group).ok_or(GROUP_GONE)?;
         let (inlet, outlet) = (boundary.inlet(), boundary.outlet());
+        let shared = boundary.variants.is_some();
         let outside = routes.home(group);
         let (before, after) = if into {
             (outside, Some(group))
@@ -280,6 +288,11 @@ impl Document {
             }
             if wire.to.node == near_in {
                 if wire.from.node == card {
+                    if shared {
+                        return Err(
+                            "This move would disconnect a port shared by all variants.".into()
+                        );
+                    }
                     outgoing.insert(port(far_in, &wire.to.port), wire);
                 } else if !wire.late {
                     linked.insert(wire.from.clone(), port(far_in, &wire.to.port));
@@ -328,17 +341,21 @@ impl Document {
         for wire in &next {
             bypassed.remove(&wire.from);
         }
-        next.retain(|wire| {
-            wire.to.node != far_out || !bypassed.contains(&port(near_out, &wire.to.port))
-        });
+        if !shared {
+            next.retain(|wire| {
+                wire.to.node != far_out || !bypassed.contains(&port(near_out, &wire.to.port))
+            });
+        }
         let (group, _) = end_of(&mut graph, &inlet).ok_or(GROUP_GONE)?;
         let (to, from) = if into {
             (&mut group.inputs, &mut group.outputs)
         } else {
             (&mut group.outputs, &mut group.inputs)
         };
-        to.retain(|key| !outgoing.contains_key(&port(far_in, key)));
-        from.retain(|key| !bypassed.contains(&port(near_out, key)));
+        if group.variants.is_none() {
+            to.retain(|key| !outgoing.contains_key(&port(far_in, key)));
+            from.retain(|key| !bypassed.contains(&port(near_out, key)));
+        }
         graph.connections = next;
         self.commit(graph)
     }
@@ -436,6 +453,9 @@ impl Document {
             return Err(format!("There is a port {name} already.").into());
         }
         names[at].clone_from(&name);
+        if let Some(variants) = &mut group.variants {
+            std::sync::Arc::make_mut(variants).port(inlet, &old.port, Some(&name));
+        }
         for Connection { from, to, .. } in &mut graph.connections {
             let (start, end) = if inlet {
                 (&old.node, &id)
@@ -461,6 +481,9 @@ impl Document {
             &mut group.outputs
         };
         names.retain(|name| *name != port.port);
+        if let Some(variants) = &mut group.variants {
+            std::sync::Arc::make_mut(variants).port(inlet, &port.port, None);
+        }
         let (start, end) = if inlet {
             (&port.node, &id)
         } else {
@@ -974,6 +997,7 @@ mod tests {
                 groups: vec![NodeGroup {
                     independent: false,
                     identity: None,
+                    variants: None,
                     id: "g".into(),
                     name: "G".into(),
                     members: vec!["b".into()],

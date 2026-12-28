@@ -42,8 +42,8 @@ fn stop() {
 }
 
 impl Show {
-    pub fn open(file: PathBuf, command: &str) -> Result<Self, Box<dyn Error>> {
-        let (_, paths, workspace) = Workspace::project(file)?;
+    pub fn open(file: PathBuf, command: &str, setup: Option<&str>) -> Result<Self, Box<dyn Error>> {
+        let (_, paths, workspace) = Workspace::project(file, setup)?;
         let packages = gemma::Project::restore(&paths.root).err();
         let Opened {
             mut doc,
@@ -69,7 +69,7 @@ impl Show {
         })
     }
 
-    fn run(file: PathBuf) -> Result<(), (i32, String)> {
+    fn run(file: PathBuf, setup: Option<&str>) -> Result<(), (i32, String)> {
         let (jobs, requests) = line();
         let watched = watch::watching();
         let windows = Windows::new(true);
@@ -96,7 +96,7 @@ impl Show {
             mut doc,
             catalog,
             paths,
-        } = Self::open(file, "play").map_err(|error| (2, error.to_string()))?;
+        } = Self::open(file, "play", setup).map_err(|error| (2, error.to_string()))?;
         let devices = Devices::new(true);
         if watched {
             let _ = SHOW.set((devices.clone(), doc.live.interrupt_handle()));
@@ -166,9 +166,9 @@ pub fn heed_signs() {
     }
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> Ended {
+pub fn command(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> Ended {
     let (Some(file), None) = (words.next(), words.next()) else {
-        eprintln!("Usage: gemma play PROJECT");
+        eprintln!("Usage: gemma play PROJECT [--setup NAME]");
         return Ended {
             code: 2,
             said: None,
@@ -179,7 +179,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Ended {
     let file = PathBuf::from(file);
     let name = title(&file);
     let _stage = gemma_shared::perform();
-    let ended = Show::run(file);
+    let ended = Show::run(file, setup);
     if let Some((devices, _)) = SHOW.get() {
         devices.close();
     }

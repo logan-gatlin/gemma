@@ -60,7 +60,8 @@ pub struct Report {
     pub traffic: BTreeSet<(String, String)>,
     pub groups: BTreeSet<String>,
     pub trouble: Option<String>,
-    pub screen: Option<String>,
+    pub screens: BTreeMap<String, String>,
+    pub problems: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -112,6 +113,7 @@ pub enum Word {
         file: String,
         text: String,
         groups: BTreeSet<String>,
+        screens: BTreeSet<String>,
     },
     Beat(Beat),
     Play(Play),

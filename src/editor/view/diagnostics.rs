@@ -29,7 +29,7 @@ const WIDTH: f32 = 380.;
 
 #[derive(Clone, Copy)]
 pub(super) struct Issue<'a> {
-    trace: &'a str,
+    pub(super) trace: &'a str,
     note: Option<&'static str>,
     port: Option<&'a str>,
     pub badge: Badge,

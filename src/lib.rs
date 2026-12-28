@@ -33,9 +33,10 @@ pub fn left() {
 }
 
 pub use graph::{
-    Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Freight, Graph, GraphError,
-    Item, Items, LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings,
-    Share, Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
+    Change, Channel, Connection, DEFAULT_TICKS, Endpoint, Entry, Film, Flaw, Form, Freight, Graph,
+    GraphError, Item, Items, LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, ProjectNode,
+    RECEIVER, Resources, Routes, Settings, Setup, Share, Sheet, Spot, States, TRANSMITTER,
+    Variants, View, address, node_id, on_air,
 };
 pub use runtime::{
     Aimed, AudioBlock, Borders, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error,

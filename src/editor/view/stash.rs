@@ -121,8 +121,10 @@ impl Editor {
     }
 
     fn used_here(&self, kind: &str) -> bool {
-        let mut nodes = self.worker.snapshot.graph.nodes.iter();
-        nodes.any(|node| node.kind == kind)
+        self.worker
+            .library
+            .get(kind)
+            .is_some_and(|entry| entry.used_by(&self.worker.snapshot.graph, kind))
     }
 
     pub(super) fn throw_away(&mut self, thing: Thing, at: Pos, cx: &mut Context<Self>) {

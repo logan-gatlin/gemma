@@ -1015,6 +1015,12 @@ impl Editor {
         let graph = &self.worker.snapshot.graph;
         let groups = self.selected.iter().filter(|id| graph.group(id).is_some());
         let mut groups: Vec<_> = groups.cloned().collect();
+        if groups
+            .iter()
+            .any(|id| graph.group(id).is_some_and(|g| g.variants.is_some()))
+        {
+            return self.refuse(super::document::SHARED);
+        }
         groups.sort_unstable();
         for id in groups {
             self.worker.queue(Edit::Ungroup(id));
@@ -1127,6 +1133,7 @@ mod tests {
         let group = |id: &str, members: &[&str]| NodeGroup {
             independent: false,
             identity: None,
+            variants: None,
             id: id.into(),
             name: id.into(),
             members: members.iter().map(ToString::to_string).collect(),

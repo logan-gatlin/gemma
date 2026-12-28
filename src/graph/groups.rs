@@ -9,12 +9,13 @@ use crate::{Interface, Interfaces, Role, Shape};
 const INLET: &str = "in";
 const OUTLET: &str = "out";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NodeGroup {
     pub id: String,
     pub name: String,
     pub independent: bool,
     pub identity: Option<String>,
+    pub variants: Option<Arc<super::Variants>>,
     pub members: Vec<String>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
@@ -462,6 +463,15 @@ impl Graph {
     }
 
     pub fn interfaces(&self, routes: &Routes, nodes: &Interfaces) -> Interfaces {
+        self.group_interfaces(routes, nodes, true)
+    }
+
+    pub(super) fn group_interfaces(
+        &self,
+        routes: &Routes,
+        nodes: &Interfaces,
+        locked: bool,
+    ) -> Interfaces {
         let mut wanted: HashMap<&Endpoint, (Shape, Role)> = HashMap::new();
         for Connection { from, to, .. } in &self.connections {
             let Some(spec) = nodes.get(&to.node) else {
@@ -525,6 +535,9 @@ impl Graph {
                 outlet.inputs.insert(name.clone(), wanted(&port).0);
                 outlet.roles.insert(name.clone(), Role::Optional);
                 give(&mut outside, port);
+            }
+            if locked && let Some(variants) = &group.variants {
+                variants.apply(&mut outside, &mut inlet, &mut outlet);
             }
             interfaces.insert(group.id.clone(), outside.into());
             interfaces.insert(group.inlet(), inlet.into());

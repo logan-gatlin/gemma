@@ -1,5 +1,5 @@
 use super::{
-    book::{Assignment, Book, Claim, Machine},
+    book::{Assignments, Book, Claim, Machine},
     cards::Lens,
     ferry::Ferry,
     find::{self, Found},
@@ -143,6 +143,8 @@ struct Far {
     trouble: Option<String>,
     stranger: bool,
     report: Report,
+    screens: BTreeSet<String>,
+    missing: BTreeMap<String, String>,
     owed: Claim,
     unsaved: Option<String>,
     ends: bool,
@@ -203,6 +205,8 @@ impl Line {
         {
             let mut far = lock(&self.far);
             far.ends = true;
+            far.screens.clear();
+            far.missing.clear();
             far.goods = None;
             far.plans.clear();
             far.waiting.clear();
@@ -346,7 +350,7 @@ impl Line {
                 true
             };
             let exchange = async {
-                self.talk(ferry, &line.0, &mut says, &replies).await;
+                self.talk(ferry, &line.0, &mut says, &replies, tell).await;
                 false
             };
             if future::or(release, exchange).await {
@@ -402,10 +406,12 @@ impl Line {
         line: &Connection,
         says: &mut SendStream,
         replies: &Receiver<Word>,
+        tell: &Tell,
     ) -> Option<()> {
         let mut joined = super::direct::Joined::new(ferry, &self.port, self.key, line);
         let mut shown: Option<Delivery> = None;
-        let mut reopen = true;
+        let mut lit = BTreeSet::new();
+        let mut rejected = None;
         let mut beat = None;
         loop {
             let ticket = self.port.ticket();
@@ -414,7 +420,7 @@ impl Line {
                 return future::pending().await;
             }
             let now = ferry.state().beat;
-            let (next, queued) = {
+            let (next, queued, screens) = {
                 let mut far = lock(&self.far);
                 far.waiting.retain(|d| d.ticket == ticket);
                 let queued = now.is_some() && !far.waiting.is_empty();
@@ -427,15 +433,27 @@ impl Line {
                         .filter(|d| d.ticket == ticket && ready)
                         .map(|d| (d.goods.clone(), d.play.take()))
                 };
-                (next, queued)
+                (next, queued, far.screens.clone())
             };
             if let (Some((next, play)), Some(now)) = (next, now) {
-                if shown.as_ref().is_none_or(|last| {
-                    last.ticket != ticket
-                        || last.goods.file != next.file
-                        || last.goods.text != next.text
-                        || last.goods.list != next.list
-                }) {
+                if lit != screens
+                    || shown.as_ref().is_none_or(|last| {
+                        last.ticket != ticket
+                            || last.goods.file != next.file
+                            || last.goods.text != next.text
+                            || last.goods.missing != next.missing
+                            || last.goods.list != next.list
+                    })
+                {
+                    if rejected
+                        .as_ref()
+                        .is_some_and(|last| Arc::ptr_eq(last, &next))
+                    {
+                        if !queued {
+                            self.port.told.wait().await;
+                        }
+                        continue;
+                    }
                     {
                         let far = lock(&self.far);
                         if far.ends || !self.port.reserve(ticket) {
@@ -443,10 +461,9 @@ impl Line {
                         }
                     }
                     self.owe();
-                    let replace = reopen
-                        || shown.as_ref().is_none_or(|last| {
-                            last.goods.list != next.list || last.goods.file != next.file
-                        });
+                    let replace = shown.as_ref().is_none_or(|last| {
+                        last.goods.list != next.list || last.goods.file != next.file
+                    });
                     let word = Word::Graph {
                         owners: joined.prepare(&groups, replace),
                         beat: now,
@@ -455,25 +472,31 @@ impl Line {
                         text: next.text.clone(),
                         list: next.list.clone(),
                         groups: groups.clone(),
+                        screens: screens.clone(),
                     };
                     say(says, &word).await?;
-                    let Word::Want(wanted) = replies.recv().await.ok()? else {
-                        return None;
+                    let response = match replies.recv().await.ok()? {
+                        Word::Want(wanted) => {
+                            for hash in wanted {
+                                next.send(line, &hash).await?;
+                            }
+                            replies.recv().await.ok()?
+                        }
+                        failure @ Word::Failed(_) => failure,
+                        _ => return None,
                     };
-                    for hash in wanted {
-                        next.send(line, &hash).await?;
-                    }
-                    match replies.recv().await.ok()? {
+                    match response {
                         Word::Applied => {
                             beat = Some(now);
-                            reopen = false;
+                            rejected = None;
+                            lock(&self.far).missing.clone_from(&next.missing);
                             joined.applied(&groups, replace);
+                            tell();
+                            lit = screens;
                         }
                         Word::Failed(_) => {
-                            reopen = true;
-                            if !queued {
-                                self.port.told.wait().await;
-                            }
+                            shown = None;
+                            rejected = Some(next);
                             continue;
                         }
                         _ => return None,
@@ -593,7 +616,10 @@ struct Yard {
     inside: BTreeSet<String>,
     file: Option<String>,
     machines: BTreeMap<Key, Machine>,
-    given: BTreeMap<String, Assignment>,
+    setup: String,
+    assignments: Assignments,
+    archived: Assignments,
+    given: BTreeMap<String, Key>,
     current: BTreeMap<String, String>,
     opening: bool,
     unsaved: BTreeMap<String, String>,
@@ -668,7 +694,7 @@ impl Fleet {
         let book = Book::read();
         let mut yard = lock(&self.0.yard);
         yard.machines.clone_from(&book.machines);
-        yard.given = book.given.get(&file).cloned().unwrap_or_default();
+        yard.assignments = book.given.get(&file).cloned().unwrap_or_default();
         for (key, groups) in book.owes(&file) {
             let line = Line::new(key, &file, groups.clone());
             yard.lines.insert(key, line);
@@ -676,9 +702,67 @@ impl Fleet {
         yard.file = Some(file);
         yard.opening = true;
         self.0.used.store(
-            !yard.given.is_empty() || !yard.lines.is_empty(),
+            !yard.assignments.is_empty() || !yard.lines.is_empty(),
             Ordering::Release,
         );
+    }
+
+    pub fn saved(&self, graph: &gemma::Graph) {
+        let mut yard = lock(&self.0.yard);
+        if yard.assignments.is_empty() && yard.archived.is_empty() {
+            return;
+        }
+        let groups: BTreeSet<_> = graph.project().filter_map(|n| n.identity).collect();
+        let setups: BTreeSet<_> = graph
+            .setups
+            .iter()
+            .map(|s| s.id.as_str())
+            .chain([graph.setup_id()])
+            .collect();
+        let exists = |setup: &str, id: &str| setups.contains(setup) && groups.contains(id);
+        let changed = |given: &Assignments, present| {
+            given
+                .iter()
+                .any(|(setup, choices)| choices.keys().any(|id| exists(setup, id) == present))
+        };
+        if !changed(&yard.assignments, false) && !changed(&yard.archived, true) {
+            return;
+        }
+        let mut archived = yard.archived.clone();
+        let changed = Self::patch(&mut yard, |given| {
+            for (setup, choices) in &mut *given {
+                choices.retain(|id, key| {
+                    if exists(setup, id) {
+                        return true;
+                    }
+                    archived
+                        .entry(setup.clone())
+                        .or_default()
+                        .insert(id.clone(), *key);
+                    false
+                });
+            }
+            archived.retain(|setup, choices| {
+                choices.retain(|id, key| {
+                    if !exists(setup, id) {
+                        return true;
+                    }
+                    given
+                        .entry(setup.clone())
+                        .or_default()
+                        .entry(id.clone())
+                        .or_insert(*key);
+                    false
+                });
+                !choices.is_empty()
+            });
+        });
+        if changed.is_ok() {
+            yard.archived = archived;
+            if !yard.opening {
+                self.assign(&mut yard);
+            }
+        }
     }
 
     pub fn reconcile(&self, graph: &gemma::Graph) {
@@ -689,35 +773,69 @@ impl Fleet {
             .filter(|group| group.independent)
             .filter_map(|group| Some((group.id.clone(), group.identity.clone()?)))
             .collect();
+        let switched = yard.setup != graph.setup_id();
+        if (switched || yard.current != current)
+            && let Some(file) = &yard.file
+        {
+            let mut book = Book::read();
+            yard.assignments = book.given.remove(file).unwrap_or_default();
+            yard.machines = book.machines;
+        }
+        if switched {
+            yard.unsaved.clear();
+            yard.setup = graph.setup_id().into();
+            for line in yard.lines.values() {
+                lock(&line.far).screens.clear();
+            }
+        }
         if let Some(meeting) = &yard.encounter
-            && yard.current.get(&meeting.group) != current.get(&meeting.group)
+            && (switched || yard.current.get(&meeting.group) != current.get(&meeting.group))
         {
             yard.number += 1;
             yard.encounter = None;
         }
-        let count = yard.given.len();
-        yard.given
-            .retain(|id, choice| current.get(id) == Some(&choice.identity));
         yard.unsaved.retain(|id, _| current.contains_key(id));
         yard.current = current;
-        let changed = count != yard.given.len();
+        self.assign(&mut yard);
+    }
+
+    fn assign(&self, yard: &mut Yard) {
+        let chosen = yard.assignments.get(&yard.setup);
+        let archived = yard.archived.get(&yard.setup);
+        let next = yard
+            .current
+            .iter()
+            .filter_map(|(id, identity)| {
+                let key = chosen
+                    .and_then(|choices| choices.get(identity))
+                    .or_else(|| archived?.get(identity))?;
+                Some((id.clone(), *key))
+            })
+            .collect();
         let opening = std::mem::take(&mut yard.opening);
-        if changed && let Err(error) = Self::save(&yard, &yard.given) {
-            eprintln!("{error}");
-        }
-        if changed || opening && (!yard.given.is_empty() || !yard.lines.is_empty()) {
-            self.arrange(&mut yard);
+        if yard.given != next || opening && !yard.lines.is_empty() {
+            yard.given = next;
+            self.arrange(yard);
         }
     }
 
-    fn save(yard: &Yard, given: &BTreeMap<String, Assignment>) -> Result<(), String> {
+    fn patch(yard: &mut Yard, change: impl FnOnce(&mut Assignments)) -> Result<(), String> {
         let file = yard
             .file
             .as_ref()
             .ok_or("Save this project before choosing a computer.")?;
+        let mut next = Assignments::new();
+        let mut machines = BTreeMap::new();
         Book::change(|book| {
-            book.given.insert(file.clone(), given.clone());
-        })
+            machines.clone_from(&book.machines);
+            let given = book.given.entry(file.clone()).or_default();
+            change(given);
+            given.retain(|_, choices| !choices.is_empty());
+            next.clone_from(given);
+        })?;
+        yard.assignments = next;
+        yard.machines = machines;
+        Ok(())
     }
 
     fn arrange(&self, yard: &mut Yard) {
@@ -725,7 +843,7 @@ impl Fleet {
         let Some(file) = yard.file.clone() else {
             return;
         };
-        let wanted: BTreeSet<_> = yard.given.values().map(|a| a.key).collect();
+        let wanted: BTreeSet<_> = yard.given.values().copied().collect();
         for key in &wanted {
             let line = yard.lines.entry(*key);
             let line = line.or_insert_with(|| Line::new(*key, &file, Claim::default()));
@@ -738,10 +856,35 @@ impl Fleet {
             line.keep(self.0.ferry.clone(), self.tell());
         }
         let homes = yard.given.iter();
-        let homes =
-            homes.map(|(group, choice)| (group.clone(), yard.lines[&choice.key].port.clone()));
+        let homes = homes.map(|(group, choice)| (group.clone(), yard.lines[choice].port.clone()));
         let ports = yard.lines.values().map(|line| line.port.clone()).collect();
         self.0.ferry.assign(homes.collect(), ports);
+    }
+
+    pub fn showing(&self, group: &str, nodes: &[String]) -> bool {
+        let yard = lock(&self.0.yard);
+        let Some(line) = yard.given.get(group).and_then(|key| yard.lines.get(key)) else {
+            return false;
+        };
+        let far = lock(&line.far);
+        nodes.iter().any(|node| far.screens.contains(node))
+    }
+
+    pub fn screens(&self, group: &str, nodes: Vec<String>, show: bool) {
+        let yard = lock(&self.0.yard);
+        let Some(line) = yard.given.get(group).and_then(|key| yard.lines.get(key)) else {
+            return;
+        };
+        let mut far = lock(&line.far);
+        if show {
+            far.screens.extend(nodes);
+        } else {
+            far.screens.retain(|id| !nodes.contains(id));
+        }
+        drop(far);
+        line.port.told.ring();
+        drop(yard);
+        self.tell()();
     }
 
     pub fn give(&self, group: &str, to: Option<Key>) {
@@ -755,20 +898,22 @@ impl Fleet {
         let Some(identity) = yard.current.get(group).cloned() else {
             return;
         };
-        let mut next = yard.given.clone();
-        if let Some(key) = to {
-            next.insert(group.to_owned(), Assignment { identity, key });
-        } else {
-            next.remove(group);
-        }
+        let setup = yard.setup.clone();
         self.0.used.store(true, Ordering::Release);
-        match Self::save(yard, &next) {
+        match Self::patch(yard, |given| {
+            let choices = given.entry(setup.clone()).or_default();
+            if let Some(key) = to {
+                choices.insert(identity.clone(), key);
+            } else {
+                choices.remove(&identity);
+            }
+        }) {
             Ok(()) => {
-                yard.unsaved.remove(group);
-                if yard.given != next {
-                    yard.given = next;
-                    self.arrange(yard);
+                if let Some(choices) = yard.archived.get_mut(&setup) {
+                    choices.remove(&identity);
                 }
+                yard.unsaved.remove(group);
+                self.assign(yard);
             }
             Err(error) => {
                 yard.unsaved.insert(group.to_owned(), error);
@@ -796,10 +941,7 @@ impl Fleet {
         let Some(last) = yard.file.replace(next.clone()).filter(|last| *last != next) else {
             return;
         };
-        let given = yard.given.clone();
-        if given.is_empty() && yard.lines.is_empty() {
-            return;
-        }
+        let mut given = Assignments::new();
         for line in yard.lines.values() {
             *lock(&line.project) = next.clone();
             line.port.invalidate();
@@ -809,6 +951,10 @@ impl Fleet {
             far.waiting.clear();
         }
         if let Err(error) = Book::change(|book| {
+            given = book.given.get(&last).cloned().unwrap_or_default();
+            if given.is_empty() && yard.lines.is_empty() {
+                return;
+            }
             let identity = book.identity(&last);
             if copied {
                 book.identities
@@ -823,11 +969,14 @@ impl Fleet {
                 }
             }
             book.identities.insert(next.clone(), identity);
-            book.given.insert(next, given);
+            book.given.insert(next, given.clone());
         }) {
             for id in yard.given.keys().cloned().collect::<Vec<_>>() {
                 yard.unsaved.insert(id, error.clone());
             }
+        } else {
+            yard.assignments = given;
+            self.assign(&mut yard);
         }
         self.0.ferry.replan();
     }
@@ -848,8 +997,12 @@ impl Fleet {
         for line in lines {
             let ticket = line.port.ticket();
             let Claim { groups, nodes } = line.port.wants();
-            if groups.is_empty() || lock(&line.far).ends {
-                continue;
+            {
+                let mut far = lock(&line.far);
+                if groups.is_empty() || far.ends {
+                    continue;
+                }
+                far.screens.retain(|id| nodes.contains(id));
             }
             let play = play
                 .as_ref()
@@ -907,6 +1060,7 @@ impl Fleet {
                         match made {
                             Ok(goods) => {
                                 far.fault = None;
+                                far.missing.extend(goods.missing.clone());
                                 if (pressed || far.goods.as_ref().is_some_and(|d| d.play.is_some()))
                                     && let Some(last) =
                                         far.goods.take().filter(|d| d.ticket == ticket)
@@ -935,7 +1089,7 @@ impl Fleet {
             return None;
         }
         let yard = lock(&self.0.yard);
-        let given = yard.given.get(group).map(|choice| &choice.key);
+        let given = yard.given.get(group);
         let unsaved = yard.unsaved.get(group).cloned().or_else(|| {
             yard.lines.values().find_map(|line| {
                 let far = lock(&line.far);
@@ -980,8 +1134,17 @@ impl Fleet {
             let far = lock(&line.far);
             home.lamp = far.lamp;
             home.trouble = far.trouble.clone().or_else(|| far.report.trouble.clone());
-            let more = far.report.screen.clone().or_else(|| far.fault.clone());
-            home.trouble = home.trouble.or(more);
+            let more = far
+                .report
+                .screens
+                .get(group)
+                .cloned()
+                .or_else(|| far.fault.clone());
+            home.trouble = home
+                .trouble
+                .or(more)
+                .or_else(|| far.missing.get(group).cloned())
+                .or_else(|| far.report.problems.get(group).cloned());
             if line.port.choked() {
                 let trouble = "The line is too slow to keep up.";
                 home.trouble.get_or_insert_with(|| trouble.into());

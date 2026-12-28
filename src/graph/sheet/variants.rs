@@ -1,0 +1,437 @@
+use super::{Form, Inputs, Item, Items, Sheet, Spot};
+use crate::{Graph, GraphError, Interface, Interfaces, Ports, Role};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc};
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Inside {
+    pub(super) nodes: Items,
+    #[serde(default, skip_serializing_if = "Inputs::is_empty")]
+    outputs: Inputs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ends: Option<[Spot; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variants {
+    pub active: String,
+    pub(super) others: BTreeMap<String, Inside>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) choices: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Ports::is_empty")]
+    inputs: Ports,
+    #[serde(default, skip_serializing_if = "Ports::is_empty")]
+    outputs: Ports,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    roles: BTreeMap<String, Role>,
+}
+
+#[derive(Clone)]
+pub enum Change {
+    New(String),
+    Rename(String),
+    Pick(String),
+    Remove,
+}
+
+impl Variants {
+    fn first(spec: &Interface) -> Self {
+        Self {
+            active: "Original".into(),
+            others: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            inputs: spec.inputs.clone(),
+            outputs: spec.outputs.clone(),
+            roles: spec
+                .inputs
+                .keys()
+                .map(|name| (name.clone(), spec.role(name)))
+                .collect(),
+        }
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.active).chain(self.others.keys())
+    }
+
+    pub fn duplicate(&mut self, fresh: &mut impl FnMut(&str) -> String, identity: fn() -> String) {
+        fn copy(
+            nodes: &mut Items,
+            outputs: &mut Inputs,
+            fresh: &mut impl FnMut(&str) -> String,
+            identity: fn() -> String,
+        ) {
+            let mut ids = BTreeMap::new();
+            for (old, mut item) in std::mem::take(&mut nodes.0) {
+                if let Some(inside) = &mut item.nodes {
+                    copy(
+                        inside,
+                        item.outputs.get_or_insert_default(),
+                        fresh,
+                        identity,
+                    );
+                    item.identity = item.independent.unwrap_or_default().then(identity);
+                }
+                if let Some(variants) = &mut item.variants {
+                    Arc::make_mut(variants).duplicate(fresh, identity);
+                }
+                let new = fresh(item.kind.as_deref().unwrap_or("group"));
+                ids.insert(old, new.clone());
+                nodes.0.insert(new, item);
+            }
+            for item in nodes.0.values_mut() {
+                item.brought = item.brought.as_ref().and_then(|id| ids.get(id).cloned());
+            }
+            let inputs = nodes
+                .0
+                .values_mut()
+                .flat_map(|node| node.inputs.values_mut());
+            for wire in inputs.chain(outputs.values_mut()).flatten() {
+                let late = if wire.starts_with('~') { "~" } else { "" };
+                if let Some((node, port)) = wire[late.len()..].split_once('.')
+                    && let Some(id) = ids.get(node)
+                {
+                    *wire = format!("{late}{id}.{port}");
+                }
+            }
+        }
+        for body in self.others.values_mut() {
+            copy(&mut body.nodes, &mut body.outputs, fresh, identity);
+        }
+    }
+
+    pub fn port(&mut self, input: bool, old: &str, new: Option<&str>) {
+        fn rename<T>(ports: &mut indexmap::IndexMap<String, T>, old: &str, new: Option<&str>) {
+            if let Some(value) = ports.shift_remove(old)
+                && let Some(name) = new
+            {
+                ports.insert(name.into(), value);
+            }
+        }
+        if input {
+            rename(&mut self.inputs, old, new);
+            if let Some(role) = self.roles.remove(old)
+                && let Some(name) = new
+            {
+                self.roles.insert(name.into(), role);
+            }
+        } else {
+            rename(&mut self.outputs, old, new);
+        }
+        for body in self.others.values_mut() {
+            if input {
+                let sockets = body
+                    .nodes
+                    .0
+                    .values_mut()
+                    .flat_map(|item| item.inputs.values_mut());
+                for cable in sockets.chain(body.outputs.values_mut()) {
+                    if let Some(link) = cable {
+                        let late = if link.starts_with('~') { "~" } else { "" };
+                        if *link == format!("{late}in.{old}") {
+                            *cable = new.map(|name| format!("{late}in.{name}"));
+                        }
+                    }
+                }
+            } else {
+                rename(&mut body.outputs, old, new);
+            }
+        }
+    }
+
+    pub(in crate::graph) fn apply(
+        &self,
+        outside: &mut Interface,
+        inlet: &mut Interface,
+        outlet: &mut Interface,
+    ) {
+        for (name, shape) in &mut outside.inputs {
+            if let Some(locked) = self.inputs.get(name) {
+                *shape = locked.clone();
+                if !locked.is_open() {
+                    inlet.outputs.insert(name.clone(), locked.clone());
+                }
+                if let Some(role) = self.roles.get(name) {
+                    outside.roles.insert(name.clone(), *role);
+                }
+            }
+        }
+        for (name, shape) in &mut outside.outputs {
+            if let Some(locked) = self.outputs.get(name).filter(|s| !s.is_open()) {
+                *shape = locked.clone();
+                outside.could.remove(name);
+                outlet.inputs.insert(name.clone(), locked.clone());
+            }
+        }
+    }
+}
+
+impl Graph {
+    pub fn check_variants(&mut self, nodes: &Interfaces) -> Result<(), GraphError> {
+        if self.groups.iter().all(|group| group.variants.is_none()) {
+            return Ok(());
+        }
+        let routes = self.routes()?;
+        let specs = self.group_interfaces(&routes, nodes, false);
+        for group in &mut self.groups {
+            let Some(variants) = &mut group.variants else {
+                continue;
+            };
+            let outside = &specs[&group.id];
+            for (input, ports) in [(true, &outside.inputs), (false, &outside.outputs)] {
+                for (name, shape) in ports {
+                    let locked = if input {
+                        &variants.inputs
+                    } else {
+                        &variants.outputs
+                    };
+                    if let Some(known) = locked.get(name).filter(|s| !s.is_open()) {
+                        if shape.is_open() {
+                            continue;
+                        }
+                        let fits = if input {
+                            shape.takes(known)
+                        } else {
+                            known.accepts(shape)
+                        };
+                        if !fits {
+                            let why = format!("needs the same type for “{name}” in every variant.");
+                            return Err(GraphError::Group(group.id.clone(), why));
+                        }
+                    } else if !shape.is_open() {
+                        let variants = Arc::make_mut(variants);
+                        if input {
+                            variants.inputs.insert(name.clone(), shape.clone());
+                            variants.roles.insert(name.clone(), outside.role(name));
+                        } else {
+                            variants.outputs.insert(name.clone(), shape.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let exposed = self.interfaces(&routes, nodes);
+        for wire in &self.connections {
+            let (from, to) = (&wire.from, &wire.to);
+            let owner = [&from.node, &to.node]
+                .into_iter()
+                .filter_map(|id| self.group(id))
+                .find(|group| group.variants.is_some());
+            let Some(group) = owner else { continue };
+            let output = exposed
+                .get(&from.node)
+                .and_then(|s| s.outputs.get(&from.port));
+            let input = exposed.get(&to.node).and_then(|s| s.inputs.get(&to.port));
+            if let (Some(output), Some(input)) = (output, input)
+                && !input.is_open()
+                && !output.is_open()
+                && !input.takes(output)
+            {
+                return Err(GraphError::Group(
+                    group.id.clone(),
+                    format!("cannot connect {from} to {to} across its shared ports."),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Items {
+    fn find_group(&mut self, id: &str) -> Option<&mut Item> {
+        for (key, item) in &mut self.0 {
+            if key == id {
+                return Some(item);
+            }
+            if let Some(found) = item.nodes.as_mut().and_then(|nodes| nodes.find_group(id)) {
+                return Some(found);
+            }
+        }
+        None
+    }
+}
+
+impl Item {
+    fn switch(&mut self, name: String, next: Inside, keep: bool) {
+        let variants = Arc::make_mut(self.variants.as_mut().unwrap());
+        let active = std::mem::replace(&mut variants.active, name);
+        let mut outputs = self.outputs.clone().unwrap_or_default();
+        for (name, wire) in &mut outputs {
+            *wire = next.outputs.get(name).cloned().flatten();
+        }
+        let previous = Inside {
+            nodes: self.nodes.replace(next.nodes).unwrap(),
+            outputs: self.outputs.replace(outputs).unwrap_or_default(),
+            ends: std::mem::replace(&mut self.ends, next.ends),
+        };
+        if keep {
+            variants.others.insert(active, previous);
+        }
+    }
+
+    pub(super) fn pick(&mut self, name: String, keep: bool) -> Result<(), String> {
+        if self.nodes.is_none() {
+            return Err("Only a group can have variants.".into());
+        }
+        let variants = self.variants.as_mut().ok_or("That variant is gone.")?;
+        if variants.active == name {
+            return Ok(());
+        }
+        let next = Arc::make_mut(variants)
+            .others
+            .remove(&name)
+            .ok_or("That variant is gone.")?;
+        self.switch(name, next, keep);
+        Ok(())
+    }
+}
+
+impl Sheet {
+    pub fn vary(&self, id: &str, change: Change, spec: &Interface) -> Result<Self, String> {
+        let mut page = self.page();
+        let group = page
+            .nodes
+            .find_group(id)
+            .filter(|item| item.nodes.is_some())
+            .ok_or("That group is gone.")?;
+        let variants = group.variants.get_or_insert_with(|| {
+            let mut variants = Variants::first(spec);
+            for setup in page.setups.iter().skip(1) {
+                variants
+                    .choices
+                    .insert(setup.id.clone(), variants.active.clone());
+            }
+            Arc::new(variants)
+        });
+        if matches!(&change, Change::Rename(name) if *name == variants.active) {
+            return Ok(self.clone());
+        }
+        if let Change::New(name) | Change::Rename(name) = &change
+            && (name.trim().is_empty() || variants.names().any(|taken| name == taken))
+        {
+            return Err("Give each variant a different name.".into());
+        }
+        match change {
+            Change::New(name) => group.switch(
+                name,
+                Inside {
+                    ends: group.ends,
+                    ..Inside::default()
+                },
+                true,
+            ),
+            Change::Rename(name) => {
+                let variants = Arc::make_mut(variants);
+                for chosen in variants.choices.values_mut() {
+                    if *chosen == variants.active {
+                        chosen.clone_from(&name);
+                    }
+                }
+                variants.active = name;
+            }
+            Change::Pick(name) => group.pick(name, true)?,
+            Change::Remove => {
+                let next = variants
+                    .others
+                    .keys()
+                    .next()
+                    .cloned()
+                    .ok_or("There is only one variant.")?;
+                let variants = Arc::make_mut(variants);
+                for chosen in variants.choices.values_mut() {
+                    if *chosen == variants.active {
+                        chosen.clone_from(&next);
+                    }
+                }
+                let last = variants.others.len() == 1;
+                group.pick(next, false)?;
+                if last {
+                    group.variants = None;
+                }
+            }
+        }
+        page.open(Form::Project).map_err(|error| error.why)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Shape;
+
+    #[test]
+    fn waiting_groups_cannot_share_a_computer_assignment() {
+        let text = r#"{"nodes":{
+            "stage":{"nodes":{},"independent":true,"identity":"same","variants":{
+                "active":"Live","others":{"Film":{"nodes":{
+                    "projector":{"nodes":{},"independent":true,"identity":"same"}
+                }}}
+            }}
+        }}"#;
+        assert!(Sheet::read(text, Form::Project).is_err());
+        let unique = text.replacen("same", "stage", 1);
+        let graph = Sheet::read(&unique, Form::Project).unwrap().graph;
+        assert_eq!(graph.groups.len(), 1);
+        assert_eq!(graph.project().filter_map(|n| n.identity).count(), 2);
+    }
+
+    #[test]
+    fn switching_keeps_the_boundary_and_the_other_canvas() {
+        let sheet = Sheet::read(
+            r#"{"nodes":{
+                "camera":{
+                    "nodes":{"film":{"kind":"film","at":[33,17],"inputs":{"on":"in.Start"}}},
+                    "inputs":{"Start":null},"outputs":{"Image":"film.photo"}
+                },
+                "preview":{"nodes":{},"inputs":{"Image":"camera.Image"}}
+            }}"#,
+            Form::Project,
+        )
+        .unwrap();
+        let mut spec = Interface::default();
+        spec.outputs.insert("Image".into(), Shape::Texture);
+        let empty = sheet
+            .vary("camera", Change::New("Live".into()), &spec)
+            .unwrap();
+        let mut empty = Sheet::read(&empty.text(), Form::Project).unwrap();
+        let graph = &mut empty.graph;
+        assert!(graph.nodes.is_empty());
+        assert_eq!(graph.connections.len(), 1);
+        assert_eq!(graph.connections[0].from.node, "camera");
+        assert_eq!(
+            graph.interfaces(&graph.routes().unwrap(), &Interfaces::default())["camera"].outputs,
+            spec.outputs
+        );
+        let mut back = empty
+            .vary("camera", Change::Pick("Original".into()), &spec)
+            .unwrap();
+        let check = |graph: &mut Graph, shape| {
+            let mut film = Interface::default();
+            film.outputs.insert("photo".into(), shape);
+            graph.check_variants(&[("film".into(), film.into())].into())
+        };
+        assert!(check(&mut back.graph, Shape::Number).is_err());
+        check(&mut back.graph, Shape::Texture).unwrap();
+        let graph = &mut empty.graph;
+        let camera = &mut graph.groups[0];
+        camera.inputs[0] = "Go".into();
+        Arc::make_mut(camera.variants.as_mut().unwrap()).port(true, "Start", Some("Go"));
+        let restored = empty.vary("camera", Change::Remove, &spec).unwrap();
+        assert_eq!(restored.places["film"], [33., 17.]);
+        assert_eq!(restored.graph.connections.len(), 3);
+        assert_eq!(
+            restored
+                .graph
+                .connections
+                .iter()
+                .find(|c| c.to.node == "film")
+                .unwrap()
+                .from
+                .port,
+            "Go"
+        );
+        assert!(restored.graph.groups[0].variants.is_none());
+    }
+}

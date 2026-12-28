@@ -74,6 +74,8 @@ pub(super) enum Page {
     Ship,
     Wireless,
     Machines,
+    Variants,
+    Setups,
     Line,
     Letters,
 }
@@ -159,7 +161,9 @@ pub(super) enum Item {
     Name(String),
     Group,
     Independent(String),
+    Variant(Option<String>, gemma::Change),
     Give(String, Option<Key>),
+    Screens(String, Vec<String>, bool),
     Meet(String, String, SocketAddr),
     Address(String),
     Ungroup,
@@ -265,6 +269,11 @@ impl Item {
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
             Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
             Self::Independent(_) => (Art::Clock, VIOLET, 8),
+            Self::Turn(Page::Setups) => (Art::Plug, VIOLET, 3),
+            Self::Turn(Page::Variants) => (Art::Library, SKY, 2),
+            Self::Variant(_, gemma::Change::New(_)) => (Art::Plus, SKY, TOP),
+            Self::Variant(_, gemma::Change::Rename(_)) => (Art::Rename, PINK, 6),
+            Self::Variant(_, gemma::Change::Remove) => (Art::Bin, RED, 7),
             Self::Turn(Page::Machines) => (Art::Screen, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
@@ -838,6 +847,7 @@ impl Editor {
         let at = self.popup.as_ref().map(|popup| popup.at);
         let at = at.unwrap_or(choices.wish);
         match (&choices.whose, page) {
+            (_, Page::Setups) => self.setup_choices(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
             (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames),
             (Whose::Gemma(newer), _) => {
@@ -857,6 +867,7 @@ impl Editor {
                 Choice::new(Item::Packages, "Packages"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
+            (Whose::Cards(cards), Page::Variants) => self.variant_choices(&cards[0]),
             (Whose::Playback, _) => vec![
                 Choice::new(Item::FindSlow, "Find slow nodes").side(Some("5 seconds".into())),
                 Choice::new(Item::Playback, "Hide playback"),
@@ -961,15 +972,81 @@ impl Editor {
         Choice::new(Item::Playback, "Playback").side(Some(self.time()))
     }
 
+    fn variant_choices(&self, id: &str) -> Vec<Choice> {
+        let Some(group) = self.worker.snapshot.graph.group(id) else {
+            return vec![];
+        };
+        let options = group.variants.as_ref().into_iter().flat_map(|v| v.names());
+        Self::options(Some(id.to_owned()), options)
+    }
+
+    fn setup_choices(&self) -> Vec<Choice> {
+        let setups = &self.worker.snapshot.graph.setups;
+        let names = setups
+            .iter()
+            .filter(|_| setups.len() > 1)
+            .map(|setup| &setup.name);
+        Self::options(None, names)
+    }
+
+    fn options<'a>(id: Option<String>, names: impl Iterator<Item = &'a String>) -> Vec<Choice> {
+        use gemma::Change;
+        let item = |change| Item::Variant(id.clone(), change);
+        let (new, rename, delete, art) = if id.is_some() {
+            (
+                "New variant",
+                "Rename variant",
+                "Delete variant",
+                Art::Group,
+            )
+        } else {
+            ("New setup", "Rename setup", "Delete setup", Art::Plug)
+        };
+        let mut choices = vec![Choice::new(item(Change::New(String::new())), new)];
+        let mut active = None;
+        for name in names {
+            choices.push(Choice {
+                chosen: active.is_none(),
+                art,
+                ..Choice::new(item(Change::Pick(name.clone())), format!("“{name}”"))
+            });
+            active.get_or_insert(name);
+        }
+        if let Some(active) = active {
+            choices.push(Choice::new(item(Change::Rename(active.clone())), rename));
+            choices.push(Choice::new(item(Change::Remove), delete));
+        }
+        choices
+    }
+
+    pub(super) fn setup_choice(&self) -> Choice {
+        let setups = &self.worker.snapshot.graph.setups;
+        let name = setups
+            .first()
+            .filter(|_| setups.len() > 1)
+            .map(|s| s.name.clone());
+        Choice::new(Item::Turn(Page::Setups), "Setups").side(name)
+    }
+
+    pub(super) fn change_variant(&mut self, id: Option<String>, change: gemma::Change) {
+        let layout = self.layout();
+        self.worker
+            .queue(Edit::Variant(id, change, Box::new(layout)));
+    }
+
     fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
         let rest = [
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
                 .sometimes(pastes),
-            Choice::new(Item::Leave, "Leave group")
-                .keys("Esc")
-                .sometimes(self.open_group().is_some()),
+            if self.open_group().is_none() && self.worker.snapshot.graph.setups.len() > 1 {
+                self.setup_choice()
+            } else {
+                Choice::new(Item::Leave, "Leave group")
+                    .keys("Esc")
+                    .sometimes(self.open_group().is_some())
+            },
             self.clock_choice(),
             Choice::new(Item::Channels, "Channels"),
             Choice::new(Item::SelectAll, "Select all")
@@ -1143,10 +1220,13 @@ impl Editor {
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
-            Item::Independent(id) => {
-                self.worker.fleet.give(&id, None);
-                self.worker.queue(Edit::Independent(id));
+            Item::Variant(id, gemma::Change::New(_)) => self.name_variant(id, None, at, window, cx),
+            Item::Variant(id, gemma::Change::Rename(name)) => {
+                self.name_variant(id, Some(name), at, window, cx)
             }
+            Item::Variant(id, change) => self.change_variant(id, change),
+            Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
+            Item::Screens(group, nodes, show) => self.worker.fleet.screens(&group, nodes, show),
             Item::Give(group, key) => self.worker.fleet.give(&group, key),
             Item::Meet(group, name, place) => self.worker.fleet.meet(&name, place, &group),
             Item::Address(group) => self.name_address(group, at, window, cx),

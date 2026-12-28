@@ -5,7 +5,7 @@ use crate::editor::{
     types,
     workspace::{Pick, neighbors},
 };
-use gemma::{FileRole, Graph, Project, project::SCRIPTS};
+use gemma::{FileRole, Project, project::SCRIPTS};
 use gemma_shared::Real as _;
 use gemma_start::Show;
 use std::{
@@ -86,6 +86,8 @@ impl Files {
                 return true;
             }
             self.lacking.push(Lacking {
+                path: file.clone(),
+                owner: pick.node.clone(),
                 node: pick.title.clone(),
                 file: file.display().to_string(),
             });
@@ -94,8 +96,8 @@ impl Files {
         Ok(self.bring(real, near))
     }
 
-    pub fn look(&mut self, graph: &mut Graph, pick: &Pick) -> io::Result<()> {
-        let Some((text, path)) = pick.path(graph) else {
+    pub fn look(&mut self, config: &mut gemma::Settings, pick: &Pick) -> io::Result<()> {
+        let Some((text, path)) = pick.setting(config) else {
             return Ok(());
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -112,6 +114,8 @@ impl Files {
         } else {
             if !pick.slot.fed {
                 self.lacking.push(Lacking {
+                    path: self.root.join(&path),
+                    owner: pick.node.clone(),
                     file: path.display().to_string(),
                     node: pick.title.clone(),
                 });
@@ -129,6 +133,8 @@ impl Files {
             return Some(self.bring(&real, vec![]));
         }
         self.lacking.push(Lacking {
+            path: path.clone(),
+            owner: node.clone(),
             node,
             file: path.display().to_string(),
         });
@@ -261,7 +267,7 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gemma::FileSlot;
+    use gemma::{FileSlot, Graph};
     use serde_json::json;
 
     #[test]
@@ -347,9 +353,9 @@ mod tests {
                 let (key, title) = ("file".into(), id.into());
                 files
                     .look(
-                        &mut graph,
+                        &mut graph.nodes[node].config,
                         &Pick {
-                            node,
+                            node: id.to_owned(),
                             title,
                             slot: FileSlot {
                                 key,

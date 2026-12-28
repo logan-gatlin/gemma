@@ -88,6 +88,7 @@ impl Portion {
         graph.connections.retain(|wire| wires.contains(&wire.to));
         graph.groups.retain(|group| kept.contains(&group.id));
         for group in &mut graph.groups {
+            group.variants = None;
             group.members.retain(|id| kept.contains(id));
             if !self.groups.contains(&group.id) {
                 group.name.clone_from(&group.id);
@@ -117,10 +118,8 @@ impl Portion {
             .retain(|channel| channels.contains(&*channel.name));
         let mut next = vec![];
         let mut names: BTreeSet<_> = graph.nodes.iter().map(|node| node.kind.clone()).collect();
-        let mut moved = BTreeMap::new();
-        for (i, node) in graph.nodes.drain(..).enumerate() {
+        for node in graph.nodes.drain(..) {
             if self.nodes.contains(&node.id) {
-                moved.insert(i, next.len());
                 next.push(node);
             } else if kept.contains(&node.id) {
                 let mut inputs = BTreeMap::new();
@@ -151,13 +150,7 @@ impl Portion {
                 next.push(Node::new(&node.id, &kind));
             }
         }
-        workspace.files.retain_mut(|pick| {
-            let Some(index) = moved.get(&pick.node) else {
-                return false;
-            };
-            pick.node = *index;
-            true
-        });
+        workspace.resources.retain(|id, _| self.nodes.contains(id));
         graph.nodes = next;
         Ok(())
     }

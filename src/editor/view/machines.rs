@@ -152,7 +152,40 @@ impl Editor {
                 8,
             ),
         ];
-        [own].into_iter().chain(others).chain(rest).collect()
+        let snapshot = &self.worker.snapshot;
+        let screens = home.and_then(|_| {
+            let nodes: Vec<_> = snapshot
+                .graph
+                .nodes
+                .iter()
+                .filter(|node| {
+                    node.kind == crate::page::SCREEN && snapshot.routes.owner(&node.id) == group
+                })
+                .map(|n| n.id.clone())
+                .collect();
+            if nodes.is_empty() {
+                return None;
+            }
+            let shown = fleet.showing(group, &nodes);
+            let label = if shown {
+                "Close screens"
+            } else {
+                "Show screens"
+            };
+            Some(
+                Choice::new(Item::Screens(group.to_owned(), nodes, !shown), label).placed(
+                    Art::Screen,
+                    SKY,
+                    5,
+                ),
+            )
+        });
+        [own]
+            .into_iter()
+            .chain(others)
+            .chain(screens)
+            .chain(rest)
+            .collect()
     }
 
     pub(super) fn machine_choice(&self, group: &str) -> Choice {
@@ -189,6 +222,52 @@ impl Editor {
         self.worker.fleet.seek();
     }
 
+    fn group_status(&self, id: &str) -> Option<Home> {
+        let snapshot = &self.worker.snapshot;
+        let group = snapshot.graph.group(id)?;
+        let home = self.worker.fleet.home(id);
+        if home
+            .as_ref()
+            .is_some_and(|h| h.trouble.is_some() || h.left.is_some())
+        {
+            return home;
+        }
+        if !group.independent && group.variants.is_none() && snapshot.graph.setups.len() < 2 {
+            return home;
+        }
+        let issue = snapshot.insides[id].nodes.iter().find_map(|&index| {
+            let node = &snapshot.graph.nodes[index];
+            let definition = self.worker.library.get(&node.kind)?;
+            if let Some(rejected) = &definition.rejected {
+                return Some(crate::editor::problem(&rejected.trace));
+            }
+            if definition.stem == "@gemma/graphics#video-input"
+                && node
+                    .config
+                    .get("device")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(str::is_empty)
+            {
+                return Some("Choose a camera or screen.".into());
+            }
+            let issues = self.issues(&node.id, definition);
+            issues
+                .first()
+                .map(|issue| crate::editor::problem(issue.trace))
+        });
+        let Some(trouble) = issue else { return home };
+        let mut home = home.unwrap_or_else(|| Home {
+            key: None,
+            name: Some("This computer".into()),
+            lamp: Lamp::On,
+            trouble: None,
+            left: None,
+            late: None,
+        });
+        home.trouble = Some(trouble);
+        Some(home)
+    }
+
     pub(super) fn leads(
         &mut self,
         view: gpui::Size<Pixels>,
@@ -197,7 +276,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut previous = std::mem::take(&mut self.leads.0);
-        if !self.worker.fleet.used() && previous.is_empty() {
+        if !self.worker.fleet.used()
+            && previous.is_empty()
+            && self.worker.snapshot.graph.groups.is_empty()
+        {
             return vec![];
         }
         let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
@@ -205,7 +287,7 @@ impl Editor {
         let mut moves = false;
         let mut leads = Vec::new();
         for group in groups {
-            let home = self.worker.fleet.home(&group);
+            let home = self.group_status(&group);
             let out = home.as_ref().is_none_or(|home| {
                 home.lamp == Lamp::Off && (home.trouble.is_some() || home.name.is_none())
             });
@@ -315,7 +397,12 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.open_machines(opens.clone(), window, cx);
+                    if this.worker.fleet.home(&opens).is_some() {
+                        this.open_machines(opens.clone(), window, cx);
+                    } else {
+                        this.enter_group(&opens, window.viewport_size());
+                        cx.notify();
+                    }
                 }),
             );
         let place = div()

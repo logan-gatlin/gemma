@@ -68,7 +68,7 @@ struct State {
     wake: Option<Wake>,
     point: Option<Point>,
     show: Option<Show>,
-    staged: BTreeMap<String, String>,
+    staged: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Default)]
@@ -139,6 +139,9 @@ impl State {
     }
 
     fn end(&mut self, result: Result<(), String>) {
+        if result.is_err() {
+            self.staged = None;
+        }
         if let Some(show) = self.show.take() {
             (show.end)(result);
         }
@@ -434,10 +437,15 @@ impl Windows {
         end: impl FnOnce(Result<(), String>) + Send + 'static,
     ) {
         let mut state = self.state();
-        if state.staged == nodes {
+        if state.staged.as_ref() == Some(&nodes) {
             return;
         }
-        state.staged.clone_from(&nodes);
+        state.staged = Some(nodes.clone());
+        if nodes.is_empty() {
+            let State { open, lit, .. } = &mut *state;
+            open.retain(|node, _| lit.contains_key(node));
+            state.send();
+        }
         let end = Box::new(end);
         state.show = (!nodes.is_empty()).then_some(Show { nodes, end });
         state.cast();
@@ -712,4 +720,16 @@ fn an_address_opens_a_monitor_until_someone_closes_it() {
     );
     assert_eq!(follow(&["to screen:B"]), json!({"screen:B":"b"}));
     assert_eq!(follow(&["to screen:A"]), json!({"screen:A":"a"}));
+}
+
+#[test]
+fn the_same_screen_can_be_requested_again_after_a_failure() {
+    let windows = Windows::new(false);
+    let screens = BTreeMap::from([("screen".to_owned(), "screen:".to_owned())]);
+    windows.stage(screens.clone(), |_| {});
+    windows.end(Err("The window could not be opened.".into()));
+    let (send, receive) = std::sync::mpsc::channel();
+    windows.stage(screens, move |result| send.send(result).unwrap());
+    windows.end(Ok(()));
+    assert_eq!(receive.try_recv(), Ok(Ok(())));
 }

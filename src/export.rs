@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.exr|FILE.mp4|FILE.mov [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG or EXR name for a numbered sequence.";
+const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.exr|FILE.mp4|FILE.mov [--setup NAME] [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG or EXR name for a numbered sequence.";
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
@@ -198,7 +198,7 @@ impl Done {
     }
 }
 
-pub fn command(args: impl Iterator<Item = String>) -> i32 {
+pub fn command(args: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
     let mut args = args.peekable();
     if args.next_if(|arg| arg == "-").is_some() {
         let work = |job: Export, stop: &Interrupt| {
@@ -208,7 +208,7 @@ pub fn command(args: impl Iterator<Item = String>) -> i32 {
         editor::serve(work, News::Failed);
         return 0;
     }
-    match run(args) {
+    match run(args, setup) {
         Ok(saved) => {
             println!("{saved}");
             0
@@ -265,12 +265,12 @@ fn with(error: Failure, kept: &str) -> Failure {
     format!("{}. {kept}{trace}", said.trim_end_matches('.')).into()
 }
 
-fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
+fn run(mut args: impl Iterator<Item = String>, setup: Option<&str>) -> Result<String, Failure> {
     let [Some(path), Some(node), Some(port), Some(file)] = std::array::from_fn(|_| args.next())
     else {
         return Err(USAGE.into());
     };
-    let (_, root, graph) = editor::load_project(path.into())?;
+    let (_, root, graph) = editor::load_project(path.into(), setup)?;
     let mut job = Pictures {
         root,
         graph,

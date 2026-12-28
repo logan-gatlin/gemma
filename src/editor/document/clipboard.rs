@@ -21,18 +21,26 @@ pub fn excerpt(
     let copied = |end: &Endpoint| ids.contains(&*end.node) || ends.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
-    let specs = nodes.iter().filter_map(|node| specs.get(&node.id));
-    let tuned = specs.flat_map(|spec| spec.addressed());
-    let tuned: HashSet<_> = tuned.map(|(_, _, name)| name).collect();
-    let channels = graph.channels.iter();
-    let channels = channels.filter(|channel| tuned.contains(channel.name.as_str()));
     let mut part = Graph {
-        channels: channels.cloned().collect(),
         connections: wires.cloned().collect(),
         nodes: nodes.iter().copied().cloned().collect(),
         groups: groups.iter().copied().cloned().collect(),
         ..Graph::default()
     };
+    let mut tuned = HashSet::new();
+    for entry in part.project() {
+        if let Some(resources) = entry.resources {
+            tuned.extend(resources.channels.values().map(|(_, name)| name.clone()));
+        } else if let Some(spec) = specs.get(entry.id) {
+            tuned.extend(spec.addressed().map(|(_, _, name)| name.into_owned()));
+        }
+    }
+    part.channels = graph
+        .channels
+        .iter()
+        .filter(|ch| tuned.contains(&ch.name))
+        .cloned()
+        .collect();
     let wires = std::mem::take(&mut part.connections).into_iter();
     let (inner, feeds) = wires.partition(|wire| copied(&wire.from));
     part.connections = inner;
@@ -101,8 +109,19 @@ impl Document {
             ids.insert(old, id);
             graph.nodes.push(node);
         }
+        let mut parked = vec![];
         for mut group in clip.groups {
             group.identity = group.independent.then(crate::peers::group_identity);
+            if let Some(variants) = &mut group.variants {
+                std::sync::Arc::make_mut(variants).duplicate(
+                    &mut |kind| {
+                        let id = fresh_id(&graph, kind, &mut next_id);
+                        parked.push(id.clone());
+                        id
+                    },
+                    crate::peers::group_identity,
+                );
+            }
             let ends = [group.inlet(), group.outlet()];
             let id = fresh_id(&graph, "group", &mut next_id);
             let old = std::mem::replace(&mut group.id, id.clone());
@@ -139,7 +158,8 @@ impl Document {
             }
             graph.connections.push(wire);
         }
-        self.join_channels(&mut graph, &ids.values().collect(), clip.channels, ours)?;
+        let new = ids.values().chain(&parked).map(String::as_str).collect();
+        self.join_channels(&mut graph, &new, clip.channels, ours)?;
         Ok((graph, ids, next_id))
     }
 }

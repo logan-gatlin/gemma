@@ -833,6 +833,22 @@ impl Player {
 
     async fn choose(&mut self, menu: &Menu) -> Does<()> {
         let (of, word) = (menu.of.name(), menu.petal());
+        if let Of::Cards(cards) = &menu.of
+            && menu
+                .choose
+                .last()
+                .is_some_and(|name| name.eq_ignore_ascii_case("Ungroup"))
+            && self.desk(|editor, _, _| {
+                cards.iter().any(|card| {
+                    card.id
+                        .as_ref()
+                        .and_then(|id| editor.worker.snapshot.graph.group(id))
+                        .is_some_and(|group| group.variants.is_some())
+                })
+            })?
+        {
+            return fails(crate::editor::document::SHARED);
+        }
         let before = self.facts()?;
         self.unfold(&menu.of).await?;
         let found = self.desk(|editor, _, cx| {

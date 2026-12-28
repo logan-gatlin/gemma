@@ -25,6 +25,7 @@ fn play(show: &Show, file: &File) -> io::Result<io::Error> {
     let own = env::current_exe()?;
     let mut gemma = Command::new(place.join(PROGRAM));
     gemma.arg("play").arg(place.join(PROJECT).join(&show.name));
+    gemma.args(env::args_os().skip(1));
     gemma.env("GEMMA_LIBRARY", place.join(LIBRARY));
     if place.join("reads").is_file() {
         gemma.env("GEMMA_READS", place.join("reads"));

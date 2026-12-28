@@ -67,6 +67,7 @@ pub struct Parts {
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
     channels: Arc<Vec<Channel>>,
+    setups: Arc<Vec<gemma::Setup>>,
     brought: Arc<BTreeMap<String, String>>,
 }
 
@@ -83,6 +84,7 @@ impl PartialEq for Parts {
             && same(&self.connections, &other.connections)
             && same(&self.groups, &other.groups)
             && same(&self.channels, &other.channels)
+            && same(&self.setups, &other.setups)
             && same(&self.brought, &other.brought)
     }
 }
@@ -119,6 +121,7 @@ impl Parts {
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
             channels: share(like.map(|like| &like.channels), &graph.channels),
+            setups: share(like.map(|like| &like.setups), &graph.setups),
             brought: share(like.map(|like| &like.brought), brought),
         }
     }
@@ -131,6 +134,7 @@ impl Parts {
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
             channels: (*self.channels).clone(),
+            setups: (*self.setups).clone(),
         }
     }
 
@@ -157,6 +161,7 @@ impl Parts {
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
             && old.channels == graph.channels
+            && old.setups == graph.setups
             && old.ticks == graph.ticks
             && old.nodes.len() == graph.nodes.len()
             && old
@@ -403,7 +408,10 @@ impl Trip {
                 continue;
             };
             let sides = [
-                (old.name != group.name, group.id.clone()),
+                (
+                    old.name != group.name || old.variants != group.variants,
+                    group.id.clone(),
+                ),
                 (old.inputs != group.inputs, group.inlet()),
                 (old.outputs != group.outputs, group.outlet()),
             ];

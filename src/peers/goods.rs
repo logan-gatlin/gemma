@@ -30,7 +30,8 @@ pub struct Goods {
     pub text: String,
     pub list: Vec<Good>,
     sources: HashMap<Hash, Source>,
-    watched: BTreeMap<PathBuf, Stamp>,
+    watched: BTreeMap<PathBuf, Option<Stamp>>,
+    pub missing: BTreeMap<String, String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -88,6 +89,13 @@ fn hex(bytes: &[u8]) -> Hash {
 impl Goods {
     pub fn of(parcel: Parcel) -> io::Result<Self> {
         let mut goods = Self::default();
+        for absent in &parcel.goods.lacking {
+            goods.watched.insert(absent.path.clone(), None);
+            goods
+                .missing
+                .entry(absent.owner.clone())
+                .or_insert_with(|| format!("There is no such file: {}", absent.file));
+        }
         for piece in parcel.pieces() {
             let inside = |folder: &str| {
                 let rest = piece.to.strip_prefix(folder);
@@ -116,7 +124,7 @@ impl Goods {
                     let stamp = stamp(&path)?;
                     let bytes = stamp.size;
                     let hash = hash_file(&path, &stamp)?;
-                    goods.watched.insert(path.clone(), stamp);
+                    goods.watched.insert(path.clone(), Some(stamp));
                     goods.sources.insert(hash.clone(), Source::File(path));
                     (hash, bytes)
                 }
@@ -134,7 +142,7 @@ impl Goods {
     pub fn changed(&self) -> bool {
         self.watched
             .iter()
-            .any(|(path, old)| stamp(path).as_ref().ok() != Some(old))
+            .any(|(path, old)| stamp(path).ok() != *old)
     }
 
     pub async fn send(&self, line: &Connection, hash: &Hash) -> Option<()> {
@@ -248,7 +256,12 @@ impl Depot {
         self.missing.remove(hash);
     }
 
-    pub fn show(&mut self, file: String, text: String) -> Option<()> {
+    pub fn show(
+        &mut self,
+        file: String,
+        text: String,
+        setup: Option<&str>,
+    ) -> Option<Result<(), String>> {
         if !safe(&file)
             || !file.starts_with("project/")
             || !file.ends_with("/workspace.json")
@@ -256,9 +269,17 @@ impl Depot {
         {
             return None;
         }
-        serde_json::from_str::<gemma::Graph>(&text).ok()?;
+        let graph = serde_json::from_str::<gemma::Graph>(&text).ok()?;
+        let selected = graph.setups.first().map_or("Original", |s| s.name.as_str());
+        if let Some(name) = setup
+            && name != selected
+        {
+            return Some(Err(format!(
+                "Waiting for setup “{name}”. The editor chose “{selected}”."
+            )));
+        }
         self.graph = Some((file, text));
-        Some(())
+        Some(Ok(()))
     }
 
     pub fn lay(&mut self) -> io::Result<Option<(PathBuf, String, bool)>> {

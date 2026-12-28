@@ -192,6 +192,9 @@ impl Editor {
         });
         let export = Choice::new(Item::Turn(Page::Export), "Export").sometimes(true);
         let groups = cards.iter().any(|id| graph.group(id).is_some());
+        let shared = cards
+            .iter()
+            .any(|id| graph.group(id).is_some_and(|g| g.variants.is_some()));
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {
             list.push(self.code_choice(kind, Some(card)));
@@ -199,7 +202,11 @@ impl Editor {
             list.push(export);
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
-            list.push(export.placed(Art::Export, PINK, 2));
+            let active = graph
+                .group(group)
+                .and_then(|g| g.variants.as_ref())
+                .map(|v| v.active.clone());
+            list.push(Choice::new(Item::Turn(Page::Variants), "Variants").side(active));
             let independent = graph.group(group).is_some_and(|group| group.independent);
             list.push(match independent {
                 true => self.machine_choice(group),
@@ -212,7 +219,9 @@ impl Editor {
             let out = Item::Deselect(under.unwrap_or_default().to_owned());
             let out = Choice::new(out, "Deselect").keys("Middle click");
             list.push(out.sometimes(under.is_some()));
-            list.push(ungroup.sometimes(groups));
+            if groups && !shared {
+                list.push(ungroup);
+            }
         }
         list
     }
@@ -236,8 +245,14 @@ impl Editor {
         list.push(Choice::new(Item::Save(cards.to_vec()), text));
         if let [card] = cards {
             list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
-            if graph.group(card).is_some() {
-                list.push(Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G"));
+            if let Some(group) = graph.group(card) {
+                if group.variants.is_none() {
+                    list.push(Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G"));
+                }
+                if group.independent || group.variants.is_some() {
+                    list.push(self.setup_choice());
+                }
+                list.push(Choice::new(Item::Turn(Page::Export), "Export").sometimes(true));
             }
         }
         let Some((id, kind)) = node else {

@@ -126,6 +126,20 @@ fn main() {
     if first.as_deref() == Some("mcp") {
         exit(mcp::command(words));
     }
+    let mut args: Vec<_> = words.collect();
+    let mut setup = None;
+    if let Some("pack" | "page" | "export" | "play" | "lend") = first.as_deref()
+        && let Some(at) = args.iter().position(|word| word == "--setup")
+    {
+        if at + 1 == args.len() || args[at + 1].trim().is_empty() {
+            eprintln!("Give the name of a setup after --setup.");
+            exit(2);
+        }
+        args.remove(at);
+        setup = Some(args.remove(at));
+    }
+    let setup = setup.as_deref();
+    let mut words = args.into_iter();
     let leaves = first.as_deref() == Some("remove");
     if !leaves {
         release::hold();
@@ -147,7 +161,7 @@ fn main() {
             return;
         }
         Some("profile") => exit(profile::command(words)),
-        Some("export") => exit(export::command(words)),
+        Some("export") => exit(export::command(words, setup)),
         Some("retry") => {
             let (Some(name), Some(reason)) = (words.next(), words.next()) else {
                 exit(2)
@@ -156,13 +170,13 @@ fn main() {
             Shown::Retry([name, format!("{reason} Gemma will keep trying.")])
         }
         Some("play") => {
-            let Ended { code: ended, said } = editor::play(words);
+            let Ended { code: ended, said } = editor::play(words, setup);
             code = ended;
             Shown::Told(said.unwrap_or_else(|| exit(code)))
         }
-        Some("lend") => exit(editor::lend(words)),
-        Some("pack") => exit(editor::pack(words)),
-        Some("page") => exit(page::command(words)),
+        Some("lend") => exit(editor::lend(words, setup)),
+        Some("pack") => exit(editor::pack(words, setup)),
+        Some("page") => exit(page::command(words, setup)),
         Some("save") => exit(saver::command()),
         Some("sound-file") => exit(sound_file::command(words)),
         Some("demos") => exit(shot::demos::command(words)),

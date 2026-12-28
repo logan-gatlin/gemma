@@ -70,8 +70,11 @@ impl Workspace {
         catalog: &mut Catalog,
         brought: &mut Luggage,
     ) -> Vec<String> {
-        let kinds = self.graph.nodes.iter().map(|node| node.kind.clone());
-        let kinds: BTreeSet<_> = kinds.collect();
+        let kinds: BTreeSet<_> = self
+            .graph
+            .project()
+            .filter_map(|entry| entry.kind.map(str::to_owned))
+            .collect();
         let lacking = |kind: &str| !catalog.entries.values().any(|entry| entry.stem == kind);
         let (packed, own): (Vec<_>, Vec<_>) =
             kinds.into_iter().partition(|kind| kind.contains('#'));
@@ -110,11 +113,11 @@ impl Workspace {
             }
             names.insert(stem, name);
         }
-        for node in &mut self.graph.nodes {
-            if let Some(name) = names.get(&node.kind) {
+        self.graph.update_project(|node| {
+            if let Some(name) = names.get(node.kind) {
                 node.kind.clone_from(name);
             }
-        }
+        });
         if sources == catalog.sources {
             return notes;
         }
@@ -191,15 +194,16 @@ impl Workspace {
             stay.insert((name.into_owned(), why));
             path.to_owned()
         };
-        for pick in &self.files {
+        let Ok(()) = self.each_file(|config, pick| {
             if pick.slot.role != gemma::FileRole::Target
-                && let Some((text, path)) = pick.path(&mut self.graph)
+                && let Some((text, path)) = pick.setting(config)
                 && path.is_absolute()
                 && let Some(name) = path.to_str()
             {
                 *text = pick.address(&take(name, &pick.slot));
             }
-        }
+            Ok::<_, std::convert::Infallible>(())
+        });
         let other = from.and_then(Path::file_name).unwrap_or_default();
         let other = other.to_string_lossy();
         let stay = stay.into_iter();

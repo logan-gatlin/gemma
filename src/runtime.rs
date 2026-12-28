@@ -1665,6 +1665,11 @@ impl LiveGraph {
         &self.results
     }
 
+    pub fn faults(&mut self) -> Result<BTreeMap<String, String>, Error> {
+        let reply = self.engine.request(json!(["faults"]));
+        decode(reply.map_err(Error::Execution)?)
+    }
+
     pub fn errors(&self) -> &BTreeMap<String, String> {
         &self.errors
     }

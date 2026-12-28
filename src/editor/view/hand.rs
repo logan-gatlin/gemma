@@ -125,6 +125,7 @@ pub(in crate::editor) struct Petal {
     pub makes: Option<String>,
     pub copies: bool,
     pub renames: bool,
+    selects: bool,
 }
 
 impl Petal {
@@ -137,6 +138,9 @@ impl Petal {
     }
 
     fn answers(&self, wanted: &[String]) -> bool {
+        if self.selects && self.path.last() != wanted.last() {
+            return false;
+        }
         let whole: Vec<_> = self.path.iter().chain(&self.side).collect();
         [self.path.len(), whole.len()].into_iter().any(|end| {
             let from = end.checked_sub(wanted.len());
@@ -156,7 +160,10 @@ impl Item {
     fn asks(&self) -> Asks {
         match self {
             Self::Address(_) => Asks::Line("an address"),
-            Self::Name(_) | Self::Rename(_) | Self::Tab(_, Deed::Rename) => Asks::Line("a name"),
+            Self::Variant(_, gemma::Change::New(_) | gemma::Change::Rename(_))
+            | Self::Name(_)
+            | Self::Rename(_)
+            | Self::Tab(_, Deed::Rename) => Asks::Line("a name"),
             Self::Save(_) | Self::Ask(..) => Asks::Words,
             Self::AddNode | Self::Replace | Self::Insert(_) => Asks::Node,
             _ => Asks::Nothing,
@@ -284,7 +291,11 @@ impl Editor {
             asks: choice.item.asks(),
             copies: matches!(choice.item, Item::Duplicate),
             renames: matches!(choice.item, Item::Name(_)),
-            side: choice.side,
+            selects: matches!(choice.item, Item::Variant(_, gemma::Change::Pick(_))),
+            side: match choice.item {
+                Item::Variant(..) | Item::Turn(Page::Variants | Page::Setups) => None,
+                _ => choice.side,
+            },
             leads,
             makes,
         }

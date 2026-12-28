@@ -168,6 +168,12 @@ impl Checks {
 }
 
 impl NodeKind {
+    pub fn used_by(&self, graph: &gemma::Graph, key: &str) -> bool {
+        graph
+            .project()
+            .any(|n| n.kind == Some(if n.parked { &self.stem } else { key }))
+    }
+
     fn unread(stem: &str, known: Option<&Metadata>) -> Self {
         let unknown = || Metadata {
             name: split(stem).1.into(),
@@ -993,7 +999,7 @@ impl Catalog {
     pub fn trash(&mut self, doc: &mut Document, kind: &str) -> Result<(), String> {
         let entry = self.entries.get(kind).filter(|entry| entry.listed);
         let entry = entry.ok_or(NODE_GONE)?;
-        if doc.graph.nodes.iter().any(|node| node.kind == kind) {
+        if entry.used_by(&doc.graph, kind) {
             return Err(IN_USE.into());
         }
         let stem = &entry.stem;

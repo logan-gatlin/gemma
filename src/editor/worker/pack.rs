@@ -9,11 +9,17 @@ use std::{error::Error, path::PathBuf, time::Duration};
 
 const LOADING: Duration = Duration::from_secs(60);
 
-fn make(file: PathBuf, to: PathBuf, taken: Taken, watch: bool) -> Result<(), Box<dyn Error>> {
+fn make(
+    file: PathBuf,
+    to: PathBuf,
+    taken: Taken,
+    watch: bool,
+    setup: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
     if taken == Taken::Refuse && to.exists() {
         return Err(export::taken(&to).into());
     }
-    let (file, paths, saved) = Workspace::project(file)?;
+    let (file, paths, saved) = Workspace::project(file, setup)?;
     let Opened {
         mut doc,
         catalog,
@@ -64,11 +70,11 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken, watch: bool) -> Result<(), Box
     Ok(())
 }
 
-pub fn command(words: impl Iterator<Item = String>) -> i32 {
+pub fn command(words: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
     let (options, words): (Vec<_>, Vec<_>) =
         words.partition(|word| matches!(word.as_str(), "--force" | "--watch"));
     let [file, to] = &*words else {
-        eprintln!("Usage: gemma pack PROJECT FILE [--force] [--watch]");
+        eprintln!("Usage: gemma pack PROJECT FILE [--setup NAME] [--force] [--watch]");
         return 2;
     };
     remember();
@@ -78,7 +84,7 @@ pub fn command(words: impl Iterator<Item = String>) -> i32 {
         Taken::Refuse
     };
     let watch = options.iter().any(|word| word == "--watch");
-    let made = make(file.into(), to.into(), taken, watch);
+    let made = make(file.into(), to.into(), taken, watch, setup);
     release();
     let Err(error) = made else { return 0 };
     eprintln!("gemma pack: {error}");

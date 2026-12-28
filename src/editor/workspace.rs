@@ -59,13 +59,14 @@ pub(super) struct Workspace {
     pub graph: Graph,
     pub layout: Layout,
     pub brought: BTreeMap<String, String>,
-    pub(super) files: Vec<Pick>,
+    pub(super) resources: BTreeMap<String, gemma::Resources>,
+    titles: HashMap<String, String>,
     pub code: Code,
 }
 
 #[derive(Clone)]
 pub(super) struct Pick {
-    pub node: usize,
+    pub node: String,
     pub title: String,
     pub slot: FileSlot,
 }
@@ -102,8 +103,11 @@ pub(super) fn local(path: &str) -> Option<PathBuf> {
 }
 
 impl Pick {
-    pub fn path<'a>(&self, graph: &'a mut Graph) -> Option<(&'a mut String, PathBuf)> {
-        let value = graph.nodes[self.node].config.get_mut(&self.slot.key)?;
+    pub fn setting<'a>(
+        &self,
+        config: &'a mut gemma::Settings,
+    ) -> Option<(&'a mut String, PathBuf)> {
+        let value = config.get_mut(&self.slot.key)?;
         let Value::String(text) = value.pointer_mut(&self.slot.at)? else {
             return None;
         };
@@ -273,9 +277,7 @@ pub(super) fn find_kinds(
         let key = kinds[&*node.kind];
         node.kind.clone_from(key);
     }
-    let nodes = graph.nodes.iter().map(|node| &node.id);
-    let groups = graph.groups.iter().map(|group| &group.id);
-    for id in nodes.chain(groups) {
+    for id in graph.project().map(|entry| entry.id) {
         if let Some((_, number)) = id.rsplit_once('-')
             && let Ok(number) = number.parse::<u32>()
         {
@@ -302,7 +304,8 @@ impl From<Sheet> for Workspace {
                 },
             },
             brought: sheet.brought,
-            files: vec![],
+            resources: sheet.resources,
+            titles: HashMap::new(),
             code: Code::new(),
         }
     }
@@ -323,14 +326,24 @@ impl Workspace {
         Self::parse(text.as_bytes()).unwrap()
     }
 
-    pub fn project(mut file: PathBuf) -> Result<(PathBuf, Paths, Self), String> {
+    pub fn project(
+        mut file: PathBuf,
+        setup: Option<&str>,
+    ) -> Result<(PathBuf, Paths, Self), String> {
         if file.is_dir() {
             file.push(super::projects::USUAL);
         }
         let file = file
             .real()
             .map_err(|_| format!("There is no project in {}.", file.display()))?;
-        let workspace = Self::read(&file)?;
+        let mut workspace = Self::read(&file)?;
+        if let Some(name) = setup {
+            let change = gemma::Change::Pick(name.into());
+            workspace = workspace
+                .sheet()
+                .setup(change, crate::peers::group_identity)?
+                .into();
+        }
         let paths = Paths::of(&file, workspace.project.as_deref());
         Ok((file, paths, workspace))
     }
@@ -378,6 +391,11 @@ impl Workspace {
             order: layout.order.clone(),
             closed: layout.closed.clone(),
             brought,
+            resources: if self.graph.groups.iter().any(|g| g.variants.is_some()) {
+                self.resources.clone()
+            } else {
+                BTreeMap::new()
+            },
             ..Sheet::default()
         }
     }
@@ -418,7 +436,8 @@ impl Workspace {
             graph: graph.clone(),
             layout,
             brought: BTreeMap::new(),
-            files: vec![],
+            resources: BTreeMap::new(),
+            titles: HashMap::new(),
             code: Code::new(),
         };
         for node in &mut workspace.graph.nodes {
@@ -434,43 +453,69 @@ impl Workspace {
     }
 
     pub fn find_files(&mut self, library: &Library, interfaces: &Interfaces) {
-        self.files.clear();
-        for (index, node) in self.graph.nodes.iter().enumerate() {
+        self.resources.clear();
+        self.titles.clear();
+        for node in &self.graph.nodes {
             let kind = &library[&node.kind];
             let spec = interfaces
                 .get(&node.id)
                 .map_or(&kind.interface, Arc::as_ref);
-            let title = spec.title(&kind.metadata.name);
-            self.files
-                .extend(spec.files.iter().cloned().map(|slot| Pick {
-                    node: index,
-                    title: title.to_owned(),
-                    slot,
-                }));
+            if let Some(fields) = gemma::Resources::of(spec) {
+                self.resources.insert(node.id.clone(), fields);
+                self.titles
+                    .insert(node.id.clone(), spec.title(&kind.metadata.name).to_owned());
+            }
         }
     }
 
+    pub fn each_file<E>(
+        &mut self,
+        mut visit: impl FnMut(&mut gemma::Settings, &Pick) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.graph.edit_project(|node| {
+            let fields = node
+                .resources
+                .as_deref()
+                .or_else(|| self.resources.get(node.id));
+            if let Some(fields) = fields {
+                let title = self.titles.get(node.id).map_or(node.id, String::as_str);
+                for slot in &fields.files {
+                    visit(
+                        node.config,
+                        &Pick {
+                            node: node.id.to_owned(),
+                            title: title.to_owned(),
+                            slot: slot.clone(),
+                        },
+                    )?;
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub fn anchor_files(&mut self, root: &Path) {
-        for pick in &self.files {
+        let Ok(()) = self.each_file(|config, pick| {
             if pick.slot.role != FileRole::Target
-                && let Some((text, path)) = pick.path(&mut self.graph)
+                && let Some((text, path)) = pick.setting(config)
                 && let Some(whole) = root.join(path).to_str()
             {
                 *text = pick.address(whole);
             }
-        }
+            Ok::<_, std::convert::Infallible>(())
+        });
     }
 
     pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<()> {
-        for pick in &self.files {
+        self.each_file(|config, pick| {
             if pick.slot.role != FileRole::Target
-                && let Some((text, path)) = pick.path(&mut self.graph)
+                && let Some((text, path)) = pick.setting(config)
                 && let Some(name) = path.to_str()
             {
                 *text = pick.address(&carry(name, pick.slot.accepts(&path))?);
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn resolve(&mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<usize, String> {
@@ -479,6 +524,15 @@ impl Workspace {
 
     pub fn apply(mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<Applied, String> {
         let next_id = self.resolve(doc, catalog)?;
+        self.apply_resolved(doc, catalog, next_id)
+    }
+
+    pub fn apply_resolved(
+        mut self,
+        doc: &mut Document,
+        catalog: &mut Catalog,
+        next_id: usize,
+    ) -> Result<Applied, String> {
         for group in &mut self.graph.groups {
             if group.independent {
                 group
@@ -537,7 +591,7 @@ impl Layout {
         places.collect()
     }
 
-    fn sockets(&self) -> Vec<Socket> {
+    pub(super) fn sockets(&self) -> Vec<Socket> {
         let ports = self.closed.iter();
         let ports = ports.flat_map(|(node, ports)| ports.iter().map(move |port| (node, port)));
         let sockets = ports.map(|(node, port)| {
@@ -553,7 +607,6 @@ impl Layout {
         sockets.collect()
     }
 
-    #[cfg(test)]
     pub fn stack(&self) -> &[String] {
         &self.order
     }

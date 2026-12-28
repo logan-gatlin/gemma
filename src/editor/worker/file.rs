@@ -609,6 +609,9 @@ impl Worker {
             Event::Installed(_) => {}
             Event::Beside(text) => self.beside.push(text),
             Event::Changed(revision) => {
+                if let Some(workspace) = revision.workspace() {
+                    self.fleet.saved(&workspace.graph);
+                }
                 self.project_warning = None;
                 file.overtaken = file.changes;
                 file.refused = false;
@@ -620,6 +623,9 @@ impl Worker {
                 file.answered = change;
                 self.save_error = match result {
                     Ok(text) => {
+                        if change == file.changes {
+                            self.fleet.saved(&self.snapshot.graph);
+                        }
                         (file.written, file.held) = (change, text);
                         None
                     }
@@ -704,5 +710,5 @@ fn a_link_opens_the_workspace_and_nodes_together() {
     let mut workspace = Workspace::bare();
     workspace.project = Some(Path::new("..").join(b.root.file_name().unwrap()));
     std::fs::write(&copy, workspace.text()).unwrap();
-    assert_eq!(crate::editor::load_project(copy).unwrap().1, b.root);
+    assert_eq!(crate::editor::load_project(copy, None).unwrap().1, b.root);
 }

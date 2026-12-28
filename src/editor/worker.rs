@@ -202,6 +202,7 @@ pub enum Edit {
     RemoveInput(Endpoint),
     Group(Vec<String>, Pos, Vec<super::Socket>),
     Independent(String),
+    Variant(Option<String>, gemma::Change, Box<Layout>),
     Ungroup(String),
     MoveCard {
         card: String,
@@ -293,6 +294,8 @@ impl Edit {
             Self::RemoveInput(_) => "delete input",
             Self::Group(..) => "group",
             Self::Independent(_) => "independent",
+            Self::Variant(Some(_), ..) => "variant",
+            Self::Variant(None, ..) => "setup",
             Self::Ungroup(_) => "ungroup",
             Self::MoveCard { .. } => "move between groups",
             Self::Rename(..) => "rename",
@@ -481,6 +484,7 @@ pub struct Edited {
     pub pasted: Option<Box<Pasted>>,
     pub returned: bool,
     pub fitted: Option<Box<Fitted>>,
+    pub switched: Option<Box<Layout>>,
     pub rewrite: Option<Box<Rewrite>>,
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
@@ -648,6 +652,7 @@ fn evaluate(
             | Edit::Fit(_)
             | Edit::Delete(_)
             | Edit::Radio(Radio::Air(_))
+            | Edit::Variant(..)
             | Edit::Travel(..)
             | Edit::GiveBack(_)
     );
@@ -728,6 +733,32 @@ fn evaluate(
             .group(&ids, &closed)
             .map(|id| edited.added = Some((id, p))),
         Edit::Independent(id) => doc.independent(&id),
+        Edit::Variant(id, change, layout) => (|| {
+            let specs = doc.interfaces(&doc.routes());
+            let mut workspace = Workspace::capture(
+                &doc.graph,
+                &catalog.entries,
+                &specs,
+                &HashMap::new(),
+                *layout,
+            );
+            workspace.brought = doc.untouched();
+            let mut sheet = workspace.sheet();
+            sheet.resources = workspace.resources;
+            let sheet = match id {
+                Some(id) => {
+                    sheet.vary(&id, change, specs.get(&id).ok_or("That group is gone.")?)?
+                }
+                None => sheet.setup(change, crate::peers::group_identity)?,
+            };
+            let mut next = Workspace::from(sheet);
+            let next_id = next.resolve(doc, catalog)?;
+            doc.keep_untouched(&next.graph, &mut next.brought);
+            let mut applied = next.apply_resolved(doc, catalog, next_id)?;
+            applied.layout.complete(&doc.graph);
+            edited.switched = Some(Box::new(applied.layout));
+            Ok(())
+        })(),
         Edit::Ungroup(id) => doc.ungroup(&id),
         Edit::MoveCard {
             card,
@@ -1291,6 +1322,7 @@ fn serve(
         .expect("start preview renderer");
     let mut ticks = doc.live.ticks();
     let mut evaluate_plan = true;
+    let mut report_due = Instant::now();
     let mut play = None;
     let mut check_show = clock.alone == Some("play");
     let mut structural_layout = true;
@@ -1361,6 +1393,9 @@ fn serve(
             }
             clock.wake(&mut doc.live);
         }
+        if evaluate_plan {
+            report_due = Instant::now();
+        }
         if evaluate_plan && let Some(fleet) = &clock.fleet {
             fleet.reconcile(&doc.graph);
         }
@@ -1377,10 +1412,26 @@ fn serve(
             }
             clock.ferry.borders(&mut doc.live);
             if let Some(lender) = clock.lender.clone() {
-                let screens = doc.monitors().into_iter();
+                let screens = doc
+                    .monitors()
+                    .into_iter()
+                    .filter(|(id, _)| clock.screens.contains(*id));
                 let screens = screens.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
-                doc.windows.stage(screens.collect(), move |end| {
-                    lender.report(|report| report.screen = end.err());
+                let screens: BTreeMap<_, _> = screens.collect();
+                let owners: std::collections::BTreeSet<_> = screens
+                    .keys()
+                    .map(|id| doc.live.routes().owner(id).to_owned())
+                    .collect();
+                lender.report(|report| report.screens.clear());
+                doc.windows.stage(screens, move |end| {
+                    if let Err(error) = end {
+                        lender.report(|report| {
+                            report.screens = owners
+                                .into_iter()
+                                .map(|owner| (owner, error.clone()))
+                                .collect()
+                        });
+                    }
                 });
             }
             doc.tend_windows();
@@ -1441,7 +1492,39 @@ fn serve(
         let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
         let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
         clock.account();
-        let wait = room.into_iter().chain(developing).min();
+        let report_later = clock.lender.is_some() && !clock.progress.pending && now < report_due;
+        if let Some(lender) = &clock.lender
+            && now >= report_due
+            && !clock.progress.pending
+        {
+            report_due = now + Duration::from_millis(500);
+            let faults = doc.live.faults().unwrap_or_default();
+            let mut problems = BTreeMap::new();
+            for node in &doc.graph.nodes {
+                if !doc.live.runs(&node.id) {
+                    continue;
+                }
+                let kind = &catalog.entries[&node.kind];
+                let fault = kind
+                    .rejected
+                    .as_ref()
+                    .map(|r| &*r.trace)
+                    .or_else(|| faults.get(&node.id).map(String::as_str));
+                if let Some(message) = fault {
+                    let owner = doc.live.routes().owner(&node.id);
+                    problems
+                        .entry(owner.to_owned())
+                        .or_insert_with(|| super::problem(message));
+                }
+            }
+            lender.report(|report| report.problems = problems);
+        }
+        let pending_report = report_later.then(|| report_due.saturating_duration_since(now));
+        let wait = room
+            .into_iter()
+            .chain(developing)
+            .chain(pending_report)
+            .min();
         let job = if let Some(job) = later.pop_front() {
             job
         } else if let Some(wait) = wait {
@@ -2230,6 +2313,9 @@ impl Worker {
         fleet.on_change(move || drop(news.unbounded_send(Reply::Lent)));
         if let Some(file) = file.as_ref().filter(|_| !cfg!(test)) {
             fleet.open(&file.path);
+            if let Some(workspace) = revision.workspace() {
+                fleet.saved(&workspace.graph);
+            }
         }
         clock.fleet = Some(fleet.clone());
         clock.windows = windows.clone();

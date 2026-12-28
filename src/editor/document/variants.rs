@@ -195,6 +195,14 @@ impl Document {
             .collect()
     }
 
+    pub fn keep_untouched(&self, graph: &Graph, brought: &mut BTreeMap<String, String>) {
+        brought.retain(|id, _| {
+            self.brought
+                .get(id)
+                .is_none_or(|own| own.unit.untouched(graph))
+        });
+    }
+
     pub fn recall(&mut self, brought: BTreeMap<String, String>) {
         self.brought.clear();
         self.adopt(brought);

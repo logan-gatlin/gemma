@@ -20,7 +20,10 @@ pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
 pub(crate) use could::{Found, Open};
 pub use groups::{NodeGroup, Place, Routes, Share};
 pub use misfits::Misfits;
-pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, node_id};
+pub use sheet::{
+    Change, Entry, Film, Flaw, Form, Item, Items, LEAVING, ProjectNode, Resources, Setup, Sheet,
+    Spot, States, Variants, View, node_id,
+};
 pub(crate) use spread::{Level, Turn};
 
 pub const DEFAULT_TICKS: u32 = 120;
@@ -33,9 +36,14 @@ pub struct Graph {
     pub connections: Vec<Connection>,
     pub groups: Vec<NodeGroup>,
     pub channels: Vec<Channel>,
+    pub setups: Vec<Setup>,
 }
 
 impl Graph {
+    pub fn setup_id(&self) -> &str {
+        self.setups.first().map_or("", |s| &s.id)
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -49,6 +57,7 @@ impl Default for Graph {
             connections: Vec::new(),
             groups: Vec::new(),
             channels: Vec::new(),
+            setups: Vec::new(),
         }
     }
 }

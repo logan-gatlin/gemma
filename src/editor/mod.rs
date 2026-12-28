@@ -428,14 +428,25 @@ pub fn release() {
     sources::release();
 }
 
+fn problem(message: &str) -> String {
+    let line = message.lines().next().unwrap_or(message);
+    let line = line.trim().trim_start_matches("Error: ");
+    if line.chars().count() > 110 {
+        format!("{}…", line.chars().take(109).collect::<String>())
+    } else {
+        line.to_owned()
+    }
+}
+
 pub fn project_root() -> std::path::PathBuf {
     sources::Paths::local().root
 }
 
 pub fn load_project(
     file: std::path::PathBuf,
+    setup: Option<&str>,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf, gemma::Graph), String> {
-    let (file, paths, workspace) = workspace::Workspace::project(file)?;
+    let (file, paths, workspace) = workspace::Workspace::project(file, setup)?;
     if let Err(error) = gemma::Project::restore(&paths.root) {
         eprintln!("{error}");
     }
@@ -1131,6 +1142,7 @@ impl Editor {
             snapshot,
             added,
             placed,
+            switched,
             channel,
             port,
             error,
@@ -1144,7 +1156,7 @@ impl Editor {
                 split = Some((id.clone(), self.worker.snapshot.graph.connections.clone()));
             }
             self.follow_ports(&snapshot.graph);
-            if restored.is_none() && landing.is_none() {
+            if restored.is_none() && landing.is_none() && switched.is_none() {
                 self.cable_edit(snapshot, error.is_none());
                 self.seat_cable(seated.as_deref());
                 dissolved = self.dissolved(snapshot);
@@ -1190,6 +1202,11 @@ impl Editor {
                 }
             {
                 self.cancel_wire();
+            }
+            if let Some(layout) = switched {
+                *self.positions = layout.places();
+                self.controls.closed = layout.sockets();
+                *self.order = layout.stack().to_vec();
             }
             if let Some(pasted) = &mut pasted {
                 self.add_layout(std::mem::take(&mut pasted.layout));

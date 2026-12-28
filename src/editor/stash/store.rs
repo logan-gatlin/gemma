@@ -201,7 +201,9 @@ impl Saved {
             Ok(setup) => {
                 let graph = &setup.workspace.graph;
                 saved.kind = setup.kind().map(str::to_owned);
-                let kinds = graph.nodes.iter().map(|node| node.kind.clone());
+                let kinds = graph
+                    .project()
+                    .filter_map(|entry| entry.kind.map(str::to_owned));
                 saved.kinds = kinds.collect();
                 (saved.cards, saved.guests) = cards(graph, &setup.main, &setup.workspace);
                 saved.about = setup.description;

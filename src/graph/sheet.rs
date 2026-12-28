@@ -1,8 +1,14 @@
+mod project;
+pub use project::{Entry, ProjectNode, Resources};
+mod setups;
+pub use setups::Setup;
+mod variants;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt,
     path::PathBuf,
 };
+pub use variants::{Change, Variants};
 
 use indexmap::IndexMap;
 use serde::{
@@ -53,6 +59,7 @@ pub struct Sheet {
     pub order: Vec<String>,
     pub closed: BTreeMap<String, Vec<String>>,
     pub brought: BTreeMap<String, String>,
+    pub resources: BTreeMap<String, Resources>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -134,6 +141,8 @@ struct Page {
     view: Option<View>,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     channels: IndexMap<String, Channel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    setups: Vec<Setup>,
     nodes: Items,
 }
 
@@ -156,6 +165,8 @@ pub struct Item {
     pub outputs: Option<Inputs>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Resources>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub closed: Vec<String>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
@@ -182,6 +193,8 @@ pub struct Item {
     pub independent: Option<bool>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
+    pub variants: Option<std::sync::Arc<Variants>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -504,6 +517,7 @@ impl Opening {
                 ("ends", !grouped && item.ends.is_some()),
                 ("independent", !grouped && item.independent.is_some()),
                 ("identity", !grouped && item.identity.is_some()),
+                ("variants", !grouped && item.variants.is_some()),
             ] {
                 if stray {
                     return flaw(&[word], format!("unknown field `{word}`"));
@@ -511,6 +525,24 @@ impl Opening {
             }
             if !grouped && item.kind.is_none() {
                 return flaw(&[], format!("{id:?} has neither a kind nor nodes"));
+            }
+            if let Some(variants) = &item.variants {
+                if variants.others.is_empty()
+                    || variants.others.contains_key(&variants.active)
+                    || variants.names().any(|name| is_blank(name))
+                {
+                    return flaw(&["variants"], "Give each variant a different name.".into());
+                }
+                if let Some(name) = variants
+                    .choices
+                    .values()
+                    .find(|name| **name != variants.active && !variants.others.contains_key(*name))
+                {
+                    return flaw(
+                        &["variants", "choices"],
+                        format!("There is no variant named “{name}”."),
+                    );
+                }
             }
             for (word, name) in [("kind", &item.kind), ("name", &item.name)] {
                 if name.as_deref().is_some_and(is_blank) {
@@ -562,6 +594,7 @@ impl Opening {
                 let group = NodeGroup {
                     independent: item.independent.unwrap_or_default(),
                     identity: item.identity,
+                    variants: item.variants,
                     name: item.name.unwrap_or_else(|| id.clone()),
                     members: vec![],
                     inputs,
@@ -580,6 +613,9 @@ impl Opening {
                 self.sheet.graph.groups.push(group);
                 self.sheet.graph.groups[at].members = self.take(nodes, Some(&id))?;
             } else {
+                if let Some(resources) = item.resources {
+                    self.sheet.resources.insert(id.clone(), resources);
+                }
                 self.sheet.graph.nodes.push(Node {
                     id,
                     kind: item.kind.unwrap_or_default(),
@@ -733,6 +769,16 @@ impl Page {
         if let Some(name) = self.channels.keys().find(|name| is_blank(name)) {
             return Err(Flaw::new(&["channels", name], NAMELESS));
         }
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        for setup in &self.setups {
+            if is_blank(&setup.name) || !ids.insert(&setup.id) || !names.insert(&setup.name) {
+                return Err(Flaw::new(
+                    &["setups"],
+                    "Each setup needs its own name and id.",
+                ));
+            }
+        }
         let channels = self.channels.into_iter();
         let channels = channels.map(|(name, channel)| Channel { name, ..channel });
         let mut opening = Opening {
@@ -748,6 +794,7 @@ impl Page {
                 graph: Graph {
                     ticks,
                     channels: channels.collect(),
+                    setups: self.setups,
                     ..Graph::default()
                 },
                 ..Sheet::default()
@@ -755,6 +802,24 @@ impl Page {
             ..Opening::default()
         };
         opening.take(self.nodes, None)?;
+        let mut identities = HashSet::new();
+        let mut cards = HashSet::new();
+        for entry in opening.sheet.graph.project() {
+            if !cards.insert(entry.id) {
+                return Err(Flaw::new(
+                    &["nodes", entry.id],
+                    format!("a second node {:?}", entry.id),
+                ));
+            }
+            if let Some(identity) = entry.identity
+                && (is_blank(identity) || !identities.insert(identity))
+            {
+                return Err(Flaw::new(
+                    &["nodes", entry.id],
+                    "Each independent group needs its own identity.",
+                ));
+            }
+        }
         opening.close(form)
     }
 }
@@ -790,6 +855,7 @@ impl Sheet {
             ticks: Some(self.graph.ticks).filter(|ticks| *ticks != DEFAULT_TICKS),
             view: self.view.clone(),
             channels: self.channels(),
+            setups: self.graph.setups.clone(),
             nodes: self.nodes(),
         }
     }
@@ -858,6 +924,7 @@ impl Sheet {
                     }
                     inputs.sort_by(|a, _, b, _| numbered(a).cmp(&numbered(b)));
                     item.kind = Some(node.kind.clone());
+                    item.resources = self.resources.get(id).cloned();
                     item.name.clone_from(&node.name);
                     item.settings = Some(node.config.clone()).filter(|own| !own.is_empty());
                     item.inputs = inputs;
@@ -874,6 +941,7 @@ impl Sheet {
                     item.name = Some(group.name.clone());
                     item.independent = group.independent.then_some(true);
                     item.identity.clone_from(&group.identity);
+                    item.variants.clone_from(&group.variants);
                     item.inputs = ports(&group.inputs, &mut inputs);
                     let leaving = ports(&group.outputs, &mut leaving);
                     item.outputs = Some(leaving).filter(|leaving| !leaving.is_empty());
@@ -992,11 +1060,11 @@ impl<'de> Deserialize<'de> for Graph {
 
 impl Graph {
     pub fn belong(&mut self, package: &str) {
-        for node in &mut self.nodes {
+        self.update_project(|node| {
             if !node.kind.contains('#') {
-                node.kind = format!("{package}#{}", node.kind);
+                *node.kind = format!("{package}#{}", node.kind);
             }
-        }
+        });
     }
 
     pub fn same(&self, other: &Self) -> bool {

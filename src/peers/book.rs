@@ -3,6 +3,7 @@ use crate::editor::{memory, remembered, revise};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     net::SocketAddr,
 };
 
@@ -27,18 +28,14 @@ impl Claim {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Assignment {
-    pub identity: String,
-    pub key: Key,
-}
+pub type Assignments = BTreeMap<String, BTreeMap<String, Key>>;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Book {
     pub identities: BTreeMap<String, String>,
     pub machines: BTreeMap<Key, Machine>,
-    pub given: BTreeMap<String, BTreeMap<String, Assignment>>,
+    pub given: BTreeMap<String, Assignments>,
     pub owed: BTreeMap<Key, BTreeMap<String, Claim>>,
 }
 
@@ -56,6 +53,16 @@ impl Book {
 
     pub fn change(change: impl FnOnce(&mut Self)) -> Result<(), String> {
         let file = memory(MACHINES).ok_or("There is no folder for computer settings.")?;
+        let failure =
+            |error: std::io::Error| format!("The computer settings could not be saved. {error}");
+        fs::create_dir_all(file.parent().unwrap()).map_err(failure)?;
+        let writing = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(file.with_extension("lock"))
+            .map_err(failure)?;
+        writing.lock().map_err(failure)?;
         revise(&file, |book: &mut Self| {
             change(book);
             book.given.retain(|_, given| !given.is_empty());
@@ -64,7 +71,7 @@ impl Book {
             });
             book.owed.retain(|_, owed| !owed.is_empty());
         })
-        .map_err(|error| format!("The computer settings could not be saved. {error}"))
+        .map_err(failure)
     }
 
     pub fn owes(&self, project: &str) -> impl Iterator<Item = (Key, &Claim)> {
