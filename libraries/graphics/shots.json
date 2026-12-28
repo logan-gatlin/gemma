@@ -640,6 +640,99 @@
       }
     }
   },
+  "trace": {
+    "nodes": {
+      "flower": {
+        "kind": "shader",
+        "settings": {
+          "source": "fn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let turn = atan2(p.y, p.x);\n  let edge = 0.24 + 0.1 * cos(5 * turn + 1.6);\n  var cover = saturate((edge - length(p)) * size.y);\n  cover = max(cover, saturate((0.03 - distance(p, vec2f(0.55, -0.25))) * size.y));\n  cover = max(cover, saturate((0.05 - max(abs(p.x + 0.55), abs(p.y - 0.2))) * size.y));\n  return vec4f(vec3f(1, 0.55, 0.2) * cover, cover);\n}"
+        }
+      },
+      "ring": {
+        "kind": "shader",
+        "settings": {
+          "source": "fn draw(at: vec2f) -> vec4f {\n  let p = at - 0.5 * size;\n  let edge = abs(length(p) - 200) - 90;\n  return vec4f(vec3f(saturate(0.5 - edge)), 1);\n}",
+          "size": [1280, 720]
+        }
+      }
+    },
+    "opacity": { "inputs": { "image": "flower.image" } },
+    "mask": { "inputs": { "image": "ring.image" } },
+    "picture": {
+      "inputs": { "image": "hills.image" },
+      "settings": { "threshold": 0.62 },
+      "nodes": {
+        "hills": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn hash(p: vec2f) -> f32 {\n  let a = fract(p.xyx * 0.1031);\n  let b = a + dot(a, a.yzx + 33.33);\n  return fract((b.x + b.y) * b.z);\n}\nfn soft(p: vec2f) -> f32 {\n  let i = floor(p);\n  let f = smoothstep(vec2f(0), vec2f(1), fract(p));\n  return mix(mix(hash(i), hash(i + vec2f(1, 0)), f.x), mix(hash(i + vec2f(0, 1)), hash(i + 1), f.x), f.y);\n}\nfn hills(x: f32) -> f32 { return 0.5 * soft(vec2f(x, 3)) + 0.3 * soft(vec2f(2.3 * x, 8)) + 0.06 * soft(vec2f(19 * x, 5)); }\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let sun = distance(p, vec2f(0.42, -0.2));\n  var c = mix(vec3f(0.42, 0.55, 0.7), vec3f(0.86, 0.74, 0.62), smoothstep(-0.5, 0.15, p.y));\n  c += vec3f(0.2, 0.16, 0.1) * smoothstep(0.5, 0.85, soft(p * vec2f(3, 11)) * 0.7 + soft(p * vec2f(9, 30)) * 0.3);\n  c = mix(c + 0.3 * exp(-7 * sun), vec3f(1, 0.97, 0.88), smoothstep(0.066, 0.06, sun));\n  for (var i = 0; i < 4; i++) {\n    let k = f32(i);\n    let top = 0.24 + 0.1 * k - 0.32 * hills(p.x * (1.4 + 0.7 * k) + 7 * k);\n    let near = (k + 1) / 4;\n    let green = mix(vec3f(0.36, 0.47, 0.33), vec3f(0.42, 0.44, 0.24), soft(p * 14)) * (0.72 + 0.5 * soft(p * vec2f(60, 90)));\n    c = mix(c, mix(vec3f(0.6, 0.62, 0.66), green, 0.25 + 0.7 * near), smoothstep(0, 0.004, p.y - top));\n  }\n  let q = p - vec2f(-0.3, 0.17);\n  if (abs(q.x) < 0.13 && abs(q.y) < 0.075) {\n    c = vec3f(0.62, 0.24, 0.2) * (0.86 + 0.14 * step(0.12, fract(q.y * 60)));\n    if (all(abs(vec2f(abs(q.x) - 0.065, q.y + 0.012) / vec2f(0.022, 0.026)) < vec2f(1))) { c = vec3f(0.95, 0.85, 0.55); }\n    if (abs(q.x) < 0.02 && q.y > -0.03) { c = vec3f(0.2, 0.17, 0.17); }\n  }\n  if (q.y < -0.07 && q.y > -0.15 + abs(q.x) * 0.52) { c = vec3f(0.26, 0.25, 0.29); }\n  let trunk = p - vec2f(0.33, 0.1);\n  let crown = length(trunk * vec2f(1, 0.85) + 0.035 * vec2f(soft(p * 28), soft(p * 31 + 4)));\n  if (crown < 0.15 || (abs(trunk.x) < 0.012 && trunk.y > 0 && trunk.y < 0.3)) { c = mix(vec3f(0.13, 0.17, 0.14), vec3f(0.3, 0.36, 0.2), soft(p * 45) * smoothstep(0.12, -0.12, trunk.x + trunk.y)); }\n  return vec4f(c, 1);\n}"
+          }
+        }
+      }
+    },
+    "letters": {
+      "inputs": { "image": "cel.image" },
+      "nodes": {
+        "cel": { "kind": "cel", "inputs": { "drawing0": "text.drawing" }, "settings": { "size": [960, 540] } },
+        "text": { "kind": "text-layout", "settings": { "text": "Rag &\nBone", "size": 230, "weight": "Bold" } }
+      }
+    },
+    "crisp": {
+      "inputs": { "image": "crisp.image" },
+      "nodes": {
+        "crisp": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  let p = at - 0.5 * size;\n  let q = vec2f(0.9 * p.x + 0.436 * p.y, 0.9 * p.y - 0.436 * p.x);\n  let inside = all(abs(q) < vec2f(36, 20)) && length(q) > 9;\n  return vec4f(vec3f(select(0.0, 1.0, inside)), 1);\n}",
+            "size": [128, 72]
+          }
+        }
+      }
+    },
+    "tall": {
+      "inputs": { "image": "tall.image" },
+      "nodes": {
+        "tall": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let turn = atan2(p.y, p.x);\n  let edge = 0.24 + 0.1 * cos(5 * turn + 1.6);\n  var cover = saturate((edge - length(p)) * size.y);\n  cover = max(cover, saturate((0.03 - distance(p, vec2f(0.55, -0.25))) * size.y));\n  cover = max(cover, saturate((0.05 - max(abs(p.x + 0.55), abs(p.y - 0.2))) * size.y));\n  return vec4f(vec3f(1, 0.55, 0.2) * cover, cover);\n}",
+            "size": [400, 900]
+          }
+        }
+      }
+    },
+    "none": {
+      "inputs": { "image": "cel.image" },
+      "nodes": { "cel": { "kind": "cel", "settings": { "size": [960, 540] } } }
+    },
+    "wired": {
+      "inputs": { "image": "hills.image", "threshold": "threshold.value" },
+      "nodes": {
+        "hills": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn hash(p: vec2f) -> f32 {\n  let a = fract(p.xyx * 0.1031);\n  let b = a + dot(a, a.yzx + 33.33);\n  return fract((b.x + b.y) * b.z);\n}\nfn soft(p: vec2f) -> f32 {\n  let i = floor(p);\n  let f = smoothstep(vec2f(0), vec2f(1), fract(p));\n  return mix(mix(hash(i), hash(i + vec2f(1, 0)), f.x), mix(hash(i + vec2f(0, 1)), hash(i + 1), f.x), f.y);\n}\nfn hills(x: f32) -> f32 { return 0.5 * soft(vec2f(x, 3)) + 0.3 * soft(vec2f(2.3 * x, 8)) + 0.06 * soft(vec2f(19 * x, 5)); }\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let sun = distance(p, vec2f(0.42, -0.2));\n  var c = mix(vec3f(0.42, 0.55, 0.7), vec3f(0.86, 0.74, 0.62), smoothstep(-0.5, 0.15, p.y));\n  c += vec3f(0.2, 0.16, 0.1) * smoothstep(0.5, 0.85, soft(p * vec2f(3, 11)) * 0.7 + soft(p * vec2f(9, 30)) * 0.3);\n  c = mix(c + 0.3 * exp(-7 * sun), vec3f(1, 0.97, 0.88), smoothstep(0.066, 0.06, sun));\n  for (var i = 0; i < 4; i++) {\n    let k = f32(i);\n    let top = 0.24 + 0.1 * k - 0.32 * hills(p.x * (1.4 + 0.7 * k) + 7 * k);\n    let near = (k + 1) / 4;\n    let green = mix(vec3f(0.36, 0.47, 0.33), vec3f(0.42, 0.44, 0.24), soft(p * 14)) * (0.72 + 0.5 * soft(p * vec2f(60, 90)));\n    c = mix(c, mix(vec3f(0.6, 0.62, 0.66), green, 0.25 + 0.7 * near), smoothstep(0, 0.004, p.y - top));\n  }\n  let q = p - vec2f(-0.3, 0.17);\n  if (abs(q.x) < 0.13 && abs(q.y) < 0.075) {\n    c = vec3f(0.62, 0.24, 0.2) * (0.86 + 0.14 * step(0.12, fract(q.y * 60)));\n    if (all(abs(vec2f(abs(q.x) - 0.065, q.y + 0.012) / vec2f(0.022, 0.026)) < vec2f(1))) { c = vec3f(0.95, 0.85, 0.55); }\n    if (abs(q.x) < 0.02 && q.y > -0.03) { c = vec3f(0.2, 0.17, 0.17); }\n  }\n  if (q.y < -0.07 && q.y > -0.15 + abs(q.x) * 0.52) { c = vec3f(0.26, 0.25, 0.29); }\n  let trunk = p - vec2f(0.33, 0.1);\n  let crown = length(trunk * vec2f(1, 0.85) + 0.035 * vec2f(soft(p * 28), soft(p * 31 + 4)));\n  if (crown < 0.15 || (abs(trunk.x) < 0.012 && trunk.y > 0 && trunk.y < 0.3)) { c = mix(vec3f(0.13, 0.17, 0.14), vec3f(0.3, 0.36, 0.2), soft(p * 45) * smoothstep(0.12, -0.12, trunk.x + trunk.y)); }\n  return vec4f(c, 1);\n}"
+          }
+        },
+        "threshold": { "kind": "@gemma/basics#number", "settings": { "value": 0.45 } }
+      }
+    },
+    "silent": { "settings": { "threshold": 0.3 } },
+    "waiting": {
+      "inputs": { "image": "flower.image", "threshold": "math.result" },
+      "nodes": { "math": { "kind": "@gemma/math#math" } }
+    },
+    "large": {
+      "inputs": { "image": "large.image" },
+      "error": "This picture has more than 64 megapixels",
+      "nodes": {
+        "large": {
+          "kind": "shader",
+          "settings": { "source": "fn draw(at: vec2f) -> vec4f { return vec4f(1); }", "size": [8192, 8200] }
+        }
+      }
+    }
+  },
   "paint": {
     "outline": {
       "inputs": { "path": "shape.path" },

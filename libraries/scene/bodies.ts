@@ -5,7 +5,7 @@ import { columnOf } from "./internal.ts";
 import { copiesAt, geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { breadth, namedDots } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { anglesOf, isTable, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
+import { anglesOf, axesOf, isTable, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
 import { row } from "./on-card.ts";
 import { product, rowOf, rowsOf, still, transformAt } from "./recipe.ts";
 import { objects as bodies, sizesOf, type Lines, type Thing, type Wired } from "./shapes.ts";
@@ -157,13 +157,6 @@ export function reformed(old: Asked | null, now: Asked, from: Int32Array) {
   });
 }
 
-function turned(body: ArrayLike<number>, at: number, way: Float64Array) {
-  const x = body[at + 3], y = body[at + 4], z = body[at + 5], w = body[at + 6];
-  way[0] = 1 - 2 * (y * y + z * z), way[1] = 2 * (x * y + w * z), way[2] = 2 * (x * z - w * y);
-  way[3] = 2 * (x * y - w * z), way[4] = 1 - 2 * (x * x + z * z), way[5] = 2 * (y * z + w * x);
-  way[6] = 2 * (x * z + w * y), way[7] = 2 * (y * z - w * x), way[8] = 1 - 2 * (x * x + y * y);
-}
-
 export function placed({ things, parts, count, seats, order, asked, looks }: Gathered, body: ArrayLike<number>, id: Float64Array) {
   const { stretch } = bodiesOf(asked), position = new Float64Array(3 * count), rotation = new Float64Array(3 * count), way = new Float64Array(9);
   const all = new Float64Array(row * count);
@@ -172,7 +165,7 @@ export function placed({ things, parts, count, seats, order, asked, looks }: Gat
     if (!part.dots) all.set(part.rows, row * i);
     for (const end = i + part.count; i < end; i++) {
       const at = wide * i, to = row * i, own = 9 * i;
-      turned(body, at, way);
+      axesOf(body, at + 3, way);
       for (let n = 0; n < 3; n++) {
         position[3 * i + n] = all[to + 12 + n] = body[at + n];
         for (let k = 0; k < 3; k++) all[to + 4 * k + n] = way[n] * stretch[own + 3 * k] + way[3 + n] * stretch[own + 3 * k + 1] + way[6 + n] * stretch[own + 3 * k + 2];

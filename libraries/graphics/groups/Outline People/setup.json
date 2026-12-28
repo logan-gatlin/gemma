@@ -1,0 +1,77 @@
+{
+  "main": "outline-people",
+  "description": "Draw a line around the people in a picture, on a clear picture of the same size",
+  "tags": ["silhouette", "contour", "body", "person", "dancer", "neon", "glow", "sticker", "line art", "rotoscope", "camera", "live", "trace", "mask"],
+  "nodes": {
+    "outline-people": {
+      "name": "Outline People",
+      "independent": true,
+      "inputs": {
+        "Image": null
+      },
+      "outputs": {
+        "Image": "cel.image"
+      },
+      "ends": [
+        [-440, 220],
+        [2990, 220]
+      ],
+      "nodes": {
+        "track": {
+          "kind": "track-body",
+          "at": [0, 0],
+          "settings": {
+            "count": 4
+          },
+          "inputs": {
+            "image": "in.Image"
+          }
+        },
+        "blur": {
+          "kind": "blur",
+          "at": [560, 0],
+          "settings": {
+            "radius": 6
+          },
+          "inputs": {
+            "image": "track.mask"
+          }
+        },
+        "trace": {
+          "kind": "trace",
+          "at": [1120, 0],
+          "inputs": {
+            "image": "blur.image"
+          }
+        },
+        "paint": {
+          "kind": "paint",
+          "at": [1680, 0],
+          "settings": {
+            "thickness": 10,
+            "stroke": [1, 0.98, 0.95],
+            "join": "Round"
+          },
+          "inputs": {
+            "path": "trace.path"
+          }
+        },
+        "size": {
+          "kind": "image-size",
+          "at": [1680, 560],
+          "inputs": {
+            "image": "in.Image"
+          }
+        },
+        "cel": {
+          "kind": "cel",
+          "at": [2430, 0],
+          "inputs": {
+            "drawing0": "paint.drawing",
+            "size": "size.size"
+          }
+        }
+      }
+    }
+  }
+}

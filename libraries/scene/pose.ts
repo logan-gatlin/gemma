@@ -1,7 +1,6 @@
 import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Numbers, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
-import { canvas, column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
+import { column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
 import { clamp, lengthOf, memo, mustMatch, plural, rangeOf, raw, spaces, vectors } from "@gemma/core/internal.ts";
-import { rgba } from "@gemma/graphics/stops.ts";
 import { fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
@@ -16,6 +15,7 @@ import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, 
 import { height, portrait, width } from "./portrait.ts";
 import { isShare, picked, posedOnCard } from "./posed.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
+import { bars, strip } from "./strip.ts";
 
 type Piece = ValueOf<typeof piece>;
 type Item = Drawing | Piece;
@@ -28,8 +28,8 @@ interface Setting extends Look { readonly strength: Strength; readonly items: It
 type Moved = Settled | readonly (Item | null)[];
 interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
 interface Known { key: string | null; drawing: Drawing | null; piece: Piece | null; made: Piece | null }
-const { ceil, floor, log2, max, min } = Math;
-const wide = 254, bars = 120, sheet = { width, height };
+const { ceil, log2, max, min } = Math;
+const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
 const drawingsOf = (given: Items) => ("layers" in given ? [given] : given) as readonly (Item | null)[];
@@ -102,21 +102,6 @@ function stage(from: readonly Piece[], by: Change) {
   }));
   const back = min(64, 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1))));
   return { boxes, at: gp.view(sheet, at.scale / travel("back", steady(back, old => old >= back)), at.center) };
-}
-
-function strip(values: readonly (Color | number | null)[]) {
-  return canvas(wide, 30, p => {
-    p.rect(0, 0, wide, 30, "glass");
-    const top = values.reduce<number>((top, n) => typeof n === "number" ? max(top, n) : top, 1);
-    const count = min(values.length, bars), step = (wide - 16) / count;
-    for (let i = 0; i < count; i++) {
-      const value = values[floor(i * values.length / count)], x = 8 + i * step;
-      if (typeof value === "number") {
-        const h = max(1, 20 * max(0, value) / top);
-        p.rect(x, 25 - h, step - min(1.4, step * 0.3), h, "cable");
-      } else if (value) p.rect(x, 6, step + (i < count - 1 ? 0.3 : 0), 18, rgba(value));
-    }
-  });
 }
 
 function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean, initial: Look["move"] | null) {
@@ -233,9 +218,9 @@ export default node({
     return plate(row(
       column(
         readout(told, { color: "cable" }).width(wide).ports({ input: "items" }),
-        strength === null || typeof strength === "number" ? field("strength") : strip(strength).ports({ input: "strength" }),
+        strength === null || typeof strength === "number" ? field("strength") : strip(wide, strength).ports({ input: "strength" }),
         vector("move", 1), field("rotation", { step: 1 }), vector("scale", 0.01),
-        several(color) ? strip(color).ports({ input: "color" }) : field("color"), field("opacity"),
+        several(color) ? strip(wide, color).ports({ input: "color" }) : field("color"), field("opacity"),
       ), view,
     ));
   },

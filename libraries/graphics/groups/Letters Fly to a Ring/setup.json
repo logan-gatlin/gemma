@@ -1,0 +1,85 @@
+{
+  "main": "letters-fly-to-a-ring",
+  "description": "Let the letters of a text leave their line one after another, meet in a ring and fly back",
+  "tags": [
+    "circle",
+    "round",
+    "line to circle",
+    "there and back",
+    "morph",
+    "transition",
+    "loop",
+    "letters",
+    "kinetic",
+    "typography",
+    "title",
+    "animation",
+    "stagger"
+  ],
+  "nodes": {
+    "letters-fly-to-a-ring": {
+      "name": "Letters Fly to a Ring",
+      "inputs": { "Text": null, "Size": null, "Radius": null, "Time": null },
+      "outputs": { "Drawing": "instance.copies" },
+      "ends": [[-420, 240], [4460, 160]],
+      "nodes": {
+        "letters": {
+          "kind": "text-layout",
+          "at": [0, 0],
+          "inputs": { "text": "in.Text", "size": "in.Size" },
+          "settings": { "text": "MERRY-GO-ROUND", "size": 100 }
+        },
+        "order": {
+          "kind": "@gemma/data#pick",
+          "at": [780, 520],
+          "inputs": { "data": "letters.textPieces" },
+          "settings": {
+            "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }]
+          }
+        },
+        "clockwise": {
+          "kind": "@gemma/basics#sort",
+          "at": [1330, 400],
+          "inputs": { "list": "letters.textPieces", "by": "order.order" },
+          "settings": { "way": "Falling" }
+        },
+        "ring": {
+          "kind": "@gemma/scene#distribute",
+          "at": [780, 960],
+          "inputs": { "items": "letters.textPieces", "radius": "in.Radius" },
+          "settings": { "layout": "Ring", "radius": 240, "rotation": -90 }
+        },
+        "stagger": {
+          "kind": "@gemma/motion#stagger",
+          "at": [1850, -330],
+          "inputs": { "list": "clockwise.sorted", "time": "in.Time" },
+          "settings": { "delay": 0.05, "each": 3.4 }
+        },
+        "trip": {
+          "kind": "@gemma/motion#curve",
+          "at": [2690, -330],
+          "inputs": { "progress": "stagger.progress" },
+          "settings": {
+            "keys": [
+              { "at": 0, "value": 0, "shape": "Bezier" },
+              { "at": 0.35, "value": 1, "shape": "Bezier" },
+              { "at": 0.65, "value": 1, "shape": "Bezier" },
+              { "at": 1, "value": 0, "shape": "Bezier" }
+            ]
+          }
+        },
+        "flight": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [3310, 340],
+          "inputs": { "progress": "trip.value", "toLow": "clockwise.sorted", "toHigh": "ring.places" }
+        },
+        "instance": {
+          "kind": "@gemma/scene#instance",
+          "at": [3880, 0],
+          "inputs": { "original": "clockwise.sorted", "places": "flight.result" }
+        }
+      },
+      "at": [0, 0]
+    }
+  }
+}

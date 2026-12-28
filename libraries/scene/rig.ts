@@ -76,12 +76,11 @@ const placementOf = (ways: Float64Array, node: number): Transform<3> => {
   return { x: at(0), y: at(3), z: at(6), origin: at(9) };
 };
 
-function turned(a: Numbers, b: Numbers, share: number) {
-  let near = a.reduce((sum, n, k) => sum + n * b[k], 0);
-  const side = near < 0 ? -1 : 1;
-  near = min(1, near * side);
-  const angle = acos(near), long = sin(angle), [u, v] = long > 1e-4 ? [sin((1 - share) * angle) / long, sin(share * angle) / long] : [1 - share, share];
-  return a.map((n, k) => u * n + v * side * b[k]);
+export function turned<T extends Rows>(a: ArrayLike<number>, b: ArrayLike<number>, share: number, out: T) {
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], side = dot < -1e-6 ? -1 : 1, angle = acos(min(1, dot * side)), long = sin(angle);
+  const u = long > 1e-4 ? sin((1 - share) * angle) / long : 1 - share, v = side * (long > 1e-4 ? sin(share * angle) / long : share);
+  for (let k = 0; k < 4; k++) out[k] = u * a[k] + v * b[k];
+  return out;
 }
 
 function valueAt({ times, values, width, mode, path }: Channel & { readonly times: Float64Array; readonly values: Float64Array }, at: number) {
@@ -97,7 +96,7 @@ function valueAt({ times, values, width, mode, path }: Channel & { readonly time
   }
   if (modes[mode] === "STEP") return read(low);
   const long = times[high] - times[low], t = (at - times[low]) / long, a = read(low), b = read(high);
-  if (!cubic) return names[path] === "rotation" ? turned(a, b, t) : a.map((n, k) => n + (b[k] - n) * t);
+  if (!cubic) return names[path] === "rotation" ? turned(a, b, t, [0, 0, 0, 0]) : a.map((n, k) => n + (b[k] - n) * t);
   const leave = read(low, 2), arrive = read(high, 0), s = t * t, c = s * t;
   return a.map((n, k) => (2 * c - 3 * s + 1) * n + (c - 2 * s + t) * long * leave[k] + (3 * s - 2 * c) * b[k] + (c - s) * long * arrive[k]);
 }

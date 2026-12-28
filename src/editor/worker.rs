@@ -5033,7 +5033,9 @@ mod tests {
         let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         copy_program(&root);
         let copy = crate::editor::packages::copy_package;
-        for name in ["basics", "core", "math", "ui"] {
+        for name in [
+            "basics", "core", "graphics", "math", "motion", "scene", "ui",
+        ] {
             let place = Path::new("libraries").join(name);
             copy(&here.join(&place), &root.join(place)).unwrap();
         }

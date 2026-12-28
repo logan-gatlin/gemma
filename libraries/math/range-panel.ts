@@ -27,7 +27,17 @@ type End = readonly [name: string, value: unknown];
 type Share = number | null | undefined;
 const end = ([name, value]: End) => (isSound(value) ? readout(value).ports({ input: name }) : field(name)).width(width - dial - 7).height(band).fontSize(17);
 
-export function rangePanel([input, value]: End, first: End, last: End, [output, result, error]: readonly [string, unknown, (string | null)?], part: Share, given?: Share) {
+export function passage([input, value]: End, [output, result, error]: readonly [string, unknown, (string | null)?], wide = width) {
+  return canvas(wide, 40, p => {
+    p.rect(0, 0, wide, 40, "glass");
+    if (error) return void p.show(error, 8, 0, wide - 16, 40, { color: "fault", size: 14 });
+    p.show(value, 10, 4, 92, 32, { size: 17, align: "start" });
+    p.path("M110 20h14m-5-5l5 5-5 5", { stroke: "quiet", width: 1.6 });
+    p.show(result, 132, 4, wide - 142, 32, { size: 19, align: "end" });
+  }).ports({ input, output });
+}
+
+export function rangePanel(from: End, first: End, last: End, to: readonly [string, unknown, (string | null)?], part: Share, given?: Share) {
   const stops = given !== undefined;
   const rail = canvas(dial, height, p => {
     p.rect(0, 0, dial, height, "hole");
@@ -63,13 +73,7 @@ export function rangePanel([input, value]: End, first: End, last: End, [output, 
     if (part != null) needle(part, 1);
   });
   return plate(
-    canvas(width, 40, p => {
-      p.rect(0, 0, width, 40, "glass");
-      if (error) return void p.show(error, 8, 0, width - 16, 40, { color: "fault", size: 14 });
-      p.show(value, 10, 4, 92, 32, { size: 17, align: "start" });
-      p.path("M110 20h14m-5-5l5 5-5 5", { stroke: "quiet", width: 1.6 });
-      p.show(result, width - 102, 4, 92, 32, { size: 19, align: "end" });
-    }).ports({ input, output }),
+    passage(from, to),
     row(column(end(first), end(last)).height(height).style({ justify_content: "SpaceBetween" }), rail),
   );
 }

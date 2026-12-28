@@ -3,27 +3,25 @@ import { atMost, memo } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { drawn as past, fits, floats, goOn, isColumn, ranged, type Column } from "@gemma/graphics/pass.ts";
-import { fading, looseness, middlesOf, snugOf, told, type Held } from "./dots.ts";
+import { fading, told, type Held } from "./dots.ts";
 import { columnOf } from "./internal.ts";
-import { measured, scaling } from "./laid.ts";
+import { boxIn, loosened, sizeIn } from "./laid.ts";
 import { boxings } from "./moved.ts";
-import { axes, group, run, settings, steps, threeOf } from "./on-card.ts";
-import { acting, changed, eachName, most, reach, seatsOf, upright, usable, type Change, type Name, type Settled } from "./places.ts";
+import { angles, axes, group, run, settings, steps, threeOf } from "./on-card.ts";
+import { acting, changed, eachName, most, reach, seatsOf, usable, type Change, type Name, type Settled } from "./places.ts";
 
-const { abs, hypot, max, min, PI, sqrt } = Math, slack = 4, own = threeOf("own", "3u * i");
+const { abs, hypot, max, min, sqrt } = Math, own = threeOf("own", "3u * i");
 const all = (made: string) => `  let made = ${made};
   for (var k = 0u; k < 3u; k++) { out[3u * i + k] = made[k]; }`;
 const posings: Readonly<Record<Name, string>> = {
   position: steps(["x", "y", "z"], ["own", "strength", "turns"], ["out"],
     all(`${own} + axes(or(${threeOf("turns", "3u * i")}, vec3f(0))) * (vec3f(settings.x, settings.y, settings.z) * strength[i])`), axes),
   rotation: steps(["x", "y", "z"], ["own", "strength"], ["out"], all(`turned(or(${own}, vec3f(0)), vec3f(settings.x, settings.y, settings.z) * strength[i], strength[i])`), `${axes}
+${angles}
 fn turned(was: vec3f, more: vec3f, share: f32) -> vec3f {
   if (share == 0) { return was; }
   if (all(was == vec3f(0))) { return more; }
-  let way = axes(was) * axes(more);
-  let level = length(vec2f(way[1].z, way[2].z));
-  let free = level > ${upright};
-  return vec3f(select(atan2(-way[2].y, way[1].y), atan2(way[1].z, way[2].z), free), atan2(-way[0].z, level), select(0.0, atan2(way[0].y, way[0].x), free)) * ${180 / PI};
+  return angles(axes(was) * axes(more));
 }`),
   scale: steps(["x", "y", "z"], ["own", "strength"], ["out"], `  let goal = vec3f(settings.x, settings.y, settings.z);
   let size = 1 + (goal - 1) * strength[i];
@@ -35,12 +33,13 @@ ${all(`${own} * select(max(size, vec3f(0)), size, goal < vec3f(0))`)}`),
   out[4u * i + 3u] = all;`),
   opacity: steps(["share", "y", "z"], ["own", "strength"], ["out"], "  out[i] = own[i] * saturate(1 + (settings.share - 1) * strength[i]);"),
 };
-const picking = `${settings(["count", "all", "y", "z"])}
+const picking = `${settings(["count", "all", "rows", "wide"])}
 @group(0) @binding(1) var<storage, read> strength: array<f32>;
 @group(0) @binding(2) var<storage, read_write> out: array<f32>;
 @compute @workgroup_size(${group})
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x < u32(settings.count)) { out[id.x] = strength[id.x * u32(settings.all) / u32(settings.count)]; }
+  let wide = u32(settings.wide);
+  if (id.x < u32(settings.count)) { out[id.x] = strength[id.x / wide * u32(settings.all) / u32(settings.rows) * wide + id.x % wide]; }
 }`;
 
 foresee(() => [...Object.values(posings), picking, ...boxings]);
@@ -58,12 +57,10 @@ export function posedOnCard(places: Settled, by: Change, strength: Column) {
   const { length } = places, columns = eachName((name): Held => columnOf(places, name)), sizes = Object.values(columns).map(({ length }) => length);
   if (!length || seatsOf(places) || !fits(length, ...sizes, ...sizes)) return null;
   const { position: move, rotation, scale, color, opacity } = by, active = acting(by), far = hypot(...move), made: Partial<Record<Name, Column>> = {};
-  const worn = (column: Held): column is Column => looseness(column) >= slack, size = worn(columns.scale) ? measured(columns.scale) : scaling(columns.scale, length);
-  const box = worn(columns.position) ? snugOf(places) : middlesOf(places);
+  const size = sizeIn(columns.scale, length), box = boxIn(places);
   if (size.longest * max(...scale.map(abs)) >= reach.scale || max(...box.flat().map(abs)) + far >= reach.position) return null;
   const change = (name: Name, numbers: Numbers, ...more: readonly Held[]) =>
     run(posings[name], length, numbers, [floats(columns[name]), strength, ...more.map(floats)], { out: columns[name].length }).out;
-  const loosened = (column: Held) => worn(column) ? 1 : looseness(column) + 1;
   if (active.position || !isColumn(columns.position)) {
     const level = isLevel(columns.rotation);
     made.position = told(change("position", move, columns.rotation), {
@@ -85,8 +82,8 @@ export function posedOnCard(places: Settled, by: Change, strength: Column) {
 
 interface Asked { readonly from: Column; readonly out: Column }
 const looks = past as { last?: { readonly asked: Asked; readonly told: Numbers } };
-export function picked(strength: Column, most: number): Numbers {
-  const count = min(strength.length, most), ask = (): Asked => ({ from: strength, out: run(picking, count, [strength.length, 0, 0], [strength], { out: count }).out });
+export function picked(strength: Column, most: number, wide = 1): Numbers {
+  const all = strength.length / wide, rows = min(all, most), ask = (): Asked => ({ from: strength, out: run(picking, rows * wide, [all, rows, wide], [strength], { out: rows * wide }).out });
   let { asked = ask(), told = [] } = looks.last ?? {};
   looks.last = undefined;
   if (asked.out.isRead) {

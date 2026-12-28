@@ -49,6 +49,7 @@ mod space;
 mod speed;
 mod tape;
 mod text;
+mod trace;
 mod tracking;
 mod trim_path;
 mod ui;

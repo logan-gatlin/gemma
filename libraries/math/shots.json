@@ -214,6 +214,73 @@
         "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
       }
     },
+    "places": {
+      "inputs": { "progress": "progress.value", "toLow": "grid.places", "toHigh": "ring.places" },
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+        "grid": { "kind": "@gemma/scene#distribute", "settings": { "count": 8, "rows": 5, "spacing": [60, 60] } },
+        "ring": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Ring", "count": 40, "radius": 260 } }
+      }
+    },
+    "letters": {
+      "inputs": { "progress": "stagger.progress", "toLow": "ring.places", "toHigh": "text-layout.textPieces" },
+      "nodes": {
+        "text-layout": { "kind": "@gemma/graphics#text-layout", "settings": { "text": "One word flies", "size": 80 } },
+        "ring": {
+          "kind": "@gemma/scene#distribute",
+          "inputs": { "items": "text-layout.textPieces" },
+          "settings": { "layout": "Ring", "radius": 260 }
+        },
+        "stagger": {
+          "kind": "@gemma/motion#stagger",
+          "inputs": { "time": "time.value", "list": "text-layout.textPieces" }
+        },
+        "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } }
+      }
+    },
+    "from-one-point": {
+      "inputs": { "progress": "progress.value", "toHigh": "distribute.places" },
+      "settings": { "toLow": [0, 300, 0] },
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
+        "distribute": { "kind": "@gemma/scene#distribute", "settings": { "count": 8, "rows": 8, "spacing": [60, 60] } }
+      }
+    },
+    "swarm": {
+      "inputs": { "progress": "falloff.weight", "toLow": "grid.places", "toHigh": "ring.places" },
+      "nodes": {
+        "falloff": {
+          "kind": "@gemma/motion#falloff",
+          "inputs": { "place": "grid.places" },
+          "settings": { "shape": "Circle", "reach": 100, "fadeWidth": 500 }
+        },
+        "grid": { "kind": "@gemma/scene#distribute", "settings": { "count": 200, "rows": 100, "spacing": [6, 6] } },
+        "ring": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Ring", "count": 20000, "radius": 500 } }
+      }
+    },
+    "vectors": {
+      "inputs": { "progress": "progress.value", "toHigh": "list.value" },
+      "settings": { "toLow": [-100, 20, 0] },
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in1": "x.value", "in2": "y.value", "in3": "x.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "x": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
+        "y": { "kind": "@gemma/basics#number", "settings": { "value": 90 } }
+      }
+    },
+    "unequal": {
+      "inputs": { "progress": "progress.value", "toLow": "grid.places", "toHigh": "ring.places" },
+      "error": "At 0 has 25 items, but At 1 has 40",
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+        "grid": { "kind": "@gemma/scene#distribute" },
+        "ring": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Ring", "count": 40, "radius": 260 } }
+      }
+    },
     "sound-and-number": {
       "inputs": { "progress": "progress.value", "toLow": "beat.sound" },
       "after": 0.008333333333333333,

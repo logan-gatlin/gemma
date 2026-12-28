@@ -45,26 +45,6 @@
           "inputs": { "guide": "area.path", "items": "letters.textPieces" },
           "settings": { "layout": "Scatter", "seed": 2 }
         },
-        "from": {
-          "kind": "@gemma/data#pick",
-          "inputs": { "data": "scatter.places" },
-          "settings": {
-            "picks": [
-              { "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 },
-              { "port": "y", "path": [true, "position", 1], "type": "number", "lists": 0 }
-            ]
-          }
-        },
-        "home": {
-          "kind": "@gemma/data#pick",
-          "inputs": { "data": "letters.textPieces" },
-          "settings": {
-            "picks": [
-              { "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 },
-              { "port": "y", "path": [true, "position", 1], "type": "number", "lists": 0 }
-            ]
-          }
-        },
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "list": "letters.textPieces", "time": "in.Time" },
@@ -80,18 +60,13 @@
             ]
           }
         },
-        "x": {
+        "flight": {
           "kind": "@gemma/math#linear-interpolate",
-          "inputs": { "progress": "ease.value", "toLow": "from.x", "toHigh": "home.x" }
-        },
-        "y": {
-          "kind": "@gemma/math#linear-interpolate",
-          "inputs": { "progress": "ease.value", "toLow": "from.y", "toHigh": "home.y" }
-        },
-        "place": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "x.result", "in1": "y.result" },
-          "settings": { "kind": "Vector" }
+          "inputs": {
+            "progress": "ease.value",
+            "toLow": "scatter.places",
+            "toHigh": "letters.textPieces"
+          }
         },
         "away": {
           "kind": "@gemma/math#linear-interpolate",
@@ -100,7 +75,7 @@
         },
         "pose": {
           "kind": "@gemma/scene#pose",
-          "inputs": { "items": "place.value", "strength": "away.result" },
+          "inputs": { "items": "flight.result", "strength": "away.result" },
           "settings": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
         },
         "instance": {

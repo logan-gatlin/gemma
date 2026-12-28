@@ -3,9 +3,9 @@ import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 
 type Names = readonly string[];
 export type Ends = readonly [from: Data, to: Data, opacity: Data | null];
-const { ceil } = Math, none = new Float32Array(4);
+const { ceil, PI } = Math, none = new Float32Array(4);
 
-export const group = 256, row = 20;
+export const group = 256, row = 20, upright = 1e-6;
 export const real = "fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }";
 export const axes = `${real}
 fn or(v: vec3f, other: vec3f) -> vec3f { return select(other, v, gemmaReal(v)); }
@@ -14,6 +14,11 @@ fn axes(turn: vec3f) -> mat3x3f {
   let s = sin(radians(turn - 360 * round(turn / 360)));
   return mat3x3f(vec3f(c.z * c.y, s.z * c.y, -s.y), vec3f(c.z * s.y * s.x - s.z * c.x, s.z * s.y * s.x + c.z * c.x, c.y * s.x),
     vec3f(c.z * s.y * c.x + s.z * s.x, s.z * s.y * c.x - c.z * s.x, c.y * c.x));
+}`;
+export const angles = `fn angles(way: mat3x3f) -> vec3f {
+  let level = length(vec2f(way[1].z, way[2].z));
+  let free = level > ${upright};
+  return vec3f(select(atan2(-way[2].y, way[1].y), atan2(way[1].z, way[2].z), free), atan2(-way[0].z, level), select(0.0, atan2(way[0].y, way[0].x), free)) * ${180 / PI};
 }`;
 export const look = "fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }";
 export const threeOf = (name: string, at: string) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;

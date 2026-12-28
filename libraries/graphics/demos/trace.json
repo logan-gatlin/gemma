@@ -1,0 +1,61 @@
+{
+  "main": "over",
+  "film": {
+    "seconds": 3,
+    "opens": 0.4
+  },
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": {
+        "image": "cel.image",
+        "under": "cat.image"
+      },
+      "settings": {
+        "source": "name Over;\ninput paper: color = #f9ecd9;\ninput under: texture;\ninput part: f32 = 1;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let u = part * look(under, at);\n  return c + (1 - c.a) * (u + (1 - u.a) * paper);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": {
+        "drawing0": "paint.drawing"
+      },
+      "settings": {
+        "size": [1020, 680]
+      }
+    },
+    "paint": {
+      "kind": "paint",
+      "inputs": {
+        "path": "trace.path"
+      },
+      "settings": {
+        "thickness": 13,
+        "stroke": [0.067, 0.161, 0.282],
+        "join": "Round"
+      }
+    },
+    "trace": {
+      "kind": "trace",
+      "inputs": {
+        "image": "cat.image"
+      }
+    },
+    "cat": {
+      "kind": "shader",
+      "inputs": {
+        "time": "clock.elapsed"
+      },
+      "settings": {
+        "source": "name Cat;\ninput time: f32 = 0;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at) + vec2f(70, 0);\n  let beat = 2.0943951 * time;\n  let head = vec2f(490 + 10 * sin(beat), 232);\n  var far = join(ball(p, vec2f(490, 520), 118), ball(p, vec2f(490, 400), 78), 60);\n  far = max(far, p.y - 618);\n  let q = (p - head) * vec2f(0.86, 1);\n  far = join(far, length(q) - 100, 18);\n  for (var s = -1.0; s < 2; s += 2) {\n    far = min(far, wedge(p, head + vec2f(92 * s, -146), head + vec2f(16 * s, -88), head + vec2f(98 * s, -34)) - 6);\n  }\n  var before = vec2f(560, 591);\n  for (var i = 1; i <= 24; i++) {\n    let t = f32(i) / 24;\n    let next = vec2f(560 + 250 * t - 90 * t * t * t + 60 * t * t * sin(beat - 1.6 * t), 591 - 323 * t * t);\n    far = min(far, pill(p, before, next, 27 - 5 * t));\n    before = next;\n  }\n  let shut = pow(max(0, cos(beat - 3.6)), 60);\n  for (var s = -1.0; s < 2; s += 2) {\n    let e = (p - head - vec2f(44 * s, -4)) / vec2f(1, max(0.05, 1 - shut));\n    far = max(far, -(length(e * vec2f(1, 0.72)) - 19 * step(shut, 0.9)));\n  }\n  far = max(far, -wedge(p, head + vec2f(-15, 34), head + vec2f(15, 34), head + vec2f(0, 52)));\n  let cover = edge(far);\n  return vec4f(toLight(vec4f(sky, 1)).rgb * cover, cover);\n}\nfn join(a: f32, b: f32, k: f32) -> f32 {\n  let h = max(k - abs(a - b), 0) / k;\n  return min(a, b) - 0.25 * h * h * k;\n}\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst sky = vec3f(0.565, 0.714, 0.875);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec4f, over: vec3f, far: f32) -> vec4f { return mix(under, vec4f(over, 1), edge(far)); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "clock": {
+      "kind": "@gemma/motion#clock"
+    }
+  }
+}

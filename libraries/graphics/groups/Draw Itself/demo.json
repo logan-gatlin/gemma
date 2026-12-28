@@ -1,0 +1,153 @@
+{
+  "main": "over",
+  "film": {
+    "seconds": 4,
+    "opens": 1.5
+  },
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": {
+        "image": "cel.image",
+        "under": "boat.image",
+        "part": "fill.value"
+      },
+      "settings": {
+        "source": "name Over;\ninput paper: color = #f9ecd9;\ninput under: texture;\ninput part: f32 = 1;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let u = part * look(under, at);\n  return c + (1 - c.a) * (u + (1 - u.a) * paper);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": {
+        "drawing0": "draw-itself.Drawing"
+      },
+      "settings": {
+        "size": [1020, 680]
+      }
+    },
+    "draw-itself": {
+      "name": "Draw Itself",
+      "inputs": {
+        "Image": "boat.image",
+        "Progress": "line.value"
+      },
+      "outputs": {
+        "Drawing": "paint.drawing"
+      },
+      "nodes": {
+        "trace": {
+          "kind": "trace",
+          "inputs": {
+            "image": "in.Image"
+          }
+        },
+        "trim": {
+          "kind": "trim-path",
+          "settings": {
+            "contours": "Together"
+          },
+          "inputs": {
+            "path": "trace.path",
+            "end": "in.Progress"
+          }
+        },
+        "paint": {
+          "kind": "paint",
+          "settings": {
+            "thickness": 10,
+            "stroke": [0.067, 0.161, 0.282],
+            "cap": "Round",
+            "join": "Round"
+          },
+          "inputs": {
+            "path": "trim.path"
+          }
+        }
+      },
+      "at": [0, 0]
+    },
+    "boat": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Boat;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = vec4f();\n  c = put(c, yellow, ball(p, vec2f(790, 170), 72));\n  c = put(c, coral, bent(p, vec2f(505, 80), vec2f(505, 452), vec2f(770, 452)));\n  c = put(c, white, bent(p, vec2f(470, 130), vec2f(260, 452), vec2f(470, 452)));\n  let hull = max(max(484 - p.y, p.y - 580), max(dot(p - vec2f(196, 484), normalize(vec2f(-96, 90))), dot(p - vec2f(830, 484), normalize(vec2f(96, 110)))));\n  c = put(c, blue, hull);\n  for (var i = 0; i < 3; i++) { c *= 1 - edge(ball(p, vec2f(400 + 110 * f32(i), 530), 19)); }\n  let wave = abs(p.y - 626 - 12 * sin(0.0369 * p.x)) - 9;\n  c = put(c, sky, max(wave, abs(p.x - 510) - 425));\n  return c;\n}\nfn put(under: vec4f, color: vec3f, far: f32) -> vec4f {\n  let cover = edge(far);\n  return under * (1 - cover) + vec4f(toLight(vec4f(color, 1)).rgb * cover, cover);\n}\nfn bent(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let side = sign(c.x - a.x + b.x - a.x);\n  return wedge(p - vec2f(side * 26 * sin(3.14159 * saturate((p.y - a.y) / (b.y - a.y))), 0), a, b, c);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst sky = vec3f(0.565, 0.714, 0.875);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec4f, over: vec3f, far: f32) -> vec4f { return mix(under, vec4f(over, 1), edge(far)); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "clock": {
+      "kind": "@gemma/motion#clock"
+    },
+    "line": {
+      "kind": "@gemma/motion#curve",
+      "inputs": {
+        "progress": "part.result"
+      },
+      "settings": {
+        "keys": [
+          {
+            "at": 0.03,
+            "value": 0,
+            "shape": "Bezier"
+          },
+          {
+            "at": 0.55,
+            "value": 1,
+            "shape": "Bezier"
+          },
+          {
+            "at": 0.9,
+            "value": 1,
+            "shape": "Bezier"
+          },
+          {
+            "at": 1,
+            "value": 0,
+            "shape": "Bezier"
+          }
+        ]
+      }
+    },
+    "fill": {
+      "kind": "@gemma/motion#curve",
+      "inputs": {
+        "progress": "part.result"
+      },
+      "settings": {
+        "keys": [
+          {
+            "at": 0.5,
+            "value": 0,
+            "shape": "Bezier"
+          },
+          {
+            "at": 0.65,
+            "value": 1,
+            "shape": "Bezier"
+          },
+          {
+            "at": 0.86,
+            "value": 1,
+            "shape": "Bezier"
+          },
+          {
+            "at": 0.95,
+            "value": 0,
+            "shape": "Bezier"
+          }
+        ]
+      }
+    },
+    "part": {
+      "kind": "@gemma/math#math",
+      "inputs": {
+        "a": "clock.elapsed"
+      },
+      "settings": {
+        "op": "Divide",
+        "b": 4
+      }
+    }
+  }
+}

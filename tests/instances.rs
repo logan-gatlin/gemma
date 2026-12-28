@@ -40,6 +40,8 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import * as settling from "{ROOT}/libraries/scene/places.ts";
         import {{ posedOnCard }} from "{ROOT}/libraries/scene/posed.ts";
+        import {{ between }} from "{ROOT}/libraries/scene/between.ts";
+        import {{ carried }} from "{ROOT}/libraries/scene/carried.ts";
         import {{ middlesOf, snugOf, tableOf }} from "{ROOT}/libraries/scene/dots.ts";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
         import {{ spaces }} from "@gemma/core/internal.ts";
@@ -586,6 +588,120 @@ async fn a_pose_changes_places_on_the_graphics_card_as_it_does_elsewhere() {
         }
         const [[[low, high]], [[from, to]]] = [here, there].map(places => middlesOf(places)), [one, two] = [here, there].map(places => tableOf(places).widest);
         expect(from < low && to > high && to - from < high - low + 1000 && two > one - 1e-3 && two < 100 * one, low, high, from, to, one, two);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn places_go_the_short_way_from_one_end_to_the_other() {
+    probe(
+        "", r#"
+        const names = ["At 0", "At 1", "Progress"], go = (low, high, share) => between(settling.placesOf(low), high.length === 3 && !high[0].position ? high : settling.placesOf(high), share, names);
+        const low = [{ position: [0, 0], rotation: 170, color: [1, 0, 0], opacity: 0.5 }, { position: [10, 0], scale: 3 }], high = [{ position: [100, 40], rotation: -170, color: [0, 1, 0] }, { position: [30, 0], scale: 1 }];
+        const same = (a, b) => near(a.flat(), b.flat());
+        const seen = (share, to = high) => items(go(low, to, share)).map(({ position, rotation, scale, color, opacity }) => [...position, abs(rotation[2]), scale[0], ...color, opacity]);
+        expect(near(seen(0).flat(), [0, 0, 0, 170, 1, 1, 0, 0, 1, 0.5, 10, 0, 0, 0, 3, 0, 0, 0, 0, 1]), seen(0));
+        expect(near(seen(0.5)[0], [50, 20, 0, 180, 1, 0.735357, 0.735357, 0, 1, 0.5], 1e-5) && near(seen(0.5)[1], [20, 0, 0, 0, 2, 0, 0, 0, 0, 1]), seen(0.5));
+        expect(near(seen(1)[0], [100, 40, 0, 170, 1, 0, 1, 0, 1, 0.5]) && same(seen([0, 1]), [seen(0)[0], seen(1)[1]]), seen([0, 1]));
+        expect(near(seen(0.25, [40, 0, 8])[1], [17.5, 0, 2, 0, 3, 0, 0, 0, 0, 1]), seen(0.25, [40, 0, 8]));
+        expect(same([...seatsOf(go(low, high, [0.5, null]))], [0]) && same([...seatsOf(go([null, low[1]], high, 1))], [1]));
+        let trouble = "";
+        try { go(low, [...high, ...high], 0.5); } catch (error) { trouble = error; }
+        expect(trouble === "At 0 has 2 items, but At 1 has 4", trouble);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn places_go_between_two_ends_on_the_graphics_card_as_they_do_elsewhere() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        "", r#"
+        const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
+        const some = turn => Array.from({ length: count }, (_, i) => ({
+            position: [0, 1, 2].map(k => 900 * any(i, k + turn) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3 + turn) - 400) : [0, 0, 180 * turn],
+            scale: [0, 1, 2].map(k => 3 * any(i, k + 6 + turn) - (i % 5 ? 0 : 1.5)), color: (i + turn) % 3 ? [any(i, 9 + turn), any(i, 10), any(i, 11), any(i, 12 + turn)] : undefined, opacity: any(i, 13 + turn),
+        }));
+        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
+            @group(0) @binding(2) var<storage, read_write> made: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
+        const shares = Float32Array.from({ length: count }, (_, i) => i % 6 ? 1.6 * any(i, 2) - 0.3 : i % 12 / 6);
+        const { made: progress } = computeColumns({ code, groups: 5, tables: [shares], columns: { made: count } });
+        const [low, high] = [0, 1].map(turn => settling.placesOf(some(turn))), names = ["At 0", "At 1", "Progress"];
+        for (const [from, to] of [[low, high], [high, low], [low, settling.placesOf(some(1).map(({ position }) => position))], [low, [30, -600, 5]]]) {
+            const [here, there] = [[...shares], progress].map(share => between(from, to, share, names));
+            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
+            for (const name in wide) if (one[name] !== two[name]) {
+                const column = two[name].read(), size = wide[name], turns = name === "rotation";
+                for (let i = 0; i < count; i++) {
+                    const [a, b] = [one[name], column].map(data => row(data, i, size)).map(value => turns ? [...spaces.axes(...value)] : value);
+                    expect(near(a, b, turns ? 2e-4 : name === "position" ? 2e-3 : 2e-5), name, i, shares[i], a, b);
+                }
+            }
+            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
+            expect(box.every(([least, most], k) => loose[k][0] < least + 1e-3 && loose[k][1] > most - 1e-3 && near([least, most], snug[k], 2e-3)), box, loose, snug);
+            const [a, b] = [here, there].map(tableOf);
+            expect(b.faint >= a.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-6, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
+        }
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn places_go_through_a_transform_and_back_and_into_a_mirror() {
+    probe(
+        "", r#"
+        const own = settling.placesOf([{ position: [10, 20, 30], rotation: [20, 30, 40], scale: [1, 2, 3], color: [1, 0, 0], opacity: 0.5 }, { position: [-5, 0, 0], rotation: 90 }]);
+        const by = transforms.from({ position: [100, -50, 7], rotation: [-70, 25, 130], scale: 2 }), solid = ({ position, rotation, scale }) => transforms.from({ position, rotation, scale });
+        const there = carried(own, by), back = carried(there, transforms.inverse(by)), flat = way => Object.values(way).flat();
+        for (const [i, place] of items(own).entries()) {
+            expect(near(flat(solid(items(there)[i])), flat(transforms.join(by, solid(place)))), items(there)[i]);
+            expect(near(flat(solid(items(back)[i])), flat(solid(place))) && near([...items(there)[i].color, items(there)[i].opacity], [...place.color, place.opacity]), items(back)[i]);
+        }
+        const mirror = transforms.from({ rotation: [0, 0, 0], scale: [1, -1, 1] }), [one, two] = items(carried(own, mirror));
+        expect(near(flat(solid(one)), flat(transforms.join(mirror, solid(items(own)[0])))) && near(one.scale, [1, -2, 3]) && near(two.position, [-5, 0, 0]), one, two);
+        const [plain] = items(carried(settling.placesOf([[3, 4, 5]]), mirror));
+        expect(near([...plain.position, ...plain.rotation, ...plain.scale], [3, -4, 5, 0, 0, 0, 1, -1, 1]), plain);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn places_go_through_a_transform_on_the_graphics_card_as_they_do_elsewhere() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        "", r#"
+        const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3 };
+        const some = Array.from({ length: count }, (_, i) => ({ position: [0, 1, 2].map(k => 900 * any(i, k) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 160 * any(i, k + 3) - 80) : [0, 0, 0], scale: [0, 1, 2].map(k => 3 * any(i, k + 6) - (i % 5 ? 0 : 1.5)) }));
+        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
+            @group(0) @binding(2) var<storage, read_write> made: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
+        const moved = place => ({ ...place, position: [40, -70, 25] }), ways = [{ rotation: [30, -20, 75] }, { scale: [1, -1, 1], rotation: [0, 0, 0] }, { scale: [2, 0.5, -1.5], rotation: [10, 40, 100] }, { scale: 3 }, { scale: [4, 0, 1], rotation: [0, 0, 0] }];
+        for (const plain of [false, true]) for (const way of ways) {
+            const own = settling.placesOf(plain ? some.map(({ position }) => position) : some), by = transforms.from(moved(way));
+            const { made } = computeColumns({ code, groups: 15, tables: [Float32Array.from(own.position)], columns: { made: 3 * count } });
+            const [here, there] = [own, settling.changed(own, { position: made })].map(places => carried(places, by));
+            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
+            for (const name in wide) if (one[name] !== two[name]) {
+                const column = two[name].read(), turns = name === "rotation";
+                for (let i = 0; i < count; i++) {
+                    const [a, b] = [one[name], column].map(data => row(data, i)).map(value => turns ? [...spaces.axes(...value)] : value);
+                    expect(near(a, b, turns ? 2e-3 : name === "position" ? 1e-3 : 1e-4), name, way, i, a, b);
+                }
+            }
+            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
+            expect(box.every(([least, most], k) => loose[k][0] < least + 1e-3 && loose[k][1] > most - 1e-3 && near([least, most], snug[k], 2e-3)), way, box, loose, snug);
+            const [a, b] = [here, there].map(tableOf);
+            expect(b.least < a.least + 1e-6 && b.widest > a.widest - 1e-5, way, a.least, b.least, a.widest, b.widest);
+        }
         "#,
     )
     .await;

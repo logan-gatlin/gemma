@@ -1,5 +1,5 @@
 import { points, vector, type Bounds, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { columnIn, fading, floats, looseness, middlesOf, toldOf, type Held } from "./dots.ts";
+import { columnIn, fading, floats, looseness, middlesOf, snugOf, toldOf, type Held } from "./dots.ts";
 import { joinedOnCard, row, spotsOnCard } from "./on-card.ts";
 import { product, rowOf, rowsOf, spanOf } from "./recipe.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -71,17 +71,20 @@ class LaidOnCard {
 interface Scaling extends Sizes { readonly spans: readonly Vector2[] }
 const even = (least: number, widest: number, spans: readonly Vector2[] = three((): Vector2 => [least, widest])): Scaling => ({ least, widest, spans, longest: max(...spans.flat().map(abs)) });
 const scalings = new WeakMap<Held, Scaling>();
-export function scaling(scale: Held | null, count: number) {
+function scaling(scale: Held | null, count: number) {
   if (!scale) return even(1, 1);
   let made = scalings.get(scale);
   if (!made) scalings.set(scale, made = isColumn(scale) ? even(toldOf(scale)?.least ?? 0, toldOf(scale)?.widest ?? 1, toldOf(scale)?.spans) : scaled(scale, count));
   return made;
 }
-export function measured(scale: Column) {
-  const spans = sixOf(boxAround(scale).read()), [x, y] = spans;
-  const near = ([low, high]: Vector2) => low < 0 && high > 0 ? 0 : min(abs(low), abs(high)), far = ([low, high]: Vector2) => max(abs(low), abs(high));
+export function spanned(spans: readonly Vector2[]) {
+  const near = ([low, high]: Vector2) => low < 0 && high > 0 ? 0 : min(abs(low), abs(high)), far = ([low, high]: Vector2) => max(abs(low), abs(high)), [x, y] = spans;
   return even(sqrt(near(x) * near(y)), sqrt(far(x) * far(y)), spans);
 }
+const slack = 4, worn = (column: Held): column is Column => looseness(column) >= slack;
+export const loosened = (column: Held) => worn(column) ? 1 : looseness(column) + 1;
+export const boxIn = (places: Settled) => worn(columnIn(places, "position") as Held) ? snugOf(places) : middlesOf(places);
+export const sizeIn = (scale: Held, count: number) => worn(scale) ? spanned(sixOf(boxAround(scale).read())) : scaling(scale, count);
 function scaled(scale: Float64Array, count: number) {
   const wide = scale.length / count, spans = three((): [number, number] => [Infinity, -Infinity]);
   let least = Infinity, widest = 0;

@@ -201,6 +201,47 @@
         }
       }
     },
+    "mirror": {
+      "inputs": { "transform": "transform-3d.transform", "point": "distribute.places" },
+      "nodes": {
+        "transform-3d": { "kind": "transform-3d", "settings": { "scale": [1, -1, 1] } },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 9, "rows": 5, "spacing": [50, 50], "position": [0, 160, 0] }
+        }
+      }
+    },
+    "scan": {
+      "inputs": { "transform": "transform-3d.transform", "point": "distribute.places" },
+      "nodes": {
+        "transform-3d": {
+          "kind": "transform-3d",
+          "settings": { "position": [0, 300, 0], "rotation": [-90, 0, 0] }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "plane": "Floor", "count": 200, "rows": 100, "spacing": [4, 4] }
+        }
+      }
+    },
+    "flat-places": {
+      "inputs": { "transform": "transform.transform", "point": "distribute.places" },
+      "nodes": {
+        "transform": {
+          "kind": "transform",
+          "settings": { "position": [150, 40], "rotation": 40, "scale": [0.6, 0.6] }
+        },
+        "distribute": { "kind": "distribute", "settings": { "layout": "Ring", "count": 24, "radius": 150 } }
+      }
+    },
+    "flat-to-local": {
+      "inputs": { "transform": "transform.transform", "point": "distribute.places" },
+      "settings": { "to": "To local" },
+      "nodes": {
+        "transform": { "kind": "transform", "settings": { "scale": [1, 0] } },
+        "distribute": { "kind": "distribute", "settings": { "layout": "Ring", "count": 24, "radius": 150 } }
+      }
+    },
     "collapsed": {
       "inputs": { "transform": "transform.transform" },
       "settings": { "to": "To local", "point": [300, 200, 0] },

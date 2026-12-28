@@ -38,37 +38,27 @@
     "apply-transform": {
       "kind": "apply-transform",
       "at": [-1144, 484],
-      "inputs": { "point": "pick.position", "transform": "transform-3d.transform" }
+      "inputs": { "point": "find-blobs.blobs", "transform": "transform-3d.transform" }
     },
     "transform-3d": {
       "kind": "transform-3d",
       "at": [-1716, 836],
       "settings": { "position": [0, 0, 900], "scale": [4, 0, 1] }
     },
-    "pick": {
-      "kind": "@gemma/data#pick",
-      "at": [-1672, 308],
-      "inputs": { "data": "find-blobs.blobs" },
-      "settings": {
-        "picks": [
-          { "port": "position", "path": [true, "position"], "type": "number", "lists": 1 }
-        ]
-      }
-    },
     "find-blobs": {
       "kind": "@gemma/graphics#find-blobs",
-      "at": [-2156, 308],
+      "at": [-1672, 308],
       "inputs": { "image": "shader.image" }
     },
     "shader": {
       "kind": "@gemma/graphics#shader",
-      "at": [-2816, 308],
+      "at": [-2332, 308],
       "inputs": { "time": "clock.elapsed" },
       "settings": {
         "source": "name Wandering Light;\ninput time: f32, \"The time in seconds.\";\ninput wide: f32 = 60, 10 to 200 px, \"How wide the light is.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let middle = 0.38 * size * vec2f(sin(time), 0.4 * sin(1.7 * time));\n  let light = saturate(0.5 * wide - length(fromMiddle(at) - middle));\n  return vec4f(vec3f(light), 1);\n}\n",
         "size": [640, 360]
       }
     },
-    "clock": { "kind": "@gemma/motion#clock", "at": [-3256, 308] }
+    "clock": { "kind": "@gemma/motion#clock", "at": [-2772, 308] }
   }
 }

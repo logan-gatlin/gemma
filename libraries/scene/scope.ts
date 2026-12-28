@@ -1,12 +1,17 @@
-import { type Vector2, type Vector3 } from "@gemma/core";
+import type { Vector2, Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
-import { canvas, roundUp, steady, travel, type Pen } from "@gemma/ui";
+import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
 import { floor, project } from "./stage.ts";
 
 export type Point = Vector2 | Vector3;
 type Paint = (p: Pen, at: (v: Point) => Vector2, unit: number) => void;
-const width = 288, height = 176, middle: Vector2 = [width / 2, height / 2], pitch = 20;
+export const width = 288;
+const height = 176, middle: Vector2 = [width / 2, height / 2], pitch = 20;
 
+export function shifted(point: Point, { dx, dy }: { readonly dx: number; readonly dy: number }, unit: number, solid: boolean): Vector3 {
+  const [u, v] = solid ? project([1, 0, 0]) : [1, 0], up = solid ? project([0, 1, 0])[1] : -1;
+  return [moved(point[0], dx / u, unit), moved(point[1], (dy - dx / u * v) / up, unit), point[2] ?? 0];
+}
 export function scope(solid: boolean, points: readonly Point[], least: number, paint: Paint) {
   const view = (v: Point): Vector2 => solid ? project(v.length === 2 ? [...v, 0] : v) : [v[0], -v[1]];
   const need = points.map(view).reduce((n, [x, y]) => Math.max(n, Math.abs(x) / (middle[0] - 16), Math.abs(y) / (middle[1] - 16)), 0);

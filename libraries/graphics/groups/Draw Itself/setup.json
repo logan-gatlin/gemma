@@ -1,0 +1,55 @@
+{
+  "main": "draw-itself",
+  "description": "Draw the shapes of a picture line by line. Progress runs from 0, nothing drawn, to 1, all of it",
+  "tags": ["logo", "reveal", "draw on", "write on", "handwriting", "signature", "line art", "sketch", "outline", "animate", "stroke", "intro", "trace", "title"],
+  "nodes": {
+    "draw-itself": {
+      "name": "Draw Itself",
+      "inputs": {
+        "Image": null,
+        "Progress": null
+      },
+      "outputs": {
+        "Drawing": "paint.drawing"
+      },
+      "ends": [
+        [-440, 220],
+        [1680, 220]
+      ],
+      "nodes": {
+        "trace": {
+          "kind": "trace",
+          "at": [0, 0],
+          "inputs": {
+            "image": "in.Image"
+          }
+        },
+        "trim": {
+          "kind": "trim-path",
+          "at": [560, 0],
+          "settings": {
+            "contours": "Together"
+          },
+          "inputs": {
+            "path": "trace.path",
+            "end": "in.Progress"
+          }
+        },
+        "paint": {
+          "kind": "paint",
+          "at": [1120, 0],
+          "settings": {
+            "thickness": 10,
+            "stroke": [1, 0.773, 0.18],
+            "cap": "Round",
+            "join": "Round"
+          },
+          "inputs": {
+            "path": "trim.path"
+          }
+        }
+      },
+      "at": [0, 0]
+    }
+  }
+}

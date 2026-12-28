@@ -4,7 +4,8 @@ import { computeColumns, fits, floats, isColumn, ranged, type Column } from "@ge
 import type { Zone } from "./radar.ts";
 
 interface Spots { readonly data: Float64Array | Column; readonly width: number }
-const least = 10_000, most = 1e15, group = 256;
+const most = 1e15, group = 256;
+export const least = 10_000;
 
 const weighing = `struct Settings { count: f32, wide: f32, reach: f32, soft: f32, center: vec3f, edge: f32, normal: vec3f, flat: f32 }
 @group(0) @binding(0) var<uniform> settings: Settings;
