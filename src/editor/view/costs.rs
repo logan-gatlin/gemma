@@ -1,38 +1,26 @@
+use super::inspection::Study;
 use super::{
     palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, YELLOW},
     *,
 };
-use crate::editor::{
-    groups::Levels,
-    profiling::{Cost, Ranking, Sample},
-    workspace::Viewport,
-};
+use crate::editor::profiling::{Cost, Ranking, Sample};
 
 use std::sync::{Arc, Mutex};
 
 const WINDOW: Duration = Duration::from_secs(5);
 const MARKS: [u32; 3] = [ORANGE, YELLOW, SKY];
 
-pub(in crate::editor) struct Costs {
+pub(super) struct Costs {
     paths: HashMap<String, String>,
     watching: Option<Watching>,
-    sample: Option<Sample>,
+    pub(super) sample: Option<Sample>,
     track: Track,
     rank: usize,
-    previous: Option<Previous>,
 }
 
 struct Watching {
     _session: Arc<Mutex<Option<gemma::profiler::Session>>>,
     _task: gpui::Task<()>,
-}
-
-struct Previous {
-    camera: Camera,
-    levels: Levels,
-    viewport: Viewport,
-    selected: HashSet<String>,
-    wire: Option<Connection>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -119,36 +107,8 @@ fn share(cost: &Cost, total: f64) -> String {
 }
 
 impl Editor {
-    fn cost_paths(&self) -> HashMap<String, String> {
-        let snapshot = &self.worker.snapshot;
-        let mut paths = HashMap::new();
-        for id in snapshot.interfaces.keys() {
-            let Some(place) = self.place_of(id) else {
-                continue;
-            };
-            let name = match place {
-                Place::Node(node) => node
-                    .name
-                    .as_deref()
-                    .unwrap_or_else(|| self.worker.title(snapshot, node)),
-                Place::Group(group) => &group.name,
-                Place::Inlet(_) => "Inputs",
-                Place::Outlet(_) => "Outputs",
-            };
-            let mut path = vec![name];
-            let mut home = snapshot.routes.home(id);
-            while let Some(group) = home.and_then(|id| snapshot.graph.group(id)) {
-                path.push(&group.name);
-                home = snapshot.routes.home(&group.id);
-            }
-            path.reverse();
-            paths.insert(id.clone(), path.join("  ›  "));
-        }
-        paths
-    }
-
     pub(super) fn find_slow(&mut self, cx: &mut Context<Self>) {
-        let paths = self.cost_paths();
+        let paths = self.inspection_paths();
         let Some(session) = self.worker.owner.start() else {
             self.say(
                 None,
@@ -157,8 +117,6 @@ impl Editor {
             );
             return;
         };
-        self.hands_off(cx);
-        self.held_key = Default::default();
         let session = Arc::new(Mutex::new(Some(session)));
         let current = Arc::downgrade(&session);
         let timer = cx.background_executor().timer(WINDOW);
@@ -172,8 +130,8 @@ impl Editor {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                let current = this.cost_paths();
-                let Some(costs) = this.costs.as_mut() else {
+                let current = this.inspection_paths();
+                let Some(costs) = this.costs_mut() else {
                     return;
                 };
                 costs.paths.extend(current);
@@ -201,29 +159,30 @@ impl Editor {
                 cx.notify();
             });
         });
-        self.costs = Some(Box::new(Costs {
-            paths,
-            watching: Some(Watching {
-                _session: session,
-                _task: watching,
+        self.inspect(
+            Study::Costs(Costs {
+                paths,
+                watching: Some(Watching {
+                    _session: session,
+                    _task: watching,
+                }),
+                sample: None,
+                track: Track::Run,
+                rank: 0,
             }),
-            sample: None,
-            track: Track::Run,
-            rank: 0,
-            previous: None,
-        }));
-        cx.notify();
+            cx,
+        );
     }
 
-    pub(in crate::editor) fn visiting_cost(&self) -> bool {
-        self.costs
-            .as_ref()
-            .is_some_and(|costs| costs.previous.is_some())
+    fn costs_mut(&mut self) -> Option<&mut Costs> {
+        let Study::Costs(costs) = &mut self.inspection.as_mut()?.study else {
+            return None;
+        };
+        Some(costs)
     }
 
     fn visit_cost(&mut self, track: Track, rank: usize, window: &mut Window) {
-        self.settle_view();
-        let Some(costs) = self.costs.as_mut() else {
+        let Some(costs) = self.costs_mut() else {
             return;
         };
         let Some(sample) = &costs.sample else { return };
@@ -233,72 +192,9 @@ impl Editor {
         costs.track = track;
         costs.rank = rank;
         let id = id.clone();
-        if self.place_of(&id).is_none() {
-            return;
-        }
-        self.costs
-            .as_mut()
-            .unwrap()
-            .previous
-            .get_or_insert_with(|| Previous {
-                camera: self.camera,
-                levels: self.levels.clone(),
-                viewport: self.viewport.clone(),
-                selected: std::mem::take(&mut self.selected),
-                wire: self.selected_wire.take(),
-            });
-        let view = window.viewport_size();
-        let home = self.worker.snapshot.routes.home(&id).map(str::to_owned);
-        self.open_canvas(home.as_deref(), view);
-        self.selected.clear();
-        let Some(card) = self.card_extent(&id) else {
-            return;
-        };
-
-        let mut area = clear_area(view);
-        area.size.height = (area.size.height - px(108.)).max(px(1.));
-        let goal = Camera::framing(card, area, 1.25);
-        let from = self.camera;
-        self.settle_view();
-        self.dive(Some(from), goal);
-    }
-
-    fn back_from_cost(&mut self) {
-        let Some(old) = self.costs.as_mut().and_then(|costs| costs.previous.take()) else {
-            return;
-        };
-        if let Some(view) = old.viewport.size() {
-            self.open_canvas(old.levels.groups().next_back(), view);
-        }
-        let from = self.camera;
-        self.levels = old.levels;
-        self.viewport = old.viewport;
-        self.dive(Some(from), old.camera);
-        self.check_levels();
-        let exists = |id: &str| self.place_of(id).is_some() && self.here(id);
-        let selected = old.selected.into_iter().filter(|id| exists(id)).collect();
-        self.selected_wire = old.wire.filter(|wire| {
-            exists(&wire.from.node)
-                && exists(&wire.to.node)
-                && self.worker.snapshot.graph.connections.contains(wire)
+        self.visit_card(&id, window.viewport_size(), 108., |_, card, area| {
+            Camera::framing(card, area, 1.25)
         });
-        self.selected = selected;
-    }
-
-    pub(in crate::editor) fn end_cost_results(&mut self) {
-        if self
-            .costs
-            .as_ref()
-            .is_some_and(|costs| costs.sample.is_some())
-        {
-            self.close_costs();
-            self.settle_view();
-        }
-    }
-
-    pub(in crate::editor) fn close_costs(&mut self) {
-        self.back_from_cost();
-        self.costs = None;
     }
 
     fn cost_marks(&self, costs: &Costs, ranking: &Ranking, cx: &Context<Self>) -> Vec<Div> {
@@ -402,8 +298,8 @@ impl Editor {
                         if track == kind { YELLOW } else { CREASE },
                         cx,
                         move |this: &mut Self, _, _| {
-                            this.back_from_cost();
-                            if let Some(costs) = &mut this.costs {
+                            this.back_from_visit();
+                            if let Some(costs) = this.costs_mut() {
                                 costs.track = kind;
                                 costs.rank = 0;
                             }
@@ -417,7 +313,7 @@ impl Editor {
                     )),
                 )
             });
-        let close = cross(INK, cx, |this: &mut Self, _, _| this.close_costs());
+        let close = cross(INK, cx, |this: &mut Self, _, _| this.close_inspection());
         let header = row()
             .flex_wrap()
             .gap(px(5.))
@@ -445,7 +341,7 @@ impl Editor {
                     .child(symbol("search.svg", px(14.), INK))
                     .gap(px(7.))
                     .child(one_line(bold(title, 15.)))
-                    .when(title_width > 28 && costs.previous.is_none(), |s| {
+                    .when(title_width > 28 && !self.visiting(), |s| {
                         s.child(tipped(div().absolute().inset_0(), "node cost".into(), path))
                     })
                     .on_mouse_down(
@@ -466,9 +362,9 @@ impl Editor {
                 .gap(px(4.))
                 .child(name)
                 .child(div().flex_1())
-                .when(costs.previous.is_some(), |s| {
+                .when(self.visiting(), |s| {
                     s.child(quiet_button("Back", cx, |this: &mut Self, _, _| {
-                        this.back_from_cost()
+                        this.back_from_visit()
                     }))
                 })
                 .when(count > 1, |s| {
@@ -490,24 +386,19 @@ impl Editor {
         body.child(said(note).pl(px(6.)).text_size(px(12.)))
     }
 
-    pub(super) fn show_costs(&self, view: gpui::Size<Pixels>, cx: &Context<Self>) -> Option<Div> {
-        let costs = self.costs.as_ref()?;
-        let mut overlay = div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.close_costs();
-                cx.notify();
-            }));
+    pub(super) fn show_costs(
+        &self,
+        costs: &Costs,
+        mut overlay: Div,
+        view: gpui::Size<Pixels>,
+        cx: &Context<Self>,
+    ) -> (Div, Div) {
         let content = if let Some(sample) = &costs.sample {
             overlay = overlay.children(self.cost_marks(costs, costs.track.ranking(sample), cx));
             self.cost_results(costs, sample, cx)
                 .w((view.width - px(32.)).min(px(590.)))
         } else {
-            let close = cross(INK, cx, |this: &mut Self, _, _| this.close_costs());
+            let close = cross(INK, cx, |this: &mut Self, _, _| this.close_inspection());
             slip().p(px(14.)).child(
                 row()
                     .gap(px(12.))
@@ -516,14 +407,6 @@ impl Editor {
                     .child(close),
             )
         };
-        let content = content.on_any_mouse_down(|_, _, cx| cx.stop_propagation());
-        let place = row()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom(px(16.))
-            .justify_center()
-            .child(content);
-        Some(overlay.child(place))
+        (overlay, content)
     }
 }

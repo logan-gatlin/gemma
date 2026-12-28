@@ -711,7 +711,7 @@ impl Layout {
 
 impl Editor {
     fn workspace_view(&mut self) -> Option<View> {
-        if self.visiting_cost() {
+        if self.visiting() {
             return self.look.seen.clone();
         }
         let goal = self.destination();
@@ -851,7 +851,7 @@ impl Editor {
     }
 
     pub(super) fn restore_layout(&mut self, mut layout: Layout, kept: bool) {
-        self.end_cost_results();
+        self.end_inspection();
         self.saving = None;
         self.look.due = None;
         self.cables = Default::default();

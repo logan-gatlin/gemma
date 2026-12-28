@@ -26,6 +26,21 @@ const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
 pub const WAITS: &str = "Waiting until the graphics card has free memory.";
+pub const REQUEST: &str = "@gemma/data#request";
+
+pub fn disconnect_requests(graph: &mut Graph) -> HashSet<String> {
+    let mut requests = HashSet::new();
+    for node in &mut graph.nodes {
+        if node.kind == REQUEST {
+            requests.insert(node.id.clone());
+            node.config = Default::default();
+        }
+    }
+    graph
+        .connections
+        .retain(|wire| !requests.contains(&wire.to.node));
+    requests
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Format {

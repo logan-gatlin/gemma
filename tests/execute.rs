@@ -88,6 +88,40 @@ const GIVE: (&str, &str) = (
 );
 
 #[tokio::test]
+async fn tracing_the_last_run_leaves_the_node_alone() {
+    let pick = (
+        "pick",
+        "inputs: { a: input(number(), 3), b: input(number(), 5) },
+        outputs: { value: number() },
+        execute(inputs, last) { return { value: last.value ? inputs.b : inputs.a }; }",
+    );
+    let mut lab = Lab::new(&[pick], json!({"p": {"kind": "pick"}})).await;
+    for _ in 0..2 {
+        let runs = lab.live.trace_values().unwrap().runs;
+        let run = &runs["p"];
+        assert_eq!(run.inputs["a"].read, gemma::InputRead::Read);
+        assert_eq!(run.inputs["b"].read, gemma::InputRead::Unused);
+        assert_eq!(run.outputs["value"].value.as_deref(), Some("3"));
+    }
+}
+
+#[tokio::test]
+async fn tracing_a_previous_input_does_not_count_a_scheduling_read() {
+    let prior = (
+        "prior",
+        "inputs: { x: input(number(), 3) }, outputs: { value: number() },
+        execute(_, last) { performance.now(); return { value: last.x ?? null }; }",
+    );
+    let mut lab = Lab::new(&[prior], json!({"p": {"kind": "prior"}})).await;
+    lab.at(1);
+    let capture = lab.live.trace_values().unwrap();
+    let run = &capture.runs["p"];
+    assert_eq!(run.outputs["value"].value.as_deref(), Some("3"));
+    assert_eq!(run.retention, Some(gemma::Retention::Held));
+    assert_eq!(run.inputs["x"].read, gemma::InputRead::Unused);
+}
+
+#[tokio::test]
 async fn what_comes_in_has_the_names_of_inputs_and_settings() {
     let kind = ("plain", "settings: { way: setting(string(), 'up') }, inputs: { a: number(), b: optional(number()), c: input(number(), 3), place: i => optional(number()) },
         outputs: { said: any() },

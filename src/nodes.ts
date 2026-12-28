@@ -169,6 +169,49 @@ export default (given: Given) => {
     return needed;
   }
 
+  function traceValues() {
+    const { plan, state } = graph.live, samples = state.observed ?? state.samples, time = state.clock.ms;
+    const capture = groups.capture(time), runs: Record<string, unknown> = Object.create(null);
+    const text = (value: unknown, kind?: Kind) => value === undefined ? undefined : values.summary(value, kind);
+    for (const [id, step] of plan) {
+      const { entry: { owner = "" }, media: { reads, last }, outputs } = step;
+      const remote = groups.away(owner), sample = remote ? undefined : samples.get(id);
+      const known = reads.settled && !!sample?.raw && sample.raw === last?.raw && !sample.refused && !sample.timeout;
+      const shared = Object.keys(outputs).length > 1, spread = !!step.spread.length;
+      const route = !shared && !spread && sample?.raw ? sample.route : undefined;
+      const delayed = route !== undefined && sample?.retention === "mixed" && !sameValue(sample.inputs?.[route], Object.values(sample.value)[0]);
+      const rows = spread && !sample?.fault ? items.usage(step, sample?.previous) : undefined;
+      const taken = sample?.fault ? sample.inputs : sample?.previous?.inputs ?? sample?.inputs;
+      let index = 0;
+      const inputs = Object.fromEntries(step.bindings.map(([name, wire]) => {
+        const key = step.asked[name], grouped = key !== name;
+        const forwarded = route !== undefined && step.asked[route] === key;
+        const usage = rows ? rows(key) : !known ? "possible" : !reads.current(key) ? "unused" : spread ? "possible" : "read";
+        const read = forwarded ? name === route ? "read" : "unused" : usage === "read" && (grouped || shared) ? "possible" : usage;
+        const current = read === "unused", value = (current ? sample?.inputs : taken)?.[name];
+        const hand = !wire && Object.hasOwn(step.locals, name) && !sameValue(step.config[name], step.slots[name]?.value);
+        if (!wire) return [name, { read, value: text(value, step.wants[name]), source: hand ? "hand" : "default" }];
+        const path = capture.crossings.get(wire), raw = (current ? sample?.now ?? sample?.raw : sample?.raw)?.[index++];
+        const via = path && Object.fromEntries(path.entries().map(([group, sent]) => [group, { ...sent, value: text(sent.value) }]));
+        const source = plan.get(wire.node)?.entry.owner ?? "";
+        const latest = groups.away(source) ? capture.received(wire.node, wire.port) : samples.get(wire.node)?.value[wire.port];
+        const held = !wire.late && (path?.get(owner)?.held ?? (raw !== undefined && latest !== undefined && !sameValue(raw, latest)));
+        return [name, { read, value: text(value, step.wants[name]), source: "cable", raw: text(raw), held, via }];
+      }));
+      const senders = radio.senders(sample?.files);
+      const earlier = !!senders.length && radio.earlier(sample?.files);
+      const age = capture.age(owner);
+      const transmission = remote ? text(capture.transmission(owner, id)) : undefined;
+      const shown = Object.fromEntries(Object.entries(outputs).map(([port, kind]) => {
+        const value = remote ? capture.received(id, port) : sample?.value[port];
+        return [port, { value: text(value, kind), age }];
+      }));
+      const error = (sample?.error ?? faultOf(id))?.split("\n")[0].slice(0, 160).toWellFormed();
+      runs[id] = { inputs, outputs: shown, retention: delayed ? "held" : sample?.retention, route, remote, senders, earlier, age, transmission, error };
+    }
+    return JSON.stringify({ time, runs });
+  }
+
   function feeds(id: string, port: string) {
     const { samples, observed = samples } = graph.live.state;
     stepOf(id, "feeds");
@@ -271,6 +314,7 @@ export default (given: Given) => {
   }
 
   async function shutdown() {
+    addresses.cancelRequests();
     sound.reset();
     const closing = await Promise.allSettled([savers.end(pictures.flush), background.shutdown()]);
     for (const result of closing) if (result.status === "rejected") throw result.reason;
@@ -533,6 +577,27 @@ export default (given: Given) => {
     if (!retry) revive([id]);
   }
 
+  function editedPress(id: string, before: Plan, plan: Plan) {
+    const old = before.get(id), now = plan.get(id);
+    if (!old || !now || old.def.request !== now.def.request || old.entry.owner !== now.entry.owner) return true;
+    const keys = old.def.plays;
+    if (typeof keys === "boolean") return false;
+    const sources = new Set<string>();
+    for (const name of keys) {
+      const from = old.entry.sources[name];
+      if (!sameValue(from, now.entry.sources[name]) || !sameValue(old.values[name], now.values[name])) return true;
+      if (from) sources.add(from.node);
+    }
+    for (const source of sources) {
+      if (source === id) continue;
+      const was = before.get(source), next = plan.get(source);
+      if (!was || !next || was.def.request !== next.def.request || was.entry.owner !== next.entry.owner ||
+        !sameValue(was.values, next.values) || !sameValue(was.entry.sources, next.entry.sources)) return true;
+      for (const [, wire] of was.wires) sources.add(wire.node);
+    }
+    return false;
+  }
+
   function changedByHand(before: Plan | undefined, plan: Plan, entries: readonly Entry[], away: ReadonlySet<string>) {
     if (!before) presses.length = 0;
     else {
@@ -540,7 +605,7 @@ export default (given: Given) => {
       for (let i = presses.length - 1; i >= 0; i--) {
         const press = presses[i];
         for (const id of press.changes.keys()) if (gone(id)) press.changes.delete(id);
-        if (press.again && gone(press.again)) press.again = undefined;
+        if (press.again && (gone(press.again) || press.play !== undefined && editedPress(press.again, before, plan))) press.again = undefined;
         if (!press.again && !press.changes.size) presses.splice(i, 1);
       }
       const changes: Press["changes"] = new Map();
@@ -600,6 +665,7 @@ export default (given: Given) => {
   }
 
   function start(live: Simulation, time: number | null, options: Options) {
+    const before = graph.live.plan;
     const tick = live.target(time, options.mode) > live.state.clock.tick;
     const press = tick ? takePress(live.plan) : undefined, requested = press?.again;
     if (press) {
@@ -609,10 +675,9 @@ export default (given: Given) => {
       options = { ...options, admitted, play, limit: 1 };
     }
     function done() {
-      if (requested && live.state.retry?.has(requested) && graph.live.plan.has(requested)) {
+      if (requested && graph.live.plan.has(requested) && (live.state.retry?.has(requested) || press?.play !== undefined && live.state.samples.get(requested)?.late)) {
         if (press?.play === undefined) again(requested, true);
-        else if (live.plan.get(requested)?.def.request === graph.live.plan.get(requested)?.def.request &&
-          live.plan.get(requested)?.entry.owner === graph.live.plan.get(requested)?.entry.owner) presses.unshift(press);
+        else if (before === graph.live.plan || !editedPress(requested, before, graph.live.plan)) presses.unshift(press);
       }
       if (options.admitted) {
         const restored = [...options.admitted].filter(([id, step]) => step !== live.plan.get(id));
@@ -924,6 +989,8 @@ export default (given: Given) => {
       model: (mesh: Mesh) => media.models.get(mesh),
       runOnPress() { runOnPress = true; },
       played: () => watch.node?.draft?.play,
+      reconnected: (name: string) => watch.node?.draft?.reconnected?.includes(name) ?? false,
+      request: addresses.request,
       view(handle: Picture) {
         const view = pictures.viewOf(forDisplay(handle));
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
@@ -1018,6 +1085,7 @@ export default (given: Given) => {
       }
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg, config);
+      case "traceValues": return traceValues();
       case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":
         return clearDefinition();

@@ -406,7 +406,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> UnboundedReceiver<Reply> {
-        self.close_costs();
+        self.close_inspection();
         let (events, kinds) = self.worker.take(arrival);
         self.viewport = Default::default();
         self.canvas.open();

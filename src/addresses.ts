@@ -1,5 +1,5 @@
 import { cached, digest } from "../libraries/core/transfer.ts";
-import { fileFault } from "../libraries/core/internal.ts";
+import { fileFault, type ServiceCall, type ServiceReply } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
 import audio from "./audio.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
@@ -24,7 +24,7 @@ type Fetched = Told | { readonly size: number | null; readonly refused: boolean 
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
 type Done =
   | readonly ["wrote", key: string, first: number, last: number] | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", name: string, id: number, value: unknown, trouble?: string | null] | readonly ["fetched", address: string, answer: Fetched];
-interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
+interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch" | "troubleOf">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
   readonly radio: Radio;
   readonly schemes: Schemes;
   again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
@@ -380,11 +380,62 @@ export default (api: Surroundings) => {
     }
   }
 
+  const requests = new Map<string, ServiceReply & { address: string; stop?: AbortController }>();
+  function cancelRequests() {
+    for (const call of requests.values()) call.stop?.abort();
+    requests.clear();
+  }
+
+  function request(address: string, prepare?: () => ServiceCall): ServiceReply {
+    const node = watch.node, draft = node?.draft, idle = { text: null, waiting: false, error: null };
+    if (!node || !draft || api.inputs || draft.film || node.clock?.look !== undefined || api.mode() !== "live") return idle;
+    const { id } = node, old = requests.get(id), current = old?.address === address ? old : undefined;
+    const sending = draft.ticking && prepare && (playing || draft.play !== undefined);
+    if (current && !sending) return current;
+    const saved = labelled(JSON.stringify(["Request", api.resolve("."), id, address]));
+    const prior = !current && address && (entries.has(saved.name) || goals.has(saved.name) || cached(saved.name)) ? open(saved) : null;
+    const text = current?.text ?? (typeof prior === "string" ? prior : null);
+    if (!sending) return { ...idle, text };
+    if (node.step.spread.length) return { text, waiting: false, error: "Send one request at a time." };
+    const failed = (error: unknown) => ({ text, waiting: false, error: typeof error === "string" ? error : "The request failed." });
+    let send: ServiceCall;
+    try { send = prepare(); }
+    catch (error) {
+      if (api.troubleOf(error).passing) throw error;
+      const reply = failed(error);
+      note(() => {
+        old?.stop?.abort();
+        requests.set(id, { ...reply, address });
+      });
+      return reply;
+    }
+    const stop = new AbortController(), call = { address, text, waiting: true, error: null, stop };
+    const finish = (reply: ServiceReply) => {
+      if (requests.get(id) !== call) return;
+      if (!reply.error) {
+        try { put([id], saved, packed(reply.text), false, "live"); }
+        catch { reply = { ...reply, error: "The reply couldn't be saved on this computer." }; }
+      }
+      requests.set(id, { ...reply, address });
+      again(id);
+    };
+    note(() => {
+      old?.stop?.abort();
+      requests.set(id, call);
+      send(stop.signal).then(
+        text => finish({ text, waiting: false, error: null }),
+        error => finish(failed(error)),
+      );
+    });
+    return call;
+  }
+
   function poll() {
     gather();
     tune();
     track();
     const paths = new Set(refs.values().filter(key => !entries.has(key))), waits = working() ? [GLANCE] : [];
+    if (requests.values().some(call => call.waiting)) waits.push(GLANCE);
     for (const entry of entries.values()) {
       const { key, disk, from, kind, loading, loose, tries } = entry;
       if (kind === "web") {
@@ -624,6 +675,8 @@ export default (api: Surroundings) => {
   }
 
   function leave(id: string) {
+    requests.get(id)?.stop?.abort();
+    requests.delete(id);
     samples.leave(id);
     radio.leave(id);
     release([id]);
@@ -976,6 +1029,7 @@ export default (api: Surroundings) => {
   }
 
   function reset() {
+    cancelRequests();
     samples.reset();
     radio.reset();
     changes.clear();
@@ -1032,7 +1086,7 @@ export default (api: Surroundings) => {
     }) ?? false,
     lightLevels: (protocol: string, universe: number) => open({ name: `lights:${protocol}:${universe}`, kind: "list" }),
     connection: (address: string) => entries.get(address)?.connection ?? 0,
-    density: () => density, outside, radio, samples, mode: api.mode,
+    density: () => density, outside, radio, samples, mode: api.mode, request, cancelRequests,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     subscriptions: (plan: Plan) => radio.subscriptions(plan, reads),
     hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, pending, gather, reset,

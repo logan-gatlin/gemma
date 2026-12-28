@@ -690,7 +690,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn retire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_costs();
+        self.close_inspection();
         if self.renames_in_place().is_some() {
             self.leave_name(window, cx);
         }

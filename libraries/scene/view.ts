@@ -62,9 +62,14 @@ export function depthMatrix(camera: View, from: Vector3, near: number, far: numb
   return [0, 1, 2, 3].flatMap(column => rows.map(row => row[column]));
 }
 
-function local(camera: View, point: Vector3): Vector3 {
-  const ray = minus(point, camera.eye);
-  return [dot(ray, camera.right), dot(ray, camera.up), dot(ray, camera.forward)];
+function coordinates({ eye: [ex, ey, ez], right: [rx, ry, rz], up: [ux, uy, uz], forward: [fx, fy, fz] }: View) {
+  return (point: Vector3, at: [number, number, number] = [0, 0, 0]) => {
+    const x = point[0] - ex, y = point[1] - ey, z = point[2] - ez;
+    at[0] = x * rx + y * ry + z * rz;
+    at[1] = x * ux + y * uy + z * uz;
+    at[2] = x * fx + y * fy + z * fz;
+    return at;
+  };
 }
 
 export function scaleAt({ angle, height, frame }: Pick<View, "angle" | "height" | "frame">, depth: number) {
@@ -73,23 +78,41 @@ export function scaleAt({ angle, height, frame }: Pick<View, "angle" | "height" 
 
 export const centerOf = ({ frame, shift }: Pick<View, "frame" | "shift">): Vector2 => [frame[0] * (0.5 - shift[0]), frame[1] * (0.5 + shift[1])];
 
-function place(camera: View, [x, y, depth]: Vector3): Vector2 {
-  const { angle, frame: [, height] } = camera, [across, down] = centerOf(camera);
-  const reach = Math.hypot(x, y), scale = scaleAt(camera, depth), limit = parking * height;
-  if (angle && !(depth > 0 && reach * scale < limit)) {
-    const [dx, dy] = reach > 0 ? [x / reach, -y / reach] : [0, 1];
-    return [across + dx * limit, down + dy * limit];
-  }
-  return [across + x * scale, down - y * scale];
+function placement(camera: View) {
+  const [across, down] = centerOf(camera), limit = parking * camera.frame[1], flat = camera.angle ? 0 : scaleAt(camera, 1);
+  return (at: Vector3, position: [number, number] = [0, 0]): Vector2 => {
+    const x = at[0], y = at[1], depth = at[2], scale = flat || scaleAt(camera, depth);
+    if (camera.angle) {
+      const reach = Math.hypot(x, y);
+      if (!(depth > 0 && reach * scale < limit)) {
+        position[0] = across + (reach > 0 ? x / reach : 0) * limit;
+        position[1] = down + (reach > 0 ? -y / reach : 1) * limit;
+        return position;
+      }
+    }
+    position[0] = across + x * scale;
+    position[1] = down - y * scale;
+    return position;
+  };
+}
+
+export function projector(camera: View) {
+  const { near, far, frame: [width, height] } = camera, local = coordinates(camera), place = placement(camera);
+  const at: [number, number, number] = [0, 0, 0], position: [number, number] = [0, 0];
+  const seen = { position: position as Vector2, depth: 0, state: "visible" as State };
+  return (point: Vector3) => {
+    const depth = local(point, at)[2] + 0;
+    place(at, position);
+    const inside = position[0] >= -slack * width && position[0] <= (1 + slack) * width && position[1] >= -slack * height && position[1] <= (1 + slack) * height;
+    seen.depth = depth;
+    seen.state = depth <= 0 ? "behind" : depth < near * (1 - slack) ? "near" : depth > far * (1 + slack) ? "far"
+      : inside ? "visible" : "outside";
+    return seen;
+  };
 }
 
 export function project(camera: View, point: Vector3) {
-  const { near, far, frame } = camera, at = local(camera, point), depth = at[2] + 0;
-  const position = place(camera, at);
-  const inside = position.every((n, i) => n >= -slack * frame[i] && n <= (1 + slack) * frame[i]);
-  const state: State = depth <= 0 ? "behind" : depth < near * (1 - slack) ? "near" : depth > far * (1 + slack) ? "far"
-    : inside ? "visible" : "outside";
-  return { position, depth, state };
+  return projector(camera)(point);
 }
 
 export function trim<V extends Vector2 | Vector3>(from: V, to: V, planes: readonly ((point: V) => number)[]) {
@@ -105,9 +128,9 @@ export function trim<V extends Vector2 | Vector3>(from: V, to: V, planes: readon
 }
 
 export function projectLine(camera: View, from: Vector3, to: Vector3) {
-  const { near, far } = camera;
-  const ends = trim(local(camera, from), local(camera, to), [p => p[2] - near, p => far - p[2]]);
-  return ends && [place(camera, ends[0]), place(camera, ends[1])] as const;
+  const { near, far } = camera, local = coordinates(camera), place = placement(camera);
+  const ends = trim(local(from), local(to), [p => p[2] - near, p => far - p[2]]);
+  return ends && [place(ends[0]), place(ends[1])] as const;
 }
 
 export function unproject(camera: View, [x, y]: Vector2, depth: number) {

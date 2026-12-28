@@ -383,7 +383,33 @@ export default (api: Surroundings) => {
     return progress;
   }
 
+  function capture(time: number) {
+    const age = (owner: string) => {
+      const group = groups.get(owner);
+      if (!group || group.clock.tick < 0 || away.has(owner)) return;
+      const older = time - group.origin * 1000 - group.clock.ms;
+      return older >= .5 ? older : undefined;
+    };
+    const crossings = new Map<Source, Map<string, { value: unknown; age?: number; held: boolean; remote?: boolean }>>();
+    for (const group of here()) for (const crossing of group.imports) {
+      const sent = group.sent.get(crossing.key);
+      if (!sent) continue;
+      let path = crossings.get(crossing.wire);
+      if (!path) crossings.set(crossing.wire, path = new Map());
+      if (crossing.previous && away.has(crossing.from)) {
+        path.set(crossing.from, { value: arrived.get(crossing.id), held: false, remote: true });
+      }
+      path.set(group.id, { value: sent.value, age: age(group.id), held: !crossing.late && !sameValue(sent.value, incoming(crossing)) });
+    }
+    return {
+      age, crossings,
+      received: (node: string, port: string) => arrived.get(JSON.stringify([node, port])),
+      transmission: (owner: string, id: string) => channels.get(owner)?.values().find(packet => packet.node === id)?.value,
+    };
+  }
+
   return {
+    capture,
     clock: (owner = "") => !away.has(owner) && groups.get(owner)?.clock || live().state.clock,
     moments: () => groups.size ? Object.fromEntries(here().map(({ id, clock }) => [id, clock])) : undefined,
     join(time: number) {

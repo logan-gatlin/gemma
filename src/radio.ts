@@ -663,6 +663,10 @@ export default (api: Surroundings) => {
     },
     holds: () => [...streams.values().map(reader => reader.stream.held), ...[live, past, ...lanes.values().flatMap(air => [air.current, air.intake])].flatMap(from => [...from.values()].flatMap(voices => [...voices.values()].map(({ value }) => value)))],
     senders, announce,
+    earlier(files?: ReadonlyMap<string, string>) {
+      for (const [name, stamp] of files ?? []) if (is(name) && stamp && top(live.get(name))?.stamp !== stamp) return true;
+      return false;
+    },
     sample: (name: string) => top(live.get(prefix + name))?.value,
     publish() {
       if (api.using) return;

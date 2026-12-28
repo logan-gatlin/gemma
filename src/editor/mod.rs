@@ -214,7 +214,7 @@ enum Picker {
     Swap(String),
 }
 
-#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 struct Socket {
     endpoint: Endpoint,
     input: bool,
@@ -496,7 +496,7 @@ pub struct Editor {
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     player: view::Player,
-    costs: Option<Box<view::Costs>>,
+    inspection: Option<Box<view::Inspection>>,
     unnamed: Option<String>,
     unshot: Option<(view::Laid, Option<String>)>,
     showroom: view::Showroom,
@@ -582,7 +582,7 @@ impl Editor {
         goes: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Task<()> {
-        self.close_costs();
+        self.close_inspection();
         let unread = (goes && self.file().is_none()).then(|| path.to_owned());
         self.part_with_picture(cx);
         self.hidden = true;
@@ -745,7 +745,7 @@ impl Editor {
             browser: Self::new_browser(window, cx),
             picker: None,
             player: view::Player::default(),
-            costs: None,
+            inspection: None,
             unnamed: None,
             unshot: None,
             showroom: view::Showroom::new(window, cx),
@@ -877,7 +877,7 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
         }
-        if self.costs.is_some()
+        if self.inspection.is_some()
             && matches!(
                 reply,
                 Reply::Edited(_)
@@ -887,7 +887,7 @@ impl Editor {
                     | Reply::Failed(_)
             )
         {
-            self.end_cost_results();
+            self.end_inspection();
         }
         if let Reply::Kinds(kinds) = reply {
             return self.sketch(*kinds, cx);

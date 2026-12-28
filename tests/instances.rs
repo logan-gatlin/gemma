@@ -37,6 +37,7 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import * as g from "{ROOT}/libraries/graphics/index.ts";
         {node}
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
+        import {{ isClosed }} from "{ROOT}/libraries/scene/surface.ts";
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import * as settling from "{ROOT}/libraries/scene/places.ts";
         import {{ posed }} from "{ROOT}/libraries/scene/posed.ts";
@@ -1290,4 +1291,51 @@ async fn bodies_wait_for_an_obstacle_but_not_for_each_other_and_may_have_names()
     assert!(places(json!({"object0":ball,"obstacle0":null})).is_null());
     let part = json!({"object0":[{"name":"Ball","geometry":ball}]});
     assert_eq!(each(&places(part), "id"), json!([0]));
+}
+
+#[tokio::test]
+async fn stitched_rings_share_normals_but_split_the_texture_at_the_seam() {
+    let count = if graphics() { 102_400 } else { 8 };
+    probe(
+        "mesh",
+        &r#"
+        const patch = mesh.execute({ shape: "Stitch", points: [[0,0],[1,0],[0,1],[1,1],null], columns: 2, closed: false }).mesh;
+        expect(about(patch).vertices === 6 && near(row(patch.normal, 0), [0,0,1]));
+        const ring = [[1,0], [0,1], [-1,0], [0,-1]];
+        const torus = [...ring, ring[0]].flatMap(([r,z]) => ring.map(([x,y]) => [x*(2+r),y*(2+r),z]));
+        expect(isClosed(mesh.execute({ shape: "Stitch", points: torus, columns: 4, closed: true }).mesh));
+        for (const d of [1e10, 1e-13]) {
+            const points = Array.from({ length: 10000 }, (_, i) => [0, i % 100 * d, Math.floor(i / 100) * d]);
+            const plane = mesh.execute({ shape: "Stitch", points, columns: 100, closed: false }).mesh;
+            expect(near(row(plane.normal, 0), [1,0,0], 1e-6));
+        }
+        for (const count of new Set([8, COUNT])) {
+            const places = Array.from({ length: count }, (_, i) => [...ring[i % 4], Math.floor(i / 4)]);
+            let points = places;
+            if (count > 8) {
+                const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
+                    @group(0) @binding(2) var<storage, read_write> position: array<f32>;
+                    @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = given[id.x]; }`;
+                const { position } = computeColumns({ code, groups: 3 * count / 64, tables: [Float32Array.from(places.flat())], columns: { position: 3 * count } });
+                points = fromRecord(types.points({ position: types.vector(3) }), { length: count, position });
+            }
+            for (const closed of [false, true]) {
+                const strip = mesh.execute({ shape: "Stitch", points, columns: 4, closed }).mesh;
+                const corners = (count / 4 - 1) * (closed ? 24 : 18);
+                expect(about(strip).vertices === corners && !isClosed(strip));
+                const { position, normal, uv, face } = columns(strip);
+                if (count > 8) expect(!columnOf(points, "position").samples);
+                for (const i of [0, 1, 2, corners - 3, corners - 2, corners - 1]) {
+                    const [x,y,z] = row(position, i);
+                    expect(face[i] === 0);
+                    expect(near(uv[2 * i + 1], z / (count / 4 - 1), 1e-6));
+                    if (closed) expect(near(row(normal, i), [x, y, 0], 1e-5));
+                }
+                expect(near(row(uv, corners - 2, 2), [1, 1]));
+                expect(near(row(position, corners - 2), places[closed ? count - 4 : count - 1]));
+            }
+        }
+        "#.replace("COUNT", &count.to_string()),
+    )
+    .await;
 }

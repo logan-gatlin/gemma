@@ -18,7 +18,7 @@
   "gemma": {
     "name": "Data",
     "groups": {
-      "Files": ["folder", "load", "parse", "save"],
+      "Files": ["folder", "load", "request", "parse", "save"],
       "Records": ["date", "looks", "pick", "record", "table"]
     },
     "nodes": {
@@ -29,6 +29,7 @@
       "parse": "./parse.ts",
       "pick": "./pick.ts",
       "record": "./record.ts",
+      "request": "./request.ts",
       "save": "./save.ts",
       "table": "./table.ts"
     }

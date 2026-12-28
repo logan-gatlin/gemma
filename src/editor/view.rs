@@ -19,6 +19,7 @@ mod group;
 mod hand;
 mod hands;
 mod haul;
+mod inspection;
 mod instruments;
 mod kit;
 mod lettering;
@@ -31,6 +32,7 @@ mod menu;
 mod nine;
 mod note;
 pub(super) mod offer;
+mod origin;
 mod palette;
 pub(super) mod paper;
 pub(super) mod passage;
@@ -68,7 +70,6 @@ use cables::{Face, Jack, Ports, Ring};
 use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use costs::Costs;
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
 use gemma::Place;
 pub(super) use glimpse::Faces;
@@ -82,6 +83,7 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hand::{Aimed, Asks, HandList, Petal, beyond};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
+pub(super) use inspection::Inspection;
 use kit::*;
 pub(super) use library::{Showroom, facts};
 pub(super) use machines::Leads;
@@ -1060,7 +1062,7 @@ impl Editor {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
         let left = editor.clone();
-        let covered = self.costs.is_some();
+        let covered = self.inspection.is_some();
         let ears = canvas(
             |_, _, _| (),
             move |_, _, window, _| {
@@ -1169,7 +1171,7 @@ impl Editor {
 
 impl Editor {
     pub(super) fn canvas_focused(&self, cx: &gpui::App) -> bool {
-        self.popup.is_none() && self.canvas_shown(cx)
+        self.inspection.is_none() && self.popup.is_none() && self.canvas_shown(cx)
     }
 
     fn canvas_shown(&self, cx: &gpui::App) -> bool {
@@ -1220,12 +1222,12 @@ impl Editor {
     }
 
     fn editor_input(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        if self.costs.is_some() {
+        if self.inspection.is_some() {
             return root.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
                 if e.keystroke.key == "escape" {
-                    this.close_costs();
+                    this.close_inspection();
                     cx.notify();
                 }
             }));
@@ -1426,14 +1428,17 @@ impl Render for Editor {
             .checked_sub(self.hovered_since.elapsed())
             .filter(|_| hovers);
         self.await_digits(now, cx);
-        if wires.iter().any(|wire| wire.shines()) {
+        if self.value_trace().is_none() && wires.iter().any(|wire| wire.shines()) {
             self.animate_lights(cx);
         }
         let sights = self.sights(now, &world, &wires, window, cx);
         if self.canvas.sights.moving(now) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        let beams = self.beams(now, view);
+        let beams = match self.value_trace() {
+            Some(trace) => self.trace_beams(trace),
+            None => self.beams(now, view),
+        };
         let waits = [
             label_due,
             self.canvas.sights.wait(now),
@@ -1466,7 +1471,9 @@ impl Render for Editor {
         let workspace = workspace
             .children(ghosts)
             .children(leads)
-            .children(self.beam_tags(view, cx))
+            .when(self.value_trace().is_none(), |s| {
+                s.children(self.beam_tags(view, cx))
+            })
             .children(self.empty_note(cx));
         self.sample(visible, cx);
         if !inspecting {
@@ -1517,7 +1524,7 @@ impl Render for Editor {
             .map(|s| self.editor_input(s, cx))
             .children(first)
             .child(workspace)
-            .when(self.costs.is_none() && !self.refused(), |s| {
+            .when(self.inspection.is_none() && !self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
                 let port = !mechanical && due;
@@ -1550,7 +1557,7 @@ impl Render for Editor {
             .children(folding)
             .children(popup)
             .children(cover)
-            .children(self.show_costs(view, cx))
+            .children(self.show_inspection(view, window, cx))
             .children(last)
             .map(|s| {
                 phases.built();

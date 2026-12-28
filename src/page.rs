@@ -391,10 +391,11 @@ fn scene(
     let Subject {
         name,
         root,
-        graph,
+        mut graph,
         from,
         view,
     } = subject;
+    let requests = crate::export::disconnect_requests(&mut graph);
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
     let selected = select(
@@ -410,6 +411,12 @@ fn scene(
         None => picture(&graph, &interfaces)?.ok_or(BARE)?,
     };
     let mut notes = selected.warnings;
+    for id in requests {
+        notes.push(Trouble {
+            card: Some(id),
+            text: "Request sends nothing on a web page. Its reply stays on this computer.".into(),
+        });
+    }
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
         if !kind.is_some_and(|kind| kind.downloads) {

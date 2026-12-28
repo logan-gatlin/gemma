@@ -115,7 +115,11 @@ impl Routes {
     }
 
     pub fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
-        self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
+        self.waits(to) || self.passed(from).any(|port| self.feeds[port].late)
+    }
+
+    pub fn waits(&self, to: &Endpoint) -> bool {
+        self.late.contains(to)
     }
 
     pub(super) fn way(&self, from: &Endpoint, to: &Endpoint) -> Vec<(String, bool)> {

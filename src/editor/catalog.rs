@@ -171,7 +171,7 @@ impl NodeKind {
     pub fn used_by(&self, graph: &gemma::Graph, key: &str) -> bool {
         graph
             .project()
-            .any(|n| n.kind == Some(if n.parked { &self.stem } else { key }))
+            .any(|n| n.kind == Some(if n.parked.is_some() { &self.stem } else { key }))
     }
 
     fn unread(stem: &str, known: Option<&Metadata>) -> Self {

@@ -62,7 +62,7 @@ impl Beams {
 }
 
 impl Beam {
-    fn between(from: Pos, to: Pos, color: u32) -> Self {
+    pub(in crate::editor::view) fn between(from: Pos, to: Pos, color: u32) -> Self {
         let [from, to] = [from, to].map(|at| spot(f32::from(at.x), f32::from(at.y)));
         let bend = ((to.x - from.x).abs() * 0.5).clamp(40., 260.);
         let curve = CubicBezierSegment {

@@ -398,6 +398,8 @@ mod tests {
         let mut empty = Sheet::read(&empty.text(), Form::Project).unwrap();
         let graph = &mut empty.graph;
         assert!(graph.nodes.is_empty());
+        assert!(graph.wired("film", "on"));
+        assert!(!graph.wired("film", "other"));
         assert_eq!(graph.connections.len(), 1);
         assert_eq!(graph.connections[0].from.node, "camera");
         assert_eq!(
@@ -420,6 +422,7 @@ mod tests {
         Arc::make_mut(camera.variants.as_mut().unwrap()).port(true, "Start", Some("Go"));
         let restored = empty.vary("camera", Change::Remove, &spec).unwrap();
         assert_eq!(restored.places["film"], [33., 17.]);
+        assert!(restored.graph.wired("film", "on"));
         assert_eq!(restored.graph.connections.len(), 3);
         assert_eq!(
             restored

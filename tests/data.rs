@@ -1,5 +1,6 @@
 use crate::{common::library_node, hand::controls, patience::until, shown};
 use gemma::{Engine, Graph, LiveGraph, Values};
+use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -364,4 +365,108 @@ async fn recalling_a_look_never_edits_the_bank() {
     bank.set(json!({"select":0}));
     assert_eq!(*bank.output("look"), red);
     assert_eq!(*bank.setting("slots"), saved["slots"]);
+}
+
+#[tokio::test]
+async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let address = format!("http://{}/", server.local_addr().unwrap());
+    let mut engine = Engine::new().unwrap();
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let cache = json!(folder.path().real().unwrap());
+    let source = format!(
+        "process.env.GEMMA_LENT_CACHE = {cache}; {}",
+        library_node("request")
+    );
+    engine.register("request", source).await.unwrap();
+    let mut graph = crate::common::graph(json!({"ask":{"kind":"request","settings":{
+        "address":address,"body":"hi","send":true
+    }}}));
+    let mut live = engine.live(&graph).unwrap();
+    let mut time = std::time::Duration::ZERO;
+    let mut tick = |live: &mut LiveGraph| {
+        time += std::time::Duration::from_millis(20);
+        live.play_to(time).unwrap();
+        live.refresh(&["ask".into()]).unwrap();
+    };
+    let accept = || {
+        let mut client = until(|| server.accept()).0;
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut request = vec![];
+        while !request.ends_with(b"\r\n\r\nhi") {
+            let mut byte = [0];
+            client.read_exact(&mut byte).unwrap();
+            request.extend(byte);
+        }
+        assert!(request.starts_with(b"POST / HTTP/1.1"));
+        client
+    };
+    live.perform(true).unwrap();
+    live.play_press("ask", 1).unwrap();
+    live.step().unwrap();
+    assert!(server.accept().is_err());
+    tick(&mut live);
+    assert_eq!(live.results()["ask"]["waiting"], false);
+    live.play_press("ask", 1).unwrap();
+    tick(&mut live);
+    assert_eq!(live.results()["ask"]["waiting"], true);
+    let mut slow = accept();
+    live.play_press("ask", 1).unwrap();
+    tick(&mut live);
+    write!(accept(), "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew").unwrap();
+    until(|| {
+        tick(&mut live);
+        live.results()["ask"]["text"] == "new"
+    });
+    let _ = write!(slow, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nold");
+    for send in [false, true] {
+        graph.nodes[0].config.insert("send".into(), json!(send));
+        live.update(&graph).unwrap();
+        tick(&mut live);
+    }
+    write!(accept(), "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n").unwrap();
+    until(|| {
+        tick(&mut live);
+        live.errors()
+            .get("ask")
+            .is_some_and(|error| error.contains("503"))
+    });
+    assert_eq!(live.results()["ask"]["text"], "new");
+    assert_eq!(live.results()["ask"]["waiting"], false);
+    live.play_press("ask", 1).unwrap();
+    graph.nodes[0]
+        .config
+        .insert("address".into(), json!(format!("{address}other")));
+    live.update(&graph).unwrap();
+    tick(&mut live);
+    assert_eq!(live.results()["ask"]["waiting"], false);
+    assert!(live.results()["ask"]["text"].is_null());
+    graph.nodes[0]
+        .config
+        .insert("address".into(), json!(address));
+    live.update(&graph).unwrap();
+    until(|| {
+        tick(&mut live);
+        live.results()["ask"]["text"] == "new"
+    });
+    assert!(server.accept().is_err());
+    live.play_press("ask", 1).unwrap();
+    tick(&mut live);
+    accept().write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\n\r\n\xff\xd8\xff\xd9").unwrap();
+    until(|| {
+        tick(&mut live);
+        live.errors()
+            .get("ask")
+            .is_some_and(|error| error.contains("isn't text"))
+    });
+    assert_eq!(live.results()["ask"]["text"], "new");
+    live.reset().unwrap();
+    until(|| {
+        tick(&mut live);
+        live.results()["ask"]["text"] == "new"
+    });
+    assert!(server.accept().is_err());
 }

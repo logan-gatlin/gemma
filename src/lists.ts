@@ -373,16 +373,50 @@ export default (weaver: Weaver) => {
     return f < 0 ? null : { data: held[f] as Float64Array | Far, width: fields[f][1] };
   }
 
+  function series(value: unknown) {
+    if (typeof value === "number") return value;
+    if (isPacked(value) && value.length >= SHARED && value.layout === bareOf(0)) return value.columns[0] as Float64Array;
+  }
+
+  function mask(value: unknown) {
+    return isPacked(value) && value.layout === bareOf(-2) ? value.columns[0] : null;
+  }
+
+  function selected(list: Packed, rows: readonly number[] | Uint32Array, holed: boolean) {
+    const { layout } = list, count = rows.length;
+    let order: Float32Array<ArrayBuffer> | undefined;
+    const columns = list.held.map((from, f) => {
+      const width = layout.widths[f], size = sizeOf(width);
+      if (isFar(from)) return marked(from.few(order ??= new Float32Array(rows), size), width);
+      const to = room(count, width);
+      if (size === 1) for (let i = 0; i < count; i++) to[i] = from[rows[i]];
+      else for (let i = 0, j = 0; i < count; i++) {
+        const at = rows[i] * size;
+        for (let k = 0; k < size; k++) to[j++] = from[at + k];
+      }
+      return to;
+    });
+    return new Packed(columns, layout, count, holed);
+  }
+
+  function indexed(value: unknown) {
+    if (!isPacked(value) || value.length < SHARED) return null;
+    const { layout, held, length, holed, far } = value;
+    if (layout.rows || layout.loose || layout.widths.some(width => width < 0) || far && held.some(data => data.length > 65535 * 256)) return null;
+    return {
+      length, gaps: holed ? { data: value.columns[0], width: sizeOf(layout.widths[0]) } : undefined,
+      take(rows: Uint32Array) {
+        if (!rows.length) return own([]);
+        const result = selected(value, rows, holed && rows.length === length);
+        return rows.length < LONG ? seal(result.open()) : result;
+      },
+    };
+  }
+
   function thin(value: List, rows: readonly number[]): List {
-    const list = isPacked(value) ? value as Packed : null;
-    if (!list?.far) return gather(rows.map(i => at(value, i)));
-    return new Packed(list.held.map((column, f) => {
-      const width = list.layout.widths[f], size = sizeOf(width);
-      if (isFar(column)) return marked(column.few(rows, size), width);
-      const some = room(rows.length, width);
-      rows.forEach((row, i) => { for (let k = 0; k < size; k++) some[size * i + k] = column[size * row + k]; });
-      return some;
-    }), list.layout, rows.length, list.holed);
+    if (isPacked(value) && (value.far || rows.length >= LONG && !value.layout.rows && !value.layout.loose && !value.holed))
+      return selected(value, rows, value.holed);
+    return gather(rows.map(i => at(value, i)));
   }
   const swapped = (value: Packed, held: readonly Strip[]) => named(new Packed(held.map((column, f) => marked(column, value.layout.widths[f])), value.layout, value.length, value.holed), extraOf(value));
 
@@ -486,8 +520,14 @@ export default (weaver: Weaver) => {
     const list = isPacked(value) ? value.open() : value, made = list.map(item => turn(way, item));
     return made.every((item, i) => item === list[i]) ? value : named(gather(made), extraOf(value));
   }
+  function asVector(value: unknown) {
+    if ((!Array.isArray(value) && !isPacked(value)) || value.length < 2 || value.length > 4) return;
+    const parts = isPacked(value) ? value.open() : value;
+    if (parts.every(Number.isFinite)) return parts;
+  }
   function cut(way: Way, size: number, value: List): List {
-    if (value.length === size + 1 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, size));
+    const parts = value.length === size + 1 && asVector(value);
+    if (parts) return Object.freeze(parts.slice(0, size));
     const list = isPacked(value) ? value : pack(value) ?? value;
     if (!isPacked(list) || list.layout !== bareOf(size + 1)) return turnedEach(way, value);
     const { columns: [from], length } = list, to = room(length, size);
@@ -551,9 +591,26 @@ export default (weaver: Weaver) => {
 
   return {
     LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, opaque, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
-    plain(data: Far) {
-      token(data, 0);
-      return new Packed([data], bareOf(0), data.length);
+    series, mask, indexed, asVector,
+    scalarColumn(values: Float64Array | unknown[], type?: string) {
+      if (values.length < SHARED) return;
+      if (Array.isArray(values)) {
+        if (type !== "boolean") return;
+        const packed = pack(values);
+        return isPacked(packed) && packed.layout === bareOf(-2) ? packed : undefined;
+      }
+      if (type !== "number") return;
+      const data = copied(values, 0);
+      if (data && !gaps.has(data)) return new Packed([data], bareOf(0), values.length);
+    },
+    indices(rows: Uint32Array) {
+      const data = room(rows.length, 0) as Float64Array;
+      data.set(rows);
+      return new Packed([data], bareOf(0), rows.length);
+    },
+    plain(data: Far | Float64Array, count: number) {
+      const width = data.length === count ? 0 : data.length / count;
+      return new Packed([marked(data, width)], bareOf(width), count);
     },
     bare: (values: Readonly<Record<string, unknown>>) => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }: Sent) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),

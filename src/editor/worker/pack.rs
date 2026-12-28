@@ -43,6 +43,9 @@ fn make(
         layout,
     );
     let parcel = Parcel::plan(&file, &files, library, workspace, stored)?;
+    if let Some(warning) = parcel.warning {
+        eprintln!("gemma pack: {warning}");
+    }
     for own in &parcel.goods.own {
         println!("{:>10}  {}", amount(own.size), own.name);
     }

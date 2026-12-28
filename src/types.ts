@@ -207,9 +207,9 @@ export interface Def {
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
   execute(given: Results, last: Results): unknown;
   readonly display: ((given: Results, current: Results) => unknown) | null;
-  whole?(given: Results): Table<Far | null> | null;
+  whole?(given: Results, preview: (others: number) => void): Table<Far | Float64Array | (boolean | null)[] | null> | null;
   readonly ahead?: string; readonly request: Registering;
-  readonly plays: boolean; readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
+  readonly plays: boolean | readonly string[]; readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
 }
 export interface Instance extends Def { readonly names: Table<readonly string[]>; readonly connected: readonly string[] }
 
@@ -239,8 +239,10 @@ export interface Owner {
   readonly key: number; readonly names: Set<string>; readonly files: Map<string, string>; readonly paths: Set<string>; file?: string; clock?: Clock | null; draft: Draft; inputs: Results; heeds?: boolean; changed?: boolean; whole?: boolean;
 }
 export interface Draft {
+  reconnected?: readonly string[];
+  diagram?: object;
   play?: number;
-  route?: string;
+  route?: string; recalled?: unknown; retention?: Sample["retention"];
   events?: { readonly batch?: string; readonly rows: readonly Results[] };
   ordered?: boolean;
   offered?: Set<string>;
@@ -272,6 +274,9 @@ export interface Errand<S extends Doer = Doer> {
   readonly start: number; readonly number: number; document?: Plan; item?: Active; late?: string; readonly reads: Map<string, string>; seen: number; closing?: boolean; thread?: Thread; posted?: number; report?: Results; read?: Reading; cancelled?: boolean; reply?: Reply; asks?: Reply[];
 }
 export interface Sample {
+  readonly reconnected?: readonly string[];
+  readonly retention?: "held" | "mixed";
+  readonly diagram?: object;
   readonly route?: string;
   readonly events?: Draft["events"]; readonly ordered?: boolean;
   readonly offered?: ReadonlySet<string>;
@@ -302,7 +307,7 @@ export interface Step {
   readonly media: { readonly reads: Reading; holds?: boolean; remembers?: boolean; stores?: boolean; makes?: boolean; tells?: boolean; names?: boolean; last: Frame | null; proofs?: ReadonlySet<object>; checked?: ReadonlySet<object>; looks?: Record<string, Look> };
 }
 export type Plan = Map<string, Step>;
-export interface Seen extends Sample { readonly busy?: boolean; readonly waits?: boolean; readonly item?: readonly (readonly [at: number, count: number])[]; readonly all?: Everything; readonly memory?: Results | null }
+export interface Seen extends Sample { readonly busy?: boolean; readonly waits?: boolean; readonly item?: readonly (readonly [at: number, count: number])[]; readonly all?: Everything; readonly memory?: Results | null; readonly counts?: readonly Table<number>[] }
 export interface Wants extends Iterable<string> { readonly size: number; has(name: string): boolean }
 export interface Everything { readonly at: number; readonly inputs: Table<List>; readonly outputs: Table<List>; readonly memory: Table<List> }
 export type State = Simulation["state"];
@@ -396,6 +401,7 @@ export type Order =
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
   | Call<"offer", Taken<"offer">> | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
   | Call<"disable", [id: string, display: boolean, stops: number]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>
+  | Call<"traceValues", [root: string]>
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>

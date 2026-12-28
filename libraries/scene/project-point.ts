@@ -1,13 +1,13 @@
-import { all, boolean, glance, gp, input, node, number, output, texture, vector, type Picture, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
-import { pixelsAs } from "@gemma/graphics/pass.ts";
+import { all, boolean, glance, gp, input, number, output, texture, vector, type Picture, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { memo, node, raw } from "@gemma/core/internal.ts";
+import { pixelsAs, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { place, positionOf } from "@gemma/motion/elements.ts";
 import { canvas, field, plate, readout, type Pen } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { finder, width, height } from "./finder.ts";
 import { mount, type Mounted } from "./panels.ts";
-import { cameraShape, centerOf, covered, mapFits, project, scaleAt, viewOf, type View } from "./view.ts";
+import { cameraShape, centerOf, covered, mapFits, project, projector, scaleAt, viewOf, type View } from "./view.ts";
 
 interface Seen { readonly position: Vector2; readonly depth: number; readonly state: keyof typeof states }
 const states = {
@@ -18,16 +18,21 @@ const isClear = (camera: View, depthMap: Picture | null | undefined, margin: num
 
 const mapOf = memo((depthMap: Picture) => columnOf(depthMap, "r32f"));
 
-function survey(camera: View, point: Vector3, depthMap: Picture | null | undefined, margin: number | null): Seen {
-  const seen = project(camera, point);
-  const hidden = depthMap && seen.state === "visible" && covered(camera, depthMap, mapOf(depthMap), seen, margin ?? 0);
-  return hidden ? { ...seen, state: "hidden" } : seen;
+const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
+function survey(camera: View, depthMap: Picture | null | undefined, margin: number | null) {
+  const clear = isClear(camera, depthMap, margin), [width, height] = camera.frame, see = projector(camera);
+  const position: [number, number] = [0, 0], result = { position, depth: 0, visible: null as boolean | null };
+  return (point: Vector3) => {
+    const seen = see(point);
+    position[0] = tidy(seen.position[0] - width / 2);
+    position[1] = tidy(height / 2 - seen.position[1]);
+    result.depth = seen.depth;
+    result.visible = clear ? seen.state === "visible" && !(depthMap && covered(camera, depthMap, mapOf(depthMap), seen, margin ?? 0)) : null;
+    return result;
+  };
 }
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
-const fromMiddle = ({ frame: [width, height] }: View, [x, y]: Vector2): Vector2 => [tidy(x - width / 2), tidy(height / 2 - y)];
-
-const shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
+const dots = 600, shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
 
 const judged = (camera: View, point: Vector3, visible: boolean | null): Seen => {
   const seen = project(camera, point);
@@ -84,7 +89,7 @@ function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mo
 
 function mark(p: Pen, { at }: Mounted, seen: readonly Seen[], size: number) {
   const cx = width / 2, cy = height / 2;
-  const marks = { visible: "", hidden: "", away: "", arrow: "" }, step = Math.max(1, Math.ceil(seen.length / 600));
+  const marks = { visible: "", hidden: "", away: "", arrow: "" }, step = Math.max(1, Math.ceil(seen.length / dots));
   for (let i = 0; i < seen.length; i += step) {
     const { position, state } = seen[i], [x, y] = at(position), dx = x - cx, dy = y - cy;
     const reach = Math.min((width / 2 - 8) / Math.abs(dx), (height / 2 - 8) / Math.abs(dy));
@@ -129,8 +134,31 @@ export default node({
   execute({ camera: given, place, depthMap, depthMargin = 0 }) {
     const point = positionOf(place);
     if (given === null || point === null) return null;
-    const camera = viewOf(given), clear = isClear(camera, depthMap, depthMargin), { position, depth, state } = survey(camera, point, clear ? depthMap : null, depthMargin);
-    return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
+    return survey(viewOf(given), depthMap, depthMargin)(point);
+  },
+  whole({ camera: given, depthMap, depthMargin = 0 }, preview) {
+    const places = raw<Column>("place") ?? raw<Column>("place", "position");
+    if (!places || !given || Array.isArray(given) || Array.isArray(depthMap) || Array.isArray(depthMargin)) return null;
+    const { width, data } = places, count = data.length / width;
+    if ((width !== 2 && width !== 3) || count < 1024) return null;
+    let camera: View;
+    try { camera = viewOf(given); } catch { return null; }
+    const measure = survey(camera, depthMap, depthMargin), points = data instanceof Float64Array ? data : data.read();
+    const position = new Float64Array(count * 2), depth = new Float64Array(count), visible = new Array<boolean | null>(count);
+    const point: [number, number, number] = [0, 0, 0];
+    for (let i = 0, at = 0; i < count; i++, at += width) {
+      point[0] = points[at];
+      point[1] = points[at + 1];
+      point[2] = width === 3 ? points[at + 2] : 0;
+      const seen = measure(point), x = seen.position[0], y = seen.position[1];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(seen.depth)) return null;
+      position[2 * i] = x + 0;
+      position[2 * i + 1] = y + 0;
+      depth[i] = seen.depth;
+      visible[i] = seen.visible;
+    }
+    preview(dots);
+    return { position, depth, visible };
   },
   display({ camera: given, place, depthMap, depthMargin }, { visible }) {
     const mapped = !!typeOf("depthMap"), camera = given && viewOf(given), point = positionOf(place);

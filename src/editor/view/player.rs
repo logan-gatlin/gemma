@@ -137,7 +137,7 @@ impl Editor {
 
     pub(in crate::editor) fn player_here(&self, cx: &gpui::App) -> bool {
         self.player.open
-            && self.costs.is_none()
+            && self.inspection.is_none()
             && !self.at_home()
             && self.film.is_none()
             && !self.authoring.editing()

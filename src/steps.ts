@@ -252,6 +252,14 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     raw: (input: string, field?: string) => lists.raw(brought("raw", input), field),
+    series: (input: string) => lists.series(brought("series", input)),
+    indexed: (input: string) => lists.indexed(brought("indexed", input)),
+    indices: lists.indices,
+    mask: (input: string) => lists.mask(brought("mask", input)),
+    diagram(value?: object) {
+      if (!value) return watch.node?.cache?.diagram;
+      own("diagram").diagram = value;
+    },
     nodeId: () => watch.node?.id ?? "",
     cabled(output: string) {
       own("cabled");
@@ -367,7 +375,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     function echo(name: string, before: unknown, given: Results = none.inputs) {
       if (!Object.hasOwn(given, name) || Object.hasOwn(outputs, name)) return;
       const now = given[name];
-      note(name);
+      media.reads.note(name, true);
+      if (background) follow(name);
       if (now !== before && !sameValue(now, before)) clocks.echo();
     }
     const note = (name: string) => {
@@ -375,9 +384,14 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (background) follow(name);
     };
     const given = new Handed(note, giving(taken)), open = giving(held);
-    const recalled = new Recalled(outputs, (name, { memory, brought }) => {
+    const recalled = new Recalled(outputs, (name, { memory, brought }, value) => {
       if (!media.remembers) media.reads.heard?.("");
       media.remembers = true;
+      const draft = watch.node?.draft;
+      if (value !== undefined && memory !== none && draft && !draft.outer) {
+        draft.recalled = value;
+        draft.retention = "mixed";
+      }
       if (graph.compiled?.shutter && retained(recalled.find({ memory, brought }, name))) hold();
       if (Object.hasOwn(brought, name)) echo(name, bunch(memory.inputs)[name], brought);
     }, open, bunch);
@@ -571,6 +585,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (!draft.turn) close(draft, hands);
     }
     const value = checkedOutputs(outputs, given, previous, draft, media);
+    if (draft.retention) draft.recalled = undefined;
     if (draft.scope !== undefined && given) {
       let root = draft;
       while (root.outer) root = root.outer;
@@ -801,6 +816,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
     const previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
     const notes: (() => void)[] = [], draft: Draft = { notes, required, ordered, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan, scope: state.scope };
+    if (old?.reconnected) draft.reconnected = old.reconnected;
     if (state.play?.id === step.id) {
       draft.fresh = true;
       draft.play = state.play.value;
@@ -853,7 +869,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         const taken = spread && draft.inputs || inputs;
         const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
           raw, inputs: taken, value, offered: draft.offered, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-          events: draft.events, ordered: draft.ordered, route: draft.route,
+          events: draft.events, ordered: draft.ordered, route: draft.route, retention: draft.retention, diagram: draft.diagram,
           tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, drawn,
           previous: { inputs: taken, outputs: value, state: draft.state ?? null },
         };

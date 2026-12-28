@@ -442,7 +442,7 @@ impl Editor {
             .project()
             .filter_map(|entry| {
                 let kind = entry.kind?;
-                if entry.parked {
+                if entry.parked.is_some() {
                     index.key(kind)
                 } else {
                     Some(kind)

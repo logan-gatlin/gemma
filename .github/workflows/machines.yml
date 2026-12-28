@@ -53,7 +53,7 @@ jobs:
           "$dir\bin" >> $env:GITHUB_PATH
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
       - name: Pointer
-        if: steps.bun.outcome == 'success' && !cancelled()
+        if: runner.os == 'Windows' && steps.bun.outcome == 'success' && !cancelled()
         timeout-minutes: 30
         run: |
           cargo test --release --locked -p gemma-pointer 2>&1 | tee target/report/pointer.log
@@ -133,7 +133,7 @@ jobs:
       - name: Tests
         if: steps.bun.outcome == 'success' && !cancelled()
         timeout-minutes: 45
-        run: cargo test --release --locked --all-targets --no-fail-fast 2>&1 | tee target/report/tests.log
+        run: cargo test --release --locked --workspace --exclude gemma-page --exclude gemma-icons --exclude gemma-pointer --all-targets --no-fail-fast 2>&1 | tee target/report/tests.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: "!cancelled()"
         with:

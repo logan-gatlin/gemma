@@ -308,8 +308,10 @@ export default (api: Surroundings) => {
         const ports = Object.keys(step.outputs), both = ports.filter(name => old.outputs[name]);
         const sameNode = old.def.execute === step.def.execute && sameValue(old.spread, step.spread);
         const goesOn = sameNode && (both.length || !ports.length) && both.every(name => sameValue(old.outputs[name], step.outputs[name]));
+        const changed = step.bindings.filter(([name]) => !sameValue(old.entry.sources[name], step.entry.sources[name])).map(([name]) => name);
         const carried = (sample: Sample): Sample => ({
           ...sample, value: portioned(step.outputs, sample.value), previous: sample.previous && { ...sample.previous, outputs: portioned(step.outputs, sample.previous.outputs) }, raw: undefined, error: step.def.background ? sample.error : undefined,
+          reconnected: changed.length ? [...new Set([...sample.reconnected ?? [], ...changed])] : sample.reconnected,
         });
         if (preview?.inputs && old.def.execute === step.def.execute) {
           const inputs = Object.fromEntries(Object.entries(preview.inputs).map(([name, value]) =>

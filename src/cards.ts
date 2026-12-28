@@ -17,7 +17,8 @@ type Medium =
   | readonly [handle: false, data: number | null, told?: boolean | string, late?: boolean]
   | readonly [handle: Drawn | Built, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean, model?: Built];
 interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
-interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
+type Summary = Pick<Seen, "counts" | "diagram">;
+interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all">, Summary {
   readonly value: Results | null; readonly memory: Results; readonly wants: number; readonly apart: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
 }
 interface Request { readonly checks?: readonly string[] | null; readonly channels: readonly string[]; readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly now: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
@@ -29,7 +30,7 @@ interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<
 interface Painting {
   readonly lane: Vector2; readonly tickets: readonly number[];
   readonly fresh?: boolean; readonly whole?: boolean; readonly clock: Clock & { readonly groups?: Table<Clock> }; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
-  readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, memory: Results | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
+  readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, memory: Results | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean, summary?: Summary], numbers: readonly number[], plain: boolean])[];
   readonly motion?: boolean; readonly windows?: Windows; readonly held?: string; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>; readonly ahead?: Ahead;
 }
 interface Screen {
@@ -214,6 +215,7 @@ export default (api: Surroundings) => {
     return api.groups.away("") ? portion(facts) : facts;
   }
   const nothingHeld: Results = Object.freeze({});
+  const lengthsOf = (ports: Results) => lists.view(ports, value => lists.isPacked(value) || Array.isArray(value) ? { length: value.length } : value);
   function sameParts(a: Results | undefined, b: Results) {
     if (a === b || !a) return a === b;
     const before = Object.keys(a), after = Object.keys(b);
@@ -299,10 +301,23 @@ export default (api: Surroundings) => {
     return small(value) as T;
   }
 
+  function countsOf(step: Step, inputs?: Results, value?: Results) {
+    const isList = ({ type, optional, union }: Kind): boolean => optional ? isList(optional) : union?.some(isList) ?? ["array", "points"].includes(type);
+    const listed = step.listed ??= [step.shapes, step.outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
+    return [inputs, value].map((ports, side) =>
+      Object.fromEntries(listed[side].flatMap((key): (readonly [string, number])[] => {
+        const list = ports?.[key] as { readonly length?: number } | null;
+        return list?.length === undefined ? [] : [[key, list.length]];
+      })));
+  }
+
   function glimpse(step: Step | undefined, root: Seen | undefined, wants: Wants) {
     const sample = seen(step, root, wants);
+    if (sample?.diagram && !step?.spread.length && !step?.doors.length)
+      return { ...sample, inputs: sample.inputs && lengthsOf(sample.inputs), value: lengthsOf(sample.value) };
     if (!sample || !api.groups.away("")) return sample;
-    return { ...sample, inputs: portion(sample.inputs), value: portion(sample.value), all: portion(sample.all) };
+    const counts = step && countsOf(step, sample.inputs, sample.value);
+    return { ...sample, counts, inputs: portion(sample.inputs), value: portion(sample.value), all: portion(sample.all) };
   }
 
   function wantedIn(id: string, wants: Wants, sample: Seen, facts: unknown) {
@@ -487,8 +502,9 @@ export default (api: Surroundings) => {
     let ticket = first;
     for (const id of now) {
       const old = sent.rows.get(id), step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = glimpse(step, samples.get(id), wants), apart = apartIn(id)?.get(id)?.size ?? 0;
+      const diagram = step?.spread.length ? undefined : sample?.diagram;
       const inputs = sample?.inputs, value = sample?.value ?? null;
-      const { item, all, busy = works(step, sample) } = sample ?? {};
+      const { item, all, counts, busy = works(step, sample) } = sample ?? {};
       const held = step && sample ? memoryOf(step, sample) : nothingHeld;
       const views = pictures.shownIn(id), memory = step && sample ? heldBy(step, held, heldNames(wants)) : nothingHeld, looks = looksOf(step, sample);
       const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
@@ -497,7 +513,7 @@ export default (api: Surroundings) => {
       const same = old && old.looks.length === views.list.length && old.looks.every((view, i) => view === views.list[i]) &&
           old.wants === wants.size && old.apart === apart && old.busy === busy &&
           sameParts(old.memory, memory) && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
-          sameValue(old.value, value) && sameValue(old.all, all);
+          sameValue(old.value, value) && sameValue(old.all, all) && sameValue(old.counts, counts) && sameValue(old.diagram, diagram);
       if (same) {
         Object.assign(old, { inputs, value, all });
         if (delivered && !repaint.has(id)) continue;
@@ -506,9 +522,10 @@ export default (api: Surroundings) => {
       if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: memory === nothingHeld ? held : { ...held, ...memory } });
       ticket++;
       if (same) continue;
+      const status = counts || diagram ? [busy, item, error, waits, { counts, diagram }] : [busy, item, error, waits];
       if (light(inputs) && light(value) && light(memory) && (!all || light(all.inputs) && light(all.outputs) && light(all.memory))) {
-        rows.push(JSON.stringify([id, [inputs, value, all, memory, busy, item, error, waits], [], true]));
-        next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, error, waits, media: [], looks: views.list });
+        rows.push(JSON.stringify([id, [inputs, value, all, memory, ...status], [], true]));
+        next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, counts, diagram, error, waits, media: [], looks: views.list });
         continue;
       }
       const numbers = new Set<number>(), groups: readonly unknown[] = [inputs ?? null, value, all?.inputs, all?.outputs, all?.memory], parts: readonly unknown[] = [inputs ?? null, value, all, memory];
@@ -554,10 +571,10 @@ export default (api: Surroundings) => {
         if (!picture) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
         const part = read ? views.parts.get(picture) ?? pictures.blank(picture) : pictures.blank(pictures.known(picture) ?? picture, UNREAD);
         return "\0" + lent(part, part, picture === item ? read : item, undefined, pixels);
-      }).slice(0, -1) + "," + JSON.stringify([busy, item, error, waits]).slice(1);
+      }).slice(0, -1) + "," + JSON.stringify(status).slice(1);
       const used = [...numbers];
       rows.push("[" + JSON.stringify(id) + "," + text + "," + JSON.stringify(used) + ",false]");
-      next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, error, waits, media: used, looks: views.list });
+      next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, counts, diagram, error, waits, media: used, looks: views.list });
     }
     latest = ticket - 1;
     const blocks: ArrayBufferView[] = [], counts: (readonly [count: number, view: boolean])[] = [];
@@ -1005,7 +1022,7 @@ export default (api: Surroundings) => {
       buffers.set(item, data === null ? new Undrawn<Columns>(() => lacks("mesh", item), 0) : Object.fromEntries(Object.entries(data as Table<number>).map(([k,v]) => [k,floats(v)])));
       shown.media.set(number, item);
     }
-    for (const [id, [inputs, value, all, memory, busy, item, error, waits], numbers, plain] of rows) {
+    for (const [id, [inputs, value, all, memory, busy, item, error, waits, summary], numbers, plain] of rows) {
       const revive = (item: unknown): unknown => {
         if (item === "\0?") return undefined;
         if (typeof item === "string") return !item.startsWith("\0") ? item
@@ -1024,7 +1041,7 @@ export default (api: Surroundings) => {
       const last = (shown.rows.get(id)?.cache ?? {}) as Results, told: Record<string, unknown> = { inputs: ports(inputs), value: ports(value), all: all ? read(all) : undefined, memory: memory ? Object.fromEntries(Object.entries(read(memory) as Results).map(([name, item]) => [name, item === undefined ? undefined : whole(item)])) : undefined };
       for (const key in told) told[key] = stays(told[key], last[key]);
       shown.rows.set(id, {
-        cache: inputs ? freezeTree({ ...told, busy, item: item ?? undefined, error, waits }) as unknown as Seen : undefined,
+        cache: inputs ? freezeTree({ ...told, ...summary, busy, item: item ?? undefined, error, waits }) as unknown as Seen : undefined,
         media: numbers,
       });
     }
@@ -1170,7 +1187,7 @@ export default (api: Surroundings) => {
     const busy = cache?.busy ?? works(step, cache);
     const facts: Results & Pick<Seen, "error" | "busy"> & { readonly keys: string[] } = {
       get keys() { return Object.keys(cache?.memory ?? {}).filter(name => name !== ALL); },
-      busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late,
+      busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late, diagram: cache?.diagram,
       windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened, turns: cache?.item?.map(([, count]) => count),
     };
     const popup: Described["popup"] = opened === null ? undefined : { name: opened };
@@ -1239,7 +1256,7 @@ export default (api: Surroundings) => {
         faults = mediaErrors = new Set();
         let surface: Card | undefined;
         let views = 0;
-        const told: Record<string, unknown> = {}, was: Looks | undefined = step.layout ?? before;
+        const told: Record<string, unknown> = { diagram: cache?.diagram }, was: Looks | undefined = step.layout ?? before;
         const outputNames = Object.keys(outputs);
         const context = Object.freeze({
           config,
@@ -1435,13 +1452,7 @@ export default (api: Surroundings) => {
           driven[key] = typeof current === "object" ? null : current;
         }
       }
-      const isList = ({ type, optional, union }: Kind): boolean => optional ? isList(optional) : union?.some(isList) ?? ["array", "points"].includes(type);
-      const listed = step.listed ??= [shapes, outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
-      const counts = [input, result].map((read, side) =>
-        Object.fromEntries(listed[side].flatMap((key): (readonly [string, number])[] => {
-          const list = read(key) as { readonly length?: number } | null;
-          return list?.length === undefined ? [] : [[key, list.length]];
-        })));
+      const counts = cache?.counts ?? countsOf(step, cache?.inputs, cache?.value);
       if (popup) popup.surface = step.layout.surface;
       const { card, lines } = step.layout;
       return { card, popup, lines, driven, limits: step.layout.limits, counts, item: cache?.item, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };

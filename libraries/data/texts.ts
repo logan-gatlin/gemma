@@ -1,15 +1,18 @@
 const marks: readonly (readonly [string, readonly number[]])[] = [["utf-8", [0xef, 0xbb, 0xbf]], ["utf-16le", [0xff, 0xfe]], ["utf-16be", [0xfe, 0xff]]];
 
 const reader = (charset: string) => new TextDecoder(charset as Bun.Encoding);
-export function decode(bytes: Uint8Array, charset?: string) {
+export function decode(bytes: Uint8Array, charset?: string, strict = false) {
   const mark = marks.find(([, start]) => start.every((byte, i) => bytes[i] === byte));
   if (mark) return reader(mark[0]).decode(bytes);
-  if (bytes.subarray(0, 4096).includes(0)) throw "This is not a text";
+  if (bytes.subarray(0, 4096).includes(0)) throw strict ? "The answer isn't text." : "This is not a text";
   const head = Buffer.from(bytes.subarray(0, 200)).toString("latin1");
   const name = charset ?? head.match(/^\s*<\?xml[^>]*\bencoding=["']([\w.:-]+)/)?.[1];
   if (name && !/^(utf-?8|us-ascii)$/i.test(name)) try { return reader(name).decode(bytes); } catch {}
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch { return new TextDecoder("windows-1252").decode(bytes); }
+  catch {
+    if (strict) throw "The answer isn't text.";
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 export const isAddress = (source: string) => /^https?:\/\//i.test(source);

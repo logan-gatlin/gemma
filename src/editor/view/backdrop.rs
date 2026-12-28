@@ -44,7 +44,7 @@ impl Render for Backdrop {
                 },
             )
             .absolute()
-            .size_full(),
+            .inset_0(),
         )
     }
 }
@@ -83,12 +83,22 @@ impl Editor {
         let mut length = 0.;
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
         for wire in wires.iter().filter(|wire| wire.seen.get()) {
-            let Wire { course, look, .. } = &**wire;
+            let course = &wire.course;
+            let mut look = wire.look;
+            let mut fade = 1.;
+            if let Some(trace) = self.value_trace() {
+                let lit = trace.wires.get(&wire.ends[1]);
+                look.selected = lit == Some(&true);
+                look.hovered = lit == Some(&false);
+                if lit.is_none() {
+                    fade = 0.2;
+                }
+            }
             let plain = !look.selected && !look.hovered;
             let path = if plain { &course.first } else { course.path() };
             let finest = course.scale / path.scale;
             let inner = wire.gathers && wire.sway.is_some();
-            let same = |cable: &&Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
+            let same = |cable: &&Cable| cable.look == look && Rc::ptr_eq(&cable.path, path);
             let mut kept = course.print.borrow_mut();
             let print = match kept.as_ref().filter(same) {
                 Some(cable) => cable.print.clone(),
@@ -99,7 +109,7 @@ impl Editor {
                 None => {
                     let start = Instant::now();
                     let print = Print::of(Sheet::drawn(window, |pen| {
-                        path.paint(*look, Pos::default(), pen);
+                        path.paint(look, Pos::default(), pen);
                     }));
                     if inner {
                         print.cut(finest, window);
@@ -112,7 +122,7 @@ impl Editor {
                     }
                     *kept = Some(Cable {
                         path: path.clone(),
-                        look: *look,
+                        look,
                         print: print.clone(),
                     });
                     print
@@ -130,7 +140,7 @@ impl Editor {
                 Pos::default()
             };
             let corner = pan + sway.view.pan + corner * sway.view.scale();
-            let print = (print, corner, pose, sway.fade);
+            let print = (print, corner, pose, sway.fade * fade);
             decks[wire.deck()].push(print);
         }
         if length * window.scale_factor() > 32_768. {

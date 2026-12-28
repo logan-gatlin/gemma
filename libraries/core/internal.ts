@@ -82,7 +82,7 @@ export function filled<T extends object, K extends keyof T = keyof T>(values: T,
 
 export function rises(given: Table<unknown>, last: Table<unknown>, name: string) {
   const before = last[name];
-  return given[name] === true && name in last && !before;
+  return given[name] === true && before === false && !reconnected(name);
 }
 
 const traceSpan = 4;
@@ -137,7 +137,19 @@ export interface Saver {
   finish(): void;
 }
 
+export interface ServiceReply { readonly text: string | null; readonly waiting: boolean; readonly error: string | null }
+export type ServiceCall = (signal: AbortSignal) => Promise<string>;
+
+interface Indexed {
+  readonly length: number;
+  readonly gaps?: { readonly data: Float64Array; readonly width: number };
+  take(rows: Uint32Array): readonly unknown[];
+}
+
 interface Tools {
+  reconnected(name: string): boolean;
+  request(address: string, prepare?: () => ServiceCall): ServiceReply;
+  pixelsAs(image: Picture, format: "rgba8"): Uint8Array;
   mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
   plot(): Curve | undefined;
   forward<T = unknown>(input: string): T;
@@ -147,6 +159,12 @@ interface Tools {
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
   raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
+  series(input: string): Float64Array | number | undefined;
+  indexed(input: string): Indexed | null;
+  indices(rows: Uint32Array): readonly number[];
+  mask(input: string): readonly (boolean | undefined)[] | null;
+  diagram(value: object): void;
+  diagram<T extends object>(): T | undefined;
   lightLevels(protocol: string, universe: number): { readonly levels: readonly number[]; readonly live: boolean; readonly error: string | null } | null;
   nodeId(): string;
   cabled(output: string): boolean;
@@ -185,11 +203,19 @@ interface Tools {
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
 export const mediaIn = tool("mediaIn");
+const reconnected = tool("reconnected");
+export const request = tool("request");
+export const pixelsAs = tool("pixelsAs");
 const plot = tool("plot");
 export const forward = tool("forward");
 export const received = tool("received");
 export const column = tool("column");
 export const raw = tool("raw");
+export const series = tool("series");
+export const indexed = tool("indexed");
+export const indices = tool("indices");
+export const mask = tool("mask");
+export const diagram = tool("diagram");
 export const lightLevels = tool("lightLevels");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
@@ -408,13 +434,13 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
 }
 
 interface Inner<Given, Out> {
-  readonly plays?: boolean;
+  readonly plays?: boolean | readonly string[];
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly instead?: Table<readonly string[]>;
   readonly starts?: string;
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  whole?(given: Given): { readonly [K in keyof Out]: object | null } | null;
+  whole?(given: Given, preview: (others: number) => void): { readonly [K in keyof Out]: object | null } | null;
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,

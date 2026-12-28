@@ -447,12 +447,13 @@ fn set(
     let fresh = Setting::of(window);
     let cards = editor.update(cx, |editor, _| {
         let aloft = editor.aloft();
+        let lit = editor.value_trace().map(|trace| trace.cards.clone());
         let canvas = &mut editor.canvas;
         let cards = std::mem::take(&mut canvas.cards);
         let setting = canvas.setting(fresh);
-        (cards, setting, canvas.opening, aloft, canvas.spent)
+        (cards, setting, canvas.opening, aloft, canvas.spent, lit)
     });
-    let (mut cards, setting, opening, aloft, mut spent) = cards.unwrap_or_default();
+    let (mut cards, setting, opening, aloft, mut spent, lit) = cards.unwrap_or_default();
     let (most, mut blank) = (room(cx), false);
     let drawn = spots.iter().filter_map(|spot| {
         let Spot {
@@ -462,6 +463,11 @@ fn set(
             seat,
             ghost,
         } = spot;
+        let fade = if lit.as_ref().is_some_and(|lit| !lit.contains_key(id)) {
+            0.68
+        } else {
+            1.
+        };
         let corner = origin + *corner;
         let shown = cards.get_mut(id)?;
         if opening && shown.case.print.blank() {
@@ -493,7 +499,7 @@ fn set(
                     shown.pile(Part::Whole),
                     corner,
                     pose,
-                    seat.fade,
+                    seat.fade * fade,
                 ));
             }
         } else if shown.print(editor, id, &setting, window, cx).is_some() {
@@ -512,7 +518,7 @@ fn set(
                 legend: stand.legend,
                 ..Pose::STILL
             };
-            return Some(Drawn::Pile(pile, corner, pose, 1.));
+            return Some(Drawn::Pile(pile, corner, pose, fade));
         }
         if sheets == Sheets::Plugs {
             return None;
@@ -525,7 +531,7 @@ fn set(
             stand,
             jacks,
         };
-        let mut element = live.draw(cx).id(key).into_any_element();
+        let mut element = live.draw(cx).opacity(fade).id(key).into_any_element();
         let room = stand.size().map(AvailableSpace::Definite);
         window.with_free_size(|window| element.prepaint_as_root(corner, room, window, cx));
         Some(Drawn::Element(element))
@@ -1080,7 +1086,10 @@ impl Editor {
 
     pub(super) fn painted(&mut self, wires: &[Rc<Wire>]) -> [Vec<Light>; 3] {
         let mut decks = [vec![], vec![], vec![]];
-        if !self.worker.status.active || !wires.iter().any(|wire| wire.shines()) {
+        if self.value_trace().is_some()
+            || !self.worker.status.active
+            || !wires.iter().any(|wire| wire.shines())
+        {
             self.canvas.lights.clear();
             return decks;
         }
@@ -1226,7 +1235,7 @@ impl Editor {
             if !card.extent.intersects(&near) && !used && !reach {
                 continue;
             }
-            let near = !self.canvas.opening && self.touches(card);
+            let near = self.value_trace().is_none() && !self.canvas.opening && self.touches(card);
             let afloat = !self.afloat.is_empty() && self.floats(id);
             let bare = !afloat && !tied.is_empty() && tied.contains(id);
             if calm && !used && !near && !mounts.fresh(spot) {

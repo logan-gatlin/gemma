@@ -30,7 +30,7 @@ pub struct Entry<'a> {
     pub kind: Option<&'a str>,
     pub identity: Option<&'a str>,
     pub resources: Option<&'a Resources>,
-    pub parked: bool,
+    pub parked: Option<&'a Item>,
 }
 
 pub struct ProjectNode<'a> {
@@ -51,7 +51,7 @@ impl Items {
                     .as_deref()
                     .filter(|_| item.independent == Some(true)),
                 resources: item.resources.as_ref(),
-                parked: true,
+                parked: Some(item),
             };
             let inner = item.nodes.iter().flat_map(Items::entries);
             let others = item.variants.iter().flat_map(|v| v.entries());
@@ -115,7 +115,7 @@ impl Graph {
             kind: Some(&n.kind),
             identity: None,
             resources: None,
-            parked: false,
+            parked: None,
         });
         live.chain(self.groups.iter().flat_map(|g| {
             let group = Entry {
@@ -123,10 +123,23 @@ impl Graph {
                 kind: None,
                 identity: g.identity.as_deref().filter(|_| g.independent),
                 resources: None,
-                parked: false,
+                parked: None,
             };
             std::iter::once(group).chain(g.variants.iter().flat_map(|v| v.entries()))
         }))
+    }
+
+    pub fn wired(&self, kind: &str, port: &str) -> bool {
+        self.project().any(|entry| {
+            entry.kind == Some(kind)
+                && match entry.parked {
+                    Some(item) => item.inputs.get(port).is_some_and(Option::is_some),
+                    None => self
+                        .connections
+                        .iter()
+                        .any(|wire| wire.to.node == entry.id && wire.to.port == port),
+                }
+        })
     }
 
     pub fn edit_project<E>(

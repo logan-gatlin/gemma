@@ -143,6 +143,7 @@ pub(super) enum Item {
     More,
     Playback,
     FindSlow,
+    Trace(Socket),
     Travel(Way),
     File(File),
     NewNode(Destination),
@@ -256,6 +257,7 @@ impl Item {
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Playback => (Art::Clock, VIOLET, 7),
             Self::FindSlow => (Art::Find, YELLOW, 3),
+            Self::Trace(_) => (Art::Find, YELLOW, 2),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
             Self::SelectAll => (Art::Dots, YELLOW, 6),
             Self::Channels => (Art::Radio, CREAM, 5),
@@ -589,6 +591,22 @@ impl Editor {
             _ => unplug,
         };
         list.push(unplug.sometimes(socket.wired(&self.worker.snapshot)));
+        let Endpoint { node, port } = &socket.endpoint;
+        if self
+            .worker
+            .snapshot
+            .interfaces
+            .get(node)
+            .is_some_and(|spec| {
+                if socket.input {
+                    spec.inputs.contains_key(port)
+                } else {
+                    spec.outputs.contains_key(port)
+                }
+            })
+        {
+            list.push(Choice::new(Item::Trace(socket.clone()), "Trace value"));
+        }
         list
     }
 
@@ -612,12 +630,13 @@ impl Editor {
             endpoint: wire.to.clone(),
             input: true,
         };
-        let unplug = Choice::new(Item::Unplug(end), "Disconnect");
+        let unplug = Choice::new(Item::Unplug(end.clone()), "Disconnect");
         let see = |id: &str, text: &str, art, color, seat| {
             Choice::new(Item::See(id.to_owned()), text).placed(art, color, seat)
         };
         vec![
             unplug.placed(Art::Unplug, RED, TOP),
+            Choice::new(Item::Trace(end), "Trace value"),
             see(&wire.from.node, "Go to start", Art::End(false), SKY, 3),
             see(&wire.to.node, "Go to end", Art::End(true), GREEN, 5),
             Choice::new(Item::Turn(Page::Wireless), "Use a channel"),
@@ -1201,6 +1220,7 @@ impl Editor {
             Item::Leave => self.leave_group(),
             Item::Playback => self.toggle_player(window, cx),
             Item::FindSlow => self.find_slow(cx),
+            Item::Trace(socket) => self.trace_value(socket, window, cx),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
                 .file_bar

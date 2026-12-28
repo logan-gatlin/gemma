@@ -58,7 +58,7 @@ interface Engine {
 }
 interface Program { readonly id: number; proven: number; error: string | null }
 type Task = { readonly program: number; readonly once?: boolean } & (Painting & (Passing | Working | Meshing) | Filling);
-interface Recipe { readonly images: readonly (Handle | null)[]; readonly tables: readonly Data[]; readonly program: Program; readonly made: Sheet[]; readonly by: string | undefined; readonly job: Task; past?: Handle | null }
+interface Recipe { readonly images: readonly (Handle | null)[]; readonly tables: readonly Data[]; readonly program: Program; readonly made: Sheet[]; readonly by: string | undefined; readonly job: Task; past?: Handle | null; retain?: boolean }
 interface Thing { readonly id: number; readonly size: number; readonly recipe?: Recipe }
 interface Held { readonly handle: object; readonly picture?: Sheet; size: number; readonly program?: Program; sure: boolean }
 interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: readonly Upload[]; readonly uses: Map<number, Held>; readonly over: readonly number[]; readonly smoothed: ReadonlySet<Sheet>; readonly opening: number }
@@ -526,7 +526,7 @@ class Sheet {
       }
       trust(work);
     }
-    this.recipe = undefined;
+    if (!this.recipe.retain) this.recipe = undefined;
     restless = true;
   }
   glance(width: number, height: number, wait: boolean, to?: Target) {
@@ -566,8 +566,10 @@ export class Column extends Sheet {
     if (!this.samples) super.read();
     return this.content();
   }
-  few(rows: readonly number[], wide: number) {
-    return sifted(this, wide * rows.length, wide, [-widely, widely], Float32Array.from(rows));
+  few(rows: readonly number[] | Float32Array<ArrayBuffer>, wide: number) {
+    const selected = sifted(this, wide * rows.length, wide, [-widely, widely], rows instanceof Float32Array ? rows : Float32Array.from(rows));
+    selected.recipe!.retain = true;
+    return selected;
   }
   within(range: Range) {
     return ranged(sifted(this, this.length, 0, range), range);

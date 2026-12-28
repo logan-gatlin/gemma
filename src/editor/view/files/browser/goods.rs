@@ -134,6 +134,7 @@ impl Browser {
             (!left.is_empty()).then_some("What you leave out is loaded or worked out again.");
         list.child(slab(format!("About {}", amount(parcel.weight(left))), 16.))
             .child(watch)
+            .children(parcel.warning.map(|text| trouble(text.into())))
             .children(lacking)
             .children(own)
             .child(entry("Gemma", Some(parcel.rest())))

@@ -246,6 +246,13 @@ export default (api: Shared) => {
     return names.slice(0, TOLD).map(part).join(", ") + (names.length > TOLD ? " …" : "");
   }
 
+  function summary(value: unknown, kind?: Kind) {
+    const named = value !== null && typeof value === "object" ? recordOf(kind, value) : undefined;
+    const record = named && named.name;
+    const text = record ? [record, wireValue(value)].filter(Boolean).join(" · ") : wireValue(value, kind);
+    return text.replace(/\s+/g, " ").slice(0, 160).toWellFormed() || kind?.name || "Empty record";
+  }
+
   const bulk = (value: unknown) => buffers.has(value) || lists.isPacked(value) || lists.isTable(value);
   const buffers = new WeakMap() as Buffers, about = new WeakMap() as About;
 
@@ -330,12 +337,14 @@ export default (api: Shared) => {
     const info = about.get(value);
     if (info) return "mesh" in info ? mesh(info.mesh) : texture();
     if (lists.isTable(value)) return points(lists.short(value).points, undefined, value.length);
+    const parts = lists.asVector(value);
+    if (parts) return vector(parts.length);
     if (lists.isPacked(value)) return shapeIn(value);
     if (lists.isTyped(value)) return lists.isColumn(value) ? array(number(), value.length) : any();
     if (value instanceof Print) return any();
     if (!Array.isArray(value)) return struct(mapRecord(value as Table<unknown>, "value", valueShape));
     const kinds = value.map(item => isScalar(item) ? loosely(item) : valueShape(item)), [first = any()] = kinds;
-    return value.length > 1 && value.length < 5 && value.every(Number.isFinite) ? vector(value.length) : array(kinds.every(kind => sameValue(kind, first)) ? first : any(), value.length);
+    return array(kinds.every(kind => sameValue(kind, first)) ? first : any(), value.length);
   }
 
   const matches = ({ type }: Kind, value: unknown) => typeof value === type && (type !== "number" || Number.isFinite(value));
@@ -494,6 +503,7 @@ export default (api: Shared) => {
   function fieldsOf(value: object, seen?: Map<object, object>) {
     const copy = (Array.isArray(value) ? value.slice() : { ...value }) as Record<string, unknown>;
     seen?.set(value, copy);
+    if (Array.isArray(copy) && copy.length >= LONG && copy.every(isScalar)) return copy;
     for (const key in copy) {
       const item = copy[key];
       if (item === undefined && !Array.isArray(copy)) delete copy[key];
@@ -623,7 +633,10 @@ export default (api: Shared) => {
   function checkedOutputs(outputs: Table<Kind>, answer: unknown, old?: Memory | null, draft?: Draft, media?: Step["media"]): Results {
     const columns = draft?.columns;
     if (answer === undefined) {
-      if (media && Object.keys(outputs).length) media.remembers = true;
+      if (media && Object.keys(outputs).length) {
+        media.remembers = true;
+        if (old && draft && !draft.outer) draft.retention = "held";
+      }
       if (!columns) return old?.outputs ?? emptyOutputs(outputs);
     } else if (answer === null) {
       if (!columns) return emptyOutputs(outputs);
@@ -632,13 +645,17 @@ export default (api: Shared) => {
       if (!draft) plain(answer, "answer");
     }
     const given = answer as Results | null | undefined, value: Record<string, unknown> = columns ?? {};
+    let retained = false, fresh = false;
     for (const name in outputs) {
       const item = given === null ? null : given?.[name];
       if (item === undefined && media) media.remembers = true;
+      if (media?.remembers && old && draft && !draft.outer && given !== null && (item === undefined || item === draft.recalled)) retained = true;
+      else fresh = true;
       const checked = fitting(outputs[name], item, name, old);
       if (columns) columns[name][draft.at!] = checked;
       else put(value, name, checked);
     }
+    if (retained) draft!.retention = fresh ? "mixed" : "held";
     return value;
   }
 
@@ -648,6 +665,10 @@ export default (api: Shared) => {
     const kind = spec.optional ?? spec, path = "outputs." + name;
     const value = lists.stored(given) ?? given;
     if (known.get(value as object) === kind) return value;
+    if (kind.type === "array" && (value instanceof Float64Array || Array.isArray(value)) && (kind.length === undefined || kind.length === value.length)) {
+      const packed = lists.scalarColumn(value, kind.items?.type);
+      if (packed) return passed(kind, packed);
+    }
     const sent = inColumns(kind, value, path);
     const checked = checkedValue(kind, lists.isTable(sent) ? lists.tableOf(sent) : sent, path, extra);
     if (!Array.isArray(checked) && !lists.isPacked(checked)) return checked;
@@ -849,8 +870,9 @@ export default (api: Shared) => {
     get names() { return Object.keys(this.marks); }
     get read() { return this.names.filter(name => !this.idle(name)); }
     get partial() { return this.#count < this.#size; }
+    get settled() { return this.#last === this.#round; }
     begin() {
-      this.#round++;
+      this.#round += 2;
       this.#count = 0;
     }
     end(counts: boolean) {
@@ -858,24 +880,29 @@ export default (api: Shared) => {
       if (counts) this.#last = this.#round;
       else this.#count = this.read.length;
     }
-    #mark(name: string) {
-      if (!(this.marks[name] < this.#round)) return false;
-      this.marks[name] = this.#round;
+    #mark(name: string, earlier = false) {
+      const mark = this.marks[name];
+      if (!(mark < this.#round)) {
+        if (!earlier && mark === this.#round + 1) this.marks[name] = this.#round;
+        return false;
+      }
+      this.marks[name] = earlier ? this.#round + 1 : this.#round;
       this.#count++;
       return true;
     }
-    note(name: string) {
+    current(name: string) { return this.marks[name] === this.#last; }
+    note(name: string, earlier = false) {
       const row = this.row;
       if (row) {
         const seen = row.read[name];
         if (seen) {
-          seen[row.index] = 1;
+          if (!earlier || !seen[row.index]) seen[row.index] = earlier ? 2 : 1;
           return;
         }
         if (this.marks[name] === undefined) return;
-        (row.read[name] = new Uint8Array(row.count))[row.index] = 1;
+        (row.read[name] = new Uint8Array(row.count))[row.index] = earlier ? 2 : 1;
       }
-      if (this.#mark(name)) this.heard?.(name);
+      if (this.#mark(name, earlier)) this.heard?.(name);
     }
     take(names: Iterable<string>) {
       this.begin();
@@ -897,9 +924,9 @@ export default (api: Shared) => {
   class Handed<T extends object = Results> {
     readonly #view: Results = new Proxy({}, this);
     #current?: T;
-    readonly #note: (name: string, target: T) => void;
+    readonly #note: (name: string, target: T, value?: unknown) => void;
     readonly #give: (value: object, name: string) => unknown;
-    constructor(note: (name: string, target: T) => void = () => {}, give: (value: object, name: string) => unknown = value => value) {
+    constructor(note: (name: string, target: T, value?: unknown) => void = () => {}, give: (value: object, name: string) => unknown = value => value) {
       this.#note = note;
       this.#give = give;
     }
@@ -917,8 +944,8 @@ export default (api: Shared) => {
     get(_: object, name: string | symbol) {
       const target = this.current;
       if (typeof name === "symbol") return undefined;
-      this.#note(name, target);
       const value = this.find(target, name);
+      this.#note(name, target, value);
       return value !== null && typeof value === "object" ? this.#give(value, name) : value;
     }
     has(_: object, name: string | symbol) {
@@ -945,7 +972,7 @@ export default (api: Shared) => {
   class Recalled extends Handed<Past> {
     readonly #open: (inputs: Results) => Results;
     readonly #outputs: Table<Kind>;
-    constructor(outputs: Table<Kind>, note: (name: string, target: Past) => void, give: (value: object, name: string) => unknown, open: (inputs: Results) => Results) {
+    constructor(outputs: Table<Kind>, note: (name: string, target: Past, value?: unknown) => void, give: (value: object, name: string) => unknown, open: (inputs: Results) => Results) {
       super(note, give);
       this.#open = open;
       this.#outputs = outputs;
@@ -973,6 +1000,6 @@ export default (api: Shared) => {
   return {
     limited, supplied, colored, Reading, Handed, Recalled, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
     answerOf, readOnce, closures, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
-    checkedOutputs, received, admit, arriving, kept, sameValue, bulk, wireValue, mediaIn,
+    checkedOutputs, received, admit, arriving, kept, sameValue, bulk, wireValue, summary, mediaIn,
   };
 };

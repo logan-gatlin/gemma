@@ -1883,7 +1883,7 @@ impl Tabs {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.front.read(cx).costs.is_some() {
+        if self.front.read(cx).inspection.is_some() {
             return;
         }
         let asks = self.front.read(cx).shows_choices();
@@ -2004,15 +2004,15 @@ impl Render for Tabs {
             .capture_key_down(cx.listener(Self::key))
             .on_action(cx.listener(|this, ask: &AskWriting, window, cx| {
                 let front = this.front.clone();
-                if front.read(cx).costs.is_none() {
+                if front.read(cx).inspection.is_none() {
                     front.update(cx, |front, cx| front.asked_to_write(ask, window, cx));
                 }
             }))
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                if e.position.y < px(BAR) && this.front.read(cx).costs.is_some() {
+                if e.position.y < px(BAR) && this.front.read(cx).inspection.is_some() {
                     cx.stop_propagation();
                     this.front.update(cx, |front, cx| {
-                        front.close_costs();
+                        front.close_inspection();
                         cx.notify();
                     });
                     return;

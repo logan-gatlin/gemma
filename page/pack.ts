@@ -372,9 +372,12 @@ for (const { kept: chosen, ...task } of allScenes) {
 
 async function planned({ name, root, recorded, still, cache, ...scene }: typeof scenes[number], rehearse: typeof follow): Promise<Plan> {
   const assets: Record<string, string> = {}, folders: Record<string, readonly Entry[]> = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))]));
-  for (const [path, bytes] of cache) assets[path] = kept("kept.bin", bytes);
   const look = (path: string, whole?: boolean): ReturnType<Asset> => {
-    if (cache.has(path)) return cache.get(path);
+    const saved = cache.get(path);
+    if (saved) {
+      assets[path] ??= kept("kept.bin", saved);
+      return saved;
+    }
     const bytes = asset(path, root, whole);
     if (bytes && !Buffer.isBuffer(bytes)) {
       if (whole) folders[path] = bytes;

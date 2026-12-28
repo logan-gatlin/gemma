@@ -199,6 +199,7 @@ pub struct Packing {
 pub struct Parcel {
     pub name: String,
     pub goods: Goods,
+    pub warning: Option<&'static str>,
     size: u64,
     place: String,
     pieces: Vec<Piece>,
@@ -280,7 +281,7 @@ impl Parcel {
                 if let Some(part) = portion {
                     return part.nodes.contains(entry.id).then_some(kind);
                 }
-                (!entry.parked || sources.nodes.contains_key(kind)).then_some(kind)
+                (entry.parked.is_none() || sources.nodes.contains_key(kind)).then_some(kind)
             })
             .collect();
         if portion.is_some() {
@@ -329,6 +330,10 @@ impl Parcel {
             place: place(&name, file),
             name,
             goods,
+            warning: workspace
+                .graph
+                .wired(crate::export::REQUEST, "headers")
+                .then_some("Anyone with this program can read the headers sent by Request."),
             size: pieces.iter().map(|piece| piece.guess).sum(),
             pieces,
         })

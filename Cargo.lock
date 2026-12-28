@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "ash",
  "ashpd 0.14.3",

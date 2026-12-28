@@ -40,8 +40,9 @@ pub use graph::{
 };
 pub use runtime::{
     Aimed, AudioBlock, Borders, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error,
-    Feeds, Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress,
-    Pull, Rehearsal, Verdict, ui_metrics,
+    Feeds, InputRead, InputSource, Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata,
+    Picture, Prepared, Progress, Pull, Rehearsal, Retention, TraceCapture, TracedInput,
+    TracedOutput, TracedRun, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

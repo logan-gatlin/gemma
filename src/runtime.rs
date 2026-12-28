@@ -157,6 +157,72 @@ pub struct Feeds {
     pub nodes: HashSet<String>,
 }
 
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InputRead {
+    Read,
+    Partial,
+    Possible,
+    Unused,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InputSource {
+    Cable,
+    Default,
+    Hand,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Retention {
+    Held,
+    Mixed,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TracedInput {
+    pub read: InputRead,
+    pub source: InputSource,
+    pub value: Option<String>,
+    pub raw: Option<String>,
+    #[serde(default)]
+    pub held: bool,
+    #[serde(default)]
+    pub via: HashMap<String, TracedOutput>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TracedOutput {
+    pub value: Option<String>,
+    pub age: Option<f64>,
+    #[serde(default)]
+    pub held: bool,
+    #[serde(default)]
+    pub remote: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TracedRun {
+    pub inputs: HashMap<String, TracedInput>,
+    pub outputs: HashMap<String, TracedOutput>,
+    pub retention: Option<Retention>,
+    pub route: Option<String>,
+    pub remote: bool,
+    pub senders: Vec<String>,
+    pub earlier: bool,
+    pub age: Option<f64>,
+    pub transmission: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TraceCapture {
+    pub time: f64,
+    pub runs: HashMap<String, TracedRun>,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Verdict {
@@ -1542,6 +1608,11 @@ impl LiveGraph {
 
     pub fn feeds(&mut self, from: &Endpoint) -> Result<Feeds, Error> {
         let found = self.engine.request(json!(["feeds", from.node, from.port]));
+        decode(found.map_err(Error::Execution)?)
+    }
+
+    pub fn trace_values(&mut self) -> Result<TraceCapture, Error> {
+        let found = self.engine.request(json!(["traceValues"]));
         decode(found.map_err(Error::Execution)?)
     }
 
