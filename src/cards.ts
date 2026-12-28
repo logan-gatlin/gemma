@@ -150,10 +150,14 @@ export default (api: Surroundings) => {
     return whole ? { ...everything, size: -1 - wants.size, has: name => !name.endsWith(" columns") || wants.has(name) } : wants;
   }
 
+  const isApart = (value: unknown) => (lists.isPacked(value) || lists.isTable(value)) && lists.far(value).length > 0;
+  const reads = (id: string, wants: Wants, name: string, value: unknown) => wants.has(name) && (!isApart(value) || wants.has(`${name} of ${id}`));
   function learn(asked: readonly (readonly [id: string, names: readonly string[]])[]) {
+    const { samples, previews = samples, observed = previews } = graph.live.state;
     for (const [id, names] of asked) {
-      const kind = definitions.get(graph.live.plan.get(id)?.kind ?? "");
-      if (kind) learned.set(kind, new Set([...learned.get(kind) ?? [], ...names]));
+      const step = graph.live.plan.get(id), kind = definitions.get(step?.kind ?? ""), sides = sidesOf(seen(step, observed.get(id), wantsOf(step, false)) ?? {});
+      const apart = names.filter(name => sides.some(([side, ...groups]) => name.startsWith(side) && groups.some(ports => isApart(ports?.[name.slice(side.length)]))));
+      if (kind) learned.set(kind, new Set([...learned.get(kind) ?? [], ...names, ...apart.map(name => `${name} of ${id}`)]));
     }
   }
 
@@ -212,7 +216,7 @@ export default (api: Surroundings) => {
   function lookAt(step: Step, root: Seen, { raw, inputs = {}, value, item = [] }: Seen, memory: Results, name: string, { wait, count }: { readonly wait?: boolean; readonly count: number }) {
     const { id, settings, runner, spread, media: { looks } } = step, old = looks?.[name], basis = [settings, inputs, value, memory], moment = api.groups.clock(step.entry.owner);
     if (old && !old.late && sameValue(old.basis, basis) && (old.moment === undefined || old.moment === moment.tick)) return;
-    const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], settings) ? count / SHARE : 1) : 0;
+    const rest = old && !wait ? old.wait && sameValue(old.basis[0], settings) ? old.wait : old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], settings) ? count / SHARE : 1) : 0;
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
     const { both, make } = lookWith(runner, memory[name] as Show, inputs, { inputs, outputs: value ?? {}, state: memory });
     const whole = spread.length ? items.both(step, root.inputs ?? {}, { inputs: root.inputs ?? {}, outputs: root.value, state: (root.previous as Memory | null | undefined)?.state ?? null }) : undefined;
@@ -279,7 +283,7 @@ export default (api: Surroundings) => {
       if (known && pictures.rows.has(id) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && sameParts(known.memory, memory)) return;
       follow(id, whole, wants, sample, memory);
       for (const [side, ports, before] of [["inputs.", sample.inputs, known?.inputs], ["outputs.", sample.value, known?.value]] as const)
-        for (const port in ports) if (ports[port] !== before?.[port] && wants.has(side + port)) pictures.find(ports[port], mold);
+        for (const port in ports) if (ports[port] !== before?.[port] && reads(id, wants, side + port, ports[port])) pictures.find(ports[port], mold);
     });
     pictures.flush();
     tidy(graph.live, graph.live.state);
@@ -379,7 +383,7 @@ export default (api: Surroundings) => {
       const text = JSON.stringify(parts, plain ? undefined : function (this: unknown, key: string, item: unknown) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) {
           const name = (this === inputs || this === all?.inputs ? "inputs." : "outputs.") + key;
-          [read, pixels, columns] = [wants.has(name), wants.has(name + " pixels"), wants.has(name + " columns")];
+          [read, pixels, columns] = [reads(id, wants, name, item), wants.has(name + " pixels"), wants.has(name + " columns")];
         } else if (this === memory || this === all?.memory) {
           [read, pixels, columns] = [true, wants.has(HELD + key + " pixels"), wants.has(HELD + key + " columns")];
           if (item === undefined) return "\0?";
@@ -824,7 +828,7 @@ export default (api: Surroundings) => {
       pictures.asked.clear();
       unmet.clear();
       if (!old && step.layout?.hands.size) step.layout = undefined;
-      const display = describe(step, cache, moment(id), frame, windows, pulled, opened, asked, tickets[i], old?.looks), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
+      const display = describe(step, cache, moment(id), frame, windows, pulled, opened, asked, tickets[i], old?.looks), names = asksOf(cache), unread = !!step.displayTimeout?.tries || names.some(name => !name.endsWith(" pixels"));
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
@@ -922,7 +926,7 @@ export default (api: Surroundings) => {
     const { displayTimeout } = step;
     if (displayTimeout) {
       displayTimeout.cache ??= cache;
-      displayTimeout.waiting = displayTimeout.cache !== cache && displayTimeout.wait < Infinity;
+      displayTimeout.waiting = (!!displayTimeout.tries || displayTimeout.cache !== cache) && displayTimeout.wait < Infinity;
       if (!displayTimeout.waiting || clocks.wall() < displayTimeout.until) {
         step.clockTick = undefined;
         return { popup, error: displayTimeout.error, busy: busy || undefined };

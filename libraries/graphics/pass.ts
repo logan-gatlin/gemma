@@ -7,11 +7,13 @@ import type { Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
 import type { Place } from "./shared.ts";
-import { BUILDS, DONE, HELD, KIND, LOST, OWN, ROOM, SHARED, SIDE, signalled, WAITS } from "./signals.ts";
+import { BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, signalled, WAITS } from "./signals.ts";
 
 type Unseen = "depth32f" | "rgba8n";
 export interface Inner { readonly texture: Size & { readonly format: Unseen; readonly layers?: number } }
 type Raw = Float32Array | Uint32Array;
+type Range = readonly [low: number, high: number];
+export const unit: Range = [0, 1];
 export type Data = Raw | Column;
 type Handle = Picture | Inner | Column;
 export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner : Picture };
@@ -132,6 +134,11 @@ function opened(signal: number) {
     if (card.strict && card.maker) throw error;
   }
   return Atomics.load(signals, signal);
+}
+export function fits(...lengths: readonly number[]) {
+  const kind = opened(KIND), sizes = lengths.map(length => roomy(4 * length));
+  if (!kind) throw card.trouble("late");
+  return kind > 0 && Math.max(...sizes) <= Atomics.load(signals, LONGEST) * MB && sizes.reduce((sum, size) => sum + size) <= capacity();
 }
 export const widest = () => opened(SIDE) || most;
 export const ownTextures = () => ({ most: opened(OWN) || Infinity, shared: Atomics.load(signals, SHARED) > 0 });
@@ -531,6 +538,7 @@ class Sheet {
 }
 
 export class Column extends Sheet {
+  readonly range?: Range;
   get length() { return this.shape.length ?? 0; }
   get byteLength() { return 4 * this.length; }
   override content() {
@@ -548,10 +556,44 @@ export class Column extends Sheet {
     if (!this.samples) super.read();
     return this.content();
   }
-
+  few(rows: readonly number[], wide: number) {
+    return sifted(this, wide * rows.length, wide, [-widely, widely], Float32Array.from(rows));
+  }
+  within(range: Range) {
+    return ranged(sifted(this, this.length, 0, range), range);
+  }
 }
+export const ranged = (column: Column, range = unit) => Object.assign(column, { range });
+
+const widely = 3.4028234663852886e38, sifting = `@group(0) @binding(0) var<uniform> settings: vec4f;
+@group(0) @binding(1) var<storage, read> given: array<f32>;
+@group(0) @binding(2) var<storage, read> rows: array<f32>;
+@group(0) @binding(3) var<storage, read_write> made: array<f32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= u32(settings.x)) { return; }
+  let wide = max(1u, u32(settings.y));
+  let n = given[select(i, u32(rows[i / wide]) * wide + i % wide, settings.y > 0)];
+  made[i] = clamp(select(0.0, n, (bitcast<u32>(n) & 0x7f800000u) != 0x7f800000u), settings.z, settings.w);
+}`;
+foresee(() => [sifting]);
+const sifted = (column: Column, length: number, wide: number, [low, high]: Range, rows = none) => computeColumns({
+  code: sifting, groups: Math.ceil(length / 256), numbers: Float32Array.of(length, wide, Math.max(low, -widely), Math.min(high, widely)), tables: [column, rows], columns: { made: length },
+}).made;
 
 export const isColumn = card.isColumn;
+
+const lent = new WeakMap<Float64Array, Float32Array>();
+export function floats(column: Float64Array | Column): Data {
+  if (isColumn(column)) return column;
+  let copy = lent.get(column);
+  if (!copy) {
+    lent.set(column, copy = new Float32Array(new SharedArrayBuffer(4 * column.length)));
+    copy.set(column);
+  }
+  return copy;
+}
 
 export function pictureOf(handle: Handle) {
   if (handle instanceof Column) return handle;

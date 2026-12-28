@@ -29,7 +29,7 @@ type Init = Call<"init", [setup: Setup]>;
 type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
-interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly requests: readonly (Init | Registering)[] }
+interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly rest: Int32Array; readonly requests: readonly (Init | Registering)[] }
 
 const wall = performance.now.bind(performance);
 const write = responses();
@@ -310,18 +310,26 @@ function openOffice(): Office {
   };
 }
 
-const FREE = 0, NATIVE = 1, ENDED = 2, ALIVE = 100;
+const FREE = 0, NATIVE = 1, ENDED = 2, ALIVE = 100, RESTED = 0, RESTS = 1;
 function spawn(requests: readonly Registering[], closed: () => void): Spawned {
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
-  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4));
+  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4)), rest = new Int32Array(new SharedArrayBuffer(8));
   worker.addEventListener("close", closed);
-  worker.postMessage({ port: port2, flag, code, id, requests: [setup, ...requests] }, [port2]);
+  worker.postMessage({ port: port2, flag, code, id, rest, requests: [setup, ...requests] }, [port2]);
   return {
     port, connect,
     native: () => Atomics.load(code, 0) === NATIVE,
-    starved: () => starving(() => [Atomics.load(id, 0)]),
+    starved() {
+      const late = starving(() => [Atomics.load(id, 0)]);
+      let before = Atomics.load(rest, RESTED);
+      return () => {
+        const rested = Atomics.load(rest, RESTED), more = late() + rested - before;
+        before = rested;
+        return Atomics.load(rest, RESTS) ? Infinity : more;
+      };
+    },
     tell(message) {
       port.postMessage(message);
       Atomics.add(flag, 0, 1);
@@ -512,13 +520,17 @@ function watchNative(code: Int32Array) {
 
 async function serveThread() {
   const { data } = await new Promise<MessageEvent<Started>>(resolve => addEventListener("message", resolve, { once: true }));
-  const { port, flag, code, id, requests } = data;
+  const { port, flag, code, id, rest, requests } = data;
   watchNative(code);
   const reply = (message: Reply, transfer: readonly object[] = []) => {
     port.postMessage(message, transfer as ArrayBuffer[]);
   };
   const waits = (waits: boolean) => reply({ waits });
   watch.hear = heard => { watch.waits = heard ? waits : null; };
+  watch.rest = ms => {
+    if (ms !== undefined) Atomics.add(rest, RESTED, ms);
+    Atomics.store(rest, RESTS, ms === undefined ? 1 : 0);
+  };
   process.on("exit", code => reply({ error: "The thread of the node ended with code " + code, fatal: true }));
   Reflect.set(globalThis, Symbol.for("gemma.connect"), (url: string | URL) => {
     const { port1, port2 } = new MessageChannel();

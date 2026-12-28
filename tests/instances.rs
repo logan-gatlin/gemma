@@ -38,11 +38,14 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         {node}
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
-        import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.ts";
+        import * as settling from "{ROOT}/libraries/scene/places.ts";
+        import {{ posedOnCard }} from "{ROOT}/libraries/scene/posed.ts";
+        import {{ middlesOf, snugOf, tableOf }} from "{ROOT}/libraries/scene/dots.ts";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
         import {{ spaces }} from "@gemma/core/internal.ts";
         import {{ columnOf }} from "{ROOT}/libraries/graphics/internal.ts";
         import {{ about, computeColumns, fromRecord }} from "{ROOT}/libraries/graphics/pass.ts";
+        const {{ seatsOf, withoutGaps }} = settling;
         const {{ transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = ports => Object.fromEntries(Object.entries(ports).map(([key, {{ input, value }}]) => [key, value ?? (input?.optional ? undefined : null)]));
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
@@ -511,6 +514,55 @@ async fn a_pose_goes_as_far_as_its_strength() {
         expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
         "#
         ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_pose_changes_places_on_the_graphics_card_as_it_does_elsewhere() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        "", r#"
+        const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
+        const some = Array.from({ length: count }, (_, i) => ({
+            position: [0, 1, 2].map(k => 900 * any(i, k) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3) - 400) : [0, 0, 0],
+            scale: [0, 1, 2].map(k => 3 * any(i, k + 6) - (i % 5 ? 0 : 1.5)), color: i % 3 ? [any(i, 9), any(i, 10), any(i, 11), any(i, 12)] : undefined, opacity: any(i, 13),
+        }));
+        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
+            @group(0) @binding(2) var<storage, read_write> made: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
+        const shares = Float32Array.from({ length: count }, (_, i) => i % 6 ? any(i, 2) : i % 12 / 6);
+        const { made: strength } = computeColumns({ code, groups: 5, tables: [shares], columns: { made: count } });
+        const all = { position: [40, -70, 25], rotation: [30, -200, 75], scale: [1.6, 0.4, -2], color: [1, 0.2, 0], opacity: 0.3 };
+        for (const plain of [false, true]) for (const change of [...Object.entries(all).map(one => Object.fromEntries([one])), all, { ...all, color: [0.1, 0.2, 0.3, 0.5] }]) {
+            const own = settling.placesOf(plain ? some.map(({ position, scale }) => ({ position, scale })) : some), by = settling.placeOf({ position: [0, 0, 0], ...change });
+            const here = settling.moved(own, by, Float64Array.from(shares)), there = posedOnCard(own, by, strength);
+            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
+            for (const name in wide) if (columnOf(own, name) !== two[name]) {
+                const column = two[name].read(), size = wide[name], turns = name === "rotation";
+                expect(column.length === size * count, name, column.length);
+                for (let i = 0; i < count; i++) {
+                    const [a, b] = [one[name], column].map(data => row(data, i, size)).map(value => turns ? [...spaces.axes(...value)] : value);
+                    expect(near(a, b, turns ? 1e-5 : name === "position" ? 2e-4 : 1e-6), name, change, i, a, b);
+                }
+            } else expect(!(name in change), name);
+            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
+            expect(box.every(([low, high], k) => loose[k][0] < low + 1e-4 && loose[k][1] > high - 1e-4 && near([low, high], snug[k], 2e-4)), change, box, loose, snug);
+            const [a, b] = [here, there].map(tableOf);
+            expect(a.faint === b.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-6, change, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
+            const [dots, solids] = [[here, there], [here, there].map(elements => spread({ original: solid(), elements }))].map(pair => pair.map(one => copies.reachOf([one], true).flat()));
+            expect(near(...dots, 1e-3) && near(...solids, 1e-3), change, dots, solids);
+        }
+        let [here, there] = Array(2).fill(settling.placesOf(some.map(({ position }) => position)));
+        for (let turn = 0; turn < 12; turn++) {
+            const by = settling.placeOf({ position: [turn % 2 ? 90 : -90, 0, 0], scale: turn % 2 ? 3 : 1 / 3 });
+            [here, there] = [settling.moved(here, by, Float64Array.from(shares)), posedOnCard(there, by, strength)];
+        }
+        const [[[low, high]], [[from, to]]] = [here, there].map(places => middlesOf(places)), [one, two] = [here, there].map(places => tableOf(places).widest);
+        expect(from < low && to > high && to - from < high - low + 1000 && two > one - 1e-3 && two < 100 * one, low, high, from, to, one, two);
+        "#,
     )
     .await;
 }

@@ -35,11 +35,14 @@ function draw(example) {
   });
 }
 
+const failed = ({ problem, faults = {}, wrong = {}, cards }) => !!problem || Object.keys(faults).length > 0 || Object.values(wrong).some(ports => Object.keys(ports).length)
+  || !!cards && (!Object.keys(cards).length || Object.values(cards).some(({ error }) => error));
+
 async function kept(key, example) {
   const place = join(shelf, sum(key) + ".json");
   if (existsSync(place)) try { return JSON.parse(readFileSync(place, "utf8")); } catch {}
   const answer = await draw(example), body = JSON.stringify(answer);
-  if (body && !answer.problem && !body.includes("There is no graphics card") && !body.includes(root)) writeFileSync(place, body);
+  if (!failed(answer) && !body.includes("There is no graphics card") && !body.includes(root)) writeFileSync(place, body);
   return answer;
 }
 
@@ -58,7 +61,11 @@ export async function face(example) {
     stamp = now;
   }
   const key = JSON.stringify(example);
-  if (!known.has(key)) known.set(key, example === "driver" || example.check ? draw(example) : kept(key, example));
+  if (!known.has(key)) {
+    const answer = example === "driver" || example.check ? draw(example) : kept(key, example);
+    known.set(key, answer);
+    answer.then(made => { if (failed(made) && known.get(key) === answer) known.delete(key); });
+  }
   return known.get(key);
 }
 

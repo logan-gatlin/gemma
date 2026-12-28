@@ -40,6 +40,7 @@ export class Desk {
   declare notes: Record<string, Note>;
   declare windows: Record<string, Picture | null>;
   declare went: Partial<Went>;
+  declare late: boolean;
   declare outside: Outside;
   declare touched?: Record<string, readonly unknown[]>;
 
@@ -114,7 +115,7 @@ export class Desk {
   }
 
   async play(limit = 8, mode: Mode = "advance", held: string[] = []) {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole, held });
+    const whole = this.whole || this.played++ % 600 === 599, { late, went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole, held });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);
@@ -127,7 +128,7 @@ export class Desk {
       else this.parts[id] = part;
     }
     Object.assign(this.prints, prints);
-    Object.assign(this, { errors, went, outside, moving: animate || transitioning });
+    Object.assign(this, { errors, late, went, outside, moving: animate || transitioning });
     return { displays, layouts, notes };
   }
 }

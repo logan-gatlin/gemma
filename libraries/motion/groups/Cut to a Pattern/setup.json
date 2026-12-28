@@ -1,0 +1,42 @@
+{
+  "main": "cut",
+  "description": "Show the next of several pictures at every lit pad. Open it to paint the pattern, and wire Position to a Tempo's Bar Position",
+  "tags": ["cut", "edit", "switch", "pattern", "rhythm", "beat", "sequencer", "music video", "slideshow", "strobe", "visualizer", "vj", "dj", "bpm", "sync", "next picture"],
+  "nodes": {
+    "cut": {
+      "name": "Cut to a Pattern",
+      "inputs": { "Position": null, "Pictures": "pictures.value" },
+      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "ends": [[-480, 300], [2280, 120]],
+      "nodes": {
+        "hits": {
+          "kind": "steps",
+          "at": [0, 0],
+          "settings": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false] },
+          "inputs": { "position": "in.Position" }
+        },
+        "count": { "kind": "@gemma/signals#counter", "at": [720, 0], "inputs": { "trigger": "hits.on" } },
+        "many": { "kind": "@gemma/basics#total", "at": [720, 480], "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+        "round": { "kind": "@gemma/math#math", "at": [1240, 0], "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
+        "pick": { "kind": "@gemma/basics#item", "at": [1760, 0], "inputs": { "list": "in.Pictures", "index": "round.result" } }
+      },
+      "at": [0, 0]
+    },
+    "pictures": { "kind": "@gemma/basics#list", "at": [-480, 120], "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" } },
+    "picture-1": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, -580],
+      "settings": { "color0": [1, 0.337, 0.22], "color1": [1, 0.773, 0.18], "rotation": 90 }
+    },
+    "picture-2": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, 120],
+      "settings": { "color0": [0.067, 0.161, 0.282], "color1": [0.247, 0.447, 0.706], "rotation": 90 }
+    },
+    "picture-3": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, 820],
+      "settings": { "color0": [0.976, 0.925, 0.851], "color1": [0.984, 0.6, 0.5], "rotation": 90 }
+    }
+  }
+}

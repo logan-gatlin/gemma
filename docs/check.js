@@ -1,11 +1,13 @@
 import { prepare } from "../website/make/build.js";
 import { docs } from "../website/make/docs.js";
+import { drawing } from "../website/make/faces.js";
 import { example, languageOf, sourceOf, staged } from "../website/make/examples.js";
 import { ask } from "../website/make/kit.js";
 import { contents, pages as gathered } from "./pages.js";
 
 const pages = gathered(), index = pages.get("index"), faults = new Set(prepare());
 if (faults.size) throw new Error([...faults].join("\n"));
+if (!await drawing()) throw new Error("There is no graphics driver here, so no picture can be checked");
 for (const said of await docs(new Map())) faults.add(said);
 const listed = contents(index).flatMap(({ pages }) => pages.map(({ slug }) => slug));
 const fault = (page, line, said) => faults.add(`docs/${page.slug}.md, line ${line}: ${said}`);

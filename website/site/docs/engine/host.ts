@@ -441,12 +441,12 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       home.around.inputs.set(control, value);
       home.handle(["touch", [[control, value]]]);
     },
-    async check(stage, id, key, text) {
-      for (const until = wall() + 4000; wall() < until; await stirred(50)) {
+    async check(stage, id, key, text, patience = 4000) {
+      for (const until = wall() + patience; wall() < until; await stirred(50)) {
         const answer: "late" | true | Refusal = JSON.parse(written(homesOf.get(stage)![0].handle(["check", id, key, text])));
         if (answer !== "late") return answer;
       }
-      return true;
+      return "late";
     },
     windows(stage, told, sizes) {
       const [{ windows, leaves, handle }] = homesOf.get(stage)!;

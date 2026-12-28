@@ -1,7 +1,7 @@
 use crate::common::{self, graph};
 use crate::{patience::until, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Presenter};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
@@ -246,9 +246,11 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     };
     assert!(show(&mut live).displays["view"]["error"].is_null());
     live.update(&with(5000)).unwrap();
-    let frame = show(&mut live);
-    let error = frame.displays["view"]["error"].as_str().unwrap();
-    assert!(error.contains("took longer"), "{error}");
+    until(|| {
+        let frame = show(&mut live);
+        let error = frame.displays.get("view").map(|face| &face["error"]);
+        error.is_some_and(|error| error.to_string().contains("took longer"))
+    });
     live.update(&with(6)).unwrap();
     until(|| {
         let frame = show(&mut live);
@@ -256,6 +258,53 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
         assert!(well || frame.animate);
         well
     });
+}
+
+#[test]
+fn a_picture_or_face_that_is_slow_once_comes_by_itself_and_one_that_never_ends_is_given_up() {
+    let _turn = alone();
+    let kind = |picture: &str, face: &str| {
+        format!(
+            "let slow = true;
+            const once = () => {{ if (slow) {{ slow = false; never(); }} return 7; }};
+            const never = () => {{ for (;;) Bun.sleepSync(1); }};
+            export default {{ execute: () => ({{ picture: () => {picture} }}),
+                display: (_, {{ picture, error }}) => gp.text(String(error ?? (picture && {face}))) }};"
+        )
+    };
+    let kinds = [
+        ("once", kind("once()", "once()")),
+        ("dark", kind("never()", "7")),
+        ("blank", kind("7", "never()")),
+    ];
+    let kinds = kinds.each_ref().map(|(name, code)| (*name, code.as_str()));
+    let ids = ["once", "dark", "blank"].map(String::from);
+    let nodes = kinds.iter().map(|(name, _)| (*name, json!({"kind": name})));
+    let mut live = live(100, &kinds, &graph(nodes.collect()));
+    live.advance_to(ms(0), 1).unwrap();
+    let mut presenter = Presenter::default();
+    let faces = until(|| {
+        let frame = live.prepare_frame(&ids, None, false)(&mut presenter).unwrap();
+        let faces = ids.each_ref().map(|id| {
+            let Some(face) = frame.displays.get(id) else {
+                return String::new();
+            };
+            let shown: Value = serde_json::from_str(face.get()).unwrap();
+            let root = &shown["card"]["root"];
+            let part = root.as_u64().map_or_else(
+                || root.to_string(),
+                |part| frame.parts[&(part as u32)].get().to_owned(),
+            );
+            format!("{} {part}", shown["error"])
+        });
+        assert!(!faces[0].contains("took longer"), "{}", faces[0]);
+        if frame.late { Err(faces) } else { Ok(faces) }
+    });
+    assert!(faces[0].contains(r#""text":"7""#), "{}", faces[0]);
+    for (face, part) in [(&faces[1], "function picture"), (&faces[2], "face")] {
+        let said = format!("This {part} took longer than 0.1 s");
+        assert!(face.contains(&said), "{face}");
+    }
 }
 
 #[test]

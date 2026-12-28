@@ -7,6 +7,14 @@ const { ceil } = Math, none = new Float32Array(4);
 
 export const group = 256, row = 20;
 export const real = "fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }";
+export const axes = `${real}
+fn or(v: vec3f, other: vec3f) -> vec3f { return select(other, v, gemmaReal(v)); }
+fn axes(turn: vec3f) -> mat3x3f {
+  let c = cos(radians(turn - 360 * round(turn / 360)));
+  let s = sin(radians(turn - 360 * round(turn / 360)));
+  return mat3x3f(vec3f(c.z * c.y, s.z * c.y, -s.y), vec3f(c.z * s.y * s.x - s.z * c.x, s.z * s.y * s.x + c.z * c.x, c.y * s.x),
+    vec3f(c.z * s.y * c.x + s.z * s.x, s.z * s.y * c.x - c.z * s.x, c.y * c.x));
+}`;
 export const look = "fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }";
 export const threeOf = (name: string, at: string) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;
 export const settings = (names: Names) => `struct Settings { ${names.map(name => `${name}: f32`).join(", ")} }
@@ -20,11 +28,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (i >= u32(settings.count)) { return; }
 ${body}
 }`;
-const steps = (names: Names, tables: Names, columns: Names, body: string, also = "") => `${settings(["count", ...names])}
+export const steps = (names: Names, tables: Names, columns: Names, body: string, also = "") => `${settings(["count", ...names])}
 ${bindings(tables, columns)}
 ${also}
 ${each(body)}`;
-const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>) => computeColumns({
+export const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>) => computeColumns({
   code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns,
 });
 
@@ -67,10 +75,8 @@ const laying = steps(["scaled", "turned", "painted", "fading", "a", "b", "c"], [
   if (settings.scaled == 3) { size = or(${threeOf("scale", "3u * i")}, size); }
   var turn = vec3f(0);
   if (settings.turned > 0) { turn = or(${threeOf("rotation", "3u * i")}, turn); }
-  let c = cos(radians(turn - 360 * round(turn / 360)));
-  let s = sin(radians(turn - 360 * round(turn / 360)));
-  let ways = mat3x3f(vec3f(c.z * c.y, s.z * c.y, -s.y) * size.x, vec3f(c.z * s.y * s.x - s.z * c.x, s.z * s.y * s.x + c.z * c.x, c.y * s.x) * size.y,
-    vec3f(c.z * s.y * c.x + s.z * s.x, s.z * s.y * c.x - c.z * s.x, c.y * c.x) * size.z);
+  let own = axes(turn);
+  let ways = mat3x3f(own[0] * size.x, own[1] * size.y, own[2] * size.z);
   let origin = at - ways * vec3f(settings.a, settings.b, settings.c);
   for (var n = 0u; n < 3u; n++) {
     for (var m = 0u; m < 3u; m++) { spots[k + 4u * m + n] = ways[m][n]; }
@@ -81,8 +87,7 @@ const laying = steps(["scaled", "turned", "painted", "fading", "a", "b", "c"], [
   if (settings.painted > 0 && color[4u * i + 3u] > 0) {
     for (var n = 0u; n < 3u; n++) { spots[k + 16u + n] = color[4u * i + n]; }
     spots[k + 19u] = min(1.0, color[4u * i + 3u]);
-  }`, `${real}
-fn or(v: vec3f, other: vec3f) -> vec3f { return select(other, v, gemmaReal(v)); }`);
+  }`, axes);
 export const spotsOnCard = ({ position, rotation, scale, color, opacity }: Readonly<Record<"position" | "rotation" | "scale" | "color" | "opacity", Data | null>>, count: number, hold: Vector3) => run(laying, count,
   [scale ? scale.length / count : 0, Number(!!rotation), Number(!!color), Number(!!opacity), ...hold], [position, rotation, scale, color, opacity], { spots: row * count }).spots;
 
@@ -115,7 +120,22 @@ export function linksOnCard([from, to, opacity]: Ends, points: number, count: nu
   return { from: one, to: two, opacity: three };
 }
 
-export const seatings = [sizing, painting, placing, laying, joining, linking];
+const spanning = steps(["each", "b", "c"], ["spots", "points"], ["boxes"], `  let s = ${row}u * i;
+  let ways = mat4x3f(${[0, 4, 8, 12].map(three).join(", ")});
+  var low = vec3f(3e38);
+  var high = -low;
+  for (var k = 0u; k < 3u * u32(settings.each); k += 3u) {
+    let p = ways * vec4f(${threeOf("points", "k")}, 1);
+    low = min(low, p);
+    high = max(high, p);
+  }
+  for (var k = 0u; k < 3u; k++) {
+    boxes[6u * i + k] = low[k];
+    boxes[6u * i + 3u + k] = high[k];
+  }`);
+export const boxesOnCard = (spots: Data, points: Data) => run(spanning, spots.length / row, [points.length / 3, 0, 0], [spots, points], { boxes: 6 * spots.length / row }).boxes;
+
+export const seatings = [sizing, painting, placing, laying, joining, linking, spanning];
 
 const using = (tables: Names, columns: Names, body: string, also = "") => `${settings(["count", "points", "fading", "corners"])}
 ${bindings(["starts", "ends", "fades", ...tables], columns)}

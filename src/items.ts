@@ -14,6 +14,7 @@ interface Held {
   readonly saved?: Results;
   readonly first: number; readonly flat?: readonly Range[]; readonly inputs: Results;
   readonly by: string | null; readonly ids: Ids | null; readonly count: number; readonly states: List | null; readonly error?: string;
+  glimpse?(at: number): Glimpse;
 }
 interface Items extends Held {
   readonly row: NonNullable<Reading["row"]>; readonly stale: Table<Saved> | null; readonly invalid?: Uint8Array;
@@ -24,6 +25,8 @@ interface Group {
   readonly previous: Kept; readonly draft: Draft; readonly trail: readonly (string | number)[]; readonly children?: Group[];
   errors?: Map<number, unknown>; outputs?: Results; resume?(): Results;
 }
+interface Few { readonly inputs: Results; readonly at: number; readonly chosen: number; readonly rows: readonly Results[]; readonly lists: Results }
+interface Glimpse { readonly at: number; readonly inputs: Results; readonly value: Results }
 interface Layout {
   readonly first: number; readonly count: number; readonly ids: Ids | null; readonly children?: readonly Layout[];
 }
@@ -35,14 +38,15 @@ type Turn = readonly [at: number, count: number];
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "sameValue" | "emptyOutputs" | "admit" | "Handed" | "bundler"> {
   readonly proofs: { holder(): { proofs?: Set<object> } | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
-  readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold">;
+  readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold" | "enlist">;
   excuse(draft: Effects, error: unknown, clock: Clock | null): string | undefined;
   now(): Clock | null; arrange(draft: Draft, positions: readonly Position[], changed?: () => boolean): Promise<void>;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, pack, gather, adopt, at, sole, matches, open }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
+  const { lists: { isPacked, pack, gather, adopt, at, sole, matches, open, plain, nulls, thin }, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, proofs, outside, clocks, weaver, now, bundler } = api, nothing: Results = Object.freeze({});
+  const FEW = 8192;
   let picks: readonly number[] = [];
 
   function selected(one?: Draft) {
@@ -525,8 +529,47 @@ export default (api: Surroundings) => {
       return collect();
     }
 
+    let few: Few | undefined;
+    function fewOf(inputs: Results, count: number, chosen: number): Few {
+      if (few?.chosen === chosen && ports.every(name => few?.inputs[name] === inputs[name])) return few;
+      const gap = Math.ceil(count / FEW), at = Math.floor(chosen / gap);
+      const from = Array.from({ length: Math.ceil(count / gap) }, (_, k) => k === at ? chosen : Math.min(count - 1, k * gap + (Math.imul(k, 2654435769) >>> 8) % gap));
+      const lists = Object.fromEntries(ports.map(name => [name, inputs[name] && thin(inputs[name] as List, from)]));
+      return few = { inputs, at, chosen, rows: from.map((_, k) => pickEach(ports, lists, k)), lists };
+    }
+
+    function entire(inputs: Results, draft: Draft): Results | undefined {
+      const count = def.whole && !depth && !unsure.length && !step.late.size && countOf(step, ports, inputs);
+      if (!count) return;
+      [draft.runner, draft.inputs, runner.media.remembers] = [runner, inputs, !!runner.media.remembers];
+      let made: ReturnType<NonNullable<typeof def.whole>>;
+      try {
+        made = def.whole!(runner.hands.give(inputs, null));
+      } finally {
+        runner.hands.close();
+        draft.runner = undefined;
+      }
+      if (!made) return;
+      const value = Object.fromEntries(names.map(name => {
+        const column = made[name];
+        if (column) pictures.enlist(column.desk);
+        return [name, column ? plain(column) : nulls(count)];
+      }));
+      for (const name of step.held) pictures.hold(value[name]);
+      let seen: Glimpse | undefined, last = -1;
+      const glimpse = (chosen: number) => {
+        if (seen && last === chosen) return seen;
+        const { at, rows, lists } = fewOf(inputs, count, last = chosen), answers = rows.map(row => def.execute({ ...inputs, ...row }, nothing) as Results);
+        return seen = { at, inputs: { ...inputs, ...lists }, value: Object.fromEntries(names.map(name => [name, gather(answers.map(answer => answer[name]))])) };
+      };
+      draft.state = { first: 0, inputs, by: null, ids: null, count, row: { read: Object.create(null), count, index: 0 }, states: null, stale: null, passing: [], untils: [], faults: [], glimpse } satisfies Items;
+      return value;
+    }
+
     const give = (rows: Proofs) => new Set(rows).forEach(own => own && proofs.give(own));
     return (given, previous, draft) => {
+      const entirely = entire(given, draft);
+      if (entirely) return entirely;
       const old = previous?.state as Held | null;
       if (previous && old && old.inputs !== previous.inputs) previous = { ...previous, inputs: old.inputs };
       const round: Round = { flat: [], branches: [], proved: proofs.of(old), proofsOf: [] };
@@ -714,6 +757,13 @@ export default (api: Surroundings) => {
   }
 
   function shown(step: Step, inputs: Results, value: Results | null, node?: Kept, wants?: Wants) {
+    const { glimpse, count = 0 } = node?.state as Held | null ?? {}, chosen = Math.min(picks[0] ?? 0, count - 1);
+    if (!glimpse || !value || Object.values(value).includes(null)) return shownAt(picks, step, inputs, value, node, wants);
+    const { at, inputs: few, value: own } = glimpse(chosen);
+    return { ...shownAt([at], step, few, own, undefined, wants), item: [[chosen, count]] satisfies Turn[] };
+  }
+
+  function shownAt(picks: readonly number[], step: Step, inputs: Results, value: Results | null, node?: Kept, wants?: Wants) {
     const item: Turn[] = [], given = [inputs, value] as const, root = node;
     let values: Record<string, unknown> = inputs;
     step.spread.forEach((ports, depth) => {

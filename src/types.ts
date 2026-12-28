@@ -203,6 +203,7 @@ export interface Def {
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
   execute(given: Results, last: Results): unknown;
   readonly display: ((given: Results, current: Results) => unknown) | null;
+  whole?(given: Results): Table<Far | null> | null;
   readonly ahead?: string; readonly request: Registering;
   readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
 }
@@ -268,10 +269,10 @@ export interface Sample {
 }
 export type Samples = Map<string, Sample>;
 export interface Timeout {
-  readonly error: string; raw?: readonly unknown[]; readonly timed?: number; cache?: Seen; readonly wait: number; readonly until: number; moving: boolean; waiting: boolean;
+  readonly error: string; raw?: readonly unknown[]; readonly timed?: number; cache?: Seen; readonly wait: number; readonly until: number; readonly tries: number; moving: boolean; waiting: boolean;
 }
 export interface Look {
-  readonly basis: readonly unknown[]; made: unknown; readonly fault: string | null; readonly at: number; readonly took: number; readonly cost: number; readonly drawn: unknown; late: boolean; readonly waits: boolean; readonly moment?: number;
+  readonly basis: readonly unknown[]; made: unknown; readonly fault: string | null; readonly at: number; readonly took: number; readonly cost: number; readonly drawn: unknown; late: boolean; readonly waits: boolean; readonly moment?: number; readonly wait: number; readonly tries: number;
 }
 export interface Refusal { readonly message: string; readonly place?: readonly number[] }
 export interface Refused extends Refusal { readonly value: unknown }
@@ -324,7 +325,7 @@ export interface Watch {
   interrupted?(): void;
   blame?(error: InstanceType<Telling["Retold"]>, preparing: boolean): void;
   node: Frame | null; run?: { readFault?: Fault; proofs?: Set<object>; readonly kept?: ReadonlySet<object> | undefined }; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
-  limit<T>(run: () => T, timeout?: number, again?: () => void): T; starving(): () => number; beat(node?: number, wait?: number): void; ending?(): boolean; ready?(): void; again(): void; hear(heard: boolean): void;
+  limit<T>(run: () => T, timeout?: number, again?: () => void): T; starving(): () => number; beat(node?: number, wait?: number): void; ending?(): boolean; ready?(): void; rest?(ms?: number): void; again(): void; hear(heard: boolean): void;
 }
 export interface Probe {
   on: boolean; readonly nodes: Map<string, [stage: string, id: string, count: number, sum: number, most: number]>; counted: number;

@@ -27,13 +27,12 @@ const groups = [[34, 38], [112, 30], [196, 46], [228, 112], [150, 108], [66, 106
 }));
 const numbersOf = (data: Data) => isColumn(data) ? data.read() : data;
 
-function arrows(force: Pushing, square: number): Pushed {
-  const { from, at } = view({ ...paper, square }), made = program(force.push), met = reachOf(made, dense(force.numbers)) !== null;
+const begun = new WeakMap<Pushing, { readonly square: number; readonly places: readonly Data[]; readonly starts: readonly Vector2[] | null }>();
+
+function begin(force: Pushing, square: number) {
+  const { from } = view({ ...paper, square }), made = program(force.push), met = reachOf(made, dense(force.numbers)) !== null;
   const lay = (places: readonly Vector2[]) => Float32Array.from(places.flatMap(place => [...from(place), 0]));
-  if (!met) {
-    const motion = numbersOf(pushed(lay(spots), new Float32Array(5 * spots.length), [force], spots.length, 1));
-    return { ways: spots.map((_, i): Vector2 => [motion[5 * i], -motion[5 * i + 1]]), tracks: [] };
-  }
+  if (!met) return { square, places: [pushed(lay(spots), new Float32Array(5 * spots.length), [force], spots.length, 1)], starts: null };
   const flying = made.bare.includes("velocity"), seconds = (flying ? 0.2 : 0.25) / steps, speed = flying ? 8 * square : 0;
   const starts = flying ? flock : groups;
   let now: { readonly position: Data; readonly motion: Data } = {
@@ -44,8 +43,16 @@ function arrows(force: Pushing, square: number): Pushed {
     now = moved({ ...now, motion: pushed(now.position, now.motion, [force], crowd, seconds) }, [], new Float32Array(0), crowd, seconds);
     places.push(now.position);
   }
-  const read = places.map(numbersOf);
-  return { ways: [], tracks: starts.map((_, i) => read.map(now => at([now[3 * i], now[3 * i + 1]]))) };
+  return { square, places, starts };
+}
+
+function arrows(force: Pushing, square: number): Pushed {
+  const { at } = view({ ...paper, square }), old = begun.get(force), run = old?.square === square ? old : begin(force, square);
+  begun.set(force, run);
+  for (const data of run.places) if (isColumn(data)) data.order();
+  const read = run.places.map(numbersOf);
+  if (!run.starts) return { ways: spots.map((_, i): Vector2 => [read[0][5 * i], -read[0][5 * i + 1]]), tracks: [] };
+  return { ways: [], tracks: run.starts.map((_, i) => read.map(now => at([now[3 * i], now[3 * i + 1]]))) };
 }
 
 function drawn(p: Pen, { ways, tracks }: Pushed) {

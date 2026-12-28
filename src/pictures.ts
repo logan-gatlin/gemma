@@ -85,6 +85,7 @@ export default (memory: number) => (api: Surroundings) => {
       return true;
     };
     const awaited = watch.awaited = () => wall() - start;
+    watch.rest?.();
     try {
       if (late(SOON)) {
         const starved = watch.starving();
@@ -92,6 +93,7 @@ export default (memory: number) => (api: Surroundings) => {
           if ((ms = starved()) < TRIFLE) throw trouble("late");
       }
     } finally {
+      watch.rest?.(awaited());
       watch.rested += awaited();
       watch.awaited = null;
       if (waits) watch.waits?.(false);
@@ -204,7 +206,7 @@ export default (memory: number) => (api: Surroundings) => {
 
   function carriersOf(plan: Plan) {
     let ids = carriers.get(plan);
-    if (!ids) carriers.set(plan, ids = plan.values().filter(step => isCarrier(step, true)).map(({ id }) => id).toArray());
+    if (!ids) carriers.set(plan, ids = plan.values().filter(step => step.def.whole || isCarrier(step, true)).map(({ id }) => id).toArray());
     return ids;
   }
 

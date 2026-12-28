@@ -1,18 +1,20 @@
 import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Numbers, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
 import { canvas, column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
-import { clamp, lengthOf, memo, mustMatch, plural, rangeOf, spaces, vectors } from "@gemma/core/internal.ts";
+import { clamp, lengthOf, memo, mustMatch, plural, rangeOf, raw, spaces, vectors } from "@gemma/core/internal.ts";
 import { rgba } from "@gemma/graphics/stops.ts";
-import { fromRecord } from "@gemma/graphics/pass.ts";
+import { fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, hairline, handle, picture, plot } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { preview } from "./copies-screen.ts";
 import { copied, formsOf, isDrawn, piece, reachOf } from "./copies.ts";
-import { markerFor } from "./marker.ts";
+import { markerFor, markerIn } from "./marker.ts";
 import { viewSetting } from "./orbit.ts";
+import { middlesOf } from "./dots.ts";
 import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
 import { height, portrait, width } from "./portrait.ts";
+import { isShare, picked, posedOnCard } from "./posed.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
 
 type Piece = ValueOf<typeof piece>;
@@ -27,7 +29,7 @@ type Moved = Settled | readonly (Item | null)[];
 interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
 interface Known { key: string | null; drawing: Drawing | null; piece: Piece | null; made: Piece | null }
 const { ceil, floor, log2, max, min } = Math;
-const wide = 254, sheet = { width, height };
+const wide = 254, bars = 120, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
 const drawingsOf = (given: Items) => ("layers" in given ? [given] : given) as readonly (Item | null)[];
@@ -78,6 +80,13 @@ function arrange({ items, strength, ...change }: Setting, drawn: boolean): Arran
   return { by, from: stacked([from]), drawing: assemble(stacked([to])), items: changed };
 }
 
+function arrangeOnCard(given: Setting, strength: Column) {
+  const list = placesOf(given.items as Places);
+  if (several(given.color)) return null;
+  mustMatch(["Strength", "Items"], strength, list);
+  return posedOnCard(list, bounded(changeOf(given)), strength);
+}
+
 const boxAround = (points: readonly Vector2[]) => [0, 1].map(axis => rangeOf(points.map(p => p[axis])));
 
 const outlineOf = memo(silhouette);
@@ -99,7 +108,7 @@ function strip(values: readonly (Color | number | null)[]) {
   return canvas(wide, 30, p => {
     p.rect(0, 0, wide, 30, "glass");
     const top = values.reduce<number>((top, n) => typeof n === "number" ? max(top, n) : top, 1);
-    const count = min(values.length, 120), step = (wide - 16) / count;
+    const count = min(values.length, bars), step = (wide - 16) / count;
     for (let i = 0; i < count; i++) {
       const value = values[floor(i * values.length / count)], x = 8 + i * step;
       if (typeof value === "number") {
@@ -146,6 +155,7 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
 }
 
 const crowd = 100_000;
+const solidOnCard = (places: Settled, items: Places, view: Vector2) => portrait([places.length > crowd ? places : copied(markerIn(middlesOf(items), items.length), places, "Origin").copies], view);
 function solid(places: Settled, { items, strength, ...change }: Setting & { readonly items: Places }, view: Vector2) {
   if (places.length > crowd) return portrait([places], view);
   const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), thing = markerFor(own);
@@ -189,19 +199,24 @@ export default node({
     };
   },
   execute(given) {
-    const { items, strength, move, rotation, scale, color, opacity } = given, values = { strength, move, rotation, scale, color, opacity }, kind = typeOf("items");
-    if (!items || !kind || !ready(values, settings)) return null;
+    const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf("items"), nothing = kind && !isDrawn(kind) ? { items: null, strip: false, picture: null } : null;
+    if (!items || !kind) return nothing;
+    const weights = !isDrawn(kind) && raw<Column>("strength")?.data, look = { ...change, strength: 1 };
+    const posed = isShare(weights) && ready(look, settings) && arrangeOnCard({ ...look, items }, weights);
+    if (posed) return { items: posed, strip: () => picked(weights, bars), picture: ({ view }) => solidOnCard(posed, items as Places, view) };
+    const values = { ...change, strength: given.strength };
+    if (!ready(values, settings)) return nothing;
     const made = arrange({ ...values, items }, isDrawn(kind));
     return {
-      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items },
+      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items }, strip: false,
       picture: (given, { items }) => {
         const kind = typeOf("items");
         return items && given.items && kind && ready(given, settings) && !isDrawn(kind) ? solid(items as Settled, { ...given, items: given.items as Places }, given.view) : null;
       },
     };
   },
-  display(given, { picture, error }) {
-    const { items, strength, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), single = kind?.fields?.layers;
+  display(given, { picture, strip: some, error }) {
+    const { items, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), strength = Array.isArray(some) ? some as Numbers : drawn || some === false || !typeOf("strength")?.items ? given.strength : [], single = kind?.fields?.layers;
     const input = kind ? items : specimen(), list = drawn && input && !("layers" in input) ? drawingsOf(input as Items) : null;
     const told = !kind || !input ? null : "layers" in input ? "Drawing"
       : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(input as Places).length, "place");

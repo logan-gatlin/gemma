@@ -23,6 +23,7 @@ const get = (place, type) => {
 const card = await import(createRequire(at("libraries/graphics/pass-worker.ts")).resolve("webgpu")).catch(() => null);
 const { calls, start } = host({ get, memory: { freemem, totalmem }, webgpu: () => { if (!card) throw new Error("There is no graphics card here"); return card; }, width: (text, size, weight, family) => [text => measure(text, size, weight > 500), bold, code][family](text, size) });
 const ready = start(readFileSync(base + "gemma.wasm"));
+const PATIENCE = 5 * 60_000;
 let cap;
 
 const lead = given => calls.lead(given);
@@ -39,12 +40,13 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [], shader, check }) {
+async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [], shader }) {
   const desk = new Desk(call, { source, nodes, cables, files, groups });
   try {
     if (!await desk.open()) return { faults: desk.faults };
-    if (shader && check) {
-      const verdict = await calls.check(desk.stage, nodes[0].id, "source", nodes[0].config.source);
+    if (shader) {
+      const verdict = await calls.check(desk.stage, nodes[0].id, "source", nodes[0].config.source, PATIENCE);
+      if (verdict === "late") return { problem: `The shader is not checked after ${PATIENCE / 60_000} minutes` };
       if (verdict?.message) return { problem: verdict.message };
     }
     return await render(desk, nodes, cables, groups, positions, time);
@@ -52,14 +54,24 @@ async function draw({ source, nodes, cables = [], files, time = 0, positions, gr
 }
 
 async function render(desk, nodes, cables, groups, positions, time) {
+  const end = performance.now() + PATIENCE, making = () => desk.late || desk.went.pending;
+  const play = async limit => {
+    await desk.play(limit);
+    while (making() && performance.now() < end) {
+      await Bun.sleep(25);
+      await desk.play();
+    }
+  };
+  const faultOf = id => desk.errors[id] ?? desk.displays[id]?.error ?? desk.displays[id]?.media_error;
   desk.time = time;
-  await desk.play(1000);
-  const blank = () => nodes.map(({ id }) => id).filter(id => !desk.layouts[id] && !desk.errors[id] && !desk.displays[id]?.error);
-  for (let i = 0; i < 400 && (blank().length || i < 60 && desk.went.running); i++) {
+  await play(1000);
+  const blank = () => nodes.map(({ id }) => id).filter(id => !desk.layouts[id] && !faultOf(id));
+  for (let i = 0; i < 400 && !making() && (blank().length || desk.went.running && (i < 60 || nodes.some(({ id }) => faultOf(id)))); i++) {
     await Bun.sleep(25);
     desk.time += 1 / 60;
-    await desk.play();
+    await play();
   }
+  if (making()) return { problem: [`No finished picture after ${PATIENCE / 60_000} minutes`, ...new Set(nodes.map(({ id }) => faultOf(id)).filter(Boolean))].join(": ") };
   if (blank().length) {
     const problem = `No face after ten seconds: ${blank().join(", ")}`;
     return { problem };
@@ -76,7 +88,7 @@ async function render(desk, nodes, cables, groups, positions, time) {
   const narrow = several ? nested(stacked, ids, cables, sizes, groups, terminals) : { places, size, first: size?.[0] }, [{ wires, cables: drawn }, { cables: close }] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts })), cards = {};
   const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, layouts, wires)) }));
   for (const id of ids) {
-    const { kind, config, given } = desk.node(id), display = desk.displays[id], layout = desk.layouts[id], error = desk.errors[id] ?? display?.error;
+    const { kind, config, given } = desk.node(id), display = desk.displays[id], layout = desk.layouts[id], error = faultOf(id);
     const plugged = { ...Object.fromEntries(Object.keys(given).map(port => [">" + port, [0]])), ...wires[id] };
     const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
     cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config } } })) };

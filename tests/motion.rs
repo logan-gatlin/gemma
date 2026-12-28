@@ -1,4 +1,4 @@
-use crate::common::{graph, library_node};
+use crate::common::{graph, graphics, library_node, needs_graphics};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -362,6 +362,85 @@ async fn a_falloff_without_a_needed_value_is_silent() {
 }
 
 #[tokio::test]
+async fn a_falloff_weighs_places_on_the_graphics_card_as_it_does_elsewhere() {
+    if !graphics() {
+        return;
+    }
+    let mut engine = library(&["falloff"]).await;
+    let source = format!(
+        r#"import {{ computeColumns, fromRecord }} from "{}/libraries/graphics/pass.ts";
+        const spread = (i, k) => 900 * ((i * [0.618034, 0.754878, 0.569840][k] + k / 3) % 1 - 0.5);
+        const copy = `@group(0) @binding(0) var<uniform> count: vec4f; @group(0) @binding(1) var<storage, read> given: array<f32>;
+            @group(0) @binding(2) var<storage, read_write> copied: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{ if (id.x < u32(count.x)) {{ copied[id.x] = given[id.x]; }} }}`;
+        export default {{
+            settings: {{ wide: setting(number(), 3) }},
+            outputs: ({{ wide }}) => ({{ ...Object.fromEntries(["near", "far"].map(name => [name, points({{ position: vector(wide) }}, "place")])), angles: array(number()) }}),
+            execute({{ wide }}) {{
+                const kind = points({{ position: vector(wide) }}, "place"), all = wide * 300;
+                const near = Float32Array.from({{ length: all }}, (_, i) => spread(Math.floor(i / wide), i % wide));
+                const {{ copied }} = computeColumns({{ code: copy, groups: Math.ceil(all / 64), numbers: Float32Array.of(all, 0, 0, 0), tables: [near], columns: {{ copied: all }} }});
+                return {{ near: fromRecord(kind, {{ length: 300, position: near }}), far: fromRecord(kind, {{ length: 300, position: copied }}), angles: Array.from({{ length: 300 }}, (_, i) => i) }};
+            }},
+        }};"#,
+        env!("CARGO_MANIFEST_DIR")
+    );
+    engine.register("places", source).await.unwrap();
+    let limited = "export default { inputs: { list: input(array(number({ min: 0.125, max: 0.25 })), null) }, outputs: { list: array(number()) }, execute: ({ list }) => ({ list }) };";
+    engine.register("limited", limited).await.unwrap();
+    let mut nodes =
+        json!({"places-2":{"kind":"places","settings":{"wide":2}},"places-3":{"kind":"places"}});
+    let mut names = vec![];
+    for wide in [2, 3] {
+        for shape in ["Line", "Circle"] {
+            for mode in ["Fill", "Edge"] {
+                for soft in [0, 130] {
+                    let mut settings = json!({"shape":shape,"mode":mode,"position":[20, -60, 35],"reach":170,"fadeWidth":soft});
+                    if shape == "Line" {
+                        settings["rotation"] = json!(35);
+                        settings["tilt"] = json!(20);
+                    }
+                    let name = format!("{shape} {mode} {soft} {wide}");
+                    for side in ["near", "far"] {
+                        nodes[format!("{side} {name}")] = json!({"kind":"falloff","settings":settings,"inputs":{"place":format!("places-{wide}.{side}")}});
+                    }
+                    names.push(name);
+                }
+            }
+        }
+    }
+    for side in ["near", "far"] {
+        nodes[format!("{side} many")] = json!({"kind":"falloff","settings":{"shape":"Line","fadeWidth":130},"inputs":{"place":format!("places-3.{side}"),"rotation":"places-3.angles"}});
+    }
+    names.push("many".into());
+    nodes["limited"] = json!({"kind":"limited","inputs":{"list":"far Circle Fill 130 3.weight"}});
+    let mut film = engine.compile(&graph(nodes)).unwrap();
+    let results = film.run().unwrap_or_else(|error| needs_graphics(error));
+    let held: Vec<f64> = serde_json::from_value(results["limited"]["list"].clone()).unwrap();
+    let given = results["far Circle Fill 130 3"]["weight"]
+        .as_array()
+        .unwrap();
+    for (held, given) in held.iter().zip(given) {
+        assert_eq!(*held, given.as_f64().unwrap().clamp(0.125, 0.25));
+    }
+    let mut between = 0;
+    for name in names {
+        let weights = |side: &str| -> Vec<f64> {
+            serde_json::from_value(results[&format!("{side} {name}")]["weight"].clone()).unwrap()
+        };
+        let (near, far) = (weights("near"), weights("far"));
+        assert_eq!((near.len(), far.len()), (300, 300));
+        for (a, b) in near.iter().zip(&far) {
+            assert!((a - b).abs() < 2e-6, "{name}: {a} {b}");
+            assert!(name == "many" || *b == f64::from(*b as f32), "{name}");
+        }
+        assert!(near.contains(&1.) == (!name.contains("Edge")), "{name}");
+        between += near.iter().filter(|n| **n > 0. && **n < 1.).count();
+    }
+    assert!(between > 400);
+}
+
+#[tokio::test]
 async fn a_pulse_keeps_its_place_when_the_rate_changes() {
     let engine = library(&["oscillator"]).await;
     let mut graph = graph(json!({"p":{"kind":"oscillator"}}));
@@ -429,4 +508,18 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
     assert!((bar - 3.5).abs() < 0.01, "{bar}");
     let [beat, bar, _] = act(&mut graph, 9100, None);
     assert!(beat < 0.01 && bar < 0.01, "{beat} {bar}");
+}
+
+#[tokio::test]
+async fn steps_strike_once_for_each_lit_pad_even_beside_another() {
+    let mut engine = library(&["steps"]).await;
+    let lit = [0, 6, 7, 15];
+    let pads: Vec<_> = (0..16).map(|i| lit.contains(&i)).collect();
+    let config = values(json!({"pads":pads}));
+    for tick in -64..128_i32 {
+        let inputs = values(json!({"position":f64::from(tick) / 16.}));
+        let out = engine.execute("steps", &config, &inputs).unwrap();
+        let on = lit.contains(&tick.rem_euclid(64).div_euclid(4)) && tick.rem_euclid(4) < 2;
+        assert_eq!(out["on"], json!(on), "{tick}");
+    }
 }

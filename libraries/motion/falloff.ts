@@ -1,8 +1,10 @@
-import { all, choice, input, node, number, output, setting, union, vector, type Numbers, type ValueOf, type Vector2, type Vector3, typeOf } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
+import { all, choice, input, number, output, setting, union, vector, type Numbers, type ValueOf, type Vector2, type Vector3, typeOf } from "@gemma/core";
+import { memo, node, raw } from "@gemma/core/internal.ts";
+import type { Column } from "@gemma/graphics/pass.ts";
 import { canvas, column, field as control, plate, readout, row } from "@gemma/ui";
 import { place, positionOf } from "./elements.ts";
 import { directionOf, radar, type Zone } from "./radar.ts";
+import { takes, weigh } from "./weights.ts";
 
 const shapes = ["Line", "Circle"] as const, modes = ["Fill", "Edge"] as const;
 interface Values {
@@ -24,6 +26,8 @@ function fieldOf(values: Values, { shape, mode }: Form): Zone | null {
   if (shape === "Circle") return zone;
   return rotation == null || tilt == null ? null : { ...zone, normal: directionOf(rotation, tilt) };
 }
+
+const isMany = ({ position, reach, fadeWidth, rotation, tilt }: Values) => [reach, fadeWidth, rotation, tilt, ...position ?? []].some(value => value !== null && typeof value === "object");
 
 let given: Partial<Values & Form> = {}, field: Zone | null = null;
 function sameField(values: Values, config: Form) {
@@ -86,10 +90,16 @@ export default node({
     const field = sameField(given, given), { place } = given;
     return { weight: field && place && weightAt(field, spotOf(place)) };
   },
+  whole(given) {
+    const places = raw<Column>("place") ?? raw<Column>("place", "position");
+    if (!places || !takes(places) || isMany(given)) return null;
+    const field = sameField(given, given), weight = field && weigh(field, places);
+    return field && !weight ? null : { weight };
+  },
   display(given, { weight = null }) {
     const { place, shape, mode, reach, fadeWidth, rotation, tilt } = given, zone = fieldOf(given, given), edge = mode === "Edge";
     const [inputs, results] = all(), spot = place && spotOf(place);
-    const weights = results.weight, places = Array.isArray(weights) ? placesOf(inputs.place) : [positionOf(spot)];
+    const weights = results.weight, places = !Array.isArray(weights) ? [positionOf(spot)] : weights.length ? placesOf(inputs.place) : [];
     const scope = radar({
       field: zone, position: given.position, places, weights: Array.isArray(weights) ? weights : [weight], chosen: results.item,
       weightAt: at => zone ? weightAt(zone, at) : 0, rotation: rotation ?? 0, tilt: tilt ?? 0,

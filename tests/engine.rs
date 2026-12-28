@@ -1,5 +1,5 @@
 use crate::common::{library_node, refused, wire, wired};
-use crate::shown::look;
+use crate::{patience::until, shown::look};
 use gemma::{Connection, Engine, Error, Graph, GraphError, LiveGraph, Node, Shape, Values};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
@@ -1676,7 +1676,7 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     let interrupt = live.interrupt_handle();
     let other = interrupt.clone();
     let cancel = std::thread::spawn(move || {
-        crate::patience::until(|| started.exists());
+        until(|| started.exists());
         other.cancel();
     });
     let ids = ["n".into()];
@@ -2761,14 +2761,12 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
     let mut live = engine.live(&g).unwrap();
     let ids = ["bad".into(), "ok".into()];
     live.refresh(&ids).unwrap();
-    let frame = look(&mut live, &ids, None);
-    assert!(frame.errors["bad"].contains("took longer"));
-    assert!(
-        frame.displays["bad"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("took longer")
-    );
+    until(|| {
+        let frame = look(&mut live, &ids, None);
+        assert!(frame.errors["bad"].contains("took longer"));
+        let error = frame.displays.get("bad").map(|face| &face["error"]);
+        error.is_some_and(|error| error.to_string().contains("took longer"))
+    });
     assert_eq!(live.results()["ok"]["a"], 3);
     assert!(live.results()["bad"]["a"].is_null());
     g.nodes[0].config.insert("slow".into(), json!(false));

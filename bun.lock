@@ -96,10 +96,12 @@
       "version": "0.1.0",
       "peerDependencies": {
         "@gemma/core": "^0.1.0",
+        "@gemma/graphics": "^0.1.0",
         "@gemma/ui": "^0.1.0",
       },
       "optionalPeers": [
         "@gemma/core",
+        "@gemma/graphics",
         "@gemma/ui",
       ],
     },

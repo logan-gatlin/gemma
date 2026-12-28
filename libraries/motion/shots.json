@@ -240,6 +240,33 @@
       }
     }
   },
+  "steps": {
+    "running": { "after": 0.52 },
+    "between": { "after": 0.8 },
+    "drums": {
+      "settings": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, true, true, true, true] },
+      "after": 1.76
+    },
+    "blank": {
+      "settings": { "pads": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] },
+      "after": 1.1
+    },
+    "wired": {
+      "inputs": { "position": "tempo.barPosition" },
+      "after": 0.62,
+      "nodes": { "tempo": { "kind": "tempo", "settings": { "tempo": 96 } } }
+    },
+    "missing": {
+      "inputs": { "position": "math.result" },
+      "after": 0.4,
+      "nodes": { "math": { "kind": "@gemma/math#math" } }
+    },
+    "several": {
+      "inputs": { "position": "list.value" },
+      "after": 0.4,
+      "nodes": { "list": { "kind": "@gemma/basics#list", "settings": { "kind": "Vector", "in0": 1.1, "in1": 2.3 } } }
+    }
+  },
   "tempo": {
     "running": { "after": 1.32 },
     "one": { "after": 2.02 },

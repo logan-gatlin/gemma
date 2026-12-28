@@ -153,7 +153,8 @@ function within(list: Shares, most: number) {
   for (let i = 0; i < list.length; i++) if (abs(list[i]) >= most) return false;
   return true;
 }
-const checked = new WeakSet(), reach = { position: 1e30, scale: 1e15 };
+export const reach = { position: 1e30, scale: 1e15 };
+const checked = new WeakSet();
 export function bounded<T extends { readonly position?: Shares; readonly scale?: Shares }>(columns: T) {
   for (const name of keysOf(reach)) {
     const own = columns[name];
@@ -180,8 +181,9 @@ export const part = ({ position, rotation, scale, color: [r, g, b, a], opacity }
 });
 
 const still = ([a, b, c]: Vector3) => !a && !b && !c;
+export const upright = 1e-6;
 export function anglesOf(way: ArrayLike<number>, to: Rows, at: number) {
-  const level = hypot(way[5], way[8]), free = level > 1e-9;
+  const level = hypot(way[5], way[8]), free = level > upright;
   to[at] = (free ? atan2(way[5], way[8]) : atan2(-way[7], way[4])) * 180 / PI;
   to[at + 1] = atan2(-way[2], level) * 180 / PI;
   to[at + 2] = free ? atan2(way[1], way[0]) * 180 / PI : 0;
@@ -236,14 +238,14 @@ const changes: Record<Name, (own: Float64Array, by: Colored, shares: Shares, tur
 };
 
 export const most = 4_000_000;
+export const acting = (by: Colored): Record<Name, boolean> => ({
+  position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: !!by.colors || by.color[3] > 0, opacity: by.opacity < 1,
+});
 const none = new Float64Array();
 export function moved(places: Settled, by: Colored, shares: Shares) {
   atMost(places.length, most, "places");
   usable(places);
-  const active: Record<Name, boolean> = {
-    position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: !!by.colors || by.color[3] > 0, opacity: by.opacity < 1,
-  };
-  const columns: Partial<Record<Name, Float64Array>> = {}, turns = active.position ? numbersOf(places, "rotation") : none;
+  const active = acting(by), columns: Partial<Record<Name, Float64Array>> = {}, turns = active.position ? numbersOf(places, "rotation") : none;
   for (const name of names) if (active[name]) changes[name](columns[name] = new Float64Array(numbersOf(places, name)), by, shares, turns);
   bounded(columns);
   const made = changed(places, columns);

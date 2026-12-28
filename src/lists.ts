@@ -286,6 +286,7 @@ export default (weaver: Weaver) => {
   const dataOf = (column: unknown) => columns.get(column as Column);
   const token = (data: Strip, width: number) => tokens.get(data) ?? new Token(data, width);
   const kinds = ["number", "string", "boolean", "any"].map(type => Object.freeze({ type }) as Kind);
+  const marked = (data: Strip, width: number) => (token(data, width), data);
   const typeOf = (width: number) => width > 0 ? Object.freeze({ type: "vector", items: kinds[0], length: width }) as Kind : kinds[-width];
 
   function tabled(entries: readonly Row[], length: number, fields?: Fields): Table {
@@ -365,6 +366,25 @@ export default (weaver: Weaver) => {
     });
     return column.some(x => x !== null) ? gather(column) : null;
   }
+
+  function raw(value: unknown, name: string | null = null) {
+    if (!isPacked(value) || value.rows || value.holed) return null;
+    const { held, layout: { fields, cols, loose } }: Packed = value, f = cols || loose ? -1 : fields.findIndex(([known, width]) => known === name && width >= 0);
+    return f < 0 ? null : { data: held[f] as Float64Array | Far, width: fields[f][1] };
+  }
+
+  function thin(value: List, rows: readonly number[]): List {
+    const list = isPacked(value) ? value as Packed : null;
+    if (!list?.far) return gather(rows.map(i => at(value, i)));
+    return new Packed(list.held.map((column, f) => {
+      const width = list.layout.widths[f], size = sizeOf(width);
+      if (isFar(column)) return marked(column.few(rows, size), width);
+      const some = room(rows.length, width);
+      rows.forEach((row, i) => { for (let k = 0; k < size; k++) some[size * i + k] = column[size * row + k]; });
+      return some;
+    }), list.layout, rows.length, list.holed);
+  }
+  const swapped = (value: Packed, held: readonly Strip[]) => named(new Packed(held.map((column, f) => marked(column, value.layout.widths[f])), value.layout, value.length, value.holed), extraOf(value));
 
   function tell(value: List, made: Table, cache = supplied) {
     cache.set(value, made);
@@ -515,7 +535,11 @@ export default (weaver: Weaver) => {
   }
 
   return {
-    LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, at, matches, equal, same, open, view, table, columnOf,
+    LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
+    plain(data: Far) {
+      token(data, 0);
+      return new Packed([data], bareOf(0), data.length);
+    },
     bare: (values: Readonly<Record<string, unknown>>) => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }: Sent) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: (value: Packed): Sent => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: value.holed }),

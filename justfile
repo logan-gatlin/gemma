@@ -94,6 +94,7 @@ test:
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
       bash website/make/engine.sh
+      {{ if burst == "" { "" } else { "bash src/shot/screen.sh" } }}
       bun docs/check.js
       cargo test --locked --all-targets'
 

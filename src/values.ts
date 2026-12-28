@@ -270,6 +270,8 @@ export default (api: Shared) => {
         value = images.get(source) ?? fromRecord(spec, given, path);
         images.set(source, value as object);
       } else {
+        const told = lists.isTable(source) ? lists.short(source).points : null;
+        for (const name in told && spec.mesh) if (!Object.hasOwn(told!, name)) fail(path, "missing mesh attribute " + name);
         const fields = JSON.stringify(spec.mesh), made = meshes.get(source) ?? new Map<string, object>();
         const prior = about.get(source);
         value = made.get(fields) ?? fromRecord(prior && "mesh" in prior ? { ...spec, mesh: { ...prior.mesh, ...spec.mesh } } : spec, given, path);
@@ -429,7 +431,7 @@ export default (api: Shared) => {
       if (!gaps && value.holed) fail(path, "expected numbers without gaps");
       const strict = value.rows || valued(items), made = strict && relaid(spec, value);
       if (made) return passed(spec, made);
-      if (!value.rows && !(strict && value.far)) {
+      if (!value.rows && !(value.far && counted(items))) {
         const [checked] = value.kinds().map(([i, item]) => checkedValue(items, item, `${path}[${i}]`, extra));
         if (!strict && !bulk(checked)) return value;
       }
@@ -509,14 +511,17 @@ export default (api: Shared) => {
     return fail(path, "no union member matched (" + [...failures.values()].join(" | ") + ")");
   }
 
-  const numeric = new WeakMap<Shape, boolean>();
-  function valued(spec: Kind): boolean {
-    if (Object.hasOwn(spec, "literal")) return spec.literal !== null;
-    let known = numeric.get(spec);
-    if (known === undefined)
-      numeric.set(spec, known = (spec.union ?? (spec.fields ? Object.values(spec.fields) : [spec.optional ?? spec.items])).some(part => part && valued(part)));
-    return known;
+  function having(test: (value: unknown) => boolean) {
+    const known = new WeakMap<Shape, boolean>();
+    return function holds(spec: Kind): boolean {
+      if (Object.hasOwn(spec, "literal")) return test(spec.literal);
+      let found = known.get(spec);
+      if (found === undefined)
+        known.set(spec, found = (spec.union ?? (spec.fields ? Object.values(spec.fields) : [spec.optional ?? spec.items])).some(part => part && holds(part)));
+      return found;
+    };
   }
+  const valued = having(value => value !== null), counted = having(value => typeof value === "number");
 
   const { rowsOf, rowsLike } = make.rows({ core: api.core, weaver, whole: bulk, list: (x): x is readonly unknown[] => Array.isArray(x) && !lists.extraOf(x), isRecord: lists.isRecord, sameValue });
   function* rowsIn(spec: Kind, list: readonly unknown[]): Generator<Layout | null> {
@@ -730,15 +735,17 @@ export default (api: Shared) => {
   }
 
   type Hold = (value: unknown) => unknown;
+  interface Range { readonly min: number; readonly max: number }
+  const free: Range = { min: -Infinity, max: Infinity };
   const holds = new WeakMap<Kind, Hold | null>(), cleared = new WeakMap<object, string>();
   function holdOf(kind: Kind): Hold | null {
     let hold = holds.get(kind);
     if (hold === undefined) holds.set(kind, hold = holding(kind));
     return hold;
   }
-  function rangeOf(kinds: readonly Kind[]) {
+  function rangeOf(kinds: readonly Kind[]): Range | null {
     const ranges = kinds.flatMap(kind => kindsOf(kind.optional ?? kind)).map(({ type, min = -Infinity, max = Infinity }) => type === "number" || type === "vector" ? { min, max } : null);
-    return ranges.every(range => sameValue(range, ranges[0])) ? ranges[0] : null;
+    return ranges.every(range => sameValue(range, ranges[0])) ? ranges[0] ?? null : null;
   }
   function holding(kind: Kind): Hold | null {
     const { items, optional, union = [], fields = {} } = kind, range = rangeOf([kind]);
@@ -750,7 +757,7 @@ export default (api: Shared) => {
     if (items) {
       const hold = holdOf(items);
       return hold && once(value => {
-        const list = lists.isTable(value) ? lists.tableOf(value) : value, held = lists.isPacked(list) && keeps(items, list) ? list : heldEach(list, hold);
+        const list = lists.isTable(value) ? lists.tableOf(value) : value, held = lists.isPacked(list) && heldApart(items, list) || heldEach(list, hold);
         return held === list ? value : list === value ? held : lists.table(held as List);
       });
     }
@@ -787,16 +794,23 @@ export default (api: Shared) => {
     const list = lists.open(value) as readonly unknown[], now = list.map(item => hold(item));
     return now.every((item, i) => Object.is(item, list[i])) ? value : lists.named(lists.gather(now), lists.extraOf(value));
   }
-  function keeps(items: Kind, { rows, layout, held }: Packed) {
-    const kinds = kindsOf(items), records = kinds.filter(({ fields }) => fields), [{ fields = {} } = any()] = records;
-    if (rows) return false;
-    if (layout.bare) return clears(held[0], kinds.filter(({ fields }) => !fields));
-    return records.length === 1 && layout.fields.every(([name], i) => !Object.hasOwn(fields, name ?? "") || !holdOf(fields[name ?? ""]) || clears(held[i], [fields[name ?? ""]]));
+  function heldApart(items: Kind, list: Packed) {
+    const { rows, layout, held, far } = list, kinds = kindsOf(items), records = kinds.filter(({ fields }) => fields), [{ fields = {} } = any()] = records;
+    if (rows || !layout.bare && records.length !== 1) return null;
+    const ranges = layout.bare ? [rangeOf(kinds.filter(({ fields }) => !fields))] : layout.fields.map(([name]) => Object.hasOwn(fields, name ?? "") && holdOf(fields[name ?? ""]) ? rangeOf([fields[name ?? ""]]) : free);
+    if (held.every((column, i) => clears(column, ranges[i]))) return list;
+    if (!far || layout.loose || ranges.includes(null)) return null;
+    return lists.swapped(list, held.map((column, i) => {
+      const { min, max } = ranges[i] ?? free;
+      if (clears(column, ranges[i])) return column;
+      return lists.isFar(column) ? column.within([min, max]) : (column as Float64Array).map(n => Math.min(max, Math.max(min, n)));
+    }));
   }
-  function clears(column: Strip, kinds: readonly Kind[]) {
-    const { min, max } = rangeOf(kinds) ?? { min: 1, max: 0 }, key = min + " " + max;
-    if (min === -Infinity && max === Infinity || lists.isFar(column) || cleared.get(column) === key) return true;
-    if (min > max) return false;
+  function clears(column: Strip, range: Range | null | undefined) {
+    if (!range) return false;
+    const { min, max } = range, key = min + " " + max;
+    if (min === -Infinity && max === Infinity || cleared.get(column) === key) return true;
+    if (lists.isFar(column)) return !!column.range && column.range[0] >= min && column.range[1] <= max;
     for (const n of column as Iterable<unknown>) if (typeof n === "number" && (n < min || n > max && n !== Infinity)) return false;
     cleared.set(column, key);
     return true;

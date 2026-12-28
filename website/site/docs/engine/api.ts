@@ -67,7 +67,7 @@ export interface Calls extends Shared {
   open(kinds: string[], files: Files, graph: Graph): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;
   play(stage: number, time: number, ids: string[], titles: Files, options?: { limit?: number; mode?: Mode; whole?: boolean; patience?: number; held?: string[] }): Promise<Played>;
   turn(stage: number, control: string, value: unknown): void;
-  check(stage: number, id: string, key: string, text: string): Promise<true | Refusal>;
+  check(stage: number, id: string, key: string, text: string, patience?: number): Promise<true | "late" | Refusal>;
   windows(stage: number, told: Windows, sizes: Record<string, Size>): void;
   close(stage: number): null;
   source(kind: string): string | undefined;

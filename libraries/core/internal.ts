@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Press, Pull, Shade } from "./face.ts";
-import type { Answer, Color, Definition, Filled, Inputs, Kind, Literal, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { Answer, Arriving, Color, Definition, Filled, Inputs, Kind, Literal, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -153,6 +153,7 @@ interface Tools {
   column(input: string, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
+  raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
   nodeId(): string;
   cabled(output: string): boolean;
   plugged(input: string): boolean;
@@ -182,6 +183,7 @@ export const mediaIn = tool("mediaIn");
 const plot = tool("plot");
 export const forward = tool("forward");
 export const column = tool("column");
+export const raw = tool("raw");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
 export const plugged = tool("plugged");
@@ -386,17 +388,18 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
   return Reflect.get(pull, Symbol.for("gemma.cell"));
 }
 
-interface Inner {
+interface Inner<Given, Out> {
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly instead?: Table<readonly string[]>;
   readonly starts?: string;
   downloads?(): readonly { readonly file: string; readonly size: number }[];
+  whole?(given: Given): { readonly [K in keyof Out]: object | null } | null;
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->({ saves, ahead, instead, starts, downloads, ...definition }: Definition<S, I, O, R> & Inner): object {
-  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, starts, downloads } };
+>({ saves, ahead, instead, starts, downloads, whole, ...definition }: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
+  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, starts, downloads, whole } };
 }
 
 export function literal<const T extends Literal>(value: T) {

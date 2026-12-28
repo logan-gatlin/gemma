@@ -1168,9 +1168,11 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
 
     let graph = serde_json::from_value(json!({"nodes":{"sketch":{"kind":"sketch"}}})).unwrap();
     live.update(&graph).unwrap();
-    let frame = look(&mut live, &["sketch".into()], None);
-    let error = frame.displays["sketch"]["error"].as_str().unwrap();
-    assert!(error.contains("It is drawn again"), "{error}");
+    until(|| {
+        let frame = look(&mut live, &["sketch".into()], None);
+        let error = frame.displays.get("sketch").map(|face| &face["error"]);
+        error.is_some_and(|error| error.to_string().contains("It is drawn again"))
+    });
     live.refresh(&["sketch".into()]).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
     assert_eq!(live.results()["sketch"]["n"], 7);

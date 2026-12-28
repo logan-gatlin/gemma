@@ -1,9 +1,11 @@
 import { points, vector, type Bounds, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { columnIn, floats, middlesOf, toldOf, type Held } from "./dots.ts";
+import { columnIn, fading, floats, looseness, middlesOf, toldOf, type Held } from "./dots.ts";
 import { joinedOnCard, row, spotsOnCard } from "./on-card.ts";
 import { product, rowOf, rowsOf, spanOf } from "./recipe.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { fromRecord, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { boxAround } from "./moved.ts";
+import { sixOf } from "./surface.ts";
 import { eachName, isTable, type Frames, type Listed, type Settled } from "./places.ts";
 
 interface Sizes { readonly least: number; readonly widest: number; readonly longest: number; readonly spans?: readonly Vector2[] }
@@ -26,6 +28,7 @@ function sizesIn(rows: Float64Array): Sizes {
 export class LaidHere {
   #drawn?: Drawn; #sizes?: Sizes;
   readonly onCard = false;
+  readonly loose = false;
   readonly rows: Float64Array;
   constructor(rows: Float64Array) { this.rows = rows; }
   get drawn() {
@@ -48,11 +51,13 @@ class LaidOnCard {
   readonly #draw: () => Drawn<Column>;
   readonly #size: () => Sizes;
   readonly onCard = true;
+  readonly loose: boolean;
   readonly span: Span;
-  constructor(draw: () => Drawn<Column>, size: () => Sizes, span: Span) {
+  constructor(draw: () => Drawn<Column>, size: () => Sizes, span: Span, loose: boolean) {
     this.#draw = draw;
     this.#size = size;
     this.span = span;
+    this.loose = loose;
   }
   get drawn() { return this.#drawn ??= this.#draw(); }
   get sizes() { return this.#sizes ??= this.#size(); }
@@ -63,10 +68,21 @@ class LaidOnCard {
   }
 }
 
-const even = (least: number, widest: number) => ({ least, widest, longest: widest, spans: three((): [number, number] => [least, widest]) });
-function scaling(scale: Held | null, count: number) {
+interface Scaling extends Sizes { readonly spans: readonly Vector2[] }
+const even = (least: number, widest: number, spans: readonly Vector2[] = three((): Vector2 => [least, widest])): Scaling => ({ least, widest, spans, longest: max(...spans.flat().map(abs)) });
+const scalings = new WeakMap<Held, Scaling>();
+export function scaling(scale: Held | null, count: number) {
   if (!scale) return even(1, 1);
-  if (isColumn(scale)) return even(toldOf(scale)?.least ?? 0, toldOf(scale)?.widest ?? 1);
+  let made = scalings.get(scale);
+  if (!made) scalings.set(scale, made = isColumn(scale) ? even(toldOf(scale)?.least ?? 0, toldOf(scale)?.widest ?? 1, toldOf(scale)?.spans) : scaled(scale, count));
+  return made;
+}
+export function measured(scale: Column) {
+  const spans = sixOf(boxAround(scale).read()), [x, y] = spans;
+  const near = ([low, high]: Vector2) => low < 0 && high > 0 ? 0 : min(abs(low), abs(high)), far = ([low, high]: Vector2) => max(abs(low), abs(high));
+  return even(sqrt(near(x) * near(y)), sqrt(far(x) * far(y)), spans);
+}
+function scaled(scale: Float64Array, count: number) {
   const wide = scale.length / count, spans = three((): [number, number] => [Infinity, -Infinity]);
   let least = Infinity, widest = 0;
   for (let at = 0; at < scale.length; at += wide) {
@@ -79,12 +95,7 @@ function scaling(scale: Held | null, count: number) {
     if (area > 0 && area < least) least = area;
     if (area > widest) widest = area;
   }
-  return { least: sqrt(least), widest: sqrt(widest), longest: max(...spans.flat().map(abs)), spans };
-}
-
-function fading(opacity: Held | null) {
-  if (!opacity) return { faint: false, clear: false };
-  return isColumn(opacity) ? { faint: true, clear: false, ...toldOf(opacity) } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) };
+  return even(sqrt(least), sqrt(widest), spans);
 }
 
 function placed(places: Listed, hold: Vector3) {
@@ -103,6 +114,7 @@ function placed(places: Listed, hold: Vector3) {
       }), middles = middlesOf(places);
       return three(k => [middles[k][0] + reach[k][0], middles[k][1] + reach[k][1]]);
     },
+    [columns.position, columns.rotation, columns.scale].some(looseness),
   );
   return laid;
 }
@@ -119,6 +131,7 @@ export function joined(outer: Laid, inner: Laid): Laid {
       return { least: one.least * two.least, widest: longest, longest };
     },
     box => outer.span(inner.span(box)),
+    outer.loose || inner.loose,
   );
 }
 

@@ -265,7 +265,7 @@ export class Bench {
     this.verdict = undefined;
     if (!slot || !desk) return;
     const verdict = await call("check", desk.stage!, this.id, slot, code.trimEnd()).catch(() => true as const);
-    if (this.desk !== desk || this.code !== code || verdict === true || !verdict?.message) return;
+    if (this.desk !== desk || this.code !== code || typeof verdict !== "object" || !verdict?.message) return;
     this.verdict = { said: verdict.message, line: verdict.place?.[0] };
     this.shownNote = undefined;
     this.telling();

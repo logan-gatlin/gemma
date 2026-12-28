@@ -1,0 +1,36 @@
+{
+  "main": "frame",
+  "film": { "from": 2, "seconds": 6, "opens": 0.03 },
+  "nodes": {
+    "frame": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "picture": "cut.Picture", "place": "tempo.barPosition" },
+      "settings": {
+        "source": "name Frame;\ninput picture: texture;\ninput place: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let q = (p - vec2f(510, 300)) / 0.8 + vec2f(510, 340);\n  c = over(c, white, box(p, vec2f(84, 10), vec2f(936, 590), 12));\n  c = over(c, toScreen(look(picture, q / vec2f(1020, 680) * size)).rgb, box(p, vec2f(102, 28), vec2f(918, 572), 4));\n  let i = clamp(i32((p.x - 84) / 53.25), 0, 15);\n  let lit = ((1097u >> u32(i)) & 1) == 1;\n  let here = i32(floor(4 * place)) == i;\n  let half = select(vec2f(13, 13), vec2f(20, 20), here);\n  let q2 = p - vec2f(110.6 + 53.25 * f32(i), 635);\n  c = over(c, select(select(deep, blue, here), select(coral, yellow, here), lit), box(q2, -half, half, 7));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tempo": { "kind": "tempo", "settings": { "tempo": 120, "first": 0 } },
+    "cut": {
+      "name": "Cut to a Pattern",
+      "inputs": { "Position": "tempo.barPosition", "Pictures": "list.value" },
+      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "nodes": {
+        "hits": {
+          "kind": "steps",
+          "settings": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false] },
+          "inputs": { "position": "in.Position" }
+        },
+        "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "hits.on" } },
+        "many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+        "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
+        "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "round.result" } }
+      }
+    },
+    "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "image-1.image", "in1": "image-2.image", "in2": "image-3.image" } },
+    "image-1": { "kind": "@gemma/graphics#image", "settings": { "file": "libraries/graphics/groups/Slideshow/slides/1.webp" } },
+    "image-2": { "kind": "@gemma/graphics#image", "settings": { "file": "libraries/graphics/groups/Slideshow/slides/2.webp" } },
+    "image-3": { "kind": "@gemma/graphics#image", "settings": { "file": "libraries/graphics/groups/Slideshow/slides/3.webp" } }
+  }
+}

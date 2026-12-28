@@ -2,16 +2,17 @@ import { struct, union, vector, type Bounds, type Gappy, type Kind, type Mesh, t
 import { atMost, dense, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
-import { copiedDots, dotsOf, enough } from "./dots.ts";
+import { breadth, copiedDots, dotsOf, enough, snugDots } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
-import { isMesh, numbersOf } from "./moved.ts";
+import { columnOf } from "./internal.ts";
+import { boxOver, isMesh, numbersOf } from "./moved.ts";
 import { drawnAt, isFrames, placesOf, present, presentAt, seatsOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
-import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Seats } from "./laid.ts";
-import { row } from "./on-card.ts";
+import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Laid, type Seats } from "./laid.ts";
+import { boxesOnCard, row } from "./on-card.ts";
 import { home } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
 import { added, merged, product, recipes, rowOf, spanOf, transformAt, withCopies } from "./recipe.ts";
-import { around, meshBox } from "./surface.ts";
+import { around, meshBox, sixOf } from "./surface.ts";
 import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { objects, type Lines, type Material } from "./shapes.ts";
@@ -28,7 +29,7 @@ export type Drawn = Gappy<Drawing | ValueOf<typeof piece>>;
 export type Drawings = readonly (Drawing | null)[];
 export const formsOf = (shape?: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
 export const isDrawn = (shape: Kind) => formsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
-const most = 1_000_000, mostDrawings = 10_000;
+const { max } = Math, most = 1_000_000, mostDrawings = 10_000, heavy = 3e8;
 
 const placed = memo((geometry: Geometry) => objects.from({ geometry }));
 const isObject = (thing: Solid): thing is Placed => "geometry" in thing && !about(thing);
@@ -48,18 +49,29 @@ const flatBox = memo((drawing: Drawing): Bounds | null => {
   return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
 });
 const spanned = memo(({ base, laid }: Recipe<Drawing | Geometry>) => laid.span(boxOf(base)));
-const snug = memo(({ base, laid }: Recipe<Mesh>) => laid.span(boxOf(base), laid.onCard ? undefined : numbersOf(base, "position")));
-export function boxOf(original: Drawing | Geometry): Bounds | null {
-  if (!isMesh(original)) return "layers" in original ? flatBox(original) : "links" in original ? linesOf(original).box : dotsOf(original).box;
+const corners = ([[a, b], [c, d], [e, f]]: Bounds) => Float32Array.of(a, c, e, a, c, f, a, d, e, a, d, f, b, c, e, b, c, f, b, d, e, b, d, f);
+function spanIn(laid: Laid, base: Geometry, box = boxOf(base, true)): Bounds | null {
+  const position = isMesh(base) && about(base).vertices ? columnOf(base, "position") : null;
+  if (!laid.loose || !box) return laid.span(box, laid.onCard || !position ? undefined : numbersOf(base as Mesh, "position"));
+  const { spots } = laid.drawn, points = position ?? corners(box);
+  return spots.length / row * points.length > heavy ? spanIn(new LaidHere(laid.rows), base, box) : sixOf(boxOver(boxesOnCard(spots, points)).read());
+}
+const snug = memo(({ base, laid }: Recipe<Mesh>) => spanIn(laid, base));
+function tableBox(table: Listed | Lines, tight: boolean) {
+  const lines = "links" in table, { box } = lines ? linesOf(table) : dotsOf(table);
+  return tight && box ? lines ? snugDots(table.points, max(0, table.width)) : snugDots(table, breadth) : box;
+}
+export function boxOf(original: Drawing | Geometry, tight = false): Bounds | null {
+  if (!isMesh(original)) return "layers" in original ? flatBox(original) : tableBox(original, tight);
   const recipe = recipeOf(original);
   return recipe ? spanned(recipe) : about(original).vertices ? meshBox(original) : null;
 }
 
 function boxAt(thing: Solid, tight: boolean) {
   const { geometry, placement: place } = placedOf(thing), recipe = recipeOf(geometry);
-  if (!place) return tight && recipe ? snug(recipe) : boxOf(geometry);
+  if (!place) return tight && recipe ? snug(recipe) : boxOf(geometry, tight);
   const base = recipe?.base ?? geometry, own = placement(place), all = recipe ? joined(own, recipe.laid) : own;
-  return all.span(boxOf(base), tight && !all.onCard && isMesh(base) && about(base).vertices ? numbersOf(base, "position") : undefined);
+  return tight ? spanIn(all, base) : all.span(boxOf(base));
 }
 export const reachOf = (things: readonly Solid[], tight = false) => around(things.map(thing => boxAt(thing, tight)));
 

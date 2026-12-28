@@ -1,17 +1,18 @@
-import { number, points, vector, type Bounds, type Kind, type Points, type Table } from "@gemma/core";
+import { number, points, vector, type Bounds, type Kind, type Points, type Table, type Vector2 } from "@gemma/core";
 import { atMost, memo } from "@gemma/core/internal.ts";
-import { about, fromRecord, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { about, floats, fromRecord, isColumn, ranged, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { isTable, most, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
-import { boxAround } from "./moved.ts";
+import { boxAround, rangeIn } from "./moved.ts";
 import { boundsOf, sixOf } from "./surface.ts";
 import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Laid } from "./laid.ts";
 
+export { floats };
 export type Dots = Points<Place>;
 export type Held = Float64Array | Column;
-export interface About { readonly least?: number; readonly widest?: number; readonly faint?: boolean; readonly clear?: boolean; readonly box?: Bounds | null }
+export interface About { readonly least?: number; readonly widest?: number; readonly spans?: readonly Vector2[]; readonly faint?: boolean; readonly clear?: boolean; readonly box?: Bounds | null; readonly loose?: number }
 interface Painted { readonly paints: Data | null; readonly faint: boolean; readonly clear: boolean }
 interface Sized { readonly sizes: Data; readonly least: number; readonly widest: number }
 const { abs, max, min, sqrt } = Math;
@@ -35,18 +36,16 @@ export function columnIn(elements: Places, name: Name): Held | null {
 }
 
 const room = (count: number) => new Float32Array(new SharedArrayBuffer(4 * count));
-export const floats = memo((column: Held): Data => {
-  if (isColumn(column)) return column;
-  const copy = room(column.length);
-  copy.set(column);
-  return copy;
-});
 const known = new WeakMap<Data, About>();
-export const told = <T extends Data>(column: T, about: About) => (known.set(column, about), column), toldOf = (column: Data) => known.get(column);
+export const told = <T extends Data>(column: T, about: About) => (known.set(column, about), column), toldOf = (column: Data) => known.get(column), looseness = (column: Held | null) => isColumn(column) && toldOf(column)?.loose || 0;
 
 const spanOf = memo((position: Held) => isColumn(position) ? { get box() { return toldOf(position)?.box ?? sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position) as Float32Array) });
 const positionIn = (elements: Places) => columnIn(elements, "position") as Held;
 export const middlesOf = (elements: Places, position = positionIn(elements)) => spanOf(position).box;
+export function snugOf(elements: Places) {
+  const position = positionIn(elements);
+  return isColumn(position) && looseness(position) ? sixOf(boxAround(position).read()) : middlesOf(elements, position);
+}
 
 const sizes = new WeakMap<Held, Sized>();
 function sizesOf(scale: Held, wide: number) {
@@ -66,10 +65,13 @@ function sized(scale: Float64Array, wide: number): Sized {
   return { sizes, least, widest };
 }
 
+const showing = memo((opacity: Held) => isColumn(opacity) ? { faint: true, clear: false, ...toldOf(opacity) } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
+export const fading = (opacity: Held | null) => opacity ? showing(opacity) : { faint: false, clear: false };
+
 function paintsOf(color: Held | null, opacity: Held | null, count: number): Painted {
   if (!color && !opacity) return { paints: null, faint: false, clear: false };
   if (isColumn(color) || isColumn(opacity))
-    return { paints: paintsOnCard(color && floats(color), opacity && floats(opacity), count), faint: !!opacity, clear: false, ...(isColumn(opacity) && toldOf(opacity)) };
+    return { paints: paintsOnCard(color && floats(color), opacity && floats(opacity), count), ...fading(opacity) };
   const paints = room(4 * count).fill(1);
   let faint = false, clear = !!opacity;
   if (color) for (let at = 0; at < color.length; at += 4) {
@@ -106,6 +108,11 @@ export const tableOf = memo((elements: Places) => {
 
 export const padded = (box: Bounds | null, half: number): Bounds | null => half > 0 && box?.every(([low]) => low < Infinity) ? three(i => [box[i][0] - half, box[i][1] + half]) : null;
 
+export function snugDots(elements: Places, thick: number) {
+  const { sizes, widest } = tableOf(elements), most = isColumn(sizes) ? rangeIn(sizes).read()[3] : widest;
+  return padded(snugOf(elements), thick * most / 2);
+}
+
 export const dotsOf = memo((elements: Places) => {
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements), thickness = breadth * widest;
   return {
@@ -115,11 +122,14 @@ export const dotsOf = memo((elements: Places) => {
 });
 
 const looks = points({ position: vector(3), scale: number(), color: vector(4), opacity: number() }), nothing = { position: [], scale: [], color: [], opacity: [] };
-export const dressed = (columns: Readonly<Record<keyof typeof nothing, object>> = nothing, count = 0): Dots => fromRecord(looks, { length: count, ...columns });
+export function dressed(columns: Readonly<Record<keyof typeof nothing, object>> = nothing, count = 0): Dots {
+  if (isColumn(columns.color)) ranged(columns.color);
+  return fromRecord(looks, { length: count, ...columns });
+}
 export function copiedDots(elements: Places, laid: Laid, count: number) {
   if (!elements.length || !count) return dressed();
   const table = tableOf(elements), { drawn: { spots, faint, clear }, sizes: { least, widest } } = laid, made = pointsOnCard(table, spots, count * elements.length);
-  told(made.position, { box: laid.span(table.box) });
+  told(made.position, { box: laid.span(table.box), loose: Number(laid.onCard || looseness(positionIn(elements)) > 0) });
   told(made.scale, { least: least * table.least, widest: widest * table.widest });
   told(made.opacity, { faint: faint || table.faint, clear: clear || table.clear });
   return dressed(made, count * elements.length);

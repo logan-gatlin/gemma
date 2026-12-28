@@ -5,7 +5,8 @@
   "description": "Drive animation and timing",
   "peerDependencies": {
     "@gemma/core": "^0.1.0",
-    "@gemma/ui": "^0.1.0"
+    "@gemma/ui": "^0.1.0",
+    "@gemma/graphics": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "@gemma/core": {
@@ -13,12 +14,15 @@
     },
     "@gemma/ui": {
       "optional": true
+    },
+    "@gemma/graphics": {
+      "optional": true
     }
   },
   "gemma": {
     "name": "Motion",
     "groups": {
-      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "tempo"],
+      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "steps", "tempo"],
       "Shape": ["curve", "envelope", "oscillator"],
       "Follow": ["history", "tape", "smooth", "spring"],
       "Vary": ["falloff", "noise", "stagger"]
@@ -30,6 +34,7 @@
       "curve": "./curve.ts",
       "oscillator": "./oscillator.ts",
       "tempo": "./tempo.ts",
+      "steps": "./steps.ts",
       "alarm": "./alarm.ts",
       "stagger": "./stagger.ts",
       "falloff": "./falloff.ts",

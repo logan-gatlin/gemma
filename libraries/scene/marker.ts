@@ -1,15 +1,20 @@
-import { mesh, transforms, vector, type Mesh, type Vector3 } from "@gemma/core";
+import { mesh, transforms, vector, type Bounds, type Mesh, type Vector3 } from "@gemma/core";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { numbersOf } from "./moved.ts";
 import type { Listed } from "./places.ts";
 
-const { ceil, hypot, max } = Math;
+const { cbrt, ceil, hypot, max, sqrt } = Math;
 const [top, low, ...round]: readonly Vector3[] = [[0, 0.65, 0], [0, -0.35, 0], [0.3, 0, 0], [0, 0, -0.18], [-0.3, 0, 0], [0, 0, 0.18]];
 const sides = round.flatMap((a, i) => [[top, round[(i + 3) % 4], a], [low, a, round[(i + 3) % 4]]]);
 let geometry: Mesh | undefined;
 export function marker(size: number) {
   geometry ??= fromRecord(mesh({ position: vector(3) }), { position: sides.flat(2) });
   return { geometry, placement: transforms.from({ scale: [size, size, size] }) };
+}
+
+export function markerIn(box: Bounds, count: number) {
+  const [a, b, c] = box.map(([low, high]) => high - low).sort((a, b) => b - a);
+  return marker(0.75 * (max(a / count, sqrt(a * b / count), cbrt(a * b * c / count)) || 100));
 }
 
 export function markerFor(places: Listed) {

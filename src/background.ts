@@ -6,18 +6,18 @@ interface Look extends Pick<Reply, "value" | "media"> { readonly clock: Clock; r
 interface Surroundings extends Pick<Values, "emptyOutputs" | "kept" | "sameValue" | "trace" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
   plan(): Plan; readonly addresses: Addresses; readonly items: Items; again(id: string): void; requested(id: string): boolean; readonly freezeTree: Given["lists"]["freezeTree"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
-  readonly stopped: Steps["stopped"]; draw(step: Step, show: Show, given: Looked, clock: Clock, heard: () => void): unknown;
+  readonly stopped: Steps["stopped"]; readonly tries: number; draw(step: Step, show: Show, given: Looked, clock: Clock, heard: () => void): unknown;
 }
 type Looked = readonly [inputs: Results, memory: Memory, whole?: readonly [given: Results, held: Results]];
 
 export default (api: Surroundings) => {
   "use strict";
   const { addresses, clocks, probe, sameValue, kept, emptyOutputs, Reading, outputs, freezeTree, trace, troubleOf, Retold,
-    pack, unpack, opening, perform, draw, stopped, spawn, pictures, items, watch } = api;
+    pack, unpack, opening, perform, draw, stopped, tries, spawn, pictures, items, watch } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
-  const BUDGET = watch.budget || 2_000;
+  const BUDGET = (watch.budget || 2_000) * (1 + tries);
   const LAST_GRACE = 10_000;
   const LINGER = 60_000;
   const REPORTS = 16;
@@ -65,10 +65,10 @@ export default (api: Surroundings) => {
       thread.asked.set(far.number, far);
       thread.port.postMessage({ look: far.number, turn: known.turn, clock, ...packed });
     } else if (watch.budget && !thread.run && clocks.wall() - asking.since >= BUDGET) {
-      asking.since += asking.starved();
+      asking.since = Math.min(clocks.wall(), asking.since + asking.starved());
       if (clocks.wall() - asking.since >= BUDGET) {
         close(thread);
-        far.answer = { basis, tick, error: stopped(step, `function ${look?.name}`) };
+        far.answer = { basis, tick, error: stopped(step, `function ${look?.name}`, BUDGET) };
       }
     }
     if (!answer || answer.error) throw pictures.card.trouble("late");

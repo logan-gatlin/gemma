@@ -33,39 +33,40 @@ export function moved(mesh: Mesh, move: () => Table<Float32Array | Column>, opti
   return result;
 }
 
-const boxing = (wide: number) => `@group(0) @binding(0) var<uniform> settings: vec4f;
+const last = (wide: number) => wide === 6 ? 3 : 0, boxing = (wide: number) => `@group(0) @binding(0) var<uniform> settings: vec4f;
 @group(0) @binding(1) var<storage, read> points: array<f32>;
 @group(0) @binding(2) var<storage, read_write> boxes: array<f32>;
-fn point(i: u32) -> vec3f { return vec3f(points[i], points[i + 1u], points[i + 2u]); }
+fn point(i: u32) -> vec3f { return ${wide === 1 ? "vec3f(points[i])" : "vec3f(points[i], points[i + 1u], points[i + 2u])"}; }
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let count = u32(settings.x);
   let first = id.x * ${span}u;
   if (first >= count) { return; }
   var low = point(${wide}u * first);
-  var high = point(${wide}u * first + ${wide - 3}u);
+  var high = point(${wide}u * first + ${last(wide)}u);
   for (var i = first + 1u; i < min(count, first + ${span}u); i++) {
     low = min(low, point(${wide}u * i));
-    high = max(high, point(${wide}u * i + ${wide - 3}u));
+    high = max(high, point(${wide}u * i + ${last(wide)}u));
   }
   for (var k = 0u; k < 3u; k++) {
     boxes[6u * id.x + k] = low[k];
     boxes[6u * id.x + 3u + k] = high[k];
   }
 }`;
-export const boxings = [boxing(3), boxing(6)];
-const [fromPoints, fromBoxes] = boxings;
+export const boxings = [boxing(1), boxing(3), boxing(6)];
+const [fromSizes, fromPoints, fromBoxes] = boxings;
 
-export const boxAround = memo((position: Column) => {
-  let points: Column = position, count = position.length / 3;
+function boxed(column: Column, wide: number, code: string) {
+  let points = column, count = column.length / wide;
   do {
     const rows = ceil(count / span);
-    ({ boxes: points } = computeColumns({ code: points === position ? fromPoints : fromBoxes, groups: ceil(rows / 64),
+    ({ boxes: points } = computeColumns({ code: points === column ? code : fromBoxes, groups: ceil(rows / 64),
       numbers: Float32Array.of(count, 0, 0, 0), tables: [points], brief: { boxes: 6 * rows } }));
     count = rows;
   } while (count > 1);
   return points;
-});
+}
+export const boxAround = memo((position: Column) => boxed(position, 3, fromPoints)), rangeIn = memo((sizes: Column) => boxed(sizes, 1, fromSizes)), boxOver = (boxes: Column) => boxed(boxes, 6, fromBoxes);
 
 const sharing = `${settings(["count", "cells"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;

@@ -11,7 +11,7 @@ type Written = Partial<Omit<Def, "name">> & {
   readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
 };
-interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
+interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"]; readonly whole?: Def["whole"] }
 
 export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
@@ -183,7 +183,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   }
 
   function judge({ verdicts }: Def, about: unknown, name: string, { waits, asks }: Check, value: unknown): Verdict {
-    if (waits && sure) return true;
     const key = waits ? JSON.stringify([about, name, value]) : "", known = verdicts.get(key);
     if (known) return known;
     const refusal = (error: unknown) => ({ message: trace(error), place: troubleOf(error).place });
@@ -266,7 +265,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       config[name] = slot.value;
       const wanted = own(saved, name);
       if (wanted !== undefined && !sameValue(wanted, slot.value)) try {
-        const value = suited(slot.kind, wanted, called), verdict = covered || !slot.check || asks(name, slot.check, value);
+        const value = suited(slot.kind, wanted, called), verdict = covered || !slot.check || slot.check.waits && sure || asks(name, slot.check, value);
         if (typeof verdict === "object") throw verdict;
         config[name] = value;
       } catch (error) {
@@ -335,7 +334,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       outputs = {},
       execute = () => null,
       display = null,
-    } = definition, { saves = false, downloads = () => [], ahead, starts, instead = {} }: Inner = Reflect.get(definition, inner) ?? {};
+    } = definition, { saves = false, downloads = () => [], ahead, starts, instead = {}, whole }: Inner = Reflect.get(definition, inner) ?? {};
     if (typeof name !== "function" && (typeof name !== "string" || !name.trim())) fail("name", "expected a title, or a function of the settings that gives one");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -350,6 +349,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (typeof saves !== "boolean") fail("saves", "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
+    if (whole !== undefined && typeof whole !== "function") fail("whole", "expected a function");
     for (const [fact, port] of Object.entries({ ahead, starts })) if (port !== undefined && typeof port !== "string") fail(fact, "expected the name of an input");
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
@@ -370,7 +370,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, display, accent, saves, ahead,
+      execute, display, accent, saves, ahead, whole,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;

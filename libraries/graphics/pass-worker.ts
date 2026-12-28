@@ -5,7 +5,7 @@ import { foresee } from "./foresee.ts";
 import { drawMeshes, nearestLevels, ownTextures, type Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import { put, release, type Place } from "./shared.ts";
-import { BUILDS, DONE, HELD, KIND, LOST, OWN, ROOM, SHARED, SIDE, WAITS } from "./signals.ts";
+import { BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, WAITS } from "./signals.ts";
 import { spare } from "./spare.ts";
 
 type Thing = GPUTexture | GPUBuffer;
@@ -67,7 +67,7 @@ const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm
 const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), users = new Map<string, number>(), loose = new Set<string>(), always = new Set<string>(), clients = new Set<Client>(), free: Item[] = [];
-let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, fits = 0, slots = 0;
+let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, longest = 0, fits = 0, slots = 0;
 let keys = always, allocated = 0, passing = 0, until = 0, waits = 0, builds = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
 
 function live() {
@@ -190,6 +190,7 @@ async function open() {
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
     side = opened.limits.maxTextureDimension2D;
+    longest = Math.min(2 ** 40, opened.limits.maxBufferSize, opened.limits.maxStorageBufferBindingSize) / MB;
     fits = ownTextures(opened);
     slots = opened.limits.maxStorageBuffersInFragmentStage === 0 ? opened.limits.maxSampledTexturesPerShaderStage : 0;
     model = adapter.info?.device ?? "";
@@ -217,6 +218,7 @@ async function open() {
 
 function greet() {
   tell(SIDE, side);
+  tell(LONGEST, longest);
   tell(OWN, fits);
   tell(SHARED, slots);
   tell(BUILDS, builds);

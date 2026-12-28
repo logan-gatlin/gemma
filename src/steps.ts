@@ -12,7 +12,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, hand, pairOf,
     longPorts, answerOf, checkedOutputs, admit, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
-  const { freezeTree } = lists;
+  const { freezeTree } = lists, TRIES = 2;
   let now = 0;
   function enter(step: Step, raw: readonly unknown[] | undefined, { clock, data, display = false, cache, draft, look, all }: Partial<Pick<Frame, "clock" | "data" | "display" | "cache" | "draft" | "look" | "all">>) {
     const frame: Frame = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, all, start: now || clocks.wall(), inner: 0, rested: watch.node?.rested ?? watch.rested };
@@ -74,21 +74,23 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
     const step = frame && graph.live.plan.get(frame.id);
     if (!step) throw error;
-    if (frame.look) return keepLook(step, frame, stopped(step, `function ${frame.look.name}`));
+    if (frame.look) return keepLook(step, frame, stopped(step, `function ${frame.look.name}`), false, true);
     const timeout = disable(step, { ...frame, timed });
     data?.expire(timeout.error);
   }
 
-  function stopped({ def: { title } }: Step, part?: string | false, stuck = false) {
+  function stopped({ def: { title } }: Step, part?: string | false, limit = watch.budget) {
     const whose = part ? title ? `The ${part} of ${title}` : `This ${part}` : title ?? "This node";
-    const what = stuck ? "never finished, so Gemma had to restart its engine" : `took longer than ${seconds(watch.budget)} and was stopped`;
+    const what = limit === Infinity ? "never finished, so Gemma had to restart its engine" : `took longer than ${seconds(limit)} and was stopped`;
     return `${whose} ${what}. It ${part ? "is drawn" : "runs"} again when an input or a setting changes.`;
   }
 
   function disable(step: Step, { display, raw, timed, cache }: Partial<Pick<Frame, "display" | "raw" | "cache">> & Pick<Timeout, "timed">, stuck = false) {
-    const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall();
-    const wait = stuck ? Infinity : past && now < past.until + past.wait ? 2 * past.wait : 5 * watch.budget;
-    return step[key] = { error: stopped(step, display && "face", stuck), raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
+    const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall(), first = 5 * watch.budget;
+    const again = past && (past.tries || now < past.until + past.wait + (display ? first : 0)) ? past : null;
+    const wait = stuck ? Infinity : again ? 2 * again.wait : display ? watch.budget : first;
+    const tries = stuck || !display ? 0 : again ? Math.max(0, again.tries - 1) : TRIES;
+    return step[key] = { error: stopped(step, display && "face", stuck ? Infinity : undefined), raw, timed, cache, wait, until: now + wait, tries, moving: false, waiting: false };
   }
 
   function retry(step: Step, key: "timeout" | "displayTimeout") {
@@ -109,11 +111,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  function keepLook({ media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false) {
+  function keepLook({ media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false, stops = false) {
     if (!look) return;
-    const effects = draft?.effects;
-    const { name, basis, made = null } = look, at = clocks.wall(), took = at - start, cost = Math.min(took, media.looks?.[name]?.took ?? 0);
-    (media.looks ??= {})[name] = { basis, made, fault, at, took, cost, drawn: effects?.drawn, late: !!effects?.late || !!effects?.passing, waits: !!effects?.late, moment: timed ? clock?.tick : undefined };
+    const effects = draft?.effects, past = media.looks?.[look.name], again = past?.wait && sameValue(past.basis[0], look.basis[0]) ? past : null;
+    const tries = !stops ? 0 : again ? Math.max(0, again.tries - 1) : TRIES, waits = !!effects?.late || tries > 0;
+    const { name, basis } = look, made = (tries ? past?.made : look.made) ?? null, at = clocks.wall(), took = at - start, cost = Math.min(took, past?.took ?? 0);
+    (media.looks ??= {})[name] = { basis, made, fault: tries ? null : fault, at, took, cost, drawn: effects?.drawn, late: waits || !!effects?.passing, waits, moment: timed ? clock?.tick : undefined, tries, wait: !stops ? 0 : again ? 2 * again.wait : watch.budget };
   }
 
   function note(act: () => void) {
@@ -215,6 +218,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     forward: (input: string) => brought("forward", input),
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
+    raw: (input: string, field?: string) => lists.raw(brought("raw", input), field),
     nodeId: () => watch.node?.id ?? "",
     cabled(output: string) {
       own("cabled");
@@ -694,7 +698,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         outputs,
         entry: { ...entry, signature },
       };
-      if (step.displayTimeout && !same) retry(step, "displayTimeout");
+      if (step.displayTimeout && !same) Object.assign(step, { displayTimeout: undefined, past: { timeout: step.past?.timeout } });
       if (spread.length) step.run = items.spread(step, step.run);
       plan.set(id, step);
     }
@@ -818,7 +822,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   return {
-    note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, endTurns, runNode, localValues, tools,
+    TRIES, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, endTurns, runNode, localValues, tools,
     resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };
