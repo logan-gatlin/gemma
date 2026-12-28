@@ -234,6 +234,8 @@ export default (api: Shared & Values & Kinds & Media) => {
       return !clock?.tick ? 0 : clock.elapsed?.tick === clock.tick ? Math.min(0.25, seconds) : seconds;
     },
     exporting: () => !!(graph.compiled || own("exporting").film),
+    ticking: () => own("ticking").ticking !== false,
+    soon() { own("soon").timed ||= 1; },
     saver: () => own("saver", "saves").saver,
     recorded: () => recording(watch.node?.id),
     record(make: () => unknown) { own("record", "ahead").recorded = make; },

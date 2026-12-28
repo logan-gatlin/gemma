@@ -5,10 +5,10 @@ import { byte } from "../byte.ts";
 
 export default node({
   name: "Proof",
-  inputs: { total: input(optional(number()), null), image: input(optional(texture()), null) },
+  inputs: { total: input(optional(number()), null), image: input(optional(texture()), null), map: input(optional(texture()), null) },
   outputs: {},
-  execute({ total, image }) {
-    if (total && image && drawing) write("proof.txt", String(byte(total)));
+  execute({ total, image, map }) {
+    if (total && image && map && drawing) write("proof.txt", String(byte(total)));
     return {};
   },
   display: () => plate(field("total")),

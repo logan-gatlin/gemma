@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { birefnet } from "./matte-birefnet.ts";
 import { print, recall, remember } from "./matte-files.ts";
 import { Blend, crop, drawn, flatten, matte, overview, tiles, trimap, type Image, type Tile } from "./matte-pixels.ts";
@@ -6,19 +6,15 @@ import { files, listed } from "./matte-sources.ts";
 import { vitmatte } from "./matte-vitmatte.ts";
 import { turn, type Report } from "./onnx-files.ts";
 import { Graph, readHeader } from "./onnx-graph.ts";
-import { Model, install, start, sweep, tensor } from "./onnx-runtime.ts";
+import { Model, install, portable, start, sweep, tensor } from "./onnx-runtime.ts";
 import { basename } from "node:path";
 
 export interface Job { readonly picture: Image; readonly rough: Uint8Array | null; readonly edge: number; readonly gpu: boolean }
 type Named = Parameters<typeof listed>[0];
 
-const { platform, arch } = process;
-
+const { platform } = process;
 const gigabyte = 2 ** 30;
 const maker = () => print(Buffer.concat(["birefnet", "models", "pixels", "sources", "vitmatte"].map(name => readFileSync(new URL(`./matte-${name}.ts`, import.meta.url)))), 0).slice(0, 8);
-
-const portable = platform === "linux" && (arch === "arm64" || /lvp|swrast/.test(process.env.VK_DRIVER_FILES ?? process.env.VK_ICD_FILENAMES ?? "")
-  || !existsSync("/dev/nvidiactl") && !(existsSync("/dev/dri") && readdirSync("/dev/dri").some(name => name.startsWith("renderD"))));
 
 function roomFor(bytes: number) {
   if (platform !== "linux") return;

@@ -5,10 +5,10 @@ import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { setImmediate as rest } from "node:timers/promises";
-import { folder, make, megabytes, unpack, type Part, type Report, type Source } from "./onnx-files.ts";
+import { folder, make, megabytes, turn, unpack, type Part, type Report, type Source } from "./onnx-files.ts";
 
 type Values = Float32Array | Uint16Array;
-interface Session {
+export interface Session {
   loadModel(file: string, options: object): void;
   loadModel(bytes: ArrayBufferLike, from: number, length: number, options: object): void;
   run(given: Table<Tensor>, wanted: Table<null>, options: object): Table<Tensor>;
@@ -25,6 +25,8 @@ const runtime = {
   file: folder("onnxruntime-node-1.31.1.tgz"),
 };
 const library = folder("runtime", `1.31.1-${machine}`);
+export const portable = platform === "linux" && (arch === "arm64" || /lvp|swrast/.test(process.env.VK_DRIVER_FILES ?? process.env.VK_ICD_FILENAMES ?? "")
+  || !existsSync("/dev/nvidiactl") && !(existsSync("/dev/dri") && readdirSync("/dev/dri").some(name => name.startsWith("renderD"))));
 export const parts = (files: readonly Part[]) => [{ file: library, size: runtime.size }, ...files];
 
 export function missing(files: readonly Source[]) {
@@ -47,6 +49,16 @@ export async function install(files: readonly Source[], report: Report) {
     unpack(runtime.file, name => name.startsWith(place), library);
   }
   rmSync(runtime.file, { force: true });
+}
+
+export async function obtain(files: readonly Source[], report: Report) {
+  if (!missing(files).length) return;
+  const release = await turn(() => report("Waiting its turn"));
+  try {
+    await install(files, report);
+  } finally {
+    release();
+  }
 }
 
 export function sweep() {
@@ -78,6 +90,8 @@ export const tensor = (data: Float32Array, ...dims: number[]) => new Tensor("flo
 
 const plain = ({ type, data, dims }: Tensor) => new Tensor(type, type === "float16" ? new Uint16Array(data.buffer, data.byteOffset, data.byteLength / 2) : data, dims);
 
+const placed = (gpu: boolean) => ({ executionProviders: gpu ? [{ name: "webgpu", storageBufferCacheMode: "lazyRelease" }] : ["cpu"] });
+
 export class Model {
   readonly parts: readonly Piece[];
   readonly weights: string;
@@ -87,7 +101,7 @@ export class Model {
   constructor({ parts, weights, gpu }: { readonly parts: readonly Piece[]; readonly weights: string; readonly gpu: boolean }) {
     this.parts = parts;
     this.weights = weights;
-    this.options = { executionProviders: gpu ? [{ name: "webgpu", storageBufferCacheMode: "lazyRelease" }] : ["cpu"], logSeverityLevel: 4, enableMemPattern: false, enableCpuMemArena: false };
+    this.options = { ...placed(gpu), logSeverityLevel: 4, enableMemPattern: false, enableCpuMemArena: false };
   }
 
   #open(part: Piece) {
@@ -141,4 +155,10 @@ export class Net {
     const made = this.#session.run({ image: tensor(data, ...this.shape) }, this.wanted, {});
     return Object.keys(this.wanted).map(name => made[name].data);
   }
+}
+
+export function open(file: string, gpu: boolean): Session {
+  const session = new binding.InferenceSession();
+  session.loadModel(file, { ...placed(gpu), intraOpNumThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)), logSeverityLevel: 4, extra: { session: calm } });
+  return session;
 }

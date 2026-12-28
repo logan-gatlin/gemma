@@ -4,6 +4,7 @@
     "screen": { "kind": "@gemma/graphics#screen", "at": [420, 0], "inputs": { "image": "square.image" } },
     "total": { "kind": "@gemma/motion#accumulate", "at": [0, 460] },
     "cut": { "kind": "cut", "at": [420, 460], "inputs": { "image": "square.image" } },
-    "proof": { "kind": "proof", "at": [840, 460], "inputs": { "total": "total.total", "image": "cut.image" } }
+    "depth": { "kind": "depth", "at": [420, 920], "inputs": { "image": "square.image" } },
+    "proof": { "kind": "proof", "at": [840, 460], "inputs": { "total": "total.total", "image": "cut.image", "map": "depth.depthMap" } }
   }
 }

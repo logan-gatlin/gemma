@@ -1,7 +1,7 @@
 import type { Remembered } from "@gemma/core";
-import { busy, report } from "@gemma/core/internal.ts";
+import { again, busy, exporting, report } from "@gemma/core/internal.ts";
 import { canvas, travel } from "@gemma/ui";
-import { megabytes, type Part } from "./onnx-files.ts";
+import { megabytes, type Part, type Report } from "./onnx-files.ts";
 
 export interface About { readonly what: string; readonly by: string; readonly licence: string }
 export interface Progress { readonly stage: string; readonly done?: number; readonly total?: number }
@@ -10,6 +10,25 @@ export type Tell = (progress: Progress | null) => void;
 export interface Working extends Remembered { readonly progress?: Progress | null; readonly error?: string | null }
 
 export const told: Tell = progress => report({ progress });
+
+export interface Fetched { readonly name: string; failed?: unknown; missing(): readonly Part[]; open(report: Report): Promise<unknown> }
+
+export async function ready(model: Fetched) {
+  if (!model.missing().length) return true;
+  if (exporting()) throw `${model.name} has to download its model first. Press Download on its card.`;
+  if (!again()) {
+    told(null);
+    if (model.failed) throw model.failed;
+    return false;
+  }
+  model.failed = undefined;
+  told({ stage: "Starting" });
+  try {
+    return !!await model.open((stage, done, total) => told({ stage, ...total && { done, total } }));
+  } catch (error) {
+    throw model.failed = error;
+  }
+}
 
 export function work(width: number, height: number, { what, by, licence }: About, files: readonly Part[], { progress, error }: Working) {
   const running = busy(), bar = width - 24, foot = running && !files.length ? (height - 42) / 2 : height - 47;

@@ -38,7 +38,7 @@
       "Combine": ["composite", "mask", "thicken", "remove-background", "remove-color"],
       "In and out": ["image", "screen", "video", "video-input", "virtual-webcam"],
       "Place": ["transform-image", "corner-pin", "resize"],
-      "Measure": ["find-blobs", "find-motion", "track-hands", "track-body", "track-face", "image-size"]
+      "Measure": ["find-blobs", "find-motion", "find-depth", "track-hands", "track-body", "track-face", "image-size"]
     },
     "nodes": {
       "color": "./color.ts",
@@ -72,6 +72,7 @@
       "find-motion": "./find-motion.ts",
       "fluid": "./fluid.ts",
       "find-blobs": "./find-blobs.ts",
+      "find-depth": "./find-depth.ts",
       "track-hands": "./track-hands.ts",
       "track-body": "./track-body.ts",
       "track-face": "./track-face.ts",

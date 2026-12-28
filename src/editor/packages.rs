@@ -797,11 +797,11 @@ mod tests {
           import { number, input } from "@gemma/core";
           export default {name:"Scale",inputs: { n:input(number(),2) },outputs:{scaled:number()},execute:({ n })=>({scaled:twice(n)})};
         "#).unwrap();
-        let mut first = catalog(&paths);
-        assert!(first.manage(&Action::Create("../oops".into())).is_err());
-        first.manage(&Action::Create("@me/filters".into())).unwrap();
-        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         let package = "@me/filters";
+        let empty = Project::open(root).unwrap();
+        assert!(create(&empty, "../oops", None).is_err());
+        create(&empty, package, None).unwrap();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         library.ensure(&mut doc, "scale").unwrap();
         doc.add("scale").unwrap();
         library
@@ -834,12 +834,7 @@ mod tests {
                 .unwrap()
                 .contains("@me/filters")
         );
-        assert!(
-            library
-                .manage(&Action::Why(package.into()))
-                .unwrap()
-                .contains("filters")
-        );
+        assert!(run(root, &["why", package]).unwrap().contains("filters"));
         let path = module_path(&library.sources.project, package, "triple.ts").unwrap();
         library
             .apply(

@@ -166,6 +166,8 @@ interface Tools {
   frameRate(): number;
   monitor(): string | undefined;
   exporting(): boolean;
+  ticking(): boolean;
+  soon(): void;
   saver(): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
@@ -193,6 +195,8 @@ export const monitor = tool("monitor");
 export const densityOfPage = tool("densityOfPage");
 export const frameRate = tool("frameRate");
 export const exporting = tool("exporting");
+export const ticking = tool("ticking");
+export const soon = tool("soon");
 export const saver = tool("saver");
 export const recorded = tool("recorded");
 export const record = tool("record");

@@ -106,6 +106,7 @@ const needsOf = ({ images, tables }: Recipe) => [...images.filter(image => image
 const again = (picture?: Sheet) => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 const weightOf = ({ picture, size }: Held) => picture?.weight ?? size;
 
+export const software = () => Atomics.load(signals, KIND) === 2;
 export const building = () => Atomics.load(signals, KIND) >= 0 && Atomics.load(signals, BUILDS) > 0;
 const builds = () => building() || Atomics.load(signals, KIND) >= 0 && trials.some(({ slot }) => !isDone(slot));
 

@@ -1,17 +1,10 @@
 import { readFileSync } from "node:fs";
-import { turn, type Report, type Source } from "./onnx-files.ts";
-import { Net, install, missing, start } from "./onnx-runtime.ts";
+import type { Report, Source } from "./onnx-files.ts";
+import { Net, obtain, start } from "./onnx-runtime.ts";
 import { convert, unzip } from "./onnx-tflite.ts";
 
 export async function open(file: Source, report: Report) {
-  if (missing([file]).length) {
-    const release = await turn(() => report("Waiting its turn"));
-    try {
-      await install([file], report);
-    } finally {
-      release();
-    }
-  }
+  await obtain([file], report);
   report("Starting");
   start();
   const nets: { readonly [name: string]: Net } = {};

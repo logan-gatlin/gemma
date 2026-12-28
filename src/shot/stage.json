@@ -81,6 +81,14 @@
       "open": "HDMI-A-1"
     }
   },
+  "@gemma/graphics#find-depth": {
+    "default": { "module": "src/shot/find-depth.ts" },
+    "wired": { "module": "src/shot/find-depth.ts" },
+    "turned": { "module": "src/shot/find-depth.ts" },
+    "tall": { "module": "src/shot/find-depth.ts" },
+    "empty": { "module": "src/shot/find-depth.ts" },
+    "failed": { "module": "src/shot/find-depth.ts" }
+  },
   "@gemma/graphics#track-hands": {
     "default": { "module": "src/shot/track-hands.ts" },
     "wired": { "module": "src/shot/track-hands.ts" },

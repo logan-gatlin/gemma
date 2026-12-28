@@ -6,6 +6,7 @@ mod clock;
 mod common;
 mod curves;
 mod data;
+mod depth;
 mod drawing;
 mod drawing_composite;
 mod edges;

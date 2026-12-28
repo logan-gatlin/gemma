@@ -1,0 +1,168 @@
+{
+  "main": "relief",
+  "description": "Push any picture or live camera out into a relief, where what is near stands out",
+  "tags": [
+    "depth",
+    "depth map",
+    "3d photo",
+    "displacement",
+    "height map",
+    "parallax",
+    "2.5d",
+    "hologram",
+    "point cloud",
+    "kinect",
+    "camera",
+    "webcam",
+    "live",
+    "mesh",
+    "deform"
+  ],
+  "nodes": {
+    "relief": {
+      "name": "Picture as Relief",
+      "inputs": {
+        "Image": null,
+        "Height": null,
+        "Position": null
+      },
+      "outputs": {
+        "Image": "render.image",
+        "Object": "object.object"
+      },
+      "ends": [
+        [
+          -480,
+          440
+        ],
+        [
+          2960,
+          440
+        ]
+      ],
+      "nodes": {
+        "depth": {
+          "kind": "@gemma/graphics#find-depth",
+          "at": [
+            0,
+            0
+          ],
+          "inputs": {
+            "image": "in.Image"
+          }
+        },
+        "plane": {
+          "kind": "mesh",
+          "at": [
+            0,
+            480
+          ],
+          "settings": {
+            "shape": "Plane",
+            "width": 1000,
+            "height": 1000,
+            "divisions": 256
+          }
+        },
+        "push": {
+          "kind": "deform",
+          "at": [
+            640,
+            240
+          ],
+          "inputs": {
+            "mesh": "plane.mesh",
+            "depthMap": "depth.depthMap",
+            "height": "in.Height"
+          },
+          "settings": {
+            "source": "name Relief;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput height: f32 = 500, 0 to 2000, \"How far the nearest part stands out.\";\n\nfn place(v: Vertex) -> vec3f {\n  let room = vec2f(textureDimensions(depthMap));\n  let far = clamp(look(depthMap, v.uv).r, 500, 5000);\n  let near = (1 / far - 1 / 5000.0) / (1 / 500.0 - 1 / 5000.0);\n  return vec3f(v.position.xy * room / max(room.x, room.y), height * near);\n}"
+          }
+        },
+        "look": {
+          "kind": "material",
+          "at": [
+            1240,
+            1100
+          ],
+          "inputs": {
+            "image": "cut.image"
+          },
+          "settings": {
+            "roughness": 1,
+            "alpha": "Cutout"
+          }
+        },
+        "object": {
+          "kind": "object",
+          "at": [
+            1240,
+            480
+          ],
+          "inputs": {
+            "geometry": "push.result",
+            "material": "look.material"
+          }
+        },
+        "camera": {
+          "kind": "camera",
+          "at": [
+            1240,
+            960
+          ],
+          "inputs": {
+            "position": "in.Position"
+          },
+          "settings": {
+            "position": [
+              -450,
+              250,
+              1150
+            ],
+            "target": [
+              0,
+              0,
+              150
+            ]
+          }
+        },
+        "light": {
+          "kind": "ambient-light",
+          "at": [
+            1840,
+            960
+          ],
+          "settings": {
+            "intensity": 1
+          }
+        },
+        "render": {
+          "kind": "render",
+          "at": [
+            2340,
+            240
+          ],
+          "inputs": {
+            "camera": "camera.camera",
+            "object0": "object.object",
+            "light0": "light.light"
+          }
+        },
+        "cut": {
+          "kind": "@gemma/graphics#shader",
+          "at": [
+            640,
+            1100
+          ],
+          "inputs": {
+            "image": "depth.image",
+            "depthMap": "depth.depthMap"
+          },
+          "settings": {
+            "source": "name Cut Cliffs;\ninput image: texture;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput steep: f32 = 0.09, 0 to 1 %, \"How large a jump in depth is cut open.\";\n\nfn near(at: vec2f) -> f32 { return 500 / clamp(look(depthMap, at).r, 500, 5000); }\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = size / 256;\n  var low = 1.0;\n  var high = 0.0;\n  for (var y = -1; y < 2; y++) {\n    for (var x = -1; x < 2; x++) {\n      let one = near(clamp(at + vec2f(f32(x), f32(y)) * cell, vec2f(0.5), size - 0.5));\n      low = min(low, one);\n      high = max(high, one);\n    }\n  }\n  return look(image, at) * f32(high - low < steep);\n}"
+          }
+        }
+      }
+    }
+  }
+}
