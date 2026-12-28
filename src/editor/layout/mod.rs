@@ -7,6 +7,7 @@ mod plate;
 #[cfg(test)]
 mod relationships;
 mod shorten;
+mod slid;
 mod sockets;
 mod terminals;
 
@@ -14,9 +15,10 @@ mod terminals;
 mod typography;
 pub(super) use legends::{Legend, PRINT, SIGN_GAP, Spare};
 use legends::{feet, legends};
-pub(super) use plate::{Anchor, Asked, Found, Holds, Port, Pushes, Shows, Slot, What};
+pub(super) use plate::{Anchor, Asked, Found, Holds, Port, Pushes, Ride, Shows, Slot, What};
 pub(super) use shorten::ellipsize;
 use shorten::short_title;
+pub(super) use slid::{Lean, Strip};
 use sockets::Span;
 pub(super) use terminals::Door;
 #[cfg(not(target_family = "wasm"))]
@@ -49,8 +51,11 @@ pub(super) struct CardLayout {
     pub empty: bool,
     pub short_title: Option<String>,
     pub title: String,
-    pub riders: HashMap<String, f32>,
+    pub riders: HashMap<String, Ride>,
     pub pushes: Pushes,
+    pub leans: HashMap<String, Lean>,
+    strips: Vec<Strip>,
+    names: [Vec<String>; 2],
     pub places: Vec<gpui::Size<f32>>,
     pub ports: PortLayout,
     pub pieces: Vec<Bounds<Pixels>>,
@@ -128,6 +133,9 @@ impl CardLayout {
             places: vec![],
             riders: HashMap::new(),
             pushes: Pushes::default(),
+            leans: HashMap::new(),
+            strips: vec![],
+            names: Default::default(),
             pending: Some((shown.clone(), ports.clone())),
             ports,
             pieces: vec![],

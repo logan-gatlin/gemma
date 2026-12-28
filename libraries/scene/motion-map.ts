@@ -96,11 +96,12 @@ export default node({
         if (motionMap) p.show(wheel, 9, height - 39, 30, 30, { stroke: "quiet", width: 1 });
       }).ports({ input: "scene", output: "motionMap" }),
       readout(reset).ports({ input: "reset" }),
-      (seenBefore ? canvas(width, 64, p => {
+      canvas(width, 64, p => {
         p.rect(0, 0, width, 64, "glass");
+        if (!seenBefore) return p.show(null, 0, 0, width, 64);
         p.show(seenBefore, 6, 5, 100, 54);
         p.show(extent(seenBefore), 110, 0, width - 120, 64, { color: "cable", align: "end" });
-      }) : readout(null)).ports({ output: "seenBefore" }),
+      }).ports({ output: "seenBefore" }),
     );
   },
 });

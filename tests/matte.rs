@@ -123,7 +123,7 @@ fn the_cache_stays_small_and_clean() {
         Lab::check("results"),
         json!({
             "kept": 200, "same": true, "short": null, "damaged": null, "none": null,
-            "swept": ["model.safetensors"],
+            "swept": ["model.onnx", "model.onnx.part", "model.safetensors"],
         })
     );
 }

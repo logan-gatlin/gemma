@@ -5,7 +5,7 @@ use super::{
 use crate::editor::{
     controls::{Controls, Field, Frame, Gesture, Input, Target},
     display::{Display, legible},
-    layout::{Asked, Found, Shows, Slot, What},
+    layout::{Asked, Found, Lean, Shows, Slot, What},
     placement::Placement,
     pull::{Grip, Slide},
     stash::Cast,
@@ -105,6 +105,10 @@ impl<'a> Tree<'a> {
         }
     }
 
+    fn lean(&self, place: &str) -> Option<&Lean> {
+        self.card?.1.layout.leans.get(place)
+    }
+
     fn own(&self) -> bool {
         self.card.is_some_and(|(_, card)| card.layout.own)
     }
@@ -152,7 +156,10 @@ impl<'a> Tree<'a> {
 
     pub fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
         let slot = column().size_full().relative();
-        let slot = if self.own() {
+        let rolls = self
+            .lean(&path[self.base..])
+            .is_some_and(|lean| lean.height.is_some());
+        let slot = if self.own() && !rolls {
             slot
         } else {
             slot.overflow_hidden()
@@ -181,8 +188,30 @@ impl<'a> Tree<'a> {
     fn inside(&self, part: &Primitive, path: &str, cx: &mut Context<Editor>) -> Vec<AnyElement> {
         let face = self.measuring.as_ref().and_then(|(_, asked)| asked.face);
         part.branches(path, face)
-            .map(|(child, path, slot)| self.element(child, slot, &path, cx))
+            .map(|(child, path, slot)| {
+                let el = self.element(child, slot, &path, cx);
+                self.rolled(el, child, &path[self.base..])
+            })
             .collect()
+    }
+
+    fn rolled(&self, el: AnyElement, part: &Primitive, place: &str) -> AnyElement {
+        let Some(lean) = self.lean(place) else {
+            return el;
+        };
+        let Some([height, full]) = lean.height else {
+            return el;
+        };
+        let push = self
+            .card
+            .and_then(|(_, card)| card.layout.pushes.get(place));
+        let margin = top_margin(&part.style.project(self.scale));
+        let above = margin + px(push.copied().unwrap_or_default() * self.scale);
+        let slot = column().relative().w_full().flex_none().overflow_hidden();
+        let slot = slot.top(px(lean.by * self.scale));
+        let slot = slot.h(above + px(height * self.scale));
+        let slot = slot.mb(px((full - height) * self.scale));
+        slot.child(el).into_any_element()
     }
 
     fn element(
@@ -224,13 +253,14 @@ impl<'a> Tree<'a> {
         );
         let push = push.or_else(|| self.card?.1.layout.pushes.get(place).copied());
         if let Some(push) = push {
-            let margin = match el.style().margin.top {
-                Some(gpui::Length::Definite(gpui::DefiniteLength::Absolute(
-                    gpui::AbsoluteLength::Pixels(margin),
-                ))) => margin,
-                _ => px(0.),
-            };
+            let margin = top_margin(el.style());
             el = el.mt(margin + px(push * scale));
+        }
+        if let Some(lean) = self.lean(place).filter(|_| !root) {
+            el = match lean.height {
+                Some(_) => el.flex_none(),
+                None => el.top(px(lean.by * scale)),
+            };
         }
         if let Some((editor, card)) = self.card {
             if let Some(top) = top {
@@ -245,6 +275,9 @@ impl<'a> Tree<'a> {
         }
         if root && self.own() {
             el = el.m_0().relative().inset_0().size_full();
+            if let Some([_, full]) = self.lean(place).and_then(|lean| lean.height) {
+                el = el.h(px(full * scale)).flex_none();
+            }
         }
         if root {
             el.style()
@@ -540,6 +573,15 @@ impl<'a> Tree<'a> {
     }
 }
 
+fn top_margin(style: &gpui::StyleRefinement) -> Pixels {
+    match style.margin.top {
+        Some(gpui::Length::Definite(gpui::DefiniteLength::Absolute(
+            gpui::AbsoluteLength::Pixels(margin),
+        ))) => margin,
+        _ => px(0.),
+    }
+}
+
 const FINE: f32 = 4.;
 
 fn measure(
@@ -594,17 +636,27 @@ impl Editor {
         let mut settle = |display: &Display, layout: &mut CardLayout, spec: &gemma::Interface| {
             layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))
         };
+        let still = self.film.is_some() || self.canvas.preparing();
+        let grabbed = self.drag.as_ref().and_then(Drag::control);
+        let grabbed = grabbed.map(|held| held.node.clone());
+        let time = self.pace.time;
         for (id, layout) in self.layouts.iter_mut() {
             let Some(display) = self.worker.previews.displays.get(id) else {
                 continue;
             };
             let before = layout.bounds;
             if settle(display, layout, &self.worker.snapshot.interfaces[id]) {
+                if still {
+                    self.glides.leave(id, None, layout);
+                }
+                self.glides
+                    .meet(id, layout, grabbed.as_ref() == Some(id), time);
                 self.canvas.owe([id.clone()]);
                 let seat = self.crowd.entry(id.clone());
                 seat.or_insert(Placement::Grown(before));
             }
         }
+        self.glides.measured();
         let (mut resized, mut open) = (false, vec![]);
         for (id, layout) in &mut self.library_layouts {
             let node = &self.worker.library[id];

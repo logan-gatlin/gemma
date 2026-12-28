@@ -1,5 +1,5 @@
 use super::{
-    layout::{Asked, Found, Shows, Slot, What},
+    layout::{Asked, Found, Ride, Shows, Slot, What},
     pos,
     surface::Primitive,
     told, width,
@@ -262,7 +262,7 @@ struct Told {
 struct Boxes<'a> {
     asked: &'a Asked<'a>,
     room: Option<gpui::Size<Pixels>>,
-    riders: &'a HashMap<String, f32>,
+    riders: &'a HashMap<String, Ride>,
     tree: TaffyTree<Leaf>,
     noted: Vec<(NodeId, String)>,
 }
@@ -480,7 +480,7 @@ pub fn measure(asked: &Asked<'_>) -> Found {
 pub fn tell(
     asked: &Asked<'_>,
     room: gpui::Size<Pixels>,
-    riders: &HashMap<String, f32>,
+    riders: &HashMap<String, Ride>,
     path: &str,
 ) -> Value {
     let mut boxes = Boxes {

@@ -275,7 +275,7 @@ impl Editor {
             guests.extend(gather.cards().filter_map(|id| {
                 Some(Guest {
                     id: id.clone(),
-                    room: self.layouts.get(id)?.bounds.size,
+                    room: self.shown(id)?.bounds.size,
                     seat: self.gathered_seat(gather, id)?,
                     deck: Deck::Above,
                     holds: Holds::Cards,
@@ -322,7 +322,7 @@ impl Editor {
             let mut gathers = self.shifts.gathers.iter();
             let gather = gathers.find(|gather| !gather.inward && gather.holds(id))?;
             let seat = self.gathered_seat(gather, id)?;
-            let face = self.layouts.get(id)?.bounds;
+            let face = self.shown(id)?.bounds;
             let local = (at - seat.corner) / seat.scale;
             let room = Bounds::new(Pos::default(), face.size).dilate(reach);
             if seat.fade < 0.5 || !room.contains(&local) {

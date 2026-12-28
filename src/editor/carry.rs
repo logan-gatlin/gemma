@@ -3,7 +3,7 @@ use super::{
     placement::{Spot, free_position, window},
     *,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(super) const FIRM: f64 = 4.;
 
@@ -31,7 +31,7 @@ impl Carry {
 pub(super) struct Flight {
     at: Pos,
     from: Pos,
-    glide: Option<Slide>,
+    way: Option<(Pos, Slide)>,
     height: Slide,
 }
 
@@ -40,26 +40,41 @@ impl Flight {
         Self {
             at,
             from: at,
-            glide: None,
+            way: None,
             height: Slide::rest(0.),
         }
     }
 
-    fn hold(&mut self, at: Pos, now: Instant) {
-        self.at = at;
-        self.glide = None;
-        self.height.go(1., motion::span(motion::QUICK), now);
+    fn start(&self) -> Pos {
+        self.way.map_or(self.at, |_| self.from)
     }
 
-    fn fall(&mut self, home: Pos, now: Instant) -> bool {
+    fn wait(&mut self, time: Duration) {
+        if let Some((_, slide)) = &mut self.way {
+            slide.wait(time);
+        }
+        self.height.wait(time);
+    }
+
+    fn hold(&mut self, at: Pos, time: Instant) {
+        self.at = at;
+        self.way = None;
+        self.height.go(1., motion::span(motion::QUICK), time);
+    }
+
+    fn fall(&mut self, home: Pos, time: Instant) -> bool {
         let span = motion::span(motion::TRAVEL);
-        let glide = *self.glide.get_or_insert_with(|| {
-            self.from = self.at;
-            Slide::new(0., 1., span, now)
-        });
-        self.height.go(0., span, now);
-        self.at = self.from + (home - self.from) * glide.at(now);
-        glide.moving(now)
+        let slide = match self.way {
+            Some((to, slide)) if to == home => slide,
+            _ => {
+                let slide = Slide::new(0., 1., span, time);
+                (self.from, self.way) = (self.at, Some((home, slide)));
+                slide
+            }
+        };
+        self.height.go(0., span, time);
+        self.at = self.from + (home - self.from) * slide.at(time);
+        slide.moving(time)
     }
 }
 
@@ -83,9 +98,9 @@ impl Editor {
         self.afloat.contains_key(id)
     }
 
-    pub(super) fn height_of(&self, id: &str, now: Instant) -> f32 {
+    pub(super) fn height_of(&self, id: &str) -> f32 {
         let flight = self.afloat.get(id);
-        flight.map_or(0., |flight| flight.height.at(now))
+        flight.map_or(0., |flight| flight.height.at(self.pace.time))
     }
 
     pub(super) fn aloft(&self) -> bool {
@@ -103,7 +118,7 @@ impl Editor {
         if !self.afloat.is_empty() {
             let caught = self.afloat.iter_mut();
             for (_, flight) in caught.filter(|(id, _)| starts.contains_key(*id)) {
-                flight.glide = None;
+                flight.way = None;
             }
         }
         self.drag = Some(Drag::Move(Carry {
@@ -144,37 +159,55 @@ impl Editor {
         let way = pointer - carry.anchor;
         let still = |(id, start): (&String, &Pos)| {
             let flight = self.afloat.get(id);
-            flight.is_some_and(|flight| flight.glide.is_none() && flight.at == *start + way)
+            flight.is_some_and(|flight| flight.way.is_none() && flight.at == *start + way)
         };
         if carry.starts.iter().all(still) {
             return;
         }
-        let now = Instant::now();
+        let time = self.pace.time;
         for (id, start) in &carry.starts {
             let flight = self
                 .afloat
                 .entry(id.clone())
                 .or_insert_with(|| Flight::from(*start));
-            flight.hold(*start + way, now);
+            flight.hold(*start + way, time);
         }
     }
 
-    pub(super) fn fly(&mut self, now: Instant) -> bool {
+    pub(super) fn fly(&mut self) -> bool {
         self.carry();
         if self.afloat.is_empty() {
             return false;
         }
+        let (time, step) = (self.pace.time, self.pace.step);
         let held = |id: &String| matches!(&self.drag, Some(Drag::Move(carry)) if carry.holds(id));
-        if self.afloat.keys().all(held) {
-            let mut flights = self.afloat.values();
-            return flights.any(|flight| flight.height.moving(now));
+        let waits = |id: &String, flight: &Flight| {
+            let start = self.shown(id).map(|card| card.bounds + flight.start());
+            self.grabbed(id) || start.is_some_and(|start| self.under_cable(id, start))
+        };
+        let (mut rises, mut waiting, mut falls) = (false, HashSet::new(), false);
+        for (id, flight) in self.afloat.iter() {
+            if held(id) {
+                rises |= flight.height.moving(time);
+            } else if waits(id, flight) {
+                waiting.insert(id.clone());
+            } else {
+                falls = true;
+            }
+        }
+        let flights = self.afloat.quietly().iter_mut();
+        for (_, flight) in flights.filter(|(id, _)| waiting.contains(*id)) {
+            flight.wait(step);
+        }
+        if !falls {
+            return rises;
         }
         self.afloat.retain(|id, flight| {
             if matches!(&self.drag, Some(Drag::Move(carry)) if carry.holds(id)) {
                 return true;
             }
             let home = self.positions.get(id);
-            home.is_some_and(|home| flight.fall(*home, now))
+            waiting.contains(id) || home.is_some_and(|home| flight.fall(*home, time))
         });
         true
     }
@@ -268,5 +301,22 @@ mod tests {
         assert_eq!(landing(&cards, &[between], way), way);
         let under = spot(0., 660., 220., 132.);
         assert_eq!(landing(&cards, &[under], pos(0., 638.)), pos(0., 506.));
+    }
+
+    #[test]
+    fn a_pushed_card_turns_round_where_it_is_and_waits_without_losing_its_way() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut flight = Flight::from(Pos::default());
+        assert!(flight.fall(pos(0., 80.), at(0)));
+        flight.fall(pos(0., 80.), at(100));
+        let half = flight.at;
+        flight.wait(Duration::from_millis(500));
+        flight.fall(pos(0., 80.), at(600));
+        assert!((flight.at - half).magnitude() < 0.01);
+        flight.fall(Pos::default(), at(600));
+        assert!((flight.at - half).magnitude() < 0.01);
+        assert!(!flight.fall(Pos::default(), at(900)));
+        assert_eq!(flight.at, Pos::default());
     }
 }

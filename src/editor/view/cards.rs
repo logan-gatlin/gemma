@@ -34,9 +34,14 @@ struct Stand {
     room: gpui::Size<Pixels>,
     scale: f32,
     legend: f32,
+    glide: f32,
 }
 
 impl Stand {
+    fn fits(&self, other: Self) -> bool {
+        self.room == other.room && self.glide == other.glide
+    }
+
     fn size(&self) -> gpui::Size<Pixels> {
         self.room.map(|v| v * self.scale)
     }
@@ -51,7 +56,7 @@ struct Proof {
 impl Proof {
     fn turn(&mut self, clean: bool, stand: Stand) {
         let old = std::mem::replace(&mut self.stand, stand);
-        if !clean || old.room != stand.room {
+        if !clean || !old.fits(stand) {
             self.print.clear();
         }
     }
@@ -71,6 +76,7 @@ impl Proof {
             room,
             scale,
             legend,
+            ..
         } = self.stand;
         let print = self
             .print
@@ -264,7 +270,7 @@ impl Live {
         let card = self.editor.update(cx, |editor, cx| {
             let card = editor.card(id, Cut::Whole, cx);
             let at = editor.seen_at(id).expect("a card");
-            let seat = editor.seat(editor.layouts[id].bounds + at);
+            let seat = editor.seat(editor.shown(id).expect("a card").bounds + at);
             let places = targets::Places::default();
             if let Some(shown) = editor.canvas.cards.get_mut(id) {
                 shown.places = Some((seat, places.clone()));
@@ -1022,7 +1028,12 @@ impl Editor {
             }
             let (deck, moved) = self.moved_seat(id).unzip();
             let reach = moved.as_ref().is_some_and(|seat| {
-                let size = self.layouts[id].bounds.size.map(|side| side * seat.scale);
+                let size = self
+                    .shown(id)
+                    .expect("a card")
+                    .bounds
+                    .size
+                    .map(|side| side * seat.scale);
                 Bounds::new(seat.corner, size).intersects(&viewport)
             });
             if !card.extent.intersects(&near) && !self.in_use(id) && !reach {
@@ -1036,9 +1047,10 @@ impl Editor {
                 self.hauls_to(id),
             ];
             let stand = Stand {
-                room: self.layouts[id].bounds.size,
+                room: self.shown(id).expect("a card").bounds.size,
                 scale,
                 legend: layout::PRINT.opacity(scale),
+                glide: self.glides.at(id, self.pace.time),
             };
             let shown = old.remove(id).or_else(|| self.canvas.away.take(id));
             let new = shown.is_none();
@@ -1054,7 +1066,7 @@ impl Editor {
                 !still && (used || near && (rests.is_none() || hovered || self.canvas.resent));
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
-            let first = live || new || shown.case.stand.room != stand.room;
+            let first = live || new || !shown.case.stand.fits(stand);
             let gathers = matches!(deck, Some(Deck::Above));
             let goes = first || !gathers && turns.contains(id);
             let owed = aged.remove(id) | std::mem::take(&mut shown.worn);
@@ -1149,6 +1161,7 @@ impl Editor {
                 room: guest.room,
                 scale,
                 legend: layout::PRINT.opacity(scale),
+                glide: self.glides.at(&guest.id, self.pace.time),
             };
             shown.worn |= aged.remove(&guest.id) | stale.remove(&guest.id).is_some();
             (shown.live, shown.places) = (None, None);
@@ -1231,14 +1244,14 @@ impl Editor {
         }
     }
 
-    pub(super) fn casts(&self, now: Instant) -> impl IntoElement + use<> {
+    pub(super) fn casts(&self) -> impl IntoElement + use<> {
         let scale = self.camera.scale();
         let plan = self.plan();
         let cards = plan.cards.iter();
         let cards = cards.map(|card| (card, &self.order[card.card]));
         let casts = cards.filter(|(_, id)| self.floats(id) && !self.shifts.holds(id));
         let casts = casts.map(|(card, id)| {
-            let shadows = instruments::lifted(scale, self.height_of(id, now));
+            let shadows = instruments::lifted(scale, self.height_of(id));
             (self.seat(card.extent), self.layouts[id].corner, shadows)
         });
         let casts: Vec<_> = casts.collect();
@@ -1533,6 +1546,7 @@ mod tests {
             room: size(px(width), px(200.)),
             scale,
             legend: layout::PRINT.opacity(scale),
+            glide: 1.,
         };
         let lasts = |clean: bool, width: f32| {
             let mut proof = Proof {

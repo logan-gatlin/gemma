@@ -781,6 +781,7 @@ impl Editor {
         self.hovered_wire = None;
         self.hovered_port = None;
         if !kept {
+            self.glides.forget();
             self.drop_work();
         }
         layout.complete(&self.worker.snapshot.graph);

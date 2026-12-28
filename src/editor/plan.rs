@@ -17,6 +17,12 @@ impl<T> Tracked<T> {
     }
 }
 
+impl<T> Tracked<T> {
+    pub fn quietly(&mut self) -> &mut T {
+        &mut self.held
+    }
+}
+
 impl<T> Deref for Tracked<T> {
     type Target = T;
 
@@ -34,7 +40,7 @@ impl<T> DerefMut for Tracked<T> {
 
 #[derive(Default, PartialEq)]
 struct Source {
-    edits: [u64; 5],
+    edits: [u64; 6],
     open: Option<String>,
 }
 
@@ -74,6 +80,7 @@ impl Editor {
             self.positions.edits,
             self.afloat.edits,
             self.layouts.edits,
+            self.glides.edits,
             self.order.edits,
             self.worker.snapshot.edits,
         ];
@@ -89,7 +96,7 @@ impl Editor {
     fn survey(&self, source: Source) -> Plan {
         let cards = self.order.iter().enumerate();
         let cards = cards.filter(|(_, id)| self.here(id)).filter_map(|(i, id)| {
-            let (layout, at) = (self.layouts.get(id)?, self.seen_at(id)?);
+            let (layout, at) = (self.shown(id)?, self.seen_at(id)?);
             Some(Placed {
                 card: i,
                 extent: layout.bounds + at,
@@ -99,9 +106,8 @@ impl Editor {
         let cables = self.worker.snapshot.graph.connections.iter().enumerate();
         let cables = cables.filter(|(_, wire)| self.here(&wire.to.node));
         let cables = cables.filter_map(|(i, wire)| {
-            let extent = |end: &Endpoint| {
-                Some(self.layouts.get(&end.node)?.bounds + self.seen_at(&end.node)?)
-            };
+            let extent =
+                |end: &Endpoint| Some(self.shown(&end.node)?.bounds + self.seen_at(&end.node)?);
             let [from, to] = [&wire.from, &wire.to].map(extent);
             Some(Strung {
                 wire: i,

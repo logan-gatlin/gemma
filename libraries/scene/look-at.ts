@@ -64,9 +64,9 @@ export default node({
     const spans = strength !== null && typeof strength !== "number" ? rangeOf(strength.map(n => n ?? 0)) : null;
     return plate(
       scene(plan && { ...plan, sides, view, target: free }).ports({ input: "places", output: "transforms" }),
-      free && modeKeys(free),
       isList(typeOf("target")) ? readout(plan && plural(plan.targets.length / 3, "point"), { color: "cable" }).ports({ input: "target" }) : field("target", { step: 1 }),
       spans ? readout(spans[0] > spans[1] ? null : [...new Set(spans)].map(n => words(n, "%")).join(" – "), { color: "cable" }).ports({ input: "strength" }) : field("strength"),
+      free && modeKeys(free),
     );
   },
 });

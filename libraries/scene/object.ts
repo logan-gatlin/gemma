@@ -31,20 +31,22 @@ export default node({
     const mesh = given && isMesh(given) ? given : null;
     const shape = given && ("links" in given ? plural(given.links.length, "line") : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, "dot"));
     return plate(
-      (mesh ? canvas(232, 134, p => {
+      canvas(232, 134, p => {
         p.rect(0, 0, 232, 134, "glass");
+        if (!mesh) return p.show(shape, 8, 0, 216, 134, { color: "cable" });
         p.show(mesh, 5, 5, 222, 102);
         p.show(shape, 8, 108, 216, 21, { color: "cable", size: 13 });
-      }) : readout(shape).width(232)).ports({ input: "geometry", output: "object" }),
+      }).ports({ input: "geometry", output: "object" }),
       readout(transform?.origin.map(n => words(n)).join("   ")).ports({ input: "transform" }),
-      (material ? canvas(232, 38, p => {
+      canvas(232, 38, p => {
         p.rect(0, 0, 232, 38, "glass");
+        if (!material) return p.show(null, 0, 0, 232, 38);
         p.circle(116, 19, 15, material.tint, () => {
           if (material.image) p.show(material.image, 101, 4, 30, 30);
         });
         p.circle(116, 19, 15, ["#ffffff50", "#00000090", 45]);
         if (material.alpha !== "Cutout") p.show(material.alpha, 138, 0, 84, 38, { align: "end", color: "cable" });
-      }) : readout(null)).ports({ input: "material" }),
+      }).ports({ input: "material" }),
     );
   },
 });

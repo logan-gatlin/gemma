@@ -61,10 +61,9 @@ export default node({
       p.show(two(second), 4, 7 * row, width - 8, row, { size: 40, color: "cable" });
       p.show(String(time), 4, 8 * row, width - 8, row, { size: 17, color: "quiet" });
     });
-    const wired = typeOf("date") !== undefined;
-    if (!wired) calendar.ports({ input: "date", at: leaf / 2 / height });
+    calendar.ports({ input: "date", at: leaf / 2 / height });
     keys.forEach((output, i) => calendar.ports({ output, at: (i + 0.5) / keys.length }));
-    return plate(wired && readout(date).ports({ input: "date" }), calendar);
+    return plate(calendar, typeOf("date") !== undefined && readout(date));
   },
 
   description: "The day and the time of day, now or of a date in a text",

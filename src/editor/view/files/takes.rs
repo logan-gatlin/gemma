@@ -40,11 +40,11 @@ impl Editor {
         hit: Option<&str>,
         fits: impl Fn(&Shape) -> bool,
     ) -> Option<(Endpoint, Option<String>)> {
-        let layout = self.layouts.get(card)?;
+        let layout = self.shown(card)?;
         let spec = self.worker.snapshot.interfaces.get(card)?;
         let outputs = spec.outputs.iter().enumerate();
         let fitting = outputs.filter(|(_, (_, shape))| fits(shape));
-        let local = self.camera.unproject(at) - *self.positions.get(card)?;
+        let local = self.camera.unproject(at) - self.seen_at(card)?;
         let fitting: Vec<_> = fitting.map(|(row, (port, _))| (row, port)).collect();
         let aimed = fitting.iter().find(|(_, port)| hit == Some(port.as_str()));
         let near = || {

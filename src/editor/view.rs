@@ -702,6 +702,9 @@ impl Editor {
     ) -> Jack {
         let mount = held.and_then(|held| held.get(input, name));
         let hovered = held.is_some() && self.hovers(data.id, name, input);
+        let shut = held.map_or(0., |_| {
+            self.cables.shut(|s| s.matches(data.id, name, input))
+        });
         let tint = if hovered || self.offers(input) {
             instruments::NEAR
         } else {
@@ -711,7 +714,7 @@ impl Editor {
             face: Face::Spare(mount.is_none().then_some(tint)),
             mount: mount.unwrap_or_else(|| cable::Port::Open.into()),
             seat: data.layout.ports.shown(input, slot),
-            ring: Ring::add(hovered),
+            ring: Ring::add(hovered).shuttered(shut),
         }
     }
 
@@ -1224,12 +1227,14 @@ impl Render for Editor {
             self.give_way();
         }
         let now = Instant::now();
+        self.pace.tick(now, true);
         self.advance_animation(now);
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
         }
         self.resolve_layout(window, cx);
+        let glides = self.glide_cards();
         if self.part_cards() {
             let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
             self.canvas.owe(groups);
@@ -1268,7 +1273,7 @@ impl Render for Editor {
         if let Some(roof) = self.browser.read(cx).roof(view) {
             viewport.size.height = viewport.size.height.min(px(roof));
         }
-        let flies = self.fly(now) | self.advance_shifts(now);
+        let flies = self.fly() | self.advance_shifts(now);
         self.update_hover(cx);
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
@@ -1424,7 +1429,7 @@ impl Render for Editor {
         let ports = connections.by_card();
         let loose = self.loose_plugs(plugs);
         let stand_ins = self.stand_ins(window);
-        if mechanical || guiding || travels || flies {
+        if mechanical || guiding || travels || flies || glides {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
@@ -1462,7 +1467,7 @@ impl Render for Editor {
         layers.push(raised_cables.into_any_element());
         layers.push(self.shine(raised_lights, window).into_any_element());
         layers.push(decks.plugs);
-        layers.push(self.casts(now).into_any_element());
+        layers.push(self.casts().into_any_element());
         layers.extend(decks.floating);
         layers.extend(decks.above);
         layers.extend(loose.into_iter().map(IntoElement::into_any_element));

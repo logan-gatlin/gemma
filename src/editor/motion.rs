@@ -131,6 +131,10 @@ impl Slide {
         self.progress(now) < 1.
     }
 
+    pub fn wait(&mut self, time: Duration) {
+        self.start += time;
+    }
+
     pub fn go(&mut self, to: f32, span: Duration, now: Instant) {
         if self.to != to {
             *self = Self::new(self.at(now), to, span, now);
@@ -191,6 +195,7 @@ impl Chase {
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     pub time: Instant,
+    pub step: Duration,
     drawn: Option<Instant>,
 }
 
@@ -198,6 +203,7 @@ impl Default for Clock {
     fn default() -> Self {
         Self {
             time: Instant::now(),
+            step: Duration::ZERO,
             drawn: None,
         }
     }
@@ -208,9 +214,12 @@ impl Clock {
 
     pub fn tick(&mut self, now: Instant, moves: bool) {
         let last = self.drawn.replace(now).unwrap_or(now);
-        if moves {
-            self.time += now.duration_since(last).min(Self::SLOWEST);
-        }
+        self.step = if moves {
+            now.duration_since(last).min(Self::SLOWEST)
+        } else {
+            Duration::ZERO
+        };
+        self.time += self.step;
     }
 
     pub fn stop(&mut self) {

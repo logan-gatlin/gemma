@@ -111,11 +111,11 @@ impl Primitive {
         &self,
         path: &str,
         asked: Option<&Asked<'_>>,
-        riders: Option<&Pushes>,
+        riders: Option<&HashMap<String, Ride>>,
     ) -> (Option<f32>, Option<f32>) {
         let push = asked.and_then(|asked| asked.pushes.get(path));
         let top = riders.filter(|_| self.rides).and_then(|map| map.get(path));
-        (push.copied(), top.copied())
+        (push.copied(), top.map(|ride| ride.top))
     }
 
     pub fn walk(&self, path: &str, f: &mut impl FnMut(&Self, &str)) {
@@ -174,6 +174,13 @@ pub(in crate::editor) struct Asked<'a> {
 }
 
 type Rows = Vec<(bool, usize, f32)>;
+
+#[derive(Clone)]
+pub(in crate::editor) struct Ride {
+    pub input: bool,
+    pub index: usize,
+    pub top: f32,
+}
 
 struct Rider {
     path: String,
@@ -364,8 +371,9 @@ impl CardLayout {
         self.cut_to(size);
         self.riders = (riders.into_iter())
             .map(|(rider, ..)| {
-                let top = self.ports.offset(rider.input, rider.index).y - rider.axis;
-                (rider.path, f32::from(top))
+                let Rider { input, index, .. } = rider;
+                let top = f32::from(self.ports.offset(input, index).y - rider.axis);
+                (rider.path, Ride { input, index, top })
             })
             .collect();
         let mut places = vec![];
@@ -381,6 +389,15 @@ impl CardLayout {
             });
         }
         self.pieces = parts;
+        self.strips = face.map_or_else(Vec::new, |face| Strip::under(face, "~", &found));
+        self.names = [
+            spec.inputs
+                .keys()
+                .chain(spec.groups.keys())
+                .cloned()
+                .collect(),
+            spec.outputs.keys().cloned().collect(),
+        ];
         let mut name = None;
         root.walk("", &mut |part, path| {
             if part.names() {

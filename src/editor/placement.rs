@@ -283,7 +283,7 @@ impl Editor {
         if self.crowd.is_empty()
             || !self.worker.shows_faces()
             || self.measure_layout
-            || self.drag.is_some()
+            || !matches!(self.drag, None | Some(Drag::Wire { .. }))
             || self.film.is_some()
         {
             return false;
@@ -316,6 +316,10 @@ impl Editor {
         }
         for (id, way) in &moves {
             let at = self.positions.get_mut(id).expect("a card on the canvas");
+            if !read {
+                let flight = self.afloat.entry(id.clone());
+                flight.or_insert_with(|| Flight::from(*at));
+            }
             *at += *way;
         }
         !moves.is_empty()

@@ -12,6 +12,7 @@ mod files;
 mod film;
 mod finger;
 mod gather;
+mod glide;
 mod groups;
 mod guests;
 mod held_key;
@@ -446,6 +447,8 @@ pub struct Editor {
     measured: catalog::Library,
     measure_layout: bool,
     crowd: HashMap<String, Placement>,
+    glides: glide::Glides,
+    pace: motion::Clock,
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
     afloat: Tracked<HashMap<String, Flight>>,
@@ -697,6 +700,8 @@ impl Editor {
             measured: Default::default(),
             measure_layout: false,
             crowd: HashMap::new(),
+            glides: Default::default(),
+            pace: Default::default(),
             typography: layout::Typography::new(window),
             positions: Default::default(),
             afloat: Default::default(),
@@ -1392,6 +1397,8 @@ impl Editor {
         let displays = &self.worker.previews.displays;
         for (id, mut layout) in self.laid_out(&self.worker.snapshot, displays, changed) {
             self.cables.reserve_rows(&id, &mut layout);
+            let old = self.shown(&id).cloned();
+            self.glides.leave(&id, old.as_ref(), &layout);
             layout.keep_size(self.layouts.get(&id));
             self.measure_layout |= layout.needs_measurement();
             self.canvas.owe([id.clone()]);
@@ -1448,7 +1455,7 @@ impl Editor {
             id,
             spec: &self.worker.snapshot.interfaces[id],
             display: self.worker.previews.displays.get(id).map(|d| &**d),
-            layout: &self.layouts[id],
+            layout: self.shown(id).expect("a card"),
             scale: self.camera.scale(),
             sign: None,
             pick: None,

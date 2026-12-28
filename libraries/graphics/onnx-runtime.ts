@@ -62,7 +62,7 @@ export async function obtain(files: readonly Source[], report: Report) {
 }
 
 export function sweep() {
-  for (const name of readdirSync(make(folder("models")))) if (name.endsWith(".onnx")) rmSync(folder("models", name), { force: true });
+  for (const name of readdirSync(make(folder("models")))) if (name.endsWith(".graph")) rmSync(folder("models", name), { force: true });
 }
 
 class Tensor {
@@ -105,7 +105,7 @@ export class Model {
   }
 
   #open(part: Piece) {
-    const file = join(dirname(this.weights), `${process.pid}.onnx`), last = this.#session, session = new binding.InferenceSession();
+    const file = join(dirname(this.weights), `${process.pid}.graph`), last = this.#session, session = new binding.InferenceSession();
     this.#session = session;
     try {
       writeFileSync(file, part.model);

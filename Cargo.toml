@@ -5,7 +5,7 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.9"
+version = "0.0.10"
 edition = "2024"
 license = "MIT"
 autotests = false

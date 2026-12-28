@@ -216,7 +216,7 @@ impl Editor {
         });
         let still = cards.iter().filter(|id| !self.shifts.holds(id));
         let seats = still.filter_map(|id| {
-            let seat = self.layouts.get(*id)?.bounds + self.seen_at(id)?;
+            let seat = self.shown(id)?.bounds + self.seen_at(id)?;
             Some(((*id).to_owned(), seat))
         });
         let gone = self.group_cards();

@@ -45,8 +45,8 @@ export default node({
   display({ image, color, intensity, corners }) {
     return plate(
       row(column(field("intensity").width(137).height(57)), room({ color, intensity, corners }).ports({ output: "light" })),
-      field("color"), image ? screen(image, { width: 276, height: 138 }).ports({ input: "image" }) : field("image"),
-      field("corners"),
+      field("color"), field("corners"),
+      image ? screen(image, { width: 276, height: 138 }).ports({ input: "image", at: 14 / 138 }) : field("image"),
     );
   },
 });

@@ -1,5 +1,5 @@
 import { input, node, output, type Mesh, setting, typeOf } from "@gemma/core";
-import { canvas, field, plate, readout } from "@gemma/ui";
+import { canvas, field, plate } from "@gemma/ui";
 import { light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { about, computeColumns } from "@gemma/graphics/pass.ts";
@@ -105,11 +105,12 @@ export default node({
   },
   display({ mesh, source }, { result }) {
     const count = mesh && plural(about(mesh).vertices / 3, "triangle");
-    const model = result ? canvas(284, 146, p => {
+    const model = canvas(284, 146, p => {
       p.rect(0, 0, 284, 146, "glass");
+      if (!result) return p.show(count, 5, 0, 274, 146, { color: "cable" });
       p.show(result, 5, 5, 274, 114);
       p.show(count, 5, 119, 274, 22, { color: "cable", size: 13 });
-    }) : readout(count).width(284);
+    });
     return plate(model.ports({ input: "mesh", output: "result" }), field("source"), ...controls(program(source).inputs));
   },
 });

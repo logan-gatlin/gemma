@@ -100,7 +100,7 @@ export default node({
     }).cursor("grab").onDrag({ stir: ({ x, y, held }) => held ? [clamp((x - left) / w), clamp((y - top) / h)] : null }, { follows: true });
     return plate(
       glass.ports({ input: "push", output: "motionMap", at: 0.3 }).ports({ input: "walls", at: 0.7 }),
-      !typeOf("push") && field("size"), field("swirl"), field("fade"),
+      field("swirl"), field("fade"), !typeOf("push") && field("size"),
     );
   },
 });

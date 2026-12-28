@@ -101,8 +101,8 @@ impl Editor {
         let wires = snapshot.insides[&group.id].wires.iter();
         let threads = wires.filter_map(|&number| {
             let wire = &snapshot.graph.connections[number];
-            let from = self.socket_point(&wire.from, false)?;
-            let to = self.socket_point(&wire.to, true)?;
+            let from = self.socket_home(&wire.from, false)?;
+            let to = self.socket_home(&wire.to, true)?;
             Some(Thread {
                 from: view.project(from),
                 to: view.project(to),

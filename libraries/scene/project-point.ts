@@ -161,7 +161,7 @@ export default node({
       view.ports({ input: "camera", at: 0.3 }).ports({ input: "place", at: 0.7 }),
       field(">position"), field(">depth"),
       readout(state, { color: visible ? "cable" : "quiet" }).ports({ output: "visible" }),
-      mapped && readout(extent(depthMap)).ports({ input: "depthMap" }),
+      mapped ? readout(extent(depthMap)).ports({ input: "depthMap" }) : field("depthMap"),
       mapped && field("depthMargin", { min: 0 }),
     );
   },

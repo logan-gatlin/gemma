@@ -149,6 +149,12 @@ impl PortLayout {
         self.placed[usize::from(!input)][index] = Some(Placed { rect, way });
     }
 
+    pub fn shift(&mut self, input: bool, index: usize, by: f32) {
+        if let Some(placed) = &mut self.placed[usize::from(!input)][index] {
+            placed.rect.origin.y += px(by);
+        }
+    }
+
     pub fn area(&self, input: bool, index: usize) -> Option<Bounds<Pixels>> {
         let placed = self.placed[usize::from(!input)][index]?;
         (!self.is_left_out(input, index)).then_some(placed.rect)

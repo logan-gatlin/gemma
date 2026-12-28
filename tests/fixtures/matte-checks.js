@@ -60,9 +60,9 @@ export function results() {
   const kept = readdirSync(place).length;
   writeFileSync(join(place, "r229"), "damaged");
   make(folder("models"));
-  for (const name of ["1.onnx", "model.safetensors"]) writeFileSync(folder("models", name), "");
+  for (const name of ["1.graph", "model.onnx", "model.onnx.part", "model.safetensors"]) writeFileSync(folder("models", name), "");
   sweep();
-  const swept = readdirSync(folder("models"));
+  const swept = readdirSync(folder("models")).sort();
   rmSync(folder("models"), { recursive: true });
   return { kept, same: Buffer.from(level).equals(recall("r228", 1000, place)), short: recall("r228", 999, place), damaged: recall("r229", 1000, place), none: recall("no", 1, place), swept };
 }

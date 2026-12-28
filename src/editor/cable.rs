@@ -664,10 +664,17 @@ impl Editor {
     ) -> Option<(Berth, Bounds<Pixels>)> {
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
         let row = row_of(spec, &end.port, input)?;
-        let layout = self.layouts.get(&end.node)?;
+        let layout = self.shown(&end.node)?;
         let corner = self.seen_at(&end.node)?;
         let seat = layout.ports.seat(input, row)?.moved(corner);
         Some((seat, layout.bounds + corner))
+    }
+
+    pub(super) fn socket_home(&self, end: &Endpoint, input: bool) -> Option<Pos> {
+        let spec = self.worker.snapshot.interfaces.get(&end.node)?;
+        let row = row_of(spec, &end.port, input)?;
+        let seat = self.layouts.get(&end.node)?.ports.seat(input, row)?;
+        Some(seat.at + *self.positions.get(&end.node)?)
     }
 
     pub(super) fn port_seat(&self, end: &Endpoint, input: bool) -> Option<Berth> {
