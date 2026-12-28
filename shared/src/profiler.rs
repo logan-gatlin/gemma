@@ -17,6 +17,7 @@ type Key = (Stage, String);
 
 #[derive(Default)]
 struct State {
+    project: Option<(Owner, Instant)>,
     rows: HashMap<Key, Stats>,
     counters: BTreeMap<String, u64>,
     open: HashMap<u64, (Key, Instant)>,
@@ -121,7 +122,10 @@ pub fn named_span(stage: impl FnOnce() -> String) -> Option<Span> {
 }
 
 fn begin(stage: Stage, node: String) -> Option<Span> {
-    let mut state = state();
+    open(&mut state(), stage, node)
+}
+
+fn open(state: &mut State, stage: Stage, node: String) -> Option<Span> {
     let epoch = recording()?;
     state.serial += 1;
     let serial = state.serial;
@@ -153,68 +157,126 @@ pub fn count(name: impl Into<String>, n: u64) {
 }
 
 #[derive(Deserialize)]
-pub struct Script(String, f64, Vec<(String, String, u64, f64, f64)>);
+pub struct Script(
+    u64,
+    Option<String>,
+    f64,
+    Vec<(String, String, u64, f64, f64)>,
+);
 
-pub fn merge(script: Script, epoch: u64) {
+pub fn merge(Script(epoch, operation, ms, nodes): Script) {
     let mut state = state();
     if recording() != Some(epoch) {
         return;
     }
-    let Script(operation, ms, nodes) = script;
-    let key = (format!("javascript: {operation}").into(), String::new());
-    state.rows.entry(key).or_default().record(ms);
+    if let Some(operation) = operation {
+        let key = (format!("javascript: {operation}").into(), String::new());
+        state.rows.entry(key).or_default().record(ms);
+    }
     for (stage, node, count, total, max) in nodes {
         let key = (stage.into(), node);
         state.rows.entry(key).or_default().merge(count, total, max);
     }
 }
 
-pub fn start() {
-    let mut state = state();
-    *state = State {
-        serial: state.serial,
-        ..State::default()
-    };
-    if recording().is_none() {
-        EPOCH.fetch_add(1, Ordering::Relaxed);
+pub struct Session {
+    start: Instant,
+    epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner(u64);
+
+impl Default for Owner {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
 
-pub fn finish(elapsed: Duration) -> Recording {
-    let mut state = state();
-    if recording().is_some() {
+impl Owner {
+    pub fn start(self) -> Option<Session> {
+        let mut state = state();
+        if recording().is_some() {
+            return None;
+        }
+        let start = Instant::now();
+        *state = State {
+            project: Some((self, start)),
+            ..State::default()
+        };
+        let epoch = EPOCH.fetch_add(1, Ordering::Relaxed) + 1;
+        Some(Session { start, epoch })
+    }
+
+    pub fn active(self) -> Option<(u64, Instant)> {
+        let epoch = recording()?;
+        let state = state();
+        let (owner, start) = state.project?;
+        (self == owner && recording() == Some(epoch)).then_some((epoch, start))
+    }
+
+    pub fn card_span(self, stage: &'static str, node: &str) -> Option<Span> {
+        recording()?;
+        let mut state = state();
+        if state.project?.0 != self {
+            return None;
+        }
+        open(&mut state, stage.into(), node.to_owned())
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if recording() == Some(self.epoch) {
+            self.stop();
+        }
+    }
+}
+
+impl Session {
+    fn stop(&self) -> State {
+        let mut state = state();
         EPOCH.fetch_add(1, Ordering::Relaxed);
+        std::mem::take(&mut state)
     }
-    let now = Instant::now();
-    let mut rows = std::mem::take(&mut state.rows);
-    let counters = std::mem::take(&mut state.counters);
-    let open = std::mem::take(&mut state.open);
-    for (key, start) in open.into_values() {
-        let row = rows.entry(key).or_default();
-        row.record((now - start).as_secs_f64() * 1000.);
-        row.running = true;
-    }
-    let mut rows: Vec<_> = rows
-        .into_iter()
-        .map(|((stage, node), stats)| Row {
-            stage: stage.into_owned(),
-            node: (!node.is_empty()).then_some(node),
-            count: stats.count,
-            total_ms: stats.total,
-            avg_ms: stats.total / stats.count.max(1) as f64,
-            p95_ms: stats.percentile(0.95),
-            max_ms: stats.max,
-            running: stats.running,
-        })
-        .collect();
-    rows.sort_by(|a, b| {
-        (b.total_ms.total_cmp(&a.total_ms))
-            .then_with(|| (&a.stage, &a.node).cmp(&(&b.stage, &b.node)))
-    });
-    Recording {
-        seconds: elapsed.as_secs_f64(),
-        rows,
-        counters,
+
+    pub fn finish(self) -> Recording {
+        let State {
+            mut rows,
+            counters,
+            open,
+            ..
+        } = self.stop();
+        let now = Instant::now();
+        let elapsed = now - self.start;
+        for (key, start) in open.into_values() {
+            let row = rows.entry(key).or_default();
+            row.record((now - start).as_secs_f64() * 1000.);
+            row.running = true;
+        }
+        let mut rows: Vec<_> = rows
+            .into_iter()
+            .map(|((stage, node), stats)| Row {
+                stage: stage.into_owned(),
+                node: (!node.is_empty()).then_some(node),
+                count: stats.count,
+                total_ms: stats.total,
+                avg_ms: stats.total / stats.count.max(1) as f64,
+                p95_ms: stats.percentile(0.95),
+                max_ms: stats.max,
+                running: stats.running,
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            (b.total_ms.total_cmp(&a.total_ms))
+                .then_with(|| (&a.stage, &a.node).cmp(&(&b.stage, &b.node)))
+        });
+        Recording {
+            seconds: elapsed.as_secs_f64(),
+            rows,
+            counters,
+        }
     }
 }
 

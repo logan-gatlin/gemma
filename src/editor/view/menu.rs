@@ -45,6 +45,7 @@ pub(super) enum Whose {
     Start,
     Library,
     Canvas,
+    Playback,
     Cards(Vec<String>),
     Thing(Thing),
     Package(String, String),
@@ -139,6 +140,7 @@ pub(super) enum Item {
     Turn(Page),
     More,
     Playback,
+    FindSlow,
     Travel(Way),
     File(File),
     NewNode(Destination),
@@ -249,6 +251,7 @@ impl Item {
             Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 6),
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Playback => (Art::Clock, VIOLET, 7),
+            Self::FindSlow => (Art::Find, YELLOW, 3),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
             Self::SelectAll => (Art::Dots, YELLOW, 6),
             Self::Channels => (Art::Radio, CREAM, 5),
@@ -854,6 +857,10 @@ impl Editor {
                 Choice::new(Item::Packages, "Packages"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
+            (Whose::Playback, _) => vec![
+                Choice::new(Item::FindSlow, "Find slow nodes").side(Some("5 seconds".into())),
+                Choice::new(Item::Playback, "Hide playback"),
+            ],
             (Whose::Cards(cards), Page::Machines) => match &cards[..] {
                 [group] => self.machine_choices(group),
                 _ => vec![],
@@ -891,6 +898,7 @@ impl Editor {
             Whose::Start | Whose::Library => Heart::default(),
             Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
             Whose::Canvas => Heart::default(),
+            Whose::Playback => sign(Art::Clock, "Playback"),
             Whose::Cards(cards) => match &cards[..] {
                 [one] => card(one),
                 all => Heart::new(Emblem::Count(all.len()), "selected"),
@@ -1115,6 +1123,7 @@ impl Editor {
             }
             Item::Leave => self.leave_group(),
             Item::Playback => self.toggle_player(window, cx),
+            Item::FindSlow => self.find_slow(cx),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
                 .file_bar

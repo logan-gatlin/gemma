@@ -11,7 +11,7 @@ type Written = Partial<Omit<Def, "name">> & {
   readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
 };
-interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"]; readonly whole?: Def["whole"] }
+interface Inner { readonly plays?: boolean; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"]; readonly whole?: Def["whole"] }
 
 export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
@@ -334,7 +334,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       outputs = {},
       execute = () => null,
       display = null,
-    } = definition, { saves = false, downloads = () => [], ahead, starts, instead = {}, whole }: Inner = Reflect.get(definition, inner) ?? {};
+    } = definition, { plays = false, saves = false, downloads = () => [], ahead, starts, instead = {}, whole }: Inner = Reflect.get(definition, inner) ?? {};
     if (typeof name !== "function" && (typeof name !== "string" || !name.trim())) fail("name", "expected a title, or a function of the settings that gives one");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -370,7 +370,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
       declares, first, fixedSettings: typeof settings !== "function", known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, display, accent, saves, ahead, whole,
+      execute, display, accent, plays, saves, ahead, whole,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;

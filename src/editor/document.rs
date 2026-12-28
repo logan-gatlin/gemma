@@ -784,7 +784,15 @@ impl Document {
 
     pub fn set(&mut self, id: &str, values: Values) -> Result<Vec<String>, Refusal> {
         let free = vec![];
-        self.change(id, gemma::Deed { values, free }, None)
+        self.change(
+            id,
+            gemma::Deed {
+                values,
+                free,
+                play: None,
+            },
+            None,
+        )
     }
 
     pub(super) fn revert(&mut self, start: &Starting) -> Result<Vec<String>, Refusal> {
@@ -808,7 +816,7 @@ impl Document {
         deed: gemma::Deed,
         mut start: Option<&mut Starting>,
     ) -> Result<Vec<String>, Refusal> {
-        let gemma::Deed { values, free } = deed;
+        let gemma::Deed { values, free, .. } = deed;
         if values.is_empty() && free.is_empty() {
             return Ok(vec![]);
         }

@@ -32,7 +32,7 @@ const SLIDES: (f32, f32) = (1400., 75.);
 pub(in crate::editor) struct Player {
     open: bool,
     over: Option<usize>,
-    lit: [Spring; 3],
+    lit: [Spring; 4],
     knob: Spring,
     grip: Option<f32>,
     asked: Option<f64>,
@@ -137,6 +137,7 @@ impl Editor {
 
     pub(in crate::editor) fn player_here(&self, cx: &gpui::App) -> bool {
         self.player.open
+            && self.costs.is_none()
             && !self.at_home()
             && self.film.is_none()
             && !self.authoring.editing()
@@ -158,14 +159,19 @@ impl Editor {
 
     pub(super) fn player_room(&self, view: gpui::Size<Pixels>, cx: &gpui::App) -> f32 {
         match self.player_here(cx) {
-            true => BELOW + Self::player_size(view).height.as_f32() - 8.,
+            true => BELOW + self.player_size(view).height.as_f32() - 8.,
             false => 0.,
         }
     }
 
-    fn player_size(view: gpui::Size<Pixels>) -> gpui::Size<Pixels> {
-        match view.width >= px(WIDE + 2. * BELOW) {
-            true => size(px(WIDE), px(HIGH)),
+    fn shows_find(&self) -> bool {
+        self.worker.status.slow && self.worker.status.moves()
+    }
+
+    fn player_size(&self, view: gpui::Size<Pixels>) -> gpui::Size<Pixels> {
+        let wide = WIDE + if self.shows_find() { 46. } else { 0. };
+        match view.width >= px(wide + 2. * BELOW) {
+            true => size(px(wide), px(HIGH)),
             false => size(px(NARROW), px(HIGHER)),
         }
     }
@@ -216,7 +222,8 @@ impl Editor {
                 match at {
                     0 => this.worker.queue(Edit::Transport(Command::Reset)),
                     1 => this.worker.play_or_pause(),
-                    _ => this.worker.queue(Edit::Transport(Command::Step)),
+                    2 => this.worker.queue(Edit::Transport(Command::Step)),
+                    _ => this.find_slow(cx),
                 }
                 cx.notify();
             };
@@ -263,6 +270,14 @@ impl Editor {
             .child(self.player_key(0, (Art::Start, SKY, 38.), ("To the start", true), cx))
             .child(self.player_key(1, (art, VIOLET, 52.), (play, able), cx))
             .child(self.player_key(2, (Art::Step, GREEN, 38.), ("One step (→)", able), cx))
+            .when(self.shows_find(), |s| {
+                s.child(self.player_key(
+                    3,
+                    (Art::Find, YELLOW, 38.),
+                    ("Find slow nodes in 5 seconds", true),
+                    cx,
+                ))
+            })
     }
 
     fn player_time(&self) -> Div {
@@ -411,12 +426,12 @@ impl Editor {
             self.player.grip = None;
         }
         let fresh = self.passages.player.at(now) <= 0.;
+        let extent = self.player_size(view);
         let player = &mut self.player;
         if player.step(self.worker.status.rate, fresh, now) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let held = player.grip.is_some();
-        let extent = Self::player_size(view);
         let low = point(view.width / 2., view.height - px(BELOW));
         let corner = low - point(extent.width / 2., extent.height);
         player.place = Bounds::new(corner, extent);
@@ -426,16 +441,24 @@ impl Editor {
         let slip = slip()
             .w(extent.width)
             .h(extent.height)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_choices(menu::Whose::Playback, e.position, window, cx);
+                }),
+            )
             .px(px(16.))
             .justify_center();
-        let slip = if extent.width == px(WIDE) {
+        let slip = if extent.height == px(HIGH) {
             let line = row().justify_between();
             slip.child(
                 line.children([keys, time, speed, rates])
                     .child(close.mr(px(-4.))),
             )
         } else {
-            let over = row().gap(px(22.)).child(keys).child(time);
+            let gap = if self.shows_find() { 16. } else { 22. };
+            let over = row().gap(px(gap)).child(keys).child(time);
             let over = over.child(div().flex_1()).child(close.mr(px(-4.)));
             let under = row().justify_between().child(speed).child(rates);
             slip.gap(px(10.)).child(over).child(under)

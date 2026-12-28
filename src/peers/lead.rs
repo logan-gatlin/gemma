@@ -39,6 +39,7 @@ pub type Buttons = BTreeMap<(String, String), bool>;
 struct Delivery {
     ticket: u64,
     goods: Arc<Goods>,
+    play: Option<super::Play>,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -147,7 +148,7 @@ struct Far {
     ends: bool,
     goods: Option<Delivery>,
     buttons: Buttons,
-    plans: VecDeque<(u64, bool, Plan)>,
+    plans: VecDeque<(u64, bool, Plan, Option<super::Play>)>,
     waiting: VecDeque<Delivery>,
     loads: bool,
     fault: Option<String>,
@@ -418,16 +419,17 @@ impl Line {
                 far.waiting.retain(|d| d.ticket == ticket);
                 let queued = now.is_some() && !far.waiting.is_empty();
                 let next = if queued {
-                    far.waiting.pop_front().map(|d| d.goods)
+                    far.waiting.pop_front().map(|d| (d.goods, d.play))
                 } else {
+                    let ready = now.is_some() && far.fault.is_none();
                     far.goods
-                        .as_ref()
-                        .filter(|d| d.ticket == ticket && far.fault.is_none())
-                        .map(|d| d.goods.clone())
+                        .as_mut()
+                        .filter(|d| d.ticket == ticket && ready)
+                        .map(|d| (d.goods.clone(), d.play.take()))
                 };
                 (next, queued)
             };
-            if let (Some(next), Some(now)) = (next, now) {
+            if let (Some((next, play)), Some(now)) = (next, now) {
                 if shown.as_ref().is_none_or(|last| {
                     last.ticket != ticket
                         || last.goods.file != next.file
@@ -479,7 +481,15 @@ impl Line {
                     shown = Some(Delivery {
                         ticket,
                         goods: next,
+                        play: None,
                     });
+                }
+                if let Some(press) = play.filter(|press| press.run == now.run) {
+                    if beat != Some(now) {
+                        say(says, &Word::Beat(now)).await?;
+                        beat = Some(now);
+                    }
+                    say(says, &Word::Play(press)).await?;
                 }
                 if queued {
                     continue;
@@ -824,6 +834,7 @@ impl Fleet {
 
     pub fn load(
         &self,
+        play: Option<(String, i64)>,
         mut make: impl FnMut(PathBuf, BTreeSet<String>, BTreeSet<String>) -> (Buttons, Plan),
     ) {
         let (file, lines) = {
@@ -840,14 +851,25 @@ impl Fleet {
             if groups.is_empty() || lock(&line.far).ends {
                 continue;
             }
+            let play = play
+                .as_ref()
+                .filter(|(id, _)| nodes.contains(id))
+                .map(|(id, value)| super::Play {
+                    node: id.clone(),
+                    value: *value,
+                    run: self.0.ferry.state().run,
+                });
             let (buttons, plan) = make(file.clone(), groups, nodes);
             let mut far = lock(&line.far);
             if far.ends || line.port.ticket() != ticket {
                 continue;
             }
-            let pressed = buttons != far.buttons;
+            let pressed = play.is_some() || buttons != far.buttons;
             far.buttons = buttons;
-            if !pressed && let Some(last) = far.plans.back_mut() {
+            if !pressed
+                && let Some(last) = far.plans.back_mut()
+                && last.3.is_none()
+            {
                 last.2 = plan;
                 last.0 = ticket;
                 continue;
@@ -857,7 +879,7 @@ impl Fleet {
                 far.plans.clear();
                 far.waiting.clear();
             }
-            far.plans.push_back((ticket, pressed, plan));
+            far.plans.push_back((ticket, pressed, plan, play));
             if std::mem::replace(&mut far.loads, true) {
                 continue;
             }
@@ -873,7 +895,7 @@ impl Fleet {
                         }
                         far.plans.pop_front()
                     };
-                    let Some((ticket, pressed, plan)) = next else {
+                    let Some((ticket, pressed, plan, play)) = next else {
                         return;
                     };
                     let made = smol::unblock(plan).await;
@@ -885,7 +907,7 @@ impl Fleet {
                         match made {
                             Ok(goods) => {
                                 far.fault = None;
-                                if pressed
+                                if (pressed || far.goods.as_ref().is_some_and(|d| d.play.is_some()))
                                     && let Some(last) =
                                         far.goods.take().filter(|d| d.ticket == ticket)
                                 {
@@ -894,6 +916,7 @@ impl Fleet {
                                 far.goods = Some(Delivery {
                                     ticket,
                                     goods: Arc::new(goods),
+                                    play,
                                 });
                             }
                             Err(fault) => far.fault = Some(fault),

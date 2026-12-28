@@ -65,6 +65,14 @@ pub struct Report {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct Play {
+    pub node: String,
+    pub value: i64,
+    pub run: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum Word {
     Hello {
         build: String,
@@ -106,6 +114,7 @@ pub enum Word {
         groups: BTreeSet<String>,
     },
     Beat(Beat),
+    Play(Play),
     Report(Report),
     Ended,
 }

@@ -406,6 +406,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> UnboundedReceiver<Reply> {
+        self.close_costs();
         let (events, kinds) = self.worker.take(arrival);
         self.viewport = Default::default();
         self.canvas.open();
@@ -414,6 +415,7 @@ impl Editor {
         if self.hidden {
             self.worker.retire();
         } else {
+            crate::profile::focus(self.worker.owner);
             self.focus.focus(window, cx);
         }
         let change = self.receive(kinds, cx);

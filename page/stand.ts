@@ -18,7 +18,7 @@ function unavailable(): never {
 export function stand({ load, sound, core, clocks, telling, wall, toolkit, toolkitText, graphics, inputs, mute = true, programs = { live: "live", film: "film", save: "save" }, office = unavailable, resolve = path => path, denied, defaultHz, another, recording, using, addressed, opened, channel = common, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
   const threads: Bench[] = [], leaves: Uint8Array[] = [], limited = !!toolkitText;
   const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, rested: 0, awaited: null, waits: null, hear() {}, starving: () => () => 0, beat() {}, again() {} };
-  const probe: Probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
+  const probe: Probe = { on: false, preview: false, now: () => [wall(), 0, 0], add() {}, background() {} };
   const sharing: Sharing = {
     lend: () => ({ ...placed(0), path: "" }), drop() {},
     page(size) {

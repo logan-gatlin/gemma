@@ -15,19 +15,21 @@ const LARGEST_GLIMPSE: f32 = 0.3;
 const GLIMPSE_MARGIN: f32 = 9.;
 const AISLE: f32 = 4. * GRID;
 
+#[derive(Clone)]
 struct Level {
     group: String,
     camera: Camera,
     viewport: Viewport,
 }
 
+#[derive(Clone)]
 struct Dive {
     from: Camera,
     to: Camera,
     share: Glide,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Levels {
     open: Vec<Level>,
     dive: Option<Dive>,

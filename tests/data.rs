@@ -325,3 +325,43 @@ async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
     let rows = &move_row(47)["table"]["rows"];
     assert_eq!(*rows, json!([["x"], ["7"], ["1,5"]]));
 }
+
+#[tokio::test]
+async fn recalling_a_look_never_edits_the_bank() {
+    let mut engine = Engine::new().unwrap();
+    let source = "import looks from 'NODE'; export default { ...looks, inputs: { ...looks.inputs, record: input(any(), {}), select: input(number(), -1) } }";
+    engine
+        .register(
+            "looks",
+            source.replace("NODE", &crate::common::node_path("looks")),
+        )
+        .await
+        .unwrap();
+    let graph = crate::common::graph(json!({"bank":{"kind":"looks"}}));
+    let mut bank = crate::hand::Hand::new(engine, graph);
+    let red = json!({"light":[1,0,0,1],"position":[2,3],"on":true,"cue":"red","size":2});
+    let blue = json!({"light":[0,0,1,1],"position":[3,5],"on":false,"cue":"blue","size":3});
+    let press = json!({"gesture":"press"});
+    bank.set(json!({"record":red}));
+    let store = &bank.grips("press")[0].0;
+    let saved = bank.act(store, press.clone());
+    assert_eq!(saved["slots"][0]["values"], red);
+    bank.live.step().unwrap();
+    bank.set(json!({"record":blue}));
+    assert_eq!(*bank.output("look"), blue);
+    let recall = &bank.grips("press")[0].0;
+    assert_eq!(bank.act(recall, press), json!({}));
+    bank.live.step().unwrap();
+    bank.set(json!({}));
+    assert_eq!(*bank.output("look"), red);
+    bank.set(json!({"record":{"size":null}}));
+    assert!(bank.output("look").is_null());
+    bank.set(json!({"record":blue}));
+    assert_eq!(*bank.output("look"), red);
+    bank.live.reset().unwrap();
+    bank.set(json!({}));
+    assert_eq!(*bank.output("look"), blue);
+    bank.set(json!({"select":0}));
+    assert_eq!(*bank.output("look"), red);
+    assert_eq!(*bank.setting("slots"), saved["slots"]);
+}

@@ -378,7 +378,7 @@ fn a_face_that_is_slow_now_and_then_never_stops() {
     };
     let view = "let last = 0, stalls = 0;
         export default { inputs: { n: number() },
-            display({ n }) { if (last !== n) [last, stalls] = [n, 2]; if (stalls) { stalls--; for (;;); } return gp.text(String(n)); } };";
+            display({ n }) { if (last !== n) [last, stalls] = [n, 2]; if (stalls) { stalls--; for (;;) Bun.sleepSync(1); } return gp.text(String(n)); } };";
     let mut live = live(100, &[("value", VALUE), ("view", view)], &with(0));
     let mut presenter = Presenter::default();
     let mut quickest = Duration::MAX;

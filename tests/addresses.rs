@@ -765,10 +765,10 @@ fn a_serial_line_gives_bytes_and_takes_a_text() {
 fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
     let source = |wait: &str| {
         format!(
-            "settings: {{ port: setting(number(), 0), text: setting(string(), '') }}, outputs: {{ told: any() }},
-            {wait} execute({{ port, text }}, previous) {{
-                globalThis.server ??= Bun.serve({{
-                    port, hostname: '127.0.0.1',
+            "settings: {{ text: setting(string(), '') }}, outputs: {{ port: number(), told: any() }},
+            {wait} execute({{ text }}, previous) {{
+                const {{ port }} = globalThis.server ??= Bun.serve({{
+                    port: 0, hostname: '127.0.0.1',
                     fetch(request, server) {{ server.upgrade(request); }},
                     websocket: {{
                         open(line) {{ line.send('hi'); line.send(Uint8Array.of(1, 2)); }},
@@ -778,18 +778,17 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
                 const address = 'ws://127.0.0.1:' + port, told = [...previous.told ?? []];
                 write(address, text);
                 for (const message of read(address) ?? []) told.push(typeof message === 'string' ? message : [...message]);
-                return {{ told: told.slice(-3) }};
+                return {{ port, told: told.slice(-3) }};
             }}"
         )
     };
     for wait in ["", "async"] {
         let place = Place::new();
-        let free = TcpListener::bind("127.0.0.1:0").and_then(|line| line.local_addr());
-        let port = free.unwrap().port();
-        let node = |text| json!({"a":{"kind":"chat","settings":{"port":port,"text":text}}});
+        let node = |text| json!({"a":{"kind":"chat","settings":{"text":text}}});
         let mut live = place.live(&[("chat", &source(wait))], node("hello"));
-        let gives = |text| json!({"told":["hi", [1, 2], text]});
-        live.gives("a", &json!({"told":[]}));
+        let port = until(|| live.now("a")["port"].as_u64().ok_or("no port"));
+        let gives = |text| json!({"port":port,"told":["hi", [1, 2], text]});
+        live.gives("a", &json!({"port":port,"told":[]}));
         live.0.perform(true).unwrap();
         live.gives("a", &gives("hello"));
         live.0.perform(false).unwrap();

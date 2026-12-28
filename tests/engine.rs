@@ -1671,7 +1671,7 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
           outputs: () => ({ok: boolean()}),
           execute({ slow }) {
             if (slow) writeFileSync("STARTED", "");
-            for (let i = 0; slow && i < 5e9; i++);
+            while (slow) Bun.sleepSync(1);
             return {ok: !slow};
           }
         }"#;
@@ -1979,7 +1979,7 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
             g.nodes[0].config.insert(key.into(), code.into());
             plan.update(&g).unwrap();
-            while plan.judged().unwrap().is_pending() {}
+            until(|| plan.judged().unwrap().is_ready());
             plan.update(&g).unwrap();
             let frame = look(&mut plan, &ids, None);
             assert_eq!(frame.errors.get("n").map(String::as_str), error, "{kind}");

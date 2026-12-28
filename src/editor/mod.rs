@@ -485,6 +485,7 @@ pub struct Editor {
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     player: view::Player,
+    costs: Option<Box<view::Costs>>,
     unnamed: Option<String>,
     unshot: Option<(view::Laid, Option<String>)>,
     showroom: view::Showroom,
@@ -570,6 +571,7 @@ impl Editor {
         goes: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Task<()> {
+        self.close_costs();
         let unread = (goes && self.file().is_none()).then(|| path.to_owned());
         self.part_with_picture(cx);
         self.hidden = true;
@@ -732,6 +734,7 @@ impl Editor {
             browser: Self::new_browser(window, cx),
             picker: None,
             player: view::Player::default(),
+            costs: None,
             unnamed: None,
             unshot: None,
             showroom: view::Showroom::new(window, cx),
@@ -862,6 +865,18 @@ impl Editor {
         {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
+        }
+        if self.costs.is_some()
+            && matches!(
+                reply,
+                Reply::Edited(_)
+                    | Reply::Canvas(_)
+                    | Reply::Ready { .. }
+                    | Reply::Ui { .. }
+                    | Reply::Failed(_)
+            )
+        {
+            self.end_cost_results();
         }
         if let Reply::Kinds(kinds) = reply {
             return self.sketch(*kinds, cx);

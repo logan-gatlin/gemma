@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-pub use socket::serve;
+pub use socket::{focus, serve};
 
 const USAGE: &str = "\
 Record what a running Gemma spends its time on.
@@ -64,7 +64,7 @@ pub struct NodeInfo {
 
 pub enum Ask {
     Watch,
-    State(std::sync::mpsc::Sender<State>),
+    State(gemma::profiler::Owner, std::sync::mpsc::Sender<State>),
 }
 
 #[derive(Debug, PartialEq)]

@@ -26,7 +26,7 @@ interface Setup extends Places, Pick<Given, "defaultHz" | "mute" | "programs"> {
   ui: string | null;
 }
 type Init = Call<"init", [setup: Setup]>;
-type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
+type Own = Init | Call<"profile", [epoch: number, elapsed: number]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
 interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly rest: Int32Array; readonly requests: readonly (Init | Registering)[] }
@@ -127,30 +127,48 @@ async function load(source: string, origin?: string | null): Promise<Loaded> {
 
 let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => Promise<string>) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: ReturnType<typeof makeSharing>, sheet: ReturnType<typeof sharing.makeSheet>;
 const loans: Place[] = [];
+const measured = new Map<string, [stage: string, id: string, count: number, sum: number, most: number]>();
+let epoch = 0, began = 0, counted = 0, consumed = 0;
+
+function cpu() {
+  try {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
+  } catch {
+    return NaN;
+  }
+}
+
+function count(stage: string, id: string, ms: number) {
+  const key = stage + "\0" + id;
+  const entry = measured.get(key);
+  if (!entry) { measured.set(key, [stage, id, 1, ms, ms]); return; }
+  entry[2]++;
+  entry[3] += ms;
+  if (ms > entry[4]) entry[4] = ms;
+}
+
 const probe: Probe = {
-  on: false,
-  nodes: new Map(),
-  counted: 0,
-  now: () => wall() - probe.counted,
+  on: false, preview: false,
+  now: () => [wall() - counted, cpu() - consumed, epoch],
   add(stage, id, start) {
-    const ms = probe.now() - start;
-    probe.counted += ms;
-    probe.count(stage, id, ms);
+    if (!start || start[2] !== epoch) return;
+    const [end, used] = probe.now(), ms = Math.max(0, end - start[0]), ran = Math.max(0, used - start[1]);
+    counted += ms;
+    consumed += ran;
+    count(stage, id, ms);
+    if (stage === "execute" && Number.isFinite(ran)) count("cpu", id, ran);
   },
-  count(stage, id, ms) {
-    const key = stage + "\0" + id;
-    const entry = this.nodes.get(key);
-    if (!entry) { this.nodes.set(key, [stage, id, 1, ms, ms]); return; }
-    entry[2]++;
-    entry[3] += ms;
-    if (ms > entry[4]) entry[4] = ms;
+  background(id, posted) {
+    const ms = wall() - Math.max(posted, began);
+    if (ms > 0) write("p" + JSON.stringify([epoch, null, 0, [["background", id, 1, ms, ms]]]) + "\n");
   },
 };
 function report(operation: string, start: number) {
   if (!probe.on || operation === "profile") return;
   const ms = wall() - start;
-  write("p" + JSON.stringify([operation, ms, [...probe.nodes.values()]]) + "\n");
-  probe.nodes.clear();
+  write("p" + JSON.stringify([epoch, operation, ms, [...measured.values()]]) + "\n");
+  measured.clear();
 }
 const stampOf = (about: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null | undefined) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 const disk: Disk = {
@@ -349,8 +367,11 @@ async function handle(request: Request): Promise<Result> {
   const [op, arg, value, extra] = request;
   switch (op) {
     case "profile":
-      probe.on = arg;
-      probe.nodes.clear();
+      epoch = arg;
+      probe.on = epoch !== 0;
+      began = wall() - value;
+      counted = consumed = 0;
+      measured.clear();
       return;
     case "init": {
       watch.beat(0);
@@ -488,6 +509,7 @@ async function serve() {
       const request = JSON.parse(line) as [operation: string, ...given: unknown[]];
       if (blocks.length) request.push(blocks);
       operation = request[0];
+      if (probe.on) probe.preview = operation === "draw" || operation === "snapshot" || operation === "preview" || operation === "paintSnapshot" || operation === "paintAhead";
       const result = await handle(request as readonly unknown[] as Request);
       report(operation, start);
       if (ArrayBuffer.isView(result)) {

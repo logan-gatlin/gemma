@@ -451,6 +451,7 @@ impl Disabled {
 
 #[derive(Default)]
 struct Session {
+    owner: gemma_shared::profiler::Owner,
     aside: AtomicBool,
     painters: Mutex<Vec<Weak<Shared>>>,
 }
@@ -648,9 +649,16 @@ impl Bun {
         Ok(())
     }
 
+    pub fn profile_as(&mut self, owner: gemma_shared::profiler::Owner) {
+        self.session = Arc::new(Session {
+            owner,
+            ..Session::default()
+        });
+    }
+
     pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
         self.root = moved(&self.root, from, to);
-        self.session = Arc::default();
+        self.profile_as(self.session.owner);
         let linked = crate::project::linked(&self.root);
         for command in Arc::make_mut(&mut self.setup) {
             let mut request: Value = serde_json::from_slice(command).map_err(|e| e.to_string())?;
@@ -697,6 +705,7 @@ impl Bun {
         let disabled = self.disabled.requests();
         for command in self.setup.iter().chain(&plan).chain(&disabled) {
             Self::send(
+                &self.session,
                 &self.interrupt,
                 self.budget,
                 self.pipes.as_mut().unwrap(),
@@ -708,6 +717,7 @@ impl Bun {
     }
 
     fn send(
+        _session: &Session,
         interrupt: &Interrupt,
         budget: Option<Duration>,
         pipes: &mut Pipes,
@@ -733,7 +743,13 @@ impl Bun {
                 }
             }
         }
-        let result = pipes.send(input.as_mut(), bytes, blocks);
+        let result = pipes.send(
+            #[cfg(not(target_family = "wasm"))]
+            _session.owner,
+            input.as_mut(),
+            bytes,
+            blocks,
+        );
         let mut state = lock.lock().unwrap();
         if let Some(child) = &mut state.child {
             child.stdin = input;
@@ -756,6 +772,7 @@ impl Bun {
 
     fn forward_blocks(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> Result<Response, String> {
         Self::send(
+            &self.session,
             &self.interrupt,
             self.budget,
             self.pipes.as_mut().unwrap(),

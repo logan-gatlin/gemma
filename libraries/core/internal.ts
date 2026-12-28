@@ -175,6 +175,9 @@ interface Tools {
   record(make: () => unknown): void;
   again(): boolean;
   runOnPress(): void;
+  played(): number | undefined;
+  kindOf(key: string): Kind | undefined;
+  take(kind: Kind, value: unknown, path: string): unknown;
   response(every?: number): { readonly issue?: string; readonly charset?: string };
   warn(words: string): void;
   report(values: Table<unknown>): void;
@@ -215,6 +218,10 @@ export const recorded = tool("recorded");
 export const record = tool("record");
 export const again = tool("again");
 export const runOnPress = tool("runOnPress");
+export const played = tool("played");
+export const kindOf = tool("kindOf");
+export const take = tool("take");
+export const playPress = (value: number | ((pull: Pull) => number | undefined)) => ({ [Symbol.for("gemma.play")]: value });
 export const response = tool("response");
 export const warn = tool("warn");
 export const report = tool("report");
@@ -401,6 +408,7 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
 }
 
 interface Inner<Given, Out> {
+  readonly plays?: boolean;
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly instead?: Table<readonly string[]>;
@@ -410,8 +418,8 @@ interface Inner<Given, Out> {
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->({ saves, ahead, instead, starts, downloads, whole, ...definition }: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
-  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, starts, downloads, whole } };
+>({ plays, saves, ahead, instead, starts, downloads, whole, ...definition }: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
+  return { ...definition, [Symbol.for("gemma.inner")]: { plays, saves, ahead, instead, starts, downloads, whole } };
 }
 
 export function literal<const T extends Literal>(value: T) {

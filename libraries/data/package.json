@@ -19,12 +19,13 @@
     "name": "Data",
     "groups": {
       "Files": ["folder", "load", "parse", "save"],
-      "Records": ["date", "pick", "record", "table"]
+      "Records": ["date", "looks", "pick", "record", "table"]
     },
     "nodes": {
       "date": "./date.ts",
       "folder": "./folder.ts",
       "load": "./load.ts",
+      "looks": "./looks.ts",
       "parse": "./parse.ts",
       "pick": "./pick.ts",
       "record": "./record.ts",

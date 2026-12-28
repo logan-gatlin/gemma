@@ -209,7 +209,7 @@ export interface Def {
   readonly display: ((given: Results, current: Results) => unknown) | null;
   whole?(given: Results): Table<Far | null> | null;
   readonly ahead?: string; readonly request: Registering;
-  readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
+  readonly plays: boolean; readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
 }
 export interface Instance extends Def { readonly names: Table<readonly string[]>; readonly connected: readonly string[] }
 
@@ -239,6 +239,7 @@ export interface Owner {
   readonly key: number; readonly names: Set<string>; readonly files: Map<string, string>; readonly paths: Set<string>; file?: string; clock?: Clock | null; draft: Draft; inputs: Results; heeds?: boolean; changed?: boolean; whole?: boolean;
 }
 export interface Draft {
+  play?: number;
   route?: string;
   events?: { readonly batch?: string; readonly rows: readonly Results[] };
   ordered?: boolean;
@@ -343,8 +344,11 @@ export interface Watch {
   limit<T>(run: () => T, timeout?: number, again?: () => void): T; starving(): () => number; beat(node?: number, wait?: number): void; ending?(): boolean; ready?(): void; rest?(ms?: number): void; again(): void; hear(heard: boolean): void;
 }
 export interface Probe {
-  on: boolean; readonly nodes: Map<string, [stage: string, id: string, count: number, sum: number, most: number]>; counted: number;
-  now(): number; add(stage: string, id: string, start: number): void; count(stage: string, id: string, ms: number): void;
+  on: boolean;
+  preview: boolean;
+  now(): readonly [elapsed: number, cpu: number, epoch: number];
+  add(stage: string, id: string, start: ReturnType<Probe["now"]> | 0): void;
+  background(id: string, posted: number): void;
 }
 export interface Disk { stamp(path: string): string; look(path: string): Promise<string>; opened?(id: string, paths: Iterable<string>): void }
 export interface Act { readonly type?: string; readonly binding?: string; readonly name?: string; readonly input?: string; readonly action?: string; readonly data?: { readonly binding?: string } }
@@ -387,6 +391,7 @@ type Planned<Rate = number> = [order: readonly string[], entries: readonly Entry
 export type Order =
   | Call<"letGo" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "webcams" | "listens" | "recordings"> | Call<"taken", [ids?: readonly string[]]> | Call<"allow", Parameters<Addresses["allow"]>> | Registering
   | Call<"finish", [whole: boolean]>
+  | Call<"playPress", [id: string, value: number]>
   | Call<"reset", [picks: readonly number[]]>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
   | Call<"offer", Taken<"offer">> | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>

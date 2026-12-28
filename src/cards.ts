@@ -723,7 +723,9 @@ export default (api: Surroundings) => {
     const cell = typeof values.path === "string" && values.path && { [Symbol.for("gemma.cell")]: freezeTree({ path: pathOf(values.path), gesture, text: value ?? "" }) };
     const picked = Array.isArray(values.exact) && { [Symbol.for("gemma.picked")]: values.exact };
     const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...picked, ...(value !== undefined || pixels !== undefined) && { value }, ...cell }), sets = Object.entries(own.sets), updates: Record<string, unknown> = {};
-    if (!sets.length && step.def.background) background.again(step.id);
+    const play = Symbol.for("gemma.play"), act = Reflect.get(own.sets, play);
+    if (act !== undefined) Reflect.set(updates, play, typeof act === "function" ? act(event) : act);
+    else if (!sets.length && step.def.background) background.again(step.id);
     clocks.enter(own.clock);
     handNow = { fine, zoom };
     try {
@@ -1082,6 +1084,7 @@ export default (api: Surroundings) => {
       if (unread || pictures.missing.length > lacking || frame.late && old) {
         again.push(id);
         step.layout = undefined;
+        if (probe.on) probe.add("display", id, start);
         return;
       }
       const moving = frame.moving && display.error === undefined;

@@ -236,25 +236,32 @@ fn judge(test: &Test, used: io::Result<u64>) {
     });
 }
 
-fn again(name: &str) -> Option<u64> {
+fn again(name: Option<&str>, tests: u64) -> Option<u64> {
     let own = std::env::current_exe().ok()?;
     let mut run = Command::new(own);
-    let told = run
-        .args([name, "--exact"])
-        .envs([(COSTS, "1"), (AGAIN, "1")]);
-    let told = told.output().ok()?.stderr;
-    let told = String::from_utf8_lossy(&told);
-    let mut costs = told.lines().filter_map(|line| line.strip_prefix("cost "));
-    costs.next()?.split(' ').next()?.parse().ok()
+    if let Some(name) = name {
+        run.args([name, "--exact"]);
+    }
+    let result = run.env_remove(COSTS).env(AGAIN, "1").output().ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    let total = format!("total {tests} ");
+    String::from_utf8_lossy(&result.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix(&total)?.parse().ok())
 }
 
 extern "C" fn end() {
+    let mut ledger = ledger();
     if std::env::var_os(AGAIN).is_some() {
+        if ledger.counted {
+            eprintln!("total {} {}", ledger.tests, ledger.instructions);
+        }
         return;
     }
-    let mut ledger = ledger();
     for (name, first) in std::mem::take(&mut ledger.costly) {
-        let used = again(&name).unwrap_or(first);
+        let used = again(Some(&name), 1).unwrap_or(first);
         check(&mut ledger.over, &name, used, INSTRUCTIONS, || {
             let [used, limit] = [used, INSTRUCTIONS].map(millions);
             format!("It runs {used} million instructions. The limit for a test is {limit} million.")
@@ -276,9 +283,14 @@ extern "C" fn end() {
                 "They start {programs} programs. The limit is {PROGRAMS_EACH} for each, {limit} together."
             )
         });
-        check(over, &name, instructions, INSTRUCTIONS_EACH * tests, || {
-            let [used, each, limit] =
-                [instructions, INSTRUCTIONS_EACH, INSTRUCTIONS_EACH * tests].map(millions);
+        let limit = INSTRUCTIONS_EACH * tests;
+        let instructions = if instructions > limit {
+            again(None, tests).unwrap_or(instructions)
+        } else {
+            instructions
+        };
+        check(over, &name, instructions, limit, || {
+            let [used, each, limit] = [instructions, INSTRUCTIONS_EACH, limit].map(millions);
             format!(
                 "They run {used} million instructions. The limit is {each} million for each, {limit} million together."
             )

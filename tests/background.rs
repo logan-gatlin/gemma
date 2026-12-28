@@ -181,8 +181,9 @@ fn a_tick_waits_for_io_and_cpu_work_together_then_supplies_their_answers() {
         async execute() {
             log('spinning');
             let n = 0;
-            while (!existsSync('go')) for (let i = 0; i < 1e5; i++) n = (n + i) % 7;
-            return { n: 43 };
+            for (let i = 0; i < 1e5; i++) n = (n + i) % 7;
+            while (!existsSync('go')) Bun.sleepSync(1);
+            return { n: 40 + n };
         } }";
     let plus = "export default { inputs: { a: number(), b: number() }, outputs: { n: number() },
         execute: ({a,b}) => ({ n: a+b }) }";
@@ -1717,7 +1718,7 @@ fn threads_share_a_worker_that_outlives_them() {
         export default { settings: { n: setting(number(), 1), hang: setting(boolean(), false) }, outputs: { n: number() },
             async execute(given) {
                 const n = ask(given.n);
-                if (given.hang) { log('hangs'); while (true) ask(1); }
+                if (given.hang) { log('hangs'); while (true) { Bun.sleepSync(10); ask(1); } }
                 return { n };
             } }";
     let mut engine = lab.engine(&[("job", job), ("again", job)]);
@@ -2162,7 +2163,7 @@ fn only_a_marked_group_can_finish_a_tick_while_another_is_working() {
     let slow = "export default { inputs: { x: number() }, outputs: { n: number() },
         async execute({ x }) {
             log('start');
-            while (!existsSync('go')) {}
+            while (!existsSync('go')) Bun.sleepSync(1);
             return { n: x ?? -1 };
         } }";
     let read = "export default { inputs: { a: number(), b: number() }, outputs: { n: number(), m: number() },

@@ -690,6 +690,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn retire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_costs();
         if self.renames_in_place().is_some() {
             self.leave_name(window, cx);
         }
@@ -717,6 +718,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn come_back(&mut self, anew: bool, cx: &mut Context<Self>) {
+        crate::profile::focus(self.worker.owner);
         if anew {
             self.look_for_projects(cx);
         }

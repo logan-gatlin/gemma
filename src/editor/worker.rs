@@ -420,6 +420,7 @@ enum Job {
     Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
+    Play(crate::peers::Play),
     Browse(mpsc::Receiver<Study>),
     Check(Target, String, mpsc::Sender<Verdict>),
     Refuses(WireSource, Endpoint, mpsc::Sender<bool>),
@@ -619,6 +620,7 @@ fn evaluate(
     catalog: &mut Catalog,
     edit: Edit,
     mut start: Option<Starting>,
+    play: &mut Option<(String, i64)>,
 ) -> Reply {
     let _span = gemma::profiler::span("edit");
     let (edit, wires) = match edit {
@@ -767,8 +769,16 @@ fn evaluate(
         },
         Edit::Set { id, values, .. } => {
             let free = vec![];
-            doc.change(&id, gemma::Deed { values, free }, start.as_mut())
-                .map(|changed| edited.checked = changed)
+            doc.change(
+                &id,
+                gemma::Deed {
+                    values,
+                    free,
+                    play: None,
+                },
+                start.as_mut(),
+            )
+            .map(|changed| edited.checked = changed)
         }
         Edit::Action {
             id,
@@ -782,7 +792,10 @@ fn evaluate(
                 cards: vec![id.clone()],
                 ..doc.failure(error)
             })
-            .and_then(|deed| doc.change(&id, deed, start.as_mut()))
+            .and_then(|deed| {
+                *play = deed.play.map(|value| (id.clone(), value));
+                doc.change(&id, deed, start.as_mut())
+            })
             .map(|changed| {
                 edited.idle = changed.is_empty();
                 if !edited.idle {
@@ -978,6 +991,7 @@ fn run(
         replies,
         ..
     } = turn;
+    doc.live.profile_as(clock.owner);
     doc.windows = clock.windows.clone();
     let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
@@ -1076,6 +1090,7 @@ impl Notice {
 }
 
 struct Restart {
+    owner: gemma::profiler::Owner,
     catalog: Catalog,
     graph: Graph,
     next_id: usize,
@@ -1106,6 +1121,7 @@ impl Restart {
                 return Err(rejected.trace.to_string().into());
             }
         }
+        doc.live.profile_as(self.owner);
         saved.restore(&mut doc, &mut catalog)?;
         if doubtful {
             doc.live.reset()?;
@@ -1125,6 +1141,7 @@ impl Restart {
         };
         replies.unbounded_send(refreshed(&doc, &self.catalog, Some(replacement)))?;
         let mut clock = Playback::new(Instant::now());
+        clock.owner = self.owner;
         clock.devices = Some(self.devices);
         clock.visits = self.visits;
         (clock.fleet, clock.ferry) = (self.fleet, self.ferry);
@@ -1274,6 +1291,7 @@ fn serve(
         .expect("start preview renderer");
     let mut ticks = doc.live.ticks();
     let mut evaluate_plan = true;
+    let mut play = None;
     let mut check_show = clock.alone == Some("play");
     let mut structural_layout = true;
     let mut notified = false;
@@ -1353,7 +1371,9 @@ fn serve(
                 Err(error) => clock.fault(error.to_string()),
             }
             if let Some(fleet) = &clock.fleet {
-                fleet.load(|file, groups, nodes| cargo(file, groups, nodes, &mut doc, &catalog));
+                fleet.load(play.take(), |file, groups, nodes| {
+                    cargo(file, groups, nodes, &mut doc, &catalog)
+                });
             }
             clock.ferry.borders(&mut doc.live);
             if let Some(lender) = clock.lender.clone() {
@@ -1523,6 +1543,20 @@ fn serve(
             };
             if paint.send(Box::new(finish)).is_err() {
                 break;
+            }
+            continue;
+        } else if let Job::Play(press) = job {
+            if let Err(error) = clock.heed(&mut doc.live) {
+                clock.fault(error);
+            } else if clock.ferry.state().run == press.run {
+                match doc.live.play_press(&press.node, press.value) {
+                    Ok(()) => {
+                        if let Err(error) = clock.heed(&mut doc.live) {
+                            clock.fault(error);
+                        }
+                    }
+                    Err(error) => clock.fault(error.to_string()),
+                }
             }
             continue;
         } else if let Job::Ask(ask) = job {
@@ -1698,6 +1732,7 @@ fn serve(
                 }
                 Ok(files) if checks.anew || files.needs_restart(&catalog.sources) => {
                     let restart = Restart {
+                        owner: clock.owner,
                         catalog: catalog.clone(),
                         graph: doc.graph.clone(),
                         next_id: doc.next_id,
@@ -1812,7 +1847,8 @@ fn serve(
             let known = ports(&doc);
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
-            let mut reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit, start));
+            let mut reply =
+                interrupt.job(|| evaluate(&mut doc, &mut catalog, edit, start, &mut play));
             doc.tend_windows();
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
@@ -2024,6 +2060,7 @@ impl Pace {
 }
 
 pub struct Worker {
+    pub owner: gemma::profiler::Owner,
     studies: std::sync::OnceLock<mpsc::Sender<Study>>,
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
@@ -2199,6 +2236,7 @@ impl Worker {
         clock.devices = Some(devices.clone());
         let (walked, visits) = (clock.walked.clone(), clock.visits.clone());
         let status = clock.status.clone();
+        let owner = clock.owner;
         let turn = Turn {
             paths,
             revision: revision.clone(),
@@ -2209,6 +2247,7 @@ impl Worker {
         };
         (
             Self {
+                owner,
                 studies: Default::default(),
                 jobs,
                 devices,
@@ -4875,7 +4914,7 @@ mod tests {
             export default {
               settings: { depth: setting(number(), 1) }, outputs: { depth: number() },
               async execute({ depth }) {
-                while (!existsSync("done" + depth));
+                while (!existsSync("done" + depth)) Bun.sleepSync(1);
                 return { depth: depth };
               },
               display: (_, {depth}) => gp.text(String(depth)),
@@ -5491,7 +5530,7 @@ mod tests {
         worker.queue(Edit::Publish(
             color,
             r#"import {writeFileSync} from "node:fs";
-            export default { inputs() { writeFileSync("stuck", ""); while (true) {} } }"#
+            export default { inputs() { writeFileSync("stuck", ""); while (true) Bun.sleepSync(1); } }"#
                 .into(),
         ));
         worker.request(vec![], None);
@@ -5506,7 +5545,7 @@ mod tests {
             "export default { name: 'Valid' }".into(),
         ));
         worker.request(vec![], None);
-        worker.receive(next(&mut events).await).unwrap();
+        until_edited(&mut worker, &mut events).await;
         assert!(worker.library.values().any(|t| t.metadata.name == "Valid"));
     }
 

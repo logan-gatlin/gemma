@@ -135,6 +135,7 @@ const AGAIN: Duration = Duration::from_secs(1);
 const STEADY: Duration = Duration::from_secs(10);
 
 pub(super) struct Playback {
+    pub owner: gemma::profiler::Owner,
     pub status: Status,
     pub progress: Progress,
     pub held: bool,
@@ -180,6 +181,7 @@ impl Playback {
 
     fn with_status(now: Instant, status: Status) -> Self {
         Self {
+            owner: Default::default(),
             status: Status {
                 anchor: now,
                 ..status

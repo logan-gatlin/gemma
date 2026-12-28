@@ -161,6 +161,7 @@ export default (api: Surroundings) => {
         reported ||= !run.cancelled;
         return;
       }
+      if (probe.on && run.posted !== undefined && !run.cancelled && !run.closing) probe.background(id, run.posted);
       if (data.cleanup && run.film && !run.closing && !run.cancelled) {
         if (data.error) data.error = [data.error, ...data.cleanup].join("\n");
         else data.fault = [data.fault, ...data.cleanup].filter(Boolean).join("\n");
@@ -383,7 +384,6 @@ export default (api: Surroundings) => {
       addresses.over(id, run.number);
       if (run.cancelled) return;
       const reply = run.reply!;
-      if (probe.on && run.posted) probe.count("background", id, clocks.wall() - run.posted);
       if (media) {
         media.remembers ||= !!reply.remembers;
         media.reads.take(run.read!.read);

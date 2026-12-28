@@ -519,7 +519,7 @@ export default (given: Given) => {
     if (savers.flush(ranAt(graph.live))) pictures.flush();
   };
 
-  interface Press { readonly changes: Map<string, { before: Config; step: Step }>; readonly hand?: boolean; again?: string }
+  interface Press { readonly changes: Map<string, { before: Config; step: Step }>; readonly hand?: boolean; again?: string; readonly play?: number }
   const presses: Press[] = [];
   let pressed: string | undefined, action: string | undefined;
   let runOnPress = false;
@@ -595,7 +595,7 @@ export default (given: Given) => {
       for (const id of changes.keys()) press.changes.delete(id);
       if (again) press.again = undefined;
       if (!press.changes.size && !press.again) presses.splice(i, 1);
-      return { changes, again };
+      return { changes, again, play: press.play };
     }
   }
 
@@ -605,10 +605,15 @@ export default (given: Given) => {
     if (press) {
       const admitted = admit(press, live);
       if (requested) admitted.set(requested, admitted.get(requested) ?? live.plan.get(requested)!);
-      options = { ...options, admitted, limit: 1 };
+      const play = requested && press.play !== undefined ? { id: requested, value: press.play } : undefined;
+      options = { ...options, admitted, play, limit: 1 };
     }
     function done() {
-      if (requested && live.state.retry?.has(requested) && graph.live.plan.has(requested)) again(requested, true);
+      if (requested && live.state.retry?.has(requested) && graph.live.plan.has(requested)) {
+        if (press?.play === undefined) again(requested, true);
+        else if (live.plan.get(requested)?.def.request === graph.live.plan.get(requested)?.def.request &&
+          live.plan.get(requested)?.entry.owner === graph.live.plan.get(requested)?.entry.owner) presses.unshift(press);
+      }
       if (options.admitted) {
         const restored = [...options.admitted].filter(([id, step]) => step !== live.plan.get(id));
         if (restored.length) revive(restored.map(([id]) => id));
@@ -902,6 +907,13 @@ export default (given: Given) => {
     return response;
   }
 
+  function playPress(id: string, value: number) {
+    const step = graph.live.plan.get(id);
+    if (!step?.def.plays || groups.away(step.entry.owner) || !Number.isSafeInteger(value)) return;
+    presses.push({ again: id, play: value, hand: true, changes: new Map() });
+    groups.wake(id);
+  }
+
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation, groups, radio });
   const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
 
@@ -911,6 +923,7 @@ export default (given: Given) => {
       take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
       model: (mesh: Mesh) => media.models.get(mesh),
       runOnPress() { runOnPress = true; },
+      played: () => watch.node?.draft?.play,
       view(handle: Picture) {
         const view = pictures.viewOf(forDisplay(handle));
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
@@ -944,9 +957,15 @@ export default (given: Given) => {
     const [operation, arg, config, values, extra, more] = payload;
     switch (operation) {
       case "installUi": return installUi(arg, config);
+      case "playPress": return playPress(arg, config);
       case "uiAction": {
         runOnPress = false;
-        const updates = uiAction(stepOf(arg, "action"), config, values, extra);
+        const step = stepOf(arg, "action"), updates = uiAction(step, config, values, extra);
+        const play = Reflect.get(updates, Symbol.for("gemma.play"));
+        if (Number.isSafeInteger(play)) {
+          if (groups.away(step.entry.owner)) return JSON.stringify({ values: {}, play });
+          playPress(arg, play);
+        }
         if (values?.gesture === "press" && Object.keys(updates).length) action = arg;
         return JSON.stringify({ values: updates, free: Object.keys(updates).filter(key => updates[key] === undefined) });
       }

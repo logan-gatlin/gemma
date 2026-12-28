@@ -1883,6 +1883,9 @@ impl Tabs {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.front.read(cx).costs.is_some() {
+            return;
+        }
         let asks = self.front.read(cx).shows_choices();
         let goes = self.ways.open() && !self.ways.turns() && !self.at_home();
         if e.keystroke.key == "escape" && goes && !asks {
@@ -2001,9 +2004,19 @@ impl Render for Tabs {
             .capture_key_down(cx.listener(Self::key))
             .on_action(cx.listener(|this, ask: &AskWriting, window, cx| {
                 let front = this.front.clone();
-                front.update(cx, |front, cx| front.asked_to_write(ask, window, cx));
+                if front.read(cx).costs.is_none() {
+                    front.update(cx, |front, cx| front.asked_to_write(ask, window, cx));
+                }
             }))
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if e.position.y < px(BAR) && this.front.read(cx).costs.is_some() {
+                    cx.stop_propagation();
+                    this.front.update(cx, |front, cx| {
+                        front.close_costs();
+                        cx.notify();
+                    });
+                    return;
+                }
                 if e.button == MouseButton::Right && this.front.read(cx).shows_choices() {
                     cx.stop_propagation();
                     let front = this.front.clone();

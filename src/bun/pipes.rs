@@ -159,6 +159,10 @@ impl Pipes {
                 line.pop();
                 if kind[0] == b'r' {
                     interrupt.ready();
+                } else if kind[0] == b'p' {
+                    if let Ok(script) = serde_json::from_slice(&line) {
+                        profiler::merge(script);
+                    }
                 } else if kind[0] == b'd' {
                     report.report(&line);
                 } else {
@@ -203,20 +207,25 @@ impl Pipes {
 
     pub fn send(
         &mut self,
+        owner: profiler::Owner,
         input: Option<&mut ChildStdin>,
         bytes: &[u8],
         blocks: &[&[u8]],
     ) -> io::Result<Result<Response, String>> {
         let input = input.ok_or(io::ErrorKind::BrokenPipe)?;
-        let recording = profiler::recording();
+        let active = owner.active();
+        let recording = active.map(|(epoch, _)| epoch);
         if recording != self.recording {
-            let command = format!("[\"profile\",{}]\n", recording.is_some());
+            let elapsed = active.map_or(0., |(_, start)| start.elapsed().as_secs_f64() * 1000.);
+            let command = format!("[\"profile\",{},{elapsed}]\n", recording.unwrap_or(0));
             self.recording = recording;
             let _ = self.exchange(input, command.as_bytes(), &[])?;
         }
-        let _span = profiler::named_span(|| {
-            let name = bytes[2..].split(|b| *b == b'"').next().unwrap_or_default();
-            format!("request: {}", String::from_utf8_lossy(name))
+        let _span = recording.and_then(|_| {
+            profiler::named_span(|| {
+                let name = bytes[2..].split(|b| *b == b'"').next().unwrap_or_default();
+                format!("request: {}", String::from_utf8_lossy(name))
+            })
         });
         self.exchange(input, bytes, blocks)
     }
@@ -236,11 +245,6 @@ impl Pipes {
                 .recv()
                 .map_err(|_| io::ErrorKind::UnexpectedEof)?;
             match kind {
-                b'p' => {
-                    if let Some(epoch) = self.recording {
-                        profiler::merge(serde_json::from_slice(&line)?, epoch);
-                    }
-                }
                 b's' => {
                     let path: PathBuf = serde_json::from_slice(&line)?;
                     self.theirs = Some(gemma_shared::open(&path)?);

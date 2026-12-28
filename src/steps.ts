@@ -3,7 +3,7 @@ import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
-interface Ticking { readonly scope?: string; resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
+interface Ticking { readonly play?: { readonly id: string; readonly value: number }; readonly scope?: string; resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
@@ -690,9 +690,15 @@ export default (api: Shared & Values & Kinds & Media) => {
       const runner: Runner = { id, def, slots, wants: inputs, outputs, media, hands: handing({ def, wants: inputs, outputs, media }) };
       const all = Object.keys(outputs);
       function run(values: Results, previous: Memory | null, draft: Draft) {
-        const result = runNode(runner, values, previous, draft);
-        if (def.background) return result;
-        for (const port of media.remembers ? all : held) pictures.hold(draft.columns ? draft.columns[port]?.[draft.at!] : (result as Results)[port]);
+        if (def.background) return runNode(runner, values, previous, draft);
+        const start = probe.on ? probe.now() : 0;
+        let result: Results;
+        try {
+          result = runNode(runner, values, previous, draft) as Results;
+        } finally {
+          if (start) probe.add("execute", id, start);
+        }
+        for (const port of media.remembers ? all : held) pictures.hold(draft.columns ? draft.columns[port]?.[draft.at!] : result[port]);
         return result;
       }
 
@@ -788,13 +794,17 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ arrange, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, outside, clocks, bundler, now: () => watch.moment ?? null });
+  const items = make.items({ arrange, probe, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, outside, clocks, bundler, now: () => watch.moment ?? null });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking, ordered = false): Sample | (() => Sample | undefined) {
     const required = strict && (graph.compiled?.required?.has(step.id) ?? true);
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
-    const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
+    const previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
     const notes: (() => void)[] = [], draft: Draft = { notes, required, ordered, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan, scope: state.scope };
+    if (state.play?.id === step.id) {
+      draft.fresh = true;
+      draft.play = state.play.value;
+    }
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
@@ -875,7 +885,6 @@ export default (api: Shared & Values & Kinds & Media) => {
           previous: troubleOf(error).passing === "gone" ? null : spread && previous?.state ? { ...previous, state: { ...previous.state, by: null } } : previous };
       } finally {
         reads.end(whole);
-        if (probe.on && !answer) probe.add("execute", step.id, start);
         frame.draft = undefined;
         leave(null);
       }

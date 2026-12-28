@@ -93,7 +93,7 @@ export default (api: Surroundings) => {
         if (own) leave(reader);
         if (own && reader && needed) for (const proof of needed) (reader.proofs ??= new Set()).add(proof);
         if (reader) reader.shut = shut;
-        if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
+        if (probe.on && maker && maker.id !== reader?.id) probe.add(previewing || probe.preview ? "preview" : "execute", maker.id, start);
       }
     }
     #fault(): never {

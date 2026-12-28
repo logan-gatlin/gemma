@@ -7,6 +7,7 @@ mod calm;
 mod cards;
 pub(super) mod colors;
 mod controls;
+mod costs;
 mod device;
 mod diagnostics;
 pub(super) mod ear;
@@ -67,6 +68,7 @@ use cables::{Face, Jack, Ports, Ring};
 use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
+pub(super) use costs::Costs;
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
 use gemma::Place;
 pub(super) use glimpse::Faces;
@@ -1058,10 +1060,14 @@ impl Editor {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
         let left = editor.clone();
+        let covered = self.costs.is_some();
         let ears = canvas(
             |_, _, _| (),
             move |_, _, window, _| {
                 window.paint_floor();
+                if covered {
+                    return;
+                }
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
                         let _ = editor.update(cx, |this, cx| {
@@ -1211,6 +1217,88 @@ impl Editor {
         if !beside.is_empty() {
             self.warn(beside.join(" ").into());
         }
+    }
+
+    fn editor_input(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        if self.costs.is_some() {
+            return root.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+                if e.keystroke.key == "escape" {
+                    this.close_costs();
+                    cx.notify();
+                }
+            }));
+        }
+        root.when(self.controls.entry.is_some(), |s| {
+            let (focus, typing) = (self.focus.clone(), Typing(cx.entity()));
+            let paint = move |_, (), window: &mut Window, cx: &mut gpui::App| {
+                window.handle_input(&focus, typing, cx);
+            };
+            let ear = canvas(|_, _, _| (), paint).absolute().size_0();
+            Self::typing_shortcuts(s, cx).child(ear)
+        })
+        .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
+            Self::library_shortcuts(s, cx)
+        })
+        .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
+        .on_action(cx.listener(Self::asked_to_write))
+        .on_mouse_move(cx.listener(Self::hover))
+        .on_mouse_up(MouseButton::Left, cx.listener(Self::finish))
+        .on_mouse_up(MouseButton::Right, cx.listener(Self::let_go_of_tile))
+        .on_mouse_up(MouseButton::Middle, cx.listener(Self::finish))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish))
+        .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
+        .child(Self::hands(cx))
+        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            this.press_key(&e.keystroke, e.is_held, cx);
+        }))
+        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            this.held_key.press(&e.keystroke, e.is_held, Instant::now());
+            this.act_at(this.pointer);
+            this.begin_step();
+            if e.keystroke.key != "escape" {
+                this.dismiss_remark(cx);
+            }
+        }))
+        .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
+            this.release_key(&e.keystroke, cx);
+            this.held_key.release(&e.keystroke, Instant::now());
+        }))
+        .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+            this.press_modifiers(e.modifiers, cx);
+            this.held_key.modify(e.modifiers);
+        }))
+        .capture_key_down(cx.listener(Self::authoring_key))
+        .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            if !this.canvas_focused(cx) && !this.has_opened() {
+                return;
+            }
+            if this.edit_key(e, window, cx)
+                || this.history_key(&e.keystroke, cx)
+                || this.canvas_key(&e.keystroke, window, cx)
+                || this.group_key(&e.keystroke, window.viewport_size())
+            {
+                cx.notify();
+                return;
+            }
+            match e.keystroke.key.as_str() {
+                "right"
+                    if this.worker.status.fault.is_none()
+                        && !this.held_key.repeats
+                        && !e.keystroke.modifiers.modified() =>
+                {
+                    this.worker.queue(Edit::Transport(playback::Command::Step));
+                }
+                "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
+                    this.worker.play_or_pause();
+                }
+                "backspace" | "delete" => this.delete(),
+                "escape" => this.escape(cx),
+                _ => return,
+            }
+            cx.notify();
+        }))
     }
 
     fn canvas_free(&self) -> bool {
@@ -1423,81 +1511,13 @@ impl Render for Editor {
             .relative()
             .size_full()
             .track_focus(&self.focus)
-            .when(self.controls.entry.is_some(), |s| {
-                let (focus, typing) = (self.focus.clone(), Typing(cx.entity()));
-                let paint = move |_, (), window: &mut Window, cx: &mut gpui::App| {
-                    window.handle_input(&focus, typing, cx);
-                };
-                let ear = canvas(|_, _, _| (), paint).absolute().size_0();
-                Self::typing_shortcuts(s, cx).child(ear)
-            })
-            .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
-                Self::library_shortcuts(s, cx)
-            })
-            .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
             .bg(rgb(palette::INK))
             .text_color(rgb(palette::CHALK))
             .text_size(px(14.))
-            .on_action(cx.listener(Self::asked_to_write))
-            .on_mouse_move(cx.listener(Self::hover))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::finish))
-            .on_mouse_up(MouseButton::Right, cx.listener(Self::let_go_of_tile))
-            .on_mouse_up(MouseButton::Middle, cx.listener(Self::finish))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish))
-            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
-            .child(Self::hands(cx))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                this.press_key(&e.keystroke, e.is_held, cx);
-            }))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                this.held_key.press(&e.keystroke, e.is_held, Instant::now());
-                this.act_at(this.pointer);
-                this.begin_step();
-                if e.keystroke.key != "escape" {
-                    this.dismiss_remark(cx);
-                }
-            }))
-            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
-                this.release_key(&e.keystroke, cx);
-                this.held_key.release(&e.keystroke, Instant::now());
-            }))
-            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
-                this.press_modifiers(e.modifiers, cx);
-                this.held_key.modify(e.modifiers);
-            }))
-            .capture_key_down(cx.listener(Self::authoring_key))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if !this.canvas_focused(cx) && !this.has_opened() {
-                    return;
-                }
-                if this.edit_key(e, window, cx)
-                    || this.history_key(&e.keystroke, cx)
-                    || this.canvas_key(&e.keystroke, window, cx)
-                    || this.group_key(&e.keystroke, window.viewport_size())
-                {
-                    cx.notify();
-                    return;
-                }
-                match e.keystroke.key.as_str() {
-                    "right"
-                        if this.worker.status.fault.is_none()
-                            && !this.held_key.repeats
-                            && !e.keystroke.modifiers.modified() =>
-                    {
-                        this.worker.queue(Edit::Transport(playback::Command::Step));
-                    }
-                    "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
-                        this.worker.play_or_pause();
-                    }
-                    "backspace" | "delete" => this.delete(),
-                    "escape" => this.escape(cx),
-                    _ => return,
-                }
-                cx.notify();
-            }))
+            .map(|s| self.editor_input(s, cx))
             .children(first)
             .child(workspace)
-            .when(!self.refused(), |s| {
+            .when(self.costs.is_none() && !self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
                 let port = !mechanical && due;
@@ -1530,6 +1550,7 @@ impl Render for Editor {
             .children(folding)
             .children(popup)
             .children(cover)
+            .children(self.show_costs(view, cx))
             .children(last)
             .map(|s| {
                 phases.built();

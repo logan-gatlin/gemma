@@ -37,6 +37,7 @@ pub struct Update {
 }
 
 pub enum Order {
+    Play(super::Play),
     Look(Box<dyn FnOnce(&mut gemma::LiveGraph) + Send>),
     Ask {
         name: String,
@@ -566,6 +567,7 @@ impl Lender {
                         .ferry
                         .introduce(&self.0.endpoint, self.0.own, session, peers)
                 }
+                Some(Word::Play(press)) => (self.0.tell)(Order::Play(press)),
                 Some(Word::Beat(beat)) => self.0.ferry.beat(beat),
                 _ => return false,
             }

@@ -141,7 +141,7 @@ fn centroid(points: impl ExactSizeIterator<Item = Spot>) -> Spot {
     sum.map(|v| v / count)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Viewport {
     size: Option<Size<Pixels>>,
     goal: Option<View>,
@@ -657,10 +657,17 @@ impl Layout {
 }
 
 impl Editor {
-    pub(super) fn follow_look(&mut self, opened: bool, cx: &mut Context<Self>) {
+    fn workspace_view(&mut self) -> Option<View> {
+        if self.visiting_cost() {
+            return self.look.seen.clone();
+        }
         let goal = self.destination();
         let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
-        let seen = viewport.seen(camera);
+        viewport.seen(camera)
+    }
+
+    pub(super) fn follow_look(&mut self, opened: bool, cx: &mut Context<Self>) {
+        let seen = self.workspace_view();
         if seen == self.look.seen {
             return;
         }
@@ -717,9 +724,7 @@ impl Editor {
     }
 
     pub(super) fn layout(&mut self) -> Layout {
-        let goal = self.destination();
-        let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
-        let view = viewport.seen(camera);
+        let view = self.workspace_view();
         let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, view);
         layout.exposure = self.exposure();
         layout
@@ -793,6 +798,7 @@ impl Editor {
     }
 
     pub(super) fn restore_layout(&mut self, mut layout: Layout, kept: bool) {
+        self.end_cost_results();
         self.saving = None;
         self.look.due = None;
         self.cables = Default::default();

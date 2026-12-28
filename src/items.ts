@@ -1,6 +1,6 @@
 import { mustMatch } from "../libraries/core/internal.ts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Draft, Effects, Everything, List, Lists, Memory, Outside, Packed, Pictures, Reading, Results, Run, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Draft, Effects, Everything, List, Lists, Memory, Outside, Packed, Pictures, Probe, Reading, Results, Run, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -38,6 +38,7 @@ interface Round {
 type Turn = readonly [at: number, count: number];
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "sameValue" | "emptyOutputs" | "admit" | "Handed" | "bundler"> {
+  readonly probe: Probe;
   readonly proofs: { holder(): { proofs?: Set<object> } | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
   readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold" | "enlist">;
   excuse(draft: Effects, error: unknown, clock: Clock | null): string | undefined;
@@ -227,7 +228,7 @@ export default (api: Surroundings) => {
   }
   function child(outer: Draft, runner: Step["runner"], at: number, columns?: Table<unknown[]>): Draft {
     return { at, columns, inputs: undefined, state: null, effects: undefined,
-      runner, scope: outer.scope, whole: outer.whole, outer, notes: outer.notes, ticking: outer.ticking, fresh: outer.fresh, again: outer.again, film: outer.film, required: outer.required, signal: outer.signal, waitLate: outer.waitLate, draining: outer.draining, using: outer.using, report: outer.report };
+      runner, scope: outer.scope, whole: outer.whole, outer, notes: outer.notes, ticking: outer.ticking, fresh: outer.fresh, play: outer.play, again: outer.again, film: outer.film, required: outer.required, signal: outer.signal, waitLate: outer.waitLate, draining: outer.draining, using: outer.using, report: outer.report };
   }
 
   function spread(step: Step, run: Run): Run {
@@ -548,9 +549,11 @@ export default (api: Surroundings) => {
       if (!count) return;
       [draft.runner, draft.inputs, runner.media.remembers] = [runner, inputs, !!runner.media.remembers];
       let made: ReturnType<NonNullable<typeof def.whole>>;
+      const start = api.probe.on ? api.probe.now() : 0;
       try {
         made = def.whole!(runner.hands.give(inputs, null));
       } finally {
+        if (start) api.probe.add("execute", step.id, start);
         runner.hands.close();
         draft.runner = undefined;
       }

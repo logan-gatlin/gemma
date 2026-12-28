@@ -11,7 +11,6 @@ use super::{
     *,
 };
 use crate::editor::{controls, display::Display, plan::Placed, ways};
-use gemma::profiler;
 use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
     WeakEntity,
@@ -245,14 +244,21 @@ impl Shown {
         if self.printed(setting) {
             return Some(());
         }
-        let known = |editor: &Editor, _: &App| editor.worker.snapshot.interfaces.contains_key(id);
-        let known = editor.read_with(cx, known).unwrap_or_default();
+        let known = |editor: &Editor, _: &App| {
+            editor
+                .worker
+                .snapshot
+                .interfaces
+                .contains_key(id)
+                .then_some(editor.worker.owner)
+        };
+        let owner = editor.read_with(cx, known).ok().flatten();
         let mut part = |proof: &mut Proof, cut: Cut<'_>| {
-            if !known {
+            let Some(owner) = owner else {
                 return proof.print.print().cloned();
-            }
+            };
             proof.show(setting, window, |size, scale, window| {
-                let _span = profiler::node_span("card: print", id);
+                let _span = owner.card_span("card: print", id);
                 Print::new(size, scale, window, cx, |cx| {
                     let card = editor.update(cx, |editor, cx| {
                         editor.at_scale(1., |editor| editor.card(id, cut, cx))
@@ -323,8 +329,12 @@ struct Live {
 impl Live {
     fn draw(&self, cx: &mut App) -> Div {
         let (id, size) = (&self.id, self.stand.size());
-        let build = profiler::node_span("card: build", id);
+        let mut owner = None;
         let card = self.editor.update(cx, |editor, cx| {
+            let build = editor.worker.owner.card_span("card: build", id);
+            if build.is_some() {
+                owner = Some(editor.worker.owner);
+            }
             let card = editor.card(id, Cut::Whole, cx);
             let at = editor.seen_at(id).expect("a card");
             let seat = editor.seat(editor.shown(id).expect("a card").bounds + at);
@@ -334,13 +344,12 @@ impl Live {
             }
             editor.targets(id, false).apply(card, places)
         });
-        drop(build);
         let paint = Rc::new(Cell::new(None));
-        let begin = profiler::recording().map(|_| {
+        let begin = owner.map(|owner| {
             let (paint, id) = (paint.clone(), id.clone());
             canvas(
                 |_, _, _| (),
-                move |_, _, _, _| paint.set(profiler::node_span("card: paint", &id)),
+                move |_, _, _, _| paint.set(owner.card_span("card: paint", &id)),
             )
             .absolute()
         });

@@ -77,6 +77,7 @@ enum Pass {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Deed {
+    pub play: Option<i64>,
     pub values: Values,
     #[serde(default)]
     pub free: Vec<String>,
@@ -1466,6 +1467,16 @@ impl LiveGraph {
         decode(self.engine.request(request).map_err(Error::Execution)?)
     }
 
+    pub fn play_press(&mut self, id: &str, value: i64) -> Result<(), Error> {
+        if self.runs(id) && self.interfaces().contains_key(id) {
+            self.engine
+                .request(json!(["playPress", id, value]))
+                .map_err(Error::Execution)?;
+            self.idle_requests = None;
+        }
+        Ok(())
+    }
+
     pub fn aim(
         &mut self,
         id: &str,
@@ -1619,6 +1630,10 @@ impl LiveGraph {
             .validation(overlay)
             .map_err(Error::Runtime)?;
         Engine::from_runtime(runtime).live(&Graph::default())
+    }
+
+    pub fn profile_as(&mut self, owner: gemma_shared::profiler::Owner) {
+        self.engine.runtime.profile_as(owner);
     }
 
     pub fn interrupt_handle(&self) -> Interrupt {

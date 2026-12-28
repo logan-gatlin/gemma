@@ -1,5 +1,5 @@
 use crate::common::{every_ms, node_file};
-use crate::patience::until;
+use crate::patience::{LONG, until};
 use gemma::{MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -36,6 +36,7 @@ fn what_is_near_has_a_small_distance() {
     let mut graph = engine.live(&graph).unwrap();
     let ids = ["photo", "one", "none"].map(Into::into);
     until(|| {
+        assert!(graph.settle(LONG).unwrap());
         let tick = graph.step().unwrap().tick.unwrap();
         graph.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
         !graph.results()["one"]["depthMap"].is_null()

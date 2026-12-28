@@ -2,7 +2,7 @@ import { light } from "../libraries/core/internal.ts";
 import type { Format, Kind, Mesh, Picture, Samples, Size, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Slot } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { About, Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Values, View, Watch } from "./types.ts";
+import type { About, Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Probe, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Values, View, Watch } from "./types.ts";
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
@@ -13,6 +13,7 @@ interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly
 interface Spot { handle: Picture; room: string; local: boolean; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2; readonly local: boolean }
 interface Surroundings {
+  readonly probe: Probe;
   forFace<T>(work: () => T): T;
   readonly lists: Lists; readonly buffers: Buffers; readonly about: About; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly isUnmade: Media["isUnmade"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
   readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
@@ -547,8 +548,12 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   const under = ({ handle, room }: Asked) => cards.get(handle)?.has(room.join());
-  const cardView = ({ handle, room, local }: Asked, wait: boolean) =>
-    local ? api.forFace(() => look(handle, room, wait, true)) : look(handle, room, wait, true);
+  function cardView({ handle, room, local }: Asked, wait: boolean) {
+    if (local) return api.forFace(() => look(handle, room, wait, true));
+    if (!api.probe.on || api.probe.preview) return look(handle, room, wait, true);
+    api.probe.preview = true;
+    try { return look(handle, room, wait, true); } finally { api.probe.preview = false; }
+  }
 
   function collect(place: Spot) {
     if (!place.asked) return;

@@ -555,7 +555,7 @@ fn a_cable_that_could_still_fit_is_let_through() {
         ),
         (
             "endless",
-            "inputs: { a: optional(any()) }, outputs() { while (typeOf('a')); return { v: number() }; }",
+            "inputs: { a: optional(any()) }, outputs() { while (typeOf('a')) Bun.sleepSync(1); return { v: number() }; }",
         ),
         ("shown", &format!("inputs: {{ x: texture() }}, {TOLD}")),
         ("flat", &format!("inputs: {{ x: vector(2) }}, {TOLD}")),
@@ -630,7 +630,7 @@ fn an_interrupted_trial_cannot_change_the_running_node() {
         inputs: { x: optional(any()) },
         outputs() {
             if (typeOf("x")) globalThis.tried = true;
-            while (typeOf("x")?.type === "boolean") {}
+            while (typeOf("x")?.type === "boolean") Bun.sleepSync(1);
             return { v: boolean() };
         },
         execute: () => ({ v: !!typeOf("x") || !!globalThis.tried })

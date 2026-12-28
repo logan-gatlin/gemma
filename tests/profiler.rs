@@ -1,6 +1,6 @@
 use crate::common::in_own_process;
 use gemma::{Engine, Graph, Presenter, profiler};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[tokio::test]
 async fn a_recording_tells_which_node_is_slow() {
@@ -34,9 +34,11 @@ async fn a_recording_tells_which_node_is_slow() {
     )
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
+    let owner = profiler::Owner::default();
+    live.profile_as(owner);
     let mut presenter = Presenter::default();
     presenter.windows = serde_json::json!({ "monitors": [], "open": {} });
-    let ids = ["a", "b", "c"].map(String::from);
+    let ids = ["a", "b", "c", "d"].map(String::from);
     let mut work = |ticks: usize| {
         live.advance_to(Duration::from_secs(60), ticks).unwrap();
         for _ in 0..2 {
@@ -44,13 +46,25 @@ async fn a_recording_tells_which_node_is_slow() {
         }
     };
     work(1);
+    let other = profiler::Owner::default();
+    let elsewhere = other.start().unwrap();
+    work(2);
+    assert!(
+        elsewhere
+            .finish()
+            .rows
+            .iter()
+            .all(|row| row.node.is_none() && !row.stage.starts_with("javascript: "))
+    );
 
     for ticks in [10, 5] {
-        let start = Instant::now();
-        profiler::start();
+        let session = owner.start().unwrap();
+        assert!(other.start().is_none());
+        assert!(other.active().is_none());
+        assert!(other.card_span("card: build", "a").is_none());
         work(ticks);
         let hang = profiler::span("hang");
-        let recording = profiler::finish(start.elapsed());
+        let recording = session.finish();
         drop(hang);
         work(3);
         let find = |stage: &str, node: Option<&str>| {
@@ -61,10 +75,26 @@ async fn a_recording_tells_which_node_is_slow() {
         let slow = find("execute", Some("a"));
         assert_eq!(slow.count, ticks as u64);
         assert!(slow.avg_ms >= 3. && slow.max_ms >= slow.avg_ms);
+        if let Some(cpu) = recording
+            .rows
+            .iter()
+            .find(|row| row.stage == "cpu" && row.node.as_deref() == Some("a"))
+        {
+            assert_eq!(cpu.count, slow.count);
+            assert!(cpu.total_ms < slow.total_ms);
+        }
         assert_eq!(find("execute", Some("b")).count, ticks as u64);
         let framed = find("execute", Some("c"));
-        assert_eq!(framed.count, ticks as u64 + 1);
-        assert!(framed.max_ms >= 3.);
+        assert_eq!(framed.count, ticks as u64);
+        let preview = find("preview", Some("c"));
+        assert_eq!(preview.count, 1);
+        assert!(preview.max_ms >= 3.);
+        assert!(
+            !recording
+                .rows
+                .iter()
+                .any(|row| row.node.as_deref() == Some("d") && row.stage == "preview")
+        );
         let read = find("execute", Some("d"));
         assert_eq!(read.count, 2 * ticks as u64);
         assert!(read.total_ms >= 3. * ticks as f64);
@@ -85,12 +115,11 @@ async fn a_recording_tells_which_node_is_slow() {
     live.register_at("far", far, None).unwrap();
     let graph: Graph = serde_json::from_str(r#"{"nodes":{"far":{"kind":"far"}}}"#).unwrap();
     live.update(&graph).unwrap();
-    let start = Instant::now();
-    profiler::start();
+    let session = owner.start().unwrap();
     live.step().unwrap();
     assert!(live.settle(Duration::from_secs(10)).unwrap());
     live.step().unwrap();
-    let mut rows = profiler::finish(start.elapsed()).rows;
+    let mut rows = session.finish().rows;
     rows.retain(|r| r.node.is_some());
     let [far] = &rows[..] else {
         panic!("more than one run in {rows:#?}")

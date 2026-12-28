@@ -506,7 +506,7 @@ export default (api: Shared & Values & Kinds) => {
     set last(value) { if (watch.node?.draft) (watch.node.draft.effects ??= {}).drawn = value; },
   };
 
-  const pictures: Pictures = make.pictures({ forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
+  const pictures: Pictures = make.pictures({ probe, forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
     forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,

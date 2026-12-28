@@ -9,11 +9,17 @@ use std::{
     io::{self, BufRead, BufReader, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{LazyLock, Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tempfile::NamedTempFile;
+
+static FRONT: LazyLock<Mutex<profiler::Owner>> = LazyLock::new(Mutex::default);
+
+pub fn focus(project: profiler::Owner) {
+    *FRONT.lock().unwrap() = project;
+}
 
 const PATIENCE: Duration = Duration::from_secs(3);
 
@@ -52,8 +58,9 @@ impl Connection {
     pub fn record(mut self, request: Request) -> Result<Report, String> {
         let wait = Duration::from_secs_f64(request.seconds) + 3 * PATIENCE;
         send(self.0.get_mut(), &request)
-            .and_then(|()| receive(&mut self.0, wait))
-            .map_err(|e| format!("The editor gave no answer: {e}"))
+            .and_then(|()| receive::<Option<Report>>(&mut self.0, wait))
+            .map_err(|e| format!("The editor gave no answer: {e}"))?
+            .ok_or_else(|| "The editor is already recording.".into())
     }
 }
 
@@ -126,19 +133,21 @@ fn answer(stream: TcpStream, word: u64, hello: &Hello, ask: &impl Fn(Ask)) -> io
     send(reader.get_mut(), hello)?;
     let Request { seconds } = receive(&mut reader, PATIENCE)?;
     let seconds = seconds.clamp(*SECONDS.start(), *SECONDS.end());
-    let start = Instant::now();
-    profiler::start();
+    let owner = *FRONT.lock().unwrap();
+    let Some(session) = owner.start() else {
+        return send(reader.get_mut(), &None::<Report>);
+    };
     ask(Ask::Watch);
     thread::sleep(Duration::from_secs_f64(seconds));
-    let recording = profiler::finish(start.elapsed());
+    let recording = session.finish();
     let (state, reply) = mpsc::channel();
-    ask(Ask::State(state));
+    ask(Ask::State(owner, state));
     let report = Report {
         editor: hello.clone(),
         recording,
         state: reply.recv_timeout(PATIENCE).ok(),
     };
-    send(reader.get_mut(), &report)
+    send(reader.get_mut(), &Some(report))
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ pub use goods::{Goods, READS, depot};
 pub use key::Key;
 pub use lead::{Buttons, Fleet, Home, Lamp, Plan, Step, part, place};
 pub use lend::{Lender, Order, Update};
+pub use wire::Play;
 
 pub fn group_identity() -> String {
     wire::hash(&key::random())
