@@ -8,7 +8,7 @@ export default node({
   </svg>`,
   accent: "#61e3c2",
   name: "Counter", description: "Count how often a signal turns on, until reset",
-  tags: ["add", "rise", "count", "reset", "increment", "tally", "clicks", "how many times", "presses"],
+  tags: ["add", "rise", "count", "pulse count", "reset", "increment", "tally", "clicks", "how many times", "presses"],
   inputs: {
     trigger: input(boolean(), null, "Adds one each time this turns on."),
     reset: input(optional(boolean()), false, "Goes back to 0 and stays there while this is on."),

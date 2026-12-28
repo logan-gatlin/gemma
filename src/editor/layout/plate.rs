@@ -77,6 +77,7 @@ impl Primitive {
         !self.anchors.is_empty()
             || self.port.is_some()
             || self.opens().is_some()
+            || self.words.is_some()
             || self.children.iter().any(|child| child.has_positions())
     }
 

@@ -5,6 +5,10 @@ import { warmUp } from "./develop.ts";
 
 const width = 266, height = 184, rim = 10, rail = height - 28;
 
+function playhead(time: number | null, length: number | null, loop: boolean | null) {
+  return wrapped(time !== null && loop && length && length > 0 ? time + 1e-9 : time, length, loop);
+}
+
 export default node({
   name: "Video", accent: "#7fb7e8",
   description: "The picture of a film at a time",
@@ -30,12 +34,12 @@ export default node({
       warmUp();
       return { image: null, ready: false, duration: null };
     }
-    const { seconds } = film, at = wrapped(momentOf(given), seconds, loop);
+    const { seconds } = film, at = playhead(momentOf(given), seconds, loop);
     const image = at === null ? null : film.show(at);
     return { image, ready: at !== null && film.ready(at), duration: seconds };
   },
   display({ file, time, loop }, { image, duration, ready, error }) {
-    const length = file && !error && duration, at = length ? wrapped(momentOf({ time }), length, loop) : null;
+    const length = file && !error && duration, at = length ? playhead(momentOf({ time }), length, loop) : null;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.show(image, 5, 5, width - 10, length ? rail - 10 : height - 10);

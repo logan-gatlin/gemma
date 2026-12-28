@@ -10,12 +10,12 @@ export default node({
   </svg>`,
   accent: "#61e3c2",
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
-  tags: ["capture", "latch", "sample", "freeze", "pause"],
+  tags: ["capture", "latch", "sample", "freeze", "pause", "tracking lost", "dropout", "last position", "missing value", "last known", "presence"],
   inputs: {
     value: input(union(any(), array(any())), null, "The value to follow and keep."),
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
-  outputs: () => ({ value: output(typeOf("value"), "The live value while open, else the last one.") }),
+  outputs: () => ({ value: output(typeOf("value"), "Empty until first opened, then the live value while open or the last one while closed.") }),
   execute: ({ value, open }, last) => ({ value: open ? value : last.value }),
   display({ value, open }, { value: kept }) {
     const wired = typeOf("value"), live = open === true && wired, gap = live ? 0 : 8;

@@ -2406,16 +2406,13 @@ impl Window {
                     })
                     .log_err();
 
-                // Keep presenting briefly after high-rate input to prevent display
-                // underclocking, but subject to the same power limits as redraws.
                 let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
                 let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
                 let has_demand_besides_animation = invalidator.is_dirty()
                     || force_render
                     || has_next_frame_callbacks
                     || request_frame_options.require_presentation
-                    || needs_present.get()
-                    || high_rate_input;
+                    || needs_present.get();
                 let has_frame_demand =
                     has_demand_besides_animation || scene_animation_interval.get().is_some();
 
@@ -2510,8 +2507,7 @@ impl Window {
                 let should_draw = invalidator.is_dirty() || force_render;
                 let needs_present = request_frame_options.require_presentation
                     || needs_present.get()
-                    || scene_animation_interval.get().is_some()
-                    || high_rate_input;
+                    || scene_animation_interval.get().is_some();
                 if should_draw {
                     measure("frame duration", || {
                         handle
@@ -5691,6 +5687,12 @@ impl Window {
         });
     }
 
+    pub fn set_canvas(&mut self, origin: Point<Pixels>, zoom: f32) {
+        let scale = self.scale_factor();
+        self.next_frame.scene.canvas_scale = zoom * scale;
+        self.next_frame.scene.canvas_origin = origin.map(|v| (v.0 * scale).round() as i32);
+    }
+
     pub fn places_stencils(&self) -> bool {
         self.free_size && self.sprite_atlas.places_stencils() && !self.next_frame.scene.grows()
     }
@@ -5709,7 +5711,7 @@ impl Window {
         let mask = self.snapped_content_mask().bounds;
         let place = |at: Point<Pixels>| at.map(|v| v * scale) + corner;
         let reach = Bounds::from_corners(place(reach.origin), place(reach.bottom_right()));
-        let corner = corner.map(|v| v.0 * scale_factor);
+        let corner = corner.map(|v| (v.0 * scale_factor * 1024.).round() / 1024.);
         let whole = corner.map(f32::floor);
         let scale = scale * scale_factor;
         let pose = Pose {
@@ -6573,7 +6575,7 @@ impl Window {
                 .map(|value| ScaledPixels(value.0 as f32 / finer)),
         };
         let final_bounds = if self.free_size {
-            svg_bounds
+            svg_bounds.map_origin(|v| ScaledPixels((v.0 * 256.).round() / 256.))
         } else {
             svg_bounds
                 .map_origin(|value| ScaledPixels(round_half_toward_zero(value.0)))

@@ -762,11 +762,16 @@ export default (api: Surroundings) => {
     return face && sets && { clock: face.clock, cache: face.cache, sets };
   }
   const pathOf = (path: string) => toolkit.readPath(path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
-  function handed(step: Step, name: string, values: Hand, screen: Screen | null) {
+  function heldHand(step: Step, name: string, { cache, clock }: { cache: Seen; clock: Clock }) {
+    const layout = step.layout, sets = layout?.hands.get(name.slice(0, name.lastIndexOf(" ") + 1) + layout.serial);
+    if (!sets || !Object.keys(sets).length || Reflect.has(sets, Symbol.for("gemma.play"))) fail(step.id, "no matching control");
+    return { sets, cache, clock };
+  }
+  function handed(step: Step, name: string, values: Hand, screen: Screen | null, ahead?: { cache: Seen; clock: Clock }) {
     const { id, groups, wired } = step, { begin, gesture, x, y, dx, dy, fine, zoom, shift = false, held = true, text, pixels, rules } = values, pulling = gesture === "drag", grip = id + " " + name;
     let own = pulls.get(grip);
     if (begin || !pulling || !own) {
-      const face = offeredHand(step, name, screen);
+      const face = ahead ? heldHand(step, name, ahead) : offeredHand(step, name, screen);
       if (!face) return {};
       own = { id, ...face, start: step.config, from: { x, y }, grown: {}, base: own?.number };
       if (pulling) pulls.set(grip, own);
@@ -941,7 +946,8 @@ export default (api: Surroundings) => {
     const { inputs = {} } = cache;
     let step = held;
     for (const [name, event] of steps) {
-      const { displayTimeout, past } = step, next = withSettings(step, name === null ? event : act(step, name, event, clock)) ?? fail(id, "the setting changes its ports");
+      const changes = name === null ? event : name.startsWith("$gemma.hand ") ? handed(step, name, event, null, { cache, clock }) : act(step, name, event, clock);
+      const { displayTimeout, past } = step, next = withSettings(step, changes) ?? fail(id, "the setting changes its ports");
       if (next !== step && step !== taken) Object.assign(next, { displayTimeout, past });
       held = step = next;
     }

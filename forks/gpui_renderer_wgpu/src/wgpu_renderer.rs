@@ -393,6 +393,12 @@ enum RendererState {
     Released,
 }
 
+pub enum DrawStatus {
+    Presented,
+    Unchanged,
+    Failed,
+}
+
 pub struct WgpuRenderer {
     /// Shared GPU context for device recovery coordination (unused on WASM).
     #[allow(dead_code)]
@@ -600,7 +606,8 @@ impl WgpuRenderer {
 
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | (surface_caps.usages & wgpu::TextureUsages::COPY_DST),
+                | (surface_caps.usages
+                    & (wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC)),
             format: surface_format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
@@ -1249,6 +1256,10 @@ impl WgpuRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) -> bool {
+        matches!(self.draw_frame(scene, true), DrawStatus::Presented)
+    }
+
+    pub fn draw_frame(&mut self, scene: &Scene, force: bool) -> DrawStatus {
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
             if matches!(self.state, RendererState::Ready { .. }) {
@@ -1257,7 +1268,7 @@ impl WgpuRenderer {
                 );
                 self.unconfigure_surface();
             }
-            return false;
+            return DrawStatus::Failed;
         }
 
         // Bail out early if the surface has been unconfigured (e.g. during
@@ -1265,7 +1276,7 @@ impl WgpuRenderer {
         // a texture from an unconfigured surface can block indefinitely on
         // some drivers (Adreno).
         let RendererState::Ready { surface, core } = &mut self.state else {
-            return false;
+            return DrawStatus::Failed;
         };
 
         if let Some(error) = self.last_surface_error.take().or_else(|| {
@@ -1286,14 +1297,28 @@ impl WgpuRenderer {
                 self.atlas.clear();
                 self.needs_redraw = true;
                 self.failed_frame_count = 0;
-                return false;
+                return DrawStatus::Failed;
             }
         } else {
             self.failed_frame_count = 0;
         }
 
+        let force = force || self.surface_changed;
+        #[cfg(not(target_family = "wasm"))]
+        let capture = eye::looks();
+        #[cfg(not(target_family = "wasm"))]
+        let force = force || capture;
         if std::mem::take(&mut self.surface_changed) {
             surface.configure(&core.resources.device, &self.surface_config);
+        }
+        let comparison = if force {
+            None
+        } else {
+            core.retained
+                .compare(&core.atlas, scene, &self.surface_config)
+        };
+        if comparison.as_ref().is_some_and(|c| c.unchanged) {
+            return DrawStatus::Unchanged;
         }
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -1301,18 +1326,18 @@ impl WgpuRenderer {
                 // Textures must be destroyed before the surface can be reconfigured.
                 drop(frame);
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                return DrawStatus::Failed;
             }
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                return DrawStatus::Failed;
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return false;
+                return DrawStatus::Failed;
             }
             wgpu::CurrentSurfaceTexture::Validation => {
                 self.last_surface_error = Some("Surface texture validation error".to_string());
-                return false;
+                return DrawStatus::Failed;
             }
         };
 
@@ -1325,15 +1350,20 @@ impl WgpuRenderer {
         let frame_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        if let Err(error) =
-            core.render_frame(scene, &frame_view, size, wgpu::Color::TRANSPARENT, None)
-        {
+        if let Err(error) = core.render_frame(
+            scene,
+            &frame_view,
+            size,
+            wgpu::Color::TRANSPARENT,
+            None,
+            comparison,
+        ) {
             log::error!("{error:#}");
-            return false;
+            return DrawStatus::Failed;
         }
 
         #[cfg(not(target_family = "wasm"))]
-        if eye::looks() {
+        if capture {
             match core.picture(scene, size, self.surface_config.format) {
                 Ok(exposure) => eye::see(exposure),
                 Err(error) => log::error!("{error:#}"),
@@ -1352,7 +1382,7 @@ impl WgpuRenderer {
         if core.atlas.take_dropped_textures() {
             core.atlas.schedule_reclaim_poll();
         }
-        true
+        DrawStatus::Presented
     }
 }
 
@@ -1600,7 +1630,7 @@ impl WgpuRendererCore {
                 texture_binding_view_dimension: None,
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_frame(scene, &view, size, wgpu::Color::TRANSPARENT, None)?;
+        self.render_frame(scene, &view, size, wgpu::Color::TRANSPARENT, None, None)?;
         self.expose(&texture)
     }
 
@@ -1611,6 +1641,7 @@ impl WgpuRendererCore {
         size: Size<DevicePixels>,
         clear_color: wgpu::Color,
         queries: Option<&mut (dyn FrameQueries + 'static)>,
+        comparison: Option<crate::damage::Comparison>,
     ) -> Result<()> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
@@ -1638,7 +1669,7 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&gamma_params),
         );
 
-        self.record_frame(scene, target_view, size, clear_color, queries)
+        self.record_frame(scene, target_view, size, clear_color, queries, comparison)
             .inspect_err(|_| {
                 self.retained = Default::default();
                 // Queue writes are staged before encoding; flush them even if the frame fails.
@@ -1656,11 +1687,17 @@ impl WgpuRendererCore {
         size: Size<DevicePixels>,
         clear_color: wgpu::Color,
         mut queries: Option<&mut (dyn FrameQueries + 'static)>,
+        comparison: Option<crate::damage::Comparison>,
     ) -> Result<()> {
         let target = frame_view.texture();
         let repaint = self.resources.posing.as_ref().and_then(|_| {
-            self.retained
-                .prepare(&self.resources.device, &self.atlas, scene, target)
+            self.retained.prepare(
+                &self.resources.device,
+                &self.atlas,
+                scene,
+                target,
+                comparison,
+            )
         });
         let changes = repaint.as_ref().and_then(|frame| frame.changes.as_ref());
         let stacks = changes.map_or(&scene.stacks, |changes| &changes.stacks);
@@ -1705,6 +1742,9 @@ impl WgpuRendererCore {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("main_encoder"),
                 });
+        let shifted = repaint
+            .as_ref()
+            .is_some_and(|frame| frame.shift(&mut encoder, target));
         let resources = self.resources();
         if let (Some(posing), Some(posed)) = (&resources.posing, &posed) {
             posing.pose(&resources.device, &mut encoder, posed);
@@ -1717,7 +1757,11 @@ impl WgpuRendererCore {
                     .as_deref_mut()
                     .and_then(|queries| queries.timestamp_writes()),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: kept.unwrap_or(frame_view),
+                    view: if shifted {
+                        frame_view
+                    } else {
+                        kept.unwrap_or(frame_view)
+                    },
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: if changes.is_some() {
@@ -1827,11 +1871,14 @@ impl WgpuRendererCore {
         }
 
         if let Some(view) = kept {
-            encoder.copy_texture_to_texture(
-                view.texture().as_image_copy(),
-                target.as_image_copy(),
-                target.size(),
-            );
+            let source = view.texture().as_image_copy();
+            let screen = target.as_image_copy();
+            let (from, to) = if shifted {
+                (screen, source)
+            } else {
+                (source, screen)
+            };
+            encoder.copy_texture_to_texture(from, to, target.size());
         }
         self.resources()
             .queue
@@ -2938,7 +2985,7 @@ impl WgpuHeadlessRenderer {
         };
         let result = self
             .core
-            .render_frame(scene, &view, size, wgpu::Color::BLACK, queries);
+            .render_frame(scene, &view, size, wgpu::Color::BLACK, queries, None);
         #[cfg(feature = "bench-support")]
         if result.is_err() && recorded_frame {
             if let Some(profiler) = &mut self.gpu_frame_profiler {

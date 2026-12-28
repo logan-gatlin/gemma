@@ -649,28 +649,33 @@ mod tests {
     }
 
     #[test]
-    fn the_first_quarter_of_shipped_demos_are_valid_graphs() {
+    fn the_first_fifth_of_shipped_demos_are_valid_graphs() {
         check_demos(0);
     }
 
     #[test]
-    fn the_second_quarter_of_shipped_demos_are_valid_graphs() {
+    fn the_second_fifth_of_shipped_demos_are_valid_graphs() {
         check_demos(1);
     }
 
     #[test]
-    fn the_third_quarter_of_shipped_demos_are_valid_graphs() {
+    fn the_third_fifth_of_shipped_demos_are_valid_graphs() {
         check_demos(2);
     }
 
     #[test]
-    fn the_last_quarter_of_shipped_demos_are_valid_graphs() {
+    fn the_fourth_fifth_of_shipped_demos_are_valid_graphs() {
         check_demos(3);
+    }
+
+    #[test]
+    fn the_last_fifth_of_shipped_demos_are_valid_graphs() {
+        check_demos(4);
     }
 
     fn check_demos(first: usize) {
         let showcase = showcase();
-        let demos = part(showcase.demos(), first, 4).map(|film| {
+        let demos = part(showcase.demos(), first, 5).map(|film| {
             let demo = demos::read(&film);
             let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
             (film.file, graph)

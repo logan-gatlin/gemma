@@ -136,7 +136,7 @@ export default node({
     image: input(texture(), null, "The picture to search for bright areas."),
     smallest: input(number({ min: 0, unit: "px" }), 20, "How wide an area must be to count, in pixels."),
   },
-  outputs: { blobs: output(points(blob, "blob"), "The place, size and number of each area.") },
+  outputs: { blobs: output(points(blob, "blob"), "Use Pick to read position, size or id for each area.") },
   execute({ image, smallest }, last) {
     foresee(() => keysOf(drawings).map(code));
     if (!image || smallest === null) return null;

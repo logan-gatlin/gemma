@@ -22,4 +22,4 @@ pub use wgpu_context::*;
 pub use wgpu_renderer::WgpuHeadlessRenderer;
 #[cfg(not(target_family = "wasm"))]
 pub use wgpu_renderer::Canvas;
-pub use wgpu_renderer::{GpuContext, RenderingParameters, WgpuRenderer, WgpuSurfaceConfig};
+pub use wgpu_renderer::{DrawStatus, GpuContext, RenderingParameters, WgpuRenderer, WgpuSurfaceConfig};

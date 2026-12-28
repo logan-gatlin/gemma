@@ -1,0 +1,41 @@
+{
+  "main": "view",
+  "film": { "seconds": 2, "from": 2, "opens": 1.1 },
+  "nodes": {
+    "view": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Playback Clock;\ninput elapsed: f32;\ninput flash: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let x = 120 + 780 * fract(elapsed / 2);\n  var c = navy;\n  for (var i = 0; i < 6; i++) {\n    let left = 120 + 130 * f32(i);\n    c = over(c, mix(blue, cream, flash), box(p, vec2f(left + 4, 190), vec2f(left + 126, 345), 14));\n    let place = vec2f(left + 65, 268);\n    c = over(c, navy, ball(p, place, 38));\n    c = over(c, yellow, ball(p, place + vec2f(0, 18 * cos(f32(i) * 1.0472)), 14));\n  }\n  let bar = clamp(round((p.x - 128) / 16), 0, 48);\n  let h = 12 + 57 * abs(sin(bar * 0.35) * cos(bar * 0.8));\n  c = over(c, mint, pill(p, vec2f(128 + bar * 16, 438 - h), vec2f(128 + bar * 16, 438 + h), 5));\n  c = over(c, coral, pill(p, vec2f(x, 125), vec2f(x, 535), 9));\n  c = over(c, coral, ball(p, vec2f(x, 125), 28));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n\nconst mint = vec3f(0.22, 0.72, 0.62);\n",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": { "elapsed": "play.Seconds", "flash": "flash.result" }
+    },
+    "play": {
+      "name": "Playback Clock",
+      "inputs": { "Run": "run.on", "Restart": null, "Duration": "length.value" },
+      "outputs": { "Seconds": "play-elapsed.result", "End": "play-end.result" },
+      "nodes": {
+        "play-run": { "kind": "@gemma/basics#number", "settings": {"value": 1} },
+        "play-rate": { "kind": "@gemma/signals#switch", "settings": {"case0": 0}, "inputs": {"index": "in.Run", "case1": "play-run.value"} },
+        "play-sample": { "kind": "@gemma/signals#sample", "inputs": {"value": "play-time.total", "trigger": "in.Restart"} },
+        "play-origin": { "kind": "@gemma/signals#switch", "settings": {"case1": 0}, "inputs": {"case0": "play-sample.stored"} },
+        "play-start": { "kind": "@gemma/signals#rising-edge", "settings": {"hold": 0}, "inputs": {"trigger": "in.Restart"} },
+        "play-time": { "kind": "@gemma/motion#accumulate", "inputs": {"rate": "play-rate.selected"} },
+        "play-elapsed": { "kind": "@gemma/math#math", "settings": {"op": "Subtract"}, "inputs": {"a": "play-time.total", "b": "play-origin.selected"} },
+        "play-rounded": { "kind": "@gemma/math#math", "settings": {"op": "Add", "b": 1e-09}, "inputs": {"a": "play-elapsed.result"} },
+        "play-length": { "kind": "@gemma/math#math", "settings": {"op": "Max", "b": 0}, "inputs": {"a": "in.Duration"} },
+        "play-laps": { "kind": "@gemma/math#range", "inputs": {"value": "play-rounded.result", "high": "play-length.result"} },
+        "play-whole": { "kind": "@gemma/math#math", "settings": {"op": "Floor"}, "inputs": {"a": "play-laps.progress"} },
+        "play-crossed": { "kind": "@gemma/signals#changed", "settings": {"hold": 0}, "inputs": {"value": "play-whole.result"} },
+        "play-resize": { "kind": "@gemma/signals#changed", "settings": {"hold": 0}, "inputs": {"value": "play-length.result"} },
+        "play-skip": { "kind": "@gemma/math#logic", "settings": {"op": "OR"}, "inputs": {"a": "play-start.pulse", "b": "play-resize.pulse"} },
+        "play-steady": { "kind": "@gemma/math#logic", "settings": {"op": "NOT"}, "inputs": {"a": "play-skip.result"} },
+        "play-end": { "kind": "@gemma/math#logic", "settings": {"op": "AND"}, "inputs": {"a": "play-crossed.pulse", "b": "play-steady.result"} }
+      }
+    },
+    "run": { "kind": "@gemma/basics#toggle", "settings": {"on": true} },
+    "length": { "kind": "@gemma/basics#number", "settings": {"value": 2} },
+    "flash": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0, "fall": 0.8}, "inputs": {"value": "play.End"} }
+  }
+}

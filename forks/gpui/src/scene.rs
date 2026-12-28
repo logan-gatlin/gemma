@@ -69,6 +69,8 @@ pub struct Scene {
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
     pub stacks: Vec<PlacedStack>,
+    pub canvas_origin: Point<i32>,
+    pub canvas_scale: f32,
     claimed: Option<DrawOrder>,
     fixed: Option<DrawOrder>,
     placing: Option<Placing>,
@@ -126,6 +128,8 @@ impl Scene {
         self.native_views.clear();
         self.animations.clear();
         self.stacks.clear();
+        self.canvas_origin = Default::default();
+        self.canvas_scale = 0.;
         self.claimed = None;
         self.fixed = None;
         self.placing = None;

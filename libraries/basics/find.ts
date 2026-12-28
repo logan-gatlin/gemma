@@ -22,7 +22,7 @@ export default node({
   </svg>`,
   inputs: {
     list: input(array(any()), null, "The list to search."),
-    value: input(any(), null, "The value to look for."),
+    value: input(any(), null, "Wire the value to find from Text or Number because this input ignores project settings."),
   },
   outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ list, value }) => ({ index: find(list, value) }),

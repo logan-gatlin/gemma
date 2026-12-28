@@ -845,10 +845,6 @@ impl Editor {
                 let ids = changed.map(|(id, _)| id).chain(checked);
                 return Change::Cards(ids.cloned().collect());
             }
-            Reply::Ahead(face) => {
-                let ids = face.displays.iter().flat_map(|displays| displays.keys());
-                return Change::Cards(ids.cloned().collect());
-            }
             _ => return Change::All,
         };
         let mut faces = HashSet::new();
@@ -905,11 +901,14 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
         }
-        if let Reply::Ahead(face) = &reply
-            && !self.worker.leads(face)
-        {
-            let _ = self.worker.receive(reply);
-            return Change::Nothing;
+        if let Reply::Ahead(face) = reply {
+            let mut cards = self.worker.receive_ahead(face);
+            if cards.is_empty() {
+                return Change::Still;
+            }
+            cards.extend(self.showing(&cards));
+            self.meet_entry();
+            return Change::Cards(cards);
         }
         if self.inspection.is_some() {
             match &reply {
@@ -1093,7 +1092,6 @@ impl Editor {
         let updates = match &reply {
             Reply::Edited(Edited { faces, .. }) => Some(faces),
             Reply::Ui { displays, .. } => Some(displays),
-            Reply::Ahead(face) => face.displays.as_ref(),
             _ => None,
         };
         let mut retitled = matches!(reply, Reply::Edited(_));
@@ -1101,20 +1099,19 @@ impl Editor {
             Reply::Edited(Edited {
                 snapshot,
                 checked,
-                idle,
                 library: None,
                 layout: None,
                 ..
             }) if !checked.is_empty() => {
                 retitled = false;
-                changed.extend(checked.iter().filter(|_| !idle).cloned());
                 for (id, spec) in &snapshot.interfaces {
                     let old = self.worker.snapshot.interfaces.get(id);
                     if old.is_some_and(|old| Arc::ptr_eq(old, spec)) {
                         continue;
                     }
                     if old.is_none_or(|old| {
-                        old.title("") != spec.title("")
+                        old.labels != spec.labels
+                            || old.vacant != spec.vacant
                             || !old.inputs.keys().eq(spec.inputs.keys())
                             || !old.outputs.keys().eq(spec.outputs.keys())
                             || old.groups != spec.groups
@@ -1895,6 +1892,7 @@ impl Editor {
             && !self.on_player(self.pointer, cx)
         {
             if let Some((_, socket)) = self.node_at(self.pointer) {
+                self.worker.prepare_drag();
                 port = socket;
             } else {
                 wire = self.wire_at(self.pointer).cloned();

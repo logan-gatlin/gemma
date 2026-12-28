@@ -1,0 +1,28 @@
+{
+  "main": "view",
+  "film": { "seconds": 2, "from": 2, "opens": 0.59 },
+  "nodes": {
+    "view": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Ease Home;\ninput seen: bool;\ninput pos: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let a = vec2f(230, 340);\n  let b = vec2f(790, 340);\n  var c = cream;\n  c = over(c, navy, pill(p, a, b, 6));\n  c = over(c, navy, abs(ball(p, a, 104)) - 9);\n  if (seen) {\n    for (var i = 0; i < 4; i++) {\n      let d = vec2f(select(-1., 1., i % 2 == 1), select(-1., 1., i >= 2));\n      c = over(c, blue, pill(p, b + 110 * d, b + vec2f(52, 110) * d, 12));\n      c = over(c, blue, pill(p, b + 110 * d, b + vec2f(110, 52) * d, 12));\n    }\n  }\n  c = over(c, coral, ball(p, mix(a, b, pos), 78));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": { "seen": "seen.result", "pos": "home.Value" }
+    },
+    "home": {
+      "name": "Ease Home",
+      "inputs": { "Present": "seen.result", "Home": "base.value", "Value": "live.value" },
+      "outputs": { "Value": "home-follow.result" },
+      "nodes": {
+        "home-target": { "kind": "@gemma/signals#switch", "inputs": {"index": "in.Present", "case0": "in.Home", "case1": "in.Value"} },
+        "home-follow": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0.6, "fall": 0.6}, "inputs": {"value": "home-target.selected"} }
+      }
+    },
+    "base": { "kind": "@gemma/basics#number", "settings": {"value": 0} },
+    "live": { "kind": "@gemma/basics#number", "settings": {"value": 1} },
+    "osc": { "kind": "@gemma/motion#oscillator" },
+    "seen": { "kind": "@gemma/math#compare", "settings": {"b": 0.5}, "inputs": {"a": "osc.value"} }
+  }
+}

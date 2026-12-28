@@ -1,0 +1,23 @@
+{
+  "source": "122d018c79724b409d30ed2bac0c1721",
+  "main": "hit",
+  "description": "Pulse on a sudden rise in bass. Quiet hits or hits close together can be missed. Open to change the frequency band",
+  "tags": ["kick", "snare", "drum", "bass", "attack", "transient", "onset", "audio reactive", "trigger", "beat detection", "flash", "percussion", "band", "level"],
+  "nodes": {
+    "hit": {
+      "name": "Hear a Hit",
+      "at": [0, 0],
+      "inputs": { "Sound": null },
+      "outputs": { "Hit": "hit-attack.pulse" },
+      "ends": [[-480, 220], [2830, 120]],
+      "nodes": {
+        "hit-listen": { "kind": "@gemma/sound#sound-level", "at": [0, 0], "settings": {"low": 40, "high": 180}, "inputs": {"sound": "in.Sound"} },
+        "hit-recent": { "kind": "@gemma/motion#smooth", "at": [460, 420], "settings": {"rise": 0.08, "fall": 0.05}, "inputs": {"value": "hit-listen.level"} },
+        "hit-threshold": { "kind": "@gemma/math#math", "at": [920, 420], "settings": {"op": "Add", "b": 0.18}, "inputs": {"a": "hit-recent.result"} },
+        "hit-minimum": { "kind": "@gemma/math#math", "at": [1380, 420], "settings": {"op": "Max", "b": 0.33}, "inputs": {"a": "hit-threshold.result"} },
+        "hit-louder": { "kind": "@gemma/math#compare", "at": [1840, 0], "inputs": {"a": "hit-listen.level", "b": "hit-minimum.result"} },
+        "hit-attack": { "kind": "@gemma/signals#rising-edge", "at": [2300, 0], "settings": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@ interface Memory { readonly pulse?: Pulse | null; readonly source?: Source | nul
 export default node({
   name: "Find Tempo", accent: "#f0a35e",
   description: "Hear how fast music goes and when each beat falls",
-  tags: ["bpm", "beat", "tempo", "beat detection", "music", "rhythm", "sync", "kick", "dance", "dj", "audio reactive", "metronome", "tap", "follow", "pulse", "analyze"],
+  tags: ["bpm", "beat", "tempo", "beat detection", "music", "rhythm", "sync", "dance", "dj", "audio reactive", "metronome", "tap", "follow", "pulse", "analyze"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="7.6" cy="9.8" r="6"/><circle cx="7.6" cy="9.8" r="1.2" fill="currentColor" stroke="none"/><path d="M15.8 2.2v6.6l-4 3.4"/>
   </svg>`,

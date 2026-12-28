@@ -121,9 +121,11 @@ impl Primitive {
             && self.holds == other.holds
             && self.rides == other.rides
             && self.opens() == other.opens()
+            && self.words == other.words
             && self.style.same_layout(&other.style)
             && (self.style.fixed() && ![self, other].into_iter().any(has_positions)
                 || self.text == other.text
+                    && (self.text.is_none() || self.edit.is_some() == other.edit.is_some())
                     && self.children.len() == other.children.len()
                     && (self.children.iter())
                         .zip(&other.children)
@@ -941,6 +943,20 @@ mod tests {
             assert_eq!(text.font_size, Some(px(13. * scale).into()));
             assert_eq!(text.line_height, Some(relative(1.5)));
         }
+    }
+
+    #[test]
+    fn editable_text_measures_on_one_line() {
+        let plain = Primitive {
+            text: Some("A\nB".into()),
+            ..Default::default()
+        };
+        let edited = Primitive {
+            edit: Some(serde_json::from_value(json!({"binding":"at","text":"A\nB"})).unwrap()),
+            ..plain.clone()
+        };
+        assert!(!plain.same_layout(&edited));
+        assert!(!edited.same_layout(&plain));
     }
 
     #[test]

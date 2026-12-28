@@ -11,7 +11,7 @@ export default node({
     <path d="M2.5 3.5h13M5.5 14.5h7M2.5 3.5l3 11M15.5 3.5l-3 11"/>
   </svg>`,
   inputs: {
-    value: input(number(), null, "The number to place between the two ends."),
+    value: input(number(), null, "Wire the value from Number because this input ignores project settings."),
     low: input(number(), 0, "The number that gives 0."),
     high: input(number(), 100, "The number that gives 1."),
   },

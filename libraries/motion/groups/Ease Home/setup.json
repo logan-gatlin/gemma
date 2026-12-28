@@ -1,0 +1,22 @@
+{
+  "source": "abdcb7ce5fa74db4b2e417f3b1526883",
+  "main": "home",
+  "description": "Follow a number or vector smoothly. When Present turns off, glide back to Home. For a frozen position use Hold",
+  "tags": ["tracking", "lost tracking", "dropout", "missing", "default", "reset", "return to center", "person", "blob", "hand", "presence", "absence", "fallback", "sensor", "lose", "position"],
+  "nodes": {
+    "home": {
+      "name": "Ease Home",
+      "at": [0, 0],
+      "inputs": { "Present": "present.on", "Home": "base.value", "Value": "live.value" },
+      "outputs": { "Value": "home-follow.result" },
+      "ends": [[-480, 220], [970, 150]],
+      "nodes": {
+        "home-target": { "kind": "@gemma/signals#switch", "at": [0, 0], "inputs": {"index": "in.Present", "case0": "in.Home", "case1": "in.Value"} },
+        "home-follow": { "kind": "@gemma/motion#smooth", "at": [460, 0], "settings": {"rise": 0.6, "fall": 0.6}, "inputs": {"value": "home-target.selected"} }
+      }
+    },
+    "present": { "kind": "@gemma/basics#toggle", "at": [-460, 0], "settings": {"on": true} },
+    "base": { "kind": "@gemma/basics#number", "at": [-460, 336], "settings": {"value": 0} },
+    "live": { "kind": "@gemma/basics#number", "at": [-460, 609], "settings": {"value": 1} }
+  }
+}

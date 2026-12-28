@@ -1,0 +1,30 @@
+{
+  "main": "view",
+  "film": { "seconds": 4, "opens": 0.5 },
+  "nodes": {
+    "view": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Shuffle;\ninput order: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  for (var i = 0; i < orderCount; i++) {\n    let a = vec2f(150 + 180 * order[i], 146);\n    let b = vec2f(150 + 180 * f32(i), 534);\n    c = over(c, hue(order[i]), pill(p, a, b, 11));\n  }\n  for (var i = 0; i < orderCount; i++) {\n    let x = 150 + 180 * f32(i);\n    c = over(c, hue(f32(i)), ball(p, vec2f(x, 146), 64));\n    c = over(c, hue(order[i]), ball(p, vec2f(x, 534), 64));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n\nconst mint = vec3f(0.22, 0.72, 0.62);\nfn hue(n: f32) -> vec3f {\n  return array(coral, yellow, mint, blue, vec3f(0.75, 0.38, 0.58))[clamp(i32(n), 0, 4)];\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": { "order": "shuffle.Shuffled" }
+    },
+    "shuffle": {
+      "name": "Shuffle",
+      "inputs": { "List": "series.numbers", "Seed": "loop.result" },
+      "outputs": { "Shuffled": "shuffle-sort.sorted", "Order": "shuffle-sort.order" },
+      "nodes": {
+        "shuffle-empty": { "kind": "@gemma/math#equals", "inputs": {"a": "in.List"} },
+        "shuffle-slots": { "kind": "@gemma/basics#total", "settings": {"way": "Count"}, "inputs": {"list": "shuffle-empty.result"} },
+        "shuffle-keys": { "kind": "@gemma/motion#noise", "inputs": {"place": "shuffle-slots.soFar", "seed": "in.Seed"} },
+        "shuffle-sort": { "kind": "@gemma/basics#sort", "inputs": {"list": "in.List", "by": "shuffle-keys.value"} }
+      }
+    },
+    "loop": { "kind": "@gemma/math#math", "settings": {"op": "Mod", "b": 4}, "inputs": {"a": "count.total"} },
+    "series": { "kind": "@gemma/basics#number-series", "settings": {"count": 5, "to": 4} },
+    "beat": { "kind": "@gemma/motion#steps", "settings": {"pads": [false, false, true, false, false, false, false, false, false, false, true, false, false, false, false, false]} },
+    "count": { "kind": "@gemma/signals#counter", "inputs": {"trigger": "beat.on"} }
+  }
+}

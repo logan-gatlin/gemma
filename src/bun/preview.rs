@@ -712,12 +712,18 @@ impl Basis {
         true
     }
 
+    pub fn setup(&self) -> Option<Self> {
+        Some(Self {
+            origin: Some(self.origin.clone()?),
+            ..Self::default()
+        })
+    }
+
     pub fn only(&self, id: &str) -> Option<Self> {
         let row = self.rows.get(id)?.clone();
         Some(Self {
-            origin: self.origin.clone(),
             rows: HashMap::from([(id.to_owned(), row)]),
-            ..Self::default()
+            ..self.setup()?
         })
     }
 
@@ -872,6 +878,12 @@ struct Share<'a> {
 }
 
 impl Presenter {
+    pub fn prepare(&mut self, basis: Basis) -> Result<(), String> {
+        let snapshot = basis.snapshot().ok_or("No frame to start from")?;
+        self.easels.resize_with(1, Easel::default);
+        self.easels[0].prepare(&snapshot)
+    }
+
     pub fn steer(&mut self, basis: Basis, ahead: &Ahead) -> Result<PreviewFrame, String> {
         let snapshot = basis.snapshot().ok_or("No frame to start from")?;
         if ahead.begin {

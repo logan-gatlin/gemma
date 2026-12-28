@@ -318,7 +318,7 @@ fn pose_shadows(@builtin(global_invocation_id) id: vec3<u32>) {
     let moved = shadow.shape_bounds.origin * pose.scale;
     let spread = shadow.shape_bounds.size * pose.scale;
     let bounds = placed(shadow.bounds, pose);
-    var shape = Bounds(bounds.origin + moved - spread, bounds.size + 2.0 * spread);
+    var shape = Bounds(bounds.origin + fine(moved - spread), fine(bounds.size + 2.0 * spread));
     shadow.blur_radius *= pose.scale;
     if (shadow.blur_radius < 1.0) {
         shape = covering(shape);
@@ -352,7 +352,7 @@ fn pose_paints(@builtin(global_invocation_id) id: vec3<u32>) {
     var paint = kept_paints[name.x & RECORD];
     let growth = pose.scale / paint.growth;
     let corner = place(paint.offset, pose);
-    paint.bounds = Bounds(paint.bounds.origin * growth + corner, paint.bounds.size * growth);
+    paint.bounds = Bounds(fine(paint.bounds.origin * growth) + corner, paint.bounds.size * growth);
     paint.offset = corner;
     paint.growth = growth;
     paint.color = faded(paint.color, seen(name.x, pose));
@@ -397,7 +397,7 @@ fn pose_mono_sprites(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = place(sprite.bounds.origin, pose);
     let baseline = vec2<f32>(at.x, round_free(at.y));
     sprite.tile = cut.tile;
-    sprite.bounds = Bounds(cut.bounds.origin + baseline, cut.bounds.size);
+    sprite.bounds = Bounds(fine(cut.bounds.origin) + baseline, cut.bounds.size);
     if (name.z > 1u && cut.tile.texture_id.index != name.z - 2u) {
         sprite.bounds.size = vec2<f32>(0.0);
     }

@@ -64,6 +64,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> [Div; 3] {
         let pan = cards::whole(self.camera.pan, window);
+        window.set_canvas(pan, self.camera.scale());
         let scenery = Scenery {
             pan,
             scale: self.camera.scale(),

@@ -11,7 +11,7 @@ use gpui::{
     WindowDecorations, WindowKind, WindowParams, WindowVisibility, popup::PopupNotSupportedError,
     px,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig};
+use gpui_renderer_wgpu::{CompositorGpuHint, DrawStatus, WgpuRenderer, WgpuSurfaceConfig};
 
 use gpui_util::{ResultExt, collections::FxHashSet, maybe};
 use raw_window_handle as rwh;
@@ -1830,7 +1830,10 @@ impl PlatformWindow for X11Window {
             return;
         }
 
-        inner.requires_presentation = !renderer.draw(scene);
+        inner.requires_presentation = matches!(
+            renderer.draw_frame(scene, inner.requires_presentation),
+            DrawStatus::Failed
+        );
 
         if renderer.needs_redraw() {
             inner.force_render_after_recovery = true;

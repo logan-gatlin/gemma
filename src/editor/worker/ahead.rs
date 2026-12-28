@@ -14,12 +14,15 @@ const IDLE: Duration = Duration::from_secs(120);
 type Displays = BTreeMap<String, Arc<Display>>;
 type Step = (Option<String>, Value);
 
-pub(super) struct Request {
-    number: u64,
-    basis: gemma::Basis,
-    ahead: gemma::Ahead,
-    popup: Value,
-    faces: Arc<Value>,
+pub(super) enum Request {
+    Prepare(gemma::Basis),
+    Draw {
+        number: u64,
+        basis: gemma::Basis,
+        ahead: gemma::Ahead,
+        popup: Value,
+        faces: Arc<Value>,
+    },
 }
 
 pub struct Face {
@@ -30,6 +33,7 @@ pub struct Face {
 #[derive(Default)]
 pub(super) struct Lead {
     sender: Option<mpsc::Sender<Request>>,
+    sent: Option<Instant>,
     node: Option<String>,
     start: Option<gemma::Basis>,
     steps: Vec<Step>,
@@ -67,6 +71,7 @@ impl Lead {
     pub(super) fn reload(&mut self) {
         self.end();
         self.sender = None;
+        self.sent = None;
         self.in_flight = None;
     }
 
@@ -99,7 +104,7 @@ fn starts(name: &str, event: &Value) -> bool {
 
 impl Worker {
     pub(super) fn lead_action(&mut self, id: &str, name: &str, event: &Value) {
-        if name.starts_with("$gemma.hand ") {
+        if name.starts_with("$gemma.hand ") && event["gesture"] != "drag" {
             return;
         }
         let step = (Some(name.to_owned()), event.clone());
@@ -115,7 +120,7 @@ impl Worker {
         if start && self.confirmed(id) {
             if !leads {
                 self.lead.leave();
-                if self.refresh.cost.max(self.lag) < PATIENCE {
+                if !self.unfinished.contains_key(id) && self.refresh.cost.max(self.lag) < PATIENCE {
                     return;
                 }
             }
@@ -132,6 +137,14 @@ impl Worker {
         self.ask_ahead();
     }
 
+    pub(in crate::editor) fn prepare_drag(&mut self) {
+        if self.lead.sent.is_none_or(|at| at.elapsed() >= IDLE)
+            && let Some(basis) = self.previews.basis.setup()
+        {
+            self.send_ahead(Request::Prepare(basis));
+        }
+    }
+
     fn ask_ahead(&mut self) {
         if self.lead.in_flight.is_some() || self.lead.steps.is_empty() {
             return;
@@ -143,16 +156,20 @@ impl Worker {
             return self.lead.give_up();
         };
         let number = self.lead.next;
-        let request = Request {
+        let steps = std::mem::take(&mut self.lead.steps);
+        self.send_ahead(Request::Draw {
             number,
             basis,
-            ahead: gemma::Ahead {
-                begin,
-                steps: std::mem::take(&mut self.lead.steps),
-            },
+            ahead: gemma::Ahead { begin, steps },
             popup: json!(self.popup),
             faces: self.faces.clone(),
-        };
+        });
+        self.lead.in_flight = Some((number, Instant::now()));
+        self.lead.next += 1;
+    }
+
+    fn send_ahead(&mut self, request: Request) {
+        self.lead.sent = Some(Instant::now());
         let request = match &self.lead.sender {
             Some(sender) => sender.send(request).err().map(|e| e.0),
             None => Some(request),
@@ -163,8 +180,6 @@ impl Worker {
             self.lead.sender = Some(sender);
             let _ = self.jobs.send(Job::StartAhead(requests));
         }
-        self.lead.in_flight = Some((number, Instant::now()));
-        self.lead.next += 1;
     }
 
     pub(super) fn confirmed(&self, id: &str) -> bool {
@@ -202,7 +217,7 @@ impl Worker {
         !self.lead.ahead.is_empty()
     }
 
-    pub fn leads(&self, face: &Face) -> bool {
+    fn leads(&self, face: &Face) -> bool {
         face.number >= self.lead.wanted
             && face.displays.as_ref().is_some_and(|displays| {
                 displays.iter().all(|(id, next)| {
@@ -212,20 +227,24 @@ impl Worker {
             })
     }
 
-    pub(super) fn receive_ahead(&mut self, face: Face) {
+    pub(in crate::editor) fn receive_ahead(&mut self, face: Face) -> HashSet<String> {
         let answers = |(number, _): &mut (u64, Instant)| *number == face.number;
         let Some((_, asked)) = self.lead.in_flight.take_if(answers) else {
-            return;
+            return HashSet::new();
         };
+        let mut changed = HashSet::new();
         let late = !self.lead.shown() && self.lead.painted.is_some_and(|at| asked < at);
         if !late && self.leads(&face) {
             self.lead.ahead.extend(self.lead.node.clone());
-            let next = face.displays.into_iter().flatten();
-            self.previews.displays.extend(next);
+            for (id, display) in face.displays.into_iter().flatten() {
+                changed.insert(id.clone());
+                self.previews.displays.insert(id, display);
+            }
         } else if !late && face.number >= self.lead.wanted {
             self.lead.give_up();
         }
         self.ask_ahead();
+        changed
     }
 }
 
@@ -244,11 +263,24 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, windows: &Windows, replie
                         continue;
                     }
                 };
+                let (number, basis, ahead, popup, faces) = match request {
+                    Request::Prepare(basis) => {
+                        let _ = painter.presenter.prepare(basis);
+                        continue;
+                    }
+                    Request::Draw {
+                        number,
+                        basis,
+                        ahead,
+                        popup,
+                        faces,
+                    } => (number, basis, ahead, popup, faces),
+                };
                 painter.presenter.motion = crate::editor::motion::enabled();
                 painter.presenter.windows = windows.shown();
-                painter.presenter.popup = request.popup;
-                painter.presenter.faces = request.faces;
-                let frame = painter.presenter.steer(request.basis, &request.ahead);
+                painter.presenter.popup = popup;
+                painter.presenter.faces = faces;
+                let frame = painter.presenter.steer(basis, &ahead);
                 let displays = frame.ok().and_then(|frame| {
                     let displays =
                         painter
@@ -256,10 +288,7 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, windows: &Windows, replie
                             .decode(frame.displays, frame.parts, frame.prints);
                     (!frame.transitioning).then_some(displays)
                 });
-                let face = Face {
-                    number: request.number,
-                    displays,
-                };
+                let face = Face { number, displays };
                 if replies.unbounded_send(Reply::Ahead(face)).is_err() {
                     break;
                 }
@@ -327,7 +356,10 @@ mod tests {
             worker.request(ids.to_vec(), None);
         }
 
-        worker.lag = Duration::from_secs(1);
+        worker.lag = Duration::ZERO;
+        worker.refresh.cost = Duration::ZERO;
+        worker.prepare_drag();
+        worker.begin_drag("n");
         let mut late = vec![];
         for (step, expected) in [(0, "0.2 0.4"), (1, "0.7 1.4"), (2, "0.9 1.8")] {
             if step < 2 {
@@ -346,6 +378,7 @@ mod tests {
             assert_eq!(text(&worker), expected);
             assert_eq!(worker.snapshot.interfaces["n"].config["at"], 0.2);
         }
+        worker.lag = Duration::from_secs(1);
         pull(&mut worker, "other", "at", true, 0.);
         assert_eq!(worker.lead.node.as_deref(), Some("other"));
         let mut late = late.into_iter();

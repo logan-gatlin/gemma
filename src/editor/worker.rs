@@ -498,7 +498,6 @@ pub struct Edited {
     pub package: Option<Box<(Result<String, String>, bool)>>,
     pub layout: Option<(Layout, Box<Previews>)>,
     pub checked: Vec<String>,
-    pub idle: bool,
     pub(super) drawing: bool,
     pub replacement: Option<Replacement>,
     pub library: Option<Library>,
@@ -867,8 +866,7 @@ fn evaluate(
                 doc.change(&id, deed, start.as_mut())
             })
             .map(|changed| {
-                edited.idle = changed.is_empty();
-                if !edited.idle {
+                if !changed.is_empty() {
                     edited.checked = changed;
                 }
             }),

@@ -364,8 +364,7 @@ fn pick_corner_radius(center_to_point: vec2<f32>, radii: Corners) -> f32 {
 // explanation.
 fn quad_sdf(point: vec2<f32>, bounds: Bounds, corner_radii: Corners) -> f32 {
     let half_size = bounds.size / 2.0;
-    let center = bounds.origin + half_size;
-    let center_to_point = point - center;
+    let center_to_point = (point - bounds.origin) - half_size;
     let corner_radius = pick_corner_radius(center_to_point, corner_radii);
     let corner_to_point = abs(center_to_point) - half_size;
     let corner_center_to_point = corner_to_point + corner_radius;
@@ -477,8 +476,8 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
                     gradient = vec3<f32>(direction / (direction_length * extent * span), offset / span);
                 }
             }
-            let center = bounds.origin + bounds.size * 0.5;
-            let t = saturate(dot(position - center, gradient.xy) + gradient.z);
+            let offset_from_center = (position - bounds.origin) - bounds.size * 0.5;
+            let t = saturate(dot(offset_from_center, gradient.xy) + gradient.z);
             color = mix(prepared.color0, prepared.color1, t);
             if (background.color_space == 1u) {
                 color = oklab_to_linear_srgb(color);
@@ -487,7 +486,7 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
             }
 
             // Dither to reduce banding in gradients (especially dark/alpha).
-            let dither = dither_offset(position);
+            let dither = dither_offset(position - floor(bounds.origin));
             color = vec4<f32>(color.rgb + dither * 1.0 / 255.0, color.a + dither * 1.5 / 255.0);
         }
         case 2u: {
@@ -1122,10 +1121,10 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
         let distance = quad_sdf(input.position.xy, shadow.shape_bounds, shadow.shape_corner_radii);
         alpha = saturate(0.5 - distance);
     } else {
-        let center = shadow.shape_bounds.origin + shadow.shape_bounds.size / 2.0;
+        let relative = (input.position.xy - shadow.shape_bounds.origin) - shadow.shape_bounds.size / 2.0;
         let blur = PreparedBlurredRoundedRect(input.blur_shape, input.blur_r1,
                                               input.blur_exponent, input.blur_scale);
-        alpha = blurred_rounded_rect(input.position.xy - center, blur);
+        alpha = blurred_rounded_rect(relative, blur);
     }
 
     if (shadow.inset != 0u) {
@@ -1488,7 +1487,8 @@ struct PolychromeSprite {
 
 struct PolySpriteVarying {
     @builtin(position) position: vec4<f32>,
-    @location(0) tile_position: vec2<f32>,
+    @location(0) @interpolate(flat) origin: vec2<f32>,
+    @location(4) @interpolate(flat) tile: vec4<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
     @location(2) @interpolate(flat) opacity: f32,
     @location(3) @interpolate(flat) texels: vec4<f32>,
@@ -1502,7 +1502,10 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     var out = PolySpriteVarying();
     let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
     out.position = to_device_position_impl(clipped.position);
-    out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+    out.origin = sprite.bounds.origin;
+    let atlas = vec2<f32>(textureDimensions(t_sprite, 0));
+    out.tile = vec4<f32>(vec2<f32>(sprite.tile.bounds.origin) / atlas,
+                         vec2<f32>(sprite.tile.bounds.size) / (atlas * sprite.bounds.size));
     out.texels = tile_texels(sprite.tile);
     let simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     out.sprite_id = instance_id | select(0u, SIMPLE_PRIMITIVE_FLAG, simple);
@@ -1512,7 +1515,8 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let inside = clamp(input.tile_position, input.texels.xy, input.texels.zw);
+    let uv = input.tile.xy + (input.position.xy - input.origin) * input.tile.zw;
+    let inside = clamp(uv, input.texels.xy, input.texels.zw);
     var color = textureSample(t_sprite, s_sprite, inside);
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(color, input.opacity);

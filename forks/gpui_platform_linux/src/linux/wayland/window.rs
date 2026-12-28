@@ -50,7 +50,7 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_renderer_wgpu::{CompositorGpuHint, DrawStatus, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -2163,17 +2163,25 @@ impl PlatformWindow for WaylandWindow {
         }
 
         // Surface state changed during this GPUI tick is included in this presentation.
+        let force = state.redraw_requested || state.presentation.requires_presentation();
         state.redraw_requested = false;
         if state.pending_frame_callback.is_none() {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());
             state.pending_frame_callback = Some(callback);
         }
-        if renderer.draw(scene) {
-            state.presentation = PresentationState::Presented;
-            self.0.frame_loop.set(FrameLoop::AwaitingCallback);
-        } else {
-            state.presentation = state.presentation.failed();
-            self.0.frame_loop.set(FrameLoop::PresentationFailed);
+        match renderer.draw_frame(scene, force) {
+            DrawStatus::Presented => {
+                state.presentation = PresentationState::Presented;
+                self.0.frame_loop.set(FrameLoop::AwaitingCallback);
+            }
+            DrawStatus::Unchanged => {
+                state.surface.commit();
+                self.0.frame_loop.set(FrameLoop::AwaitingCallback);
+            }
+            DrawStatus::Failed => {
+                state.presentation = state.presentation.failed();
+                self.0.frame_loop.set(FrameLoop::PresentationFailed);
+            }
         }
 
         if renderer.needs_redraw() {

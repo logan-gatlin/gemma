@@ -1857,11 +1857,11 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     for (ports, message) in [
         (
             &["n", "text"][..],
-            "Item 1 is text, but item 0 is a number.",
+            "Item 1 is text, but item 0 is a number. Use Record for different types.",
         ),
         (
             &["color", "n"],
-            "Item 1 is a number, but item 0 is a color.",
+            "Item 1 is a number, but item 0 is a color. Use Record for different types.",
         ),
         (&["mixed"], "Item 0 can be a number or text."),
     ] {

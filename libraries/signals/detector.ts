@@ -54,10 +54,10 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
 export function detector<T>(name: string, shape: Kind<T>, mode: Mode, description: string, icon: string) {
   const rise = mode === "rise", port = rise ? "trigger" : "value";
   return node({
-    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event"],
+    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event", ...rise ? ["stretch pulse"] : []],
     inputs: {
       [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
-      hold: input(number({ min: 0, unit: "s" }), 0.1, "How long the pulse stays on, in seconds."),
+      hold: input(number({ min: 0, unit: "s" }), 0.1, "How many seconds the pulse stays on, starting over with each new hit."),
     },
     outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
     execute(given, last) {

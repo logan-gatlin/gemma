@@ -1,0 +1,36 @@
+{
+  "source": "d5d10f29c2fd4f24ae80be979dbcee6b",
+  "main": "play",
+  "description": "Run Video and Sound from the same seconds. End pulses each time a full duration passes. Use the previous tick for a duration from the player",
+  "tags": ["playhead", "loop", "clip", "end of video", "finished", "done", "restart", "pause", "resume", "play", "elapsed", "sync", "movie", "audio", "trigger"],
+  "nodes": {
+    "play": {
+      "name": "Playback Clock",
+      "at": [0, 0],
+      "inputs": { "Run": "run.on", "Restart": "restart.pressed", "Duration": "length.value" },
+      "outputs": { "Seconds": "play-elapsed.result", "End": "play-end.result" },
+      "ends": [[-980, 250], [4600, 140]],
+      "nodes": {
+        "play-run": { "kind": "@gemma/basics#number", "at": [-460, -180], "settings": {"value": 1} },
+        "play-rate": { "kind": "@gemma/signals#switch", "at": [0, 0], "settings": {"case0": 0}, "inputs": {"index": "in.Run", "case1": "play-run.value"} },
+        "play-sample": { "kind": "@gemma/signals#sample", "at": [920, 420], "inputs": {"value": "play-time.total", "trigger": "in.Restart"} },
+        "play-origin": { "kind": "@gemma/signals#switch", "at": [1380, 420], "settings": {"case1": 0}, "inputs": {"case0": "play-sample.stored"} },
+        "play-start": { "kind": "@gemma/signals#rising-edge", "at": [920, 840], "settings": {"hold": 0}, "inputs": {"trigger": "in.Restart"} },
+        "play-time": { "kind": "@gemma/motion#accumulate", "at": [460, 0], "inputs": {"rate": "play-rate.selected"} },
+        "play-elapsed": { "kind": "@gemma/math#math", "at": [1840, 0], "settings": {"op": "Subtract"}, "inputs": {"a": "play-time.total", "b": "play-origin.selected"} },
+        "play-rounded": { "kind": "@gemma/math#math", "at": [2300, 0], "settings": {"op": "Add", "b": 1e-09}, "inputs": {"a": "play-elapsed.result"} },
+        "play-length": { "kind": "@gemma/math#math", "at": [1840, 1260], "settings": {"op": "Max", "b": 0}, "inputs": {"a": "in.Duration"} },
+        "play-laps": { "kind": "@gemma/math#range", "at": [2760, 0], "inputs": {"value": "play-rounded.result", "high": "play-length.result"} },
+        "play-whole": { "kind": "@gemma/math#math", "at": [3220, 0], "settings": {"op": "Floor"}, "inputs": {"a": "play-laps.progress"} },
+        "play-crossed": { "kind": "@gemma/signals#changed", "at": [3680, 0], "settings": {"hold": 0}, "inputs": {"value": "play-whole.result"} },
+        "play-resize": { "kind": "@gemma/signals#changed", "at": [2300, 1260], "settings": {"hold": 0}, "inputs": {"value": "play-length.result"} },
+        "play-skip": { "kind": "@gemma/math#logic", "at": [2760, 840], "settings": {"op": "OR"}, "inputs": {"a": "play-start.pulse", "b": "play-resize.pulse"} },
+        "play-steady": { "kind": "@gemma/math#logic", "at": [3220, 840], "settings": {"op": "NOT"}, "inputs": {"a": "play-skip.result"} },
+        "play-end": { "kind": "@gemma/math#logic", "at": [4140, 0], "settings": {"op": "AND"}, "inputs": {"a": "play-crossed.pulse", "b": "play-steady.result"} }
+      }
+    },
+    "run": { "kind": "@gemma/basics#toggle", "at": [-460, 0], "settings": {"on": true} },
+    "restart": { "kind": "@gemma/basics#button", "at": [-460, 336] },
+    "length": { "kind": "@gemma/basics#number", "at": [-460, 651], "settings": {"value": 2} }
+  }
+}
