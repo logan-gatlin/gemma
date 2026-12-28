@@ -172,6 +172,8 @@
       "name": "Follow a Visitor",
       "inputs": {
         "People": "people.blobs",
+        "Camera": "ceiling.image",
+        "Plan": null,
         "Floor": "above.transform",
         "Calm": null
       },
@@ -209,7 +211,7 @@
             ]
           }
         },
-        "point": {
+        "xy": {
           "kind": "@gemma/basics#list",
           "inputs": {
             "in0": "first.x",
@@ -217,6 +219,14 @@
           },
           "settings": {
             "kind": "Vector"
+          }
+        },
+        "point": {
+          "kind": "@gemma/graphics#map-floor",
+          "inputs": {
+            "position": "xy.value",
+            "camera": "in.Camera",
+            "plan": "in.Plan"
           }
         },
         "middle": {
@@ -230,7 +240,7 @@
         "last": {
           "kind": "@gemma/signals#switch",
           "inputs": {
-            "case0": "point.value",
+            "case0": "point.result",
             "case1": "~last.selected",
             "case2": "middle.value"
           }

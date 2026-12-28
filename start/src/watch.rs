@@ -1,12 +1,17 @@
 mod family;
 
+#[cfg(windows)]
+pub use family::Group;
 #[cfg(unix)]
 pub use family::launch;
 use std::{
     env,
     io::{self, BufRead as _, BufReader, Read as _, Write as _},
     process::{self, Child, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -23,6 +28,45 @@ const START: Duration = Duration::from_mins(2);
 const SILENCE: Duration = Duration::from_secs(5);
 const STEADY: Duration = Duration::from_mins(1);
 const LONGEST: Duration = Duration::from_mins(1);
+
+type Report = (Instant, Vec<String>);
+const SILENT: Duration = Duration::from_secs(4);
+
+#[derive(Clone, Default)]
+pub struct Closing(Arc<Mutex<Option<Report>>>);
+
+impl Closing {
+    pub fn report(&self, line: &[u8]) {
+        if let Ok((ms, files)) = serde_json::from_slice::<(u64, Vec<String>)>(line) {
+            let mut last = self.0.lock().unwrap();
+            let remaining = if ms == 0 {
+                SILENT
+            } else {
+                Duration::from_millis(ms)
+            };
+            *last = Some((Instant::now() + remaining, files));
+            if watching() {
+                let _ = writeln!(io::stdout().lock(), "d{}", String::from_utf8_lossy(line));
+            }
+        }
+    }
+
+    pub fn waiting(&self, since: Instant) -> bool {
+        let last = self.0.lock().unwrap();
+        let Some((deadline, files)) = &*last else {
+            return since.elapsed() < SILENT;
+        };
+        if Instant::now() < *deadline
+            || (*deadline < since || files.is_empty()) && since.elapsed() < SILENT
+        {
+            return true;
+        }
+        if !files.is_empty() {
+            eprintln!("Gemma stopped waiting for a write to {}.", files.join(", "));
+        }
+        false
+    }
+}
 
 pub fn watching() -> bool {
     env::var_os(WATCH).is_some()
@@ -164,10 +208,20 @@ impl Watch {
         };
         let output = player.stdout.take().unwrap();
         let send = self.send.clone();
+        let closing = Closing::default();
+        let progress = closing.clone();
         let reader = thread::Builder::new().spawn(move || {
             let mut out = BufReader::new(output);
             let mut byte = [0];
             while out.read_exact(&mut byte).is_ok() {
+                if byte[0] == b'd' {
+                    let mut line = Vec::new();
+                    if out.read_until(b'\n', &mut line).is_err() {
+                        break;
+                    }
+                    progress.report(line.trim_ascii());
+                    continue;
+                }
                 if byte[0] == FAULT {
                     let mut line = String::new();
                     let _ = out.read_line(&mut line);
@@ -184,7 +238,20 @@ impl Watch {
             Ok(_) => self.listen(player),
             Err(error) => Event::Fault(format!("Could not watch the player. {error}")),
         };
-        let status = group.finish(player, matches!(end, Event::Reply(CLOSED)))?;
+        let stopping = matches!(end, Event::Stop | Event::Reply(CLOSED));
+        if matches!(end, Event::Stop) {
+            drop(player.stdin.take());
+        }
+        if stopping {
+            let start = Instant::now();
+            while closing.waiting(start) {
+                match self.replies.recv_timeout(Duration::from_millis(20)) {
+                    Ok(Event::Stop | Event::Gone) | Err(RecvTimeoutError::Disconnected) => break,
+                    _ => (),
+                }
+            }
+        }
+        let status = group.finish(player, stopping)?;
         if let Ok(reader) = reader {
             let _ = reader.join();
         }
@@ -253,8 +320,12 @@ pub fn run(name: &str, mut command: Command) -> io::Result<()> {
     {
         let stop = send.clone();
         thread::Builder::new().spawn(move || {
-            let _ = io::stdin().read_exact(&mut [0]);
-            let _ = stop.send(Event::Stop);
+            loop {
+                let closed = io::stdin().read_exact(&mut [0]).is_err();
+                if stop.send(Event::Stop).is_err() || closed {
+                    break;
+                }
+            }
         })?;
     }
     let mut watch = Watch {

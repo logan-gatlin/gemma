@@ -1,14 +1,11 @@
 use super::crash;
 use futures::channel::oneshot::{Receiver, channel};
-use libc::{SIG_DFL, SIG_IGN, SIGINT, SIGTERM};
+use libc::{SIG_IGN, SIGINT, SIGTERM};
 use std::{
     io::{self, PipeWriter, Read as _, Write as _},
     sync::{Mutex, OnceLock},
-    thread::{sleep, spawn},
-    time::Duration,
+    thread::spawn,
 };
-
-const PATIENCE: Duration = Duration::from_secs(8);
 
 const SIGNS: &[i32] = &[
     SIGTERM,
@@ -45,13 +42,12 @@ pub fn hang() -> io::Result<()> {
     answer(ring as extern "C" fn(i32) as usize);
     spawn(move || {
         let _ = bell.read_exact(&mut [0]);
-        answer(SIG_DFL);
+        answer(ring as extern "C" fn(i32) as usize);
         crash::end();
-        let _ = tell.send(());
-        sleep(PATIENCE);
-        gemma::devices::end();
-        crash::begin();
-        unsafe { libc::_exit(1) }
+        if tell.send(()).is_ok() {
+            let _ = bell.read_exact(&mut [0]);
+        }
+        gemma::force();
     });
     Ok(())
 }

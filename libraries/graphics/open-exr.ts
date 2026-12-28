@@ -6,7 +6,7 @@ import type { Room } from "./deep-png.ts";
 interface Channel { readonly name: string; readonly type: number; readonly size: number; readonly start: number; readonly coarse: boolean }
 type Part = Readonly<Record<string, Buffer>>;
 type Shape = readonly [channels: readonly Channel[], width: number, rows: number];
-interface Pixels { readonly words: Uint16Array; readonly values: Float16Array }
+interface Pixels { clipped: boolean; readonly words: Uint16Array; readonly values: Float16Array }
 const damaged = "This picture is damaged", { ceil, max, min } = Math;
 const packings = ["none", "RLE", "ZIPS", "ZIP", "PIZ", "PXR24", "B44", "B44A", "DWAA", "DWAB"], heights = [1, 1, 1, 16, 32, 16];
 const sizes = [4, 2, 4], half = 1, whole = 0;
@@ -228,17 +228,28 @@ function place(out: Pixels, k: number, lines: number, view: DataView, { type, si
     if (row < 0) continue;
     let at = start + y * stride + size * left, to = row + k;
     if (type === half) for (let x = left; x < right; x++, at += 2, to += 4) out.words[to] = view.getUint16(at, true);
-    else if (type === whole) for (let x = left; x < right; x++, at += 4, to += 4) out.values[to] = view.getUint32(at, true);
-    else for (let x = left; x < right; x++, at += 4, to += 4) out.values[to] = view.getFloat32(at, true);
+    else for (let x = left; x < right; x++, at += 4, to += 4) {
+      const value = type === whole ? view.getUint32(at, true) : view.getFloat32(at, true);
+      if (k < 3 && Math.abs(value) > 65504) out.clipped = true;
+      out.values[to] = value;
+    }
   }
 }
 
-function settle({ words, values }: Pixels, { alpha, matrix }: { readonly alpha: Channel | undefined; readonly matrix: ReturnType<typeof lightFrom> }) {
+function settle(out: Pixels, { alpha, matrix }: { readonly alpha: Channel | undefined; readonly matrix: ReturnType<typeof lightFrom> }) {
+  const { words, values } = out;
   for (let i = 0; i < words.length; i += 4) {
-    for (let k = i; k < i + 4; k++) if ((words[k] & 0x7c00) === 0x7c00) words[k] = words[k] & 0x3ff ? 0 : words[k] & 0x8000 | 0x7bff;
+    for (let k = i; k < i + 4; k++) if ((words[k] & 0x7c00) === 0x7c00) {
+      if (k < i + 3 && !(words[k] & 0x3ff)) out.clipped = true;
+      words[k] = words[k] & 0x3ff ? 0 : words[k] & 0x8000 | 0x7bff;
+    }
     if (matrix) {
       const r = values[i], g = values[i + 1], b = values[i + 2];
-      for (let k = 0; k < 3; k++) values[i + k] = max(-65504, min(65504, matrix[k][0] * r + matrix[k][1] * g + matrix[k][2] * b));
+      for (let k = 0; k < 3; k++) {
+        const value = matrix[k][0] * r + matrix[k][1] * g + matrix[k][2] * b;
+        if (Math.abs(value) > 65504) out.clipped = true;
+        values[i + k] = max(-65504, min(65504, value));
+      }
     }
     if (alpha) values[i + 3] = max(0, min(1, values[i + 3]));
   }
@@ -266,7 +277,7 @@ export function readExr(bytes: Buffer, roomFor: Room) {
   const inTiles = many ? typeOf(part) === "tiledimage" : tiled, tile = inTiles ? [part.tiles.readUInt32LE(0), part.tiles.readUInt32LE(4)] : [x1 - x0, heights[kind]];
   if (!tile.every(n => n > 0)) throw damaged;
   const across = ceil((x1 - x0) / tile[0]), down = ceil((y1 - y0) / tile[1]), before = parts.slice(0, which).reduce((sum, part) => sum + part.chunkCount.readInt32LE(0), 0);
-  const words = new Uint16Array(4 * width * height), out = { words, values: new Float16Array(words.buffer) }, one = channels.reduce((sum, { size }) => sum + size, 0);
+  const words = new Uint16Array(4 * width * height), out = { words, values: new Float16Array(words.buffer), clipped: false }, one = channels.reduce((sum, { size }) => sum + size, 0);
   for (let i = 0; i < across * down; i++) {
     let from = Number(view.getBigUint64(at + 8 * (before + i), true));
     if (!from) throw damaged;
@@ -285,5 +296,5 @@ export function readExr(bytes: Buffer, roomFor: Room) {
   }
   const given = part.chromaticities;
   settle(out, { alpha, matrix: given ? lightFrom(pointsOf(given)) : null });
-  return { width, height, data: words };
+  return { width, height, data: words, clipped: out.clipped };
 }

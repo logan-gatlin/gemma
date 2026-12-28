@@ -35,6 +35,12 @@ pub(in crate::editor) struct Haul {
     card: Option<String>,
 }
 
+impl Haul {
+    pub(super) fn card(&self) -> Option<&str> {
+        self.card.as_deref()
+    }
+}
+
 #[derive(Default)]
 pub(in crate::editor) struct Found {
     files: Vec<Item>,

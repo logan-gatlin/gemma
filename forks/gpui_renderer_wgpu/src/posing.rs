@@ -4,7 +4,7 @@ use crate::wgpu_renderer::{edition, instance_bytes};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     AtlasTextureId, DrawOrder, LetterCut, LetterCuts, MonochromeSprite, PathCurve, PathPaint,
-    PathTile, PathTiles, PlacedLetters, PlacedStencil, PolychromeSprite, Pose, PrimitiveKind, Quad,
+    PathTile, PathTiles, PlacedStack, PolychromeSprite, Pose, PrimitiveKind, Quad,
     Scene, Shadow, Stencil, SubpixelSprite, Underline,
 };
 use smallvec::SmallVec;
@@ -232,13 +232,28 @@ impl Runs {
             pose,
         });
     }
+
+    fn spread(&mut self, tiles: &[[u32; 2]], number: u32) {
+        let shift = self.count.wrapping_sub(tiles[0][0]);
+        let paths = tiles.windows(2).zip(number..);
+        let filled = paths.filter(|(ends, _)| ends[1][0] > ends[0][0]);
+        self.list.extend(filled.map(|(ends, pose)| Run {
+            start: ends[0][0].wrapping_add(shift),
+            first: ends[0][1],
+            named: 0,
+            pose,
+        }));
+        self.count = tiles[tiles.len() - 1][0].wrapping_add(shift);
+    }
 }
 
+#[derive(Clone)]
 struct Piece {
     order: DrawOrder,
     kind: PrimitiveKind,
     texture: Option<AtlasTextureId>,
     pose: u32,
+    part: u32,
     range: Range<u32>,
     only: u32,
 }
@@ -318,11 +333,16 @@ fn counts(stencil: &Stencil) -> [usize; 4] {
     ]
 }
 
+fn stencils(stacks: &[PlacedStack]) -> impl Iterator<Item = &Stencil> {
+    let parts = stacks.iter().flat_map(|placed| &placed.stack.parts);
+    parts.map(|part| &*part.stencil)
+}
+
 fn named(stencil: &Stencil) -> usize {
     stencil.names.iter().map(Vec::len).sum()
 }
 
-fn pieces(scene: &Scene, stencils: &[PlacedStencil]) -> Vec<Piece> {
+fn pieces(scene: &Scene, stacks: &[PlacedStack]) -> Vec<Piece> {
     fn live<T>(
         pieces: &mut Vec<Piece>,
         kind: PrimitiveKind,
@@ -338,6 +358,7 @@ fn pieces(scene: &Scene, stencils: &[PlacedStencil]) -> Vec<Piece> {
                 kind,
                 texture,
                 pose: 0,
+                part: 0,
                 range: start..end,
                 only: 0,
             });
@@ -372,45 +393,56 @@ fn pieces(scene: &Scene, stencils: &[PlacedStencil]) -> Vec<Piece> {
         &scene.polychrome_sprites,
         |part| (part.order, Some(part.tile.texture_id)),
     );
-    for (pose, placed) in (1..).zip(stencils) {
-        let stencil = &placed.stencil;
-        let letters = placed.letters.as_ref();
-        let textures = letters.map_or(&[][..], |letters| &letters.textures);
-        let mut starts = [0; 4];
-        for (order, ends) in (placed.lowest..).zip(&stencil.layers) {
-            for column in 0..4 {
-                let range = starts[column]..ends[column];
-                if range.is_empty() {
-                    continue;
-                }
-                let kind = match Stencil::KINDS[column] {
-                    MonochromeSprite if placed.subpixel => SubpixelSprite,
-                    kind => kind,
-                };
-                let mut add = |texture| {
-                    pieces.push(Piece {
-                        order,
-                        kind,
-                        texture,
-                        pose,
-                        range: range.clone(),
-                        only: match texture {
-                            Some(texture) if textures.len() > 1 => texture.index + 1,
-                            _ => 0,
-                        },
-                    })
-                };
-                if column == 3 {
-                    textures.iter().for_each(|texture| add(Some(*texture)));
-                } else {
-                    add(None);
-                }
-            }
-            starts = *ends;
+    for (pose, placed) in (1..).zip(stacks) {
+        pieces.extend(placed.cut.pieces.iter().map(|piece| Piece {
+            order: placed.lowest + piece.order,
+            kind: piece.kind,
+            texture: piece.texture,
+            pose,
+            part: piece.part,
+            range: piece.range.clone(),
+            only: piece.only,
+        }));
+    }
+    arranged(pieces)
+}
+
+fn arranged(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut kinds = SmallVec::<[(PrimitiveKind, u32); 16]>::new();
+    let mut last = 0;
+    for piece in &pieces {
+        let (order, kind, texture) = piece.key();
+        last = last.max(order);
+        if !kinds.contains(&(kind, texture)) {
+            kinds.push((kind, texture));
         }
     }
-    pieces.sort_by_key(Piece::key);
-    pieces
+    let rooms = (last as usize + 1) * kinds.len();
+    if rooms > 4 * pieces.len() {
+        pieces.sort_by_key(Piece::key);
+        return pieces;
+    }
+    kinds.sort_unstable();
+    let room = |piece: &Piece| {
+        let (order, kind, texture) = piece.key();
+        let place = kinds.iter().position(|known| *known == (kind, texture));
+        order as usize * kinds.len() + place.unwrap_or_default()
+    };
+    let mut starts = vec![0u32; rooms + 1];
+    let places: Vec<_> = pieces.iter().map(room).collect();
+    for place in &places {
+        starts[place + 1] += 1;
+    }
+    for place in 0..rooms {
+        starts[place + 1] += starts[place];
+    }
+    let mut order = vec![0u32; pieces.len()];
+    for (number, place) in places.iter().enumerate() {
+        order[starts[*place] as usize] = number as u32;
+        starts[*place] += 1;
+    }
+    let arranged = order.iter().map(|number| pieces[*number as usize].clone());
+    arranged.collect()
 }
 
 impl Rooms {
@@ -443,7 +475,7 @@ impl Rooms {
         }
     }
 
-    fn sweep(&mut self, scene: &Scene, stencils: &[PlacedStencil], swept: usize) {
+    fn sweep(&mut self, scene: &Scene, stacks: &[PlacedStack], swept: usize) {
         let old = mem::replace(&mut self.editions[swept], edition());
         let new = self.editions[swept];
         let mut used: [Vec<Range<u32>>; 10] = Default::default();
@@ -460,14 +492,13 @@ impl Rooms {
                 }
             };
             scene.paths.iter().for_each(|path| stay(&path.tiles));
-            for placed in stencils {
-                let paths = placed.stencil.paths.borrow();
+            for stencil in stencils(stacks) {
+                let paths = stencil.paths.borrow();
                 let cuts = paths.iter().filter_map(|path| path.cut.as_ref());
                 cuts.for_each(|cut| stay(&cut.tiles));
             }
         } else {
-            for placed in stencils {
-                let stencil = &placed.stencil;
+            for stencil in stencils(stacks) {
                 let (known, places) = stencil.place.get();
                 if known == old {
                     let records = COLUMNS.into_iter().zip(places[0]);
@@ -519,12 +550,18 @@ impl Rooms {
     fn put_stencil(&mut self, stencil: &Stencil) -> Option<()> {
         let paths = stencil.paths.borrow();
         if stencil.cuts.get() != self.editions[PATHS] {
-            let tiles = paths.iter().map(|path| match &path.cut {
-                Some(cut) => self.put_path(&cut.tiles),
-                None => Some(0..0),
-            });
-            let tiles = tiles.collect::<Option<_>>()?;
-            *stencil.tiles.borrow_mut() = tiles;
+            let mut tiles = stencil.tiles.borrow_mut();
+            tiles.clear();
+            let mut before = 0;
+            for name in &stencil.names[PAINTS] {
+                let placed = match &paths[Stencil::record(*name)].cut {
+                    Some(cut) => self.put_path(&cut.tiles)?,
+                    None => 0..0,
+                };
+                tiles.push([before, placed.start]);
+                before += placed.end - placed.start;
+            }
+            tiles.push([before, 0]);
             stencil.cuts.set(self.editions[PATHS]);
         }
         let (known, places) = stencil.place.get();
@@ -565,9 +602,9 @@ impl Rooms {
         Some(())
     }
 
-    fn put(&mut self, scene: &Scene, stencils: &[PlacedStencil]) -> Option<[u32; 7]> {
-        for placed in stencils {
-            self.put_stencil(&placed.stencil)?;
+    fn put(&mut self, scene: &Scene, stacks: &[PlacedStack]) -> Option<[u32; 7]> {
+        for stencil in stencils(stacks) {
+            self.put_stencil(stencil)?;
         }
         for path in &scene.paths {
             self.put_path(&path.tiles)?;
@@ -594,17 +631,17 @@ impl Rooms {
         Some([shadows, quads, painted, underlines, first, second, pictures])
     }
 
-    pub fn make_room(&mut self, scene: &Scene, stencils: &[PlacedStencil]) -> Result<[u32; 7]> {
+    pub fn make_room(&mut self, scene: &Scene, stacks: &[PlacedStack]) -> Result<[u32; 7]> {
         let (mut swept, mut packed) = ([false; 2], false);
         loop {
-            if let Some(live) = self.put(scene, stencils) {
+            if let Some(live) = self.put(scene, stacks) {
                 return Ok(live);
             }
             let full = self.lists.iter().position(|list| list.full);
             let full = full.context("no list is full")?;
             let first = !mem::replace(&mut swept[group(full)], true);
             if first {
-                self.sweep(scene, stencils, group(full));
+                self.sweep(scene, stacks, group(full));
             }
             let list = &mut self.lists[full];
             let roomy = first && list.holes.total() > list.capacity / 4;
@@ -671,7 +708,7 @@ impl Posing {
         }
     }
 
-    fn line_up(&mut self, scene: &Scene, stencils: &[PlacedStencil], live: [u32; 7]) -> Vec<Batch> {
+    fn line_up(&mut self, scene: &Scene, stacks: &[PlacedStack], live: [u32; 7]) -> Vec<Batch> {
         let edition = self.rooms.editions[PATHS];
         let runs = &mut self.runs;
         for runs in runs.iter_mut() {
@@ -679,37 +716,29 @@ impl Posing {
             runs.count = 0;
         }
         let mut batches = Vec::<Batch>::new();
-        for piece in pieces(scene, stencils) {
+        for piece in pieces(scene, stacks) {
             let kind = piece.kind as usize;
             let drawn = if kind == PAINTS { TILES } else { kind };
             let start = runs[drawn].count;
             let parts = piece.range.start as usize..piece.range.end as usize;
             let from = |first: u32| first + piece.range.start..first + piece.range.end;
-            let mut path = |paint: u32, tiles: Range<u32>| {
-                let number = runs[PAINTS].count;
-                runs[PAINTS].add(paint..paint + 1, 0, piece.pose);
-                runs[TILES].add(tiles, 0, number);
-            };
             if let Some(placed) = piece.pose.checked_sub(1) {
-                let stencil = &stencils[placed as usize].stencil;
+                let stencil = &stacks[placed as usize].stack.parts[piece.part as usize].stencil;
                 let column = if kind < 3 { kind } else { 3 };
-                let [records, starts] = stencil.place.get().1;
-                let names = &stencil.names[column][parts];
+                let [_, starts] = stencil.place.get().1;
                 if kind == PAINTS {
-                    let tiles = stencil.tiles.borrow();
-                    for name in names {
-                        path(
-                            records[column] + name,
-                            tiles[Stencil::record(*name)].clone(),
-                        );
-                    }
-                } else {
-                    runs[kind].add(from(starts[column]), 1 + piece.only, piece.pose);
+                    let tiles = &stencil.tiles.borrow()[parts.start..=parts.end];
+                    let number = runs[PAINTS].count;
+                    runs[TILES].spread(tiles, number);
                 }
+                runs[kind].add(from(starts[column]), 1 + piece.only, piece.pose);
             } else if kind == PAINTS {
                 for (paint, painted) in from(live[kind]).zip(&scene.paths[parts]) {
                     let [first, _] = painted.tiles.place(edition).unwrap_or_default();
-                    path(paint, first..first + painted.tiles.counts()[0] as u32);
+                    let tiles = first..first + painted.tiles.counts()[0] as u32;
+                    let number = runs[PAINTS].count;
+                    runs[PAINTS].add(paint..paint + 1, 0, 0);
+                    runs[TILES].add(tiles, 0, number);
                 }
             } else {
                 runs[kind].add(from(live[kind]), 0, 0);
@@ -739,13 +768,13 @@ impl Posing {
         queue: &wgpu::Queue,
         scene: &Scene,
     ) -> Result<Posed> {
-        let all = scene.stencils.len();
+        let all = scene.stacks.len();
         let mut count = all;
         loop {
-            match self.fill(device, queue, scene, &scene.stencils[..count]) {
+            match self.fill(device, queue, scene, &scene.stacks[..count]) {
                 Err(error) if count > 0 => {
                     count /= 2;
-                    log::error!("{error:#}, so {count} of {all} stencils are drawn");
+                    log::error!("{error:#}, so {count} of {all} stacks are drawn");
                     self.clear();
                 }
                 result => return result,
@@ -758,17 +787,17 @@ impl Posing {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &Scene,
-        stencils: &[PlacedStencil],
+        stacks: &[PlacedStack],
     ) -> Result<Posed> {
-        let live = self.rooms.make_room(scene, stencils)?;
-        let batches = self.line_up(scene, stencils, live);
+        let live = self.rooms.make_room(scene, stacks)?;
+        let batches = self.line_up(scene, stacks, live);
 
         let mut poses = vec![Pose::default()];
         let mut letters = vec![LetterCut::BLANK];
         let mut tables = SmallVec::<[(*const LetterCuts, u32); 4]>::new();
-        for placed in stencils {
+        for placed in stacks {
             let mut pose = placed.pose;
-            if let Some(PlacedLetters { cuts, .. }) = &placed.letters {
+            if let Some(cuts) = &placed.letters {
                 let known = tables.iter().find(|(table, _)| *table == Rc::as_ptr(cuts));
                 pose.letters = known.map(|(_, start)| *start).unwrap_or_else(|| {
                     let start = letters.len() as u32;

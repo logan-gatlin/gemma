@@ -1,8 +1,7 @@
-import { array, gp, input, node, number, output, setting, texture, typeOf, vector, type Picture, type Sets, type Size, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
-import { canvas, moved, plate } from "@gemma/ui";
-import { chosen as ringed, clip, handle } from "./board.ts";
-import { coordinates, face, pulled } from "./pins.ts";
+import { array, input, node, number, output, setting, texture, typeOf, vector, type Picture, type Size, type Vector2 } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
+import { own, sideOf, through, type Points } from "./quad.ts";
+import { coordinates, face, handles } from "./pins.ts";
 import { copies, foreseeCopies, layered, scaled } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -21,31 +20,12 @@ fn draw(at: vec2f) -> vec4f {
   return cover * scaled(saturate(part), slopes);
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
-type Points = readonly Vector2[];
-const { abs, hypot, max } = Math, { cross, dot, minus, mix, plus, times } = vectors;
-const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
-const own = ({ width, height }: Size): Points => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
-const turnOf = (a: Vector2, b: Vector2, c: Vector2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const { hypot, max } = Math;
 
 function cornersOf(points: readonly (Vector2 | null)[], size: Size): Points {
   if (!points.length) return own(size);
   if (points.length < 4) throw `Corner Pin needs four corners, not ${points.length}`;
   return own(size).map((home, i) => points[i] ?? home);
-}
-
-function sideOf(points: Points) {
-  const turns = points.map((p, i) => turnOf(p, points[(i + 1) % 4], points[(i + 2) % 4])).filter(turn => abs(turn) > 0.01), left = turns.filter(turn => turn > 0).length;
-  if (turns.length % 4) throw "Three corners lie on one line";
-  if (left % 4) throw left === 2 ? "The sides cross" : "One corner points inward";
-  return turns.length && (left ? 1 : -1);
-}
-
-function through([a, b, c, d]: Points): readonly Vector3[] {
-  const e = minus(b, c), f = minus(d, c), g = minus(plus(minus(a, b), c), d);
-  const det = e[0] * f[1] - f[0] * e[1], u = (g[0] * f[1] - f[0] * g[1]) / det, v = (e[0] * g[1] - g[0] * e[1]) / det;
-  const x: Vector3 = [b[0] - a[0] + u * b[0], b[1] - a[1] + u * b[1], u], y: Vector3 = [d[0] - a[0] + v * d[0], d[1] - a[1] + v * d[1], v], z: Vector3 = [...a, 1];
-  const rows = [cross(y, z), cross(z, x), cross(x, y)], scale = 1 / dot(rows[2], [...mix(a, c, 0.5), 1]);
-  return rows.map(row => times(row, scale));
 }
 
 function pinned(image: Picture, points: Points) {
@@ -94,28 +74,8 @@ export default node({
       p.rect(0, 0, face.width, face.height, "glass");
       if (!image || !points) return p.show(last.image, 5, 5, face.width - 10, face.height - 10);
       const fault = !last.image && last.error, ink = fault ? "fault" : locked ? "cable" : "hand";
-      const frame = p.show(fault ? image : last.image, 26, 26, face.width - 52, face.height - 52), unit = 1 / frame.scale;
-      const spots = points.map(frame.at), middle = spots.reduce<Vector2>((sum, at) => plus(sum, at, 0.25), [0, 0]);
-      p.rect(...frame.box, { stroke: "bright", width: 1.4 });
-      p.rect(0, 0, face.width, face.height, { cursor: "grab", onDrag: { corners: ({ dx, dy }) => {
-        if (!dx && !dy) return corners;
-        const by = [moved(0, dx, unit), moved(0, -dy, unit)];
-        return [...points.map(point => plus(point, by)), ...corners?.slice(4) ?? []];
-      } } });
-      p.rect(4, 4, face.width - 8, face.height - 8, {}, () => {
-        for (const line of clip([...spots, spots[0]], face)) {
-          p.path(line, { stroke: "#0b1013b0", width: 3.5 });
-          p.path(line, { stroke: ink, width: 1.7 });
-        }
-        spots.forEach((spot, i) => {
-          const away = minus(spot, middle), length = hypot(...away);
-          const at = gp.within(length && length < 26 ? plus(middle, away, 26 / length) : spot, face, 15);
-          if (hypot(...minus(at, spot)) > 1) p.path([spot, at], { stroke: ink, opacity: 0.65 });
-          const onDrag: Sets = { selected: i, corners: pull => pull.dx || pull.dy ? replace(i, pulled(points[i], own(image)[i], unit, pull)) : corners };
-          if (i === chosen) ringed(p, at, 10.5, 2, "corners", ink);
-          handle(p, at, { r: 8, hitRadius: 13, dot: i === chosen ? ink : "bright", onDrag });
-        });
-      });
+      const frame = p.show(fault ? image : last.image, 26, 26, face.width - 52, face.height - 52);
+      handles(p, "corners", frame, points, own(image), chosen, ink, corners);
       if (fault) p.show(fault, 6, face.height - 21, face.width - 12, 16, { color: "fault", size: 12 });
     });
     return plate(panel.ports({ input: "image", output: "image" }),

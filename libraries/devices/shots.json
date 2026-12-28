@@ -13,6 +13,18 @@
     "phone": { "settings": { "preview": "Phone" } },
     "own": { "settings": { "preview": "Own", "ownPosition": [240, -90] } }
   },
+  "timecode-in": {
+    "nodes": {
+      "tape": {
+        "kind": "@gemma/sound#sound",
+        "settings": { "file": "libraries/devices/demos/timecode.flac", "loop": false }
+      }
+    },
+    "closed": { "closed": ["sound", ">seconds", ">locked"] },
+    "running": { "inputs": { "sound": "tape.sound" }, "after": 0.5 },
+    "coasting": { "inputs": { "sound": "tape.sound" }, "after": 1.6 },
+    "held": { "inputs": { "sound": "tape.sound" }, "after": 2.2 }
+  },
   "notes": {
     "learning": {},
     "keyboard": { "settings": { "keyboard": "Notes on Blue Keys" } },

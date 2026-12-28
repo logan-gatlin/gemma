@@ -3,7 +3,7 @@ import { fileFault } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
 import audio from "./audio.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
-import type { Active, Asks, Draft, Doer, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Reply, Schemes, Shown, Spot, Step, Thread, Told, Trail, Values } from "./types.ts";
+import type { Active, Asks, Draft, Doer, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Reply, Schemes, Shared, Shown, Spot, Step, Thread, Told, Trail, Values } from "./types.ts";
 
 type News = readonly [control: string, value: unknown, trouble?: string | null];
 interface Shape { readonly buttons?: readonly (string | { readonly pressed: boolean })[]; readonly wheel?: number }
@@ -16,15 +16,15 @@ interface Entry extends Source {
 }
 interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
 interface Write {
-  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Active["writes"];
+  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Thread;
 }
 interface Goal extends Source { last?: Value | null; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
 interface Loaded { readonly charset?: string; readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
 type Done =
-  | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", name: string, id: number, value: unknown, trouble?: string | null] | readonly ["fetched", address: string, answer: Fetched];
-interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
+  | readonly ["wrote", key: string, first: number, last: number] | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", name: string, id: number, value: unknown, trouble?: string | null] | readonly ["fetched", address: string, answer: Fetched];
+interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
   readonly radio: Radio;
   readonly schemes: Schemes;
   again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
@@ -32,7 +32,7 @@ interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "offic
 
 export default (api: Surroundings) => {
   "use strict";
-  const { schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
+  const { closing, schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
   const samples = audio(api.clocks, radio, !!api.inputs);
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
@@ -282,20 +282,32 @@ export default (api: Surroundings) => {
   }
 
   const failures: [string, string][] = [];
+  function wrote(key: string, first: number, order: number) {
+    const goal = goals.get(key);
+    if (!goal) return;
+    for (const write of goal.waits) if (write.order >= first && write.order <= order && write.size > weigh(null)) {
+      closing.wrote(goal);
+      if (write.by) closing.wrote(write.by);
+      break;
+    }
+  }
+
   function written(key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean) {
     const goal = goals.get(key), entry = entries.get(key);
-    if (!goal) return;
+    if (!goal?.waits.some(write => write.order === order)) return;
     const { fault, label, name, kind } = goal;
     const error = trouble && unwritten(trouble, label ?? name);
+    if (error && closing.has(goal)) console.error(error.includes(label ?? name) ? error : (label ?? name) + ": " + error);
     goal.failed = error ? new Set() : undefined;
     for (const write of goal.waits) if (write.order >= first && write.order <= order) {
       if (error) {
         const [id] = write.spot;
         if (write.exact && !goal.failed!.has(id)) failures.push([id, error]);
         goal.failed!.add(id);
-      } else if (write.by && write.size > weigh(null)) write.by.at = wall();
+      }
     }
     Object.assign(goal, { waits: goal.waits.filter(write => write.order > order), disk: stamp, broken, fault: error });
+    if (!goal.waits.length) closing.done(goal);
     if (trouble) goal.last = undefined;
     if (entry && (kind === "kept" || entry.stamp === goal.stamp)) entry.disk = trouble ? "" : stamp;
     if (goal.fault !== fault) api.news();
@@ -304,7 +316,8 @@ export default (api: Surroundings) => {
   function gather() {
     for (const done of desk?.news<Done>() ?? []) {
       const [what, name] = done;
-      if (what === "written") written(name, done[2], done[3], done[4], done[5], done[6]);
+      if (what === "wrote") wrote(name, done[2], done[3]);
+      else if (what === "written") written(name, done[2], done[3], done[4], done[5], done[6]);
       else if (what === "fetched") fetched(name, done[2]);
       else if (what === "loaded") {
         const entry = entries.get(name);
@@ -319,6 +332,11 @@ export default (api: Surroundings) => {
       }
     }
     later = later.filter(act => !act());
+    for (const goal of goals.values()) if (goal.waits.length && closing.expired(goal)) {
+      const message = "Gemma stopped waiting after ten seconds without a write";
+      written(goal.key, 0, goal.waits.at(-1)!.order, "", { message }, true);
+      post("forget", goal.key);
+    }
   }
 
   function stand(waits: () => unknown) {
@@ -333,7 +351,13 @@ export default (api: Surroundings) => {
 
   const pending = () => goals.values().some(({ waits }) => waits.length);
   const working = () => later.length > 0 || pending() || loads.values().some(({ size }) => size === undefined);
-  const drain = () => stand(pending);
+  function finishing() {
+    for (const goal of goals.values()) if (goal.waits.length) closing.start(goal, goal.label ?? goal.name);
+  }
+  function drain() {
+    finishing();
+    stand(pending);
+  }
 
   function tune(controls?: string[]) {
     const names = new Set<string>();
@@ -400,7 +424,11 @@ export default (api: Surroundings) => {
         const files = by.thread.files ??= new Map(), owned = files.get(by.item.key) ?? new Set();
         files.set(by.item.key, owned.add(writes.file));
       }
-      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", by: writes });
+      if (by?.thread && closing.has(by.thread)) {
+        closing.start(goal, goal.label ?? name);
+        closing.start(by.thread, goal.label ?? name);
+      } else if (mode === "exact") closing.start(goal, goal.label ?? name);
+      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", by: by?.thread });
       post("write", key, orders, value, more, kind === "kept");
     } else if (socket) {
       if (!tuned.has(name)) tune();
@@ -694,6 +722,7 @@ export default (api: Surroundings) => {
     const { ids, path, size, refused } = load;
     const answer = answerTo(address), key = keyOf(answer);
     put(here(), answer, Buffer.from(yes ? "yes" : "no"), false, "live");
+    finishing();
     stand(() => goals.get(key)?.waits.length);
     load.refused = !yes;
     if (!yes) return decide(load);
@@ -1104,8 +1133,13 @@ export default (api: Surroundings) => {
       const names = (uses: Map<string, Set<string>>) => [...new Set(uses.values().flatMap(names => names))];
       return { kept: [...files.values()], read: [...read.values()], captures: names(captures), displays: names(displays), presents: presents() };
     },
-    async settled(until = Infinity) {
-      for (gather(); pending() && wall() < until; gather()) await Bun.sleep(1);
+    closing, finishing,
+    async settled() {
+      finishing();
+      for (gather(); pending(); gather()) {
+        watch.beat();
+        await Bun.sleep(1);
+      }
     },
     close() {
       drain();

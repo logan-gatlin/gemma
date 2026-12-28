@@ -1,24 +1,66 @@
 use super::{HALTED, Interrupt, Response, STAYS, Shared};
 use crate::{bun_command, profiler, scripts::Scripts, words};
+use gemma_start::watch::{self, Closing};
 use serde_json::json;
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Stdio},
-    sync::{Arc, Mutex, OnceLock, Weak, atomic::Ordering, mpsc},
+    sync::{Arc, Mutex, Weak, atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 
 const BLINK: Duration = Duration::from_millis(1);
-const CLOSING: Duration = Duration::from_secs(4);
-static EXIT: OnceLock<Instant> = OnceLock::new();
 static ACTIVE: Mutex<Option<Vec<Weak<Shared>>>> = Mutex::new(Some(Vec::new()));
+#[cfg(unix)]
+static GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+pub fn force() -> ! {
+    #[cfg(unix)]
+    unsafe {
+        if watch::watching() {
+            libc::killpg(libc::getpid(), libc::SIGKILL);
+        }
+        for group in GROUPS.lock().unwrap().iter() {
+            libc::killpg(*group, libc::SIGKILL);
+        }
+    }
+    std::process::exit(1)
+}
+
+pub(super) struct Reports {
+    closing: Closing,
+    #[cfg(windows)]
+    _group: watch::Group,
+}
+
+pub(super) fn ending(engine: Interrupt) {
+    thread::spawn(move || {
+        let since = Instant::now();
+        loop {
+            thread::sleep(BLINK);
+            let mut state = engine.0.0.lock().unwrap();
+            if !state.running {
+                return;
+            }
+            if state
+                .closing
+                .as_ref()
+                .is_none_or(|r| !r.closing.waiting(since))
+            {
+                if let Some(child) = &mut state.child {
+                    let _ = child.kill();
+                }
+                return;
+            }
+        }
+    });
+}
 
 pub(super) fn finish() {
-    let _ = EXIT.set(Instant::now() + CLOSING);
     let mut running: Vec<_> = ACTIVE
         .lock()
         .unwrap()
@@ -30,10 +72,9 @@ pub(super) fn finish() {
     for engine in &running {
         engine.end();
     }
-    let limit = Instant::now() + Duration::from_secs(2);
     while !running.is_empty() {
         running.retain(|engine| {
-            if Instant::now() < limit && engine.0.0.lock().unwrap().running {
+            if engine.0.0.lock().unwrap().running {
                 return true;
             }
             engine.close(Path::new(""));
@@ -61,7 +102,11 @@ impl Pipes {
         let program = scripts.program()?;
         let mut registry = ACTIVE.lock().unwrap();
         let active = registry.as_mut().ok_or(HALTED)?;
-        let mut child = bun_command()
+        let mut command = bun_command();
+        if !watch::watching() {
+            gemma_shared::system::group_apart(&mut command);
+        }
+        let mut child = command
             .current_dir(root)
             .arg("--no-install")
             .arg(program)
@@ -85,7 +130,24 @@ impl Pipes {
         let owner = Arc::downgrade(&interrupt.0);
         active.retain(|entry| entry.strong_count() > 0 && !entry.ptr_eq(&owner));
         active.push(owner);
-        interrupt.0.0.lock().unwrap().child = Some(child);
+        let report = Closing::default();
+        #[cfg(unix)]
+        if !watch::watching() {
+            GROUPS.lock().unwrap().push(child.id() as i32);
+        }
+        let closing = Reports {
+            closing: report.clone(),
+            #[cfg(windows)]
+            _group: watch::Group::new(&child).map_err(|error| {
+                let _ = child.kill();
+                error.to_string()
+            })?,
+        };
+        {
+            let mut state = interrupt.0.0.lock().unwrap();
+            state.child = Some(child);
+            state.closing = Some(closing);
+        }
         drop(registry);
         thread::spawn(move || {
             let mut kind = [0];
@@ -97,6 +159,8 @@ impl Pipes {
                 line.pop();
                 if kind[0] == b'r' {
                     interrupt.ready();
+                } else if kind[0] == b'd' {
+                    report.report(&line);
                 } else {
                     let _ = send.send((kind[0], line));
                 }
@@ -111,23 +175,29 @@ impl Pipes {
         })
     }
 
-    pub fn leave(mut child: Child) {
-        let until = EXIT
-            .get()
-            .copied()
-            .unwrap_or_else(|| Instant::now() + CLOSING);
+    pub fn leave(mut child: Child, reports: Reports) {
+        let since = Instant::now();
+        #[cfg(unix)]
+        let group = child.id() as i32;
         if let Some(input) = child.stdin.as_mut() {
             let _ = input.write_all(b"x\n");
         } else {
             let _ = child.kill();
         }
         while matches!(child.try_wait(), Ok(None)) {
-            if Instant::now() >= until {
+            if !reports.closing.waiting(since) {
                 let _ = child.kill();
                 thread::spawn(move || child.wait());
                 break;
             }
             thread::sleep(BLINK);
+        }
+        #[cfg(unix)]
+        if !watch::watching() {
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
+            GROUPS.lock().unwrap().retain(|id| *id != group);
         }
     }
 

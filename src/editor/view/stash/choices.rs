@@ -108,6 +108,17 @@ impl Editor {
             return vec![];
         };
         let save = self.node_kind(card) == Some(SAVE);
+        let snapshot = &self.worker.snapshot;
+        let image = if save {
+            snapshot
+                .graph
+                .connections
+                .iter()
+                .find(|wire| wire.to.node == *card && wire.to.port == "image")
+                .and_then(|wire| snapshot.routes.source(&wire.from))
+        } else {
+            None
+        };
         let drawing = || self.drawing_given(card);
         let given = self
             .picture_given(card, at, hit)
@@ -120,7 +131,11 @@ impl Editor {
             Some(lay.side(Some("Adds a Cel".into())))
         };
         let drawn = !save && (given.is_some() || drawing().is_some());
-        let here = self.saving_film().filter(|_| self.stops_film(card, drawn));
+        let here = self.saving_film().filter(|_| {
+            self.stops_film(card, drawn)
+                || image.is_some_and(|source| self.stops_film(&source.node, true))
+        });
+        let silent = "Silent film or sequence";
         let film = match here {
             Some(shoot) => {
                 let state = if shoot.waits {
@@ -133,10 +148,17 @@ impl Editor {
             None if save => self
                 .take_for(card)
                 .map(|(title, _)| Choice::new(Item::Record(card.clone(), title), title)),
-            None => order(Errand::Film, "Save silent film"),
+            None => order(Errand::Film, silent),
         };
         if save {
-            return film.into_iter().collect();
+            let extra = image.filter(|_| here.is_none()).map(|from| {
+                Choice::new(Item::Order(Errand::Film, from.clone()), silent).placed(
+                    Art::Picture,
+                    PINK,
+                    TOP,
+                )
+            });
+            return film.into_iter().chain(extra).collect();
         }
         let page = order(Errand::Page, "Web page");
         let sound = self.sound_choice(card, at, hit);

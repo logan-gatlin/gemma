@@ -10,7 +10,7 @@ use gpui::{
     TextStyleRefinement, Visibility,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     ops::Range,
     sync::Arc,
     time::{Duration, Instant},
@@ -517,7 +517,7 @@ fn plates(
     (below, above)
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Setting {
     pixels: f32,
     rem: Pixels,
@@ -536,7 +536,7 @@ impl Setting {
 
 struct Kept<K> {
     key: K,
-    setting: Setting,
+    setting: Rc<Setting>,
     print: Option<Rc<Print>>,
 }
 
@@ -558,20 +558,21 @@ impl<K: PartialEq> Keep<K> {
     pub(super) fn get(
         &mut self,
         key: K,
+        setting: &Rc<Setting>,
         window: &mut Window,
         make: impl FnOnce(&K, &mut Window) -> Option<Print>,
     ) -> Option<Rc<Print>> {
-        let setting = Setting::of(window);
-        if let Some(kept) = &self.kept
+        if let Some(kept) = &mut self.kept
             && kept.key == key
-            && kept.setting == setting
+            && (Rc::ptr_eq(&kept.setting, setting) || kept.setting == *setting)
         {
+            kept.setting = setting.clone();
             return kept.print.clone();
         }
         let print = make(&key, window).map(Rc::new);
         self.kept = Some(Kept {
             key,
-            setting,
+            setting: setting.clone(),
             print: print.clone(),
         });
         self.worn = None;
@@ -590,6 +591,18 @@ impl<K: PartialEq> Keep<K> {
         Some(())
     }
 
+    pub(super) fn made_in(&self, setting: &Rc<Setting>) -> Option<&Rc<Print>> {
+        let kept = self.kept.as_ref();
+        kept.filter(|kept| Rc::ptr_eq(&kept.setting, setting))?
+            .print
+            .as_ref()
+    }
+
+    pub(super) fn park(&mut self) -> usize {
+        self.worn = None;
+        self.print().map_or(0, |print| print.weight())
+    }
+
     pub(super) fn blank(&self) -> bool {
         self.kept.is_none()
     }
@@ -603,11 +616,7 @@ impl<K: PartialEq> Keep<K> {
     pub(super) fn holding(key: K, print: Print) -> Self {
         let kept = Some(Kept {
             key,
-            setting: Setting {
-                pixels: 1.,
-                rem: px(16.),
-                text: gpui::TextStyle::default(),
-            },
+            setting: Rc::default(),
             print: Some(Rc::new(print)),
         });
         Self { kept, worn: None }
@@ -684,7 +693,7 @@ impl Print {
     }
 
     pub(super) fn weight(&self) -> usize {
-        self.sheet.weight()
+        size_of::<Self>() + self.sheet.weight()
     }
 
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
@@ -701,7 +710,29 @@ impl Print {
     }
 }
 
-pub(super) type Placed = (Rc<Print>, Pos, Pose);
+pub(super) struct Pile {
+    prints: Vec<Rc<Print>>,
+    reach: Bounds<Pixels>,
+    stack: OnceCell<Rc<gpui::Stack>>,
+}
+
+impl Pile {
+    pub(super) fn new(prints: Vec<Rc<Print>>) -> Self {
+        let reach = prints.iter().map(|print| print.sheet.reach());
+        Self {
+            reach: reach.reduce(|a, b| a.union(&b)).unwrap_or_default(),
+            prints,
+            stack: OnceCell::new(),
+        }
+    }
+
+    pub(super) fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
+        let sheets = self.prints.iter().map(|print| &print.sheet);
+        window.with_free_size(|window| {
+            marks::paint(sheets, self.reach, &self.stack, (corner, pose), window, cx);
+        });
+    }
+}
 
 #[cfg(test)]
 mod tests {

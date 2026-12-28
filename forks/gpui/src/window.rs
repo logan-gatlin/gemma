@@ -16,13 +16,13 @@ use crate::{
     GlobalElementId, GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero,
     KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LetterCut,
     LetterCuts, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton,
-    MouseEvent, MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlacedLetters,
-    PlacedStencil, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
+    MouseEvent, MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlacedStack,
+    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
     PlatformWindow, Point, PolychromeSprite, Pose, PrimitiveKind, Priority, PromptButton,
     PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams,
     Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y,
-    ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId, Stencil,
-    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+    ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId, Stack, StackCut,
+    Stencil, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
     TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
     Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
@@ -5695,14 +5695,14 @@ impl Window {
         self.free_size && self.sprite_atlas.places_stencils() && !self.next_frame.scene.grows()
     }
 
-    pub fn paint_stencil(
+    pub fn paint_stack(
         &mut self,
-        stencil: &Rc<Stencil>,
+        stack: &Rc<Stack>,
         reach: Bounds<Pixels>,
         corner: Point<Pixels>,
         scale: f32,
         fade: f32,
-    ) -> bool {
+    ) -> Option<Rc<StackCut>> {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
@@ -5712,7 +5712,7 @@ impl Window {
         let bounds = reach.scale(scale_factor).dilate(ScaledPixels(1.));
         let bounds = bounds.intersect(&mask);
         if bounds.is_empty() {
-            return false;
+            return None;
         }
         let corner = corner.map(|v| v.0 * scale_factor);
         let whole = corner.map(f32::floor);
@@ -5727,29 +5727,42 @@ impl Window {
             fade,
             letters: 0,
         };
-        let letters = (!stencil.glyphs.is_empty()).then(|| self.letter_cuts(stencil, scale));
-        let subpixel = stencil.glyphs.first().is_some_and(|letter| {
-            let (font, _, font_size, _) = self.stencil_letters.letters[**letter as usize];
+        let first = stack.lettered().next().map(|letter| **letter);
+        let subpixel = first.is_some_and(|letter| {
+            let (font, _, font_size, _) = self.stencil_letters.letters[letter as usize];
             self.should_use_subpixel_rendering(font, px(f32::from_bits(font_size)))
         });
+        let generation = self.glyph_cache.generation;
+        let (cut, letters) = stack
+            .known(scale, generation, subpixel)
+            .unwrap_or_else(|| {
+                let letters = first.map(|_| self.letter_cuts(scale));
+                let cut = stack.cut_with(scale, generation, subpixel, letters.as_ref(), |stencil| {
+                    match &letters {
+                        Some(letters) => self.cut_letters(stencil, letters),
+                        None => SmallVec::new(),
+                    }
+                });
+                (cut, letters)
+            });
         self.next_frame.scene.claim(Claim {
             bounds,
-            depth: stencil.layers.len() as u32,
+            depth: cut.depth,
             max_kind: PrimitiveKind::NativeView,
             max_shared_kind: PrimitiveKind::Shadow,
-            parts: Parts::Stencil(PlacedStencil {
-                stencil: stencil.clone(),
-                pose,
+            parts: Parts::Stack(PlacedStack {
+                stack: stack.clone(),
+                cut: cut.clone(),
                 letters,
-                subpixel,
+                pose,
                 lowest: 0,
             }),
         });
-        true
+        Some(cut)
     }
 
-    pub fn on_layer<R>(&mut self, layer: usize, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.next_frame.scene.on_layer(Some(layer as u32));
+    pub fn on_layer<R>(&mut self, layer: u32, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.next_frame.scene.on_layer(Some(layer));
         let result = f(self);
         self.next_frame.scene.on_layer(None);
         result
@@ -5801,14 +5814,14 @@ impl Window {
         number
     }
 
-    fn letter_cuts(&mut self, stencil: &Stencil, scale: f32) -> PlacedLetters {
+    fn letter_cuts(&mut self, scale: f32) -> Rc<LetterCuts> {
         const KEPT: usize = 8;
         let generation = self.glyph_cache.generation;
         let known = self
             .letter_cuts
             .iter()
             .find(|cuts| cuts.scale.to_bits() == scale.to_bits() && cuts.generation == generation);
-        let cuts = known.cloned().unwrap_or_else(|| {
+        known.cloned().unwrap_or_else(|| {
             let cuts = Rc::new(LetterCuts {
                 scale,
                 generation,
@@ -5819,15 +5832,14 @@ impl Window {
             }
             self.letter_cuts.push_back(cuts.clone());
             cuts
-        });
-        if let Some((known, textures)) = &*stencil.lettered.borrow()
-            && known.as_ptr() == Rc::as_ptr(&cuts)
-        {
-            return PlacedLetters {
-                cuts,
-                textures: textures.clone(),
-            };
-        }
+        })
+    }
+
+    fn cut_letters(
+        &mut self,
+        stencil: &Stencil,
+        cuts: &LetterCuts,
+    ) -> SmallVec<[AtlasTextureId; 2]> {
         let mut list = cuts.list.borrow_mut();
         let known = self.stencil_letters.letters.len();
         if list.len() < known {
@@ -5838,7 +5850,7 @@ impl Window {
             let number = **number as usize;
             let cut = list[number].unwrap_or_else(|| {
                 let (font, id, font_size, dilation) = self.stencil_letters.letters[number];
-                let shown = f32::from_bits(font_size) * scale;
+                let shown = f32::from_bits(font_size) * cuts.scale;
                 let cut = self.free_glyph(font, id, shown, dilation).log_err();
                 *list[number].insert(cut.flatten())
             });
@@ -5848,11 +5860,7 @@ impl Window {
                 textures.push(cut.tile.texture_id);
             }
         }
-        drop(list);
-        stencil
-            .lettered
-            .replace(Some((Rc::downgrade(&cuts), textures.clone())));
-        PlacedLetters { cuts, textures }
+        textures
     }
 
     fn free_glyph(

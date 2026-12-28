@@ -466,11 +466,13 @@ fn stacked(first: u32, seen: u32) -> vec4f {
       var one = Pick(veils[link - 1u], link);
       link = one.veil.next & 0xfffffffu;
       if (((one.veil.next >> 28u) & seen) == 0u || (last.at != 0u && !closer(last, one))) { continue; }
-${[0, 1, 2, 3].map(k => `      if (closer(one, near[${k}])) {
-        let was = near[${k}];
-        near[${k}] = one;
-        one = was;
-      }`).join("\n")}
+      for (var k = 0u; k < 4u; k++) {
+        if (closer(one, near[k])) {
+          let was = near[k];
+          near[k] = one;
+          one = was;
+        }
+      }
     }
 ${[0, 1, 2, 3].map(k => `    if (near[${k}].at == 0u || c.a >= ${whole}) { return c; }
     c += (1.0 - c.a) * vec4f(unpack2x16float(near[${k}].veil.color.x), unpack2x16float(near[${k}].veil.color.y));`).join("\n")}

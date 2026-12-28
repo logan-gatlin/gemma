@@ -23,6 +23,22 @@ impl<T> Tracked<T> {
     }
 }
 
+impl<V> Tracked<HashMap<String, V>> {
+    pub fn keep(&mut self, stays: impl Fn(&String) -> bool) {
+        if !self.held.keys().all(&stays) {
+            self.retain(|id, _| stays(id));
+        }
+    }
+}
+
+impl Tracked<Vec<String>> {
+    pub fn keep(&mut self, stays: impl Fn(&String) -> bool) {
+        if !self.held.iter().all(&stays) {
+            self.retain(stays);
+        }
+    }
+}
+
 impl<T> Deref for Tracked<T> {
     type Target = T;
 
@@ -44,16 +60,31 @@ struct Source {
     open: Option<String>,
 }
 
+#[derive(Clone)]
 pub(super) struct Placed {
     pub card: usize,
+    pub at: Pos,
     pub extent: Bounds<Pixels>,
     pub footprint: Bounds<Pixels>,
 }
 
+#[derive(Clone)]
 pub(super) struct Strung {
     pub wire: usize,
+    pub cards: Option<[usize; 2]>,
     pub reach: Bounds<Pixels>,
     ends: OnceCell<[End; 2]>,
+}
+
+impl Placed {
+    fn new(card: usize, layout: &CardLayout, at: Pos) -> Self {
+        Self {
+            card,
+            at,
+            extent: layout.bounds + at,
+            footprint: layout.footprint() + at,
+        }
+    }
 }
 
 impl Strung {
@@ -82,42 +113,83 @@ impl Editor {
             self.layouts.edits,
             self.glides.edits,
             self.order.edits,
-            self.worker.snapshot.edits,
+            self.worker.graph_edits,
         ];
         let mut kept = self.canvas.plan().borrow_mut();
         let open = self.open_group();
         if kept.source.edits != edits || kept.source.open.as_deref() != open {
-            let open = open.map(str::to_owned);
-            *kept = Rc::new(self.survey(Source { edits, open }));
+            let source = Source {
+                edits,
+                open: open.map(str::to_owned),
+            };
+            let moved = self.moved(&kept, &source);
+            *kept = Rc::new(moved.unwrap_or_else(|| self.survey(source)));
         }
         kept.clone()
     }
 
-    fn survey(&self, source: Source) -> Plan {
-        let cards = self.order.iter().enumerate();
-        let cards = cards.filter(|(_, id)| self.here(id)).filter_map(|(i, id)| {
-            let (layout, at) = (self.shown(id)?, self.seen_at(id)?);
-            Some(Placed {
-                card: i,
-                extent: layout.bounds + at,
-                footprint: layout.footprint() + at,
+    fn moved(&self, old: &Plan, source: &Source) -> Option<Plan> {
+        if old.source.edits[2..] != source.edits[2..] || old.source.open != source.open {
+            return None;
+        }
+        let cards = old.cards.iter().map(|card| {
+            let id = &self.order[card.card];
+            let at = self.seen_at(id)?;
+            if at == card.at {
+                return Some(card.clone());
+            }
+            Some(Placed::new(card.card, self.shown(id)?, at))
+        });
+        let cards: Vec<_> = cards.collect::<Option<_>>()?;
+        let cables = old.cables.iter().map(|cable| {
+            let ends = cable.cards?;
+            if ends.iter().all(|&end| cards[end].at == old.cards[end].at) {
+                return Some(cable.clone());
+            }
+            let [from, to] = ends.map(|end| cards[end].extent);
+            Some(Strung {
+                wire: cable.wire,
+                cards: cable.cards,
+                reach: from.union(&to),
+                ends: OnceCell::new(),
             })
         });
+        Some(Plan {
+            cables: cables.collect::<Option<_>>()?,
+            cards,
+            source: Source {
+                edits: source.edits,
+                open: source.open.clone(),
+            },
+        })
+    }
+
+    fn survey(&self, source: Source) -> Plan {
+        let cards = self.order.iter().enumerate();
+        let cards = cards
+            .filter(|(_, id)| self.here(id))
+            .filter_map(|(i, id)| Some(Placed::new(i, self.shown(id)?, self.seen_at(id)?)));
+        let cards: Vec<_> = cards.collect();
+        let places = cards.iter().enumerate();
+        let places = places.map(|(place, card)| (self.order[card.card].as_str(), place));
+        let places: HashMap<_, _> = places.collect();
         let cables = self.worker.snapshot.graph.connections.iter().enumerate();
         let cables = cables.filter(|(_, wire)| self.here(&wire.to.node));
         let cables = cables.filter_map(|(i, wire)| {
             let extent =
                 |end: &Endpoint| Some(self.shown(&end.node)?.bounds + self.seen_at(&end.node)?);
             let [from, to] = [&wire.from, &wire.to].map(extent);
+            let cards = [&wire.from, &wire.to].map(|end| places.get(end.node.as_str()).copied());
             Some(Strung {
                 wire: i,
+                cards: cards[0].zip(cards[1]).map(<[usize; 2]>::from),
                 reach: from?.union(&to?),
                 ends: OnceCell::new(),
             })
         });
         Plan {
-            cards: cards.collect(),
             cables: cables.collect(),
+            cards,
             source,
         }
     }

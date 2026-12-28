@@ -22,6 +22,10 @@ pub(in crate::editor) struct Remark {
 }
 
 impl Remark {
+    pub(super) fn cards(&self) -> &[String] {
+        &self.cards
+    }
+
     pub fn stays(&self) -> bool {
         self.end.is_none()
     }

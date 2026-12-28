@@ -84,7 +84,7 @@ impl Editor {
         &mut self,
         now: Instant,
         world: &Bounds<Pixels>,
-        wires: &[Wire],
+        wires: &[Rc<Wire>],
         window: &Window,
         cx: &gpui::App,
     ) -> Vec<Sight> {

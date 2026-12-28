@@ -477,6 +477,7 @@ function send(kind: string, block: ArrayBufferView | Place) {
 }
 
 async function serve() {
+  watch.closing = (ms, files) => write("d" + JSON.stringify([Math.ceil(ms), files]) + "\n");
   if (process.env.GEMMA_STAYS) for (const sign of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sign, () => {});
   Reflect.set(globalThis, Symbol.for("gemma.connect"), helperAt);
   for await (const [line, blocks] of requests()) {

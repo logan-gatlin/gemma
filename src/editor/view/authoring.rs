@@ -590,7 +590,7 @@ impl Editor {
         let rect = Rc::new(Cell::new(Bounds::default()));
         let laid = rect.clone();
         let frame = canvas(move |bounds, _, _| laid.set(bounds), |_, _, _, _| {});
-        let frame = frame.absolute().inset_0();
+        let frame = (!printing()).then(|| frame.absolute().inset_0());
         let u = |n| px(n * scale);
         let code = !language.multiline_preview();
         let sheet = page.sheet && !code;
@@ -709,7 +709,7 @@ impl Editor {
                         .when(page.monospace, |s| s.font_family(fonts::CODE))
                         .when_some(page.size, |s, size| s.text_size(u(size)))
                         .when(!page.wrap, |s| s.whitespace_nowrap())
-                        .child(frame)
+                        .children(frame)
                         .children(leaf)
                         .when(bare, |s| match (&page.shows[..], preview) {
                             (pieces @ [_, ..], _) if fault.is_none() => s.child(filled(pieces)),

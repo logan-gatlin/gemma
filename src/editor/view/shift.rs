@@ -62,6 +62,7 @@ impl Sway {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Seat {
     pub corner: Pos,
     pub scale: f32,
@@ -173,22 +174,32 @@ impl Editor {
                 }
             };
             if input {
-                mounts.join(end, self.cables.joint(end), course.path.plug);
+                mounts.join(end, self.cables.joint(end), course.first.plug);
             } else {
-                mounts.outlet(end, course.path.outlet);
+                mounts.outlet(end, course.first.outlet);
             }
             mounts.lay(end, input, course.legs[side].as_ref(), look);
         }
         Wire {
-            from: wire.from.clone(),
-            to: wire.to.clone(),
-            seen,
-            course,
-            look,
+            seen: Cell::new(seen),
             flow,
-            afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
             gathers,
             sway,
+            ..self.wire(wire, course, look)
+        }
+    }
+
+    pub(super) fn wire(&self, wire: &Connection, course: wires::Course, look: Look) -> Wire {
+        let source = self.worker.snapshot.routes.source(&wire.from);
+        Wire {
+            seen: Cell::new(false),
+            course,
+            look,
+            flow: Flow::new(source.unwrap_or(&wire.from)),
+            afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
+            gathers: false,
+            sway: None,
+            ends: Rc::new([wire.from.clone(), wire.to.clone()]),
         }
     }
 

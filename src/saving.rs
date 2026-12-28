@@ -15,10 +15,7 @@ use gemma::{
 use gemma_shared::{Wary, calm, system, watch};
 use image::{
     ExtendedColorType, GrayImage, ImageEncoder as _, Luma,
-    codecs::{
-        jpeg::JpegEncoder,
-        png::{CompressionType, FilterType, PngEncoder},
-    },
+    codecs::jpeg::{JpegEncoder, PixelDensity},
     imageops,
 };
 use serde::Deserialize;
@@ -74,41 +71,240 @@ pub fn develop(
 }
 
 pub fn draft(picture: &Picture, path: &Path) -> io::Result<TempPath> {
-    let paper = print(picture, path.extension().unwrap_or_default())?;
     let mut file = blank(around(path))?;
-    Wary(&mut file).write_all(&paper).map_err(plain)?;
+    print(
+        picture,
+        path.extension().unwrap_or_default(),
+        Paper::default(),
+        Wary(&mut file),
+    )?;
     Ok(file.into_temp_path())
 }
 
-pub fn print(picture: &Picture, ending: &OsStr) -> io::Result<Vec<u8>> {
-    let mut paper = Cursor::new(vec![]);
+#[derive(Clone, Copy, Default, Deserialize)]
+pub struct Paper {
+    sixteen: bool,
+    ppi: Option<u16>,
+    #[serde(skip)]
+    series: bool,
+}
+
+impl Paper {
+    pub fn series(picture: &Picture) -> Self {
+        Self {
+            sixteen: Paint::of(picture) == Paint::Rgba16f,
+            series: true,
+            ..Self::default()
+        }
+    }
+}
+
+fn display(linear: f32) -> f32 {
+    let light = linear.clamp(0., 1.);
+    if light <= 0.0031308 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1. / 2.4) - 0.055
+    }
+}
+
+fn half_pixel(pixel: &[u8]) -> [f32; 4] {
+    let channels = pixel.as_chunks::<2>().0;
+    [0, 1, 2, 3].map(|i| f16::from_le_bytes(channels[i]).to_f32())
+}
+
+fn noise(x: usize, y: usize) -> f32 {
+    let mut n = ((x + 32768 * y) as u32).wrapping_add(0x9e3779b9);
+    n = (n ^ (n >> 16)).wrapping_mul(0x7feb352d);
+    n = (n ^ (n >> 15)).wrapping_mul(0x846ca68b);
+    n ^= n >> 16;
+    ((n & 65535) as f32 - (n >> 16) as f32) / 65536.
+}
+
+fn light(n: u8) -> f32 {
+    static LEVELS: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|n| {
+            let shown = n as f32 / 255.;
+            if shown <= 0.04045 {
+                shown / 12.92
+            } else {
+                ((shown + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    LEVELS[usize::from(n)]
+}
+
+fn black([r, g, b, a]: [u8; 4]) -> [u8; 3] {
+    static BLACK: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        (0..65536)
+            .map(|i| {
+                let linear = light(i as u8);
+                (255. * display(linear * (i / 256) as f32 / 255.)).round() as u8
+            })
+            .collect()
+    });
+    if a == 255 {
+        return [r, g, b];
+    }
+    let row = usize::from(a) * 256;
+    [r, g, b].map(|n| BLACK[row + usize::from(n)])
+}
+
+fn rows(
+    picture: &Picture,
+    jpg: bool,
+    sixteen: bool,
+    alpha: bool,
+    mut out: impl io::Write,
+) -> io::Result<()> {
     let Picture {
         width,
         height,
         pixels,
     } = picture;
-    let made = calm(|| {
-        if ending.eq_ignore_ascii_case("exr") {
-            return deep(picture, &mut paper);
+    let deep = pixels.len() == Paint::Rgba16f.weigh(*width, *height);
+    let width = *width as usize;
+    let mut row = Vec::with_capacity(width * 8);
+    let mut errors = vec![[0.; 3]; if deep && !sixteen { width } else { 0 }];
+    for (y, line) in pixels
+        .chunks_exact(width * if deep { 8 } else { 4 })
+        .enumerate()
+    {
+        row.clear();
+        if deep {
+            let mut left = [0.; 3];
+            let mut corner = [0.; 3];
+            for (x, pixel) in line.as_chunks::<8>().0.iter().enumerate() {
+                let [r, g, b, a] = half_pixel(pixel);
+                let rgb = [r, g, b].map(|n| {
+                    display(if jpg {
+                        n
+                    } else if a > 0. {
+                        n / a
+                    } else {
+                        0.
+                    })
+                });
+                if sixteen {
+                    for c in rgb {
+                        row.extend(((c * 65535.).round() as u16).to_be_bytes());
+                    }
+                    if alpha {
+                        row.extend(((a * 65535.).round() as u16).to_be_bytes());
+                    }
+                } else {
+                    let above = errors[x];
+                    let d = noise(x, y);
+                    for (i, value) in rgb.into_iter().enumerate() {
+                        let n = value * 255.;
+                        let target = n + 0.75 * (left[i] + above[i]) - 0.5 * corner[i];
+                        let q = if value <= 0. {
+                            0
+                        } else if value >= 1. - f32::EPSILON {
+                            255
+                        } else {
+                            (target + d).clamp(n - 1., n + 1.).round() as u8
+                        };
+                        row.push(q);
+                        left[i] = if value <= 0. || value >= 1. - f32::EPSILON {
+                            0.
+                        } else {
+                            (target - f32::from(q)).clamp(-1.5, 1.5)
+                        };
+                    }
+                    corner = above;
+                    errors[x] = left;
+                    if alpha {
+                        row.push((a * 255.).round() as u8);
+                    }
+                }
+            }
+        } else {
+            for &pixel in line.as_chunks::<4>().0 {
+                if jpg {
+                    row.extend(black(pixel));
+                } else {
+                    let colors = &pixel[..if alpha { 4 } else { 3 }];
+                    if sixteen {
+                        for &c in colors {
+                            row.extend([c, c]);
+                        }
+                    } else {
+                        row.extend_from_slice(colors);
+                    }
+                }
+            }
         }
-        if ending.eq_ignore_ascii_case("jpg") {
-            let mut pixels = pixels.clone();
-            darken(&mut pixels);
-            let colors = pixels.as_chunks::<4>().0.iter();
-            let colors: Vec<_> = colors.flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+        out.write_all(&row)?;
+    }
+    Ok(())
+}
+
+pub fn print(
+    picture: &Picture,
+    ending: &OsStr,
+    options: Paper,
+    out: impl io::Write,
+) -> io::Result<()> {
+    let (width, height) = (picture.width, picture.height);
+    let made = calm(|| -> Result<(), Failure> {
+        let mut paper = BufWriter::new(out);
+        if ending.eq_ignore_ascii_case("exr") {
+            let mut bytes = Cursor::new(Vec::new());
+            deep(picture, &mut bytes)?;
+            paper.write_all(bytes.get_ref())?;
+        } else if ending.eq_ignore_ascii_case("jpg") {
+            let mut pixels = Vec::with_capacity(width as usize * height as usize * 3);
+            rows(picture, true, false, false, &mut pixels)?;
             let mut encoder = JpegEncoder::new_with_quality(&mut paper, FINE);
             encoder.set_icc_profile(SRGB.into())?;
-            encoder.write_image(&colors, *width, *height, ExtendedColorType::Rgb8)?;
+            if let Some(ppi) = options.ppi {
+                encoder.set_pixel_density(PixelDensity::dpi(ppi));
+            }
+            encoder.write_image(&pixels, width, height, ExtendedColorType::Rgb8)?;
         } else {
-            let (small, best) = (CompressionType::Default, FilterType::Adaptive);
-            let mut encoder = PngEncoder::new_with_quality(&mut paper, small, best);
-            encoder.set_icc_profile(SRGB.into())?;
-            encoder.write_image(pixels, *width, *height, ExtendedColorType::Rgba8)?;
+            let pixels = &picture.pixels;
+            let alpha = options.series
+                || if pixels.len() == Paint::Rgba16f.weigh(width, height) {
+                    pixels
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .any(|p| p[6..] != f16::ONE.to_le_bytes())
+                } else {
+                    pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
+                };
+            let mut info = png::Info::with_size(width, height);
+            info.icc_profile = Some(SRGB.into());
+            info.pixel_dims = options.ppi.map(|ppi| {
+                let per_meter = (f64::from(ppi) / 0.0254).round() as u32;
+                png::PixelDimensions {
+                    xppu: per_meter,
+                    yppu: per_meter,
+                    unit: png::Unit::Meter,
+                }
+            });
+            info.color_type = if alpha {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            };
+            info.bit_depth = if options.sixteen {
+                png::BitDepth::Sixteen
+            } else {
+                png::BitDepth::Eight
+            };
+            let mut writer = png::Encoder::with_info(&mut paper, info)?.write_header()?;
+            let mut stream = writer.stream_writer_with_size(65536)?;
+            rows(picture, false, options.sixteen, alpha, &mut stream)?;
+            stream.finish()?;
+            writer.finish()?;
         }
+        paper.flush()?;
         Ok(())
     });
-    made.map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(paper.into_inner())
+    made.map_err(|error| io::Error::other(error.to_string()))
 }
 
 fn deep(picture: &Picture, paper: &mut Cursor<Vec<u8>>) -> Result<(), Failure> {
@@ -121,6 +317,112 @@ fn deep(picture: &Picture, paper: &mut Cursor<Vec<u8>>) -> Result<(), Failure> {
     });
     let image = exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels);
     Ok(image.write().to_buffered(paper)?)
+}
+
+fn weights(source: u32, target: u32) -> Vec<Vec<(usize, f32)>> {
+    let scale = f64::from(source) / f64::from(target);
+    (0..target)
+        .map(|i| {
+            let start = f64::from(i) * scale;
+            if target > source {
+                let at = (start + 0.5 * scale - 0.5).clamp(0., f64::from(source - 1));
+                let part = at.fract() as f32;
+                return vec![(at.floor() as usize, 1. - part), (at.ceil() as usize, part)];
+            }
+            let end = start + scale;
+            (start.floor() as u32..(end.ceil() as u32).min(source))
+                .map(|at| {
+                    let x = f64::from(at);
+                    (
+                        at as usize,
+                        ((end.min(x + 1.) - start.max(x)) / scale) as f32,
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub fn resized(
+    picture: Picture,
+    size: (u32, u32),
+    fit: bool,
+    paint: Paint,
+) -> Result<Picture, Failure> {
+    let (width, height) = size;
+    check(width, height)?;
+    let source = Paint::of(&picture);
+    if picture.width == 0
+        || picture.height == 0
+        || picture.pixels.len() != source.weigh(picture.width, picture.height)
+    {
+        return Err("This picture is not complete.".into());
+    }
+    if size == (picture.width, picture.height) && source == paint {
+        return Ok(picture);
+    }
+    let (w, h) = if fit {
+        let scale =
+            (width as f64 / picture.width as f64).min(height as f64 / picture.height as f64);
+        let side = |n| ((f64::from(n) * scale).round() as u32).max(1);
+        (side(picture.width), side(picture.height))
+    } else {
+        size
+    };
+    let mut pixels = vec![0; paint.weigh(width, height)];
+    let left = (width - w) / 2;
+    let top = (height - h) / 2;
+    let across = weights(picture.width, w);
+    let down = weights(picture.height, h);
+    let stride = picture.width as usize;
+    for (y, rows) in down.iter().enumerate() {
+        for (x, columns) in across.iter().enumerate() {
+            let mut sample = [0f32; 4];
+            for &(v, dy) in rows {
+                for &(u, dx) in columns {
+                    let i = v * stride + u;
+                    let value = if source == Paint::Rgba16f {
+                        half_pixel(&picture.pixels[i * 8..i * 8 + 8])
+                    } else {
+                        let rgba = &picture.pixels[i * 4..i * 4 + 4];
+                        let a = f32::from(rgba[3]) / 255.;
+                        [
+                            light(rgba[0]) * a,
+                            light(rgba[1]) * a,
+                            light(rgba[2]) * a,
+                            a,
+                        ]
+                    };
+                    for (sum, part) in sample.iter_mut().zip(value) {
+                        *sum += part * (dx * dy);
+                    }
+                }
+            }
+            let i = (top as usize + y) * width as usize + left as usize + x;
+            if paint == Paint::Rgba16f {
+                let channels = pixels[i * 8..i * 8 + 8].as_chunks_mut::<2>().0;
+                for (bytes, n) in channels.iter_mut().zip(sample) {
+                    *bytes = f16::from_f32(n).to_le_bytes();
+                }
+            } else {
+                let [r, g, b, a] = sample;
+                if a > 0. {
+                    let color = |n| (255. * display(n / a)).round() as u8;
+                    pixels[i * 4..i * 4 + 4].copy_from_slice(&[
+                        color(r),
+                        color(g),
+                        color(b),
+                        (255. * a).round() as u8,
+                    ]);
+                }
+            }
+        }
+    }
+    Ok(Picture {
+        width,
+        height,
+        pixels,
+    })
 }
 
 pub enum Recovery {
@@ -139,6 +441,28 @@ pub fn mend(
     let ready = match ending {
         "mp4" => return cut(made, partial),
         "wav" => Wave::mend(made)?,
+        "png" | "jpg" | "exr" => {
+            let size = made.metadata()?.len();
+            if size != whole && size > 0 {
+                made.rewind()?;
+                image::ImageReader::new(io::BufReader::new(&mut *made))
+                    .with_guessed_format()?
+                    .decode()
+                    .map_err(io::Error::other)?;
+                let tail: &[u8] = match ending {
+                    "png" => b"IEND\xaeB`\x82",
+                    "jpg" => &[255, 217],
+                    _ => &[],
+                };
+                made.seek(SeekFrom::End(-(tail.len() as i64)))?;
+                let mut bytes = [0; 8];
+                made.read_exact(&mut bytes[..tail.len()])?;
+                if &bytes[..tail.len()] != tail {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+            }
+            size > 0
+        }
         _ => {
             if made.metadata()?.len() < whole {
                 return Err(io::ErrorKind::UnexpectedEof.into());
@@ -171,7 +495,7 @@ fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &size, body].concat()
 }
 
-fn leader((width, height): (u32, u32), audio: bool) -> Vec<u8> {
+fn leader((width, height): (u32, u32), audio: bool, alpha: bool) -> Vec<u8> {
     let whole = |id: &[u8], value: u32| element(id, &value.to_be_bytes());
     let track = |number: u32, codec: &[u8], look: Vec<u8>| {
         let track = [
@@ -186,7 +510,7 @@ fn leader((width, height): (u32, u32), audio: bool) -> Vec<u8> {
     let look = [
         whole(b"\xb0", width),
         whole(b"\xba", height),
-        element(b"\x2e\xb5\x24", b"NV12"),
+        element(b"\x2e\xb5\x24", if alpha { b"RGBA" } else { b"NV12" }),
     ];
     let mut tracks = track(1, b"V_UNCOMPRESSED", element(b"\xe0", &look.concat()));
     if audio {
@@ -383,6 +707,14 @@ pub enum Paint {
 }
 
 impl Paint {
+    pub fn of(picture: &Picture) -> Self {
+        if picture.pixels.len() == Self::Rgba16f.weigh(picture.width, picture.height) {
+            Self::Rgba16f
+        } else {
+            Self::Rgba8
+        }
+    }
+
     pub fn weigh(self, width: u32, height: u32) -> usize {
         let count = width as usize * height as usize;
         match self {
@@ -428,48 +760,11 @@ fn fitted(taken: Picture, (width, height): (u32, u32)) -> Result<Vec<u8>, Failur
     Ok(pixels)
 }
 
-fn darken(pixels: &mut [u8]) {
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        if pixel[3] == u8::MAX {
-            continue;
-        }
-        let alpha = u16::from(pixel[3]);
-        for light in &mut pixel[..3] {
-            *light = ((u16::from(*light) * alpha + 127) / 255) as u8;
-        }
-    }
-}
-
 pub fn filmed(mut taken: Picture) -> Picture {
     const BRIGHT: [f32; 3] = [0.2126, 0.7152, 0.0722];
-    static BLACK: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     for pixel in taken.pixels.as_chunks_mut::<4>().0 {
-        if pixel[3] == u8::MAX {
-            continue;
-        }
-        let table = BLACK.get_or_init(|| {
-            (0..65536)
-                .map(|i| {
-                    let shown = (i % 256) as f32 / 255.;
-                    let linear = if shown <= 0.04045 {
-                        shown / 12.92
-                    } else {
-                        ((shown + 0.055) / 1.055).powf(2.4)
-                    } * (i / 256) as f32
-                        / 255.;
-                    let light = if linear <= 0.0031308 {
-                        linear * 12.92
-                    } else {
-                        1.055 * linear.powf(1. / 2.4) - 0.055
-                    };
-                    (255. * light).round() as u8
-                })
-                .collect()
-        });
-        let row = usize::from(pixel[3]) * 256;
-        for channel in &mut pixel[..3] {
-            *channel = table[row + usize::from(*channel)];
-        }
+        let rgb = black(*pixel);
+        pixel[..3].copy_from_slice(&rgb);
     }
     let [width, height] = [taken.width, taken.height].map(|side| side.max(2) & !1);
     let (row, tall) = (taken.width as usize, taken.height as usize - 1);
@@ -525,6 +820,7 @@ fn effort((width, height): (u32, u32), live: bool) -> &'static str {
 pub struct FilmFormat {
     pub fps: FrameRate,
     pub size: Option<(u32, u32)>,
+    pub alpha: bool,
     pub audio: bool,
     pub live: bool,
 }
@@ -575,20 +871,28 @@ impl Recorder {
 
     fn roll(&mut self, taken: (u32, u32)) -> Result<Maker, Failure> {
         let FilmFormat {
-            fps, audio, live, ..
+            fps,
+            audio,
+            live,
+            alpha,
+            ..
         } = self.film;
         let (width, height) = self.film.size.unwrap_or(taken);
         check(width, height)?;
-        if width % 2 != 0 || height % 2 != 0 {
+        if !alpha && (width % 2 != 0 || height % 2 != 0) {
             return Err("A film needs an even width and height.".into());
         }
-        if Paint::Nv12.weigh(taken.0, taken.1) > HEAVIEST {
+        let paint = if alpha { Paint::Rgba8 } else { Paint::Nv12 };
+        if paint.weigh(taken.0, taken.1) > HEAVIEST {
             return Err(
                 "This picture is too large for a film. Save it as pictures instead.".into(),
             );
         }
-        let mut look =
-            "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709".to_owned();
+        let mut look = if alpha {
+            "format=rgba".to_owned()
+        } else {
+            "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709".to_owned()
+        };
         if (width, height) != taken {
             look += &format!(",scale={width}:{height}");
         }
@@ -607,11 +911,23 @@ impl Recorder {
                 "-fps_mode cfr -r {num}/{den} -movie_timescale {RATE} -video_track_timescale {scale}"
             )
         };
+        let (video, container) = if alpha {
+            (
+                "-c:v png -pix_fmt rgba -compression_level 4".to_owned(),
+                "mov",
+            )
+        } else {
+            (
+                format!(
+                    "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -c:v libx264 {effort} -crf 14"
+                ),
+                "mp4",
+            )
+        };
         let codec = format!(
-            "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-            {timing} -enc_time_base:v {den}:{num} -c:v libx264 {effort} -crf 14 \
+            "{video} {timing} -enc_time_base:v {den}:{num} \
             {sound} -max_muxing_queue_size 4096 -flush_packets 1 \
-            -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f mp4",
+            -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f {container}",
         );
         let mut maker = Maker::start(
             gemma::helper("ffmpeg")
@@ -622,8 +938,8 @@ impl Recorder {
                 .stdout(self.reel.try_clone()?),
             &self.stop,
         )?;
-        watch(self.reel.try_clone()?);
-        maker.feed(&leader(taken, audio))?;
+        watch(Some(self.reel.try_clone()?));
+        maker.feed(&leader(taken, audio, alpha))?;
         let Some(mut early) = self.early.take() else {
             return Ok(maker);
         };
@@ -654,13 +970,27 @@ impl Recorder {
 
     pub fn change(&mut self, taken: Option<Picture>) -> Result<(), Failure> {
         let size = taken.as_ref().map(|taken| (taken.width, taken.height));
-        let Some(own) = self.camera.as_ref().map(|(_, size)| *size).or(size) else {
+        let alpha = self.film.alpha;
+        let requested = self.film.size.filter(|_| alpha);
+        let Some(own) = self
+            .camera
+            .as_ref()
+            .map(|(_, size)| *size)
+            .or(size.map(|size| requested.unwrap_or(size)))
+        else {
             return Ok(());
+        };
+        let blank = || {
+            if alpha {
+                vec![0; Paint::Rgba8.weigh(own.0, own.1)]
+            } else {
+                dark(own)
+            }
         };
         if self.camera.is_none() {
             self.camera = Some((self.roll(own)?, own));
             if self.ticks > 0 {
-                self.last = dark(own);
+                self.last = blank();
                 let count = if self.film.live { 1 } else { self.ticks };
                 for at in 0..count {
                     self.show(at)?;
@@ -668,7 +998,8 @@ impl Recorder {
             }
         }
         self.last = match taken {
-            None => dark(own),
+            None => blank(),
+            Some(taken) if alpha => resized(taken, own, requested.is_none(), Paint::Rgba8)?.pixels,
             Some(taken) if size == Some(own) => taken.pixels,
             Some(taken) => fitted(taken, own)?,
         };
@@ -758,7 +1089,7 @@ impl Recorder {
     ) -> Result<(PathBuf, Option<String>), Failure> {
         self.finish(end)?;
         let (file, said, ()) =
-            carry(&self.reel, &self.place, file, taken, || Ok(())).map_err(plain)?;
+            carry(&self.reel, &self.place, file, taken, |_| Ok(())).map_err(plain)?;
         Ok((file, said))
     }
 
@@ -775,7 +1106,7 @@ impl Recorder {
         let goal = destination(file, whole);
         let place = &self.place;
         let kept = match cut(&mut self.reel, true) {
-            Ok(Recovery::Ready) => carry(&self.reel, place, &goal, &Taken::Next, || Ok(()))
+            Ok(Recovery::Ready) => carry(&self.reel, place, &goal, &Taken::Next, |_| Ok(()))
                 .map(|(kept, _, ())| kept)
                 .or_else(|_| aside(&self.reel, place, &goal)),
             Ok(Recovery::Empty) => {
@@ -939,6 +1270,7 @@ impl Maker {
 
 impl Drop for Maker {
     fn drop(&mut self) {
+        watch(None);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -951,6 +1283,95 @@ mod tests {
     use image::{ImageDecoder as _, ImageReader};
     use std::{f32::consts::TAU, fs};
 
+    fn encoded(picture: &Picture, ending: &OsStr, options: Paper) -> io::Result<Vec<u8>> {
+        let mut bytes = vec![];
+        print(picture, ending, options, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    #[test]
+    fn print_keeps_the_density_and_steps_of_a_deep_gradient() {
+        let level = |x: usize| 100. + 20. * (x % 512) as f64 / 511.;
+        let pixels = (0..512 * 71)
+            .flat_map(|i| {
+                let light = f16::from_f64(((level(i) / 255. + 0.055) / 1.055).powf(2.4));
+                [light, light, light, f16::ONE]
+                    .into_iter()
+                    .flat_map(f16::to_le_bytes)
+            })
+            .collect();
+        let picture = Picture {
+            width: 512,
+            height: 71,
+            pixels,
+        };
+        let options = Paper {
+            ppi: Some(300),
+            ..Paper::default()
+        };
+        let png =
+            |sixteen| encoded(&picture, "png".as_ref(), Paper { sixteen, ..options }).unwrap();
+        let deep = png(true);
+        let reader = png::Decoder::new(Cursor::new(&deep)).read_info().unwrap();
+        let density = reader.info().pixel_dims.unwrap();
+        assert_eq!(
+            (density.xppu, density.yppu, density.unit),
+            (11811, 11811, png::Unit::Meter)
+        );
+        let deep = image::load_from_memory(&deep).unwrap();
+        let fine = deep.as_rgb16().unwrap();
+        for (sample, pixel) in fine.pixels().zip(picture.pixels.as_chunks::<8>().0) {
+            let value = f16::from_le_bytes([pixel[0], pixel[1]]).to_f64();
+            let screen = 1.055 * value.powf(1. / 2.4) - 0.055;
+            assert!((f64::from(sample[0]) - screen * 65535.).abs() < 1.);
+        }
+        let plain = image::load_from_memory(&png(false)).unwrap();
+        let bytes = plain.as_rgb8().unwrap().as_raw();
+        for y in 0..64 {
+            for x in 0..=504 {
+                let error = (0..64)
+                    .map(|i| {
+                        let col = x + i % 8;
+                        f64::from(bytes[3 * ((i / 8 + y) * 512 + col)]) - level(col)
+                    })
+                    .sum::<f64>()
+                    / 64.;
+                assert!(error.abs() < 0.1, "{x},{y} differs by {error}");
+            }
+        }
+        let tiny = Picture {
+            width: 1,
+            height: 1,
+            pixels: [0.000008, 0., 0., 0.000008]
+                .into_iter()
+                .flat_map(|c| f16::from_f32(c).to_le_bytes())
+                .collect(),
+        };
+        let data = encoded(
+            &tiny,
+            "png".as_ref(),
+            Paper {
+                sixteen: true,
+                ..options
+            },
+        )
+        .unwrap();
+        let image = image::load_from_memory(&data).unwrap().to_rgba16();
+        assert_eq!(image[(0, 0)].0, [65535, 0, 0, 1]);
+        let picture = Picture {
+            width: 16,
+            height: 16,
+            pixels: f16::from_f32(0.5).to_le_bytes().repeat(16 * 16 * 4),
+        };
+        let jpeg = encoded(&picture, "jpg".as_ref(), options).unwrap();
+        let white = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert!(white[(8, 8)].0.iter().all(|&c| c.abs_diff(188) <= 1));
+        assert!(
+            jpeg.windows(12)
+                .any(|part| &part[..5] == b"JFIF\0" && part[7..] == [1, 1, 44, 1, 44])
+        );
+    }
+
     #[test]
     fn a_saved_picture_names_its_colors() {
         let picture = Picture {
@@ -959,7 +1380,11 @@ mod tests {
             pixels: vec![255, 128, 0, 255],
         };
         for ending in ["png", "jpg"] {
-            let paper = print(&picture, ending.as_ref()).unwrap();
+            let paper = encoded(&picture, ending.as_ref(), Paper::default()).unwrap();
+            if ending == "png" {
+                let image = image::load_from_memory(&paper).unwrap();
+                assert_eq!(image.as_rgb8().unwrap().as_raw(), &[255, 128, 0]);
+            }
             let reader = ImageReader::new(Cursor::new(paper)).with_guessed_format();
             let mut decoder = reader.unwrap().into_decoder().unwrap();
             assert_eq!(decoder.icc_profile().unwrap().as_deref(), Some(SRGB));
@@ -1013,6 +1438,7 @@ mod tests {
         let film = FilmFormat {
             fps: FrameRate::default(),
             size: None,
+            alpha: false,
             audio: true,
             live: false,
         };
@@ -1045,6 +1471,7 @@ mod tests {
             let film = FilmFormat {
                 fps: FrameRate::default(),
                 size: None,
+                alpha: false,
                 audio: true,
                 live: false,
             };

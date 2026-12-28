@@ -9,7 +9,7 @@ interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; readonly
 interface Queued { readonly message: Part; readonly more: boolean }
 interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
 interface Line { readonly id: number; turns: number; web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
-interface Talk { readonly child: Child; readonly detached: boolean; readonly finish: boolean; poured: Promise<void>; left: number }
+interface Talk { readonly child: Child; readonly finish: boolean; readonly detached: boolean; poured: Promise<void>; left: number; ending?: boolean }
 
 const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 10_000, PULSE = 5000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
 const talks = new Map<number, Talk>(), lines = new Map<string, Line>(), goals = new Map<string, Goal>(), fetches = new Map<string, AbortController>();
@@ -36,10 +36,12 @@ function pour(talk: Talk, ...parts: readonly Part[]) {
       await stdin.flush();
       if (at + GULP < part.length) talk.left = SILENT;
     }
-  }).catch(() => {});
+  }).catch(() => stop(talk));
 }
 
 async function end(talk: Talk) {
+  if (talk.ending) return;
+  talk.ending = true;
   try {
     await talk.poured;
     await talk.child.stdin.end();
@@ -88,18 +90,32 @@ async function goalOf(path: string) {
   throw Object.assign(Error("This link leads to itself"), { code: "ODD" });
 }
 
-async function replace(name: string, bytes: Uint8Array) {
+async function fill(path: string, bytes: Uint8Array, progress: () => void, append = false) {
+  const file = await promises.open(path, append ? "a" : "w");
+  try {
+    for (let at = 0; at < bytes.length;) {
+      const { bytesWritten } = await file.write(bytes.subarray(at, at + GULP));
+      if (!bytesWritten) throw Error("The file took no data.");
+      at += bytesWritten;
+      progress();
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+async function replace(name: string, bytes: Uint8Array, progress: () => void) {
   const { path, old } = await goalOf(name);
   if (old) await promises.access(path, constants.W_OK);
   await drafted(path, old ? 0o600 : 0o666, async draft => {
-    await promises.writeFile(draft, bytes);
+    await fill(draft, bytes, progress);
     if (old) await promises.chmod(draft, old.mode);
   });
 }
 
-async function append(name: string, bytes: Uint8Array) {
+async function append(name: string, bytes: Uint8Array, progress: () => void) {
   const { path } = await goalOf(name);
-  await promises.appendFile(path, bytes);
+  await fill(path, bytes, progress, true);
 }
 
 async function trim(folder: string) {
@@ -109,12 +125,12 @@ async function trim(folder: string) {
   for (const [i, { path, file }] of files.sort((a, b) => used(b) - used(a)).entries()) if ((room -= file?.size ?? 0) < 0 && i) await promises.rm(path, { force: true });
 }
 
-async function keep(path: string, bytes: Uint8Array | null) {
+async function keep(path: string, bytes: Uint8Array | null, progress: () => void) {
   if (!bytes) return promises.rm(path, { force: true });
   if ((await promises.readFile(path).catch(unless("ENOENT")))?.equals(bytes)) return;
   const folder = dirname(path);
   await promises.mkdir(folder, { recursive: true, mode: 0o700 });
-  await drafted(path, 0o600, draft => promises.writeFile(draft, bytes));
+  await drafted(path, 0o600, draft => fill(draft, bytes, progress));
   if ((slack -= bytes.length) >= 0) return;
   slack = SLACK;
   await trim(folder);
@@ -209,7 +225,8 @@ const orders = {
     goal.busy = true;
     for (let batch; (batch = goal.queue.shift());) {
       const { parts, more, first, last } = batch, whole = Buffer.concat(parts);
-      const carry = kept ? keep(path, parts.length ? whole : null) : !more ? replace(path, whole) : goal.broken ? Promise.reject(goal.broken) : append(path, whole);
+      const progress = () => say("wrote", path, first, last);
+      const carry = kept ? keep(path, parts.length ? whole : null, progress) : !more ? replace(path, whole, progress) : goal.broken ? Promise.reject(goal.broken) : append(path, whole, progress);
       const trouble = await carry.then(() => null, ({ code, message }: Trouble) => ({ code, message }));
       if (!more) goal.broken = trouble ?? undefined;
       say("written", path, first, last, stampOf(await about(path).catch(() => null)), trouble, !!goal.broken);
@@ -255,7 +272,7 @@ const orders = {
     stop.abort();
   },
   async open(id: number, command: string[], options: { readonly finish?: boolean }) {
-    const finish = !!options.finish, detached = finish && !process.env.GEMMA_WATCH;
+    const finish = !!options.finish, detached = finish && !process.env.GEMMA_WATCH && !process.env.GEMMA_STAYS;
     let child: Child;
     try {
       child = Bun.spawn(command, { detached, cwd: dirname(command[0]), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -270,6 +287,7 @@ const orders = {
       say(id, null, words);
     };
     const beat = setInterval(() => {
+      if (talk.ending) return;
       if (talk.left--) return pour(talk, "\n");
       stop(talk);
       over("it no longer answered");
@@ -289,22 +307,27 @@ const orders = {
     const talk = talks.get(id);
     if (talk) pour(talk, ...parts);
   },
+  end(id: number) {
+    const talk = talks.get(id);
+    if (talk) end(talk);
+  },
+  stop(id: number) {
+    const talk = talks.get(id);
+    if (talk) stop(talk);
+  },
   async close(id: number) {
     const talk = talks.get(id);
     if (!talk) return;
     end(talk);
     await Bun.sleep(GRACE);
-    talk.child.kill("SIGKILL");
+    stop(talk);
   },
-  async leave(patience: number) {
-    const open = [...talks.values()];
-    const done = Promise.all(open.map(async talk => {
-      await end(talk);
-      if (talk.finish) await talk.child.exited;
-    }));
-    await Promise.race([done, Bun.sleep(patience)]);
-    for (const talk of open) if (talk.finish) stop(talk);
-    say(0);
+  leave() {
+    for (const talk of talks.values()) {
+      if (talk.finish) stop(talk);
+      else end(talk);
+    }
+    say("left", null);
   },
 };
 

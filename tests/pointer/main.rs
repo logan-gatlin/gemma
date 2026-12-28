@@ -143,6 +143,19 @@ mod hand {
     };
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
+    pub fn front() {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSPopUpMenuWindowLevel};
+
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        for window in app.windows().iter() {
+            if window.level() == NSPopUpMenuWindowLevel {
+                window.setHidesOnDeactivate(false);
+                window.orderFrontRegardless();
+            }
+        }
+    }
+
     pub const EXACT: bool = true;
     static DOWN: AtomicBool = AtomicBool::new(false);
 
@@ -395,17 +408,28 @@ impl Trial {
     }
 
     async fn reaches(&mut self) -> bool {
-        let middle = self.with(|_, window, cx| {
-            let bounds = window.bounds();
-            let scale = window.scale_factor();
-            let scale = if cfg!(target_os = "macos") { 1. } else { scale };
-            cx.activate(true);
-            window.activate_window();
-            bounds.center().map(|n| (f32::from(n) * scale) as i32)
-        });
         for _ in 0..20 {
+            let middle = self.with(|_, window, cx| {
+                cx.activate(true);
+                window.activate_window();
+                #[cfg(target_os = "macos")]
+                hand::front();
+                let scale = if cfg!(target_os = "macos") {
+                    1.
+                } else {
+                    window.scale_factor()
+                };
+                window
+                    .bounds()
+                    .center()
+                    .map(|n| (f32::from(n) * scale) as i32)
+            });
             let there = wrap::move_pointer(middle.x, middle.y).is_some();
             if !there || (hand::at()[0] - middle.x).abs() > 1 {
+                if cfg!(target_os = "macos") {
+                    self.wait(HELD).await;
+                    continue;
+                }
                 return false;
             }
             hand::push(1);
@@ -451,6 +475,8 @@ fn main() {
         let bounds = Bounds::new(pos(200., 200.), size(px(400.), px(300.)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            #[cfg(target_os = "macos")]
+            kind: gpui::WindowKind::PopUp,
             ..Default::default()
         };
         let window = cx.open_window(options, |window, cx| {

@@ -58,7 +58,7 @@ export type Addresses = ReturnType<typeof addresses>;
 export type Radio = ReturnType<typeof radio>;
 export type Schemes = ReturnType<typeof schemes>;
 export interface Leaf { readonly file: number; readonly path: string }
-export interface Sharing { page(size: number): Leaf; lend(): Leaf; drop(leaf: Leaf): void; read(place: Place, shared?: boolean): Uint8Array | null; write(place: Place, data: ArrayBufferView): void }
+export interface Sharing { page(size: number): Leaf; lend(): Leaf; drop(leaf: Leaf, keep?: boolean): void; read(place: Place, shared?: boolean): Uint8Array | null; write(place: Place, data: ArrayBufferView): void }
 export interface Sheet { take(size: number): Place; give(place: Place): void }
 export type Simulation = InstanceType<ReturnType<typeof simulation>>;
 export type Steps = ReturnType<typeof steps>;
@@ -263,7 +263,7 @@ export interface Runner {
 }
 export interface Doer { readonly id: string; readonly def: Instance; readonly outputs: Table<Kind>; readonly entry?: Entry; readonly call?: readonly [kind: string, config: Config, given: Results] }
 export interface Active {
-  readonly key: number; readonly files: Map<string, string>; expired?: boolean; read?: Reading; stopped?: boolean; writes?: { file: string; at?: number };
+  readonly key: number; readonly files: Map<string, string>; expired?: boolean; read?: Reading; stopped?: boolean; writes?: { file: string };
 }
 export interface Errand<S extends Doer = Doer> {
   readonly step: S; readonly inputs: Results; readonly clock: Clock; readonly mode: Mode; readonly film: boolean; readonly draft: Draft;
@@ -336,6 +336,7 @@ export interface Frame {
   readonly cache?: Seen; draft?: Draft; readonly look?: { readonly name: string; readonly basis: readonly unknown[]; made?: unknown }; readonly all?: () => readonly [given: Results, held: Results]; readonly start: number; inner: number; readonly rested: number; proofs?: Set<object>;
 }
 export interface Watch {
+  closing?(ms: number, files: readonly string[]): void;
   interrupted?(): void;
   blame?(error: InstanceType<Telling["Retold"]>, preparing: boolean): void;
   node: Frame | null; run?: { readFault?: Fault; proofs?: Set<object>; readonly kept?: ReadonlySet<object> | undefined }; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
@@ -401,6 +402,7 @@ export type Order =
   | Call<"export", [wanted: Source | null, fps: FrameRate]> | Call<"recording", [id: string]>;
 export type Dispatch = ReturnType<typeof nodes>;
 export interface Shared extends Given {
+  readonly closing: ReturnType<Clocks["closing"]>;
   readonly graph: { live: Simulation; compiled?: Simulation & { wanted?: Source; selected?: string; required?: ReadonlySet<string> } };
   isSound(value: unknown): value is Sound; outside(): Outside; fromRecord(...given: Parameters<Media["fromRecord"]>): ReturnType<Media["fromRecord"]>; readonly enter: Steps["enter"]; readonly leave: Steps["leave"]; readonly locate: Cards["locate"]; readonly wait: Background["wait"];
 }

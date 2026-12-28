@@ -5,7 +5,7 @@ import { foresee } from "./foresee.ts";
 import { drawMeshes, nearestLevels, ownTextures, type Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import { put, release, type Place } from "./shared.ts";
-import { BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, WAITS } from "./signals.ts";
+import { BUFFERS, BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, WAITS } from "./signals.ts";
 import { spare } from "./spare.ts";
 
 type Thing = GPUTexture | GPUBuffer;
@@ -21,14 +21,14 @@ interface Broken { readonly item?: undefined; readonly before?: undefined; reado
 
 export interface Goal { readonly id: number; readonly name: string; readonly format: Stored }
 export interface Row { readonly id: number; readonly name: string; readonly length: number }
-export interface Passing { readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
+export interface Passing { readonly limit?: Int32Array; readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
 export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: Float32Array; readonly tables: readonly number[]; readonly smooth: boolean; readonly split?: { readonly loads: number; readonly most: number } }
 export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
 export type Job = Placing & (Painting & (Passing | Working | Meshing) | Filling);
-interface Recipe extends Plan { readonly code: string; readonly inputs: readonly unknown[] }
+interface Recipe extends Plan { readonly limit?: Int32Array; readonly code: string; readonly inputs: readonly unknown[] }
 
 export type Shape = Size & { readonly format: Stored; readonly layers?: number; readonly length?: undefined } | { readonly length: number; readonly width?: undefined; readonly height?: undefined; readonly format?: undefined; readonly layers?: undefined };
 export type Upload = { readonly id: number } & Shape & ({ readonly slot: Slot; readonly data?: undefined } | { readonly slot?: undefined; readonly data: Uint8Array | Float32Array | Uint32Array });
@@ -52,10 +52,11 @@ declare const self: Desk;
 
 export interface Client extends Greeting { readonly pictures: Map<number, Kept>; readonly spills: Map<number, Promise<unknown>>; readonly kept: Map<number, Set<string>>; closed: boolean }
 interface Page { readonly item: Item<GPUBuffer>; readonly data: Uint8Array; length: number }
-type Finish = () => unknown;
+type Finish = (limits?: Promise<void>) => unknown;
 export interface Batch {
   readonly careful: boolean; readonly mipmaps: ReadonlySet<number>; encoder: GPUCommandEncoder; readonly commands: GPUCommandBuffer[]; pages: Page[]; spent: (Item | undefined)[];
   readonly shared: Map<string, Thing>; readonly after: Finish[];
+  limits?: { flag: GPUBuffer; copy: Item<GPUBuffer>; cells: Int32Array[] };
 }
 type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
@@ -64,7 +65,7 @@ interface Conversion { readonly level?: number; readonly height?: number; readon
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
-const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage"] as const;
+const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage", "maxStorageBuffersPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), users = new Map<string, number>(), loose = new Set<string>(), always = new Set<string>(), clients = new Set<Client>(), free: Item[] = [];
 let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, longest = 0, fits = 0, slots = 0;
@@ -221,6 +222,7 @@ function greet() {
   tell(LONGEST, longest);
   tell(OWN, fits);
   tell(SHARED, slots);
+  tell(BUFFERS, device?.limits.maxStorageBuffersPerShaderStage ?? 0);
   tell(BUILDS, builds);
   count();
   tell(KIND, kind);
@@ -448,7 +450,9 @@ function pipeline(job: Recipe) {
     const layout = device.createBindGroupLayout({ entries: bindings.map((spec, binding) => ({
       binding, visibility: entry ? COMPUTE : spec.buffer ? VERTEX | FRAGMENT : FRAGMENT, ...spec,
     })) });
-    const whole = device.createPipelineLayout({ bindGroupLayouts: [layout] });
+    const bindGroupLayouts = [layout];
+    if (job.limit) bindGroupLayouts.push(device.createBindGroupLayout({ entries: [{ binding: 0, visibility: FRAGMENT, buffer: { type: "storage" } }] }));
+    const whole = device.createPipelineLayout({ bindGroupLayouts });
     if (entry) return device.createComputePipelineAsync({ layout: whole, compute: { module, entryPoint: entry } });
     return device.createRenderPipelineAsync({
       layout: whole,
@@ -649,10 +653,17 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
     return targets.map(item => ({ item }));
   }
   const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists = await laid(false), values = await numbers(batch, job.numbers);
+  const limits = batch.limits;
+  if (limits && job.limit) batch.encoder.clearBuffer(limits.flag);
   const run = batch.encoder.beginRenderPass({ colorAttachments: targets.flatMap(({ thing }) => painting(face(thing)).colorAttachments) });
   bind(run, made, [values, smoothly, ...views, ...lists]);
+  if (limits && job.limit) run.setBindGroup(1, group(made.getBindGroupLayout(1), [{ buffer: limits.flag }]));
   run.draw(job.corners);
   run.end();
+  if (limits && job.limit) {
+    batch.encoder.copyBufferToBuffer(limits.flag, 0, limits.copy.thing, limits.cells.length * 4, 4);
+    limits.cells.push(job.limit);
+  }
   for (const { thing } of targets) await shrink(batch, thing);
   return targets.map(item => ({ item }));
 }
@@ -705,7 +716,7 @@ async function inPortions(batch: Batch, { width, height }: Pick<GPUTexture, "wid
     }
   }
   batch.spent.push(item);
-  return async () => end(slot);
+  return async (limits?: Promise<void>) => { if (limits) await limits; end(slot); };
 }
 
 async function copy(batch: Batch, texture: GPUTexture, slot: Slot) {
@@ -724,12 +735,13 @@ async function copyList(batch: Batch, buffer: GPUBuffer, slot: Slot) {
 
 function fetched(item: Item<GPUBuffer>, slot: Slot, line: number, row: number, height: number) {
   const buffer = item.thing;
-  return async () => {
+  return async (limits?: Promise<void>) => {
     try {
       await buffer.mapAsync(flags.GPUMapMode.READ, 0, row * height);
       hand(slot, new Uint8Array(buffer.getMappedRange(0, row * height)), line, row, height);
       buffer.unmap();
       give(item);
+      if (limits) await limits;
       end(slot);
     } catch (error) {
       if (isDisk(error)) settle(slot, -1, unshown);
@@ -800,11 +812,26 @@ function submit({ commands, pages }: Pick<Batch, "commands" | "pages">) {
   live().queue.submit(commands);
 }
 
+async function limitsOf({ copy, cells }: NonNullable<Batch["limits"]>) {
+  const buffer = copy.thing;
+  try {
+    await buffer.mapAsync(flags.GPUMapMode.READ);
+    const data = new Uint32Array(buffer.getMappedRange());
+    cells.forEach((cell, i) => { if (data[i]) Atomics.store(cell, 0, 1); });
+    buffer.unmap();
+    give(copy);
+  } catch {
+    buffer.destroy();
+    if (device) allocated -= copy.bytes;
+  }
+}
+
 function send(batch: Batch) {
   submit(batch);
   passing = Math.max(0.9 * passing, batch.spent.reduce((sum, item) => sum + (item?.bytes ?? 0), 0));
   give(...batch.spent);
-  return batch.after.map(finish => finish());
+  const limits = batch.limits && limitsOf(batch.limits);
+  return batch.after.map(finish => finish(limits));
 }
 
 function undo(batch: Batch, { pictures }: Client, start = 0) {
@@ -847,6 +874,12 @@ async function step<T>(batch: Batch, client: Client, id: number, run: () => Prom
 async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Order) {
   keys = always;
   const { pictures } = client, later = new Map(uploads.map(item => [item.id, item]));
+  if (jobs.some(job => "limit" in job && job.limit)) {
+    const { STORAGE, COPY_SRC, COPY_DST, MAP_READ } = flags.GPUBufferUsage;
+    const flag = await memory(4, STORAGE | COPY_SRC | COPY_DST), copy = await memory(4 * jobs.length, COPY_DST | MAP_READ);
+    batch.spent.push(flag);
+    batch.limits = { flag: flag.thing, copy, cells: [] };
+  }
   async function bring(ids: Iterable<number | null>) {
     for (const id of ids) {
       const item = id === null ? undefined : later.get(id);

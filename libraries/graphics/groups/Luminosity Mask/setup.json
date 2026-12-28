@@ -1,0 +1,23 @@
+{
+  "main": "mask",
+  "description": "Select highlights by brightness and get both a mask and the selected picture. Reverse Low and High for shadows",
+  "tags": ["luma", "luminance", "highlights", "shadows", "selection", "light", "photography"],
+  "nodes": {
+    "mask": {
+      "name": "Luminosity Mask",
+      "inputs": { "Image": null, "Low": null, "High": null },
+      "outputs": { "Mask": "light.image", "Selection": "light.selected" },
+      "ends": [[-480, 220], [560, 220]],
+      "nodes": {
+        "light": {
+          "at": [0, 0],
+          "kind": "shader",
+          "inputs": { "image": "in.Image", "low": "in.Low", "high": "in.High" },
+          "settings": {
+            "source": "name Luminosity Mask;\ninput image: texture, \"The picture to select from.\";\ninput low: f32 = 0.35, 0 to 1 %, \"The brightness where the mask is black.\";\ninput high: f32 = 0.85, 0 to 1 %, \"The brightness where the mask is white.\";\noutput selected: texture, \"The selected part of the picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let level = toScreen(vec4f(vec3f(brightnessOf(c) / max(c.a, 1e-5)), 1)).r;\n  var weight = step(low, level);\n  if (low != high) {\n    weight = smoothstep(min(low, high), max(low, high), level);\n    if (low > high) { weight = 1 - weight; }\n  }\n  selected = c * weight;\n  return vec4f(vec3f(c.a * weight), 1);\n}"
+          }
+        }
+      }
+    }
+  }
+}

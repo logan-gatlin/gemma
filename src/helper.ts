@@ -19,9 +19,13 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
   const pause = () => desk?.pause(PATIENCE);
 
   function gather() {
-    for (const [id, lines, words] of desk?.news<readonly [id: number, lines: readonly string[] | null, words?: string]>() ?? []) {
+    type Reply = [id: number, lines: readonly string[] | null, words?: string] | ["left", null];
+    for (const [id, lines, words] of desk?.news<Reply>() ?? []) {
+      if (id === "left") {
+        left = true;
+        continue;
+      }
       const channel = channels.get(id);
-      left ||= !id;
       if (lines) channel?.lines.push(...lines);
       else if (channel) Object.assign(channel, { over: true, words });
     }
@@ -52,11 +56,16 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
     sharing.drop(ring);
   }
 
-  function leave(ms: number) {
+  function end({ id }: Channel) { desk?.post("end", id); }
+  function stop({ id }: Channel) { desk?.post("stop", id); }
+
+  async function leave() {
     if (!desk) return;
-    const patience = Math.max(ms, PATIENCE);
-    desk.post("leave", patience);
-    for (const late = wall() + patience + PATIENCE; !left && wall() < late; gather()) pause();
+    desk.post("leave");
+    while (!left) {
+      await Bun.sleep(1);
+      gather();
+    }
   }
 
   const makeReaders = <W, X extends object, L extends Line>({ name, program, alone, missing, broken, tries = Infinity, blank, awake = () => true }: Program<X>) => {
@@ -160,5 +169,5 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
     return { readers, close, tell: order, hear: hearAll, load, use, flush, reset, pause, refused: () => refusals.length };
   };
 
-  return { makeReaders, channel: { open: start, tell, hear, shut, leave } };
+  return { makeReaders, channel: { open: start, tell, hear, shut, stop, end, leave } };
 };

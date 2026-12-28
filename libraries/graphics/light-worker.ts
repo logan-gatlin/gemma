@@ -4,7 +4,7 @@ import { readExr } from "./open-exr.ts";
 import { readRadiance } from "./radiance.ts";
 
 export type Kind = keyof typeof readers;
-interface Found { readonly fault?: undefined; readonly width: number; readonly height: number; readonly data: Uint16Array; readonly brightest: number }
+interface Found { readonly fault?: undefined; readonly width: number; readonly height: number; readonly data: Uint16Array; readonly brightest: number; readonly clipped?: boolean }
 export type Answer = Found | { readonly fault: string; readonly data?: undefined };
 interface Request { readonly id: number; readonly kind: Kind; readonly bytes: Uint8Array; readonly megapixels: number }
 export type Reader = Door<Request, Answer & { readonly id: number }>;

@@ -1,10 +1,10 @@
-import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf } from "@gemma/core";
+import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf, union, vector } from "@gemma/core";
 import { canvas, column as stack, field, plate, readout, row } from "@gemma/ui";
-import { asClock, forward, itemOf, kindsOf, lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
-import { boundsOf, positionsOf } from "./elements.ts";
+import { asClock, clamp, forward, itemOf, kindsOf, lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
+import { boundsOf, positionOf, positionsOf } from "./elements.ts";
 import { runSheet, type Plan } from "./run-sheet.ts";
 
-const measures = ["Order", "Distance"] as const, origins = ["First", "Center", "Edges", "Last"] as const;
+const measures = ["Order", "Distance"] as const, origins = ["First", "Center", "Edges", "Last", "Item", "Point"] as const;
 type Order = readonly (number | null | undefined)[];
 type Origin = typeof origins[number];
 interface Task {
@@ -14,6 +14,8 @@ interface Task {
   readonly each: number | null;
   readonly by: typeof measures[number];
   readonly from: Origin;
+  readonly item?: number | null;
+  readonly position?: Numbers | null;
 }
 
 const example = Array.from({ length: 5 }, (_, i) => i);
@@ -27,24 +29,32 @@ const orderOf = (elements: readonly unknown[]): Order => isOrdered() && elements
 
 const isCounted = (by: Task["by"]) => by === "Order" && !isOrdered();
 
+const measure = ({ from, by }: Pick<Task, "by" | "from">) => from === "Point" ? "Distance" : from === "Item" ? "Order" : by;
+const index = (item: number, count: number) => clamp(Math.round(item), 0, count - 1);
+
 const steps = {
-  Order(elements: readonly unknown[], from: Origin, order = orderOf(elements)) {
+  Order(elements: readonly unknown[], { from, item, order = orderOf(elements) }: Task) {
     if (!order.every((n): n is number => Number.isFinite(n))) throw "Some items have no order";
-    const range = rangeOf(order), origin = from === "First" ? range[0] : from === "Last" ? range[1] : middle(range);
+    const range = rangeOf(order), origin = from === "Item" ? order[index(item ?? 0, order.length)] : from === "First" ? range[0] : from === "Last" ? range[1] : middle(range);
     return order.map(n => Math.abs(n - origin));
   },
-  Distance(elements: readonly unknown[], from: Origin) {
+  Distance(elements: readonly unknown[], { from, position }: Task) {
     const places = positionsOf(elements);
     if (!places) throw "Some items have no position";
-    const [x, y, z] = from === "First" ? places[0] : from === "Last" ? places[places.length - 1] : boundsOf(places).map(middle);
+    const origin = from === "Point" ? positionOf(position)
+      : from === "First" ? places[0] : from === "Last" ? places[places.length - 1] : boundsOf(places).map(middle);
+    if (!origin) throw "Choose a starting position";
+    const [x, y, z] = origin;
     return places.map(at => Math.sqrt((at[0] - x) ** 2 + (at[1] - y) ** 2 + (at[2] - z) ** 2));
   },
 };
 
-function schedule({ elements, order, delay, each, by, from }: Task, editing = false): Plan | null {
+function schedule(task: Task, editing = false): Plan | null {
+  const { elements, delay, each, from } = task;
   if (elements === null || delay === null || each === null) return null;
   if (!elements.length) return { delays: [], factors: [], length: 0, total: 0 };
-  const away = steps[by](elements, from, order);
+  if (from === "Item" && task.item == null || from === "Point" && task.position == null) return null;
+  const away = steps[measure(task)](elements, task);
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => delay * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
   const total = last - first + each;
@@ -83,17 +93,22 @@ function timed(key: keyof typeof signs, value: number | null) {
 export default node({
   name: "Stagger", accent: "#ffbc73",
   description: "Start each item of a list a little later than the one before it",
-  tags: ["cascade", "delay", "offset", "sequence", "letters", "text", "reveal", "wave", "ripple", "per element", "animation", "one by one", "letter by letter", "typewriter"],
+  tags: ["cascade", "distance", "origin", "delay", "offset", "sequence", "letters", "text", "reveal", "wave", "ripple", "per element", "animation", "one by one", "letter by letter", "typewriter"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
-  settings: { by: setting(choice(...measures), "Order"), from: setting(choice(...origins), "First") },
-  inputs: ({ by }) => ({
+  settings: ({ by }) => ({
+    by: setting(choice(...measures), "Order"),
+    from: setting(choice(...origins.filter(origin => by !== "Distance" || origin !== "Item")), "First"),
+  }),
+  inputs: ({ by, from }) => ({
     time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself.", { label: "Elapsed" }),
     list: input(array(any()), null, "The items to start one after another."),
-    delay: by === "Distance"
+    ...from === "Item" && by === "Order" && { item: input(number({ min: 0, step: 1 }), 0, "Pick the first item on the left of the chart, counting from 0.") },
+    ...from === "Point" && { position: input(union(vector(2), vector(3)), [0, 0, 0], "The point the wave starts from, in pixels from the middle of the picture.") },
+    delay: measure({ from, by }) === "Distance"
       ? input(number({ unit: "s" }), 0.001, "How much later an item starts for each pixel it lies further away, in seconds.", { label: "Delay per pixel" })
-      : input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds.", { label: "Delay between" }),
+      : input(number({ unit: "s" }), 0.04, "Time between starts in seconds, such as Tempo’s Beat Duration or frames divided by the film rate.", { label: "Delay between" }),
     each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds.", { label: "Each lasts" }),
   }),
   outputs: () => ({
@@ -101,17 +116,17 @@ export default node({
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
   }),
   execute(given) {
-    const { delay, each, by, from } = given, order = by === "Order" && column("list", "order", "number") || undefined;
-    const plan = schedule({ elements: order ?? (isCounted(by) ? forward<Task["elements"]>("list") : given.list), order, delay, each, by, from });
+    const { delay, each, from, item, position } = given, by = measure(given), order = by === "Order" && column("list", "order", "number") || undefined;
+    const plan = schedule({ elements: order ?? (isCounted(by) ? forward<Task["elements"]>("list") : given.list), order, delay, each, by, from, item, position });
     if (!plan) return null;
     const { delays, length, total } = plan, elapsed = wrapped(momentOf(given), total + 1, given.time === undefined);
     return { progress: elapsed === null ? null : Float64Array.from(delays, start => progressAt(elapsed, start, length)) as unknown as Numbers, totalDuration: total };
   },
   display(given, last) {
-    const { time, delay, each, by, from } = given, preview = !typeOf("list"), list = isCounted(by) && last.progress || given.list, elements = preview ? example : list;
+    const { time, delay, each, from, item, position } = given, by = measure(given), preview = !typeOf("list"), list = isCounted(by) && last.progress || given.list, elements = preview ? example : list;
     let plan: Plan | null = null;
     try {
-      plan = schedule({ elements, delay, each, by, from }, true);
+      plan = schedule({ elements, delay, each, by, from, item, position }, true);
     } catch {}
     const elapsed = time !== undefined || plan ? wrapped(momentOf(given), plan && plan.total + 1, time === undefined) : null;
     const progress = preview && plan && elapsed !== null
@@ -121,6 +136,12 @@ export default node({
       readout(list?.length ?? null).width(rail.width).height(rail.height).ports({ input: "list" }),
       timed("delay", delay), timed("each", each),
     );
-    return plate(row(readings, runSheet({ plan, elapsed, progress, delay, preview })), field("by"), field("from"));
+    const picked = from !== "Item" || item == null || !elements?.length ? null : index(item, elements.length);
+    return plate(
+      row(readings, runSheet({ plan, elapsed, progress, delay, preview, picked })),
+      from !== "Point" && from !== "Item" && field("by"), field("from"),
+      from === "Item" && field("item", { max: elements?.length ? elements.length - 1 : undefined }),
+      from === "Point" && field("position", { step: 1 }),
+    );
   },
 });

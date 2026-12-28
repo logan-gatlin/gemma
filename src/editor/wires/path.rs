@@ -92,7 +92,11 @@ fn rounded(
         }
         (sum / (2. * half)).to_point()
     };
-    let step = (3.5 * scale).min(5. * scale.sqrt());
+    let step = if finer(scale) {
+        5. * scale.sqrt()
+    } else {
+        3.5 * scale
+    };
     let (mut points, mut along) = (vec![corners[0]], 0.);
     for (corner, ..) in &legs[1..] {
         if corner - most > along {
@@ -107,6 +111,10 @@ fn rounded(
     points.extend(corners.last());
     points.dedup();
     points
+}
+
+pub(super) fn finer(scale: f32) -> bool {
+    5. * scale.sqrt() < 3.5 * scale
 }
 
 #[derive(Clone, Copy)]

@@ -16,10 +16,10 @@ pub fn launch() -> io::Result<()> {
 
     static LIFETIME: AtomicI32 = AtomicI32::new(-1);
     extern "C" fn close(_: i32) {
-        let pipe = LIFETIME.swap(-1, Relaxed);
+        let pipe = LIFETIME.load(Relaxed);
         if pipe >= 0 {
             unsafe {
-                libc::close(pipe);
+                libc::write(pipe, b"x".as_ptr().cast(), 1);
             }
         }
     }
@@ -191,40 +191,19 @@ impl Group {
 }
 
 impl Group {
-    pub fn finish(self, player: &mut Child, closing: bool) -> io::Result<ExitStatus> {
-        let tick = Duration::from_millis(20);
-        let until = Instant::now() + Duration::from_secs(if closing { 5 } else { 1 });
-        if !closing {
+    pub fn finish(self, player: &mut Child, stopping: bool) -> io::Result<ExitStatus> {
+        if !stopping {
             drop(player.stdin.take());
         }
-        loop {
-            #[cfg(target_os = "macos")]
-            let done = self.empty()?;
-            #[cfg(not(target_os = "macos"))]
-            let done = player.try_wait()?.is_some();
-            if done {
-                break;
-            }
-            if Instant::now() >= until {
-                let _ = player.kill();
-                #[cfg(not(target_os = "macos"))]
-                player.wait()?;
-                break;
-            }
-            thread::sleep(tick);
-        }
-        let until = Instant::now() + Duration::from_secs(3);
+        self.stop()?;
+        let status = player.wait()?;
+        let start = Instant::now();
         while !self.empty()? {
-            if Instant::now() >= until {
-                self.stop()?;
-                let status = player.wait()?;
-                while !self.empty()? {
-                    thread::sleep(tick);
-                }
-                return Ok(status);
+            if start.elapsed() >= Duration::from_secs(4) {
+                return Err(io::Error::other("The previous player did not stop."));
             }
-            thread::sleep(tick);
+            thread::sleep(Duration::from_millis(20));
         }
-        player.wait()
+        Ok(status)
     }
 }

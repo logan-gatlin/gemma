@@ -3,6 +3,7 @@ mod authoring;
 mod backdrop;
 mod bar;
 mod cables;
+mod calm;
 mod cards;
 pub(super) mod colors;
 mod controls;
@@ -56,13 +57,14 @@ use super::{
     display::single_line,
     finger::touchable,
     typing::Typing,
-    wires::{Flow, Look, Trail},
+    wires::{Flow, Light, Look},
     *,
 };
 use crate::{export, fonts};
 pub(super) use authoring::{Authoring, Leaf};
 pub(super) use backdrop::Cable;
-use cables::{Connections, Face, Jack, Ports, Ring};
+use cables::{Face, Jack, Ports, Ring};
+use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
@@ -93,7 +95,6 @@ use print::{
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
 pub(super) use shift::Plates;
-use shift::{Plugs, Spun, Sway};
 pub(super) use stash::Stash;
 use std::{
     cell::Cell,
@@ -147,8 +148,6 @@ impl Default for Passages {
 }
 
 pub(super) type Gap = Rc<Cell<Bounds<Pixels>>>;
-
-type Light = (Flow, Rc<Trail>, f32);
 
 #[derive(Clone, Copy)]
 enum Rim {
@@ -1101,8 +1100,8 @@ impl Editor {
         let lights = canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
-                for lights in lights.chunk_by(|a, b| a.2 == b.2) {
-                    shift::faded(lights[0].2, window, |window| {
+                for lights in lights.chunk_by(|a, b| a.fade == b.fade) {
+                    shift::faded(lights[0].fade, window, |window| {
                         Flow::paint(lights, bounds.origin + pan, window);
                     });
                 }
@@ -1282,158 +1281,40 @@ impl Render for Editor {
         let flies = self.fly() | self.advance_shifts();
         self.update_hover(cx);
         let plan = self.plan();
-        let snapshot = &self.worker.snapshot;
         let world = self.camera.unproject_bounds(viewport);
         let shown = plan.cards.iter().filter(|_| !hidden);
         let shown = shown.filter(|card| card.extent.intersects(&world));
         let shown: Vec<_> = shown.collect();
-        let named = shown.iter().map(|card| &self.order[card.card]);
-        let named: Vec<_> = named.collect();
         let inspecting = self.inspector.as_ref().is_some_and(|id| {
             let definition = self.node_definition(id);
-            named.contains(&id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
+            let mut named = shown.iter().map(|card| &self.order[card.card]);
+            named.any(|own| own == id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
         });
-        let nodes = named.iter().filter(|id| snapshot.node(id).is_some());
-        let groups = named.iter().filter_map(|id| snapshot.insides.get(*id));
-        let ends = groups.flat_map(|inside| &inside.ends);
-        let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
-        visible.extend(self.moving_doors(&shown));
-        visible.sort_unstable();
-        visible.dedup();
         self.worker.channels = self.on_air();
-        let mut requested: HashSet<_> = visible.iter().cloned().collect();
-        let time = self.animation_time();
-        let mut wires = Vec::new();
         let aim = self.target_port();
         let touched = aim.clone().or_else(|| self.mismatched());
         let shutting = self.try_socket(touched.as_ref());
         let guiding = self.guide_head(touched.as_ref()) || shutting;
-        let mut connections = Connections::new(&self.cables);
-        let mut plugs = Plugs::new(&self.cables);
-        let shifts = &self.shifts;
-        let tethers = shifts.tethers();
-        let snapshot = &self.worker.snapshot;
-        let near = world.dilate(Plan::MARGIN);
-        let cables = plan.cables.iter().filter(|_| !hidden);
-        for cable in cables {
-            let wire = &snapshot.graph.connections[cable.wire];
-            let moves = shifts.moves(wire);
-            if !moves && !cable.reach.intersects(&near) {
-                continue;
-            }
-            let ready = [&wire.from, &wire.to].map(|end| self.canvas.ready(&end.node));
-            if self.lifted(wire) || ready != [true; 2] {
-                continue;
-            }
-            let look = self.look_of(wire);
-            let source = snapshot.routes.source(&wire.from);
-            let mut spun = Spun {
-                wire,
-                look,
-                role: self.card_data(&wire.to.node).role(&wire.to.port),
-                flow: Flow::new(source.unwrap_or(&wire.from), time),
-                ends: None,
-                loose: [None; 2],
-                sway: None,
-                gathers: false,
-            };
-            let first = wires.len();
-            let tied = tethers.get(&wire.to).into_iter().flatten();
-            for tether in tied.filter(|tether| tether.real.from == wire.from) {
-                let Some(ends) = self.tether_ends(tether) else {
-                    continue;
-                };
-                let end = &tether.wire.to;
-                let tethered = Spun {
-                    wire: &tether.wire,
-                    role: self.card_data(&end.node).role(&end.port),
-                    ends: Some(ends),
-                    gathers: true,
-                    loose: [&tether.docks[0], &tether.docks[1]]
-                        .map(|dock| dock.as_ref().map(|_| 1.)),
-                    ..spun
-                };
-                wires.push(self.spin(tethered, viewport, &mut connections, &mut plugs));
-            }
-            if wires.len() == first {
-                if let Some(gather) = shifts.gathering(wire) {
-                    spun.ends = self.gathered_ends(gather, wire);
-                    spun.sway = Some(self.gather_sway(gather));
-                    spun.gathers = true;
-                } else {
-                    let fades = [&wire.from, &wire.to].map(|end| shifts.fade(&end.node));
-                    let fade = fades[0].min(fades[1]);
-                    let free = moves.then(|| self.free_ends(wire)).flatten();
-                    spun.ends = free.or_else(|| Some(cable.ends(self)));
-                    spun.gathers = moves;
-                    spun.sway = Sway::faded(fade);
-                    spun.loose = fades.map(|own| (own > fade).then_some(fade));
-                }
-                wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
-            }
-            let seen = wires[first..].iter().any(|wire| wire.seen);
-            if seen
-                && (self.film.is_some() || !requested.contains(&wire.to.node))
-                && let Some(source) = source
-                && requested.insert(source.node.clone())
-            {
-                visible.push(source.node.clone());
-            }
-        }
-        for strand in &shifts.strands {
-            let wire = &strand.wire;
-            let fades = [&wire.from, &wire.to].map(|end| shifts.fade(&end.node));
-            let fade = fades[0].min(fades[1]);
-            let spun = Spun {
-                wire,
-                look: strand.look,
-                role: strand.role,
-                flow: Flow::new(&wire.from, time),
-                ends: Some(self.strand_ends(strand)),
-                loose: [&wire.from, &wire.to].map(|end| (!shifts.leaves(end)).then_some(fade)),
-                sway: Sway::faded(fade),
-                gathers: false,
-            };
-            wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
-        }
-        for gather in shifts.gathers.iter().filter(|gather| gather.inward) {
-            let inside = snapshot.insides.get(&gather.group);
-            for &wire in inside.iter().flat_map(|inside| &inside.wires) {
-                let wire = &snapshot.graph.connections[wire];
-                if !gather.holds(&wire.from.node) || !gather.holds(&wire.to.node) {
-                    continue;
-                }
-                let source = snapshot.routes.source(&wire.from);
-                let spun = Spun {
-                    wire,
-                    look: self.look_of(wire),
-                    role: gemma::Role::default(),
-                    flow: Flow::new(source.unwrap_or(&wire.from), time),
-                    ends: self.gathered_ends(gather, wire),
-                    loose: [None; 2],
-                    sway: Some(self.gather_sway(gather)),
-                    gathers: true,
-                };
-                wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
-            }
-        }
+        let strung = self.restring(&plan, viewport, hidden);
+        let Strung {
+            mut wires,
+            seen,
+            mounts,
+            moving,
+            loose,
+        } = strung.unwrap_or_else(|| self.string(&plan, viewport, hidden, aim.as_ref()));
+        let visible = self.seen_nodes(&shown, seen);
         let mut tied = HashSet::new();
-        if plan
-            .cards
-            .iter()
-            .any(|card| self.floats(&self.order[card.card]))
-        {
+        let mut cards = plan.cards.iter();
+        if !self.afloat.is_empty() && cards.any(|card| self.floats(&self.order[card.card])) {
             wires.sort_by_key(|wire| wire.afloat);
             let ends = wires.iter().filter(|wire| wire.afloat);
-            let ends = ends.flat_map(|wire| [wire.from.node.clone(), wire.to.node.clone()]);
+            let ends = ends.flat_map(|wire| wire.ends.iter().map(|end| end.node.clone()));
             tied.extend(ends);
         }
-        if shifts.idle() {
+        if self.shifts.idle() {
             self.canvas.routes().retain(&self.worker);
         }
-        let moving = self.moving(&mut connections, aim.as_ref());
-        let ports = connections.by_card();
-        let loose = self.loose_plugs(plugs);
         let stand_ins = self.stand_ins(window);
         let shifting = mechanical || guiding || travels || flies || glides;
         if shifting {
@@ -1444,7 +1325,7 @@ impl Render for Editor {
             .checked_sub(self.hovered_since.elapsed())
             .filter(|_| hovers);
         self.await_digits(now, cx);
-        if wires.iter().any(Wire::shines) {
+        if wires.iter().any(|wire| wire.shines()) {
             self.animate_lights(cx);
         }
         let sights = self.sights(now, &world, &wires, window, cx);
@@ -1465,7 +1346,7 @@ impl Render for Editor {
             backdrop.into_any_element(),
             self.lights(lights, window, cx).into_any_element(),
         ];
-        let decks = self.cards(viewport, ports, &tied, shifting, window, cx);
+        let decks = self.cards(viewport, mounts, &tied, shifting, window, cx);
         layers.extend(decks.under);
         layers.push(stand_ins.into_any_element());
         layers.push(gathered_cables.into_any_element());

@@ -3,8 +3,8 @@ use crate::{
     AtlasTextureId, AtlasTextureKind, AtlasTile, Background, BorderStyle, Bounds, BoxShadow,
     ContentMask, Corners, CutPath, DevicePixels, DrawOrder, Edges, FontId, GlyphId, Hsla,
     MonochromeSprite, PaintQuad, PathPaint, Pixels, Point, PrimitiveKind, Quad, ScaledPixels,
-    Shadow, SpriteAnimationId, TileId, TransformationMatrix, Window, point,
-    scene::Placing, size,
+    Shadow, SpriteAnimationId, TileId, TransformationMatrix, Window, point, px, scene::Placing,
+    size,
 };
 use smallvec::SmallVec;
 use std::{
@@ -118,8 +118,7 @@ pub struct Stencil {
     pub place: Cell<(u64, [[u32; 4]; 2])>,
     pub recut: Cell<bool>,
     pub cuts: Cell<u64>,
-    pub tiles: RefCell<Vec<Range<u32>>>,
-    pub(crate) lettered: RefCell<Option<(Weak<LetterCuts>, Textures)>>,
+    pub tiles: RefCell<Vec<[u32; 2]>>,
 }
 
 #[expect(missing_docs)]
@@ -252,21 +251,167 @@ impl Stencil {
     }
 }
 
+type Textures = SmallVec<[AtlasTextureId; 2]>;
+
+#[expect(missing_docs)]
+pub struct Stack {
+    pub parts: Vec<StackPart>,
+    cut: RefCell<Option<Rc<StackCut>>>,
+}
+
+#[expect(missing_docs)]
+pub struct StackPart {
+    pub stencil: Rc<Stencil>,
+    pub reach: Bounds<Pixels>,
+    pub depth: u32,
+}
+
 #[derive(Clone)]
 #[expect(missing_docs)]
-pub struct PlacedStencil {
-    pub stencil: Rc<Stencil>,
+pub struct StackPiece {
+    pub order: u32,
+    pub kind: PrimitiveKind,
+    pub texture: Option<AtlasTextureId>,
+    pub part: u32,
+    pub range: Range<u32>,
+    pub only: u32,
+}
+
+#[expect(missing_docs)]
+pub struct StackCut {
+    scale: f32,
+    generation: usize,
+    subpixel: bool,
+    letters: Option<Weak<LetterCuts>>,
+    orders: SmallVec<[u32; 8]>,
+    pub(crate) depth: u32,
+    pub pieces: Vec<StackPiece>,
+}
+
+impl StackCut {
+    fn fits(&self, scale: f32, generation: usize, subpixel: bool) -> bool {
+        self.scale.to_bits() == scale.to_bits()
+            && self.generation == generation
+            && self.subpixel == subpixel
+            && (self.letters.as_ref()).is_none_or(|letters| letters.strong_count() > 0)
+    }
+
+    #[expect(missing_docs)]
+    pub fn order(&self, part: usize) -> u32 {
+        self.orders[part]
+    }
+}
+
+#[expect(missing_docs)]
+impl Stack {
+    pub fn new(parts: impl IntoIterator<Item = StackPart>) -> Self {
+        Self {
+            parts: parts.into_iter().collect(),
+            cut: RefCell::new(None),
+        }
+    }
+
+    pub fn cut(&self, scale: f32) -> Rc<StackCut> {
+        self.cut_with(scale, 0, false, None, |_| Textures::new())
+    }
+
+    pub(crate) fn lettered(&self) -> impl Iterator<Item = &Rc<u32>> {
+        self.parts.iter().flat_map(|part| &part.stencil.glyphs)
+    }
+
+    pub(crate) fn known(
+        &self,
+        scale: f32,
+        generation: usize,
+        subpixel: bool,
+    ) -> Option<(Rc<StackCut>, Option<Rc<LetterCuts>>)> {
+        let cut = self.cut.borrow();
+        let cut = cut
+            .as_ref()
+            .filter(|cut| cut.fits(scale, generation, subpixel))?;
+        let letters = cut.letters.as_ref().and_then(Weak::upgrade);
+        Some((cut.clone(), letters))
+    }
+
+    pub(crate) fn cut_with(
+        &self,
+        scale: f32,
+        generation: usize,
+        subpixel: bool,
+        letters: Option<&Rc<LetterCuts>>,
+        mut textures: impl FnMut(&Stencil) -> Textures,
+    ) -> Rc<StackCut> {
+        let near = px(2. / scale);
+        let mut orders = SmallVec::<[u32; 8]>::new();
+        for (number, part) in self.parts.iter().enumerate() {
+            let reach = part.reach.dilate(near);
+            let under = self.parts[..number].iter().zip(&orders);
+            let under = under.filter(|(under, _)| under.reach.intersects(&reach));
+            let order = under.map(|(under, order)| order + under.depth).max();
+            orders.push(order.unwrap_or_default());
+        }
+        let ends = self.parts.iter().zip(&orders);
+        let depth = ends.map(|(part, order)| order + part.depth).max();
+        let mut pieces = Vec::new();
+        for (number, (part, lowest)) in self.parts.iter().zip(&orders).enumerate() {
+            let stencil = &part.stencil;
+            let textures = textures(stencil);
+            let mut starts = [0; 4];
+            for (order, ends) in (*lowest..).zip(&stencil.layers) {
+                for column in 0..4 {
+                    let range = starts[column]..ends[column];
+                    if range.is_empty() {
+                        continue;
+                    }
+                    let mut piece = StackPiece {
+                        order,
+                        kind: Stencil::KINDS[column],
+                        texture: None,
+                        part: number as u32,
+                        range,
+                        only: 0,
+                    };
+                    if piece.kind != PrimitiveKind::MonochromeSprite {
+                        pieces.push(piece);
+                        continue;
+                    }
+                    if subpixel {
+                        piece.kind = PrimitiveKind::SubpixelSprite;
+                    }
+                    for texture in &textures {
+                        pieces.push(StackPiece {
+                            texture: Some(*texture),
+                            only: match textures.len() {
+                                1 => 0,
+                                _ => texture.index + 1,
+                            },
+                            ..piece.clone()
+                        });
+                    }
+                }
+                starts = *ends;
+            }
+        }
+        let cut = Rc::new(StackCut {
+            scale,
+            generation,
+            subpixel,
+            letters: letters.map(Rc::downgrade),
+            orders,
+            depth: depth.unwrap_or_default(),
+            pieces,
+        });
+        self.cut.replace(Some(cut.clone()));
+        cut
+    }
+}
+
+#[derive(Clone)]
+#[expect(missing_docs)]
+pub struct PlacedStack {
+    pub stack: Rc<Stack>,
+    pub cut: Rc<StackCut>,
+    pub letters: Option<Rc<LetterCuts>>,
     pub pose: Pose,
-    pub letters: Option<PlacedLetters>,
-    pub subpixel: bool,
     pub lowest: DrawOrder,
 }
-
-#[derive(Clone)]
-#[expect(missing_docs)]
-pub struct PlacedLetters {
-    pub cuts: Rc<LetterCuts>,
-    pub textures: Textures,
-}
-
-type Textures = SmallVec<[AtlasTextureId; 2]>;

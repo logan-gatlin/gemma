@@ -8,7 +8,7 @@ import type { Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
 import type { Place } from "./shared.ts";
-import { BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, signalled, WAITS } from "./signals.ts";
+import { BUFFERS, BUILDS, DONE, HELD, KIND, LONGEST, LOST, OWN, ROOM, SHARED, SIDE, signalled, WAITS } from "./signals.ts";
 
 type Unseen = "depth32f" | "rgba8n";
 export interface Inner { readonly texture: Size & { readonly format: Unseen; readonly layers?: number } }
@@ -28,6 +28,7 @@ export interface ColumnReader {
   columnOf<F extends Format>(picture: Picture, format: F): Samples[F];
 }
 interface Engine {
+  lightLimit?(): Int32Array;
   readonly card: {
     readonly patient: boolean; readonly hurried: boolean; readonly strict: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
     column(column: Column): void;
@@ -64,7 +65,7 @@ interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: re
 interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
-const { card, about, lateMesh, lateTexture, fromCard, fromRecord, take, isPicture: isTexture, known, pixelsAs, real }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
+const { card, lightLimit, about, lateMesh, lateTexture, fromCard, fromRecord, take, isPicture: isTexture, known, pixelsAs, real }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 export const most = 32768;
 const signals = signalled(), note = new Uint8Array(new SharedArrayBuffer(4096));
@@ -87,7 +88,12 @@ const bytesOf = (handle: Picture) => {
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
 
-export const whole = (value: string) => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
+export const whole = (value: string) => `gemmaWhole(${value})`;
+const checkedLight = (watch: boolean) => `${watch ? "@group(1) @binding(0) var<storage, read_write> gemmaLimit: atomic<u32>;" : ""}
+fn gemmaWhole(c: vec4f) -> vec4f {
+  ${watch ? "if (any(abs(c.rgb) > vec3f(65504))) { atomicStore(&gemmaLimit, 1u); }" : ""}
+  return vec4f(clamp(c.rgb, vec3f(-65504), vec3f(65504)), saturate(c.a));
+}`;
 
 const capacity = () => Math.min(budget.card, (Atomics.load(signals, ROOM) || Infinity) * MB) * 7 / 8;
 const roomy = (bytes: number) => 2 ** Math.ceil(Math.log2(Math.max(256, bytes)));
@@ -798,11 +804,12 @@ export interface PixelShader {
   readonly code: string; readonly struct: string; readonly also?: Table<{ readonly format: Stored; readonly value: string }>;
   readonly net?: string; readonly format?: Stored;
 }
-export function shaderOf({ code, struct, also = {}, net, format = "rgba16f" }: PixelShader) {
+export function shaderOf({ code, struct, also = {}, net, format = "rgba16f" }: PixelShader, watch = !!lightLimit) {
   const more = Object.values(also), answers = ["image", ...more.map((_, i) => "also" + i)];
   return `diagnostic(off, derivative_uniformity);
 ${code}
 ${light.wgsl}
+${checkedLight(watch)}
 ${struct}
 @group(0) @binding(0) var<uniform> gemmaSettings: GemmaSettings;
 ${net ?? corner}
@@ -814,12 +821,14 @@ struct GemmaAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`
 }`;
 }
 
-export interface Passes extends Size, Pick<PixelShader, "code" | "also" | "format"> {
+export interface Passes extends Size, Pick<PixelShader, "also" | "format"> {
+  code(watch: boolean): string;
   readonly numbers: Float32Array; readonly images: readonly (Picture | null)[]; readonly lists: readonly Float32Array[]; readonly corners?: number;
 }
 export function passes({ width, height, code, numbers, images, lists, also = {}, format = "rgba16f", corners = 3 }: Passes) {
+  const limit = lightLimit && (lists.length < 8 || lists.length < opened(BUFFERS)) ? lightLimit() : undefined;
   const formats = Object.fromEntries(Object.entries(also).map(([name, { format }]) => [name, format]));
-  return outputs<{ readonly image: Stored; readonly [name: string]: Stored }>(width, height, { code, numbers, corners, buffers: lists }, images.slice(), [], { image: format, ...formats }) as { readonly image: Picture; readonly [name: string]: Picture };
+  return outputs<{ readonly image: Stored; readonly [name: string]: Stored }>(width, height, { code: code(!!limit), numbers, corners, buffers: lists, limit }, images.slice(), [], { image: format, ...formats }) as { readonly image: Picture; readonly [name: string]: Picture };
 }
 
 export async function awaited(column: Data) {

@@ -14,6 +14,8 @@ async fn library(code: &str) -> Value {
         import {{ data, mapped }} from "{folder}/drawing.ts";
         import * as knots from "{folder}/knots.ts";
         import {{ pixels }} from "{folder}/picture.ts";
+        import {{ match, between }} from "{folder}/morphing.ts";
+        import {{ artwork, prepare, morph }} from "{folder}/morph-paint.ts";
         import {{ colorAt }} from "{folder}/stops.ts";
         import {{ rings }} from "{folder}/stroke.ts";
         const d = {{ ...knots, ...index, colorAt, data, pixels, rings }};
@@ -102,6 +104,34 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
         let result = engine.execute(&kind, &Values::new(), &Values::new());
         assert_eq!(result.is_ok(), valid, "{contours}: {result:?}");
     }
+}
+
+#[tokio::test]
+async fn a_morph_keeps_opposite_outlines_aligned_and_opens_a_hole() {
+    let result = library(
+        r#"
+        const from = d.rectangle({width:100, height:100});
+        const to = d.together([
+            d.rectangle({width:40, height:40}),
+            d.polyline([[-50,-50],[-50,50],[0,50],[50,50],[50,-50]], true)
+        ]);
+        const tween = (a, b, t) => between(match(a, b, 0, null).pairs, t);
+        const areas = [0, 0.5, 1].map(t => area(tween(from, to, t)));
+        const line = tween(d.polyline([[0,0],[100,0]]), d.polyline([[100,20],[0,20]]), 0.5);
+        const solid = d.together([from, d.rectangle({width:40,height:40})]);
+        const a = artwork({layers:[null, ...filled(from,[1,0,0,1]).layers, ...stroked(solid,{}).layers]});
+        const b = artwork(filled(to,[0,0,1,1])), prepared = prepare(a,b,0,null);
+        const exact = [a,b].every((art,i) => JSON.stringify(morph(a,b,prepared,i)) === JSON.stringify(art.drawing));
+        return [...areas, area(tween(to, from, 0.5)), area(tween(solid,solid,0.5)),
+            ...line.contours[0].knots.at(-1).slice(0, 2), +exact, ...morph(a,b,prepared,0.5).layers[0].fill];
+        "#,
+    )
+    .await;
+    close(
+        &result,
+        &json!([10000, 9600, -8400, 9600, 11600, 100, 10, 1, 0.5, 0, 0.5, 1]),
+        1e-6,
+    );
 }
 
 #[tokio::test]

@@ -274,6 +274,9 @@ impl Editor {
 
     pub(super) fn moving_doors(&self, shown: &[&Placed]) -> Vec<String> {
         let snapshot = &self.worker.snapshot;
+        if snapshot.graph.groups.is_empty() {
+            return vec![];
+        }
         let popup = self.plain_popup().and_then(Popup::opened);
         let arrives = |end: &gemma::Endpoint| {
             let mut wires = snapshot.graph.connections.iter();

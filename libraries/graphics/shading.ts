@@ -27,7 +27,7 @@ export const { program, judge, sourceType } = language({
     ["toPixel(position)", "From the middle to a pixel"], ["fromMiddle(at)", "The other way around"]],
 });
 
-export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}) => shaderOf({ ...shape, code, struct: structOf("GemmaSettings", ["size: vec2f", ...fields]), also });
+export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}, watch?: boolean) => shaderOf({ ...shape, code, struct: structOf("GemmaSettings", ["size: vec2f", ...fields]), also }, watch);
 
 export const foreseePass = (codes: () => readonly string[], shape?: Shape) => foresee(() => codes().map(code => codeOf(program(code), shape)));
 
@@ -42,7 +42,7 @@ export function shaded(code: string, handed: Inputs, shape: Shape = {}) {
   if (size === undefined && !textures.length) throw TypeError("A shader without a texture needs a size: [width, height]");
   if (size !== undefined && !(Array.isArray(size) && size.length === 2 && size.every(Number.isFinite))) throw TypeError("size has to be [width, height]");
   const room = pixels(size as Numbers as Vector2 | undefined ?? textures.map(({ name }) => inputs[name]).find(isPicture) ?? null);
-  return room && passes({ ...shape, ...given, width: room[0], height: room[1], code: codeOf(made, shape), also: made.also, numbers: packed(made, given.numbers, [...room, 0, 0]) });
+  return room && passes({ ...shape, ...given, width: room[0], height: room[1], code: watch => codeOf(made, shape, watch), also: made.also, numbers: packed(made, given.numbers, [...room, 0, 0]) });
 }
 
 export function pass<const T extends Inputs>(code: string, inputs: T): Answered<T> {

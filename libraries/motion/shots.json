@@ -353,6 +353,16 @@
     }
   },
   "stagger": {
+    "item": {
+      "inputs": { "list": "distribute.places" },
+      "settings": { "from": "Item", "item": 2 },
+      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Line", "count": 7 } } }
+    },
+    "point": {
+      "inputs": { "list": "distribute.places" },
+      "settings": { "from": "Point", "position": [24, 60, 0] },
+      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Line", "count": 7 } } }
+    },
     "running": {
       "inputs": { "time": "time.value" },
       "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.23 } } }

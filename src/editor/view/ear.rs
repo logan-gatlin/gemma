@@ -1,5 +1,6 @@
 use super::{palette::INK, *};
-use gpui::{ContentMask, PathBuilder};
+use gpui::{ContentMask, CutPath, PathBuilder};
+use std::cell::RefCell;
 
 const FINE: usize = 8;
 const OUT: f32 = 40.;
@@ -11,6 +12,14 @@ pub(super) const HIGH: f32 = 5.;
 pub(super) const MIDDLE: f32 = (HIGH + EDGE) / 2.;
 const LOW: f32 = 8.5;
 pub(super) const CROSS: f32 = 24.;
+
+const CUT: usize = 64;
+
+type Key = (Ear, [f32; 3], [f32; 3]);
+
+thread_local! {
+    static CUTS: RefCell<Vec<(Key, CutPath)>> = RefCell::default();
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::editor) struct Ear {
@@ -127,10 +136,24 @@ impl Ear {
     ) {
         let room = [card.left(), card.right(), card.bottom()].map(f32::from);
         for (out, color) in [(1., rim), (0., face)] {
-            if let Ok(shape) = self.shape(out, room, corner).build() {
-                window.paint_path(shape, rgb(color));
+            if let Some(cut) = self.cut(out, room, corner, window.scale_factor()) {
+                window.paint_cut_path(&cut, Pos::default(), 1., rgb(color));
             }
         }
+    }
+
+    fn cut(&self, out: f32, room: [f32; 3], corner: f32, pixels: f32) -> Option<CutPath> {
+        let key = (*self, room, [out, corner, pixels]);
+        CUTS.with_borrow_mut(|cuts| {
+            let known = cuts.iter().position(|(known, _)| *known == key);
+            let cut = match known {
+                Some(at) => cuts.remove(at).1,
+                None => self.shape(out, room, corner).build().ok()?.cut(pixels),
+            };
+            cuts.push((key, cut.clone()));
+            cuts.drain(..cuts.len().saturating_sub(CUT));
+            Some(cut)
+        })
     }
 
     pub fn across(&self, window: &Window) -> Bounds<Pixels> {

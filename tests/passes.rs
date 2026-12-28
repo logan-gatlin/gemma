@@ -53,22 +53,26 @@ const KINDS: &str = "
         input shut: gray = 1;
         input pair: map;
         input gaps: array<vec2f>;
+        input extraA: array<f32>;
+        input extraB: array<f32>;
+        input extraC: array<f32>;
+        input extraD: array<f32>;
         output passed: texture;
         fn isGap(n: f32) -> bool { return (bitcast<u32>(n) & 0x7fffffffu) > 0x7f800000u; }
         fn draw(at: vec2f) -> vec4f {
             let seen = array(factor, f32(turns % 2), select(0.0, 1.0, on), way.y, ink.g, row[rowCount - 1], spots[1].z, f32(emptyCount), look(none, at).a, look(white, at).a,
-                held, drift.x, drift.y, look(free, at).r, look(shut, at).r, look(pair, at).g, f32(gapsCount), f32(isGap(gaps[0].y)), gaps[1].y);
+                held, drift.x, drift.y, look(free, at).r, look(shut, at).r, look(pair, at).g, f32(gapsCount), f32(isGap(gaps[0].y)), gaps[1].y, extraA[0] + extraB[0] + extraC[0] + extraD[0]);
             passed = vec4f(0.5, 0, 0, 1);
             return vec4f(seen[i32(at.x)], 0, 0, 1);
         }`;
     export default {
         outputs: { seen: array(number()), faults: array(string()) },
         execute() {
-            const white = { width: 19, height: 1, data: new Uint8Array(76).fill(255) }, read = image => [...image.data].filter((_, i) => i % 4 === 0);
+            const white = { width: 20, height: 1, data: new Uint8Array(80).fill(255) }, read = image => [...image.data].filter((_, i) => i % 4 === 0);
             const pair = { width: 1, height: 1, data: new Float32Array([3, 4]) };
             const inputs = {
                 factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: undefined, white,
-                held: 9, drift: [0, 9], free: undefined, shut: null, pair, gaps: [null, [7, 8]],
+                held: 9, drift: [0, 9], free: undefined, shut: null, pair, gaps: [null, [7, 8]], extraA: [2], extraB: [3], extraC: [4], extraD: [5],
             };
             const { image, passed } = pass(code, inputs), seen = [...read(image), read(passed)[0]];
             const faults = [
@@ -408,6 +412,29 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
     }
 }
 
+#[tokio::test]
+async fn a_pass_reports_light_beyond_the_half_float_range() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    for value in [65504i32, 65505, -70000] {
+        let graph = graph(json!({"shine":{"kind":"flat","settings":{"color":[0,value,0,1]}}}));
+        let mut plan = engine.compile(&graph).unwrap();
+        plan.run().unwrap();
+        let MediaBuffer::F32(data) = plan.read_buffer("shine", "image", Some("rgba16f")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(data[1], value.clamp(-65504, 65504) as f32);
+        plan.finish().unwrap();
+        let warning = plan
+            .warned()
+            .into_iter()
+            .any(|(node, message)| node == "shine" && message.contains("65,504"));
+        assert_eq!(warning, value.abs() > 65504);
+    }
+}
+
 fn first(buffer: MediaBuffer) -> [u8; 4] {
     let MediaBuffer::Bytes(bytes) = buffer else {
         panic!("expected bytes")
@@ -533,7 +560,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     assert_eq!(
         results["seen"],
         json!([
-            3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 0, 0, 4, 2, 1, 8, 0.5
+            3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 0, 0, 4, 2, 1, 8, 14, 0.5
         ])
     );
     let wanted = [

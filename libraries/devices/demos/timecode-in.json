@@ -1,0 +1,17 @@
+{
+  "main": "counter",
+  "film": { "from": 0.53 },
+  "nodes": {
+    "counter": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "seconds": "timecode-in.seconds", "locked": "timecode-in.locked" },
+      "settings": {
+        "source": "name Timecode;\ninput seconds: f32;\ninput locked: bool;\n\nfn box(p: vec2f, size: vec2f, r: f32) -> f32 {\n  let d = abs(p) - size + r;\n  return saturate(0.5 + r - length(max(d, vec2f(0))) - min(max(d.x, d.y), 0));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) / min(size.x / 1020, size.y / 680);\n  let navy = vec3f(0.043,0.114,0.208);\n  let blue = vec3f(0.13,0.31,0.53);\n  let coral = vec3f(1,0.337,0.22);\n  let amber = vec3f(1,0.773,0.18);\n  let mint = vec3f(0.38,0.96,0.77);\n  var c = mix(coral,amber,saturate((p.x+p.y+320)/1200));\n  c = mix(c, navy, box(p,vec2f(900,236),0));\n  let holes = vec2f((fract(p.x / 74 + 0.5)-0.5)*74, abs(p.y)-195);\n  c = mix(c, vec3f(1,0.90,0.74), box(holes,vec2f(19,13),4));\n  c = mix(c, blue, box(p,vec2f(457,138),20));\n  c = mix(c, navy*0.68, box(p,vec2f(446,127),14));\n  let ticks = i32(round(seconds*25));\n  let digits = array<i32,4>(ticks/90000, ticks/1500%60, ticks/25%60, ticks%25);\n  let bits = array<i32,10>(63,6,91,79,102,109,125,7,127,111);\n  for(var i=0; i<4; i++) {\n    let x = 215*(f32(i)-1.5);\n    for(var j=0; j<2; j++) {\n      let digit = select(digits[i]/10,digits[i]%10,j==1);\n      let d = p - vec2f(x + (f32(j)-0.5)*89,15);\n      for(var k=0; k<7; k++) {\n        let h = k==0 || k==3 || k==6;\n        let dx = select(select(-32.0,32.0,k==1 || k==2),0.0,h);\n        let dy = array<f32,7>(60,30,-30,-60,-30,30,0)[k];\n        let shape = select(vec2f(7,24),vec2f(26,7),h);\n        let lit = (bits[digit] & (1 << u32(k)))!=0;\n        c = mix(c,select(navy,select(mint,amber,i==3),lit),box(d-vec2f(dx,dy),shape,5));\n      }\n    }\n    if (i<3) { c = mix(c,mint,saturate(10-length(vec2f(p.x-x-107.5,abs(p.y-15)-31)))); }\n  }\n  let lane = (p.x + 400) / 32;\n  if (lane>=0 && lane<25) {\n    let tick = vec2f((fract(lane)-0.5)*32,p.y+92);\n    c = mix(c,select(blue,amber,locked && i32(lane)<=ticks%25),box(tick,vec2f(11,5),2));\n  }\n  return toLight(vec4f(c,1));\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "timecode-in": { "kind": "timecode-in", "inputs": { "sound": "tape.sound" } },
+    "tape": { "kind": "@gemma/sound#sound", "settings": { "file": "libraries/devices/demos/timecode.flac" } }
+  }
+}

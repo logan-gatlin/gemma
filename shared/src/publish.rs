@@ -144,9 +144,7 @@ impl Sequence {
         let synced = self
             .volume
             .as_ref()
-            .map(system::sync_volume)
-            .transpose()?
-            .is_some();
+            .is_some_and(|volume| system::sync_volume(volume).is_ok());
         #[cfg(not(target_os = "linux"))]
         let synced = false;
         Ok(self.files.into_iter().map(move |(file, goal, approved)| {

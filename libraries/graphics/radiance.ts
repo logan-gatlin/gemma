@@ -53,6 +53,7 @@ export function readRadiance(bytes: Buffer, roomFor: Room) {
   const strides: Table<number> = { X: 4, Y: 4 * width }, ends: Table<number> = { X: width - 1, Y: height - 1 };
   const way = ([sign, axis]: string) => sign === (axis === "X" ? "+" : "-") ? [0, strides[axis]] : [ends[axis] * strides[axis], -strides[axis]];
   const [down, up] = [way(first), way(second)];
+  let clipped = false;
   for (let y = 0; y < count; y++) {
     at = scan(bytes, at, line, length);
     if (at > bytes.length) throw damaged;
@@ -62,7 +63,8 @@ export function readRadiance(bytes: Buffer, roomFor: Room) {
       data[to + 1] = bits[power | line[i + 1]];
       data[to + 2] = bits[power | line[i + 2]];
       data[to + 3] = one;
+      if (data[to] === 0x7bff || data[to + 1] === 0x7bff || data[to + 2] === 0x7bff) clipped = true;
     }
   }
-  return { width, height, data };
+  return { width, height, data, clipped };
 }

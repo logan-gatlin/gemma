@@ -102,13 +102,13 @@ impl Berth {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Placed {
     rect: Bounds<Pixels>,
     way: Way,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct PortLayout {
     pub width: f32,
     pub inputs: Vec<Option<f32>>,

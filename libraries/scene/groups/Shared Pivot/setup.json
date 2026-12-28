@@ -1,0 +1,28 @@
+{
+  "main": "pivot",
+  "description": "Turn and scale drawings or letters together around one point. Open Transform to drag the pivot",
+  "tags": ["pose", "pivot", "anchor", "camera", "zoom", "push", "parent", "null object", "transform", "letters", "rotate", "scale"],
+  "nodes": {
+    "pivot": {
+      "name": "Shared Pivot",
+      "at": [0, 0],
+      "inputs": { "Items": null, "Rotation": null, "Scale": null, "Pivot": null },
+      "outputs": { "Drawing": "instance.copies" },
+      "ends": [[-440, 352], [1672, 176]],
+      "nodes": {
+        "pose": { "kind": "pose", "at": [0, 0], "inputs": { "items": "in.Items" } },
+        "transform": {
+          "kind": "transform",
+          "at": [0, 528],
+          "inputs": { "rotation": "in.Rotation", "scale": "in.Scale", "pivot": "in.Pivot" }
+        },
+        "list": { "kind": "@gemma/basics#list", "at": [660, 572], "inputs": { "in0": "transform.transform" } },
+        "instance": {
+          "kind": "instance",
+          "at": [1056, 132],
+          "inputs": { "original": "pose.drawing", "places": "list.value" }
+        }
+      }
+    }
+  }
+}

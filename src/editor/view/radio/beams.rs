@@ -143,8 +143,8 @@ impl Editor {
         let beams = &mut self.canvas.beams;
         if next.is_some() || beams.held {
             beams.card = next.or(beams.card.take());
-            beams.until = Some(now + LINGER);
-        } else if beams.until.is_none_or(|until| until <= now) {
+            beams.until = None;
+        } else if beams.card.is_some() && *beams.until.get_or_insert(now + LINGER) <= now {
             (beams.card, beams.until) = (None, None);
         }
         let before = std::mem::take(&mut beams.lit);

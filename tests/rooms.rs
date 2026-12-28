@@ -1,4 +1,4 @@
-use gpui::{CutPath, PathBuilder, PlacedStencil, Pose, Scene, Stencil, point, px};
+use gpui::{CutPath, PathBuilder, PlacedStack, Pose, Scene, Stack, StackPart, Stencil, point, px};
 use gpui_renderer_wgpu::{CURVES, Rooms, TILES};
 use std::rc::Rc;
 
@@ -40,14 +40,19 @@ impl Window {
     }
 
     fn place(&mut self, stencils: &[&Rc<Stencil>]) -> bool {
-        let placed = stencils.iter().map(|stencil| PlacedStencil {
+        let parts = stencils.iter().map(|stencil| StackPart {
             stencil: (*stencil).clone(),
-            pose: Pose::default(),
-            letters: None,
-            subpixel: false,
-            lowest: 0,
+            reach: Default::default(),
+            depth: 1,
         });
-        let placed: Vec<_> = placed.collect();
+        let stack = Rc::new(Stack::new(parts));
+        let placed = [PlacedStack {
+            cut: stack.cut(1.),
+            stack,
+            letters: None,
+            pose: Pose::default(),
+            lowest: 0,
+        }];
         self.rooms.make_room(&Scene::default(), &placed).is_ok()
     }
 
@@ -70,10 +75,14 @@ impl Window {
             u32::from_ne_bytes(self.card[list][at..at + 4].try_into().unwrap())
         };
         let paths = stencil.paths.borrow();
-        for (path, range) in paths.iter().zip(&*stencil.tiles.borrow()) {
-            let shape = &path.cut.as_ref().unwrap().tiles;
-            assert_eq!(range.len(), shape.tiles().len());
-            for (at, tile) in range.clone().zip(shape.tiles()) {
+        for (name, ends) in stencil.names[2]
+            .iter()
+            .zip(stencil.tiles.borrow().windows(2))
+        {
+            let shape = &paths[Stencil::record(*name)].cut.as_ref().unwrap().tiles;
+            let [[before, first], [after, _]] = [ends[0], ends[1]];
+            assert_eq!((after - before) as usize, shape.tiles().len());
+            for (at, tile) in (first..).zip(shape.tiles()) {
                 let at = at as usize * TILE;
                 assert_eq!(word(TILES, at + 8), tile.curve_count);
                 assert_eq!(word(TILES, at + 16), tile.top_left.x.to_bits());

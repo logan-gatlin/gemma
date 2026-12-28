@@ -816,9 +816,13 @@ impl Editor {
         };
         let mut faces = HashSet::new();
         let mut cards = HashSet::new();
+        let (errors, flowing) = match reply {
+            Reply::Layout { .. } => (&old.errors, &old.flowing),
+            _ => (&new.errors, &new.flowing),
+        };
         let drawn = new.displays.keys().chain(old.errors.keys());
-        for id in drawn.chain(new.errors.keys()) {
-            let failed = old.errors.get(id) != new.errors.get(id);
+        for id in drawn.chain(errors.keys()) {
+            let failed = old.errors.get(id) != errors.get(id);
             match old.displays.get(id).zip(new.displays.get(id)) {
                 Some((a, b)) if !failed && std::sync::Arc::ptr_eq(a, b) => {}
                 Some((a, b)) if !failed && a.same_case(b) => _ = faces.insert(id.clone()),
@@ -827,7 +831,7 @@ impl Editor {
             }
         }
         let mut groups = self.group_cards().peekable();
-        if groups.peek().is_some() && (old.flowing != new.flowing || old.errors != new.errors) {
+        if groups.peek().is_some() && (old.flowing != *flowing || old.errors != *errors) {
             cards.extend(groups.map(str::to_owned));
         }
         if !faces.is_empty() && matches!(reply, Reply::Frame(_)) {
@@ -835,7 +839,7 @@ impl Editor {
         } else if !faces.is_empty() || !cards.is_empty() {
             cards.extend(faces);
             Change::Cards(cards)
-        } else if old.flowing != new.flowing
+        } else if old.flowing != *flowing
             || old.channels != new.channels
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
@@ -1018,22 +1022,26 @@ impl Editor {
             _ => None,
         };
         let mut changed = HashSet::new();
+        let mut retitled = matches!(reply, Reply::Edited(_));
         let full_layout = match &reply {
             Reply::Edited(Edited {
                 snapshot,
                 checked,
+                idle,
                 library: None,
                 layout: None,
                 ..
             }) if !checked.is_empty() => {
-                changed.extend(checked.iter().cloned());
+                retitled = false;
+                changed.extend(checked.iter().filter(|_| !idle).cloned());
                 for (id, spec) in &snapshot.interfaces {
                     let old = self.worker.snapshot.interfaces.get(id);
                     if old.is_some_and(|old| Arc::ptr_eq(old, spec)) {
                         continue;
                     }
                     if old.is_none_or(|old| {
-                        !old.inputs.keys().eq(spec.inputs.keys())
+                        old.title("") != spec.title("")
+                            || !old.inputs.keys().eq(spec.inputs.keys())
                             || !old.outputs.keys().eq(spec.outputs.keys())
                             || old.groups != spec.groups
                     }) {
@@ -1132,9 +1140,9 @@ impl Editor {
             {
                 self.leave_picker();
             }
-            self.order.retain(|id| snapshot.interfaces.contains_key(id));
-            self.positions
-                .retain(|id, _| snapshot.interfaces.contains_key(id));
+            let stays = |id: &String| snapshot.interfaces.contains_key(id);
+            self.order.keep(stays);
+            self.positions.keep(stays);
             let open = self.levels.groups().next_back();
             self.selected.retain(|id| {
                 snapshot.interfaces.contains_key(id) && snapshot.routes.home(id) == open
@@ -1208,6 +1216,12 @@ impl Editor {
         let held = self.worker.connecting().filter(|_| edited);
         let held = held.map(|(wire, end)| (wire.clone(), end.clone()));
         let result = self.worker.receive(reply);
+        if !self.worker.worn.is_empty() {
+            let worn = std::mem::take(&mut self.worker.worn);
+            cx.background_executor()
+                .spawn(async move { drop(worn) })
+                .detach();
+        }
         if let Some(landing) = &landing {
             self.place_trip(landing);
         }
@@ -1258,7 +1272,7 @@ impl Editor {
         if full_layout {
             self.relayout();
         } else if edited || !changed.is_empty() {
-            if edited {
+            if retitled {
                 changed.extend(self.retitled());
             }
             changed.extend(self.regrouped(&changed));
@@ -1406,8 +1420,8 @@ impl Editor {
     }
 
     fn relayout_cards(&mut self, changed: Option<&HashSet<String>>) {
-        self.layouts
-            .retain(|id, _| self.worker.snapshot.interfaces.contains_key(id));
+        let specs = &self.worker.snapshot.interfaces;
+        self.layouts.keep(|id| specs.contains_key(id));
         let displays = &self.worker.previews.displays;
         for (id, mut layout) in self.laid_out(&self.worker.snapshot, displays, changed) {
             self.cables.reserve_rows(&id, &mut layout);

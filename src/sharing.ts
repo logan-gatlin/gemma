@@ -63,7 +63,11 @@ export default () => {
 
   function write({ file, at, size }: Place, { buffer, byteOffset }: ArrayBufferView) {
     const data = new Uint8Array(buffer, byteOffset, size);
-    for (let done = 0; done < size;) done += writeSync(file, data, done, size - done, at + done);
+    for (let done = 0; done < size;) {
+      const count = writeSync(file, data, done, size - done, at + done);
+      if (!count) throw Error("The file took no data.");
+      done += count;
+    }
   }
 
   function makeSheet(announce: (path: string) => void) {

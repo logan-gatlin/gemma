@@ -1,4 +1,56 @@
 {
+  "neutral": {
+    "gray": {
+      "inputs": { "image": "lamp.image" },
+      "settings": { "spot": [0.2, 0.18] },
+      "nodes": {
+        "lamp": { "kind": "shader", "inputs": { "image": "photo.image" }, "settings": { "source": "name Warm lamp;\ninput image: texture;\nfn draw(at: vec2f) -> vec4f {\n  let gray = all(abs(at - size * vec2f(0.2, 0.18)) < vec2f(size.x * 0.085));\n  let c = select(look(image, at).rgb, vec3f(0.18), gray);\n  return vec4f(c * vec3f(1.3, 1, 0.6), 1);\n}" } },
+        "photo": { "kind": "image", "settings": { "file": "libraries/graphics/demos/photo.webp" } }
+      }
+    },
+    "chart": {
+      "inputs": { "image": "patch.image" },
+      "settings": { "mode": "24 patches" },
+      "nodes": {
+        "patch": { "kind": "shader", "settings": { "source": "name Test Chart;\nfn draw(at: vec2f) -> vec4f {\n  let p = at * vec2f(6, 4) / size;\n  let colors = array<vec3f,24>(vec3f(0.173000, 0.082128, 0.056758), vec3f(0.568331, 0.292711, 0.218382), vec3f(0.103472, 0.195963, 0.331537), vec3f(0.101527, 0.148928, 0.051951), vec3f(0.221543, 0.215883, 0.434740), vec3f(0.107963, 0.514366, 0.412954), vec3f(0.747218, 0.200704, 0.028181), vec3f(0.057504, 0.105131, 0.403174), vec3f(0.566816, 0.084338, 0.119749), vec3f(0.111059, 0.042300, 0.143045), vec3f(0.345571, 0.508763, 0.049457), vec3f(0.794593, 0.359473, 0.020586), vec3f(0.017045, 0.050204, 0.292268), vec3f(0.056014, 0.300139, 0.068768), vec3f(0.455985, 0.030402, 0.040887), vec3f(0.857280, 0.567715, 0.006829), vec3f(0.533631, 0.088648, 0.307662), vec3f(-0.037539, 0.246991, 0.400535), vec3f(0.911769, 0.915176, 0.894048), vec3f(0.579642, 0.592091, 0.593780), vec3f(0.354888, 0.365412, 0.367785), vec3f(0.190058, 0.191815, 0.193202), vec3f(0.085210, 0.088899, 0.092618), vec3f(0.030373, 0.031182, 0.032822));\n  let c = colors[u32(p.y) * 6u + u32(p.x)];\n  if (any(abs(fract(p) - 0.5) > vec2f(0.44))) { return vec4f(0.012,0.013,0.014,1); }\n  return vec4f(c * vec3f(1.05, 0.88, 0.72), 1);\n}", "resize": true, "size": [600, 400]} }
+      }
+    }
+  },
+  "loupe": {
+    "compare": {
+      "inputs": { "image": "photo.image", "other": "blur.image" },
+      "settings": { "split": 0.37, "safe": true, "place": [0.61, 0.35] },
+      "nodes": {
+        "photo": { "kind": "image", "settings": { "file": "libraries/graphics/demos/photo.webp" } },
+        "blur": { "kind": "blur", "inputs": { "image": "photo.image" } }
+      }
+    }
+  },
+  "morph": {
+    "open": {
+      "inputs": { "from": "left.path", "to": "right.path" },
+      "nodes": {
+        "left": { "kind": "path", "settings": { "points": [[-420,-120],[0,270],[420,-120]], "ends": "Open", "bend": "Sharp" } },
+        "right": { "kind": "path", "settings": { "points": [[420,120],[100,-130],[-420,120]], "ends": "Open", "bend": "Sharp" } }
+      }
+    },
+    "letter": {
+      "inputs": { "from": "shape.path", "to": "letter.textPieces" },
+      "nodes": {
+        "shape": { "kind": "shape", "settings": { "shape": "Polygon", "sides": 5, "cornerRadius": 45 } },
+        "letter": { "kind": "text-layout", "inputs": { "text": "word.text" }, "settings": { "size": 520, "weight": "Bold" } },
+        "word": { "kind": "@gemma/basics#text", "settings": { "text": "O" } }
+      }
+    },
+    "vector": {
+      "inputs": { "from": "file.drawing", "to": "shape.path" },
+      "settings": { "first": 0.25, "progress": 0.33 },
+      "nodes": {
+        "file": { "kind": "vector-file", "settings": { "file": "libraries/graphics/demos/pinwheel.svg" } },
+        "shape": { "kind": "shape", "settings": { "shape": "Ellipse" } }
+      }
+    }
+  },
   "vector-file": {
     "pinwheel": { "settings": { "file": "libraries/graphics/demos/pinwheel.svg", "selected": 1 } }
   },
@@ -3934,6 +3986,53 @@
           "settings": {
             "source": "fn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let n = fract(sin(dot(floor(at), vec2f(12.99, 78.23))) * 43758.5) - 0.5;\n  let shade = 1.0 - 0.35 * dot(p, p) - 0.12 * p.x;\n  let screen = vec3f(0.12, 0.68, 0.26) * shade;\n  let swing = 0.012 * sin(9.0 * atan2(p.y + 0.12, p.x)) + 0.01 * sin(61.0 * atan2(p.y + 0.12, p.x));\n  let hair = smoothstep(0.012, -0.012, length(p - vec2f(0, -0.13)) - 0.23 - swing);\n  let head = smoothstep(0.004, -0.004, length((p - vec2f(0, -0.07)) * vec2f(1.2, 1)) - 0.19);\n  let body = smoothstep(0.006, -0.006, length((p - vec2f(0, 0.5)) * vec2f(0.75, 1)) - 0.32);\n  var c = mix(screen, vec3f(0.12, 0.07, 0.05), hair);\n  c = mix(c, vec3f(0.75, 0.27, 0.24), body);\n  c = mix(c, mix(vec3f(0.9, 0.66, 0.54), screen, 0.25 * smoothstep(0.1, 0.19, abs(p.x))), head);\n  return toLight(vec4f(c + 0.03 * n, 1));\n}",
             "size": [1280, 720]
+          }
+        }
+      }
+    }
+  },
+  "map-floor": {
+    "nodes": {
+      "left": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": -180, "in1": -15}},
+      "back": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": 0, "in1": 55}},
+      "right": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": 190, "in1": -40}},
+      "feet": {"kind": "@gemma/basics#list", "inputs": {"in0": "left.value", "in1": "back.value", "in2": "right.value"}},
+      "stage": {
+        "kind": "shader",
+        "settings": {
+          "source": "name Stage;\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at);\n  let y = (p.y - 30) / (0.75 - p.y / 360);\n  let q = vec2f(p.x * (1 + y / 360) * 1.125, y);\n  let d = abs(q) - vec2f(300, 120);\n  let cell = abs(fract(q / 60 + 0.5) - 0.5) * 60;\n  let tile = mix(vec3f(0.12,0.27,0.47), vec3f(0.32,0.58,0.87), saturate(3 - min(cell.x,cell.y)));\n  return toLight(vec4f(mix(vec3f(0.04,0.11,0.2), tile, saturate(1 - max(d.x,d.y))), 1));\n}",
+          "size": [900, 400],
+          "resize": true
+        }
+      }
+    },
+    "stage": {
+      "inputs": {"camera": "stage.image", "position": "feet.value"},
+      "settings": {
+        "source": [[-200, 90], [200, 90], [400, -90], [-400, -90]],
+        "destination": [[-300, 120], [300, 120], [300, -120], [-300, -120]],
+        "selected": 2
+      }
+    },
+    "crossed": {"settings": {"source": [[-200, 90], [200, 90], [-400, -90], [400, -90]]}, "error": "The sides cross"},
+    "one": {
+      "inputs": {"position": "left.value"},
+      "settings": {
+        "source": [[-200, 90], [200, 90], [400, -90], [-400, -90]],
+        "destination": [[-300, 120], [300, 120], [300, -120], [-300, -120]]
+      }
+    },
+    "closed": {"closed": ["camera", "source", "position", "plan", "destination", ">result"]},
+    "blobs": {
+      "inputs": {"position": "dots.blobs"},
+      "after": 0.4,
+      "nodes": {
+        "dots": {"kind": "find-blobs", "inputs": {"image": "circles.image"}},
+        "circles": {
+          "kind": "shader",
+          "settings": {
+            "size": [512, 288],
+            "source": "fn draw(at: vec2f) -> vec4f { return vec4f(saturate(40 - length(abs(fromMiddle(at)) - vec2f(130,65)))); }"
           }
         }
       }

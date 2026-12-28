@@ -4,13 +4,13 @@ use gemma::{Endpoint, Graph, Interfaces, Routes, Shape};
 
 use super::display::Display;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct List {
     level: Option<usize>,
     count: Option<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Lists(HashMap<String, [HashMap<String, List>; 2]>);
 
 impl Lists {

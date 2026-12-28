@@ -20,6 +20,7 @@ use crate::{
         ways::{LONG as SPAN, Stood},
         web::{Leash, Web},
     },
+    export::Format,
     naming::flaw,
 };
 pub(crate) use folder::inspect;
@@ -67,8 +68,24 @@ const PICTURES: [&str; 11] = [
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
+fn series_stem(stem: &str) -> Option<&str> {
+    let (base, number) = stem.rsplit_once(' ')?;
+    (number == "%04d" || number.len() >= 4 && number.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(base)
+}
+
+fn film_label(format: Format) -> &'static str {
+    match format {
+        Format::Mp4 => "MP4",
+        Format::Mov => "MOV with alpha",
+        Format::Png => "PNG sequence",
+        Format::Exr => "EXR sequence",
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FilmChoice {
+    Format,
     Rate,
     Shutter,
 }
@@ -109,7 +126,8 @@ pub(in crate::editor::view) struct Wish {
 impl Wish {
     pub(in crate::editor::view) fn new(errand: Errand) -> Self {
         let endings = match errand {
-            Errand::Picture | Errand::Film | Errand::Page => vec![errand.ending().into()],
+            Errand::Film => Format::ALL.map(|format| format.ending().to_owned()).into(),
+            Errand::Picture | Errand::Page => vec![errand.ending().into()],
             Errand::Package => vec!["tgz".into()],
             _ => vec![],
         };
@@ -138,6 +156,7 @@ pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
     pub(super) exposure: Option<gemma::Exposure>,
+    format: Format,
     choice: FilmChoice,
     pub(super) film_options: Glide,
     vast: bool,
@@ -259,6 +278,7 @@ impl Browser {
             input,
             length,
             exposure: None,
+            format: Format::Mp4,
             choice: FilmChoice::Rate,
             film_options: Glide::rest(0.),
             vast: false,
@@ -318,6 +338,7 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history().to_owned();
         self.wish = wish;
+        self.format = Format::Mp4;
         self.film_options = Glide::rest(0.);
         self.project = project;
         self.write("", window, cx);
@@ -418,6 +439,7 @@ impl Browser {
             Errand::Folder => "Choose a folder",
             Errand::Package => "Choose a package",
             Errand::Picture => "Save picture",
+            Errand::Film if self.film_format().sequence() => "Save sequence",
             Errand::Film => "Save silent film",
             Errand::Show => "Program",
             Errand::Page => "Web page",
@@ -440,15 +462,39 @@ impl Browser {
         if !errand.saves() || !self.stands_fast() || self.name.is_empty() {
             return Deed::Nothing;
         }
-        let stem = self.name.strip_suffix(&*errand.suffix());
-        let stem = stem.unwrap_or(&self.name);
+        let stem = if self.films() {
+            self.film_stem()
+        } else {
+            self.name
+                .strip_suffix(&*errand.suffix())
+                .unwrap_or(&self.name)
+        };
         let dots = !stem.is_empty() && stem.trim_matches('.').is_empty();
         if let Some(flaw) = flaw(stem).filter(|_| dots) {
             return Deed::Wrong(flaw);
         }
-        let target = errand.finish(self.folder.join(&self.name));
+        let target = if self.films() {
+            if stem.trim().is_empty() {
+                return Deed::Nothing;
+            }
+            let format = self.film_format();
+            if format.sequence() {
+                let family = self.free_sequence(stem, format);
+                self.folder
+                    .join(format!("{family} %04d.{}", format.ending()))
+            } else if Format::of(Path::new(&self.name)) == Some(format) {
+                self.folder.join(&self.name)
+            } else {
+                self.folder.join(format!("{stem}.{}", format.ending()))
+            }
+        } else {
+            errand.finish(self.folder.join(&self.name))
+        };
         let mut entries = self.listing.entries.iter();
         let there = entries.find(|entry| Some(&*entry.name) == target.file_name());
+        if self.films() && self.film_format().sequence() && there.is_some() {
+            return Deed::Wrong("Choose a new name for the sequence.".into());
+        }
         if there.is_some_and(|there| there.kind.is_folder()) {
             return Deed::Wrong("There is a folder with this name.".into());
         }
@@ -535,7 +581,7 @@ impl Browser {
         let query = if self.saves() { "" } else { text };
         self.sieve.seek(query, false);
         let ending = match self.wish.errand {
-            Errand::Target => {
+            Errand::Target | Errand::Film => {
                 let own = Path::new(text).extension().and_then(|own| own.to_str());
                 own.map_or_else(String::new, |own| format!(".{own}"))
             }
@@ -872,7 +918,15 @@ impl Browser {
             }
             Kind::Project { folder: true } if self.sieve.all => self.go(path, None, window, cx),
             _ if self.saves() => {
-                self.write(&text, window, cx);
+                let file = Path::new(&text);
+                if self.films()
+                    && let Some(format) = Format::of(file).filter(|format| format.sequence())
+                {
+                    let stem = file.file_stem().and_then(OsStr::to_str).unwrap_or(&text);
+                    self.choose_format(series_stem(stem).unwrap_or(stem), format, window, cx);
+                } else {
+                    self.write(&text, window, cx);
+                }
                 self.base = self.folder.clone();
                 self.chosen = false;
             }
@@ -1513,6 +1567,58 @@ impl Browser {
             })
     }
 
+    fn film_format(&self) -> Format {
+        Format::of(Path::new(&self.name)).unwrap_or(self.format)
+    }
+
+    fn film_stem(&self) -> &str {
+        let path = Path::new(&self.name);
+        let Some(format) = Format::of(path) else {
+            return &self.name;
+        };
+        let stem = path
+            .file_stem()
+            .and_then(OsStr::to_str)
+            .unwrap_or(&self.name);
+        if format.sequence() {
+            series_stem(stem).unwrap_or(stem)
+        } else {
+            stem
+        }
+    }
+
+    fn free_sequence(&self, stem: &str, format: Format) -> String {
+        let used: std::collections::HashSet<_> = self
+            .listing
+            .entries
+            .iter()
+            .filter(|entry| entry.ending().eq_ignore_ascii_case(format.ending()))
+            .filter_map(|entry| series_stem(Path::new(&entry.text).file_stem()?.to_str()?))
+            .filter(|base| base.starts_with(stem))
+            .collect();
+        gemma_shared::numbered(Path::new(stem), false)
+            .filter_map(|name| name.into_string().ok())
+            .find(|name| !used.contains(name.as_str()))
+            .expect("endless names")
+    }
+
+    fn choose_format(
+        &mut self,
+        stem: &str,
+        format: Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stem = if stem.is_empty() { "Untitled" } else { stem };
+        let name = if format.sequence() {
+            format!("{} 0000", self.free_sequence(stem, format))
+        } else {
+            stem.to_owned()
+        };
+        self.format = format;
+        self.write(&format!("{name}.{}", format.ending()), window, cx);
+    }
+
     fn option_row(&self, exposure: gemma::Exposure, cx: &Context<Self>) -> Option<Div> {
         let now = Instant::now();
         let open = self.film_options.end() > 0.;
@@ -1535,6 +1641,20 @@ impl Browser {
         };
         let choices = row().justify_between().h(px(FIELD));
         let choices = match self.choice {
+            FilmChoice::Format => choices.children(Format::ALL.map(|format| {
+                let face = if self.film_format() == format {
+                    YELLOW
+                } else {
+                    PALE
+                };
+                button(film_label(format), face, cx, move |this, window, cx| {
+                    let stem = this.film_stem().to_owned();
+                    this.film_options.coast_to(0., TRAVEL, Instant::now());
+                    this.choose_format(&stem, format, window, cx);
+                    cx.notify();
+                })
+                .h(px(FIELD))
+            })),
             FilmChoice::Rate => choices.children(
                 gemma::FrameRate::CHOICES
                     .map(|fps| option(fps.label(), gemma::Exposure { fps, ..exposure })),
@@ -1591,7 +1711,15 @@ impl Browser {
         };
         let said = |text: &str| slab(text, 14.).text_color(rgb(QUIET));
         let vast = "Many players can’t show a film this large";
-        let vast = self.vast.then(|| said(vast).pl(px(4.)));
+        let large = (save.is_none() && self.film_format() == Format::Mov)
+            .then(|| said("MOV files can get large."));
+        let format = save.is_none().then(|| {
+            toggle(
+                FilmChoice::Format,
+                film_label(self.film_format()).to_owned(),
+            )
+        });
+        let vast = (self.vast && !self.film_format().sequence()).then(|| said(vast).pl(px(4.)));
         let field = written(kit::field(&self.length, "10 s", live, cx));
         row()
             .h(px(FIELD))
@@ -1602,6 +1730,8 @@ impl Browser {
             .child(step("+", true))
             .children(rate)
             .children(shutter)
+            .children(format)
+            .children(large)
             .children(vast)
             .children(save)
             .children(options)
@@ -1673,7 +1803,7 @@ impl Browser {
         }
         let kind = match self.wish.errand {
             Errand::Picture => "Pictures",
-            Errand::Film => "Films",
+            Errand::Film => "Films or pictures",
             Errand::Target => "Files",
             _ => self.wish.history(),
         }

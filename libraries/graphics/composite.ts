@@ -7,7 +7,7 @@ import { foreseePass, pass } from "./shading.ts";
 
 const painted = (name: string) => `front.a * back.a * ${name}(front.rgb / max(front.a, 1e-5), back.rgb / max(back.a, 1e-5))`;
 const blends = {
-  Over: "f", Add: "f + b", Subtract: "max(b - f, vec3f(0))", Difference: "abs(f - b)",
+  Over: "f", Add: "f + b", Subtract: "b - f", Difference: "abs(f - b)",
   Multiply: "front.rgb * back.rgb",
   Screen: "f + b - min(front.rgb, vec3f(front.a)) * min(back.rgb, vec3f(back.a))",
   Overlay: painted("overlay"), Hue: painted("hue"),
@@ -83,7 +83,7 @@ fn draw(at: vec2f) -> vec4f {
     let front = picture(i, at) * layer.x;
     let apart = front.rgb * (1 - back.a) + back.rgb * (1 - front.a);
     let alpha = select(front.a + back.a - front.a * back.a, min(1, front.a + back.a), way == ${modes.indexOf("Add")});
-    back = vec4f(clamp(apart + blend(way, front, back), vec3f(-65504), vec3f(65504)), saturate(alpha));
+    back = vec4f(apart + blend(way, front, back), saturate(alpha));
   }
   return back;
 }`;

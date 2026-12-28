@@ -20,12 +20,12 @@ mod scripts;
 mod shapes;
 pub use gemma_sound as sound;
 pub mod words;
-#[cfg(not(target_family = "wasm"))]
-pub use bun::script;
 pub use bun::{
     Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView,
     Starved, bun_command, helper, program, rehearse, stay,
 };
+#[cfg(not(target_family = "wasm"))]
+pub use bun::{force, script};
 
 pub fn left() {
     devices::end();

@@ -14,7 +14,7 @@ export default (given: Given) => {
   const { freezeTree } = lists;
   const graph = {} as Shared["graph"];
   const shared: Shared = {
-    ...given, graph,
+    ...given, graph, closing: clocks.closing(watch),
     isSound,
     fromRecord: (...given) => media.fromRecord(...given),
     enter: (...frame) => steps.enter(...frame),
@@ -251,8 +251,7 @@ export default (given: Given) => {
       if (!savers.pending()) {
         if (!savers.ready()) break;
         failures.push(...addresses.close());
-        if (failures.some(([id]) => required(id))) whole = false;
-        else if (failures.length) savers.interrupt(id => {
+        if (failures.length) savers.interrupt(id => {
           const needed = upstream(sim.plan, [id]);
           return failures.some(([by]) => needed.has(by));
         });
@@ -267,17 +266,14 @@ export default (given: Given) => {
   async function closeFilm(whole = false) {
     const sim = exported();
     savers.play(false);
-    await record(sim, await background.complete(), whole);
+    const [failures] = await Promise.all([background.complete(), savers.drain(pictures.flush, "prepare")]);
+    await record(sim, failures, whole);
   }
 
   async function shutdown() {
-    const until = clocks.wall() + 3500;
     sound.reset();
-    try {
-      await savers.end(pictures.flush);
-    } finally {
-      await background.shutdown(until);
-    }
+    const closing = await Promise.allSettled([savers.end(pictures.flush), background.shutdown()]);
+    for (const result of closing) if (result.status === "rejected") throw result.reason;
   }
 
   let saved: { id: string; file: string | null } | undefined;
@@ -285,6 +281,7 @@ export default (given: Given) => {
     const { selected } = exported();
     await closeFilm(whole);
     if (selected) saved = { id: selected, file: savers.saved(selected) };
+    for (const [id, flag] of printed) if (Atomics.load(flag, 0)) warned.push([id, overflow]);
     return JSON.stringify(warned.splice(0));
   }
 
@@ -324,6 +321,7 @@ export default (given: Given) => {
     saved = undefined;
     const saves = graph.compiled.steps.some(step => step.def.saves);
     warned.length = 0;
+    printed.clear();
     pictures.patient("export");
     film.patient(true);
     sound.reset();
@@ -487,8 +485,29 @@ export default (given: Given) => {
     return value === null ? literal(null) : fits ?? (["any", "one"].includes(kind.type) ? valueShape(value) : kind);
   }
 
+  const overflow = "Some light was cut off at the limit of 65,504. Lower it before this step.";
+  const limits = new WeakMap<object, Int32Array>(), printed = new Map<string, Int32Array>();
+  function lightLimit() {
+    const frame = watch.node, last = frame?.step.media.last ?? frame;
+    const mark = () => new Int32Array(new SharedArrayBuffer(4));
+    if (!last) return mark();
+    if (graph.compiled) {
+      const flag = printed.get(last.id) ?? mark();
+      printed.set(last.id, flag);
+      return flag;
+    }
+    const flag = limits.get(last) ?? mark();
+    limits.set(last, flag);
+    return flag;
+  }
+
+  function clipped(id: string) {
+    const frame = graph.live.plan.get(id)?.media.last, flag = frame && limits.get(frame);
+    return flag && Atomics.load(flag, 0) ? overflow : null;
+  }
+
   function faultOf(id: string) {
-    return pages.fault(id) ?? cameras.fault(id) ?? savers.fault(id) ?? groups.fault(id) ?? radio.fault(id) ?? addresses.fault(id);
+    return pages.fault(id) ?? cameras.fault(id) ?? savers.fault(id) ?? groups.fault(id) ?? radio.fault(id) ?? addresses.fault(id) ?? clipped(id);
   }
 
   const ranAt = ({ plan }: Pick<Simulation, "plan">): RanAt => id => {
@@ -801,7 +820,7 @@ export default (given: Given) => {
   }
 
   const radio = make.radio({ ...values, watch, clocks, core: given.core, using: given.using, plan: () => graph.live.plan });
-  const addresses = make.addresses({ ...given, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
+  const addresses = make.addresses({ ...given, closing: shared.closing, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
   const background = make.background({
     plan: () => graph.live.plan, addresses, clocks, probe, sameValue, Reading, kept, emptyOutputs, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, pictures, items, watch, stopped: steps.stopped, tries: steps.TRIES, requested: id => pressed === id, again,
@@ -916,6 +935,7 @@ export default (given: Given) => {
       get download() { steps.hold(); return outside.download; },
       get speaker() { steps.hold(); return outside.speaker; },
       typeOf, plugged, kindOf, equalValues: sameValue, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
+      lightLimit: Reflect.has(globalThis, Symbol.for("gemma.less")) ? undefined : lightLimit,
       get card() { return pictures.card; },
     }),
   });
@@ -938,7 +958,9 @@ export default (given: Given) => {
         return;
       }
       case "finish":
-        return finishFilm(arg).finally(() => {
+        return finishFilm(arg).finally(async () => {
+          savers.play(false);
+          await savers.drain(pictures.flush);
           savers.clear();
           sound.reset();
           exposed.clear();
@@ -950,7 +972,12 @@ export default (given: Given) => {
         });
       case "buffer": {
         let buffer = undefined as ReturnType<typeof bufferFor> | undefined;
-        inspected(arg, config, handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); });
+        inspected(arg, config, handle => {
+          if ((values === "print" || values === "exr") && isPicture(handle)) {
+            const pixels = pictures.read(handle, values === "exr" ? "rgba16f" : media.printFormat(handle));
+            buffer = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+          } else buffer = bufferFor(handle as Picture | Mesh, values ?? undefined);
+        });
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "filmed": {
@@ -1080,11 +1107,11 @@ export default (given: Given) => {
       }
       case "move":
         pending = undefined;
+        savers.move(arg, config, values, extra);
         return background.shutdown().then(() => {
           for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
           film.reset();
           keep();
-          savers.move(arg, config, values, extra);
           addresses.move(arg);
           sound.reset();
         });

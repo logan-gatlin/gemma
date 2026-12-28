@@ -357,7 +357,10 @@ pub fn write_at(file: &File, bytes: &[u8], at: u64) -> io::Result<()> {
     {
         let mut done = 0;
         while done < bytes.len() {
-            done += file.seek_write(&bytes[done..], at + done as u64)?;
+            match file.seek_write(&bytes[done..], at + done as u64)? {
+                0 => return Err(io::ErrorKind::WriteZero.into()),
+                more => done += more,
+            }
         }
         Ok(())
     }

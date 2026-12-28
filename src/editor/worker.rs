@@ -467,6 +467,7 @@ pub struct Edited {
     pub package: Option<Box<(Result<String, String>, bool)>>,
     pub layout: Option<(Layout, Box<Previews>)>,
     pub checked: Vec<String>,
+    pub idle: bool,
     pub replacement: Option<Replacement>,
     pub library: Option<Library>,
     pub moved: Option<Box<(PathBuf, PathBuf)>>,
@@ -780,7 +781,12 @@ fn evaluate(
                 ..doc.failure(error)
             })
             .and_then(|deed| doc.change(&id, deed, start.as_mut()))
-            .map(|changed| edited.checked = changed),
+            .map(|changed| {
+                edited.idle = changed.is_empty();
+                if !edited.idle {
+                    edited.checked = changed;
+                }
+            }),
         Edit::Travel(way, goal) => goal
             .map_or(Ok(vec![]), |goal| goal.reach(doc, catalog, &mut edited))
             .map(|settings| edited.checked = settings)
@@ -2054,6 +2060,8 @@ pub struct Worker {
     pub library: Library,
     pub snapshot: Tracked<Snapshot>,
     pub connection_edits: u64,
+    pub graph_edits: u64,
+    pub worn: Vec<Snapshot>,
     pub previews: Previews,
     pub asked: Vec<gemma::Load>,
     lead: ahead::Lead,
@@ -2244,6 +2252,8 @@ impl Worker {
                 library: Library::new(),
                 snapshot: Default::default(),
                 connection_edits: 0,
+                graph_edits: 0,
+                worn: vec![],
                 previews: Previews::default(),
                 asked: vec![],
                 lead: ahead::Lead::default(),
@@ -2254,8 +2264,11 @@ impl Worker {
 
     fn replace_snapshot(&mut self, snapshot: Snapshot) -> bool {
         let rewired = self.snapshot.graph.connections != snapshot.graph.connections;
+        let regrouped = self.snapshot.routes != snapshot.routes;
         self.connection_edits += u64::from(rewired);
-        *self.snapshot = snapshot;
+        self.graph_edits += u64::from(rewired || regrouped);
+        let old = std::mem::replace(&mut *self.snapshot, snapshot);
+        self.worn.push(old);
         rewired
     }
 

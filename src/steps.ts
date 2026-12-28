@@ -200,7 +200,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     clocks.note();
     return clocks.span(rate, undefined, shifted);
   }
-  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: api.isSound, span, warned, program: programs.save });
+  const savers = make.saver({ ...reels, channel, sharing, closing: api.closing, watch, passes: clocks.note, trace: error => trace(error), copy, printFormat: api.printFormat, isSound: api.isSound, span, warned, program: programs.save });
 
   function own(name: string, flag?: "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");

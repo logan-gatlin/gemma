@@ -1541,6 +1541,15 @@ impl Tabs {
     }
 
     fn asked_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.aim == Aim::Quit
+            && self
+                .open
+                .iter()
+                .filter_map(|tab| tab.editor.as_ref())
+                .any(|editor| editor.read(cx).leaving(cx))
+        {
+            gemma::force();
+        }
         self.aim_at(Aim::Quit, cx);
         self.may_quit(window, cx)
     }

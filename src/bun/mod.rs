@@ -27,6 +27,8 @@ mod program;
 pub use program::script;
 mod starved;
 use pipes::Pipes;
+#[cfg(not(target_family = "wasm"))]
+pub use pipes::force;
 pub(crate) use preview::Asks;
 pub use preview::{Ahead, Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView};
 pub use starved::Starved;
@@ -35,6 +37,8 @@ use starved::this_thread;
 #[derive(Default)]
 struct State {
     child: Option<Child>,
+    #[cfg(not(target_family = "wasm"))]
+    closing: Option<pipes::Reports>,
     beat: Option<Beat>,
     starved: Option<Starved>,
     limit: Duration,
@@ -187,24 +191,18 @@ impl Interrupt {
 
     fn halt(&self, order: impl FnOnce(&mut State)) {
         let mut state = self.0.0.lock().unwrap();
+        let ended = state.ended;
         order(&mut state);
-        if !state.halted() {
+        if ended || !state.halted() {
             return;
         }
-        if state.running
-            && state.ended
-            && state.beat.as_mut().is_some_and(|beat| beat.end().is_ok())
-        {
-            let shared = self.0.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(2));
-                let mut state = shared.0.lock().unwrap();
-                if state.running
-                    && let Some(child) = &mut state.child
-                {
-                    let _ = child.kill();
-                }
-            });
+        if state.running && state.ended {
+            state.deadline = None;
+            if let Some(beat) = state.beat.as_mut() {
+                let _ = beat.end();
+            }
+            #[cfg(not(target_family = "wasm"))]
+            pipes::ending(self.clone());
         } else if state.running {
             state.broken = true;
             if let Some(child) = &mut state.child {
@@ -286,11 +284,13 @@ impl Interrupt {
     #[cfg(not(target_family = "wasm"))]
     fn close(&self, root: &Path) {
         let mut leaving = LEAVING.lock().unwrap();
-        if let Some(child) = self.0.0.lock().unwrap().child.take() {
+        let mut state = self.0.0.lock().unwrap();
+        if let Some(child) = state.child.take() {
+            let reports = state.closing.take().unwrap();
             leaving.retain(|(_, engine)| !engine.is_finished());
             leaving.push((
                 root.to_owned(),
-                std::thread::spawn(move || Pipes::leave(child)),
+                std::thread::spawn(move || Pipes::leave(child, reports)),
             ));
         }
     }

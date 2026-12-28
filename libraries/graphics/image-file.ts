@@ -79,8 +79,8 @@ async function readLight(kind: Kind, bytes: Buffer) {
     reader.postMessage({ id: serial, kind, bytes, megapixels: deep });
   });
   if (answer.fault !== undefined) throw answer.fault;
-  const { width, height, brightest, data } = answer;
-  return { width, height, brightest, data: new Float16Array(data.buffer) };
+  const { width, height, brightest, clipped, data } = answer;
+  return { width, height, brightest, clipped, data: new Float16Array(data.buffer) };
 }
 
 export async function readBytes(path: string, signal?: AbortSignal, name = path) {
@@ -93,7 +93,7 @@ export async function readBytes(path: string, signal?: AbortSignal, name = path)
   }
 }
 
-export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number }> {
+export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number; readonly clipped?: boolean }> {
   const bytes = await readBytes(path, signal, name);
   try {
     const kind = kindOf(bytes);

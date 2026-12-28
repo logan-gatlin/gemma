@@ -34,6 +34,12 @@ const wide = 254, brief = 10_000, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
 const drawingsOf = (given: Items) => ("layers" in given ? [given] : given) as readonly (Item | null)[];
+const broad = (kind?: Kind) => !kind || kind.type === "any" || !isDrawn(kind) && formsOf(kind).some(item => item.type === "any" || item.fields?.layers || item.fields?.drawing);
+function drawnValue(kind: Kind | undefined, items: unknown) {
+  const one = Array.isArray(items) ? items.find(item => item != null) : items;
+  if (one == null) return !kind || broad(kind) || isDrawn(kind);
+  return typeof one === "object" && ("layers" in one || "drawing" in one);
+}
 const several = (tint?: Color | Tints | null): tint is Tints => Array.isArray(tint) && typeof tint[0] !== "number";
 const changeOf = ({ move, rotation, scale, color, opacity }: Look): Colored => {
   const change = placeOf({ position: move, rotation, scale, color: several(color) ? null : color, opacity });
@@ -148,7 +154,7 @@ function solid(places: Settled, { items, strength, ...change }: Setting<Places, 
 
 export default node({
   name: "Pose",
-  description: "Move, turn, scale and tint each item of a list by a strength of its own",
+  description: "Move, turn, scale and tint each item by a strength of its own. Use Shared Pivot to turn or scale them together",
   tags: ["letters", "text", "lines", "kinetic", "title", "reveal", "words", "drawing", "per element", "copies", "places", "transform", "typography",
     "move", "shift", "offset", "rotate", "scale", "tint", "color", "opacity", "fade", "stagger", "falloff", "wave", "animation", "2d", "3d", "turn", "alternate", "every other"],
   accent: "#8fd0c0",
@@ -167,7 +173,7 @@ export default node({
   },
   outputs(): { readonly drawing?: Output<Drawing>; readonly items?: Output<Moved> } {
     const items = typeOf("items");
-    if (!items) return {
+    if (!items || broad(items)) return {
       drawing: output(drawing(), "All changed items as one drawing."),
       items: output(union(pieces(), array(drawing()), array(placed())) as Kind<Moved>, "The changed items, one by one."),
     };
@@ -180,22 +186,22 @@ export default node({
   },
   execute(given) {
     const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf("items");
-    if (!kind || isDrawn(kind)) {
+    if (drawnValue(kind, items)) {
       const values = { ...change, strength: given.strength };
       if (!items || !ready(values, settings)) return null;
       const { drawing, items: made } = arrange({ ...values, items: items as Items });
-      return { drawing, ...!("layers" in items) && { items: made }, strip: false, picture: null };
+      return { drawing, ...!kind?.fields?.layers && { items: "layers" in items ? null : made }, strip: false, picture: null };
     }
     const weights = typeOf("strength")?.items && raw<Column>("strength")?.data, values = { ...change, strength: isColumn(weights) ? weights : given.strength };
-    if (!items || !ready(values, settings)) return { items: null, strip: false, picture: null };
+    if (!items || !ready(values, settings)) return null;
     const setting = { ...values, items: items as Places }, { strength } = values, list = placesOf(setting.items), made = posedAt(list, changing(values, list), strength);
     return {
-      items: made, strip: typeof strength !== "number" && (() => barsOf(isColumn(strength) ? picked(strength, bars) : strength)),
+      drawing: null, items: made, strip: typeof strength !== "number" && (() => barsOf(isColumn(strength) ? picked(strength, bars) : strength)),
       picture: ({ view }) => solid(made, setting, view),
     };
   },
   display(given, { picture, strip: shown, error }) {
-    const { items, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), many = !drawn && shown !== false && !!typeOf("strength")?.items, single = kind?.fields?.layers;
+    const { items, color } = given, kind = typeOf("items"), drawn = drawnValue(kind, items), many = !drawn && shown !== false && !!typeOf("strength")?.items, single = kind?.fields?.layers;
     const strength = many ? null : given.strength, lost = many && !shown && error ? given.strength : null;
     const meter = many ? shown || barsOf(Array.isArray(lost) && lost.length <= brief ? lost : []) : Array.isArray(strength) ? barsOf(strength) : null;
     const input = kind ? items : specimen(), list = drawn && input && !("layers" in input) ? drawingsOf(input as Items) : null;

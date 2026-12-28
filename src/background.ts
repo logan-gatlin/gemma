@@ -18,7 +18,7 @@ export default (api: Surroundings) => {
   const IDLE = 30_000;
   const GRACE = 100;
   const BUDGET = (watch.budget || 2_000) * (1 + tries);
-  const LAST_GRACE = 10_000;
+  const deadlines = addresses.closing;
   const LINGER = 60_000;
   const REPORTS = 16;
 
@@ -30,7 +30,7 @@ export default (api: Surroundings) => {
 
   function close(thread: Thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
-    clearTimeout(thread.timer);
+    disarm(thread);
     thread.run = thread.suspended = undefined;
     closing.delete(thread);
     if (thread.native()) ending.add(thread);
@@ -114,7 +114,7 @@ export default (api: Surroundings) => {
       const { run } = thread;
       threads.delete(id);
       closing.delete(thread);
-      clearTimeout(thread.timer);
+      disarm(thread);
       hears(run, (run?.step as Step | undefined)?.media?.reads.names);
       conclude(run, { error: "The code ended its own thread" });
     }) };
@@ -137,9 +137,9 @@ export default (api: Surroundings) => {
       if (data.owner) {
         const { key, file, names, files } = data.owner;
         if (run.item?.key !== key) {
-          if (run.item?.stopped && !run.closing && !run.cancelled) clearTimeout(thread.timer);
+          if (run.item?.expired || run.item?.stopped && !run.closing && !run.cancelled) disarm(thread);
           run.item = { key, files, writes: file ? { file } : undefined };
-          if (run.cancelled) guard(thread, run);
+          if (run.cancelled || run.closing) guard(thread, run);
         }
         if (names) {
           (run.item.read ??= new Reading(run.read?.names ?? [])).take(names);
@@ -150,7 +150,7 @@ export default (api: Surroundings) => {
       if (data.draining !== undefined) {
         if (!data.draining && run.item) thread.files?.delete(run.item.key);
         if (!run.closing && !run.cancelled) {
-          if (!data.draining) clearTimeout(thread.timer);
+          if (!data.draining) disarm(thread);
           else if (!run.item?.stopped) guard(thread, run);
         }
         return;
@@ -196,7 +196,7 @@ export default (api: Surroundings) => {
   }
 
   function release(thread: Thread, broken?: boolean) {
-    clearTimeout(thread.timer);
+    disarm(thread);
     const resident = thread.run?.step.def.background;
     thread.run = undefined;
     if (broken) return close(thread);
@@ -218,7 +218,7 @@ export default (api: Surroundings) => {
   function post(thread: Thread, run: Errand) {
     const { step, clock, value, media } = run;
     thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, scope: run.draft.scope, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.radio.within(run.draft.scope, () => addresses.stampsOf(step.id)) } satisfies Task);
-    clearTimeout(thread.timer);
+    disarm(thread);
     thread.run = run;
     if (run.draft.plan) run.document = api.plan();
     run.seen = run.posted = clocks.wall();
@@ -257,15 +257,20 @@ export default (api: Surroundings) => {
     guard(thread, run);
   }
 
+  function disarm(thread: Thread) {
+    clearTimeout(thread.timer);
+    deadlines.done(thread);
+  }
+
   function guard(thread: Thread, run: Errand) {
-    const start = clocks.wall();
+    const file = run.item?.writes?.file;
+    deadlines.start(thread, file ?? [...thread.files?.values().flatMap(names => names.values()) ?? []].join(", "));
     clearTimeout(thread.timer);
     thread.timer = setTimeout(function stop() {
       if (thread.run !== run) return;
       addresses.gather();
+      if (!deadlines.expired(thread)) { thread.timer = setTimeout(stop, GRACE); return; }
       const writes = run.item?.writes;
-      const more = Math.max(start, writes?.at ?? 0) + LAST_GRACE - clocks.wall();
-      if (more > 0) { thread.timer = setTimeout(stop, Math.min(more, GRACE)); return; }
       const { item } = run;
       const stalled = (files: Iterable<string>) => {
         const list = [...files].join(", ");
@@ -327,6 +332,7 @@ export default (api: Surroundings) => {
     thread.suspended = undefined;
     thread.port.postMessage({ id, number, mode, clock, closing: true, heard: false, patience: film ? "export" : "still", stamps: [] } satisfies Task);
     if (stop) cancel(run);
+    else guard(thread, run);
   }
 
   function sync(plan?: Plan, stop = true) {
@@ -401,25 +407,24 @@ export default (api: Surroundings) => {
     return done();
   }
 
-  async function complete() {
-    sync(undefined, false);
+  async function complete(stop = false) {
+    addresses.finishing();
+    sync(undefined, stop);
+    if (stop) for (const thread of threads.values()) if (thread.run && !thread.run.cancelled) cancel(thread.run);
+    addresses.gather();
     await settle(Infinity, () => {
-      if (watch.ending?.()) throw new Retold("This was stopped.");
       watch.beat();
       return !running();
     });
     await addresses.settled();
+    if (stop) {
+      for (const thread of threads.values()) close(thread);
+      await settle(GRACE, () => !ending.size);
+    }
     return failures.splice(0);
   }
 
-  async function shutdown(until = clocks.wall() + LAST_GRACE) {
-    sync();
-    for (const thread of closing) if (thread.run && !thread.run.cancelled) cancel(thread.run);
-    await settle(until - clocks.wall() - GRACE, () => !threads.values().some(({ run }) => run));
-    for (const thread of threads.values()) close(thread);
-    await addresses.settled(until);
-    await settle(GRACE, () => !ending.size);
-  }
+  const shutdown = () => complete(true);
 
   function serve(port: MessagePort, reply: Say, hears?: (post: object) => boolean) {
     const numbers = new WeakMap<Show, string>();

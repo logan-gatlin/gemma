@@ -118,6 +118,10 @@ impl Shifts {
         self.gathers.is_empty() && self.fades.is_empty()
     }
 
+    pub fn rest(&self) -> bool {
+        self.idle() && self.strands.is_empty() && self.tethers.is_empty()
+    }
+
     pub fn gathering(&self, wire: &Connection) -> Option<&Gather> {
         let mut all = self.gathers.iter().filter(|gather| !gather.inward);
         all.find(|gather| gather.holds(&wire.from.node) && gather.holds(&wire.to.node))

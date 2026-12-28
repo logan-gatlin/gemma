@@ -101,6 +101,7 @@ async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
     for (settings, delays) in [
         (from("First"), vec![0., 100., 200., 300.]),
         (from("Last"), vec![300., 200., 100., 0.]),
+        (json!({"from":"Item","item":1}), vec![100., 0., 100., 200.]),
         (from("Center"), vec![100., 0., 0., 100.]),
         (from("Center"), vec![200., 100., 0., 100., 200.]),
         (from("Edges"), vec![0., 100., 100., 0.]),
@@ -232,6 +233,14 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
             .collect();
         close(&run(settings, json!(boxes)).0, &expected);
     }
+    assert_eq!(
+        run(
+            json!({"from":"Point","by":"Order","position":[2,3],"time":150}),
+            json!([[2, 4], [4, 3], [2, 0]])
+        )
+        .0,
+        json!([1, 0.5, 0])
+    );
     let at = |from: &str| json!({"from":from,"time":150});
     assert_eq!(run(at("First"), json!([2, 3, 2.5])).0, json!([1, 0.5, 1]));
     assert_eq!(run(at("Last"), json!([2, 3, 2])).0, json!([1, 0.5, 1]));

@@ -293,7 +293,7 @@ fn at_time(
     let values = plan.run_at(at)?;
     *kept = cached(plan.inventory()?);
     let place = format!("at {}", moment(at.as_secs_f64()));
-    let shot = read_frame(&mut plan, from, &values, &place)?;
+    let shot = read_frame(&mut plan, from, &values, &place, None)?;
     plan.finish()?;
     notes.extend(plan.warned().into_iter().map(|(id, text)| Trouble {
         card: Some(id),

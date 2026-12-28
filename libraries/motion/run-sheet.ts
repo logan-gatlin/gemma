@@ -17,11 +17,12 @@ interface Sheet {
   readonly elapsed: number | null;
   readonly progress: readonly (number | null)[] | null;
   readonly preview: boolean;
+  readonly picked: number | null;
 }
 
 const none = { delays: [], factors: [], length: 0, total: null };
 
-export function runSheet({ plan, delay, elapsed, progress, preview }: Sheet) {
+export function runSheet({ plan, delay, elapsed, progress, preview, picked }: Sheet) {
   const { delays, factors, length, total } = plan ?? none;
   const each = !typeOf("each"), shift = !typeOf("delay");
   const count = delays.length, rows = Math.min(count, rowsMost);
@@ -31,7 +32,7 @@ export function runSheet({ plan, delay, elapsed, progress, preview }: Sheet) {
   const { step, span } = steady(scaleOf(total ?? 0), old => old.span >= (total ?? 0)), unit = travel("span", span) / (right - left);
   const x = (time: number) => left + time / unit;
   const bars = at.map((index, i) => ({
-    start: x(delays[index]), end: x(delays[index] + length),
+    index, start: x(delays[index]), end: x(delays[index] + length),
     y: y0 + pitch * (i + 0.5), value: progress?.[index] ?? null, factor: factors[index],
   }));
   const sheet = canvas(width, height, p => {
@@ -62,6 +63,11 @@ export function runSheet({ plan, delay, elapsed, progress, preview }: Sheet) {
       p.rect(cut, y - pitch / 2, end - cut + 8, pitch, { cursor: "ew-resize", onDrag: { each: ({ dx }) => moved(length, dx, unit, { min: 0 }) } });
     }
     if (preview && count) p.rect(2, top, width - 4, bottom - top, { fill: "#fffbed", opacity: 0.38 });
+    if (picked !== null) for (const { index, y } of bars) {
+      const radius = Math.min(4, pitch * 0.35);
+      p.circle(7, y, radius, { fill: picked === index ? "fault" : "quiet" });
+      p.rect(0, y - pitch / 2, 15, pitch, { cursor: "pointer", onPress: { item: index } });
+    }
     if (total !== null) {
       p.show("0", left, scale - 2, undefined, undefined, { size: 12, align: "start" });
       p.show(span, right - 175, scale - 2, 175, undefined, { unit: "s", size: 12, align: "end" });

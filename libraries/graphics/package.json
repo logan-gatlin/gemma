@@ -34,14 +34,14 @@
   "gemma": {
     "name": "Graphics",
     "groups": {
-      "Draw": ["path", "shape", "trace", "vector-file", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
+      "Draw": ["path", "shape", "trace", "vector-file", "paint", "morph", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
       "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],
       "Distort": ["shader", "warp", "mesh-warp", "time-map", "fluid"],
-      "Color": ["color", "mix", "levels", "curves", "color-wheels", "recolor"],
+      "Color": ["color", "mix", "levels", "neutral", "curves", "color-wheels", "recolor"],
       "Combine": ["composite", "mask", "thicken", "remove-background", "remove-color"],
       "In and out": ["image", "screen", "video", "video-input", "virtual-webcam"],
-      "Place": ["transform-image", "corner-pin", "resize"],
-      "Measure": ["find-blobs", "find-motion", "find-depth", "hugging-face", "track-hands", "track-body", "track-face", "image-size"]
+      "Place": ["transform-image", "corner-pin", "map-floor", "resize"],
+      "Measure": ["loupe", "find-blobs", "find-motion", "find-depth", "hugging-face", "track-hands", "track-body", "track-face", "image-size"]
     },
     "nodes": {
       "color": "./color.ts",
@@ -65,13 +65,16 @@
       "lens-blur": "./lens-blur.ts",
       "surface-blur": "./surface-blur.ts",
       "levels": "./levels.ts",
+      "neutral": "./neutral.ts",
       "curves": "./curves.ts",
       "color-wheels": "./color-wheels.ts",
       "recolor": "./recolor.ts",
       "resize": "./resize.ts",
       "image-size": "./image-size.ts",
+      "loupe": "./loupe.ts",
       "transform-image": "./transform-image.ts",
       "corner-pin": "./corner-pin.ts",
+      "map-floor": "./map-floor.ts",
       "mesh-warp": "./mesh-warp.ts",
       "find-motion": "./find-motion.ts",
       "fluid": "./fluid.ts",
@@ -88,6 +91,7 @@
       "path": "./path.ts",
       "paint": "./paint.ts",
       "cel": "./cel.ts",
+      "morph": "./morph.ts",
       "trim-path": "./trim-path.ts",
       "point-on-path": "./point-on-path.ts",
       "text-layout": "./text-layout.ts",

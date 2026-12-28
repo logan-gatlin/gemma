@@ -1,15 +1,22 @@
 use super::{gather::End, view::Pen, *};
 use lyon_geom::LineSegment;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     rc::Rc,
 };
 
+mod lights;
 mod path;
+pub(super) use lights::{Flow, Light, Lights};
 pub(super) use path::{Lane, Look, WirePath};
 
 const GRASP: f32 = 6.;
+const GRAIN: f32 = 256.;
+
+fn near(at: Pos) -> Pos {
+    at.map(|v| px((f32::from(v) * GRAIN).round() / GRAIN))
+}
 
 impl WirePath {
     pub fn paint(&self, look: Look, origin: Pos, pen: &mut Pen) {
@@ -26,64 +33,6 @@ impl WirePath {
                 pen.ribbon(edges.map(Iterator::collect), ink);
             }
         }
-    }
-
-    fn trail(&self, covers: &[Rc<Self>]) -> Trail {
-        let own = self.bounds();
-        let mut hidden: Vec<_> = self.gaps().collect();
-        let mut over = vec![];
-        for cover in covers {
-            let (radius, area) = (cover.shade(), cover.area());
-            over.clear();
-            cover.segments(|line| {
-                let area = line.bounding_box().inflate(radius, radius);
-                if area.intersects(&own) {
-                    over.push((*line, area));
-                }
-            });
-            let mut start = 0.;
-            self.segments(|line| {
-                let (length, extent) = (line.length(), line.bounding_box());
-                if area.intersects(&extent) {
-                    let near = over.iter().filter(|(_, area)| area.intersects(&extent));
-                    let parts = near.filter_map(|(over, _)| covered(line, over, radius));
-                    hidden.extend(parts.map(|(from, to)| (start + from, start + to)));
-                }
-                start += length;
-            });
-        }
-        hidden.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (mut points, mut length) = (vec![], 0.);
-        for (n, at) in self.points.iter().enumerate() {
-            length += (*at - self.points[n.max(1) - 1]).length();
-            points.push((length / self.scale, Pos::from(*at)));
-        }
-        let mut shown = vec![];
-        let mut clear = 0.;
-        for (from, to) in hidden.into_iter().chain([(length, length)]) {
-            if from > clear {
-                shown.push((clear / self.scale, from / self.scale));
-            }
-            clear = to.max(clear);
-        }
-        Trail {
-            points,
-            shown,
-            scale: self.scale,
-            width: self.light_width(),
-        }
-    }
-
-    fn area(&self) -> lyon_geom::Box2D<f32> {
-        self.bounds().inflate(self.shade(), self.shade())
-    }
-
-    fn shade(&self) -> f32 {
-        (cable::RADIUS + 0.3) * self.paint_scale
-    }
-
-    fn light_width(&self) -> f32 {
-        (3.3 * self.scale).max(1.5)
     }
 
     fn bounds(&self) -> lyon_geom::Box2D<f32> {
@@ -111,81 +60,6 @@ impl WirePath {
         (min <= radius).then_some(min)
     }
 }
-
-fn covered(line: &LineSegment<f32>, over: &LineSegment<f32>, radius: f32) -> Option<(f32, f32)> {
-    let within = |start: f32, slope: f32, low: f32, high: f32| {
-        if slope == 0. {
-            return (low <= start && start <= high).then_some((f32::MIN, f32::MAX));
-        }
-        let (a, b) = ((low - start) / slope, (high - start) / slope);
-        Some((a.min(b), a.max(b)))
-    };
-    let length = line.length();
-    let (along, axis) = (line.to_vector() / length, over.to_vector() / over.length());
-    let away = line.from - over.from;
-    let beside = within(away.dot(axis), along.dot(axis), 0., over.length())
-        .zip(within(away.cross(axis), along.cross(axis), -radius, radius))
-        .map(|(a, b)| (a.0.max(b.0), a.1.min(b.1)))
-        .filter(|(from, to)| from <= to);
-    let around = |end: lyon_geom::Point<f32>| {
-        let away = line.from - end;
-        let middle = -away.dot(along);
-        let reach = radius * radius - away.cross(along).powi(2);
-        (reach >= 0.).then(|| (middle - reach.sqrt(), middle + reach.sqrt()))
-    };
-    let parts = [beside, around(over.from), around(over.to)];
-    let (from, to) = parts
-        .into_iter()
-        .flatten()
-        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
-    let (from, to) = (from.max(0.), to.min(length));
-    (from <= to).then_some((from, to))
-}
-
-pub(super) struct Trail {
-    points: Vec<(f32, Pos)>,
-    shown: Vec<(f32, f32)>,
-    scale: f32,
-    width: f32,
-}
-
-impl Trail {
-    const NONE: Self = Self {
-        points: vec![],
-        shown: vec![],
-        scale: 1.,
-        width: 0.,
-    };
-
-    pub fn posed(&self, by: Camera) -> Self {
-        let points = self.points.iter();
-        Self {
-            points: points.map(|(far, at)| (*far, by.project(*at))).collect(),
-            shown: self.shown.clone(),
-            scale: self.scale * by.scale(),
-            width: self.width * by.scale(),
-        }
-    }
-
-    fn walk(&self) -> impl FnMut(f32) -> Pos {
-        let mut ahead = &self.points[..];
-        move |distance| {
-            while let [_, (end, _), _, ..] = ahead
-                && *end <= distance
-            {
-                ahead = &ahead[1..];
-            }
-            let ((start, from), (end, to)) = (ahead[0], ahead[1]);
-            from + (to - from) * ((distance - start) / (end - start))
-        }
-    }
-}
-
-type Piece = (
-    Bounds<gpui::DevicePixels>,
-    gpui::TransformationMatrix,
-    gpui::Hsla,
-);
 
 #[derive(Clone, Copy, PartialEq)]
 struct Route {
@@ -230,75 +104,166 @@ fn level(to: &Endpoint, scale: f32) -> f32 {
 pub(super) struct Course {
     pub print: Rc<RefCell<Option<view::Cable>>>,
     pub first: Rc<WirePath>,
-    pub path: Rc<WirePath>,
+    path: Rc<OnceCell<Rc<WirePath>>>,
+    trace: Rc<OnceCell<Rc<lights::Trace>>>,
+    start: Pos,
+    pub scale: f32,
     pub legs: [Option<Rc<WirePath>>; 2],
+    whole: lyon_geom::Box2D<f32>,
     reach: lyon_geom::Box2D<f32>,
 }
 
 impl Course {
+    fn new(first: WirePath, route: Route) -> Self {
+        let whole = first.bounds();
+        let course = Self {
+            print: Rc::default(),
+            legs: route.legs(&first),
+            first: Rc::new(first),
+            path: Rc::default(),
+            trace: Rc::default(),
+            start: Pos::default(),
+            scale: route.scale,
+            whole,
+            reach: whole,
+        };
+        course.scaled(route.scale)
+    }
+
+    fn scaled(&self, scale: f32) -> Self {
+        let growth = scale / self.first.scale;
+        Self {
+            path: Rc::default(),
+            scale,
+            reach: self.whole.scale(growth, growth),
+            ..self.clone()
+        }
+    }
+
+    fn starting(&self, start: Pos) -> Self {
+        Self {
+            path: Rc::default(),
+            start,
+            ..self.clone()
+        }
+    }
+
+    pub fn corner(&self) -> Pos {
+        self.start * self.scale
+    }
+
+    pub fn path(&self) -> &Rc<WirePath> {
+        self.path.get_or_init(|| {
+            let mut path = self.first.grown(self.scale);
+            let corner = lyon_geom::Point::from(self.corner()).to_vector();
+            path.points.iter_mut().for_each(|at| *at += corner);
+            Rc::new(path)
+        })
+    }
+
+    fn trace(&self) -> &Rc<lights::Trace> {
+        self.trace
+            .get_or_init(|| Rc::new(lights::Trace::new(&self.first)))
+    }
+
+    pub fn joins(&self, other: &Self) -> bool {
+        let ends = |course: &Self| [course.first.outlet, course.first.plug];
+        Rc::ptr_eq(&self.first, &other.first)
+            || ends(self) == ends(other) && self.legs == other.legs
+    }
+
     fn within(&self, far: f32) -> Bounds<Pixels> {
         let reach = self.reach.inflate(far, far);
-        Bounds::from_corners(reach.min.into(), reach.max.into())
+        Bounds::from_corners(reach.min.into(), reach.max.into()) + self.corner()
     }
 
     pub fn visible_in(&self, viewport: Bounds<Pixels>) -> bool {
-        let far = 7. * self.path.scale + 3.;
+        let far = 7. * self.scale + 3.;
         self.within(far).intersects(&viewport)
     }
 
     pub fn crosses(&self, area: Bounds<Pixels>) -> bool {
-        let far = cable::RADIUS * self.path.scale + 1.;
-        self.within(far).intersects(&area) && self.path.crosses(area)
+        let far = cable::RADIUS * self.scale + 1.;
+        self.within(far).intersects(&area) && self.path().crosses(area)
     }
 
     fn hit_distance(&self, pointer: Pos, radius: f32) -> Option<f32> {
         let near = self.within(radius).contains(&pointer);
-        near.then(|| self.path.hit_distance(pointer, radius))?
+        near.then(|| self.path().hit_distance(pointer, radius))?
     }
+}
+
+struct Known {
+    route: Route,
+    course: Course,
+    older: Vec<Course>,
 }
 
 #[derive(Default)]
 pub(super) struct Routes {
-    known: RefCell<HashMap<Endpoint, (Route, Course)>>,
+    known: RefCell<HashMap<Endpoint, Known>>,
     source: Cell<u64>,
 }
 
 impl Routes {
-    fn course(&self, to: &Endpoint, route: Route) -> Course {
+    const OLDER: usize = 3;
+
+    fn course(&self, to: &Endpoint, route: Route, start: Pos) -> Course {
         let mut known = self.known.borrow_mut();
-        let old = known.get(to);
-        if let Some((old, course)) = old
-            && *old == route
-        {
-            return course.clone();
+        let still = |known: &Known| {
+            let Route { scale, .. } = route;
+            let old = Route {
+                scale,
+                ..known.route
+            };
+            old == route
+        };
+        let Some(known) = known.get_mut(to).filter(|known| still(known)) else {
+            let first = route.path(level(to, route.scale));
+            let course = Course::new(first, route).starting(start);
+            let new = Known {
+                route,
+                course: course.clone(),
+                older: vec![],
+            };
+            known.insert(to.clone(), new);
+            return course;
+        };
+        if known.course.start != start {
+            known.course = known.course.starting(start);
+        }
+        if known.route.scale == route.scale {
+            return known.course.clone();
         }
         let level = level(to, route.scale);
-        let first = old.filter(|(old, course)| {
-            let still = Route {
-                scale: route.scale,
-                ..*old
-            };
-            still == route && course.first.scale == level
-        });
-        let (first, legs, print) = first.map_or_else(
-            || {
-                let first = route.path(level);
-                let legs = route.legs(&first);
-                (Rc::new(first), legs, Rc::default())
-            },
-            |(_, old)| (old.first.clone(), old.legs.clone(), old.print.clone()),
-        );
-        let path = Rc::new(first.grown(route.scale));
-        let reach = path.bounds();
-        let course = Course {
-            print,
-            first,
-            path,
-            legs,
-            reach,
-        };
-        known.insert(to.clone(), (route, course.clone()));
-        course
+        if known.course.first.scale != level {
+            let mut older = known.older.iter();
+            let old = older.position(|course| course.first.scale == level);
+            let course = old.map(|at| known.older.remove(at));
+            let course = course.unwrap_or_else(|| {
+                let WirePath { outlet, plug, .. } = *known.course.first;
+                let first = WirePath {
+                    outlet,
+                    plug,
+                    ..route.path(level)
+                };
+                let trace = !path::finer(level) && !path::finer(known.course.first.scale);
+                let trace = trace.then(|| known.course.trace.clone());
+                Course {
+                    trace: trace.unwrap_or_default(),
+                    ..Course::new(first, route)
+                }
+            });
+            known
+                .older
+                .push(std::mem::replace(&mut known.course, course));
+            if known.older.len() > Self::OLDER {
+                known.older.remove(0);
+            }
+        }
+        known.route = route;
+        known.course = known.course.scaled(route.scale).starting(start);
+        known.course.clone()
     }
 
     pub fn retain(&self, worker: &worker::Worker) {
@@ -308,188 +273,6 @@ impl Routes {
         let wires = &worker.snapshot.graph.connections;
         let ends: HashSet<_> = wires.iter().map(|wire| &wire.to).collect();
         self.known.borrow_mut().retain(|to, _| ends.contains(to));
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Lights {
-    routes: Vec<(Rc<WirePath>, bool)>,
-    trails: Vec<(Vec<Rc<WirePath>>, Rc<Trail>)>,
-}
-
-impl Lights {
-    pub fn update<'a>(
-        &mut self,
-        routes: impl ExactSizeIterator<Item = (&'a Rc<WirePath>, bool)> + Clone,
-    ) {
-        let known = self.routes.len() == routes.len();
-        let mut pairs = self.routes.iter().zip(routes.clone());
-        if known && pairs.all(|((path, lit), new)| Rc::ptr_eq(path, new.0) && *lit == new.1) {
-            return;
-        }
-        let old = std::mem::take(&mut self.routes).into_iter();
-        let old = old.zip(std::mem::take(&mut self.trails));
-        let mut old: HashMap<_, _> = old
-            .filter(|((_, lit), _)| *lit)
-            .map(|((path, _), trail)| (Rc::as_ptr(&path), (path, trail)))
-            .collect();
-        let covers = routes.clone().map(|(path, _)| (path, path.area()));
-        let covers: Vec<_> = covers.collect();
-        for (above, (path, lit)) in (1..).zip(routes) {
-            let mut over = vec![];
-            if lit {
-                let own = path.bounds();
-                let near = covers[above..].iter();
-                let near = near.filter(|(_, area)| area.intersects(&own));
-                over.extend(near.map(|(cover, _)| Rc::clone(cover)));
-            }
-            let kept = old.remove(&Rc::as_ptr(path)).filter(|(_, (before, _))| {
-                before.len() == over.len()
-                    && before.iter().zip(&over).all(|(a, b)| Rc::ptr_eq(a, b))
-            });
-            let trail = kept.map_or_else(
-                || Rc::new(if lit { path.trail(&over) } else { Trail::NONE }),
-                |(_, (_, trail))| trail,
-            );
-            self.trails.push((over, trail));
-            self.routes.push((path.clone(), lit));
-        }
-    }
-
-    pub fn along(&self, wire: usize) -> Rc<Trail> {
-        self.trails[wire].1.clone()
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Flow {
-    phase: f32,
-}
-
-impl Flow {
-    const PERIOD: f32 = 252.;
-    const SPEED: f64 = 72.;
-
-    pub fn new(source: &Endpoint, seconds: f64) -> Self {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut hash = DefaultHasher::new();
-        source.hash(&mut hash);
-        let offset = hash.finish() % Self::PERIOD as u64;
-        let phase = (seconds * Self::SPEED + offset as f64).rem_euclid(Self::PERIOD as f64);
-        Self {
-            phase: phase as f32,
-        }
-    }
-
-    const TAIL: f32 = 98.;
-    const NOSE: f32 = 34.;
-    const INK: f32 = 0.55;
-    const MASK: [i32; 2] = [256, 16];
-
-    pub fn paint(lights: &[(Self, Rc<Trail>, f32)], origin: Pos, window: &mut Window) {
-        let [length, width] = Self::MASK.map(gpui::DevicePixels);
-        let (density, room) = (window.scale_factor(), window.content_mask().bounds);
-        let mut pieces = vec![];
-        for (flow, trail, _) in lights {
-            flow.pieces(trail, origin, room, density, &mut pieces);
-        }
-        let painted = window.paint_mask("light".into(), size(length, width), Self::mask, pieces);
-        debug_assert!(painted.is_ok());
-    }
-
-    fn pieces(
-        self,
-        trail: &Trail,
-        origin: Pos,
-        room: Bounds<Pixels>,
-        density: f32,
-        pieces: &mut Vec<Piece>,
-    ) {
-        let Some((_, end)) = trail.shown.last().filter(|_| trail.points.len() > 1) else {
-            return;
-        };
-        let [length, width] = Self::MASK.map(|side| side as f32);
-        let reach = (7. / trail.scale.sqrt()).min(Self::NOSE / 3.);
-        let grain = 2. * reach / length;
-        let room = room.dilate(px(reach * trail.scale + trail.width));
-        let (along, across) = (grain * trail.scale * density, trail.width * density / width);
-        let steps = -(Self::TAIL / reach) as i32..=(Self::NOSE / reach) as i32;
-        let lights = steps.map(|n| {
-            let place = n as f32 * reach;
-            let mut tint: gpui::Hsla = gpui::rgb(0xc4dcf9).into();
-            tint.a = Self::shape(place) * Self::INK;
-            (place, tint)
-        });
-        let lights: Vec<_> = lights.filter(|(_, tint)| tint.a > 0.).collect();
-        let mut walk = trail.walk();
-        for turn in -1.. {
-            let middle = self.phase + turn as f32 * Self::PERIOD;
-            if middle - Self::TAIL > *end {
-                break;
-            }
-            for (place, tint) in &lights {
-                let place = middle + place;
-                let (from, to) = (place - reach, place + reach);
-                let shown = trail.shown.iter().skip_while(|part| part.1 <= from);
-                let mut shown = shown.take_while(|part| part.0 < to).peekable();
-                if shown.peek().is_none() {
-                    continue;
-                }
-                let [before, at, after] = [-0.5, 0., 0.5].map(|by| walk(place + by * reach));
-                let at = origin + (before + after + at * 2.) * 0.25;
-                if !room.contains(&at) {
-                    continue;
-                }
-                let at = at * density;
-                let way = after - before;
-                let way = way / way.magnitude() as f32;
-                let [x, y] = [way.x, way.y].map(f32::from);
-                let pose = gpui::TransformationMatrix {
-                    rotation_scale: [[x * along, -y * across], [y * along, x * across]],
-                    translation: [
-                        f32::from(at.x) - x * along * length * 0.5 + y * across * width * 0.5,
-                        f32::from(at.y) - y * along * length * 0.5 - x * across * width * 0.5,
-                    ],
-                };
-                for (start, end) in shown {
-                    let [start, end] = [start, end]
-                        .map(|at| ((at - from) / grain).round().clamp(1., length - 1.) as i32);
-                    if start < end {
-                        let part = Bounds::from_corners(
-                            point(start, 1).map(gpui::DevicePixels),
-                            point(end, Self::MASK[1] - 1).map(gpui::DevicePixels),
-                        );
-                        pieces.push((part, pose, *tint));
-                    }
-                }
-            }
-        }
-    }
-
-    fn mask() -> Vec<u8> {
-        let [length, width] = Self::MASK;
-        let texel = |n: i32, side: i32| (n as f32 + 0.5) / side as f32 * 2. - 1.;
-        let tube = |out: f32| (1. - out * out).max(0.).sqrt();
-        let soft = |out: f32| {
-            let near = (-8..=8).map(|n| tube(out * 1.35 + n as f32 * 0.35 / 8.));
-            near.sum::<f32>() / 17.
-        };
-        let row = |across: f32| {
-            (0..length).map(move |x| {
-                let along = (texel(x, length) * std::f32::consts::FRAC_PI_2).cos();
-                let light = 1. - (1. - Self::INK).powf(along * along * across);
-                let gamma = if cfg!(target_os = "macos") { 1. } else { 1.45 };
-                ((light / Self::INK).powf(gamma) * 255.).round() as u8
-            })
-        };
-        (0..width)
-            .flat_map(|y| row(soft(texel(y, width))))
-            .collect()
-    }
-
-    fn shape(place: f32) -> f32 {
-        let extent = if place < 0. { Self::TAIL } else { Self::NOSE };
-        motion::ease(1. - place.abs() / extent)
     }
 }
 
@@ -542,6 +325,15 @@ impl Editor {
 
     pub(super) fn course(&self, wire: &Connection, ends: [End; 2]) -> Course {
         let joint = self.cables.joint(&wire.to);
+        let start = ends[0].0.at;
+        let near = |at: Pos| (at - start).map(|v| px((f32::from(v) * GRAIN).round() / GRAIN));
+        let ends = ends.map(|(berth, room)| {
+            let at = near(berth.at);
+            (
+                Berth { at, ..berth },
+                Bounds::new(near(room.origin), room.size),
+            )
+        });
         let [(from, a), (to, b)] = ends;
         let route = Route {
             from: from.out(self.cables.outlet_joint(&wire.from).shoulder),
@@ -555,7 +347,7 @@ impl Editor {
             }),
             late: wire.late,
         };
-        self.canvas.routes().course(&wire.to, route)
+        self.canvas.routes().course(&wire.to, route, start)
     }
 
     pub(super) fn wire_spots(&self, wire: &Connection) -> Vec<Pos> {
@@ -568,7 +360,7 @@ impl Editor {
         };
         let course = self.course(wire, cable.ends(self));
         let mut spots = vec![];
-        course.path.segments(|line| {
+        course.path().segments(|line| {
             let steps = (line.length() / APART).ceil().max(1.) as u32;
             let along = (0..steps).map(|step| line.sample((step as f32 + 0.5) / steps as f32));
             spots.extend(along.map(|at| self.camera.pan + Pos::from(at)));
@@ -617,6 +409,20 @@ mod tests {
     fn leaves(at: Pos, way: Way) -> Berth {
         let bare = false;
         Berth { at, way, bare }
+    }
+
+    fn laid(path: WirePath, start: Pos) -> Course {
+        let berth = leaves(Pos::default(), Way::Right);
+        let route = Route {
+            from: berth,
+            to: berth,
+            lane: None,
+            lift: 0.,
+            scale: path.scale,
+            rooms: [None; 2],
+            late: false,
+        };
+        Course::new(path, route).starting(start)
     }
 
     fn enters(at: Pos) -> cable::Head {
@@ -739,12 +545,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cable_that_only_grows_keeps_its_first_path() {
+    fn a_cable_that_only_grows_or_moves_keeps_its_first_path() {
         let routes = Routes::default();
         let to = Endpoint {
             node: String::new(),
             port: String::new(),
         };
+        let start = Cell::new(Pos::default());
         let course = |scale: f32, end: Pos| {
             let route = Route {
                 from: leaves(pos(40., 100.), Way::Right),
@@ -755,18 +562,19 @@ mod tests {
                 rooms: [None; 2],
                 late: false,
             };
-            routes.course(&to, route)
+            routes.course(&to, route, start.get())
         };
         let end = pos(335., 210.);
         let top = level(&to, 0.7);
         assert!((0.7..1.4).contains(&top));
         let first = course(top, end).first;
         for scale in [0.51 * top, 0.7 * top, top] {
-            let Course {
-                first: same, path, ..
-            } = course(scale, end);
-            assert!(Rc::ptr_eq(&first, &same));
-            let reach = (path.head().shoulder - end * scale).map(|v| v.abs());
+            start.set(pos(50. * scale, -30.));
+            let course = course(scale, end);
+            assert!(Rc::ptr_eq(&first, &course.first));
+            let path = course.path();
+            let reach = path.head().shoulder - (end + start.get()) * scale;
+            let reach = reach.map(|v| v.abs());
             assert!(path.scale == scale && reach.x.max(reach.y) < px(0.01));
         }
         assert!(!Rc::ptr_eq(&first, &course(1.01 * top, end).first));
@@ -994,15 +802,45 @@ mod tests {
             let b = pos(344., 118.) * scale;
             for (from, to, lane) in [(a, b, None), (b, a, lane(55. * scale))] {
                 let path = WirePath::to_head(leaves(from, Way::Right), enters(to), lane, scale, 1.);
-                let trail = path.trail(&[]);
+                let trail = lights::Trace::new(&path).trail(&[]);
+                let path = path.grown(1.);
                 assert_eq!(trail.shown, [(0., path.length())]);
                 for i in 0..path.length() as i32 {
                     let (from, to) = (trail.walk()(i as f32), trail.walk()(i as f32 + 1.));
-                    assert!(path.hit_distance(to, 0.01 * scale).is_some());
-                    let moved = ((to - from) / scale).magnitude() as f32;
+                    assert!(path.hit_distance(to, 0.01).is_some());
+                    let moved = (to - from).magnitude() as f32;
                     assert!((0.9..1.01).contains(&moved));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_light_follows_the_same_bend_after_zooming_in_steps() {
+        let to = Endpoint {
+            node: "two".into(),
+            port: "a".into(),
+        };
+        let course = |routes: &Routes, scale| {
+            let route = Route {
+                from: leaves(pos(0., 0.), Way::Right),
+                to: leaves(pos(80., 120.), Way::Left),
+                lane: None,
+                lift: 0.,
+                scale,
+                rooms: [None; 2],
+                late: false,
+            };
+            routes.course(&to, route, Pos::default()).trace().trail(&[])
+        };
+        let routes = Routes::default();
+        course(&routes, 2.);
+        let stepped = course(&routes, 4.);
+        let direct = course(&Routes::default(), 4.);
+        assert_eq!(stepped.shown, direct.shown);
+        let (mut a, mut b) = (stepped.walk(), direct.walk());
+        for i in 0..direct.shown[0].1 as usize {
+            assert_eq!(a(i as f32), b(i as f32));
         }
     }
 
@@ -1013,12 +851,25 @@ mod tests {
             WirePath::routed(pos(90., 160.), pos(260., -40.), None, 1., [0.; 2], 0.),
             WirePath::routed(pos(300., 60.), pos(150., 80.), lane(20.), 1., [0.; 2], 0.).raised(1.),
         ];
-        let over = over.map(Rc::new);
-        let trail = under.trail(&over);
+        let under = laid(under, pos(30., 20.));
+        let over = over.map(|path| laid(path, pos(30., 20.)));
+        let mut lights = Lights::default();
+        let mut trail = |under: &Course| {
+            let wires = [under, &over[0], &over[1]].map(|course| (course, true));
+            lights.update(wires.into_iter());
+            lights.trail(0)
+        };
+        let moved = under.starting(pos(80., 40.));
+        let away = trail(&moved);
+        let trail = trail(&under);
+        assert!(away.shown != trail.shown);
+        let under = &under.first;
+        let over = over.map(|course| course.first);
         for i in 0..under.length() as i32 {
             let at = i as f32;
             let distance = |path: &WirePath| path.hit_distance(trail.walk()(at), 1000.).unwrap();
-            let clear = over.iter().map(|path| distance(path) - path.shade());
+            let shade = |path: &WirePath| (cable::RADIUS + 0.3) * path.paint_scale;
+            let clear = over.iter().map(|path| distance(path) - shade(path));
             let clear = clear.fold(f32::INFINITY, f32::min);
             let shown = trail
                 .shown

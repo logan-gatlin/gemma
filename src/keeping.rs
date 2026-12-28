@@ -50,9 +50,9 @@ pub fn carry<T>(
     film: &Path,
     goal: &Path,
     taken: &Taken,
-    hold: impl Fn() -> io::Result<T>,
+    hold: impl Fn(&File) -> io::Result<T>,
 ) -> io::Result<(PathBuf, Option<String>, T)> {
-    let held = hold()?;
+    let held = hold(file)?;
     match taken.publish_open(file, film, goal) {
         Err(error)
             if matches!(
@@ -68,8 +68,8 @@ pub fn carry<T>(
     let (draft, mut path) = blank(around(goal))?.into_parts();
     path.disable_cleanup(true);
     let finish = || {
-        copy(file, &draft)?;
-        let held = hold()?;
+        crate::saver::writing(&draft, || copy(file, &draft))?;
+        let held = hold(&draft)?;
         if !Stamp::opened(file)?.same_version(&source) {
             return Err(io::Error::other(format!(
                 "{} changed during the copy.",
@@ -87,7 +87,7 @@ pub fn aside(file: &File, made: &Path, goal: &Path) -> io::Result<PathBuf> {
     let projects = editor::projects().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&projects)?;
     let goal = projects.join(goal.file_name().unwrap_or_default());
-    carry(file, made, &goal, &Taken::Next, || Ok(())).map(|(place, _, ())| place)
+    carry(file, made, &goal, &Taken::Next, |_| Ok(())).map(|(place, _, ())| place)
 }
 
 pub fn location(path: &Path) -> String {

@@ -706,6 +706,7 @@ fn a_file_ends_with_the_item_that_writes_it() {
         serde_json::from_value(graph).unwrap()
     };
     let mut live = engine.live(&graph(2)).unwrap();
+    live.perform(true).unwrap();
     for (count, there) in [
         (1, vec!["b.txt"]),
         (2, vec!["b.txt"]),
@@ -720,6 +721,8 @@ fn a_file_ends_with_the_item_that_writes_it() {
             (files == there).then_some(()).ok_or(files)
         });
     }
+    live.perform(false).unwrap();
+    assert!(folder.path().join("a.txt").is_file());
 }
 
 #[test]
@@ -786,6 +789,7 @@ fn a_step_that_was_not_made_writes_nothing() {
     let mut live = engine
         .live(&serde_json::from_value(graph).unwrap())
         .unwrap();
+    live.perform(true).unwrap();
     for _ in 0..2 {
         let late = live.step().unwrap_err().to_string();
         assert!(
@@ -803,6 +807,7 @@ fn a_step_that_was_not_made_writes_nothing() {
         let there = files.iter().any(|file| file == "a0.txt");
         there.then_some(()).ok_or(files)
     });
+    live.perform(false).unwrap();
     let made = files(folder.path());
     let first = made.iter().filter(|file| file.starts_with("a0"));
     assert_eq!(first.count(), 1, "{made:?}");

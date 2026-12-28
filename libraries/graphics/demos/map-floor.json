@@ -1,0 +1,26 @@
+{
+  "main": "floor",
+  "nodes": {
+    "floor": {
+      "kind": "shader",
+      "inputs": {"feet": "feet.value", "marks": "map-floor.result"},
+      "settings": {
+        "source": "name Floor;\ninput feet: array<vec2f>;\ninput marks: array<vec2f>;\n\nfn draw(at: vec2f) -> vec4f {\n  let uv = fromMiddle(at) / min(size.x / 1020, size.y / 680);\n  let camera = uv.y > 0;\n  let p = uv - vec2f(0, select(-135.0, 177.0, camera));\n  let y = (p.y - 30) / (0.75 - p.y / 360);\n  let q = select(p, vec2f(p.x * (1 + y / 360) * 1.125, y), camera);\n  let d = abs(q) - vec2f(300, 120);\n  let cell = abs(fract(q / 60 + 0.5) - 0.5) * 60;\n  let tile = mix(vec3f(0.13,0.33,0.59), vec3f(0.32,0.58,0.87), saturate(2.2 - min(cell.x,cell.y)));\n  var c = mix(vec3f(0.04,0.11,0.2), tile, saturate(2 - max(d.x,d.y)));\n  c = mix(c, vec3f(0.97,0.93,0.84), saturate(3 - abs(max(d.x,d.y))));\n  c = mix(c, vec3f(1,0.41,0.22), saturate(12 - length(d)));\n  for (var i = 0; i < min(feetCount,marksCount); i++) {\n    let center = select(marks[i], feet[i], camera);\n    let r = distance(p, center);\n    let ink = array<vec3f,3>(vec3f(1,0.77,0.16),vec3f(0.38,0.96,0.77),vec3f(1,0.45,0.37))[i % 3];\n    c = mix(c, ink, max(saturate(19-r), saturate(3-abs(r-31))));\n  }\n  return toLight(vec4f(c,1));\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "map-floor": {
+      "kind": "map-floor",
+      "inputs": {"position": "feet.value"},
+      "settings": {
+        "source": [[-200, 90], [200, 90], [400, -90], [-400, -90]],
+        "destination": [[-300, 120], [300, 120], [300, -120], [-300, -120]]
+      }
+    },
+    "left": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": -180, "in1": -15}},
+    "back": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": 0, "in1": 55}},
+    "right": {"kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": 190, "in1": -40}},
+    "feet": {"kind": "@gemma/basics#list", "inputs": {"in0": "left.value", "in1": "back.value", "in2": "right.value"}}
+  }
+}

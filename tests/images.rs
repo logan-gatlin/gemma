@@ -221,7 +221,7 @@ fn blended(mode: &str, f: [f64; 4], b: [f64; 4]) -> [f64; 4] {
                 "Screen" => over + under - f[c] * b[c],
                 "Lighten" => over.max(under),
                 "Darken" => over.min(under),
-                "Subtract" => (under - over).max(0.),
+                "Subtract" => under - over,
                 "Difference" => (over - under).abs(),
                 _ => {
                     let [top, base] = [f, b].map(|p| painted(p[c] / p[3].max(1e-9)));

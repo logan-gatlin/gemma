@@ -1,0 +1,77 @@
+{
+  "main": "halves",
+  "nodes": {
+    "halves": {
+      "kind": "shader",
+      "inputs": { "after": "after.image", "before": "before.image" },
+      "settings": {
+        "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "glare": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Glare;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let far = length(p - vec2f(510, 330));\n  var c = toLight(vec4f(blue, 1)).rgb * 0.9;\n  let tones = array<vec3f, 5>(coral, yellow, coral, yellow, cream);\n  for (var i = 0; i < 5; i++) { c = mix(c, toLight(vec4f(tones[i], 1)).rgb * pow(2.0, 1.5 + 0.75 * f32(i)), edge(far - (300 - 58 * f32(i)))); }\n  let hills = min(wedge(p, vec2f(200, 430), vec2f(620, 760), vec2f(-220, 760)), wedge(p, vec2f(820, 470), vec2f(1200, 760), vec2f(440, 760)));\n  c = mix(c, toLight(vec4f(navy, 1)).rgb, edge(hills));\n  return vec4f(c, 1);\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "bracket": {
+      "kind": "shader",
+      "inputs": { "image": "glare.image" },
+      "settings": {
+        "source": "name Bracket;\ninput image: texture;\noutput dark: texture;\noutput darkest: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let light = look(image, at).rgb * 0.5;\n  dark = vec4f(saturate(light / 4), 1);\n  darkest = vec4f(saturate(light / 16), 1);\n  return vec4f(saturate(light), 1);\n}"
+      }
+    },
+    "short": {
+      "name": "Merge Exposures",
+      "inputs": { "Image": "bracket.dark", "Dark": "bracket.darkest", "Stops": null },
+      "outputs": { "Image": "first.image" },
+      "ends": [[-480, 220], [560, 220]],
+      "nodes": {
+        "first": {
+          "at": [0, 0],
+          "kind": "shader",
+          "inputs": { "image": "in.Image", "dark": "in.Dark", "stops": "in.Stops" },
+          "settings": {
+            "source": "name Merge Exposures;\ninput image: texture, \"The longer exposure.\";\ninput dark: texture, \"The same picture at a shorter exposure.\";\ninput stops: f32 = 2, 0 to 12 EV, \"The difference in stops between the two exposures.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let a = look(image, at);\n  let b = look(dark, at);\n  if (b.a <= 0) { return a; }\n  let peak = max(a.r, max(a.g, a.b)) / max(a.a, 1e-5);\n  let recovered = b.rgb * (exp2(stops) * a.a / b.a);\n  return vec4f(mix(a.rgb, recovered, smoothstep(0.6, 0.95, peak)), a.a);\n}"
+          }
+        }
+      }
+    },
+    "merge": {
+      "name": "Merge Exposures",
+      "inputs": { "Image": "bracket.image", "Dark": "short.Image", "Stops": null },
+      "outputs": { "Image": "blend.image" },
+      "ends": [[-480, 220], [560, 220]],
+      "nodes": {
+        "blend": {
+          "at": [0, 0],
+          "kind": "shader",
+          "inputs": { "image": "in.Image", "dark": "in.Dark", "stops": "in.Stops" },
+          "settings": {
+            "source": "name Merge Exposures;\ninput image: texture, \"The longer exposure.\";\ninput dark: texture, \"The same picture at a shorter exposure.\";\ninput stops: f32 = 2, 0 to 12 EV, \"The difference in stops between the two exposures.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let a = look(image, at);\n  let b = look(dark, at);\n  if (b.a <= 0) { return a; }\n  let peak = max(a.r, max(a.g, a.b)) / max(a.a, 1e-5);\n  let recovered = b.rgb * (exp2(stops) * a.a / b.a);\n  return vec4f(mix(a.rgb, recovered, smoothstep(0.6, 0.95, peak)), a.a);\n}"
+          }
+        }
+      }
+    },
+    "before": {
+      "kind": "shader",
+      "inputs": { "image": "bracket.image" },
+      "settings": {
+        "source": "name Tone Map;\ninput image: texture, \"The picture in linear light.\";\ninput exposure: f32 = 0, -10 to 10 EV, \"Each stop doubles the light.\";\ninput soft: bool = true, \"Roll off highlights without changing their hue.\";\n\nfn pixel(at: vec2i) -> vec4f {\n  let last = vec2i(textureDimensions(image)) - 1;\n  let c = textureLoad(image, clamp(at, vec2i(0), last), 0);\n  return clamp(c, vec4f(-65504), vec4f(65504));\n}\n\nfn sampleLight(at: vec2f) -> vec4f {\n  let extent = vec2f(textureDimensions(image));\n  if (all(extent == size)) { return pixel(vec2i(at)); }\n  let p = at * extent / size - 0.5;\n  let a = vec2i(floor(p));\n  let d = fract(p);\n  let top = mix(pixel(a), pixel(a + vec2i(1, 0)), d.x);\n  let bottom = mix(pixel(a + vec2i(0, 1)), pixel(a + vec2i(1)), d.x);\n  return mix(top, bottom, d.y);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = sampleLight(at);\n  let light = max(c.rgb, vec3f(0)) * exp2(exposure);\n  let peak = max(light.r, max(light.g, light.b)) / max(c.a, 1e-5);\n  let knee = 0.65;\n  if (!soft || peak <= knee) { return vec4f(light, c.a); }\n  let room = 1 - knee;\n  let mapped = 1 - room * room / (room + peak - knee);\n  return vec4f(light * (mapped / peak), c.a);\n}",
+        "exposure": -1.5
+      }
+    },
+    "after": {
+      "kind": "shader",
+      "inputs": { "image": "merge.Image" },
+      "settings": {
+        "source": "name Tone Map;\ninput image: texture, \"The picture in linear light.\";\ninput exposure: f32 = 0, -10 to 10 EV, \"Each stop doubles the light.\";\ninput soft: bool = true, \"Roll off highlights without changing their hue.\";\n\nfn pixel(at: vec2i) -> vec4f {\n  let last = vec2i(textureDimensions(image)) - 1;\n  let c = textureLoad(image, clamp(at, vec2i(0), last), 0);\n  return clamp(c, vec4f(-65504), vec4f(65504));\n}\n\nfn sampleLight(at: vec2f) -> vec4f {\n  let extent = vec2f(textureDimensions(image));\n  if (all(extent == size)) { return pixel(vec2i(at)); }\n  let p = at * extent / size - 0.5;\n  let a = vec2i(floor(p));\n  let d = fract(p);\n  let top = mix(pixel(a), pixel(a + vec2i(1, 0)), d.x);\n  let bottom = mix(pixel(a + vec2i(0, 1)), pixel(a + vec2i(1)), d.x);\n  return mix(top, bottom, d.y);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = sampleLight(at);\n  let light = max(c.rgb, vec3f(0)) * exp2(exposure);\n  let peak = max(light.r, max(light.g, light.b)) / max(c.a, 1e-5);\n  let knee = 0.65;\n  if (!soft || peak <= knee) { return vec4f(light, c.a); }\n  let room = 1 - knee;\n  let mapped = 1 - room * room / (room + peak - knee);\n  return vec4f(light * (mapped / peak), c.a);\n}",
+        "exposure": -1.5
+      }
+    }
+  }
+}

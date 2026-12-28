@@ -13,8 +13,8 @@ static STIRS: AtomicUsize = AtomicUsize::new(0);
 static GROWS: Mutex<Option<File>> = Mutex::new(None);
 static KNOWN: Mutex<(usize, u64)> = Mutex::new((0, 0));
 
-pub fn watch(file: File) {
-    *GROWS.lock().unwrap() = Some(file);
+pub fn watch(file: Option<File>) {
+    *GROWS.lock().unwrap() = file;
 }
 
 pub fn stir() {

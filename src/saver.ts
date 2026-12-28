@@ -1,13 +1,13 @@
 import { fileAddress, fileName, rises } from "../libraries/core/internal.ts";
 import { convert, cut, standard, type Conversion } from "../libraries/core/blocks.ts";
 import type { Picture, Sound, Table } from "../libraries/core/index.ts";
-import type { Saver } from "../libraries/core/internal.ts";
+import type { Paper, Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
-import type { Clocks, Fail, FrameRate, Helper, Media, RanAt, Reels, Values } from "./types.ts";
+import type { Clocks, Fail, FrameRate, Helper, Media, RanAt, Reels, Shared, Sharing, Values } from "./types.ts";
 
 interface Slot { readonly number: number; readonly at: number; readonly size: number; busy?: boolean }
-interface Shot { readonly handle: Picture | null; readonly time: number }
+interface Shot { readonly paper?: Paper; readonly handle: Picture | null; readonly time: number }
 interface Flight extends Shot { readonly slot?: Slot; readonly ticket?: ReturnType<Media["copy"]> }
 interface Block { readonly first: number; readonly count: number; readonly value: Sound | null }
 interface Track {
@@ -15,18 +15,19 @@ interface Track {
   converting?: { readonly state: Conversion; readonly skip: number };
 }
 interface Take {
-  path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; shown: boolean; told: number;
-  readonly file: string; at: number; closed?: number; readonly audio?: Track; seal?: (seconds: number) => string;
-  given?: Picture | null; channel: Channel | null; finished?: boolean; ready?: boolean; broken?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
+  path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; told: number;
+  readonly file: string; at: number; readonly audio?: Track; seal?: (seconds: number) => string;
+  given?: Picture | null; channel: Channel | null; sent?: Channel; finished?: boolean; ready?: boolean; broken?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
 }
 interface Film { at: string; readonly turn: number }
 interface Keeper {
   readonly id: string; readonly takes: Set<Take>; turn: number; film: Film | null; name: string | null; trouble: string | null; asked: number; gone: boolean;
   warning?: string; last: { readonly pressed?: boolean; readonly high?: boolean }; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
 }
-interface News { readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
-interface Surroundings extends Reels {
-  readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
+interface News { readonly wrote?: boolean; readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
+interface Surroundings extends Reels, Pick<Shared, "closing" | "watch"> {
+  readonly sharing: Sharing;
+  readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"]; readonly printFormat: Media["printFormat"];
   isSound(value: unknown): value is Sound;
   span(rate: number): { first: number; count: number; live: boolean };
   readonly warned: (readonly [string | undefined, string])[];
@@ -34,9 +35,9 @@ interface Surroundings extends Reels {
 
 export default (api: Surroundings) => {
   "use strict";
-  const { wall, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
+  const { wall, closing, watch, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 1700, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const MOST = 3, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, shooting = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
 
@@ -52,15 +53,30 @@ export default (api: Surroundings) => {
     if (take.channel) channel.tell(take.channel, order, ...bytes);
   }
 
+  function sendBytes(take: Take, bytes: Uint8Array, end?: number) {
+    const size = bytes.byteLength;
+    if (!size || !take.channel) return;
+    const pipe = () => tell(take, end === undefined ? { sound: size } : { text: [size, end] }, bytes);
+    if (take.stage) return pipe();
+    const at = take.end;
+    try {
+      api.sharing.write({ file: take.channel.ring.file, at, size }, bytes);
+    } catch {
+      return pipe();
+    }
+    take.end += size;
+    tell(take, { stored: [at, size, end] });
+  }
+
   function write(take: Take, bytes: Buffer, last: string) {
-    if (bytes.byteLength) tell(take, { text: [bytes.byteLength, Buffer.byteLength(last)] }, bytes);
+    sendBytes(take, bytes, Buffer.byteLength(last));
   }
 
   const sample = (ms: number) => Math.round(ms * standard / 1000);
 
   function send(take: Take, samples: Float32Array, skip = 0) {
     const bytes = samples.subarray(skip * 2);
-    if (bytes.length) tell(take, { sound: bytes.byteLength }, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    sendBytes(take, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   }
 
   function flushSound(take: Take, track: Track) {
@@ -78,7 +94,7 @@ export default (api: Surroundings) => {
     flushSound(take, track);
     while (track.through < until) {
       const count = Math.min(until - track.through, standard);
-      tell(take, { sound: count * 8 }, Buffer.alloc(count * 8));
+      sendBytes(take, Buffer.alloc(count * 8));
       track.through += count;
     }
   }
@@ -127,7 +143,7 @@ export default (api: Surroundings) => {
     const { slots } = take;
     let slot = slots.find(slot => !slot.busy && slot.size === size);
     if (!slot) {
-      if (slots.filter(({ busy }) => busy).length >= MOST) return;
+      if (take.ended === null && slots.filter(({ busy }) => busy).length >= MOST) return;
       slot = { number: slots.length, at: take.end, size };
       take.end += size;
       slots.push(slot);
@@ -135,21 +151,22 @@ export default (api: Surroundings) => {
     return slot;
   }
 
-  function begin(take: Take, { handle, time }: Shot) {
+  function begin(take: Take, { handle, time, paper }: Shot) {
     if (!handle) {
       take.flights.push({ handle, time });
       return true;
     }
-    const { width, height } = handle, slot = room(take, (take.format === "rgba16f" ? 8 : 4) * width * height);
+    const format = paper ? api.printFormat(handle) : take.format;
+    const { width, height } = handle, slot = room(take, (format === "rgba16f" ? 8 : 4) * width * height);
     if (!slot || !take.channel) return false;
-    const ticket = copy(handle, take.format, { file: take.channel.ring.file, at: slot.at, size: slot.size });
+    const ticket = copy(handle, format, { file: take.channel.ring.file, at: slot.at, size: slot.size });
     if (!ticket) return false;
     slot.busy = true;
-    take.flights.push({ handle, slot, ticket, time });
+    take.flights.push({ handle, slot, ticket, time, paper });
     return true;
   }
 
-  function land(take: Take, { handle, slot, ticket, time }: Flight) {
+  function land(take: Take, { handle, slot, ticket, time, paper }: Flight) {
     if (!slot || !ticket) return tell(take, { picture: [null, time / 1000] });
     let done;
     try {
@@ -159,11 +176,10 @@ export default (api: Surroundings) => {
     }
     if (done) {
       const { width, height, format } = done;
-      take.shown = true;
-      return tell(take, { picture: [{ slot: slot.number, at: slot.at, width, height, format }, time / 1000] });
+      return tell(take, { picture: [{ slot: slot.number, at: slot.at, width, height, format, paper }, time / 1000] });
     }
     slot.busy = false;
-    if (done === null) take.wanted ??= { handle, time };
+    if (done === null) take.wanted ??= { handle, time, paper };
   }
 
   function tend(take: Take) {
@@ -182,28 +198,21 @@ export default (api: Surroundings) => {
       tell(take, { wait: take.told / 1000 });
     }
     if (take.ended === null) return begun;
-    const late = fixed === undefined && take.closed !== undefined && wall() - take.closed > (take.shown ? LONG : 10 * LONG);
-    if (late && take.wanted && !take.slots.some(slot => slot.busy)) {
-      take.wanted = null;
-      take.broken = true;
-    }
-    if (!take.wanted && (!take.flights.length || take.left && late)) {
-      conclude(take);
-    }
+    if (!take.wanted && !take.flights.length) conclude(take);
     return begun;
   }
 
   function finish(take?: Take) {
     if (!lasts(take)) return;
     take.ended = fixed ?? take.at;
-    take.closed = wall();
+    closing.start(take, take.path);
   }
 
   const talk = () => channel.open(program, ["save", resolve(".")], { finish: true });
 
   function make(file: string, path: string, turn: number, began: number, audio?: Track, setting?: string) {
     const take: Take = {
-      file, path, turn, setting, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, told: 0, channel: talk(),
+      file, path, turn, setting, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, told: 0, channel: talk(),
     };
     tell(take, { open: [path, !!audio, fps] });
     return take;
@@ -212,7 +221,8 @@ export default (api: Surroundings) => {
   function outcome(take: Take, lines: readonly News[] | null): News | undefined {
     if (!lines) return lost(take);
     for (const line of lines) {
-      if (line.stage) take.stage = line.stage;
+      if (line.wrote) closing.wrote(take);
+      else if (line.stage) take.stage = line.stage;
       else if (line.free !== undefined) take.slots[line.free].busy = false;
       else return line;
     }
@@ -238,21 +248,21 @@ export default (api: Surroundings) => {
     touched.add(saver.id);
   }
 
-  function hear(saver: Keeper, take: Take) {
-    const news = outcome(take, take.channel && channel.hear<News>(take.channel));
-    if (!news) return;
+  function hear(saver: Keeper, take: Take, news: News) {
     if (news.ready) {
       finish(take);
       take.finished = take.ready = true;
+      closing.done(take);
       return;
     }
     const [saved, said, known] = news.saved ?? [null, news.error, 0];
     const at = saved && take.moves.slice(known).reduce((path, place) => place(path), saved);
     const trouble = [take.trouble && trace(take.trouble), said, take.lost].filter(Boolean).join(" ");
+    if (trouble) console.error(take.path + ": " + trouble);
     settle(saver, take, at, trouble || null);
     saver.takes.delete(take);
-    take.left = true;
     finish(take);
+    closing.done(take);
     leaving.add(take);
   }
 
@@ -265,7 +275,18 @@ export default (api: Surroundings) => {
   }
 
   function collect() {
-    for (const saver of savers.values()) for (const take of saver.takes) hear(saver, take);
+    for (const saver of savers.values()) for (const take of saver.takes) {
+      try {
+        const news = outcome(take, take.channel && channel.hear<News>(take.channel));
+        if (news) hear(saver, take, news);
+        else if (closing.expired(take)) {
+          if (take.channel) channel.stop(take.channel);
+          hear(saver, take, { error: "Gemma stopped saving after ten seconds without a write." });
+        }
+      } catch (error) {
+        hear(saver, take, { error: trace(error) });
+      }
+    }
     leave();
   }
 
@@ -288,6 +309,7 @@ export default (api: Surroundings) => {
     } catch (error) {
       const { alone, message } = error as Error & { readonly alone?: boolean };
       saver.trouble = alone ? "Gemma's program that saves files is missing" : message;
+      console.error(given[1] + ": " + saver.trouble);
       touched.add(saver.id);
     }
   }
@@ -339,13 +361,13 @@ export default (api: Surroundings) => {
           if (open(saver, path, file, ++saver.turn, began, track, setting)) saver.name = basename(file);
         });
       },
-      picture(handle: Picture | null) {
+      picture(handle: Picture | null, paper?: Paper) {
         note(() => {
           const take = now(saver);
           if (!take || take.given === handle) return;
           take.given = handle;
           if (shooting && chosen) return;
-          take.wanted = { handle, time: passed(take) };
+          take.wanted = { handle, time: passed(take), paper };
         });
       },
       sound(value: Sound | null) {
@@ -413,6 +435,7 @@ export default (api: Surroundings) => {
         if (copied) take.copied ||= place(take.path) !== take.path;
         else {
           take.path = place(take.path);
+          if (closing.has(take)) closing.start(take, take.path);
           take.moves.push(place);
         }
         tell(take, { move: [from, to, copied] });
@@ -420,6 +443,19 @@ export default (api: Surroundings) => {
       if (copied || !saver.film) continue;
       saver.film.at = place(saver.film.at);
       touched.add(saver.id);
+    }
+  }
+
+  function tendOne(take: Take) {
+    try {
+      return tend(take);
+    } catch (error) {
+      take.trouble = error;
+      finish(take);
+      take.wanted = null;
+      tell(take, { finish: [passed(take) / 1000, false] });
+      take.finished = true;
+      return false;
     }
   }
 
@@ -431,46 +467,46 @@ export default (api: Surroundings) => {
         savers.delete(key);
         if (saver.takes.size) savers.set(saver, saver);
       }
-      for (const take of saver.takes) begun = tend(take) || begun;
+      for (const take of saver.takes) begun = tendOne(take) || begun;
     }
     return begun;
   }
 
-  function close() {
-    each(take => {
-      if (take.finished) return;
-      finish(take);
-      for (const flight of take.flights) {
-        if (flight.ticket?.done() ?? true) land(take, flight);
-        else take.broken = true;
-      }
-      if (take.wanted) take.broken = true;
-      conclude(take);
-    });
-  }
-
-  async function drain(flush: () => void, deadline?: number) {
-    const start = wall(), until = deadline ?? start + CLOSING;
+  async function drain(flush: () => void, mode?: "prepare" | "shutdown") {
     for (;;) {
+      collect();
       let pending = false, begun = false;
       each(take => {
-        begun = tend(take) || begun;
-        pending ||= !take.finished || deadline === undefined && !take.stage && wall() - start < OFTEN;
+        if (take.ready && mode === "prepare") return;
+        pending = true;
+        begun = tendOne(take) || begun;
+        if (take.ready) publish(take, false);
+        if (mode === "shutdown" && take.finished && fixed === undefined && take.channel && take.channel !== take.sent) {
+          take.sent = take.channel;
+          channel.end(take.channel);
+        }
       });
-      if (!pending) break;
+      if (!pending) return;
       if (begun) flush();
-      if (wall() >= until) break;
+      watch.beat();
       await Bun.sleep(1);
-      collect();
     }
-    close();
   }
 
   async function end(flush: () => void) {
     play(false);
-    const until = wall() + CLOSING;
-    await drain(flush, until);
-    channel.leave(until - wall());
+    try {
+      await drain(flush, "shutdown");
+    } finally {
+      await channel.leave();
+    }
+  }
+
+  function publish(take: Take, whole: boolean) {
+    if (!take.ready) return;
+    take.ready = false;
+    closing.start(take, take.path);
+    tell(take, { publish: whole && !take.trouble && !take.broken });
   }
 
   return {
@@ -498,7 +534,7 @@ export default (api: Surroundings) => {
       quiet = mute;
       performing = !mute;
     },
-    pending: () => leaving.size > 0 || savers.values().some(saver => saver.takes.values().some(take => !take.ready && (!lasts(take) || take.wanted || take.flights.length))),
+    pending: () => savers.values().some(saver => saver.takes.values().some(take => !take.ready && (!lasts(take) || take.wanted || take.flights.length))),
     interrupt(failed: (id: string) => boolean) {
       for (const saver of savers.values()) if (saver.takes.size && failed(saver.id)) {
         for (const take of saver.takes) {
@@ -508,13 +544,7 @@ export default (api: Surroundings) => {
       }
     },
     ready: () => savers.values().some(saver => saver.takes.values().some(take => take.ready)),
-    publish(whole: boolean) {
-      each(take => {
-        if (!take.ready) return;
-        take.ready = false;
-        tell(take, { publish: whole && !take.trouble && !take.broken });
-      });
-    },
+    publish(whole: boolean) { each(take => publish(take, whole)); },
     faults() {
       const faults: [string, string][] = [];
       for (const saver of savers.values()) {
@@ -525,7 +555,10 @@ export default (api: Surroundings) => {
       return faults;
     },
     clear() {
-      close();
+      each(take => {
+        if (take.channel) channel.shut(take.channel);
+        closing.done(take);
+      });
       selected = undefined;
       fixed = undefined;
       fps = undefined;

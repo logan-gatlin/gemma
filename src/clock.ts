@@ -1,4 +1,4 @@
-import type { Clock, FrameRate } from "./types.ts";
+import type { Clock, FrameRate, Watch } from "./types.ts";
 
 type Storage = new () => { getStore(): unknown; run<T>(store: boolean, run: () => T): T; enterWith(store: boolean): void };
 
@@ -99,7 +99,39 @@ export default (AsyncLocalStorage: Storage) => {
   });
   Wall.prototype.constructor = Date;
 
+  function closing(watch: Watch) {
+    const limit = 10_000, files = new Map<object, { name: string; until: number }>();
+    function report() {
+      let last = 0;
+      const names = new Set<string>();
+      for (const { name, until } of files.values()) {
+        if (name) names.add(name);
+        last = Math.max(last, until);
+      }
+      watch.closing?.(Math.max(0, last - wall()), [...names]);
+    }
+    return {
+      start(key: object, name: string) {
+        const file = files.get(key);
+        if (file?.name === name) return;
+        files.set(key, { name, until: file?.until ?? wall() + limit });
+        report();
+      },
+      wrote(key: object) {
+        const file = files.get(key);
+        if (file) {
+          file.until = wall() + limit;
+          report();
+        }
+      },
+      expired: (key: object) => (files.get(key)?.until ?? Infinity) <= wall(),
+      has: (key: object) => files.has(key),
+      done(key: object) { if (files.delete(key)) report(); },
+    };
+  }
+
   return Object.freeze({
+    closing,
     wall, date, note, echo, sample, asked, available, closed, data,
     now: () => start + wall(),
     timeline(numerator: number, denominator: number, stop: number) {

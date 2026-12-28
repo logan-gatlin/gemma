@@ -1,0 +1,24 @@
+{
+  "main": "contrast",
+  "description": "Bring out detail by comparing each pixel with the light around it. Negative amounts soften contrast",
+  "tags": ["detail", "clarity", "midtone contrast", "haze", "texture", "photography"],
+  "nodes": {
+    "contrast": {
+      "name": "Local Contrast",
+      "inputs": { "Image": null, "Radius": null, "Amount": null },
+      "outputs": { "Image": "detail.image" },
+      "ends": [[-480, 220], [1120, 220]],
+      "nodes": {
+        "wide": { "kind": "blur", "at": [0, 0], "inputs": { "image": "in.Image", "radius": "in.Radius" }, "settings": { "radius": 90 } },
+        "detail": {
+          "at": [560, 0],
+          "kind": "shader",
+          "inputs": { "image": "in.Image", "soft": "wide.image", "amount": "in.Amount" },
+          "settings": {
+            "source": "name Local Contrast;\ninput image: texture, \"The picture to adjust.\";\ninput soft: texture, \"The light in the surrounding area.\";\ninput amount: f32 = 0.3, -1 to 1 %, \"How much to increase or soften contrast in the midtones.\";\n\nfn light(c: vec4f) -> f32 {\n  return max(brightnessOf(c), 0) / max(c.a, 1e-5) + 0.004;\n}\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let ratio = clamp(light(c) / light(look(soft, at)), 0.2, 5);\n  let peak = saturate(max(c.r, max(c.g, c.b)) / max(c.a, 1e-5));\n  let level = toScreen(vec4f(vec3f(peak), 1)).r;\n  let middle = 4 * level * (1 - level);\n  return vec4f(c.rgb * pow(ratio, amount * middle), c.a);\n}"
+          }
+        }
+      }
+    }
+  }
+}

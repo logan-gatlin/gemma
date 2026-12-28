@@ -10,7 +10,7 @@ use crate::{
     Hsla, NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size,
     TimedTransformation,
     bounds_tree::BoundsTree,
-    stencil::{LetterCuts, PlacedStencil, Pose, Stencil},
+    stencil::PlacedStack,
 };
 use smallvec::SmallVec;
 use std::{
@@ -68,7 +68,7 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
-    pub stencils: Vec<PlacedStencil>,
+    pub stacks: Vec<PlacedStack>,
     claimed: Option<DrawOrder>,
     fixed: Option<DrawOrder>,
     placing: Option<Placing>,
@@ -125,7 +125,7 @@ impl Scene {
         self.surfaces.clear();
         self.native_views.clear();
         self.animations.clear();
-        self.stencils.clear();
+        self.stacks.clear();
         self.claimed = None;
         self.fixed = None;
         self.placing = None;
@@ -425,7 +425,7 @@ impl Scene {
         );
         self.claimed = Some(lowest);
         match &claim.parts {
-            Parts::Stencil(placed) => self.stencils.push(PlacedStencil {
+            Parts::Stack(placed) => self.stacks.push(PlacedStack {
                 lowest,
                 ..placed.clone()
             }),
@@ -643,7 +643,7 @@ pub(crate) struct Claim {
 
 #[derive(Clone)]
 pub(crate) enum Parts {
-    Stencil(PlacedStencil),
+    Stack(PlacedStack),
     Sprites(Rc<Vec<MonochromeSprite>>),
 }
 
@@ -662,7 +662,7 @@ impl Claim {
     fn place(&mut self, placing: &Placing) {
         self.bounds = placing.mask(self.bounds);
         match &mut self.parts {
-            Parts::Stencil(placed) => placed.pose.place(placing),
+            Parts::Stack(placed) => placed.pose.place(placing),
             Parts::Sprites(sprites) => {
                 for sprite in Rc::make_mut(sprites) {
                     sprite.place(placing);

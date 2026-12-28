@@ -4,6 +4,7 @@ use super::{
 };
 use crate::editor::surface::Drawing;
 use cable::{Head, Joint, Port};
+use cards::Wire;
 use instruments::ramp;
 use std::sync::Arc;
 
@@ -42,11 +43,24 @@ impl Mount {
 }
 
 #[derive(Default, PartialEq)]
-pub(super) struct Ports(HashMap<(bool, String), Mount>);
+pub(super) struct Ports(Vec<(bool, String, Mount)>);
 
 impl Ports {
+    const SMALL: usize = 48;
+
     pub fn get(&self, input: bool, name: &str) -> Option<Mount> {
-        self.0.get(&(input, name.to_owned())).cloned()
+        let port = if self.0.len() <= Self::SMALL {
+            self.0
+                .iter()
+                .find(|(side, port, _)| *side == input && port == name)?
+        } else {
+            let at = self
+                .0
+                .binary_search_by(|(side, port, _)| (*side, port.as_str()).cmp(&(input, name)))
+                .ok()?;
+            &self.0[at]
+        };
+        Some(port.2.clone())
     }
 }
 
@@ -85,7 +99,15 @@ impl<'a> Connections<'a> {
         let mut cards: HashMap<String, Ports> = HashMap::new();
         for ((input, node, port), mount) in self.mounts {
             let ports = cards.entry(node.into()).or_default();
-            ports.0.insert((input, port.into()), mount);
+            ports.0.push((input, port.into(), mount));
+        }
+        for ports in cards
+            .values_mut()
+            .filter(|ports| ports.0.len() > Ports::SMALL)
+        {
+            ports
+                .0
+                .sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         }
         cards
     }
@@ -111,6 +133,15 @@ impl<'a> Connections<'a> {
         {
             mount.legs.push((leg.clone(), look));
         }
+    }
+
+    pub fn fit(&mut self, wire: &'a Wire) {
+        let [from, to] = &*wire.ends;
+        let wires::Course { first, legs, .. } = &wire.course;
+        self.outlet(from, first.outlet);
+        self.lay(from, false, legs[0].as_ref(), wire.look);
+        self.join(to, self.cables.joint(to), first.plug);
+        self.lay(to, true, legs[1].as_ref(), wire.look);
     }
 
     pub fn mount(&mut self, end: &'a Endpoint, input: bool) -> Option<Mount> {

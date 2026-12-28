@@ -58,7 +58,7 @@ pub(in crate::editor) struct Cable {
 impl Editor {
     pub(super) fn backdrop(
         &mut self,
-        wires: &[Wire],
+        wires: &[Rc<Wire>],
         (sights, beams): (Vec<Sight>, Vec<Beam>),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -80,11 +80,11 @@ impl Editor {
         let paper = backdrop.show(same, false);
         let mut decks = [vec![], vec![], vec![]];
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
-        for wire in wires.iter().filter(|wire| wire.seen) {
-            let Wire { course, look, .. } = wire;
+        for wire in wires.iter().filter(|wire| wire.seen.get()) {
+            let Wire { course, look, .. } = &**wire;
             let plain = !look.selected && !look.hovered;
-            let path = if plain { &course.first } else { &course.path };
-            let finest = course.path.scale / path.scale;
+            let path = if plain { &course.first } else { course.path() };
+            let finest = course.scale / path.scale;
             let inner = wire.gathers && wire.sway.is_some();
             let same = |cable: &&Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
             let mut kept = course.print.borrow_mut();
@@ -118,7 +118,13 @@ impl Editor {
                 finest,
                 ..Pose::STILL
             };
-            let print = (print, pan + sway.view.pan, pose, sway.fade);
+            let corner = if plain {
+                course.corner()
+            } else {
+                Pos::default()
+            };
+            let corner = pan + sway.view.pan + corner * sway.view.scale();
+            let print = (print, corner, pose, sway.fade);
             decks[wire.deck()].push(print);
         }
         self.canvas.blank |= blank;

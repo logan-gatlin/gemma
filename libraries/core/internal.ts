@@ -119,6 +119,8 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
 export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly shape: readonly number[] }
 export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null; ready(seconds: number): boolean }
 
+export interface Paper { readonly sixteen: boolean; readonly ppi: number | null }
+
 export interface Saver {
   readonly selected: boolean;
   readonly file: string | null;
@@ -129,7 +131,7 @@ export interface Saver {
   readonly saved: string | null;
   trigger(pressed: boolean, input: boolean | null | undefined, file: string, check: () => string | null): "start" | "stop" | null;
   start(path: string, setting?: string, audio?: boolean): void;
-  picture(picture: Picture | null): void;
+  picture(picture: Picture | null, paper?: Paper): void;
   sound(sound: Sound | null): void;
   text(words: string, end?: string, seal?: (seconds: number) => string): void;
   finish(): void;

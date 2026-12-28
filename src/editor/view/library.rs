@@ -28,7 +28,7 @@ use palette::{
     YELLOW, fade, ink, tint,
 };
 use plan::{HEAD, Plan, Space};
-use print::{Keep, Print};
+use print::{Keep, Print, Setting};
 use search::Search;
 pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, ops::Range, path::PathBuf, sync::Arc};
@@ -683,12 +683,15 @@ impl Render for Stand {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let whole = div().size_full();
         let (editor, kind) = (&self.editor, &self.kind);
-        let print = self.print.get(self.look.clone(), window, |look, window| {
-            let _span = profiler::node_span("library: print", kind);
-            Print::new(look.room, 1., window, cx, |cx| {
-                Self::card(editor, kind, look, cx)
-            })
-        });
+        let setting = Rc::new(Setting::of(window));
+        let print = self
+            .print
+            .get(self.look.clone(), &setting, window, |look, window| {
+                let _span = profiler::node_span("library: print", kind);
+                Print::new(look.room, 1., window, cx, |cx| {
+                    Self::card(editor, kind, look, cx)
+                })
+            });
         match print {
             Some(print) => whole.child(print.show(Pose::STILL)),
             None => {

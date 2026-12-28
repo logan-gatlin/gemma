@@ -518,6 +518,11 @@
     "none": { "settings": { "fields": [] } }
   },
   "save": {
+    "print": {
+      "inputs": { "image": "photo.image" },
+      "settings": { "file": "paper.png", "depth": "16 bit", "ppi": 300 },
+      "nodes": { "photo": { "kind": "@gemma/graphics#image", "settings": { "file": "libraries/graphics/demos/photo.webp" } } }
+    },
     "film": { "settings": { "file": "take.mp4" } },
     "picture": {
       "inputs": { "image": "image.image" },

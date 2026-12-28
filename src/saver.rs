@@ -1,10 +1,10 @@
 use crate::{
     editor::blank,
-    keeping::{Taken, around, aside, carry, discard, location, recordings},
+    keeping::{Taken, around, carry, discard, location, recordings},
     release,
     saving::{
-        Failure, FilmFormat, Paint, Recorder, Recovery, Wave, destination, filmed, folder, mend,
-        print,
+        Failure, FilmFormat, Paint, Paper, Recorder, Recovery, Wave, destination, filmed, folder,
+        mend, print,
     },
 };
 use gemma::{
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufRead, Read as _, Write as _},
+    io::{self, BufRead, Write as _},
     iter,
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, mpsc},
@@ -39,6 +39,7 @@ enum Order {
     Picture(Option<Place>, f64),
     Sound(usize),
     Text(usize, usize),
+    Stored(u64, usize, Option<usize>),
     Wait(f64),
     Finish(f64, bool),
     Move(PathBuf, PathBuf, bool),
@@ -51,6 +52,7 @@ struct Place {
     width: u32,
     height: u32,
     format: Paint,
+    paper: Option<Paper>,
 }
 
 enum Piece {
@@ -62,6 +64,7 @@ enum Piece {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum News {
+    Wrote(bool),
     Free(u32),
     Stage(PathBuf),
     Ready(bool),
@@ -84,6 +87,7 @@ struct Note {
     goal: PathBuf,
     folder: PathBuf,
     saved: Option<(PathBuf, String)>,
+    publishing: Option<(PathBuf, Stamp)>,
     whole: u64,
     end: Vec<u8>,
     file: Option<Stamp>,
@@ -118,6 +122,9 @@ impl Note {
     fn follow(&mut self, from: &Path, to: &Path) {
         self.folder = moved(&self.folder, from, to);
         self.goal = moved(&self.goal, from, to);
+        if let Some((file, _)) = &mut self.publishing {
+            *file = moved(file, from, to);
+        }
     }
 }
 
@@ -177,7 +184,7 @@ impl Recording {
         if !fs::symlink_metadata(stage)?.is_file() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut paper = File::options().read(true).write(true).open(stage)?;
+        let paper = File::options().read(true).write(true).open(stage)?;
         let end = Instant::now() + patience;
         while let Err(error) = paper.try_lock() {
             if Instant::now() >= end {
@@ -185,10 +192,13 @@ impl Recording {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        let mut text = vec![];
-        paper.read_to_end(&mut text)?;
-        let mut notes = serde_json::Deserializer::from_slice(&text).into_iter::<Note>();
-        let note = notes.next().ok_or(io::ErrorKind::InvalidData)??;
+        let mut note = None;
+        for line in io::BufReader::new(&paper).split(b'\n') {
+            if let Ok(update) = serde_json::from_slice(&line?) {
+                note = Some(update);
+            }
+        }
+        let note = note.ok_or(io::ErrorKind::InvalidData)?;
         Ok(Self::new(stage.to_owned(), paper, note))
     }
 
@@ -256,9 +266,14 @@ impl Recording {
         let mut state = self.state.lock().unwrap();
         change(&mut state);
         self.news.notify_all();
-        let mut text = serde_json::to_vec(&state.note)?;
+        self.append(&state.note)
+    }
+
+    fn append(&self, note: &Note) -> io::Result<()> {
+        let mut text = vec![b'\n'];
+        serde_json::to_writer(&mut text, note)?;
         text.push(b'\n');
-        system::write_at(&self.paper, &text, 0)
+        system::write_at(&self.paper, &text, self.paper.metadata()?.len())
     }
 
     fn now(&self) -> PathBuf {
@@ -290,10 +305,21 @@ impl Recording {
             return Err(sentence(&*error, around(&goal)));
         }
         let begun = self.steady(|goal, made| {
+            let create = || self.look(|state| File::create_new(state.note.made(&self.stage)));
             if stands(goal) && !Stamp::same_volume(around(goal), around(made))? {
+                if cfg!(windows)
+                    && goal.starts_with(home)
+                    && let Some(parent) = home.parent()
+                    && Stamp::same_volume(parent, around(goal)).unwrap_or(false)
+                {
+                    self.change(|state| state.note.folder = parent.to_owned())?;
+                    if let Ok(file) = create() {
+                        return Ok(file);
+                    }
+                }
                 self.change(|state| state.note.folder = around(&state.note.goal).to_owned())?;
             }
-            self.look(|state| File::create_new(state.note.made(&self.stage)))
+            create()
         });
         let made = begun.map_err(|e| sentence(&e, around(&self.made())))?;
         self.remember(&made)
@@ -312,15 +338,38 @@ impl Recording {
         self.paper.sync_all()
     }
 
-    fn put(&self, file: &File, whole: bool) -> io::Result<(PathBuf, usize)> {
+    fn put(
+        &self,
+        file: &File,
+        whole: bool,
+        elsewhere: Option<&Path>,
+    ) -> io::Result<(PathBuf, usize)> {
         self.steady(|goal, made| {
-            let hold = || {
-                let state = self.state.lock().unwrap();
-                let stays = state.note.goal == goal;
-                stays.then_some(state).ok_or(io::ErrorKind::NotFound.into())
-            };
-            carry(file, made, &destination(goal, whole), &Taken::Next, hold)
-                .map(|(kept, _, state)| (kept, state.moves))
+            let mut target = destination(goal, whole);
+            if let Some(folder) = elsewhere {
+                target = folder.join(target.file_name().unwrap_or_default());
+            }
+            for name in gemma_shared::numbered(&target, true) {
+                let path = target.with_file_name(name);
+                if path.try_exists()? {
+                    continue;
+                }
+                let hold = |draft: &File| {
+                    let mut state = self.state.lock().unwrap();
+                    if state.note.goal != goal {
+                        return Err(io::ErrorKind::NotFound.into());
+                    }
+                    state.note.publishing = Some((path.clone(), Stamp::opened(draft)?));
+                    self.append(&state.note)?;
+                    self.paper.sync_all()?;
+                    Ok(state)
+                };
+                match carry(file, made, &path, &Taken::Refuse, hold) {
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    done => return done.map(|(kept, _, state)| (kept, state.moves)),
+                }
+            }
+            unreachable!()
         })
     }
 
@@ -339,8 +388,8 @@ impl Recording {
             let mut made = self.made();
             if !Stamp::opened(&file).is_ok_and(|stamp| stamp.is_at(&made)) {
                 let backup = self.stage.with_extension("made");
-                let (kept, _, ()) =
-                    carry(&file, &made, &backup, &Taken::Next, || Ok(())).map_err(|error| {
+                let (kept, _, ()) = carry(&file, &made, &backup, &Taken::Next, |_| Ok(()))
+                    .map_err(|error| {
                         format!(
                             "{said} Gemma could not keep the recording in {} ({error}).",
                             backup.display()
@@ -354,9 +403,7 @@ impl Recording {
         match result {
             Ok(Recovery::Ready) => {}
             Ok(Recovery::Unplayable) => {
-                let remaining = stays(&format!("{said} There is no complete picture to play."));
-                self.forget();
-                return remaining;
+                return stays(&format!("{said} There is no complete picture to play."));
             }
             Ok(Recovery::Empty) => {
                 discard(&file, &self.made());
@@ -370,17 +417,20 @@ impl Recording {
                 ));
             }
         }
-        let (kept, moves) = match self.put(&file, !part) {
+        let (kept, moves) = match self.put(&file, !part, None) {
             Ok(kept) => kept,
             Err(error) => {
                 let goal = destination(&self.goal(), !part);
                 if said.is_empty() {
                     said = sentence(&error, around(&goal));
                 }
-                let Ok(kept) = aside(&file, &self.made(), &goal) else {
+                let Some(kept) = crate::editor::projects().and_then(|folder| {
+                    fs::create_dir_all(&folder).ok()?;
+                    self.put(&file, !part, Some(&folder)).ok()
+                }) else {
                     return stays(&said);
                 };
-                (kept, self.look(|state| state.moves))
+                kept
             }
         };
         if let Some(warning) = self.look(|state| state.warning.clone()) {
@@ -457,10 +507,13 @@ fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
                     let mut state = recording.state.lock().unwrap();
                     state.last = state.last || state.note.goal.starts_with(from);
                     recording.news.notify_all();
-                } else if let Err(error) = recording.change(|state| {
-                    state.note.follow(from, to);
-                    state.moves += 1;
-                }) {
+                } else if let Err(error) = recording
+                    .change(|state| {
+                        state.note.follow(from, to);
+                        state.moves += 1;
+                    })
+                    .and_then(|()| recording.paper.sync_all())
+                {
                     recording.state.lock().unwrap().warning = Some(format!(
                         "Gemma could not update the recording note {} ({error}).",
                         recording.stage.display()
@@ -482,6 +535,31 @@ fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
     pieces
 }
 
+pub fn writing<T>(file: &File, write: impl FnOnce() -> T) -> T {
+    if env::args_os().nth(1).as_deref() != Some("save".as_ref()) {
+        return write();
+    }
+    thread::scope(|scope| {
+        let (stop, wait) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            let mut size = 0;
+            while wait.recv_timeout(Duration::from_millis(100))
+                == Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                if let Ok(info) = file.metadata()
+                    && info.len() > size
+                {
+                    size = info.len();
+                    tell(&News::Wrote(true));
+                }
+            }
+        });
+        let result = write();
+        drop(stop);
+        result
+    })
+}
+
 pub fn command() -> i32 {
     let mut words = env::args_os().skip(2).map(PathBuf::from);
     let (Some(home), Some(ring)) = (words.next(), words.next()) else {
@@ -490,7 +568,6 @@ pub fn command() -> i32 {
     let Ok(ring) = gemma_shared::open(&ring) else {
         return 1;
     };
-    system::step_back(10);
     let _stage = gemma_shared::perform();
     let Ok(Some(Piece::Order(first))) = listen(&mut io::stdin().lock()) else {
         return 1;
@@ -538,7 +615,17 @@ fn rescue(stage: &Path, goal: Option<&Path>) -> Result<Option<Kept>, String> {
             ));
         }
     };
-    if let Some((file, message)) = left.look(|state| state.note.saved.clone()) {
+    if let Some((file, message)) = left.look(|state| {
+        state.note.saved.clone().or_else(|| {
+            let (file, stamp) = state.note.publishing.as_ref()?;
+            stamp.is_at(file).then(|| {
+                (
+                    file.clone(),
+                    format!("The recording is saved as {}.", location(file)),
+                )
+            })
+        })
+    }) {
         if goal.is_none() {
             left.forget();
         }
@@ -571,7 +658,9 @@ fn save(
             complete = *whole;
         }
     });
-    let done = record(&recording, &made, coming, ring, audio, fps);
+    let done = writing(&made, || {
+        record(&recording, &made, coming, ring, audio, fps)
+    });
     let error = done
         .err()
         .map(|error| sentence(&*error, around(&recording.made())));
@@ -606,6 +695,14 @@ fn ending(file: &Path) -> String {
     ending.to_string_lossy().to_lowercase()
 }
 
+fn samples(bytes: &[u8]) -> Piece {
+    let numbers = bytes.as_chunks::<8>().0.iter().map(|frame| {
+        let [left, right] = [0, 4].map(|at| frame[at..at + 4].try_into());
+        [left, right].map(|side| side.map_or(0., f32::from_le_bytes))
+    });
+    Piece::Sound(numbers.collect())
+}
+
 fn listen(orders: &mut impl BufRead) -> io::Result<Option<Piece>> {
     let Some(line) = gemma_shared::order(orders) else {
         return Ok(None);
@@ -615,14 +712,7 @@ fn listen(orders: &mut impl BufRead) -> io::Result<Option<Piece>> {
         orders.read_exact(&mut bytes).map(|()| bytes)
     };
     Ok(Some(match serde_json::from_str(&line)? {
-        Order::Sound(size) => {
-            let bytes = bytes(size)?;
-            let numbers = bytes.as_chunks::<8>().0.iter().map(|frame| {
-                let [left, right] = [0, 4].map(|at| frame[at..at + 4].try_into());
-                [left, right].map(|side| side.map_or(0., f32::from_le_bytes))
-            });
-            Piece::Sound(numbers.collect())
-        }
+        Order::Sound(size) => samples(&bytes(size)?),
         Order::Text(size, end) => Piece::Text(bytes(size)?, end),
         order => Piece::Order(order),
     }))
@@ -651,12 +741,22 @@ fn sentence(error: &(dyn std::error::Error + 'static), folder: &Path) -> String 
 fn record(
     recording: &Recording,
     made: &File,
-    mut pieces: impl Iterator<Item = Piece>,
+    pieces: impl Iterator<Item = Piece>,
     ring: &File,
     audio: bool,
     fps: Option<FrameRate>,
 ) -> Result<(), Failure> {
     let ending = ending(&recording.goal());
+    let mut pieces = pieces.map(|piece| match piece {
+        Piece::Order(Order::Stored(at, size, end)) => {
+            let bytes = gemma_shared::read(ring, at, size)?;
+            Ok(match end {
+                Some(end) => Piece::Text(bytes, end),
+                None => samples(&bytes),
+            })
+        }
+        _ => Ok::<_, io::Error>(piece),
+    });
     let look = |place: &Place| -> io::Result<Picture> {
         let (width, height) = (place.width, place.height);
         let size = place.format.weigh(width, height);
@@ -675,7 +775,7 @@ fn record(
             let mut end = None;
             let shot = pieces.try_for_each(|piece| {
                 film.recorder.place = recording.made();
-                match piece {
+                match piece? {
                     Piece::Order(Order::Picture(taken, time)) => {
                         let shot = |place: Place| {
                             let taken = look(&place)?;
@@ -704,7 +804,7 @@ fn record(
         "wav" => {
             let mut wave = Wave::new(made.try_clone()?, RATE)?;
             for piece in pieces {
-                if let Piece::Sound(sound) = piece {
+                if let Piece::Sound(sound) = piece? {
                     wave.write(&sound)?;
                 }
             }
@@ -713,18 +813,30 @@ fn record(
         _ => {
             let mut page = Wary(made);
             for piece in pieces {
-                let (words, end) = match piece {
+                let (whole, end) = match piece? {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
-                        (print(&look(&taken)?, ending.as_ref())?, 0)
+                        print(
+                            &look(&taken)?,
+                            ending.as_ref(),
+                            taken.paper.unwrap_or_default(),
+                            &mut page,
+                        )?;
+                        page.flush()?;
+                        (made.metadata()?.len(), vec![])
                     }
-                    Piece::Text(words, end) => (words, end),
+                    Piece::Text(words, end) => {
+                        let (words, end) = words.split_at(words.len().saturating_sub(end));
+                        page.write_all(words)?;
+                        (
+                            recording.look(|state| state.note.whole) + words.len() as u64,
+                            end.to_vec(),
+                        )
+                    }
                     _ => continue,
                 };
-                let (words, end) = words.split_at(words.len().saturating_sub(end));
-                page.write_all(words)?;
                 recording.change(|State { note, .. }| {
-                    note.whole += words.len() as u64;
-                    note.end = end.to_vec();
+                    note.whole = whole;
+                    note.end = end;
                 })?;
             }
             Ok(())
@@ -744,6 +856,7 @@ impl Shoot {
         let film = FilmFormat {
             fps: fps.unwrap_or_default(),
             size: None,
+            alpha: false,
             audio,
             live: fps.is_none(),
         };
@@ -841,6 +954,37 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_picture_survives_an_interrupted_note() {
+        let folder = tempfile::tempdir().unwrap();
+        let png = include_bytes!("../libraries/basics/groups/Crossfade/picture.png");
+        for torn in [false, true] {
+            let (begun, mut made) = begun(folder.path(), "still.png");
+            made.write_all(png).unwrap();
+            if torn {
+                let mut paper = File::options().append(true).open(&begun.stage).unwrap();
+                paper.write_all(b"{\"goal\":").unwrap();
+            }
+            let (kept, _, _) = again(begun).unwrap().unwrap();
+            assert_eq!(fs::read(kept).unwrap(), png);
+        }
+    }
+
+    #[test]
+    fn a_note_finds_the_numbered_file_after_publication() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("take.csv"), "mine").unwrap();
+        let (begun, mut made) = begun(folder.path(), "take.csv");
+        let stage = begun.stage.clone();
+        made.write_all(b"one").unwrap();
+        let (file, _) = begun.put(&made, true, None).unwrap();
+        drop(begun);
+        let (kept, _, _) = rescue(&stage, None).unwrap().unwrap();
+        assert_eq!(kept, file);
+        assert_eq!(fs::read(file).unwrap(), b"one");
+        assert_eq!(files(folder.path()), ["take 2.csv", "take.csv"]);
+    }
+
+    #[test]
     fn a_rescued_recording_is_reported_once_on_reopening() {
         let folder = tempfile::tempdir().unwrap();
         let (begun, mut made) = begun(folder.path(), "take.json");
@@ -891,7 +1035,7 @@ mod tests {
             said.contains("no complete picture") && said.contains(&place.display().to_string())
         );
         assert_eq!(fs::read(place).unwrap(), headers);
-        assert!(!stage.exists());
+        assert!(stage.exists());
         assert!(!folder.path().join("take.mp4").exists());
     }
 

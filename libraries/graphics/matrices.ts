@@ -25,3 +25,11 @@ export function toXyz(primaries: Corners, white: Vector2) {
   const colors = flipped(three(i => xyzOf(primaries[i]))), shares = applied(inverse(colors), xyzOf(white));
   return each(colors, (n, _, i) => n * shares[i]);
 }
+
+export function lab([r, g, b]: Vector3): Vector3 {
+  const f = (v: number) => v > (6 / 29) ** 3 ? Math.cbrt(v) : (841 / 108) * v + 4 / 29;
+  const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = f(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+  const z = f((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}

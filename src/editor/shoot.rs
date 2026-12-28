@@ -8,7 +8,7 @@ use super::{
     worker::Snapshot,
 };
 use crate::{
-    export::{Export, News, Pictures, Trouble, WAITS, name, saved},
+    export::{Export, Format, News, Pictures, Trouble, WAITS, name, saved},
     keeping::{self, Taken},
     saving::draft,
 };
@@ -301,7 +301,11 @@ impl Editor {
                 shutter: exposure.shutter,
                 looks: Exposure::LOOKS,
                 size: None,
-                taken: put.stamp(&put.path).map_or(Taken::Next, Taken::Swap),
+                taken: if Format::of(&put.path).is_some_and(Format::sequence) {
+                    Taken::Refuse
+                } else {
+                    put.stamp(&put.path).map_or(Taken::Next, Taken::Swap)
+                },
                 file: put.path,
             })
         });

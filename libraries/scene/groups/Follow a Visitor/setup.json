@@ -1,6 +1,6 @@
 {
   "main": "follow",
-  "description": "Find where a visitor stands, for a lamp, a camera or a window that follows. Connect Find Blobs to People, and lay Floor where the camera looks",
+  "description": "Find where a visitor stands, for a lamp, a camera or a window that follows. Connect Find Blobs to People and match the four corners of the floor in Map Floor",
   "tags": [
     "person",
     "people",
@@ -21,9 +21,9 @@
     "follow": {
       "name": "Follow a Visitor",
       "at": [0, 0],
-      "inputs": { "People": null, "Floor": "floor.transform", "Calm": null },
+      "inputs": { "People": null, "Camera": null, "Plan": null, "Floor": "floor.transform", "Calm": null },
       "outputs": { "Position": "calm.result" },
-      "ends": [[-480, 240], [3008, 120]],
+      "ends": [[-480, 240], [3536, 120]],
       "nodes": {
         "first": {
           "kind": "@gemma/data#pick",
@@ -36,30 +36,35 @@
             ]
           }
         },
-        "point": {
+        "xy": {
           "kind": "@gemma/basics#list",
           "at": [528, 0],
           "inputs": { "in0": "first.x", "in1": "first.y" },
           "settings": { "kind": "Vector" }
         },
+        "point": {
+          "kind": "@gemma/graphics#map-floor",
+          "at": [1056, 0],
+          "inputs": { "position": "xy.value", "camera": "in.Camera", "plan": "in.Plan" }
+        },
         "middle": {
           "kind": "@gemma/basics#list",
-          "at": [528, 620],
+          "at": [1056, 820],
           "settings": { "kind": "Vector", "in0": 0, "in1": 0 }
         },
         "last": {
           "kind": "@gemma/signals#switch",
-          "at": [1056, 0],
-          "inputs": { "case0": "point.value", "case1": "~last.selected", "case2": "middle.value" }
+          "at": [1584, 0],
+          "inputs": { "case0": "point.result", "case1": "~last.selected", "case2": "middle.value" }
         },
         "room": {
           "kind": "apply-transform",
-          "at": [1628, 0],
+          "at": [2156, 0],
           "inputs": { "point": "last.selected", "transform": "in.Floor" }
         },
         "calm": {
           "kind": "@gemma/motion#smooth",
-          "at": [2288, 0],
+          "at": [2816, 0],
           "inputs": { "value": "room.result", "rise": "in.Calm", "fall": "in.Calm" },
           "settings": { "rise": 0.25, "fall": 0.25 }
         }

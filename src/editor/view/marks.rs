@@ -2,13 +2,14 @@ use super::*;
 use gpui::{
     App, Background, BoxShadow, ContentMask, Corners, CutPath, Edges, FillOptions, FillRule, Hsla,
     LineCap, LineJoin, LineLayout, PaintQuad, PathBuilder, PathCurve, PathStyle, PathTile,
-    RenderImage, ShapedLine, Stencil, StrokeOptions, TextAlign, TransformationMatrix, Within,
-    WrapBoundary,
+    RenderImage, ShapedLine, Stack, StackPart, Stencil, StrokeOptions, TextAlign,
+    TransformationMatrix, Within, WrapBoundary,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
+    iter,
     ops::{Range, RangeInclusive},
     rc::Weak,
     sync::Arc,
@@ -209,6 +210,16 @@ pub(in crate::editor) enum Outline {
 }
 
 impl Outline {
+    fn weight(&self) -> usize {
+        match self {
+            Self::Drawn(outline, _) => size_of_val(&**outline),
+            Self::Polygon(points) => size_of_val(points.as_slice()),
+            Self::Ribbon(edges) => edges.iter().map(|edge| size_of_val(edge.as_slice())).sum(),
+            Self::Bars(bars) => size_of_val(bars.as_slice()),
+            Self::Within(shape, rim) => size_of::<Self>() + shape.weight() + size_of_val(&**rim),
+        }
+    }
+
     fn corners(&self, add: &mut impl FnMut(Pos)) {
         match self {
             Self::Drawn(outline, [sx, sy]) => {
@@ -409,10 +420,12 @@ pub(in crate::editor) struct Cuts {
     key: Key,
     shown: Cell<bool>,
     last: RefCell<Option<Rc<Made>>>,
+    older: RefCell<Vec<Rc<Made>>>,
 }
 
 impl Cuts {
     const FITS: [f32; 2] = [CutPath::LEAST_GROWTH, 2.];
+    const OLDER: usize = 2;
 
     fn of(shape: &Shape) -> Self {
         let reach = shape.reach();
@@ -424,6 +437,7 @@ impl Cuts {
             key,
             shown: Cell::new(false),
             last: RefCell::new(Made::find(shape, key, |_| true)),
+            older: RefCell::default(),
         }
     }
 
@@ -440,6 +454,13 @@ impl Cuts {
         (((place - self.phase()).round() + self.phase()) * step).exp2()
     }
 
+    fn fits(&self) -> [f32; 2] {
+        let last = self.last.borrow();
+        last.as_ref().map_or([f32::MAX, f32::MIN], |made| {
+            [*made.fits.start(), *made.fits.end()]
+        })
+    }
+
     fn fit(&self, shape: &Rc<Shape>, scale: f32, pixels: f32, fixed: bool) -> bool {
         let shown = self.shown.replace(true);
         let fits = |made: &Made| {
@@ -449,7 +470,11 @@ impl Cuts {
         if last.as_deref().is_some_and(fits) {
             return false;
         }
-        let made = Made::find(shape, self.key, fits).unwrap_or_else(|| {
+        let mut older = self.older.borrow_mut();
+        let known = older.iter().position(|made| fits(made));
+        let known = known.map(|at| older.remove(at));
+        let known = known.or_else(|| Made::find(shape, self.key, fits));
+        let made = known.unwrap_or_else(|| {
             let (scale, part) = if shown && !fixed {
                 (self.step(scale), 1.)
             } else {
@@ -466,17 +491,22 @@ impl Cuts {
             };
             made.keep()
         });
-        *last = Some(made);
+        older.extend(last.replace(made));
+        if older.len() > Self::OLDER {
+            older.remove(0);
+        }
         true
     }
 
     fn weight(&self) -> usize {
-        let last = self.last.borrow();
-        let cut = last.as_ref().and_then(|made| made.cut.as_ref());
-        cut.map_or(0, |cut| {
+        let (last, older) = (self.last.borrow(), self.older.borrow());
+        let cuts = older.iter().chain(last.as_ref());
+        let cuts = cuts.filter_map(|made| made.cut.as_ref());
+        let weights = cuts.map(|cut| {
             let [tiles, curves] = cut.tiles.counts();
             tiles * size_of::<PathTile>() + curves * size_of::<PathCurve>()
-        })
+        });
+        weights.sum()
     }
 }
 
@@ -628,12 +658,15 @@ pub(super) struct Cutout {
     stencil: Rc<Stencil>,
     shapes: Vec<[usize; 2]>,
     rest: Vec<[usize; 2]>,
+    fitted: bool,
+    fits: Cell<(f32, [f32; 2])>,
 }
 
 #[derive(Default)]
 pub(in crate::editor) struct Sheet {
     layers: Vec<Layer>,
     cutout: OnceCell<Cutout>,
+    pile: OnceCell<Rc<Stack>>,
 }
 
 impl Sheet {
@@ -713,11 +746,40 @@ impl Sheet {
 
     pub(in crate::editor) fn weight(&self) -> usize {
         let marks = self.layers.iter().flat_map(|layer| &layer.marks);
-        let weights = marks.map(|mark| match &mark.stamp {
-            Stamp::Shape(_, cuts) => cuts.weight(),
-            _ => 0,
+        let weights = marks.map(|mark| {
+            size_of::<Mark>()
+                + match &mark.stamp {
+                    Stamp::Shape(shape, cuts) => {
+                        size_of::<Shape>() + shape.outline.weight() + cuts.weight()
+                    }
+                    Stamp::Plate(..) => size_of::<PaintQuad>(),
+                    Stamp::Text(line) => {
+                        size_of_val(line.glyphs.as_slice())
+                            + line
+                                .digits
+                                .as_ref()
+                                .map_or(0, |digits| size_of::<Digits>() + digits.text.len())
+                    }
+                    Stamp::Image(image, ..) => (0..image.frame_count())
+                        .filter_map(|i| image.as_bytes(i))
+                        .map(<[u8]>::len)
+                        .sum(),
+                    _ => 0,
+                }
         });
-        weights.sum()
+        let cut = self.cutout.get().map_or(0, |cut| {
+            let stencil = &cut.stencil;
+            size_of::<Stencil>()
+                + size_of_val(stencil.quads.as_slice())
+                + size_of_val(stencil.shadows.as_slice())
+                + size_of_val(stencil.letters.as_slice())
+                + size_of_val(stencil.paths.borrow().as_slice())
+                + size_of_val(stencil.layers.as_slice())
+                + size_of_val(stencil.glyphs.as_slice())
+                + size_of_val(cut.shapes.as_slice())
+                + size_of_val(cut.rest.as_slice())
+        });
+        size_of_val(self.layers.as_slice()) + weights.sum::<usize>() + cut
     }
 
     pub(super) fn rewrite(&mut self, before: &str, after: &str, window: &Window) -> Option<()> {
@@ -765,6 +827,7 @@ impl Sheet {
         digits.text = after;
         digits.layout = next;
         self.cutout.take();
+        self.pile.take();
         Some(())
     }
 
@@ -792,40 +855,38 @@ impl Sheet {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let reach = self.reach();
-        let end = corner + reach.bottom_right() * pose.scale;
-        let seen = Bounds::from_corners(corner + reach.origin * pose.scale, end);
-        if !seen.intersects(&window.content_mask().bounds) {
-            return;
-        }
-        if !window.places_stencils() {
-            return self.paint_once(corner, pose, window, cx);
-        }
-        let Cutout { stencil, rest, .. } = self.fit(pose.cut(), window);
-        if window.paint_stencil(stencil, reach, corner, pose.scale, pose.legend) {
-            for [layer, mark] in rest {
-                let mark = &self.layers[*layer].marks[*mark];
-                let paint = |window: &mut Window| mark.paint(corner, pose, window, cx);
-                match mark.stamp {
-                    Stamp::Fitted(..) => window.paint_layer(paint),
-                    _ => window.on_layer(*layer, paint),
-                }
-            }
-        }
+        paint(
+            iter::once(self),
+            self.reach(),
+            &self.pile,
+            (corner, pose),
+            window,
+            cx,
+        );
     }
 
     pub(super) fn fit(&self, scale: f32, window: &mut Window) -> &Cutout {
         let cutout = self.cutout(window);
         let pixels = window.scale_factor();
+        let (known, [least, most]) = cutout.fits.get();
+        if known == pixels && !window.isolated() && (least..=most).contains(&scale) {
+            return cutout;
+        }
+        let mut fits = [0., f32::MAX];
         for (path, [layer, mark]) in cutout.shapes.iter().enumerate() {
-            if let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp
-                && cuts.fit(shape, scale, pixels, window.isolated())
+            let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp else {
+                continue;
+            };
+            if cuts.fit(shape, scale, pixels, window.isolated())
                 && let Some(made) = &*cuts.last.borrow()
             {
                 let cut = made.cut.clone();
                 cutout.stencil.cut(path, cut, made.scale * pixels);
             }
+            let [least, most] = cuts.fits();
+            fits = [fits[0].max(least), fits[1].min(most)];
         }
+        cutout.fits.set((pixels, fits));
         cutout
     }
 
@@ -865,12 +926,70 @@ impl Sheet {
                 }
                 stencil.end_layer();
             }
+            let marks = self.layers.iter().flat_map(|layer| &layer.marks);
             Cutout {
                 stencil: Rc::new(stencil),
                 shapes,
                 rest,
+                fitted: marks
+                    .into_iter()
+                    .any(|mark| mark.stamp.kind() == Kind::Fitted),
+                fits: Cell::new((0., [f32::MAX, f32::MIN])),
             }
         })
+    }
+}
+
+pub(super) fn paint<'a>(
+    sheets: impl Iterator<Item = &'a Sheet> + Clone,
+    reach: Bounds<Pixels>,
+    pile: &OnceCell<Rc<Stack>>,
+    (corner, pose): (Pos, Pose),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let end = corner + reach.bottom_right() * pose.scale;
+    let seen = Bounds::from_corners(corner + reach.origin * pose.scale, end);
+    if !seen.intersects(&window.content_mask().bounds) {
+        return;
+    }
+    if !window.places_stencils() {
+        for sheet in sheets {
+            sheet.paint_once(corner, pose, window, cx);
+        }
+        return;
+    }
+    for sheet in sheets.clone() {
+        sheet.fit(pose.cut(), window);
+    }
+    let pile = pile.get_or_init(|| {
+        let parts = sheets.clone().map(|sheet| {
+            let Cutout {
+                stencil, fitted, ..
+            } = sheet.cutout(window);
+            StackPart {
+                stencil: stencil.clone(),
+                reach: sheet.reach(),
+                depth: stencil.layers.len() as u32 + u32::from(*fitted),
+            }
+        });
+        Rc::new(Stack::new(parts))
+    });
+    let Some(cut) = window.paint_stack(pile, reach, corner, pose.scale, pose.legend) else {
+        return;
+    };
+    for (part, sheet) in sheets.enumerate() {
+        let Cutout { stencil, rest, .. } = sheet.cutout(window);
+        for [layer, mark] in rest {
+            let mark = &sheet.layers[*layer].marks[*mark];
+            let layer = match mark.stamp {
+                Stamp::Fitted(..) => stencil.layers.len(),
+                _ => *layer,
+            };
+            window.on_layer(cut.order(part) + layer as u32, |window| {
+                mark.paint(corner, pose, window, cx);
+            });
+        }
     }
 }
 
@@ -1022,7 +1141,7 @@ mod tests {
         drop((first, third));
         assert_eq!(known(), 2);
         assert!(second.fit(&bar(3.), 4., 1., false));
-        assert_eq!(known(), 1);
+        assert_eq!(known(), 2);
         drop((second, fourth));
         assert_eq!(known(), 0);
     }

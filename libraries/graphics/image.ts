@@ -9,9 +9,9 @@ export default node({
   inputs: { file: input(address("image/*"), "", "The path of the picture.") },
   outputs: { image: output(texture(), "The picture in the file.") },
   async execute({ file }) {
-    if (!file?.trim()) return null;
-    const { brightest = 1, ...image } = await readImage(watchFile(fileName(file)), signal(), file.trim());
-    return { image, brightest };
+    if (!file?.trim()) return { image: null, brightest: 1, error: null };
+    const { brightest = 1, clipped, ...image } = await readImage(watchFile(fileName(file)), signal(), file.trim());
+    return { image, brightest, error: clipped ? "This picture has light beyond 65,504. Gemma clipped it to fit." : null };
   },
   display(_, { image, brightest = 1 }) {
     const above = image && brightest > 1 && !busy() ? `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white` : undefined;

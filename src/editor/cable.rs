@@ -474,6 +474,15 @@ impl Cables {
         self.lifting = None;
     }
 
+    pub fn rest(&self) -> bool {
+        let ends = [&self.pickups, &self.input_pickups];
+        ends.iter().all(|ends| ends.is_empty())
+            && self.shutters.is_empty()
+            && self.incoming.is_empty()
+            && self.returning.is_empty()
+            && self.lifting().is_none()
+    }
+
     pub fn bars(&self, socket: &Socket) -> bool {
         let trial = self.trial.as_ref().filter(|trial| trial.refused);
         trial.is_some_and(|trial| trial.end == *socket)

@@ -78,6 +78,10 @@ pub(in crate::editor) struct Aimed {
 }
 
 impl Aimed {
+    pub(super) fn card(&self) -> Option<&str> {
+        self.card.as_deref()
+    }
+
     pub fn is(&self, card: &str) -> bool {
         self.card.as_deref() == Some(card)
     }

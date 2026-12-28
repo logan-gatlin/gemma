@@ -24,6 +24,11 @@ export default (api: Shared & Values & Kinds) => {
     return film ? { size: [width & ~1, height & ~1], data: film } : { size: [width, height], data: pictures.read(handle, "rgba8") };
   }
 
+  function printFormat(given: Picture) {
+    const { format } = pictures.shapeOf(pictures.real(given));
+    return format === "rgba8" || format === "r8" ? "rgba8" : "rgba16f";
+  }
+
   function copy(given: Picture, format: Stored, place: Place) {
     const handle = pictures.real(given), data = buffers.get(handle), { width, height } = pictures.shapeOf(handle), plain = format === "nv12" ? "rgba8" : format as Format;
     if (isLate(data) && !data.samples && data.remote) {
@@ -504,7 +509,7 @@ export default (api: Shared & Values & Kinds) => {
   const pictures: Pictures = make.pictures({ forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
-    forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
+    forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
     written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold, models,
   };
 };
