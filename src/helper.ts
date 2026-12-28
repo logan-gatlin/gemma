@@ -9,7 +9,7 @@ interface Program<X> {
   blank(reader: Partial<X>): X; awake?(): boolean;
 }
 
-export default (api: { readonly sharing: Sharing; readonly office: () => Office; texture(width: number, height: number, data: Uint8Array): Picture; wall(): number; need(act: () => void): void }) => {
+export default (api: { readonly sharing: Sharing; readonly office: (name?: string) => Office; texture(width: number, height: number, data: Uint8Array): Picture; wall(): number; need(act: () => void): void }) => {
   "use strict";
   const { sharing, texture, wall, office, need } = api;
   const ROW = 8192, KEPT = 3000, AGAIN = 1000, PATIENCE = 500;

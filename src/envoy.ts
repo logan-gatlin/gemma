@@ -63,8 +63,9 @@ export default (api: Surroundings) => {
     if (pieces?.[0][1] !== false) try {
       held = shaped(kind, kind === "folder" ? readdirSync(key, { withFileTypes: true }) : readFileSync(key) as Raw);
     } catch (error) { held = refused(source, error); }
-    if (mode === "live") tell({ saw: [key, stamp] });
-    return { key, held: laid(held, pieces), stamp };
+    const read = pieces ? stamp : schemes.readStamp(kind, held, stamp);
+    if (mode === "live") tell({ saw: [key, read] });
+    return { key, held: laid(held, pieces), stamp: read };
   }
 
   function asked(source: Source, { heard }: Run): Receipt {
@@ -76,9 +77,10 @@ export default (api: Surroundings) => {
   }
 
   const frames = new WeakMap<Receipt, ReturnType<Surroundings["show"]>>();
-  function open(source: Source) {
+  function open(source: Source): unknown {
     const { run, draft } = here("read");
     if (run.over || draft.turn?.expired) return null;
+    if (source.page) open(source.page);
     if (source.kind === "channel" || sight(source)) {
       const reply = sight(source) ? asked(source, run) : ask({ reads: source });
       const { key, stamp, packet, fault } = reply;

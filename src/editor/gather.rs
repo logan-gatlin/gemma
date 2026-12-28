@@ -24,7 +24,7 @@ pub(super) struct Gather {
     pub group: String,
     pub inward: bool,
     pub seat: Bounds<Pixels>,
-    pub plates: Option<view::Plates>,
+    pub envelope: view::Envelope,
     pub at: f32,
     window: Camera,
     way: Pos,
@@ -41,10 +41,6 @@ impl Gather {
         self.cards.keys()
     }
 
-    pub fn way(&self) -> Pos {
-        self.way
-    }
-
     pub fn view(&self) -> Camera {
         let end = self.window.scale();
         Camera {
@@ -59,15 +55,11 @@ impl Gather {
     }
 
     pub fn shows_cards(&self) -> f32 {
-        1. - part(self.at, 0.6, 1.)
-    }
-
-    pub fn shows_plates(&self) -> f32 {
-        part(self.at, 0.2, 0.5)
+        1. - part(self.at, 0.44, 0.74)
     }
 
     pub fn shows_group(&self) -> f32 {
-        part(self.at, 0., 0.5)
+        part(self.at, 0.74, 0.9)
     }
 
     fn hands_over(&self) -> f32 {
@@ -279,7 +271,7 @@ impl Editor {
             group: id.to_owned(),
             inward,
             seat: self.card_extent(id)?,
-            plates: self.plates(group),
+            envelope: self.envelope(group),
             at: if inward { 0. } else { 1. },
             window: self.window_of(group)?,
             way: Pos::default(),
@@ -608,7 +600,7 @@ mod tests {
             group: "h".into(),
             inward: false,
             seat: Bounds::default(),
-            plates: None,
+            envelope: view::Envelope::default(),
             at: 0.,
             window,
             way: Pos::default(),

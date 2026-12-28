@@ -74,6 +74,8 @@ pub(super) enum Page {
     Ship,
     Wireless,
     Machines,
+    Show,
+    Paper,
     Variants,
     Setups,
     Line,
@@ -161,6 +163,7 @@ pub(super) enum Item {
     Open(String),
     Name(String),
     Group,
+    Paper(String, u8),
     Independent(String),
     Variant(Option<String>, gemma::Change),
     Give(String, Option<Key>),
@@ -272,11 +275,12 @@ impl Item {
             Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
             Self::Independent(_) => (Art::Clock, VIOLET, 8),
             Self::Turn(Page::Setups) => (Art::Plug, VIOLET, 3),
+            Self::Turn(Page::Paper) => (Art::Sheet, YELLOW, 0),
             Self::Turn(Page::Variants) => (Art::Library, SKY, 2),
             Self::Variant(_, gemma::Change::New(_)) => (Art::Plus, SKY, TOP),
             Self::Variant(_, gemma::Change::Rename(_)) => (Art::Rename, PINK, 6),
             Self::Variant(_, gemma::Change::Remove) => (Art::Bin, RED, 7),
-            Self::Turn(Page::Machines) => (Art::Screen, VIOLET, 8),
+            Self::Turn(Page::Machines | Page::Show) => (Art::Screen, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
             Self::Packages => (Art::Package, YELLOW, 7),
@@ -867,6 +871,7 @@ impl Editor {
         let at = at.unwrap_or(choices.wish);
         match (&choices.whose, page) {
             (_, Page::Setups) => self.setup_choices(),
+            (_, Page::Show) => self.machine_choices(""),
             (_, Page::Ship) => self.ship_choices(cx).into(),
             (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames),
             (Whose::Gemma(newer), _) => {
@@ -886,6 +891,21 @@ impl Editor {
                 Choice::new(Item::Packages, "Packages"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
+            (Whose::Cards(cards), Page::Paper) => {
+                let id = &cards[0];
+                let active = self.worker.snapshot.graph.group(id).map(|g| g.paper);
+                palette::PAPERS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(name, color))| Choice {
+                        chosen: active == Some(i as u8),
+                        color,
+                        art: Art::Sheet,
+                        ..Choice::new(Item::Paper(id.clone(), i as u8), name)
+                            .seat([1, 2, 5, 8, 7, 6, 3, 0][i])
+                    })
+                    .collect()
+            }
             (Whose::Cards(cards), Page::Variants) => self.variant_choices(&cards[0]),
             (Whose::Playback, _) => vec![
                 Choice::new(Item::FindSlow, "Find slow nodes").side(Some("5 seconds".into())),
@@ -1005,7 +1025,30 @@ impl Editor {
             .iter()
             .filter(|_| setups.len() > 1)
             .map(|setup| &setup.name);
-        Self::options(None, names)
+        let mut options = Self::options(None, names);
+        if self.worker.file().is_some() {
+            let home = self.worker.fleet.home("");
+            let status = home.as_ref().map_or_else(
+                || "Stops on close. On sleep, only lent groups run.".into(),
+                |home| {
+                    home.trouble
+                        .clone()
+                        .unwrap_or_else(|| super::machines::told(home))
+                },
+            );
+            let name = home.and_then(|home| home.name);
+            let label = if name.is_some() {
+                "Show runs on"
+            } else {
+                "Keep show running"
+            };
+            options.push(
+                Choice::new(Item::Turn(Page::Show), label)
+                    .side(name)
+                    .under(status),
+            );
+        }
+        options
     }
 
     fn options<'a>(id: Option<String>, names: impl Iterator<Item = &'a String>) -> Vec<Choice> {
@@ -1059,7 +1102,7 @@ impl Editor {
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
                 .sometimes(pastes),
-            if self.open_group().is_none() && self.worker.snapshot.graph.setups.len() > 1 {
+            if self.open_group().is_none() && self.worker.file().is_some() {
                 self.setup_choice()
             } else {
                 Choice::new(Item::Leave, "Leave group")
@@ -1204,18 +1247,19 @@ impl Editor {
         if held && !matches!(item, Item::AddNode) {
             self.cancel_wire();
         }
+        let press = window.mouse_position();
         let view = window.viewport_size();
         let busy = self.worker.managing();
         match item {
             Item::Turn(_) | Item::More => {}
-            Item::Package(_) | Item::Sure(_) if busy => self.refuse_at(at, MANAGING),
-            Item::Ask(want, _) if busy && want != Want::File => self.refuse_at(at, MANAGING),
+            Item::Package(_) | Item::Sure(_) if busy => self.refuse_at(press, MANAGING),
+            Item::Ask(want, _) if busy && want != Want::File => self.refuse_at(press, MANAGING),
             Item::Record(..)
             | Item::Order(Errand::Film, _)
             | Item::Lay(Laid::Sound | Laid::Picture(Errand::Film), _)
                 if self.saving_film().is_some() =>
             {
-                self.refuse_at(at, SAVING);
+                self.refuse_at(press, SAVING);
             }
             Item::Leave => self.leave_group(),
             Item::Playback => self.toggle_player(window, cx),
@@ -1228,8 +1272,8 @@ impl Editor {
             Item::NewNode(home) => self.new_node(home, window, cx),
             Item::Packages => self.open_packages(window, cx),
             Item::Package(action) => self.manage(action),
-            Item::Sure(action) => self.ask_package(action, at),
-            Item::Ask(want, owner) => self.name_package(want, owner, None, at, window, cx),
+            Item::Sure(action) => self.ask_package(action, press),
+            Item::Ask(want, owner) => self.name_package(want, owner, None, press, window, cx),
             Item::AddNode if held => self.lay_wire(at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
@@ -1240,16 +1284,19 @@ impl Editor {
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
-            Item::Variant(id, gemma::Change::New(_)) => self.name_variant(id, None, at, window, cx),
+            Item::Variant(id, gemma::Change::New(_)) => {
+                self.name_variant(id, None, press, window, cx)
+            }
             Item::Variant(id, gemma::Change::Rename(name)) => {
-                self.name_variant(id, Some(name), at, window, cx)
+                self.name_variant(id, Some(name), press, window, cx)
             }
             Item::Variant(id, change) => self.change_variant(id, change),
+            Item::Paper(id, color) => self.worker.queue(Edit::Paper(id, color)),
             Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
             Item::Screens(group, nodes, show) => self.worker.fleet.screens(&group, nodes, show),
             Item::Give(group, key) => self.worker.fleet.give(&group, key),
             Item::Meet(group, name, place) => self.worker.fleet.meet(&name, place, &group),
-            Item::Address(group) => self.name_address(group, at, window, cx),
+            Item::Address(group) => self.name_address(group, press, window, cx),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),
             Item::Deselect(id) => {
@@ -1262,7 +1309,7 @@ impl Editor {
                 let goal = Goal::Apply(id);
                 self.worker.queue(Edit::Fit(Box::new(Fit { saved, goal })));
             }
-            Item::Save(cards) => self.name_saved(cards, at, window, cx),
+            Item::Save(cards) => self.name_saved(cards, press, window, cx),
             Item::Order(errand, from) => self.begin_order(errand, from, window, cx),
             Item::Web => {
                 if let Some(from) = self.pictured() {
@@ -1270,19 +1317,19 @@ impl Editor {
                 }
             }
             Item::Lay(laid, from) => self.lay(laid, from, view),
-            Item::Record(id, _) => self.begin_take(id, at, window, cx),
+            Item::Record(id, _) => self.begin_take(id, press, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),
             Item::Edit(kind, card) => self.edit_node(&kind, card, window, cx),
             Item::Code(path) => self.edit_file(path, window, cx),
-            Item::Put(kind) => self.put_in_library(&kind, at, cx),
-            Item::Take(kind) => self.take_from_library(&kind, at, cx),
-            Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
-            Item::Copy(project) => self.copy_project(project, at, cx),
+            Item::Put(kind) => self.put_in_library(&kind, press, cx),
+            Item::Take(kind) => self.take_from_library(&kind, press, cx),
+            Item::Rename(thing) => self.rename_thing(thing, press, window, cx),
+            Item::Copy(project) => self.copy_project(project, press, cx),
             Item::Export(project) => cx.emit(TabEvent::Exports(project)),
             Item::Folder(path) => cx.reveal_path(&path),
-            Item::Remove(thing) => self.throw_away(thing, at, cx),
+            Item::Remove(thing) => self.throw_away(thing, press, cx),
             Item::Unavailable => {}
             Item::Device(target, name) => {
                 self.worker
@@ -1302,7 +1349,7 @@ impl Editor {
             Item::Letters(delta) => self.change_letters(delta, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target, address, position) => {
-                self.choose_screen(target, address, position, at, window, cx)
+                self.choose_screen(target, address, position, press, window, cx)
             }
             Item::Tab(id, deed) => cx.emit(TabEvent::Does(id, deed, at)),
             Item::Version => cx.emit(TabEvent::Version),

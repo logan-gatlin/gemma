@@ -100,6 +100,7 @@ export interface Media {
   read(address: `${"camera" | "screen" | "window"}:${string}`): Picture | null;
   read(address: `${"midi" | "udp"}:${string}`): readonly Uint8Array[] | null;
   read(address: `${"ws" | "wss"}://${string}`): readonly (string | Uint8Array)[] | null;
+  read(address: `server:${string}`): { readonly link: string; readonly visitors: readonly { readonly id: number; readonly value: unknown; readonly sent: readonly unknown[] }[] } | null;
   read(address: `${"http" | "https"}://${string}` | `serial:${string}`): Buffer | null;
   read(address: `${string}/`): readonly string[] | null;
   read<T = Buffer>(address: string): T | null;

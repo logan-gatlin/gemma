@@ -72,6 +72,7 @@ fn tile(room: gpui::Size<u32>, color: impl Fn([f32; 2], [u32; 2]) -> [f32; 4]) -
 struct Paper {
     wash: Arc<RenderImage>,
     grain: Arc<RenderImage>,
+    flecks: Arc<RenderImage>,
 }
 
 static PAPER: LazyLock<Paper> = LazyLock::new(|| Paper {
@@ -82,11 +83,25 @@ static PAPER: LazyLock<Paper> = LazyLock::new(|| Paper {
         let [r, g, b] = [0, 1, 2].map(|i| DEEP[i] + (PALE[i] - DEEP[i]) * light);
         [r, g, b, 255.]
     }),
+    flecks: tile(GRAIN, |at, [x, y]| {
+        let grit = hash(x, y) + 0.65 * noise(at, [184, 231], 47) - 0.825;
+        let [r, g, b] = if grit < 0. {
+            [65., 36., 13.]
+        } else {
+            [255., 253., 229.]
+        };
+        let fade = (at[1].min(1. - at[1]) * 8.).clamp(0., 1.);
+        [r, g, b, 32. * grit.abs() * fade]
+    }),
     grain: tile(GRAIN, |at, [x, y]| {
         let fiber = noise(at, [230, 230], 90);
         [230., 241., 251., 255. * (0.022 * hash(x, y) + 0.02 * fiber)]
     }),
 });
+
+pub(super) fn fibers(room: Bounds<Pixels>, pen: &mut Pen) {
+    pen.image(room, PAPER.flecks.clone());
+}
 
 pub(in crate::editor) fn prepare() {
     std::thread::spawn(|| LazyLock::force(&PAPER));
@@ -180,7 +195,7 @@ fn blank(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     let part = scale.log2() - octave;
     let zoom = part.exp2();
     let turned = rise(0.3, 0.7, part);
-    let Paper { wash, grain } = &*PAPER;
+    let Paper { wash, grain, .. } = &*PAPER;
     let first = f32::from(turned < 1.);
     for (image, texels, side, under) in [
         (wash, WASH, 2048. * zoom, first),

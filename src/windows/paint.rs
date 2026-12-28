@@ -160,6 +160,7 @@ fn run(
         if let Some(page) = page {
             match Pages::open(&page, config.width, config.height) {
                 Ok(Some(new)) => {
+                    link.painted.store(false, Relaxed);
                     lent = direct::lend(device, &new.map, &new.file);
                     (pages, texture) = (Some(new), None);
                 }
@@ -274,8 +275,8 @@ fn run(
         queue.submit([encoder.finish()]);
         window.pre_present_notify();
         queue.present(frame);
-        if picture.is_some() {
-            link.painted.store(true, Relaxed);
+        if picture.is_some() && !link.painted.swap(true, Relaxed) {
+            say(&Word::Presented(monitor.into()));
         }
         if let Some(pages) = &pages {
             pages.ask();

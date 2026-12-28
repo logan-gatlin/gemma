@@ -15,8 +15,8 @@ use crate::editor::{
 };
 use gpui_component::input;
 
-const MARGIN: f32 = 8.;
-pub(super) const APART: f32 = 4.;
+const MARGIN: f32 = SPACE;
+pub(super) const APART: f32 = TIGHT;
 
 pub(in crate::editor) struct Popup {
     pub(super) at: Pos,
@@ -278,7 +278,17 @@ impl Editor {
         let (left, top) = beside().unwrap_or_else(|| {
             let below = swatch.bottom() + px(APART);
             let above = swatch.top() - px(APART) - size.height;
-            let fits = below <= most.height || above < margin + px(BAR);
+            let fits = below <= most.height;
+            if !fits && above < margin + px(BAR) {
+                let right = swatch.right() + px(APART);
+                let left = swatch.left() - px(APART) - size.width;
+                if right <= most.width || left >= margin {
+                    return (
+                        if right <= most.width { right } else { left },
+                        swatch.center().y - size.height / 2.,
+                    );
+                }
+            }
             let left = swatch.left().min(most.width).max(margin);
             (left, if fits { below } else { above })
         });
@@ -296,15 +306,10 @@ impl Editor {
             aimed: Some(&self.aimed),
             ..Tree::plain(&target.node, display, 1.)
         };
-        let slip = div()
-            .occlude()
-            .rounded(px(instruments::CONTROL_RADIUS + 5.))
-            .border_1()
-            .border_color(rgb(0x3f484c))
-            .bg(instruments::ramp(0xe9eae7, 0xc1c6c7))
-            .shadow_lg()
+        let slip = slip()
+            .p(px(1.))
             .overflow_hidden()
-            .text_size(px(13.))
+            .text_size(px(SAYING))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(touchable())
             .child(
@@ -412,7 +417,7 @@ impl Editor {
                 (slip.is_some().then_some(key), None, slip)
             }
             Face::Channels(list) => {
-                let slip = self.channels_slip(list, view, cx);
+                let slip = self.channels_slip(list, list.width(at, view), view, cx);
                 (Some("channels".into()), None, Some(slip))
             }
         };
@@ -430,7 +435,7 @@ impl Editor {
                 }
             })
         };
-        let beside = div()
+        let backdrop = div()
             .absolute()
             .inset_0()
             .when(!self.at_home() && self.renames_in_place().is_some(), |s| {
@@ -440,17 +445,22 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
-        let centered = matches!(popup.face, Face::Channels(_));
         let place = column().gap(px(APART)).children(slip).children(note);
-        let place = if centered {
-            let middle = div()
-                .absolute()
-                .inset_0()
-                .top(px(BAR))
-                .flex()
-                .items_center();
-            let middle = middle.justify_center().child(place.items_center());
-            middle.into_any_element()
+        let place = if let Face::Channels(list) = &popup.face {
+            let bounds = Bounds::centered_at(at, size(px(FIELD), px(FIELD)));
+            by_card(bounds, view, px(list.width(at, view)))
+                .child(place.items_start())
+                .into_any_element()
+        } else if matches!(&popup.face, Face::Naming(naming) if !naming.in_place())
+            || matches!(popup.face, Face::Question(..))
+        {
+            by_card(
+                Bounds::centered_at(at, size(px(FIELD), px(FIELD))),
+                view,
+                px(QUESTION),
+            )
+            .child(place.items_start())
+            .into_any_element()
         } else {
             gpui::anchored()
                 .position(at)
@@ -462,7 +472,7 @@ impl Editor {
             .absolute()
             .inset_0()
             .children(ring)
-            .child(beside)
+            .child(backdrop)
             .child(place);
         Some((key, layer))
     }

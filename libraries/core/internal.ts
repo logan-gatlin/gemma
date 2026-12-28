@@ -1,7 +1,7 @@
 export { measure, readings, type Pass } from "./r128.ts";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Box, Press, Pull, Shade } from "./face.ts";
+import type { Box, Press, Pull, Sets, Shade } from "./face.ts";
 import type { Answer, Arriving, Color, Definition, Filled, Inputs, Kind, Literal, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
@@ -155,6 +155,7 @@ export interface MidiClock {
 }
 
 interface Tools {
+  patiently<T>(work: () => T): T;
   reconnected(name: string): boolean;
   request(address: string, prepare?: () => ServiceCall): ServiceReply;
   pixelsAs(image: Picture, format: "rgba8"): Uint8Array;
@@ -175,6 +176,7 @@ interface Tools {
   mask(input: string): readonly (boolean | undefined)[] | null;
   diagram(value: object): void;
   diagram<T extends object>(): T | undefined;
+  networks(port: number): readonly { readonly name: string; readonly address: string; readonly shut: boolean }[] | null;
   lightLevels(protocol: string, universe: number): { readonly levels: readonly number[]; readonly live: boolean; readonly error: string | null } | null;
   nodeId(): string;
   cabled(output: string): boolean;
@@ -213,6 +215,7 @@ interface Tools {
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
 export const mediaIn = tool("mediaIn");
+export const patiently = tool("patiently");
 const reconnected = tool("reconnected");
 export const request = tool("request");
 export const pixelsAs = tool("pixelsAs");
@@ -228,6 +231,7 @@ export const indexed = tool("indexed");
 export const indices = tool("indices");
 export const mask = tool("mask");
 export const diagram = tool("diagram");
+export const networks = tool("networks");
 export const lightLevels = tool("lightLevels");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
@@ -260,6 +264,10 @@ export const played = tool("played");
 export const kindOf = tool("kindOf");
 export const take = tool("take");
 export const playPress = (value: number | ((pull: Pull) => number | undefined)) => ({ [Symbol.for("gemma.play")]: value });
+
+export function scrollPicture(box: Box, sets: Sets) {
+  Reflect.get(box, Symbol.for("gemma.scroll")).call(box, sets);
+}
 export const response = tool("response");
 export const warn = tool("warn");
 export const report = tool("report");

@@ -164,7 +164,9 @@ impl Editor {
         });
         let layer = || div().absolute().size_full();
         let laid = self.film.is_none();
-        let paper = layer().when(laid, |s| s.child(paper));
+        let paper = layer().when(laid, |s| {
+            s.child(paper).children(self.unfolded_under(window, cx))
+        });
         [
             paper.child(resting),
             layer().child(floating),

@@ -11,6 +11,7 @@ mod costs;
 mod device;
 mod diagnostics;
 pub(super) mod ear;
+mod envelope;
 pub(super) mod files;
 mod flower;
 pub(super) mod frame;
@@ -70,6 +71,7 @@ use cables::{Face, Jack, Ports, Ring};
 use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
+pub(super) use envelope::Envelope;
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
 use gemma::Place;
 pub(super) use glimpse::Faces;
@@ -86,7 +88,6 @@ pub(super) use haul::{Found, Haul, listed};
 pub(super) use inspection::Inspection;
 use kit::*;
 pub(super) use library::{Showroom, facts};
-pub(super) use machines::Leads;
 pub(super) use marks::Pen;
 pub(super) use menu::Tab as AskedTab;
 pub(super) use nine::Flowers;
@@ -98,7 +99,6 @@ use print::{
 };
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
-pub(super) use shift::Plates;
 pub(super) use stash::Stash;
 use std::{
     cell::Cell,
@@ -223,7 +223,13 @@ impl Editor {
                 let pick = Some(pick);
                 self.face(CardData { pick, ..data }, cx)
             }
-            (Place::Group(_), Cut::Face(_)) => self.door_lines(data, cx),
+            (Place::Group(_), Cut::Face(pick)) => self.door_lines(
+                CardData {
+                    pick: Some(pick),
+                    ..data
+                },
+                cx,
+            ),
             (_, Cut::Face(_)) => div(),
             (Place::Group(group), Cut::Case) => self.group_card(data, group, cx),
             (Place::Group(group), Cut::Whole) => {
@@ -436,12 +442,6 @@ impl Editor {
             };
             let lines = editor.door_lines(data, cx);
             let card = editor.group_card(data, group, cx).child(lines);
-            let scale = editor.camera.scale();
-            let card = card.children(outlines(
-                scale,
-                data.layout.corner,
-                [None, Some(Rim::Chosen)],
-            ));
             Some(in_hand(editor.with_jacks(card, data)))
         })
     }
@@ -570,7 +570,11 @@ impl Editor {
         } else {
             instruments::chassis(scale)
         };
-        written(Self::part_of_canvas(case, cx), scale)
+        self.grabbable(case, cx)
+    }
+
+    fn grabbable(&self, case: Div, cx: &mut Context<Self>) -> Div {
+        written(Self::part_of_canvas(case, cx), self.camera.scale())
             .cursor(CursorStyle::OpenHand)
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
                 let on_port = || {
@@ -661,8 +665,17 @@ impl Editor {
                 let mut ports = self.controls.closed.iter();
                 let shut = ports.find(|port| held.is_some() && marked(port));
                 let closed = idle || shut.is_some_and(|port| !self.opens(port));
+                let end = data
+                    .kind
+                    .is_none()
+                    .then(|| self.place_of(data.id))
+                    .flatten();
                 let ring = if closed {
                     Ring::add(lit)
+                } else if let Some(Place::Inlet(group)) = end {
+                    Ring::input(self.worker.snapshot.interfaces[&group.id].role(name), lit)
+                } else if matches!(end, Some(Place::Outlet(_))) {
+                    Ring::output(lit)
                 } else if input {
                     Ring::input(data.role(name), lit)
                 } else {
@@ -677,7 +690,16 @@ impl Editor {
                     mount,
                     seat,
                     ring: ring.shuttered(shut),
-                    face: if closed {
+                    face: if matches!(
+                        end,
+                        Some(Place::Group(_) | Place::Inlet(_) | Place::Outlet(_))
+                    ) {
+                        Face::Tag {
+                            inside: !matches!(end, Some(Place::Group(_))),
+                            spare: false,
+                            closed,
+                        }
+                    } else if closed {
                         Face::Cap(self.worker.snapshot.port_cap.clone())
                     } else {
                         Face::Port
@@ -718,7 +740,15 @@ impl Editor {
             instruments::IDLE
         };
         Jack {
-            face: Face::Spare(mount.is_none().then_some(tint)),
+            face: if name == NEW_PORT {
+                Face::Tag {
+                    inside: true,
+                    spare: true,
+                    closed: false,
+                }
+            } else {
+                Face::Spare(mount.is_none().then_some(tint))
+            },
             mount: mount.unwrap_or_else(|| cable::Port::Open.into()),
             seat: data.layout.ports.shown(input, slot),
             ring: Ring::add(hovered).shuttered(shut),
@@ -854,21 +884,25 @@ impl Editor {
                 && let target = Input::Name(Target::new(data.id, port))
                 && let Some(field) = self.name_field(&target, print.size, scale, cx)
             {
-                let [left, right] =
-                    [true, false].map(|input| data.layout.inner(input) - px(layout::GAP));
-                let (left, right) = if legend.input {
-                    (bounds.left(), data.layout.bounds.right() - right)
+                let width = px(190.);
+                let left = if legend.input {
+                    bounds.right() - width
                 } else {
-                    (left, bounds.right())
+                    bounds.left()
                 };
                 let height = px(print.line + 2. * layout::TIGHT_GAP);
                 let bounds = Bounds::new(
                     point(left, bounds.top() - px(layout::TIGHT_GAP)),
-                    size(right - left, height),
+                    size(width, height),
                 );
                 return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
             }
-            let ink = if self.points_at(data, legend) {
+            let ink = if matches!(
+                self.place_of(data.id),
+                Some(Place::Group(_) | Place::Inlet(_) | Place::Outlet(_))
+            ) {
+                palette::INK
+            } else if self.points_at(data, legend) {
                 print.lit
             } else {
                 print.ink
@@ -885,16 +919,14 @@ impl Editor {
                         node: data.id.to_owned(),
                         port: port.to_owned(),
                     };
-                    s.cursor(CursorStyle::IBeam)
-                        .hover(|s| s.text_color(rgb(print.lit)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.begin_port_name(&port);
-                                cx.notify();
-                            }),
-                        )
+                    s.cursor(CursorStyle::IBeam).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.begin_port_name(&port);
+                            cx.notify();
+                        }),
+                    )
                 });
             cards::place(label, scaled(bounds, scale))
         };
@@ -1428,7 +1460,6 @@ impl Render for Editor {
         if self.shifts.idle() {
             self.canvas.routes().retain(&self.worker);
         }
-        let stand_ins = self.stand_ins(window);
         let shifting = mechanical || guiding || travels || flies || glides;
         if shifting {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
@@ -1468,7 +1499,6 @@ impl Render for Editor {
         ];
         let decks = self.cards(viewport, mounts, &tied, shifting, window, cx);
         layers.extend(decks.under);
-        layers.push(stand_ins.into_any_element());
         layers.push(gathered_cables.into_any_element());
         layers.push(self.shine(gathered_lights, window).into_any_element());
         layers.extend(decks.resting);
@@ -1478,13 +1508,16 @@ impl Render for Editor {
         layers.push(self.casts().into_any_element());
         layers.extend(decks.floating);
         layers.extend(decks.above);
+        layers.extend(
+            self.folded_over(window, cx)
+                .into_iter()
+                .map(IntoElement::into_any_element),
+        );
         layers.extend(loose.into_iter().map(IntoElement::into_any_element));
         let ghosts = self.ghosts(cx);
-        let leads = self.leads(view, now, window, cx);
         let workspace = self.workspace(layers, moving, cx);
         let workspace = workspace
             .children(ghosts)
-            .children(leads)
             .when(self.value_trace().is_none(), |s| {
                 s.children(self.beam_tags(view, cx))
             })

@@ -50,7 +50,7 @@ export default (api: Surroundings) => {
     if (reset) api.radio().forget(() => true);
     else for (const group of old.values()) for (const crossing of group.imports) streams.set(crossing.key, crossing.stream);
     groups = new Map();
-    marked = away.has("") || plan.values().some(step => step.entry.owner || step.wires.some(([, from]) => from.via));
+    marked = away.size > 0 || plan.values().some(step => step.entry.owner || step.wires.some(([, from]) => from.via));
     function group(id: string) {
       let own = groups.get(id);
       if (!own) {
@@ -93,7 +93,7 @@ export default (api: Surroundings) => {
       const wasRemote = before.has(owner) || before.has("") && !old.has(owner);
       const stays = wasRemote ? remote(owner) : groups.has(owner) && !away.has(owner);
       for (const [name, packet] of names) {
-        if (!reset && stays && (!wasRemote || away.has("") || plan.get(packet.node)?.entry.owner === owner)) continue;
+        if (!reset && stays && (!wasRemote || !plan.has(packet.node) || (plan.get(packet.node)?.entry.owner ?? "") === owner)) continue;
         if (wasRemote) api.radio().receive(owner, name, null, true, false);
         if (!reset && away.size && (!wasRemote || !away.has(""))) {
           transmit(owner, name, null);
@@ -182,6 +182,7 @@ export default (api: Surroundings) => {
   }
 
   function withdraw(owners: readonly string[]) {
+    live().state.changed = undefined;
     for (const owner of owners) {
       listeners.delete(owner);
       ferry.forget(listen(owner));
@@ -220,7 +221,7 @@ export default (api: Surroundings) => {
         }
         if (kind !== "channel" || !remote(owner)) continue;
         const packet = value as Broadcast | null;
-        if (packet && !away.has("") && live().plan.get(packet.node)?.entry.owner !== owner) continue;
+        if (packet && live().plan.has(packet.node) && (live().plan.get(packet.node)?.entry.owner ?? "") !== owner) continue;
         api.radio().receive(owner, name, packet, current, sound);
         if (current) {
           const names = channels.get(owner) ?? new Map<string, Broadcast>();
@@ -417,7 +418,8 @@ export default (api: Surroundings) => {
     clock: (owner = "") => !away.has(owner) && groups.get(owner)?.clock || live().state.clock,
     moments: () => groups.size ? Object.fromEntries(here().map(({ id, clock }) => [id, clock])) : undefined,
     join(time: number) {
-      joining = time;
+      live().state.changed = undefined;
+      joining = marked ? time : undefined;
       if (!time) return;
       const { state, hz } = live(), tick = Math.max(1, Math.round(time * hz)) - 1;
       const prior = clocks.fixed(tick, hz, undefined, undefined, time - 1 / hz);
@@ -430,6 +432,7 @@ export default (api: Surroundings) => {
     },
     install, play, arrive, withdraw, enabled: () => marked, away: (owner = "") => away.has(owner), parted: () => away.size > 0,
     renew() {
+      live().state.changed = undefined;
       ferry.renew();
       share();
     },

@@ -18,13 +18,11 @@ use gpui::{App, PathBuilder, PlatformInput};
 use gpui_component::scroll::ScrollbarMode;
 use std::cell::RefCell;
 
-const INSET: f32 = 16.;
-const HIGH: f32 = 36.;
 const TRACK: (f32, f32) = (32., 19.);
 const TURNS: f32 = 160.;
 const BEATS: Duration = Duration::from_millis(420);
 const CALLS: Duration = Duration::from_millis(2600);
-const BOTTOM: f32 = INSET + HIGH + 10.;
+const BOTTOM: f32 = INSET + FIELD + FORM_GAP;
 const WIDE: f32 = 330.;
 const SAYS: f32 = 270.;
 const ARROW: [(f32, f32); 4] = [(0., 0.), (5.4, 17.), (8.9, 9.9), (16., 6.4)];
@@ -437,7 +435,7 @@ impl Tabs {
             false => nest.origin,
             true => {
                 let view = window.viewport_size();
-                point(view.width, view.height) - pos(120., INSET + HIGH / 2.)
+                point(view.width, view.height) - pos(120., INSET + FIELD / 2.)
             }
         }
     }
@@ -616,7 +614,7 @@ impl Tabs {
             .absolute()
             .bottom(px(INSET - 3. * swell))
             .right(px(INSET - 5. * swell))
-            .h(px(HIGH + 6. * swell))
+            .h(px(FIELD + 6. * swell))
             .pl(px(14. + 5. * swell))
             .pr(px(9. + 5. * swell))
             .gap(px(10.))
@@ -718,7 +716,7 @@ impl Tabs {
             .right(px(INSET))
             .bottom(px(BOTTOM))
             .w(px(WIDE).min(view.width - px(2. * INSET)))
-            .max_h((view.height - px(BAR + INSET + BOTTOM)).max(px(HIGH)))
+            .max_h((view.height - px(BAR + INSET + BOTTOM)).max(px(FIELD)))
             .overflow_hidden()
             .accept_kept_input()
             .on_scroll(cx.listener(wheel))

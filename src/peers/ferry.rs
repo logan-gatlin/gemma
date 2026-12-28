@@ -4,8 +4,9 @@ use super::{
     book::Claim,
     clock::Offset,
     direct::{Company, Mesh},
+    key::Key,
     pump::Port,
-    wire::{Beat, Item, Origin, Owners, instant, stamp},
+    wire::{Beat, Item, Memories, Origin, Owners, Playing, instant, stamp},
 };
 use gemma::{Error, Graph, LiveGraph, Share};
 use inputs::Inputs;
@@ -15,7 +16,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 type Wake = Box<dyn Fn() + Send>;
@@ -26,8 +27,17 @@ pub struct State {
     pub run: u64,
     pub beat: Option<Beat>,
     pub offset: Offset,
+    pub keep: bool,
+    pub session: [u8; 32],
+    pub screens: BTreeSet<String>,
+    pub solo: Option<Lead>,
+    waiting: Option<Key>,
+    resume: Option<Lead>,
     pub homes: BTreeMap<String, Arc<Port>>,
     pub own: BTreeSet<String>,
+    pub returned: Memories,
+    pub receipt: Option<(String, u64)>,
+    pub staging: bool,
     pub owners: Owners,
     pub traffic: BTreeMap<u64, BTreeSet<(String, String)>>,
     pub sending: BTreeMap<String, (String, Vec<String>)>,
@@ -51,6 +61,7 @@ pub struct State {
 #[derive(Default)]
 struct Shared {
     busy: AtomicBool,
+    moving: Mutex<()>,
     state: Mutex<State>,
 }
 
@@ -71,6 +82,37 @@ impl Lead {
         let since = now.saturating_duration_since(self.anchor).as_secs_f64();
         self.origin + if self.running { since * self.rate } else { 0. }
     }
+
+    pub fn beat(&self, now: Instant) -> Beat {
+        Beat {
+            run: self.run,
+            running: self.running,
+            rate: self.rate,
+            at: self.time(now),
+            when: 0,
+        }
+    }
+
+    pub fn align(&mut self, beat: Beat, now: Instant, travel: Duration) {
+        let target = beat.at
+            + if beat.running {
+                travel.as_secs_f64() * beat.rate
+            } else {
+                0.
+            };
+        if self.run == beat.run && self.running && beat.running && self.rate == beat.rate {
+            let error = (target - self.time(now)) * 1e9;
+            self.origin += super::clock::correction(error) / 1e9;
+        } else {
+            *self = Self {
+                run: beat.run,
+                running: beat.running,
+                rate: beat.rate,
+                origin: target,
+                anchor: now,
+            };
+        }
+    }
 }
 
 impl State {
@@ -87,6 +129,9 @@ impl State {
             targets.retain(|to| owners.contains_key(to));
             self.owners.get(from) == owners.get(from) && !targets.is_empty()
         });
+        if self.follows && self.own.contains("") && !self.owners.keys().eq(owners.keys()) {
+            self.regrouped = true;
+        }
         self.owners = owners;
         self.prune();
         self.refresh();
@@ -104,7 +149,11 @@ impl State {
             return None;
         }
         let generation = *self.owners.get(&owner)?;
-        self.serial += 1;
+        self.serial = if self.serial == 0 {
+            fresh(0)
+        } else {
+            self.serial + 1
+        };
         Some(Origin {
             owner,
             generation,
@@ -194,11 +243,15 @@ impl Ferry {
         state.nudge();
     }
 
-    pub fn divide(&self, graph: &Graph, live: &LiveGraph) -> Share {
+    fn plan(&self, graph: &Graph, live: &LiveGraph) -> Share {
         let routes = live.routes();
         let mut state = self.state();
         state.regrouped = false;
         if state.follows {
+            if state.own.contains("") {
+                let elsewhere = state.owners.keys().filter(|id| !state.own.contains(*id));
+                return Share::Without(elsewhere.cloned().collect());
+            }
             return Share::Only(state.own.clone());
         }
         let independent: BTreeSet<_> = graph
@@ -214,7 +267,9 @@ impl Ferry {
             let groups: BTreeSet<_> = state
                 .homes
                 .iter()
-                .filter(|(group, home)| port.id == home.id && independent.contains(group.as_str()))
+                .filter(|(group, home)| {
+                    port.id == home.id && (group.is_empty() || independent.contains(group.as_str()))
+                })
                 .map(|(id, _)| id.clone())
                 .collect();
             all.extend(groups.iter().cloned());
@@ -245,11 +300,15 @@ impl Ferry {
             work.groups.retain(|id| !held.contains(id));
             work.nodes
                 .retain(|id| work.groups.contains(routes.owner(id)));
-            state.routes.extend(
-                work.groups
-                    .iter()
-                    .map(|group| (group.clone(), port.clone())),
-            );
+            let prior = port.planned();
+            let delay = state.staging && work.groups.contains("") && !prior.groups.contains("");
+            for group in &work.groups {
+                if delay && !prior.groups.contains(group) {
+                    all.remove(group);
+                } else {
+                    state.routes.insert(group.clone(), port.clone());
+                }
+            }
             port.run(work);
         }
         let mut owners = Owners::new();
@@ -271,6 +330,12 @@ impl Ferry {
                 .unwrap_or_else(generation);
             owners.insert(group.to_owned(), generation);
         }
+        if state.routes.contains_key("") {
+            state.staging = false;
+        }
+        let active: BTreeSet<_> = state.routes.values().map(|port| port.id).collect();
+        state.company.retain(|port, _| active.contains(port));
+        state.traffic.retain(|port, _| active.contains(port));
         state.own = local;
         state.install(owners);
         if state.homes.is_empty() && held.is_empty() {
@@ -281,6 +346,71 @@ impl Ferry {
             true => Share::Whole,
             false => Share::Without(all),
         }
+    }
+
+    pub fn cancel(&self, port: &Port) {
+        let _moving = self.0.moving.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(memories) = port.cancel() {
+            let mut state = self.state();
+            state.returned.extend(memories);
+            state.staging = state.homes.contains_key("") && !port.claim().groups.contains("");
+            self.regroup(&mut state);
+        }
+    }
+
+    pub fn divide(&self, graph: &Graph, live: &mut LiveGraph) -> Result<bool, Error> {
+        let _moving = self.0.moving.lock().unwrap_or_else(PoisonError::into_inner);
+        let share = self.plan(graph, live);
+        let (root, mut returned, receipt) = {
+            let mut state = self.state();
+            if state.follows {
+                drop(state);
+                return live.share(share, graph);
+            }
+            (
+                state.routes.get("").cloned(),
+                std::mem::take(&mut state.returned),
+                state.receipt.take(),
+            )
+        };
+        returned.retain(|node, _| live.interfaces().contains_key(node));
+        let mut memories = Memories::default();
+        if let Some(port) = &root {
+            let claim = port.wants();
+            let moved = claim
+                .nodes
+                .iter()
+                .filter(|id| live.runs(id))
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            if !moved.is_empty() {
+                memories = live.memories(&moved)?;
+                live.pass_notes(&memories)?;
+            }
+            for id in claim.nodes {
+                if let Some(memory) = returned.remove(&id) {
+                    memories.insert(id, memory);
+                }
+            }
+        }
+        let moved = live.share(share, graph)?;
+        if let Some(port) = root {
+            port.save(memories);
+        }
+        returned.retain(|node, _| live.runs(node));
+        live.recall(&returned)?;
+        if let Some((project, number)) = receipt {
+            let _ = super::book::Book::change(|book| {
+                if book
+                    .returned
+                    .get(&project)
+                    .is_some_and(|v| v.version.number == number)
+                {
+                    book.returned.remove(&project);
+                }
+            });
+        }
+        Ok(moved)
     }
 
     pub fn downstream(&self, groups: &BTreeSet<String>) -> BTreeMap<String, BTreeMap<String, u8>> {
@@ -452,7 +582,7 @@ impl Ferry {
                 continue;
             }
             if let Some(groups) = source {
-                if !groups.contains(owner) || item.listens() {
+                if !groups.contains(owner) || item.listens() && !state.keep {
                     continue;
                 }
             } else if !state.follows {
@@ -528,7 +658,7 @@ impl Ferry {
             return;
         }
         let mut state = self.state();
-        if state.follows {
+        if state.follows || state.waiting.is_some() || state.resume.is_some() {
             return;
         }
         if state.run == 0 {
@@ -595,9 +725,75 @@ impl Ferry {
         self.0.busy.store(false, Ordering::Relaxed);
     }
 
-    pub fn lead(&self) -> Option<Lead> {
+    pub fn reconnect(&self, key: Option<Key>) {
+        let mut state = self.state();
+        state.waiting = key;
+        if key.is_some() {
+            state.beat = None;
+        }
+        state.resume = None;
+    }
+
+    pub fn welcome(&self, key: Key, playing: Option<&Playing>, travel: Duration) {
+        let mut state = self.state();
+        if state.waiting != Some(key) {
+            return;
+        }
+        state.waiting = None;
+        if let Some(playing) = playing {
+            for (group, serial) in &mut state.owners {
+                if let Some(prior) = playing.owners.get(group) {
+                    *serial = *prior;
+                }
+            }
+            let beat = playing.beat;
+            state.run = beat.run;
+            state.resume = Some(Lead {
+                run: beat.run,
+                running: beat.running,
+                rate: beat.rate,
+                origin: beat.at,
+                anchor: Instant::now() - travel,
+            });
+        }
+        state.refresh();
+    }
+
+    pub fn resume(&self) -> Option<Lead> {
+        self.state().resume.take()
+    }
+
+    pub fn detach(&self) {
+        let mut state = self.state();
+        if let Some(lead) = Self::clock(&state) {
+            state.solo = Some(lead);
+            state.beat = None;
+        }
+        state.offset.anew();
+    }
+
+    pub fn playing(&self) -> Option<Box<Playing>> {
         let state = self.state();
-        let (beat, offset) = (state.beat?, state.offset.get()?);
+        if !state.keep {
+            return None;
+        }
+        let lead = Self::clock(&state)?;
+        Some(Box::new(Playing {
+            beat: lead.beat(Instant::now()),
+            owners: state.owners.clone(),
+            session: state.session,
+            screens: state.screens.clone(),
+        }))
+    }
+
+    pub fn lead(&self) -> Option<Lead> {
+        Self::clock(&self.state())
+    }
+
+    fn clock(state: &State) -> Option<Lead> {
+        let (Some(beat), Some(offset)) = (state.beat, state.offset.get()) else {
+            return state.solo;
+        };
         Some(Lead {
             run: beat.run,
             running: beat.running,
@@ -622,6 +818,67 @@ fn fresh(last: u64) -> u64 {
 }
 
 pub fn generation() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    static NEXT: std::sync::LazyLock<std::sync::atomic::AtomicU64> =
+        std::sync::LazyLock::new(|| std::sync::atomic::AtomicU64::new(fresh(0)));
     NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_editor_clock_cannot_move_the_show_until_it_sends_its_beat() {
+        let ferry = Ferry::default();
+        ferry.hold(Arc::default());
+        ferry.state().offset.hear(0, 250_000_000, 0);
+        let beat = Beat {
+            run: 81,
+            running: true,
+            rate: 2.,
+            at: 8.,
+            when: stamp(Instant::now()) + 250_000_000,
+        };
+        ferry.beat(beat);
+        let first = ferry.lead().unwrap();
+        ferry.detach();
+        ferry.state().offset.hear(0, 1_000_000_000, 0);
+        let at = first.anchor + Duration::from_secs(5);
+        assert_eq!(ferry.lead().unwrap().time(at), 18.);
+        ferry.beat(Beat {
+            running: false,
+            at: 22.,
+            ..beat
+        });
+        assert_eq!(ferry.lead().unwrap().time(at), 22.);
+    }
+
+    #[test]
+    fn only_the_keeper_can_set_the_clock_when_the_project_reopens() {
+        let ferry = Ferry::default();
+        ferry.reconnect(Some(Key([1; 32])));
+        ferry.assign(BTreeMap::from([(String::new(), Arc::default())]), vec![]);
+        let beat = Beat {
+            run: 42,
+            at: 19.,
+            running: false,
+            rate: 1.,
+            when: 0,
+        };
+        let playing = Playing {
+            beat,
+            session: [3; 32],
+            owners: Owners::new(),
+            screens: Default::default(),
+        };
+        ferry.welcome(Key([2; 32]), Some(&playing), Duration::ZERO);
+        ferry.tell(true, 1., 0., Instant::now());
+        assert!(ferry.state().beat.is_none());
+        assert!(ferry.resume().is_none());
+        ferry.welcome(Key([1; 32]), Some(&playing), Duration::ZERO);
+        let resume = ferry.resume().unwrap();
+        assert_eq!(resume.time(Instant::now()), 19.);
+        assert_eq!(resume.run, 42);
+        assert!(ferry.resume().is_none());
+    }
 }

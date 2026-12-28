@@ -4,7 +4,7 @@ use super::{
     book::Claim,
     ferry::Ferry,
     pace::Flow,
-    wire::{COUNT, GOOD, HEARD, Item, LARGEST, PICTURES, SOUNDS, STOP, VALUES, receive, send},
+    wire::{COUNT, GOOD, HEARD, Item, LARGEST, Memories, PICTURES, SOUNDS, VALUES, receive, send},
 };
 use futures::{TryStreamExt as _, stream};
 use quinn::{Connection, RecvStream};
@@ -101,13 +101,15 @@ struct Work {
     ticket: u64,
     wanted: Claim,
     given: Claim,
+    reserved: Option<Claim>,
+    memories: Memories,
+    waiting: bool,
 }
 
 pub struct Port {
     pub id: u64,
     pub told: Bell,
     pub release: Bell,
-    pub stop: Bell,
     values: Bell,
     pictures: Bell,
     sounds: Bell,
@@ -135,7 +137,6 @@ impl Default for Port {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             told: Bell::default(),
             release: Bell::default(),
-            stop: Bell::default(),
             values: Bell::default(),
             pictures: Bell::default(),
             sounds: Bell::default(),
@@ -156,6 +157,25 @@ impl Port {
             work.wanted = next;
             work.ticket += 1;
             self.told.ring();
+        }
+    }
+
+    pub fn save(&self, memories: Memories) {
+        let mut work = lock(&self.work);
+        work.memories.extend(memories);
+        if std::mem::take(&mut work.waiting) {
+            self.told.ring();
+        }
+    }
+
+    pub fn waiting(&self) -> bool {
+        lock(&self.work).waiting
+    }
+
+    pub fn applied(&self, ticket: u64) {
+        let mut work = lock(&self.work);
+        if work.ticket == ticket {
+            work.memories.clear();
         }
     }
 
@@ -181,7 +201,37 @@ impl Port {
     }
 
     pub fn remember(&self, claim: Claim) {
-        lock(&self.work).given = claim;
+        let mut work = lock(&self.work);
+        work.given = claim;
+        work.reserved = None;
+        work.memories.clear();
+        work.waiting = false;
+    }
+
+    pub fn planned(&self) -> Claim {
+        let work = lock(&self.work);
+        work.reserved.as_ref().unwrap_or(&work.given).clone()
+    }
+
+    pub fn cancel(&self) -> Option<Memories> {
+        let mut work = lock(&self.work);
+        work.reserved.take()?;
+        work.waiting = false;
+        Some(std::mem::take(&mut work.memories))
+    }
+
+    pub fn commit(
+        &self,
+        ticket: u64,
+        save: impl FnOnce(&Claim, &Memories) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut work = lock(&self.work);
+        if work.ticket != ticket || work.waiting || work.reserved.as_ref() != Some(&work.wanted) {
+            return Err("The show changed during the move.".into());
+        }
+        save(&work.wanted, &work.memories)?;
+        work.given = work.reserved.take().unwrap();
+        Ok(())
     }
 
     pub fn releasing(&self) -> bool {
@@ -194,7 +244,11 @@ impl Port {
         if work.ticket != ticket || !work.wanted.covers(&work.given) {
             return false;
         }
-        work.given = work.wanted.clone();
+        if let Some(claim) = &work.reserved {
+            return *claim == work.wanted;
+        }
+        work.waiting = work.wanted.groups.contains("") && !work.given.groups.contains("");
+        work.reserved = Some(work.wanted.clone());
         true
     }
 
@@ -369,10 +423,6 @@ impl Port {
                 Err(_) => return Err(()),
             }
             match kind[0] {
-                STOP => {
-                    self.stop.ring();
-                    return future::pending().await;
-                }
                 GOOD => return goods(stream).await.ok_or(()),
                 VALUES if !values.swap(true, Ordering::Relaxed) => (),
                 SOUNDS if !sounds.swap(true, Ordering::Relaxed) => (),

@@ -358,7 +358,7 @@ mod tests {
             json!({"color0": 3, "color1": 1}),
         );
         doc.open_input(port("mix-3", "color")).unwrap();
-        let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
+        let group = doc.group(&["mix-3".into(), next.clone()], &[], 0).unwrap();
         let before = (wires(&doc), doc.graph.groups.clone());
         assert!(!node(&doc, "mix-3").open.is_empty());
         doc.reset(&["mix-3".into(), next]).unwrap();
@@ -401,7 +401,7 @@ mod tests {
         let (mut doc, red, _) = mixes().await;
         let next = doc.add("mix").unwrap();
         link(&mut doc, ("mix-3", "mixed"), (&next, "color"));
-        let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
+        let group = doc.group(&["mix-3".into(), next.clone()], &[], 0).unwrap();
         let ids = wear(&mut doc, &red);
         assert_eq!(ids["mix-3"], "mix-3");
         let new = ids["color-2"].clone();
@@ -532,7 +532,7 @@ mod tests {
         link(&mut other, ("color-1", "color"), (&shade, "color"));
         link(&mut other, ("color-2", "color"), (&shade, "color"));
         let group = other
-            .group(&["color-1".into(), "color-2".into(), shade], &[])
+            .group(&["color-1".into(), "color-2".into(), shade], &[], 0)
             .unwrap();
         let mean = other.graph.group(&group).unwrap().outputs[0].clone();
         other

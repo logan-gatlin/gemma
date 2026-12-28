@@ -52,6 +52,7 @@ pub struct Primitive {
     pub press: Option<Press>,
     #[serde(rename = "rightPress")]
     pub right_press: Option<Press>,
+    pub scroll: Option<Press>,
     pub drag: Option<Drag>,
     pub turn: Option<f32>,
     pub edit: Option<Edit>,

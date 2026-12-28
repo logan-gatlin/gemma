@@ -158,8 +158,10 @@ impl Editor {
         let Some(known) = self.channels().map(|list| self.known_channels(list, cx)) else {
             return;
         };
-        if let Some(list) = self.channels_mut() {
-            list.turn(known, window, cx);
+        if let Some(popup) = self.plain_popup_mut()
+            && let popup::Face::Channels(list) = &mut popup.face
+        {
+            list.turn(known, popup.at, window, cx);
         }
         if new.is_some() {
             self.open_channel(new.as_deref(), cx);
@@ -234,7 +236,7 @@ impl Editor {
             row()
                 .size(px(CELL))
                 .justify_center()
-                .rounded(px(CORNER))
+                .rounded(px(CONTROL_RADIUS))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(CREASE)))
                 .child(if chosen {
@@ -265,9 +267,9 @@ impl Editor {
             row()
                 .flex_none()
                 .h(px(PRESS))
-                .px(px(10.))
-                .gap(px(6.))
-                .rounded_full()
+                .px(px(FORM_GAP))
+                .gap(px(SMALL_GAP))
+                .rounded(px(kit::CONTROL_RADIUS))
                 .bg(rgb(if on { INK } else { CREASE }))
                 .text_color(rgb(if on { CREAM } else { INK }))
                 .cursor_pointer()
@@ -288,7 +290,7 @@ impl Editor {
             .flex()
             .flex_none()
             .flex_wrap()
-            .gap(px(5.))
+            .gap(px(SMALL_GAP))
             .children(chips)
     }
 
@@ -297,9 +299,9 @@ impl Editor {
         row()
             .flex_none()
             .h(px(END))
-            .px(px(10.))
-            .gap(px(12.))
-            .rounded(px(CORNER))
+            .px(px(FORM_GAP))
+            .gap(px(PAD))
+            .rounded(px(CONTROL_RADIUS))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(CREASE)))
             .child(symbol(sign, px(15.), INK))
@@ -335,9 +337,9 @@ impl Editor {
             row()
                 .flex_none()
                 .h(px(END))
-                .px(px(10.))
-                .gap(px(12.))
-                .rounded(px(CORNER))
+                .px(px(FORM_GAP))
+                .gap(px(PAD))
+                .rounded(px(CONTROL_RADIUS))
                 .cursor_pointer()
                 .text_color(rgb(FADED))
                 .hover(|s| s.bg(rgb(CREASE)))
@@ -396,14 +398,14 @@ impl Editor {
         let words = column()
             .flex_1()
             .min_w_0()
-            .gap(px(8.))
+            .gap(px(SPACE))
             .child(name)
             .child(about);
         let head = row().flex_none().gap(px(18.)).child(face).child(words);
         let error = self.wished_name(&open.draft).err();
         let page = column()
-            .p(px(16.))
-            .gap(px(14.))
+            .p(px(INSET))
+            .gap(px(INSET))
             .child(head)
             .children(error.map(|text| warning(text).flex_none()));
         if open.icons {
@@ -425,7 +427,7 @@ impl Editor {
         let others: Vec<_> = others.collect();
         let category = column()
             .flex_none()
-            .gap(px(4.))
+            .gap(px(TIGHT))
             .child(open.shown(Blank::Category, "Category", cx))
             .when(!others.is_empty(), |s| {
                 s.child(div().flex().flex_wrap().children(others))
@@ -458,13 +460,13 @@ impl Editor {
         let owned = snapshot.declared_channel(id).is_some();
         let wire = wired.then(|| act("Use cables instead", Radio::Wire, cx));
         let remove = owned.then(|| act("Remove channel", Radio::Drop, cx));
-        let foot = row().flex_none().justify_between();
+        let foot = row().flex_none().flex_wrap().justify_between();
         let foot = foot.child(div().children(wire)).children(remove);
         let rest = column()
             .id("details")
             .flex_1()
             .min_h_0()
-            .gap(px(14.))
+            .gap(px(INSET))
             .overflow_y_scroll()
             .track_scroll(&open.scroll)
             .child(self.freights(told, cx))

@@ -1459,13 +1459,13 @@ export default (api: Surroundings) => {
           return { value, kind: kind?.type === "vector" && kind.length === count ? kind : { type: "array", items: saidKind(step, key, side === "outputs") } as Kind };
         };
         const lines = editorUi && (step.doors.length || wish) ? apart(frame, () => step.doors.flatMap((port, i) => {
-          const output = port.startsWith(">"), key = output ? port.slice(1) : port;
+          const output = port.startsWith(">"), key = output ? port.slice(1) || outputNames[0] : port;
           if (!Object.hasOwn(output ? outputs : shapes, key)) return [];
           const many = () => manyOf(output ? "outputs" : "inputs", key), line = output ? toolkit.showing(key, one(key), many) : toolkit.lineIn(made, key, many);
           if (!line) return [];
           const { plain = false, ...surface } = line, copy = snapshot(surface, "display", false, was?.lines?.[i]?.surface);
           openEdits(copy.root);
-          return [{ port: plain ? "=" + key : port, surface: copy }];
+          return [{ port: plain ? "=" + key : output ? ">" + key : port, surface: copy }];
         }).concat(wish ? [{ port: wish.port, surface: snapshot(wish.make(), "display", false, was?.lines?.[step.doors.length]?.surface) }] : [])) : undefined;
         if (surface) collectElement(surface.root);
         const limits: Record<string, object> | undefined = asked?.guest ? Object.create(null) : undefined;

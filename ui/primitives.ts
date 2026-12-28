@@ -6,7 +6,7 @@ interface Edited {
   readonly text?: unknown; readonly unit?: string; readonly rules?: Measure;
 }
 interface Area { readonly at?: Vector2; readonly size: Vector2; readonly d?: string; readonly reach?: number; readonly filled?: boolean }
-type Way = "press" | "rightPress" | "drag";
+type Way = "press" | "rightPress" | "drag" | "scroll";
 interface Data {
   id?: string;
   style?: Style;
@@ -24,6 +24,7 @@ interface Data {
   block?: Area;
   press?: Act;
   rightPress?: Act;
+  scroll?: Act;
   drag?: Act;
   turn?: number;
   edit?: Edited;
@@ -234,6 +235,9 @@ class Element implements Box {
   }
   onRightPress(action: Sets) {
     return this.#answers("rightPress", action);
+  }
+  [Symbol.for("gemma.scroll")](action: Sets) {
+    return this.#answers("scroll", action);
   }
   onDrag(action: Press | Sets | Off, { follows }: { readonly follows?: boolean } = {}) {
     if (!action) return this.locked();

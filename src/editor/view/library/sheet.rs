@@ -1,6 +1,6 @@
 use super::{
-    board::{edge, square, write},
-    plan::{Grid, Text, UNDER},
+    board::{band, edge, square, title_line, write},
+    plan::{Grid, UNDER},
     *,
 };
 use crate::editor::{
@@ -11,15 +11,10 @@ use crate::editor::{
 use gemma::{Interface, Role, Shape};
 use std::ops::Range;
 
-const EDGE: f32 = 2.;
 const AHEAD: f32 = 0.5;
 const NEAR: f32 = 40.;
-const MARGIN: f32 = 24.;
-const RULE: u32 = 0xd9c9a8;
-const LILAC: u32 = 0xb79bff;
-const WORDY: f32 = 640.;
+const CANVAS: &str = "On the canvas";
 const PORT: f32 = 16.;
-const WELL: u32 = 0x1b222c;
 
 const PORTS: &str = "Ports";
 const TROUBLE: &str = "Trouble";
@@ -27,47 +22,31 @@ const READY: &str = "Ready-made";
 const CHANNELS: &str = "Channels";
 const SIMILAR: &str = "Similar";
 
-const fn text(size: f32, line: f32) -> Text {
-    Text { size, line }
-}
-
-struct Leaf {
-    edge: f32,
-    top: f32,
-    words: f32,
-    room: f32,
-}
-
-fn leaf(space: &Space) -> Leaf {
-    let (edge, gap) = if space.small() {
-        (28., 36.)
-    } else if space.large() {
-        (64., 96.)
-    } else {
-        (44., 64.)
-    };
-    let top = if space.small() { 24. } else { 36. };
-    let tall = (space.height * 0.74 - top) * 1.5;
-    let room = (space.width * 0.6).min(tall).max(space.width * 0.42);
-    let words = (space.width - room - 2. * edge - gap).clamp(80., WORDY);
-    Leaf {
-        edge,
-        top,
-        words,
-        room,
-    }
-}
-
 struct Spread {
     preview: f32,
     margin: f32,
     width: f32,
 }
 
+pub(super) fn stacked(space: &Space) -> bool {
+    space.width < 660. || space.height < 360.
+}
+
 fn spread(space: &Space) -> Spread {
-    let preview = (space.width * 0.39).round();
-    let margin = (space.width * 0.03).round().clamp(16., 60.);
-    let width = (space.width - preview - 2. * margin).max(1.);
+    let margin = if space.small() {
+        INSET
+    } else if space.large() {
+        PAGE_MARGIN
+    } else {
+        SECTION
+    };
+    let wide = space.width.min(2160.);
+    let preview = if stacked(space) {
+        0.
+    } else {
+        (wide * 0.4).round()
+    };
+    let width = (wide - preview - 2. * margin).max(1.);
     Spread {
         preview,
         margin,
@@ -75,28 +54,33 @@ fn spread(space: &Space) -> Spread {
     }
 }
 
+fn package_width(space: &Space) -> f32 {
+    (space.width - 2. * spread(space).margin).max(1.)
+}
+
 pub(super) fn hero(space: &Space) -> gpui::Size<Pixels> {
-    let preview = spread(space).preview;
-    let width = (preview - 2. * MARGIN).min(space.height * 0.59).max(1.);
+    let Spread {
+        preview, margin, ..
+    } = spread(space);
+    let (preview, tall) = if preview == 0. {
+        (space.width - 2. * margin, 300.)
+    } else {
+        (preview, (space.height - 128.).max(1.) * 0.72)
+    };
+    let width = (preview - 2. * margin).min(tall).max(1.);
     let scale = space.pixels.max(0.1);
     let width = (width * scale).floor();
     let height = (width * 2. / 3.).round();
     size(px(width / scale), px(height / scale))
 }
 
-fn slab(words: &str, size: f32) -> Div {
-    told(words, text(size, size * 1.24))
-        .font_family(fonts::SLAB)
-        .font_weight(fonts::NAME)
-}
-
 fn saying(space: &Space) -> Text {
     if space.small() {
-        text(17., 25.)
+        Text::BODY
     } else if space.large() {
-        text(22., 32.)
+        Text::LARGE_LEAD
     } else {
-        text(19., 28.)
+        Text::LEAD
     }
 }
 
@@ -130,11 +114,11 @@ fn circle(color: u32, size: f32) -> Div {
         .rounded_full()
         .border(px(size * 0.2))
         .border_color(rgb(color))
-        .bg(rgb(WELL))
+        .bg(rgb(palette::SOCKET))
 }
 
 fn tone(ring: Ring) -> u32 {
-    ring.color().unwrap_or(0x8b97a3)
+    ring.color().unwrap_or(palette::OPTIONAL)
 }
 
 struct Port {
@@ -209,7 +193,11 @@ pub fn facts(library: &Library, labels: &stock::Labels) -> serde_json::Value {
 }
 
 fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
-    let size = if large { 17. } else { 15. };
+    let size = if large {
+        Text::LEAD.size
+    } else {
+        Text::BODY.size
+    };
     let line = size + 7.;
     let labels = (width * 0.39).min(320.);
     let entry = |port: Port| {
@@ -221,7 +209,7 @@ fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
         });
         let label = row()
             .items_start()
-            .gap(px(10.))
+            .gap(px(FORM_GAP))
             .child(circle(port.color, PORT).mt(px((line - PORT) / 2.)))
             .child(
                 row()
@@ -246,12 +234,12 @@ fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
         } else {
             row()
                 .items_start()
-                .gap(px(16.))
+                .gap(px(INSET))
                 .child(label.w(px(labels)).flex_none())
         };
         entry
             .flex_none()
-            .py(px(10.))
+            .py(px(FORM_GAP))
             .border_b_1()
             .border_color(rgb(RULE))
             .children(description)
@@ -273,14 +261,17 @@ fn legend(interface: &Interface, saved: bool) -> Div {
     });
     let entry = |(role, words): (Role, &str)| {
         let color = tone(Ring::input(role, false));
-        let words = told(words, text(13., 18.));
-        row().gap(px(6.)).child(circle(color, 12.)).child(words)
+        let words = told(words, Text::CAPTION);
+        row()
+            .gap(px(SMALL_GAP))
+            .child(circle(color, 12.))
+            .child(words)
     };
     row()
         .flex_wrap()
-        .gap_x(px(18.))
+        .gap_x(px(INSET))
         .gap_y(px(4.))
-        .mt(px(10.))
+        .mt(px(FORM_GAP))
         .text_color(rgb(FADED))
         .children(roles.into_iter().map(entry))
 }
@@ -340,10 +331,9 @@ impl Editor {
         self.showroom.leaf.set_offset(pos(0., -offset));
         self.showroom.leafed = offset;
         let page = self.showroom.read.clone();
-        let node = matches!(page, Page::Node(_));
         let left = self.showroom.pages.sheet;
         let turned = self.showroom.turned.at(now);
-        let side = div().absolute().top_0().bottom_0().w(px(EDGE)).bg(rgb(INK));
+
         let sheet = div()
             .absolute()
             .top(px(BAR))
@@ -352,11 +342,8 @@ impl Editor {
             .w(px(space.width))
             .bg(rgb(CREAM))
             .text_color(rgb(INK))
-            .child(if node {
-                side.right_full()
-            } else {
-                side.left_full()
-            });
+            .flex()
+            .justify_center();
         if let Page::Node(key) = &page
             && let Some(item) = self.item(key)
         {
@@ -371,46 +358,63 @@ impl Editor {
         if let Some(gone) = self.showroom.gone.clone() {
             return self.frozen(gone, left, left);
         }
-        let Leaf {
-            edge,
-            top,
-            words,
-            room,
-        } = leaf(&space);
         let inner = matches!(page, Page::Package(_));
-        let (words_on, content) = match page {
-            Page::Package(name) => self.package_page(&name, cx),
-            Page::Packages => self.package_list(cx),
-            _ => (div(), div()),
+        let (name, face, actions, content) = match page {
+            Page::Package(name) => {
+                let (actions, content) = self.package_page(&name, cx);
+                (self.package_name(&name), tint(&name), actions, content)
+            }
+            Page::Packages => {
+                let (actions, content) = self.package_list(cx);
+                ("Packages".into(), None, actions, content)
+            }
+            _ => return sheet,
         };
-        let most = f32::from(self.showroom.leaf.max_offset().y);
-        let body = div()
+        let nav = row()
+            .justify_between()
+            .child(self.back_button(inner, cx))
+            .child(actions);
+        let header = self.page_heading(nav, &name, face);
+        let body = self.article(header, content, package_width(&space));
+        sheet.child(passage::fading(body, turned))
+    }
+
+    fn page_heading(&self, nav: Div, name: &str, face: Option<u32>) -> (Div, Div) {
+        let space = &self.showroom.space;
+        let title = band(name, face.unwrap_or(CREASE), space.title());
+        (nav, title)
+    }
+
+    fn article(&self, (header, title): (Div, Div), page: Div, width: f32) -> Div {
+        let room = &self.showroom;
+        let margin = spread(&room.space).margin;
+        let most = f32::from(room.leaf.max_offset().y);
+        let article = div()
             .id("library-sheet")
             .absolute()
-            .top_0()
-            .bottom_0()
-            .right_0()
-            .w(px(room + 2. * edge))
-            .px(px(edge))
+            .inset_0()
+            .px(px(margin))
             .overflow_hidden()
-            .track_scroll(&self.showroom.leaf)
-            .child(passage::fading(
-                content.flex_none().pt(px(top)).pb(px(64.)),
-                turned,
-            ));
-        let left = column()
-            .absolute()
-            .top(px(top - 4.))
-            .bottom(px(top))
-            .left(px(edge))
-            .w(px(words))
-            .overflow_hidden()
-            .child(self.back_button(inner, cx))
-            .child(passage::fading(words_on.flex_1().min_h_0(), turned));
-        sheet
-            .child(left)
-            .child(body)
-            .children(self.showroom.travel.bar(most))
+            .track_scroll(&room.leaf)
+            .child(
+                column()
+                    .pt(px(INSET))
+                    .child(title.flex_none())
+                    .child(page.flex_none().pt(px(PAD)).pb(px(margin))),
+            );
+        column()
+            .h_full()
+            .w(px(width + 2. * margin))
+            .min_w_0()
+            .child(header.flex_none().mx(px(margin)).pt(px(margin)))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(article)
+                    .children(room.travel.bar(most)),
+            )
     }
 
     fn frozen(&self, kept: Rc<gpui::FrozenPaint>, x: f32, left: f32) -> Div {
@@ -430,24 +434,19 @@ impl Editor {
 
     fn back_button(&self, inner: bool, cx: &Context<Self>) -> Div {
         let text = if inner { "Packages" } else { "Library" };
-        let dot = row()
-            .flex_none()
-            .justify_center()
-            .size(px(38.))
-            .rounded_full()
-            .bg(rgb(INK))
-            .child(symbol("back.svg", px(18.), CREAM).mr(px(2.)));
         row()
             .flex_none()
-            .self_start()
-            .pr(px(18.))
-            .gap(px(11.))
-            .rounded_full()
+            .h(px(palette::FIELD))
+            .px(px(PAD))
+            .gap(px(SPACE))
+            .rounded(px(CONTROL_RADIUS))
             .text_color(rgb(INK))
+            .bg(rgb(IVORY))
+            .child(outline(CONTROL_RADIUS, RULE))
             .hover(|s| s.bg(rgb(CREASE)))
             .cursor_pointer()
-            .child(dot)
-            .child(bold(text, 16.))
+            .child(symbol("back.svg", px(16.), INK))
+            .child(bold(text, palette::HEADING))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -459,38 +458,14 @@ impl Editor {
             )
     }
 
-    pub(super) fn page_title(&self, name: &str) -> Div {
-        let space = &self.showroom.space;
-        let wish = if space.small() {
-            44.
-        } else if space.large() {
-            84.
-        } else {
-            64.
-        };
-        let mut font = gpui::font(fonts::TITLE);
-        font.weight = FontWeight::BOLD;
-        let words = name.split_whitespace();
-        let widths = words.map(|word| f32::from(self.typography.line(word, wish, font.clone())));
-        let widest = widths.fold(1., f32::max);
-        let size = wish * (leaf(space).words / (widest * 1.02)).clamp(0.4, 1.);
-        let top = if space.small() { 26. } else { 44. };
-        write(name, text(size, size * 1.12)).flex_none().pt(px(top))
-    }
-
-    pub(super) fn page_words(&self, words: impl Into<String>) -> Div {
-        told(words, saying(&self.showroom.space))
-            .flex_none()
-            .pt(px(14.))
-    }
-
-    fn home_chip(&self, item: &Item, cx: &Context<Self>) -> Div {
+    fn node_heading(&self, item: &Item, cx: &Context<Self>) -> (Div, Div) {
         let project = &self.worker.snapshot.project;
         let node = self.worker.library.get(&item.kind);
         let package = node
             .map(|node| split(&node.stem).0)
             .or_else(|| item.ware.as_ref()?.saved.package.as_deref())
             .unwrap_or(SHELF);
+        let face = tint(package);
         let base = node.filter(|node| item.ware.is_some() && node.listed);
         let name = match base {
             Some(node) => node.metadata.name.clone(),
@@ -499,41 +474,38 @@ impl Editor {
         };
         let (package, kind) = (package.to_owned(), item.kind.clone());
         let to_node = base.is_some();
-        row()
-            .h(px(38.))
+        let chip = row()
+            .h(px(palette::FIELD))
             .min_w_0()
-            .px(px(12.))
-            .gap(px(8.))
-            .rounded(px(7.))
+            .px(px(PAD))
+            .gap(px(SPACE))
+            .rounded(px(CONTROL_RADIUS))
             .text_color(rgb(FADED))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
             .child(square(tint(&package), FADED))
-            .child(one_line(bold(name, 14.5)))
+            .child(one_line(bold(name, palette::HEADING)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.focus_search(window, cx);
-                    if !to_node && !this.showroom.plan.has(&package) {
-                        this.clear_search(window, cx);
-                        this.restock(cx);
-                    }
-                    let room = &mut this.showroom;
                     if to_node {
-                        room.turn_to(Page::Node(kind.clone()));
+                        this.focus_search(window, cx);
+                        this.showroom.turn_to(Page::Node(kind.clone()));
+                        this.redraw(cx);
                     } else {
-                        if let Some(top) = room.plan.start(&package) {
-                            room.scroll.rest(top.min(room.most()));
-                        }
-                        room.told = false;
+                        this.jump_to_package(&package, window, cx);
                     }
-                    this.redraw(cx);
                 }),
-            )
+            );
+        let nav = row()
+            .child(self.back_button(false, cx))
+            .child(row().flex_1().min_w_0().child(chip))
+            .child(self.act(item, cx));
+        self.page_heading(nav, &item.name, face)
     }
 
-    fn mark(&self, on: On, key: &str) -> gpui::Canvas<()> {
+    pub(super) fn mark(&self, on: On, key: &str) -> gpui::Canvas<()> {
         let (drawn, spot) = (self.showroom.drawn.clone(), (on, key.into()));
         let note = move |bounds, _: &mut Window, _: &mut App| {
             drawn.borrow_mut().insert(spot.clone(), bounds);
@@ -541,23 +513,38 @@ impl Editor {
         canvas(note, |_, (), _, _| {}).absolute().size_full()
     }
 
+    fn section_title(&self, name: &str) -> Div {
+        row()
+            .flex_none()
+            .gap(px(INSET))
+            .child(title_line(name, self.showroom.space.row()))
+            .child(div().flex_1().h(px(1.)).bg(rgb(RULE)))
+    }
+
     pub(super) fn block(&self, name: &str) -> Div {
-        let part = self.mark(On::Part, name);
         column()
             .relative()
-            .mt(px(56.))
-            .child(part)
-            .child(write(name, text(24., 32.)).mb(px(18.)))
+            .flex_none()
+            .mt(px(SECTION))
+            .gap(px(PAD))
+            .child(self.mark(On::Part, name))
+            .child(self.section_title(name))
     }
 
     fn preview(&mut self, item: &Item, parts: Vec<&'static str>, cx: &mut Context<Self>) -> Div {
         let space = self.showroom.space;
-        let width = spread(&space).preview;
-        let has_demo = self.demo_of(item).is_some();
+        let Spread {
+            preview, margin, ..
+        } = spread(&space);
         let extent = hero(&space);
-        let links = parts.len() > 1 && self.showroom.leaf.max_offset().y > px(0.);
-        let bottom = if links { 60. } else { MARGIN };
-        let picture = has_demo
+        let stacked = preview == 0.;
+        let preview = if stacked {
+            spread(&space).width
+        } else {
+            preview
+        };
+        let links = !stacked && parts.len() > 1 && self.showroom.leaf.max_offset().y > px(0.);
+        let picture = self.demo_of(item).is_some()
             || item
                 .ware
                 .as_ref()
@@ -565,99 +552,60 @@ impl Editor {
         let demo = picture.then(|| {
             let spot = (On::Hero, item.key.clone());
             self.demo_picture(&spot, item, extent, cx)
-                .absolute()
-                .left(px((width - f32::from(extent.width)) / 2.))
-                .bottom(px(bottom))
-                .rounded(px(ROUND))
+                .rounded(px(SHEET_RADIUS))
                 .cursor_grab()
                 .child(self.mark(On::Hero, &item.key))
-                .child(edge(INK).border_1())
+                .child(edge(RULE))
         });
-        let across = px(width);
-        let down = space.height
-            - bottom
-            - if picture {
-                f32::from(extent.height)
-            } else {
-                0.
-            };
-        let room = size(across, px(down.max(1.)));
-        let card = self.stand((On::Card, item), room, MARGIN, cx);
+        let top = if picture {
+            margin + f32::from(extent.height) + margin
+        } else {
+            margin
+        };
+        let above = top + space.row().line;
+        let bottom = if parts.len() > 1 { 56. } else { margin };
+        let height = if stacked { above + 240. } else { space.height };
+        let room = size(px(preview), px((height - above - bottom).max(1.)));
+        let card = self.stand((On::Card, item), room, margin.min(space.height * 0.03), cx);
         let card = card.map(|(node, bounds)| {
             let hit = cards::place(div(), bounds)
                 .cursor_grab()
                 .child(self.mark(On::Card, &item.key));
             div()
                 .absolute()
-                .top_0()
-                .w(across)
+                .top(px(above))
+                .w_full()
                 .h(room.height)
                 .child(node)
                 .child(hit)
         });
-        div()
+        column()
             .relative()
-            .h_full()
-            .w(across)
+            .h(px(height))
+            .w(px(preview))
             .flex_none()
             .overflow_hidden()
-            .bg(rgb(INSIDE))
-            .child(paper::scrap())
-            .child(div().absolute().left_0().h_full().w(px(EDGE)).bg(rgb(INK)))
-            .child(
-                div()
-                    .absolute()
-                    .size_full()
-                    .children(card)
-                    .children(demo)
-                    .when(links, |s| s.child(self.contents(parts, cx))),
-            )
-    }
-
-    fn node_heading(&self, item: &Item, width: f32, cx: &Context<Self>) -> Div {
-        let mut font = gpui::font(fonts::SLAB);
-        font.weight = fonts::NAME;
-        let wish = (width / 15.).clamp(32., 58.);
-        let widest = item
-            .name
-            .split_whitespace()
-            .map(|word| f32::from(self.typography.line(word, wish, font.clone())))
-            .fold(1., f32::max);
-        let size = (wish * width / (widest * 1.02)).clamp(20., wish);
-        let name = item.name.split_whitespace().collect::<Vec<_>>().join(" ");
-        let lines = (self.showroom.space.height * 0.3 / (size * 1.24)).max(1.) as usize;
-        let navigation = row()
-            .flex_none()
-            .child(self.back_button(false, cx).self_center())
-            .child(div().w(px(1.)).h(px(18.)).bg(rgb(RULE)))
-            .child(row().flex_1().min_w_0().child(self.home_chip(item, cx)))
-            .child(self.act(item, cx));
-        column()
-            .flex_none()
-            .gap(px(6.))
-            .child(navigation)
-            .child(slab(&name, size).line_clamp(lines))
-    }
-
-    fn node_section(&self, name: &'static str) -> Div {
-        let section = self.mark(On::Part, name);
-        let heading = row()
-            .gap(px(16.))
-            .child(slab(name, 23.))
-            .child(div().flex_1().h(px(1.)).bg(rgb(INK)));
-        column()
-            .relative()
-            .flex_none()
-            .mt(px(28.))
-            .gap(px(14.))
-            .child(section)
-            .child(heading)
+            .when(!stacked, |s| {
+                s.child(div().absolute().left_0().h_full().w(px(1.)).bg(rgb(RULE)))
+            })
+            .child(column().items_center().pt(px(margin)).children(demo))
+            .when(card.is_some(), |s| {
+                s.child(
+                    self.section_title(CANVAS)
+                        .absolute()
+                        .left(px(margin))
+                        .right(px(margin))
+                        .top(px(top)),
+                )
+            })
+            .children(card)
+            .when(links, |s| s.child(self.contents(parts, cx)))
     }
 
     fn node_page(&mut self, item: &Item, cx: &mut Context<Self>) -> Div {
         let mut parts = vec![];
         let space = self.showroom.space;
-        let Spread { margin, width, .. } = spread(&space);
+        let width = spread(&space).width;
         let node = self.worker.library.get(&item.kind).cloned();
         let ware = item.ware.as_ref();
         let trouble = ware.and_then(|ware| ware.trouble.clone().or(ware.broken.clone()));
@@ -676,17 +624,22 @@ impl Editor {
         let mut page = column()
             .flex_none()
             .when(!about.is_empty(), |s| {
-                s.child(told(about, saying(&space)).flex_none())
+                s.child(
+                    told(about, saying(&space))
+                        .flex_none()
+                        .max_w(px(saying(&space).size * 42.)),
+                )
             })
             .children(trouble.map(|error| {
                 warning(ended(&error))
                     .relative()
                     .items_start()
                     .flex_none()
-                    .pt(px(12.))
-                    .text_size(px(15.))
+                    .pt(px(PAD))
+                    .text_size(px(Text::BODY.size))
                     .child(self.mark(On::Part, TROUBLE))
             }))
+            .when(stacked(&space), |s| s.child(self.preview(item, vec![], cx)))
             .children(ports);
         let made = self.showroom.rack.kinds.get(&item.kind);
         let made = made.map_or(&[][..], Vec::as_slice);
@@ -703,41 +656,17 @@ impl Editor {
                 Some(Item::saved(ware.get(made.start + at)?, &item.kind))
             };
             let tiles = self.sheet_tiles((name, made.len()), ware, grid, cx);
-            page = page.child(self.node_section(name).child(tiles));
+            page = page.child(self.block(name).child(tiles));
         }
         let kin = self.similar(item, 2 * grid.columns);
         if !kin.is_empty() {
             parts.push(SIMILAR);
             let nodes = self.related_nodes(kin, cx);
-            page = page.child(self.node_section(SIMILAR).child(nodes));
+            page = page.child(self.block(SIMILAR).child(nodes));
         }
-        let preview = self.preview(item, parts, cx);
-        let room = &self.showroom;
-        let most = f32::from(room.leaf.max_offset().y);
-        let article = div()
-            .id("library-sheet")
-            .absolute()
-            .inset_0()
-            .px(px(margin))
-            .overflow_hidden()
-            .track_scroll(&room.leaf)
-            .child(page.pb(px(16.)));
-        let heading = self
-            .node_heading(item, width, cx)
-            .mx(px(margin))
-            .pt(px(16.))
-            .pb(px(6.))
-            .border_b_1()
-            .border_color(rgb(if room.leafed > 1. { RULE } else { CREAM }));
-        let body = column().h_full().flex_1().min_w_0().child(heading).child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(article)
-                .children(room.travel.bar(most)),
-        );
-        row().size_full().child(body).child(preview)
+        let preview = (!stacked(&space)).then(|| self.preview(item, parts, cx));
+        let body = self.article(self.node_heading(item, cx), page, width);
+        row().h_full().child(body).children(preview)
     }
 
     pub(super) fn fault_of(&self, node: &NodeKind) -> Option<String> {
@@ -747,7 +676,11 @@ impl Editor {
 
     pub(super) fn sheet_grid(&self) -> Grid {
         let space = &self.showroom.space;
-        space.grid(leaf(space).room, if space.large() { 210. } else { 150. }, 3)
+        space.grid(
+            package_width(space),
+            if space.large() { 210. } else { 150. },
+            3,
+        )
     }
 
     fn page_ports(&self, item: &Item, node: Option<&NodeKind>, width: f32) -> Option<Div> {
@@ -765,31 +698,37 @@ impl Editor {
             return None;
         }
         let large = self.showroom.space.large();
-        let side = |name: &str, ports: Vec<Port>, color: u32| {
+        let across = width >= 536. && !ins.is_empty() && !outs.is_empty();
+        let width = if across {
+            (width - SECTION) / 2.
+        } else {
+            width
+        };
+        let side = |name: &str, ports: Vec<Port>| {
             (!ports.is_empty()).then(|| {
-                let heading = slab(name, 21.)
-                    .bg(rgb(color))
-                    .rounded(px(12.))
-                    .px(px(12.))
-                    .py(px(5.));
                 column()
                     .flex_none()
-                    .child(heading)
+                    .w(px(width))
+                    .child(self.section_title(name))
                     .child(port_list(ports, width, large))
             })
         };
         let inputs = if ins.len() == 1 { "Input" } else { "Inputs" };
         let outputs = if outs.len() == 1 { "Output" } else { "Outputs" };
-        let ins = side(inputs, ins, palette::SKY).map(|list| list.child(legend(interface, saved)));
-        let outs = side(outputs, outs, LILAC);
-        let part = self.mark(On::Part, PORTS);
-        Some(
+        let ins = side(inputs, ins).map(|list| list.child(legend(interface, saved)));
+        let outs = side(outputs, outs);
+        let lists = if across {
+            row().items_start()
+        } else {
             column()
+        };
+        Some(
+            lists
                 .relative()
                 .flex_none()
-                .mt(px(24.))
-                .gap(px(24.))
-                .child(part)
+                .mt(px(SECTION))
+                .gap(px(SECTION))
+                .child(self.mark(On::Part, PORTS))
                 .children(ins)
                 .children(outs),
         )
@@ -821,16 +760,20 @@ impl Editor {
             .over
             .as_ref()
             .is_some_and(|(at, _)| *at == spot);
-        let edge = edge(INK).when(over, |s| s.border_2());
+        let edge = edge(RULE).when(over, |s| s.border_2().border_color(rgb(FOCUS)));
         self.demo_picture(&spot, item, extent, cx)
-            .rounded(px(ROUND))
+            .rounded(px(SHEET_RADIUS))
             .child(self.mark(On::Sheet, &item.key))
             .child(edge)
     }
 
     fn related_nodes(&mut self, items: Vec<Item>, cx: &mut Context<Self>) -> Div {
         let space = &self.showroom.space;
-        let size = if space.large() { 17. } else { 15. };
+        let size = if space.large() {
+            Text::LEAD.size
+        } else {
+            Text::BODY.size
+        };
         let high = (space.height * 0.086).round().clamp(54., 112.);
         let extent = gpui::size(px(high * 1.5), px(high));
         let near = self.showroom.near();
@@ -864,17 +807,19 @@ impl Editor {
             row()
                 .relative()
                 .flex_none()
-                .gap(px(16.))
-                .rounded(px(7.))
-                .mx(px(-7.))
-                .p(px(7.))
+                .gap(px(INSET))
+                .rounded(px(CONTROL_RADIUS))
+                .mx(px(-SPACE))
+                .p(px(SPACE))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0xefe2c8)))
+                .hover(|s| s.bg(rgb(palette::HOVER)))
                 .child(self.mark(On::Entry, &item.key))
                 .child(picture)
                 .child(label)
         };
-        column().mt(px(-7.)).children(items.into_iter().map(entry))
+        column()
+            .mt(px(-SPACE))
+            .children(items.into_iter().map(entry))
     }
 
     pub(super) fn sheet_tiles(
@@ -925,7 +870,7 @@ impl Editor {
         } else {
             return self.place_button(&item.key, swaps, cx);
         };
-        told(words, text(15., 38.)).text_color(rgb(FADED))
+        told(words, text(Text::BODY.size, palette::FIELD)).text_color(rgb(FADED))
     }
 
     fn contents(&self, parts: Vec<&'static str>, cx: &Context<Self>) -> Div {
@@ -948,14 +893,14 @@ impl Editor {
         let part = |name: &'static str| {
             let on = current == Some(name);
             row()
-                .h(px(34.))
-                .px(px(12.))
-                .rounded(px(7.))
+                .h(px(ENTRY_HEIGHT))
+                .px(px(PAD))
+                .rounded(px(CONTROL_RADIUS))
                 .cursor_pointer()
-                .text_color(rgb(CHALK))
-                .when(!on, |s| s.hover(|s| s.bg(paper::lit())))
-                .when(on, |s| s.bg(rgb(CREAM)).text_color(rgb(INK)))
-                .child(one_line(bold(name, 14.)))
+                .text_color(rgb(FADED))
+                .when(!on, |s| s.hover(|s| s.bg(rgb(CREASE))))
+                .when(on, |s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
+                .child(one_line(bold(name, palette::HEADING)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -974,11 +919,11 @@ impl Editor {
         };
         row()
             .absolute()
-            .bottom(px(13.))
+            .bottom(px(PAD))
             .left_0()
             .right_0()
             .justify_center()
-            .gap(px(6.))
+            .gap(px(SMALL_GAP))
             .children(parts.into_iter().map(part))
     }
 
@@ -992,17 +937,9 @@ impl Editor {
         } else {
             ("Place", plus(INK).into_any_element())
         };
-        row()
-            .flex_none()
-            .h(px(44.))
-            .px(px(20.))
-            .gap(px(10.))
-            .rounded(px(7.))
-            .bg(rgb(YELLOW))
-            .hover(|s| s.bg(rgb(ORANGE)))
-            .cursor_pointer()
+        action(YELLOW)
             .child(sign)
-            .child(bold(text, 16.))
+            .child(bold(text, palette::HEADING))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

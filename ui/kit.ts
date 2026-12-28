@@ -201,6 +201,25 @@ const { kit, whole, standard } = (() => {
   };
 })();
 interface Many { readonly value: unknown; readonly kind: Kind }
+function onPaper(part: Data): Data {
+  const { canvas, children, style } = part, ink = "#143452";
+  const strip = (look: Style): Style => {
+    const result = { ...look };
+    delete result.box_shadow;
+    if (result.text) result.text = { ...result.text as Style, color: ink };
+    if (result.bg) result.bg = "#15335414";
+    return result;
+  };
+  const flat = (command: Command): Command => {
+    const next = { ...command };
+    delete next.shadow;
+    if (command.op === "text") next.color = ink;
+    if (typeof command.fill === "object") next.fill = "#eadcbf";
+    if (typeof command.stroke === "object") next.stroke = "#ad9473";
+    return next;
+  };
+  return { ...part, ...style && { style: strip(style) }, ...canvas && { canvas: { ...canvas, commands: canvas.commands.map(flat) } }, ...children && { children: children.map(onPaper) } };
+}
 function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string, many: () => Many | undefined): Surface {
   const now = currentCard(), { hands, value, kind } = now;
   const all = (data: Data): Data[] => [data, ...(data.children ?? []).flatMap(all)];
@@ -225,7 +244,17 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
   const found = controls(face), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
   const built = ({ make }: Pick<NonNullable<Element["seat"]>, "make">): Surface => {
     const { width, height, root } = make(fieldSize.width, fieldSize.height, "none");
-    return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
+    const data = onPaper(root instanceof Element ? root.build(width, height, 1, "=" + port) : root);
+    if (data.edit || data.text !== undefined) {
+      const ruler = data.children?.some(child => child.drag?.type === "slide");
+      if (!ruler) delete data.canvas;
+    }
+    const shown = now.value(port);
+    if (screenOf(shown)) {
+      const picture = painted(width, height, p => p.show(shown, 3, 3, width - 6, height - 6));
+      return { width, height, root: { ...data, ...picture.build(width, height, 1, "=" + port) } };
+    }
+    return { width, height, root: data };
   };
   const whole = button || !now.wired(port) || screenOf(value(port)) ? undefined : many();
   if (!whole) return built(button ?? (seat?.lines ? seat : lineOf(port)));
@@ -236,21 +265,72 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
     Object.assign(now, { value, kind });
   }
 }
+function inkTrace(port: string, value: number) {
+  const frame = current().motion;
+  if (!frame || frame.still) return;
+  const tracks = frame.tracks ??= new Map(), key = "ink:" + port;
+  const trace = tracks.get(key) as InkTrace | undefined ?? { values: [] };
+  const { values } = trace, last = values.at(-1);
+  if (!last || frame.now - last.at >= 1000 / 36) {
+    values.push({ at: frame.now, y: value });
+    while (values[0].at < frame.now - 4000) values.shift();
+    tracks.set(key, trace);
+  }
+  const samples = values.map(p => p.y), low = Math.min(...samples), span = Math.max(...samples) - low;
+  if (span > 0 && values.length > 2) {
+    const start = values[0].at, duration = values[values.length - 1].at - start;
+    const points = values.map(p => ({ x: (p.at - start) / duration, y: (p.y - low) / span }));
+    if (points.length >= 60) return points;
+    const slope = (i: number) => (points[i + 1].y - points[i].y) / (points[i + 1].x - points[i].x);
+    const tangent = points.map((_, i) => {
+      if (!i) return slope(0);
+      if (i === points.length - 1) return slope(i - 1);
+      const a = slope(i - 1), b = slope(i);
+      return a * b > 0 ? 2 * a * b / (a + b) : 0;
+    });
+    return points.flatMap((p, i) => {
+      if (!i) return [p];
+      const prev = points[i - 1], w = p.x - prev.x, n = Math.ceil(68 * w);
+      return Array.from({ length: n }, (_, j) => {
+        const t = (j + 1) / n, u = 1 - t;
+        const y = prev.y + (p.y - prev.y) * t * t * (3 - 2 * t) + w * t * u * (u * tangent[i - 1] - t * tangent[i]);
+        return { x: prev.x + w * t, y };
+      });
+    });
+  }
+}
 function printed(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain: true } | null {
   const own = currentCard().kind(port, true), sound = screenOf(value) === "sound" ? value as Sound : undefined;
   const whole = sound || value && typeof value === "object" && screenOf(value) ? undefined : many(), shown = whole ? whole.value : value, shape = whole?.kind ?? own;
-  const list = Array.isArray(shown) && shown.length < 13 && shown.every(item => typeof item !== "object") && shown.some(item => item !== undefined);
+  const list = Array.isArray(shown);
   if (!sound && !list && !isNumber(shown) && typeof shown !== "boolean" && !(typeof shown === "string" && shown.trim()) && !isColored(shown, shape)) return null;
-  const width = 188, height = sound ? 48 : 34, size = 26, { unit } = members(own).find(({ type }) => type === "number") ?? {}, format = formatFor(unit), look = { key: "=" + port, y: height / 2, width, size };
+  const bars = list && !isColored(shown, shape) && shown.length > 4 && shown.slice(0, 20).every(isNumber) ? shown.slice(0, 20) as number[] : undefined;
+  const ink = "#172237", trace = isNumber(shown) && inkTrace(port, shown);
+  const width = trace ? 182 : isColored(shown, shape) || typeof shown === "boolean" ? 54 : isNumber(shown) ? 120 : 188, height = sound || trace || bars ? 48 : 34, size = trace ? 22 : 26, { unit } = members(own).find(({ type }) => type === "number") ?? {}, format = formatFor(unit), look = { key: "=" + port, y: height / 2, x: trace ? 95 : 0, width: trace ? width - 95 : width, size, color: ink };
   const words = list && !isColored(shown, shape) ? instruments.caption(shown, { letters: 48, digits: 5, shape }) : shown;
   const long = typeof shown === "string" && 16 * instruments.measure(shown) > width;
-  const face = long ? painted(width, height, p => p.show(shown, 0, 0, width, height, { size: 13, align: "end", color: instruments.mint })) : instruments.face(width, height, p => {
-    if (sound) p.wave(sound, 0, height / 2, width, height, instruments.mint, undefined, true);
-    else if (typeof shown === "boolean") p.lamp(shown, width - 14, height / 2, 11);
-    else if (isNumber(shown)) p.number(shown, { ...look, ...given({ unit: format ? undefined : unit, format }) });
+  const face = long ? painted(width, height, p => p.show(shown, 0, 0, width, height, { size: 13, align: "end", color: ink })) : instruments.face(width, height, p => {
+    if (trace) {
+      const points = trace.map(({ x, y }) => `${gp.round(3 + 84 * x)} ${gp.round(42 - y * 36)}`);
+      p.path("M" + points.join("L"), ink, 3);
+      p.draw.circle(87, 42 - trace[trace.length - 1].y * 36, 4.5, { fill: ink });
+    }
+    if (bars) {
+      const bottom = Math.min(...bars, 0), range = Math.max(...bars, 0) - bottom || 1, step = width / bars.length;
+      const y = (v: number) => 43 - 38 * (v - bottom) / range;
+      bars.forEach((v, i) => {
+        const x = step * (i + 0.5);
+        p.draw.rect(x - step * 0.28, Math.min(y(v), y(0)), step * 0.56, Math.abs(y(v) - y(0)), { fill: ink });
+        p.draw.circle(x, y(v), 3, { fill: "#df4924" });
+      });
+    } else if (sound) p.wave(sound, 0, height / 2, width, height, ink, undefined, true);
+    else if (typeof shown === "boolean") p.draw.circle(width / 2, height / 2, 11, { stroke: ink, strokeWidth: 2, ...shown && { fill: ink } });
+    else if (isNumber(shown)) p.number(shown, { ...look, align: trace ? "end" : "middle", ...given({ unit: format ? undefined : unit, format }) });
+    else if (isColored(shown, shape)) p.draw.circle(width / 2, height / 2, 15, { fill: gp.hex(shown), stroke: "#fff5de", strokeWidth: 2 });
     else p.value(words, { ...look, x: 0, height, ...given({ shape }) });
   }) as Element;
-  return { width, height, plain: true, root: face.size(width, height).build(undefined, undefined, 1, "=" + port) };
+  const root = face.size(width, height).build(undefined, undefined, 1, "=" + port);
+  return { width, height, plain: true, root: trace ? { ...root, id: "ink-trace" } : root };
 }
 function showing(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain?: boolean } | null {
   const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);
@@ -258,13 +338,10 @@ function showing(port: string, value: unknown, many: () => Many | undefined): Su
   if (fault) return null;
   const drawing = sort === "drawing" ? media().sketch(value) : null, picture = sort === "mesh" ? media().model(value as Mesh) : value as Picture;
   if (drawing && !(drawing.width > 0 || drawing.height > 0)) return null;
-  const [width, height] = (drawing || !picture ? [sheet.width, sheet.height] : gp.fit(picture, sheet).box.slice(2)).map(Math.ceil), rim = drawing ? 12 : 0;
-  const tone = drawing && instruments.travel("tone", stays("tone", drawing.lightness(), 0.64, 0.72) ? 1 : 0);
+  const [width, height] = gp.fit(drawing ?? picture ?? sheet, sheet).box.slice(2).map(n => Math.max(1, Math.ceil(n)));
   const face = painted(width, height, p => {
-    if (tone !== null) p.rect(0, 0, width, height, gp.blend("#f3eddb", "#53696f", tone));
-    p.show(value, rim, rim, width - 2 * rim, height - 2 * rim);
+    p.show(value, 0, 0, width, height);
   });
-  if (sort !== "mesh") face.style({ box_shadow: [{ color: "#030a14a0", offset: { x: 0, y: 4 }, blur_radius: 12, spread_radius: 0, inset: false }] });
   return { width, height, root: face.build(undefined, undefined, 1, ">") };
 }
 function wish(width: number, height: number, face: () => Box, waits: boolean) {

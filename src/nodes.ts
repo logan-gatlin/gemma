@@ -630,6 +630,50 @@ export default (given: Given) => {
     runOnPress = false;
   }
 
+  const arrays = [Uint8Array, Int8Array, Uint8ClampedArray, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array];
+  function transferred(value: unknown): unknown {
+    if (!value || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(transferred);
+    if ("$gemmaBytes" in value && typeof value.$gemmaBytes === "string" && "as" in value && typeof value.as === "number") {
+      const bytes = Uint8Array.from(Buffer.from(value.$gemmaBytes, "base64"));
+      return value.as === -1 ? Buffer.from(bytes) : new arrays[value.as](bytes.buffer);
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, transferred(item)]));
+  }
+
+  function memories(nodes: readonly string[]) {
+    const { plan, state } = graph.live, result: string[] = [];
+    let space = 4 << 20;
+    for (const id of nodes) {
+      const step = plan.get(id), sample = state.samples.get(id), last = sample?.previous;
+      if (!step || !last || groups.away(step.entry.owner)) continue;
+      let memory = "null";
+      try {
+        let left = 65536;
+        const { raw, timed } = sample;
+        const copy = JSON.stringify([step.entry.kind, last, raw, timed, addresses.notes(id)], function(key, value: unknown) {
+          if (--left < 0) throw RangeError();
+          if (value == null || typeof value === "boolean" || typeof value === "string" && value.length <= 262144 || Number.isFinite(value)) return value;
+          if (isSound(value)) return null;
+          const item = this[key];
+          if (ArrayBuffer.isView(item) && item.byteLength <= 196608) {
+            const as = Buffer.isBuffer(item) ? -1 : arrays.findIndex(type => item instanceof type);
+            if (as < 0 && !Buffer.isBuffer(item)) throw TypeError();
+            return { $gemmaBytes: Buffer.from(item.buffer, item.byteOffset, item.byteLength).toString("base64"), as };
+          }
+          if (typeof value === "object" && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || !Object.getPrototypeOf(value))) return value;
+          throw TypeError();
+        });
+        if (copy.length <= 262144 && copy.length <= space) {
+          memory = copy;
+          space -= memory.length;
+        }
+      } catch {}
+      result.push(JSON.stringify(id) + ":" + memory);
+    }
+    return "{" + result.join(",") + "}";
+  }
+
   function parted(prior: Simulation, entries: readonly Entry[], away: ReadonlySet<string>) {
     if (!away.size && !groups.parted()) return entries;
     const own = new Map(entries.map(entry => [entry.id, entry]));
@@ -1006,7 +1050,7 @@ export default (given: Given) => {
     value: Object.freeze({
       ...tools, connection: addresses.connection, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate[0] / filmRate[1] : pace.rate() ?? 60; }, monitor: () => schemes.entered("screen:", pages.monitor(watch.node?.id ?? "") ?? "") || undefined, delta: clocks.delta,
       take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
-      model: (mesh: Mesh) => media.models.get(mesh),
+      model: (mesh: Mesh) => media.models.get(mesh), patiently,
       runOnPress() { runOnPress = true; },
       played: () => watch.node?.draft?.play,
       reconnected: (name: string) => watch.node?.draft?.reconnected?.includes(name) ?? false,
@@ -1020,6 +1064,7 @@ export default (given: Given) => {
         const { boxOf, lightness, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
         return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], lightness: () => lightness(drawing), markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
+      networks: addresses.networks,
       midiClock: addresses.midiClock, sendClock: addresses.sendClock,
       lightLevels(protocol: string, universe: number) {
         clocks.available();
@@ -1148,6 +1193,7 @@ export default (given: Given) => {
         const prior = graph.live.hz === values ? graph.live : undefined;
         const away = new Set(extra), entries = prior ? parted(prior, config, away) : config;
         const next = new Simulation(buildPlan(arg, entries, prior), values, prior);
+        if (away.size || groups.parted()) next.state.changed = undefined;
         if (!prior) {
           pending = undefined;
           background.sync();
@@ -1202,11 +1248,40 @@ export default (given: Given) => {
         return;
       case "touch": return addresses.came(arg);
       case "thin": return ferry.thin(arg);
+      case "passNotes":
+        for (const id of arg) addresses.passNotes(id);
+        return;
       case "borders": return JSON.stringify(groups.borders());
       case "withdraw": return groups.withdraw(arg);
       case "arrive": return groups.arrive(arg, config);
       case "renew": return groups.renew();
       case "join": return groups.join(arg);
+      case "memories": return memories(arg);
+      case "recall": {
+        const { plan, state } = graph.live;
+        for (const [id, memory] of Object.entries(arg)) {
+          const step = plan.get(id);
+          if (!step || groups.away(step.entry.owner) || state.samples.has(id) || !Array.isArray(memory) || step.entry.kind !== memory[0]) continue;
+          try {
+            const last = transferred(memory[1]) as typeof memory[1], value = checkedOutputs(step.outputs, last.outputs);
+            if (!last.inputs || typeof last.inputs !== "object") continue;
+            const previous = { inputs: freezeTree(last.inputs), outputs: value, state: last.state };
+            const raw = Array.isArray(memory[2]) && memory[2].length === step.wires.length ? transferred(memory[2]) as unknown[] : undefined;
+            step.media.reads.all();
+            state.samples.set(id, { value, previous, inputs: previous.inputs, raw, timed: memory[3] });
+            if (graph.live.loops.includes(id)) {
+              state.next = new Map(state.next).set(id, value);
+              state.late = new Map(state.late).set(id, value);
+            }
+            addresses.takeNotes(id, memory[4]);
+            state.changed?.add(id);
+            groups.wake(id);
+          } catch {
+            continue;
+          }
+        }
+        return;
+      }
       case "windows": return JSON.stringify(pages.arrange(arg));
       case "webcams": return JSON.stringify(cameras.lines());
       case "listens": return String(devices.listens);

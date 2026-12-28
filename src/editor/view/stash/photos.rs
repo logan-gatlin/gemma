@@ -32,6 +32,7 @@ impl Editor {
     }
 
     fn photo_arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Photos {
+        this.showroom.refresh_tiles();
         this.redraw(cx);
         &mut this.stash.photos
     }

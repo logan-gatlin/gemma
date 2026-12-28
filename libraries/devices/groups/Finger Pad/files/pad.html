@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#20282b">
+<title>Finger Pad</title>
+<style>
+  body { position: fixed; inset: 0; margin: 0; background: #20282b; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+  div { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; width: 72px; height: 72px; border-radius: 50%; background: white; box-shadow: 0 0 70px white; mix-blend-mode: overlay; transition: width .15s, height .15s }
+  div.down { width: 144px; height: 144px }
+</style>
+<script src="gemma.js"></script>
+<body><div></div>
+<script>
+  const dot = document.querySelector("div"), theme = document.querySelector("meta[name=theme-color]");
+  const colors = ["#db6656", "#562bf5", "#f6f852", "#b2b8f7", "#a82571", "#eeeeee", "#3ea0a5", "#c671fe", "#71d6a3", "#dfa11a", "#984b16", "#576cb7"];
+  let id, color, finger = null, place, changed = false;
+
+  function move(event) {
+    const along = (n, size) => Math.max(-1, Math.min(1, 2 * (n - 20) / (size - 40) - 1));
+    const x = Math.round(960 * along(event.clientX, innerWidth)), y = Math.round(-540 * along(event.clientY, innerHeight));
+    place = [x, y];
+    dot.style.left = 20 + (x / 960 + 1) * (innerWidth - 40) / 2 + "px";
+    dot.style.top = 20 + (1 - y / 540) * (innerHeight - 40) / 2 + "px";
+    changed = true;
+  }
+  function send() {
+    if (id && changed) gemma.send(finger === null || !place ? null : { position: place, color, id });
+    changed = false;
+  }
+  function release() {
+    if (finger === null) return;
+    finger = null;
+    dot.className = "";
+    changed = true;
+    send();
+  }
+  document.body.onpointerdown = event => {
+    if (finger !== null) return;
+    finger = event.pointerId;
+    document.body.setPointerCapture(finger);
+    dot.className = "down";
+    move(event);
+    send();
+  };
+  document.body.onpointermove = event => { if (event.pointerId === finger) move(event); };
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) document.body.addEventListener(end, event => { if (event.pointerId === finger) release(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { release(); id = null; } }, true);
+  function frame() {
+    if (id !== gemma.id) {
+      id = gemma.id;
+      const hex = id ? colors[(id - 1) % colors.length] : "#20282b";
+      document.body.style.background = theme.content = hex;
+      color = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+      color.push(1);
+      changed = true;
+    }
+    send();
+    requestAnimationFrame(frame);
+  }
+  frame();
+</script>

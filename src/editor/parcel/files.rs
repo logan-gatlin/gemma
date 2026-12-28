@@ -128,7 +128,7 @@ impl Files {
 
     pub fn read(&mut self, path: PathBuf, node: String) -> Option<String> {
         if let Ok(real) = path.real()
-            && real.is_file()
+            && (real.is_file() || real.is_dir())
         {
             return Some(self.bring(&real, vec![]));
         }
@@ -156,7 +156,9 @@ impl Files {
             real.parent().unwrap_or(real)
         };
         if real.is_dir() {
-            let take = |path: &Path| shown(Path::new(path.file_name().unwrap_or_default()));
+            let take = |path: &Path| {
+                !path.is_symlink() && shown(Path::new(path.file_name().unwrap_or_default()))
+            };
             let _ = walk(real, "", &take, &mut |_, path| {
                 found.push(path);
                 Ok(())

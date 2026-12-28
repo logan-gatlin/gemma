@@ -135,7 +135,12 @@ impl Runs {
     }
 }
 
-struct Source {
+enum Source {
+    Card(CardSource),
+    Group(group::Inks),
+}
+
+struct CardSource {
     display: Arc<Display>,
     sign: Option<Sign>,
     piece: Option<Bounds<Pixels>>,
@@ -180,8 +185,16 @@ impl Shown {
         self.faces.iter_mut().chain(others)
     }
 
+    fn same_detail(&self, stand: Stand) -> bool {
+        !matches!(self.source, Some(Source::Group(_)))
+            || envelope::small(self.case.stand.scale) == envelope::small(stand.scale)
+    }
+
     fn rests(&self, stand: Stand) -> bool {
-        self.live.is_none() && !self.worn && self.proofs().all(|proof| proof.stand.fits(stand))
+        self.same_detail(stand)
+            && self.live.is_none()
+            && !self.worn
+            && self.proofs().all(|proof| proof.stand.fits(stand))
     }
 
     fn stands(&self) -> bool {
@@ -205,6 +218,20 @@ impl Shown {
         let old = std::mem::replace(&mut self.source, now);
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
             return [false; 3];
+        };
+        let (old, new) = match (old, new) {
+            (Source::Card(a), Source::Card(b)) => (a, b),
+            (Source::Group(a), Source::Group(b)) => {
+                let same = a.grids == b.grids;
+                if a.lines.len() != b.lines.len() {
+                    self.runs = Runs::default();
+                    return [false, same, false];
+                }
+                let changed: Vec<_> = a.lines.iter().zip(&b.lines).map(|(a, b)| a != b).collect();
+                let keep = self.runs.follow(&changed);
+                return [keep, same, keep && !changed.iter().any(|v| *v)];
+            }
+            _ => return [false; 3],
         };
         let same = old.sign == new.sign;
         let faces = self.runs.follow(&old.display.changed(&new.display)) && same;
@@ -1301,7 +1328,8 @@ impl Editor {
                 true => self.jacks(id, &mounts.take(id)),
                 false => shown.jacks.clone(),
             };
-            let first = live || new || !shown.case.stand.fits(stand);
+            let detail = shown.same_detail(stand);
+            let first = live || new || !detail || !shown.case.stand.fits(stand);
             let gathers = matches!(deck, Some(Deck::Above));
             let goes = first || !gathers && turns.contains(id);
             let owed = aged.remove(id) | std::mem::take(&mut shown.worn);
@@ -1328,11 +1356,11 @@ impl Editor {
                 true => shown.keeps(self.source(id), window),
                 false => [true; 3],
             };
-            let clean = clean && still;
+            let clean = clean && still && detail;
             let holds = gathers && !first && !worn && shown.stands();
             shown.worn = holds && !clean;
             let clean = clean || holds;
-            shown.turn_faces(stand, !worn || digits, kept && !owed);
+            shown.turn_faces(stand, detail && (!worn || digits), detail && kept && !owed);
             shown.case.turn(clean, stand);
             shown.plugs.turn(same, stand);
             shown.jacks = jacks;
@@ -1593,17 +1621,20 @@ impl Editor {
     }
 
     fn source(&self, id: &str) -> Option<Source> {
+        if let Some(group) = self.worker.snapshot.graph.group(id) {
+            return Some(Source::Group(self.group_inks(group)));
+        }
         let display = self.worker.previews.displays.get(id)?.clone();
         let sign = self.sign(id, &self.worker.snapshot.interfaces[id]);
         let piece = match self.layouts.get(id)?.pieces.as_slice() {
             [piece] => Some(*piece),
             _ => None,
         };
-        Some(Source {
+        Some(Source::Card(CardSource {
             display,
             sign,
             piece,
-        })
+        }))
     }
 
     pub(super) fn needs_faces(&mut self) -> bool {

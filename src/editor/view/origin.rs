@@ -752,7 +752,7 @@ impl Editor {
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, click(i))
                 .when(room.is_some(), |s| {
-                    s.px(px(10.)).child(one_line(bold(text.clone(), 13.)))
+                    s.px(px(FORM_GAP)).child(one_line(bold(text.clone(), 13.)))
                 })
                 .child(tipped(
                     div().absolute().inset_0(),
@@ -780,8 +780,8 @@ impl Editor {
             .px(px(9.))
             .h(px(44.))
             .max_w(view.width - px(32.))
-            .rounded_full()
-            .shadow(cast(4.))
+            .rounded(px(SHEET_RADIUS))
+            .shadow(rim())
             .bg(rgb(CREAM))
             .text_color(rgb(INK))
             .when(!trace.back.is_empty(), |s| {
@@ -815,8 +815,8 @@ impl Editor {
             }
             let go = row()
                 .h(px(30.))
-                .rounded_full()
-                .px(px(12.))
+                .rounded(px(CONTROL_RADIUS))
+                .px(px(PAD))
                 .gap(px(7.))
                 .min_w_0()
                 .max_w(px(300.))
@@ -838,8 +838,8 @@ impl Editor {
             bar = bar.child(
                 one_line(bold(stop.label(), 13.))
                     .max_w(px(300.))
-                    .px(px(8.))
-                    .rounded_full()
+                    .px(px(SPACE))
+                    .rounded(px(CONTROL_RADIUS))
                     .bg(rgb(CREASE)),
             );
         }

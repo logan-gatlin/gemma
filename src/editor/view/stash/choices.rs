@@ -180,11 +180,16 @@ impl Editor {
         }
         let graph = &self.worker.snapshot.graph;
         let mut list = vec![
-            Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
             Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
             Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
+        if !matches!(cards, [id] if graph.group(id).is_some()) {
+            list.insert(
+                0,
+                Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
+            );
+        }
         let settings = Choice::new(Item::Turn(Page::Settings), "Settings");
         list.push(match cards {
             [_] => settings,
@@ -202,6 +207,12 @@ impl Editor {
             list.push(export);
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
+            if let Some(group) = graph.group(group) {
+                list.push(Choice {
+                    color: palette::paper(group.paper),
+                    ..Choice::new(Item::Turn(Page::Paper), "Paper")
+                });
+            }
             let active = graph
                 .group(group)
                 .and_then(|g| g.variants.as_ref())
@@ -246,6 +257,11 @@ impl Editor {
         if let [card] = cards {
             list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
             if let Some(group) = graph.group(card) {
+                list.push(
+                    Choice::new(Item::Transfer(Transfer::Cut), "Cut")
+                        .keys("Ctrl+X")
+                        .seat(5),
+                );
                 if group.variants.is_none() {
                     list.push(Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G"));
                 }

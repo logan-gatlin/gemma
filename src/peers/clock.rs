@@ -4,6 +4,14 @@ const KEPT: usize = 16;
 const STEP: f64 = 0.5e6;
 const FAR: f64 = 20e6;
 
+pub(super) fn correction(error: f64) -> f64 {
+    if error.abs() < FAR {
+        error.clamp(-STEP, STEP)
+    } else {
+        error
+    }
+}
+
 #[derive(Default)]
 pub struct Offset {
     answers: VecDeque<(i64, i64)>,
@@ -23,9 +31,7 @@ impl Offset {
         let best = self.answers.iter().min().map_or(0, |(_, offset)| *offset) as f64;
         let settles = self.answers.len() < KEPT / 2;
         self.now = Some(match self.now {
-            Some(last) if !settles && (best - last).abs() < FAR => {
-                last + (best - last).clamp(-STEP, STEP)
-            }
+            Some(last) if !settles => last + correction(best - last),
             _ => best,
         });
     }

@@ -424,6 +424,7 @@ impl Editor {
                 flow: Flow::new(source.unwrap_or(&wire.from)),
                 ends: None,
                 loose: [None; 2],
+                docks: [false; 2],
                 sway: None,
                 gathers: false,
             };
@@ -439,6 +440,7 @@ impl Editor {
                     role: self.card_data(&end.node).role(&end.port),
                     ends: Some(ends),
                     gathers: true,
+                    docks: tether.docks.each_ref().map(Option::is_some),
                     loose: [&tether.docks[0], &tether.docks[1]]
                         .map(|dock| dock.as_ref().map(|_| 1.)),
                     ..spun
@@ -485,6 +487,7 @@ impl Editor {
                 role: strand.role,
                 flow: Flow::new(&wire.from),
                 ends: Some(self.strand_ends(strand)),
+                docks: [false; 2],
                 loose: [&wire.from, &wire.to].map(|end| (!shifts.leaves(end)).then_some(fade)),
                 sway: Sway::faded(fade),
                 gathers: false,
@@ -511,6 +514,7 @@ impl Editor {
                     flow: Flow::new(source.unwrap_or(&wire.from)),
                     ends: self.gathered_ends(gather, wire),
                     loose: [None; 2],
+                    docks: [false; 2],
                     sway: Some(self.gather_sway(gather)),
                     gathers: true,
                 };

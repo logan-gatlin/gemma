@@ -79,6 +79,7 @@ pub(in crate::editor) struct FileBar {
     wait: Option<Task<()>>,
     long: bool,
     title: String,
+    question_at: Pos,
     pub(super) gap: Gap,
 }
 
@@ -305,6 +306,9 @@ impl FileBar {
     }
 
     fn follow(&mut self, next: Next, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asks() {
+            self.question_at = window.mouse_position();
+        }
         match next {
             Next::Nothing | Next::AskCode => {}
             Next::Exit(exit) => cx.emit(FileEvent::Exit(exit)),
@@ -418,7 +422,7 @@ impl FileBar {
         };
         let text = one_line(div())
             .max_w(px(220.))
-            .text_size(px(13.))
+            .text_size(px(SAYING))
             .child(text);
         let cancels = self.waiting() || self.making();
         let cancel = cancels.then(|| cross(ink, cx, Self::cancel));
@@ -426,7 +430,7 @@ impl FileBar {
             .min_w_0()
             .flex_none()
             .px(px(9.))
-            .gap(px(6.))
+            .gap(px(SMALL_GAP))
             .text_color(rgb(ink));
         let state = state.children(sign.map(dot)).child(text);
         Some(state.children(cancel))
@@ -438,6 +442,7 @@ impl FileBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        let covering = self.status.editing || self.flow.homeless || self.filing();
         let mut at = None;
         let slip = match &self.flow.step {
             Step::Recording(id, position) => {
@@ -451,12 +456,15 @@ impl FileBar {
                     .update(cx, |browser, cx| browser.recording(title, &path, cx))
                     .children(editor.loudness_by(id).map(|report| {
                         div()
-                            .px(px(6.))
-                            .text_size(px(13.))
+                            .px(px(SMALL_GAP))
+                            .text_size(px(SAYING))
                             .child(format!("Last save\n{report}"))
                     }))
             }
-            Step::Asking(question, at) => self.question(question, *at, cx),
+            Step::Asking(question, way) => {
+                at = covering.then_some(self.question_at);
+                self.question(question, *way, cx)
+            }
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
                     Request::Open(path) => ("Opening", path),
@@ -474,18 +482,21 @@ impl FileBar {
                 this.cancel(window, cx);
             })
         };
-        let covering = self.status.editing || self.flow.homeless || self.filing();
-        let beside = div()
+        let backdrop = div()
             .absolute()
             .inset_0()
             .occlude()
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
-        let layer = div().absolute().inset_0().child(beside);
-        let at = at.or_else(|| (!covering).then(|| point(self.gap.get().left(), px(BAR + APART))));
+        let layer = div().absolute().inset_0().child(backdrop);
         Some(if let Some(at) = at {
-            let place = gpui::anchored().position(at);
+            let target = Bounds::centered_at(at, size(px(FIELD), px(FIELD)));
+            layer.child(by_card(target, window.viewport_size(), px(QUESTION)).child(slip))
+        } else if !covering {
+            let place = gpui::anchored()
+                .attach(self.gap.get(), gpui::Anchor::BottomLeft)
+                .offset(pos(0., APART));
             layer.child(place.snap_to_window_with_margin(px(APART)).child(slip))
         } else {
             layer.child(row().absolute().inset_0().justify_center().child(slip))

@@ -1,0 +1,22 @@
+{
+  "main": "pad",
+  "description": "Scan the code and draw together on a 1920 × 1080 canvas. Each touch has a color and visitor id",
+  "tags": ["touch", "phone", "draw", "audience", "tablet", "multiplayer", "remote", "interactive", "qr", "wifi"],
+  "nodes": {
+    "pad": {
+      "name": "Finger Pad",
+      "outputs": { "Points": "held.kept", "Code": "qr.image" },
+      "ends": [[-350, 150], [1380, 300]],
+      "nodes": {
+        "server": { "kind": "web-server", "at": [0, 0], "settings": { "page": "files/pad.html" } },
+        "qr": { "kind": "@gemma/graphics#qr-code", "at": [540, 440], "inputs": { "text": "server.link" } },
+        "pick": {
+          "kind": "@gemma/data#pick", "at": [530, 0], "inputs": { "data": "server.visitors" },
+          "settings": { "picks": [{ "port": "value", "path": [true, "value"], "type": "any", "lists": 0 }] }
+        },
+        "held": { "kind": "@gemma/basics#filter", "at": [1000, 180], "inputs": { "list": "pick.value" } }
+      },
+      "at": [0, 0]
+    }
+  }
+}

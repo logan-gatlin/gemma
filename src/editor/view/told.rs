@@ -145,7 +145,11 @@ impl Render for Told {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .child(paper::scrap())
-            .child(question(head, [note], answers).relative())
+            .child(
+                question(head, [note], answers)
+                    .max_h(window.viewport_size().height - px(2. * INSET))
+                    .relative(),
+            )
             .children(bar)
             .children(rims(window))
     }

@@ -70,6 +70,7 @@ fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeG
     let [members, inputs, outputs] =
         [members, inputs, outputs].map(|names| names.iter().map(ToString::to_string).collect());
     NodeGroup {
+        paper: 0,
         independent: false,
         identity: None,
         variants: None,

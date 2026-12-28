@@ -174,12 +174,20 @@ impl Lens {
         };
         let replies = async {
             loop {
-                let (revision, serial, size): (u64, u64, usize) =
+                let (revision, serial, size, raw): (u64, u64, usize, usize) =
                     wire::read(&mut read, 128).await?;
-                if size > LIMIT {
+                if size > LIMIT || raw > LIMIT || raw < size {
                     return None;
                 }
-                let data = wire::take(&mut read, size).await?;
+                let mut data = wire::take(&mut read, size).await?;
+                if size != raw {
+                    data = smol::unblock(move || zstd::bulk::decompress(&data, raw))
+                        .await
+                        .ok()?;
+                    if data.len() != raw {
+                        return None;
+                    }
+                }
                 let (mut next, view) = {
                     let state = self.state();
                     (state.cards.clone(), state.request.view.clone())
@@ -278,7 +286,19 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
                 next.fit(&before, &mut turn, 96 << 10, LIMIT);
                 if let Some(data) = next.changes(&before).filter(|data| data.len() <= LIMIT) {
                     serial += 1;
-                    wire::say(&mut send, &(current.revision, serial, data.len())).await?;
+                    let raw = data.len();
+                    let data = if raw > CHUNK {
+                        smol::unblock(move || {
+                            zstd::bulk::compress(&data, 1)
+                                .ok()
+                                .filter(|packed| packed.len() < raw)
+                                .unwrap_or(data)
+                        })
+                        .await
+                    } else {
+                        data
+                    };
+                    wire::say(&mut send, &(current.revision, serial, data.len(), raw)).await?;
                     for chunk in data.chunks(CHUNK) {
                         send.write_all(chunk).await.ok()?;
                         if chunk.len() == CHUNK {

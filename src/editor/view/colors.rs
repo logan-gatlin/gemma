@@ -16,11 +16,46 @@ pub const CHALK: u32 = 0xe6f1fb;
 pub const GLOW: u32 = 0x6fe3ff;
 pub const INSIDE: u32 = 0x0e2a4b;
 pub const CARDBOARD: u32 = 0xcdbd9d;
-pub const PATCH: u32 = 0x0b213d;
+pub const GROUND: u32 = 0x12335a;
+pub const BLUE: u32 = 0x1a4470;
+pub const RULE: u32 = 0xd9c9a8;
+pub const IVORY: u32 = 0xfffaef;
+pub const FIELD_EDGE: u32 = 0x92856f;
+pub const FOCUS: u32 = 0x1d4fc4;
 pub const TILE: u32 = 0x1d4a7c;
-pub const SEAM: u32 = 0x2b5687;
-pub const HAZE: u32 = 0x86a5cb;
 pub const MIST: u32 = 0xb4cbe6;
+
+pub const PAPERS: [(&str, u32); 8] = [
+    ("Honey", YELLOW),
+    ("Poppy", RED),
+    ("Mint", 0x4bcdb2),
+    ("Rose", PINK),
+    ("Sky", SKY),
+    ("Orange", ORANGE),
+    ("Lilac", 0xb49aff),
+    ("Lime", 0xb4dc63),
+];
+
+pub fn paper(index: u8) -> u32 {
+    PAPERS[index as usize % PAPERS.len()].1
+}
+
+pub const WHITE: u32 = 0xffffff;
+pub const HOVER: u32 = 0xefe2c8;
+pub const SOCKET: u32 = 0x1b222c;
+pub const OPTIONAL: u32 = 0x8b97a3;
+pub const FOLDER: u32 = 0x4b9fc9;
+pub const FOLDER_TABS: [u32; 4] = [SKY, 0x6cbfe2, 0x5cb0d6, 0x4fa3ca];
+pub const PALE: u32 = 0xc4eaf8;
+pub const QUIET: u32 = 0x273c49;
+
+pub fn band_ink(color: u32) -> u32 {
+    match color {
+        ROYAL => WHITE,
+        VIOLET => 0x000000,
+        _ => INK,
+    }
+}
 
 pub fn ink(color: u32) -> u32 {
     match color {

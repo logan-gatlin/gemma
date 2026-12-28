@@ -32,7 +32,8 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     if (written !== undefined) {
       if (prefix === "page:") using?.(id);
       if (prefix === "sound:") audible(id, written);
-    } else if (using && !served(prefix)) {
+    }
+    if (using && !served(prefix) && (written === undefined || prefix === "server:")) {
       if (!devices.has(id)) devices.set(id, new Set());
       devices.get(id)!.add(prefix);
     }

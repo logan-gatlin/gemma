@@ -1,14 +1,12 @@
 use super::{
     files::Rescue,
-    palette::{CREAM, CREASE, INK, ORANGE, SAYING, YELLOW},
+    palette::{CREASE, ORANGE, YELLOW},
     *,
 };
 use crate::editor::{document::Refusal, history::Way, stash::Note};
 use gpui::{AnyElement, Task};
 
 const SHOWN: Duration = Duration::from_secs(5);
-const ROOM: f32 = 56.;
-const ROUND: f32 = 20.;
 
 pub(in crate::editor) struct Remark {
     at: Option<Pos>,
@@ -209,18 +207,13 @@ impl Editor {
             .occlude()
         });
         let ends = undo.is_some() || copy.is_some() || look.is_some() || ways.len() > 0;
-        let text = row()
+        let text = paper_panel(row())
             .max_w(px(480.))
-            .min_h(px(2. * ROUND))
-            .py(px(6.))
-            .pl(px(16.))
+            .min_h(px(40.))
+            .py(px(SMALL_GAP))
+            .pl(px(INSET))
             .pr(px(if ends { 6. } else { 16. }))
-            .gap(px(10.))
-            .rounded(px(ROUND))
-            .bg(rgb(CREAM))
-            .shadow(rim())
-            .text_size(px(SAYING))
-            .text_color(rgb(INK))
+            .gap(px(FORM_GAP))
             .children(asks)
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo)
@@ -256,28 +249,19 @@ impl Editor {
             return None;
         }
         let text = self.note(cx)?;
-        let beside = |place: Bounds<Pixels>| {
-            let gap = pos(0., popup::APART);
-            if place.bottom() + px(ROOM) < view.height {
-                (place.bottom_left() + gap, gpui::Anchor::TopLeft)
-            } else {
-                (place.origin - gap, gpui::Anchor::BottomLeft)
-            }
-        };
-        let free = remark.at.filter(|_| !self.strip_open()).map(|at| {
-            let below = (at.y + px(16.)).max(px(BAR + 8.));
-            (point(at.x + px(12.), below), gpui::Anchor::TopLeft)
-        });
-        let place = self.popup_place(view).map(beside).or(free);
+        let place = self
+            .popup_place(view)
+            .map(|bounds| {
+                gpui::anchored()
+                    .attach(bounds, gpui::Anchor::BottomLeft)
+                    .offset(pos(0., popup::APART))
+                    .snap_to_window_with_margin(px(8.))
+            })
+            .or_else(|| remark.at.filter(|_| !self.strip_open()).map(beside));
         let lasts = remark.lasts();
         let key = format!("{} {:?}", remark.note.text, remark.at);
         let slip = match place.filter(|_| !lasts) {
-            Some((at, corner)) => gpui::anchored()
-                .position(at)
-                .anchor(corner)
-                .snap_to_window_with_margin(px(8.))
-                .child(text)
-                .into_any_element(),
+            Some(anchor) => anchor.child(text).into_any_element(),
             None => row()
                 .absolute()
                 .left_0()

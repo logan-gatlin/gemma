@@ -1,44 +1,12 @@
 use super::{
     cables::Connections,
     cards::{self, Deck, Guest, Holds, Wire},
-    glimpse::Glimpse,
-    marks::{Pose, Sheet},
-    print::Print,
     *,
 };
 use crate::editor::{
     carry::Flight,
     gather::{End, Gather},
 };
-use gpui::App;
-use std::cell::OnceCell;
-
-pub(in crate::editor) struct Plates {
-    glimpse: Glimpse,
-    view: Camera,
-    print: OnceCell<Rc<Print>>,
-}
-
-impl Plates {
-    pub(super) fn new(glimpse: Glimpse, view: Camera) -> Self {
-        Self {
-            glimpse,
-            view,
-            print: OnceCell::new(),
-        }
-    }
-
-    fn print(&self, window: &mut Window) -> Rc<Print> {
-        let draw = || {
-            Rc::new(Print::of(Sheet::drawn(window, |pen| {
-                let least = glimpse::LEAST_BADGE;
-                self.glimpse.paint(Pos::default(), 1., least, pen);
-            })))
-        };
-        self.print.get_or_init(draw).clone()
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct Sway {
     pub view: Camera,
@@ -80,6 +48,7 @@ pub(super) struct Loose<'a> {
     input: bool,
     role: gemma::Role,
     seat: End,
+    face: Face,
     fade: f32,
 }
 
@@ -107,6 +76,7 @@ pub(super) struct Spun<'a> {
     pub role: gemma::Role,
     pub ends: Option<[End; 2]>,
     pub loose: [Option<f32>; 2],
+    pub docks: [bool; 2],
     pub sway: Option<Sway>,
     pub gathers: bool,
 }
@@ -137,6 +107,7 @@ impl Editor {
             role,
             ends,
             loose,
+            docks,
             sway,
             gathers,
         } = spun;
@@ -168,6 +139,15 @@ impl Editor {
                             role,
                             seat,
                             fade,
+                            face: if docks[side] || self.paper_tag(&end.node) {
+                                Face::Tag {
+                                    inside: !docks[side] && self.is_end(&end.node),
+                                    spare: false,
+                                    closed: false,
+                                }
+                            } else {
+                                Face::Port
+                            },
                         });
                     }
                     &mut plugs.mounts
@@ -219,7 +199,7 @@ impl Editor {
                 mount: mounts.mount(plug.end, plug.input)?,
                 seat: berth.moved(-room.origin),
                 ring,
-                face: Face::Port,
+                face: plug.face,
             };
             let plugs = cards::plugs(&[jack], room.size, scale);
             Some(
@@ -367,34 +347,5 @@ impl Editor {
             },
             fade: gather.shows_cards(),
         }
-    }
-
-    pub(super) fn stand_ins(&self, window: &mut Window) -> impl IntoElement + use<> {
-        let pan = cards::whole(self.camera.pan, window);
-        let zoom = self.camera.scale();
-        let plates = self.shifts.gathers.iter().filter_map(|gather| {
-            let plates = gather.plates.as_ref()?;
-            let fade = if self.shifts.waits {
-                1.
-            } else {
-                gather.shows_plates()
-            };
-            let (view, from) = (gather.view(), plates.view);
-            let corner = view.project(gather.way() - from.pan * (1. / from.scale()));
-            let pose = Pose {
-                scale: zoom * view.scale() / from.scale(),
-                ..Pose::STILL
-            };
-            (fade > 0.).then(|| (plates.print(window), pan + corner * zoom, pose, fade))
-        });
-        let plates: Vec<_> = plates.collect();
-        let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-            for (print, corner, pose, fade) in &plates {
-                faded(*fade, window, |window| {
-                    print.paint(bounds.origin + *corner, *pose, window, cx);
-                });
-            }
-        };
-        canvas(|_, _, _| (), paint).absolute().size_full()
     }
 }

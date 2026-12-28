@@ -1,6 +1,7 @@
 mod gamepad;
 mod lights;
 mod midi;
+mod networks;
 mod osc;
 mod serial;
 #[cfg(test)]
@@ -79,17 +80,19 @@ enum Kind {
     SerialOut,
     UdpOut,
     Lights,
+    Networks,
 }
 
 type Serve = fn(Arc<Shared>);
 
-const KINDS: [(Kind, Serve); 6] = [
+const KINDS: [(Kind, Serve); 7] = [
     (Kind::Midi, midi::serve),
     (Kind::Gamepad, gamepad::serve),
     (Kind::Osc, osc::serve),
     (Kind::MidiOut, midi::serve_out),
     (Kind::Serial, serial::serve),
     (Kind::UdpOut, udp::serve),
+    (Kind::Networks, networks::serve),
 ];
 
 fn kind(part: &str, device: &str) -> Kind {
@@ -120,6 +123,7 @@ fn line(control: &str) -> Option<(Kind, String)> {
         "udp" => return Some((Kind::Osc, format!("{}{name}", osc::PORT))),
         "to udp" => Kind::UdpOut,
         "to lights" => Kind::Lights,
+        "networks" => Kind::Networks,
         _ => return None,
     };
     Some((kind, name.to_owned()))

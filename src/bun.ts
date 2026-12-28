@@ -308,9 +308,9 @@ function connect({ connect: url, port }: Reply) {
   worker.postMessage({ port }, [port]);
 }
 
-function openOffice(): Office {
+function openOffice(name = "office"): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
-  const worker = new Worker(join(dirname(setup[1].file), "office.js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(8));
+  const worker = new Worker(join(dirname(setup[1].file), name + ".js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(8));
   let heard = 0, taken = 0;
   worker.onmessage = () => watch.ready?.();
   worker.unref();

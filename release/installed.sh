@@ -15,7 +15,7 @@ cards() { local name=$1; shift; bun release/cards.js "$place/heard" "$projects/$
 edit() {
   rm -rf "$place/heard"; mkdir "$place/heard"
   "${clean[@]}" env -C "$1" "$gemma" >> "$out/editor.log" 2>&1 & editor=$!
-  soon 180 xdotool search --onlyvisible --name . windowmove 0 0 windowsize 1600 1000 || fail "no window opens"
+  soon 180 timeout 10 xdotool search --onlyvisible --name . windowmove 0 0 windowsize 1600 1000 || fail "no window opens"
 }
 shut() { kill -0 $editor 2> /dev/null || fail "the editor ends by itself"; kill $editor; wait $editor || true; }
 
@@ -44,7 +44,7 @@ shown() { cards Shipped $1 film blur model bodies render; }
 saved() { test -s "$shipped/$1"; }
 lasts() { ffprobe -v error -select_streams "$1" -show_entries stream=duration -of csv=p=0 "$shipped/film.mp4"; }
 loudest() { ffmpeg -nostdin -v error -i "$shipped/film.mp4" -af asetnsamples=4800,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=- -f null - | sed -n 's/.*RMS_level=//p' | sort -g | tail -n 1; }
-open() { xdotool mousemove 400 250 sleep 0.3 click 1; soon 20 saved level.json; }
+open() { timeout 10 xdotool mousemove 400 250 sleep 0.3 click 1; soon 20 saved level.json; }
 soon 300 open || { shown 0; fail "the project does not open, or Save writes no level.json"; }
 shown 180
 for file in render.png film.mp4; do soon 300 saved $file || { shown 0; fail "Save writes no $file"; }; done

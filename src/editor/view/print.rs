@@ -22,11 +22,15 @@ type Tints = Vec<(Range<usize>, Hsla)>;
 type Steps = Rc<dyn Fn(Bounds<Pixels>) -> Vec<(PaintQuad, Step)>>;
 
 thread_local! {
-    static PRINTING: Cell<bool> = const { Cell::new(false) };
+    static PRINTING: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 pub(super) fn printing() -> bool {
-    PRINTING.get()
+    PRINTING.get().is_some()
+}
+
+pub(super) fn scale(fallback: f32) -> f32 {
+    PRINTING.get().unwrap_or(fallback)
 }
 
 pub(super) struct Part<E> {
@@ -638,7 +642,7 @@ impl Print {
     ) -> Option<Self> {
         let start = Instant::now();
         let sheet = window.with_free_size(|window| {
-            let sheet = Self::draw(room, window, cx, make)?;
+            let sheet = Self::draw(room, scale, window, cx, make)?;
             if window.places_stencils() {
                 sheet.fit(scale, window);
             }
@@ -652,17 +656,18 @@ impl Print {
 
     fn draw(
         room: gpui::Size<Pixels>,
+        scale: f32,
         window: &mut Window,
         cx: &mut App,
         make: impl FnOnce(&mut App) -> Option<Div>,
     ) -> Option<Sheet> {
-        PRINTING.set(true);
+        PRINTING.set(Some(scale));
         let mut whole = div()
             .w(room.width)
             .h(room.height)
             .children(make(cx))
             .into_any_element();
-        PRINTING.set(false);
+        PRINTING.set(None);
         let whole = lay(&mut whole, &TextStyleRefinement::default(), window, cx)?;
         window.compute_layout(whole.id, room.map(AvailableSpace::Definite), cx);
         let mut press = Press {
@@ -757,9 +762,9 @@ mod tests {
     #[test]
     fn only_a_print_takes_a_card_apart() {
         assert!(div().child("live").ink.is_none());
-        PRINTING.set(true);
+        PRINTING.set(Some(1.));
         let mut part = div().legend().child("text").child(div()).id("body");
-        PRINTING.set(false);
+        PRINTING.set(None);
         assert!(part.element.interactivity().element_id.is_some());
         let Some(Ink::Parts(parts, legend)) = &mut part.ink else {
             panic!("it must know its parts");

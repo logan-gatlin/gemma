@@ -85,6 +85,7 @@ pub enum Word {
         height: u32,
     },
     Missed(String),
+    Presented(String),
     Pointed {
         at: [f64; 2],
         size: [f64; 2],
@@ -385,9 +386,7 @@ impl Screens {
         let (width, height) = logo.dimensions();
         let icon = Icon::from(RgbaIcon::new(logo.into_raw(), width, height)?);
         #[allow(unused_mut)]
-        let mut look = WindowAttributes::default()
-            .with_title("Gemma")
-            .with_fullscreen(Some(Fullscreen::Borderless(Some(handle))));
+        let mut look = WindowAttributes::default().with_title("Gemma");
         #[cfg(target_os = "windows")]
         {
             let taskbar = winit::platform::windows::WindowAttributesWindows::default()
@@ -398,7 +397,15 @@ impl Screens {
         if events.is_wayland() {
             let named = WindowAttributesWayland::default().with_name("gemma", "");
             look = look.with_platform_attributes(Box::new(named));
+        } else {
+            if let Some(mode) = handle.current_video_mode() {
+                look = look.with_surface_size(mode.size());
+            }
+            if let Some(position) = handle.position() {
+                look = look.with_position(position);
+            }
         }
+        let look = look.with_fullscreen(Some(Fullscreen::Borderless(Some(handle))));
         let window: Arc<dyn Window> = events
             .create_window(look.with_window_icon(Some(icon)))?
             .into();

@@ -7,7 +7,7 @@ use super::{
     workspace::Viewport,
     *,
 };
-use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes, Shape};
+use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes};
 
 const SMALLEST: f32 = 0.001;
 const FARTHEST: f32 = 2.;
@@ -27,6 +27,7 @@ struct Dive {
     from: Camera,
     to: Camera,
     share: Glide,
+    fold: bool,
 }
 
 #[derive(Clone, Default)]
@@ -447,23 +448,9 @@ pub(super) fn doors<'a>(
     doors.collect()
 }
 
-pub(super) enum Sight<'a> {
-    Inside,
-    Picture(&'a str, &'a Surface),
-    Values(Vec<Option<(&'a str, &'a Surface)>>),
-}
-
-fn is_drawn(shape: &Shape) -> bool {
-    match shape {
-        Shape::Texture | Shape::Mesh { .. } => true,
-        Shape::Record { name, .. } => name.as_deref() == Some("drawing"),
-        Shape::Optional { optional } => is_drawn(optional),
-        Shape::Union { union } => {
-            let mut kinds = union.iter().filter(|kind| **kind != Shape::NULL).peekable();
-            kinds.peek().is_some() && kinds.all(is_drawn)
-        }
-        _ => false,
-    }
+pub(super) struct Sight<'a> {
+    pub picture: Option<(&'a str, &'a Surface)>,
+    pub values: Vec<Option<(&'a str, &'a Surface)>>,
 }
 
 impl Worker {
@@ -515,7 +502,15 @@ impl Editor {
 
     pub(super) fn sources<'a>(&'a self, group: &'a NodeGroup) -> impl Iterator<Item = &'a str> {
         let made = self.worker.snapshot.routes.made(group);
-        made.map(|end| &*end.node).chain(self.wishing(group))
+        let slips = self.worker.snapshot.routes.slips(&group.id);
+        let slips = slips.iter().flat_map(|end| {
+            let inner = self.worker.snapshot.routes.slips(&end.node);
+            std::iter::once(end).chain(inner)
+        });
+        made.chain(slips)
+            .filter(|end| self.worker.snapshot.node(&end.node).is_some())
+            .map(|end| &*end.node)
+            .chain(self.wishing(group))
     }
 
     pub(super) fn window_shows<'a>(&'a self, group: &NodeGroup) -> Sight<'a> {
@@ -534,16 +529,20 @@ impl Editor {
                 shown(&end.node, &format!("{sign}{}", end.port))
             })
         };
-        let picture = wish("?").or_else(|| made(">").flatten().next());
-        if let Some((node, surface)) = picture.or_else(|| wish("~")) {
-            return Sight::Picture(node, surface);
-        }
-        let mut shapes = snapshot.interfaces[&group.id].outputs.values();
-        let values: Vec<_> = made("=").collect();
-        if values.iter().any(Option::is_some) && !shapes.any(is_drawn) {
-            return Sight::Values(values);
-        }
-        Sight::Inside
+        let mut picture = None;
+        let values = made("=")
+            .zip(made(">"))
+            .map(|(plain, image)| {
+                if picture.is_none() && image.is_some() {
+                    picture = image;
+                    None
+                } else {
+                    plain.or(image)
+                }
+            })
+            .collect();
+        let picture = picture.or_else(|| wish("?")).or_else(|| wish("~"));
+        Sight { picture, values }
     }
 
     pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {
@@ -638,6 +637,20 @@ impl Editor {
     pub(super) fn settle_view(&mut self) {
         if let Some(dive) = self.levels.dive.take() {
             self.camera = dive.to;
+            if dive.fold
+                && dive.share.end() == 0.
+                && let Some(level) = self.levels.open.pop()
+            {
+                (self.camera, self.viewport) = (level.camera, level.viewport);
+                self.selected = self
+                    .worker
+                    .snapshot
+                    .graph
+                    .group(&level.group)
+                    .map(|g| g.id.clone())
+                    .into_iter()
+                    .collect();
+            }
         }
         if let Some(glide) = self.levels.glide.take() {
             self.camera.zoom_to(self.pointer, glide.end());
@@ -646,7 +659,16 @@ impl Editor {
 
     pub(super) fn destination(&self) -> Camera {
         let dive = self.levels.dive.as_ref();
-        let mut camera = dive.map_or(self.camera, |dive| dive.to);
+        let mut camera = dive.map_or(self.camera, |dive| {
+            if dive.fold && dive.share.end() == 0. {
+                self.levels
+                    .open
+                    .last()
+                    .map_or(dive.to, |level| level.camera)
+            } else {
+                dive.to
+            }
+        });
         if let Some(glide) = &self.levels.glide {
             camera.zoom_to(self.pointer, glide.end());
         }
@@ -692,7 +714,12 @@ impl Editor {
             from = from.towards(to, 1. - FARTHEST / zoom);
         }
         self.camera = from;
-        self.levels.dive = Some(Dive { from, to, share });
+        self.levels.dive = Some(Dive {
+            from,
+            to,
+            share,
+            fold: false,
+        });
     }
 
     pub(super) fn advance_view(&mut self, view: gpui::Size<Pixels>) -> bool {
@@ -735,15 +762,39 @@ impl Editor {
         self.put_down();
         let outer = self.camera;
         let from = self.window_of(&group).map(|inside| inside.through(outer));
-        let goal = self.inside(&group).map_or(outer, |bounds| {
-            Camera::framing(bounds, view::clear_area(view), outer.scale().max(1.))
+        let goal = self.sheet_extent(&group).map_or(outer, |bounds| {
+            Camera::framing(bounds, view::clear_area(view), outer.scale().max(1.6))
         });
         self.levels.open.push(Level {
             group: group.id,
             camera: outer,
             viewport: std::mem::replace(&mut self.viewport, Viewport::of(view)),
         });
-        self.dive(from, goal);
+        self.turn_envelope(from, goal, true);
+    }
+
+    fn turn_envelope(&mut self, from: Option<Camera>, to: Camera, opening: bool) {
+        let t = if opening { 0. } else { 1. };
+        let share = Glide::coast(t, 1. - t, motion::TRAVEL, self.pace.now());
+        let from = from.unwrap_or(to);
+        self.camera = if opening { from } else { to };
+        self.levels.dive = Some(Dive {
+            from,
+            to,
+            share,
+            fold: true,
+        });
+        if !motion::enabled() || from == to {
+            self.settle_view();
+        }
+    }
+
+    pub(super) fn turning_envelope(&self) -> Option<(Camera, f32)> {
+        let dive = self.levels.dive.as_ref().filter(|dive| dive.fold)?;
+        Some((
+            self.levels.open.last()?.camera,
+            dive.share.at(self.pace.time),
+        ))
     }
 
     pub(super) fn leave_to(&mut self, depth: usize) {
@@ -751,6 +802,9 @@ impl Editor {
             return;
         }
         self.settle_view();
+        if depth >= self.levels.open.len() {
+            return;
+        }
         self.put_down();
         let inner = self.camera;
         let mut left = self.levels.open.drain(depth..);
@@ -767,9 +821,23 @@ impl Editor {
     }
 
     pub(super) fn leave_group(&mut self) {
-        if let Some(depth) = self.levels.open.len().checked_sub(1) {
-            self.leave_to(depth);
+        if let Some(dive) = self.levels.dive.as_mut().filter(|dive| dive.fold) {
+            let now = self.pace.now();
+            let target = 1. - dive.share.end();
+            let travel = motion::TRAVEL.mul_f32((dive.share.at(now) - target).abs());
+            dive.share.coast_to(target, travel, now);
+            return;
         }
+        self.settle_view();
+        let Some(level) = self.levels.open.last() else {
+            return;
+        };
+        let group = self.worker.snapshot.graph.group(&level.group);
+        let from = group
+            .and_then(|g| self.window_of(g))
+            .map(|inside| inside.through(level.camera));
+        self.put_down();
+        self.turn_envelope(from, self.camera, false);
     }
 
     pub(super) fn check_levels(&mut self) {
@@ -990,10 +1058,26 @@ impl Editor {
         let cards = self.groupable();
         let extent = self.extent(cards.iter().map(String::as_str));
         if let Some(extent) = extent.filter(|_| cards.len() > 1) {
+            let mut nearest = [f64::INFINITY; view::colors::PAPERS.len()];
+            let snapshot = &self.worker.snapshot;
+            for group in &snapshot.graph.groups {
+                if snapshot.routes.home(&group.id) == self.open_group()
+                    && !cards.contains(&group.id)
+                    && let Some(bounds) = self.card_extent(&group.id)
+                {
+                    let index = group.paper as usize % nearest.len();
+                    nearest[index] =
+                        nearest[index].min((bounds.center() - extent.center()).magnitude());
+                }
+            }
+            let paper = (0..nearest.len())
+                .min_by(|&a, &b| nearest[b].total_cmp(&nearest[a]))
+                .unwrap();
             self.worker.queue(Edit::Group(
                 cards,
                 extent.center(),
                 self.controls.closed.clone(),
+                paper as u8,
             ));
         } else {
             self.refuse(TOO_FEW);
@@ -1131,6 +1215,7 @@ mod tests {
             }
         };
         let group = |id: &str, members: &[&str]| NodeGroup {
+            paper: 0,
             independent: false,
             identity: None,
             variants: None,
@@ -1329,7 +1414,7 @@ mod tests {
 
         fn group(&mut self, ids: &[&String]) -> String {
             let ids: Vec<_> = ids.iter().map(|id| (*id).clone()).collect();
-            let id = self.doc.group(&ids, &[]).unwrap();
+            let id = self.doc.group(&ids, &[], 0).unwrap();
             let specs = self.doc.interfaces(&self.doc.routes());
             let group = self.doc.graph.group(&id).unwrap().clone();
             for card in [&id, &group.inlet(), &group.outlet()] {
@@ -1462,7 +1547,7 @@ mod tests {
                 *desk.positions.get_mut(&inner).unwrap() += aside;
                 *desk.positions.get_mut(&outer).unwrap() += far;
                 if covered {
-                    let at = before[&ids[1]] + far + pos(44., 22.);
+                    let at = before[&ids[1]] + far + pos(-44., 22.);
                     desk.positions.insert(ids[8].clone(), at);
                 }
                 desk.reopen();

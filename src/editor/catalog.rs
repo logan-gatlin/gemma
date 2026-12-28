@@ -174,6 +174,11 @@ impl NodeKind {
             .any(|n| n.kind == Some(if n.parked.is_some() { &self.stem } else { key }))
     }
 
+    pub fn lacks_camera(&self, node: &gemma::Node) -> bool {
+        let device = node.config.get("device").and_then(|v| v.as_str());
+        self.stem == "@gemma/graphics#video-input" && device.is_none_or(str::is_empty)
+    }
+
     fn unread(stem: &str, known: Option<&Metadata>) -> Self {
         let unknown = || Metadata {
             name: split(stem).1.into(),

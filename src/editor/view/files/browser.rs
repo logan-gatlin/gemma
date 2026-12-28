@@ -5,7 +5,7 @@ mod sleeve;
 
 use super::{
     cover::{Sleeve, WORDS},
-    palette::{FIELD, INK, ORANGE, SAYING, SKY, YELLOW},
+    palette::{FIELD, FOLDER, INK, ORANGE, PALE, QUIET, SAYING, YELLOW},
     wall::{self, Escape, Shape, Wall, Way},
     *,
 };
@@ -33,7 +33,7 @@ use gpui_component::input;
 pub(super) use places::Ground;
 use places::{Place, around, twins};
 pub(in crate::editor::view) use sleeve::Berth;
-use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
+use sleeve::{Flap, HANG, Pulled, Room, toggle};
 use std::{
     ffi::{OsStr, OsString},
     hash::{DefaultHasher, Hash as _, Hasher as _},
@@ -45,7 +45,6 @@ const MORE: f32 = 46.;
 const FILM_WIDTH: f32 = 504.;
 const FILM_PAD: f32 = 12.;
 const CHOOSE: f32 = 390.;
-const NAME: f32 = 150.;
 const NARROW: f32 = 760.;
 const NOTE: f32 = 26.;
 const SEARCH: f32 = 460.;
@@ -1362,7 +1361,7 @@ impl Browser {
             .mx(px(-HANG))
             .px(px(HANG))
             .py(px(2.))
-            .rounded(px(5.))
+            .rounded(px(CONTROL_RADIUS))
             .font_family(fonts::SLAB)
             .font_weight(fonts::LABEL)
             .text_size(px(NAMED))
@@ -1378,7 +1377,7 @@ impl Browser {
         let tile = if entry.kind == Kind::Folder {
             let part = |x: f32, y: f32, wide: f32, high: f32| {
                 let part = div().absolute().left(px(x)).top(px(y)).w(px(wide));
-                part.h(px(high)).bg(rgb(FOLDED)).rounded(px(3.))
+                part.h(px(high)).bg(rgb(FOLDER)).rounded(px(SHEET_RADIUS))
             };
             let sign = div().relative().flex_none().size(px(28.));
             let sign = sign
@@ -1409,7 +1408,7 @@ impl Browser {
                     Kind::Odd => "Has no readable name".into(),
                     Kind::File => entry.ending().to_uppercase(),
                 };
-                let word = one_line(slab(word, 20.)).max_w_full().px(px(10.));
+                let word = one_line(heading(word, 20.)).max_w_full().px(px(FORM_GAP));
                 let word = word.text_color(rgb(QUIET));
                 let middle = row().absolute().inset_0().justify_center();
                 middle.child(word).into_any_element()
@@ -1417,8 +1416,13 @@ impl Browser {
             let room = self.wall.grid.picture(at).size;
             let picture = Bounds::new(Pos::default(), room);
             let picture = wall::print(known, picture, 1. / pixels, bare, now);
-            tile.child(picture.relative())
-                .child(div().flex().mt(px(6.)).child(name))
+            tile.child(
+                picture
+                    .relative()
+                    .rounded(px(SHEET_RADIUS))
+                    .child(outline(SHEET_RADIUS, QUIET)),
+            )
+            .child(div().flex().mt(px(SMALL_GAP)).child(name))
         };
         if !stage.browsing {
             return tile;
@@ -1478,7 +1482,7 @@ impl Browser {
             let places = places.iter().map(|place| {
                 let here = own == Some(place);
                 let path = place.path.clone();
-                let tip = twins(&self.places, place).then(|| {
+                let tip = (plan.shelf < 150. || twins(&self.places, place)).then(|| {
                     let area = div().absolute().inset_0();
                     let text = place.path.display().to_string();
                     tipped(area, format!("place {text}"), &text)
@@ -1489,7 +1493,7 @@ impl Browser {
                     .cursor_pointer()
                     .text_color(rgb(if here { INK } else { QUIET }))
                     .hover(|s| s.text_color(rgb(INK)))
-                    .child(one_line(slab(place.name.clone(), 16.)))
+                    .child(one_line(bold(place.name.clone(), Text::BODY.size)))
                     .children(tip)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1535,10 +1539,10 @@ impl Browser {
             })
         });
         let reads = self.slow > 0 && !self.listing.whole && !self.shown.is_empty();
-        let reads = (reads && wide > NARROW).then(|| slab("Still reading", 14.));
+        let reads = (reads && wide > NARROW).then(|| bold("Still reading", HEADING));
         row()
             .flex_none()
-            .gap(px(20.))
+            .gap(px(if wide < 420. { SPACE } else { INSET }))
             .children(reads.map(|reads| reads.text_color(rgb(QUIET))))
             .child(newest)
             .children(all)
@@ -1551,7 +1555,7 @@ impl Browser {
         } else {
             "The cable at File names the file.".into()
         };
-        let save = button("Save", YELLOW, cx, Self::submit_take).h(px(FIELD));
+        let save = action_button("Save", YELLOW, cx, Self::submit_take);
         let width = if self.exposure.is_some() {
             FILM_WIDTH
         } else {
@@ -1559,8 +1563,8 @@ impl Browser {
         };
         wide_slip(width)
             .p(px(FILM_PAD))
-            .child(headline(title.to_owned()).px(px(6.)))
-            .child(said(file).px(px(6.)))
+            .child(headline(title.to_owned()))
+            .child(said(file))
             .child(self.duration(true, Some(save), cx))
             .when(self.seconds(cx).is_none(), |s| {
                 s.child(warning("Give a length, such as 10 s or 1:30."))
@@ -1709,7 +1713,7 @@ impl Browser {
             .size(px(FIELD))
             .px_0()
         };
-        let said = |text: &str| slab(text, 14.).text_color(rgb(QUIET));
+        let said = |text: &str| bold(text, HEADING).text_color(rgb(QUIET));
         let vast = "Many players can’t show a film this large";
         let large = (save.is_none() && self.film_format() == Format::Mov)
             .then(|| said("MOV files can get large."));
@@ -1719,11 +1723,11 @@ impl Browser {
                 film_label(self.film_format()).to_owned(),
             )
         });
-        let vast = (self.vast && !self.film_format().sequence()).then(|| said(vast).pl(px(4.)));
-        let field = written(kit::field(&self.length, "10 s", live, cx));
+        let vast = (self.vast && !self.film_format().sequence()).then(|| said(vast).pl(px(TIGHT)));
+        let field = kit::field(&self.length, "10 s", live, cx);
         row()
             .h(px(FIELD))
-            .gap(px(8.))
+            .gap(px(SPACE))
             .when(save.is_none(), |s| s.child(said("Length")))
             .child(field.when(save.is_none(), |s| s.flex_none().w(px(96.))))
             .child(step("−", false))
@@ -1762,11 +1766,11 @@ impl Browser {
         let done = word.map(|word| {
             let done = match deed {
                 Deed::Wrong(flaw) => {
-                    let flaw = one_line(slab(flaw, 14.));
-                    row().gap(px(8.)).child(dot(ORANGE)).child(flaw)
+                    let flaw = one_line(bold(flaw, HEADING));
+                    row().gap(px(SPACE)).child(dot(ORANGE)).child(flaw)
                 }
-                Deed::Nothing => idle(word),
-                deed => key(word, cx, move |this: &mut Self, window, cx| {
+                Deed::Nothing => dead_button(word).h(px(FIELD)),
+                deed => action_button(word, YELLOW, cx, move |this: &mut Self, window, cx| {
                     this.perform(deed.clone(), window, cx);
                 }),
             };
@@ -1779,20 +1783,27 @@ impl Browser {
         let first = row()
             .w_full()
             .h(px(FIELD))
-            .gap(px(12.))
-            .child(written(field).min_w(px(NAME)).max_w(px(SEARCH)))
+            .gap(px(SPACE))
+            .child(field.flex_1().min_w_0().max_w(px(SEARCH)))
             .children(match state {
                 Some(state) => Some(gpui::deferred(state).into_any_element()),
                 None => done.map(IntoElement::into_any_element),
             })
-            .child(self.tools(wide, cx).ml_auto())
-            .child(leave.ml(px(8.)).mr(px(-8.)).size(px(28.)));
+            .when(!plan.wrapped, |s| s.child(self.tools(wide, cx).ml_auto()))
+            .child(
+                leave
+                    .when(plan.wrapped, |s| s.ml_auto())
+                    .mr(px(-SPACE))
+                    .size(px(PRESS))
+                    .flex_none(),
+            );
         column()
             .absolute()
             .top(px(plan.row))
             .left(px(plan.left))
             .right(px(plan.margin))
             .child(first)
+            .when(plan.wrapped, |s| s.child(self.tools(wide, cx)))
             .children(length)
     }
 
@@ -1821,7 +1832,7 @@ impl Browser {
     fn nothing(&self, now: Instant, cx: &Context<Self>) -> Option<Div> {
         if !self.shown.is_empty() {
             let top = self.wall.grid.begin() - self.wall.scroll.at(now);
-            let note = slab(self.note()?, 16.).text_color(rgb(QUIET));
+            let note = heading(self.note()?, 16.).text_color(rgb(QUIET));
             return Some(note.absolute().top(px(top)).left_0());
         }
         let text = match &self.trouble {
@@ -1836,11 +1847,11 @@ impl Browser {
         };
         let more = self.left.any() && !self.sieve.seeks();
         let all = more.then(|| {
-            key("Show all files", cx, |this: &mut Self, _, cx| {
+            action_button("Show all files", YELLOW, cx, |this: &mut Self, _, cx| {
                 this.sift(|sieve| sieve.all = true, cx);
             })
         });
-        let text = slab(text, 20.).line_height(px(26.)).max_w(px(640.));
+        let text = heading(text, 20.).line_height(px(26.)).max_w(px(640.));
         let whole = column().absolute().top(px(18.)).left_0().right_0();
         Some(whole.items_start().gap(px(18.)).child(text).children(all))
     }

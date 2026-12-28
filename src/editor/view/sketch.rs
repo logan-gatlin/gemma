@@ -20,7 +20,6 @@ const CLOSE: f32 = 0.74;
 const WHOLE: f32 = 0.86;
 const LEGIBLE: f32 = 0.6;
 const ASIDE: f32 = 0.2;
-const DEEPEST: usize = 8;
 const MOST: usize = 24;
 const CABLES: usize = 64;
 const SLICE: Duration = Duration::from_millis(4);
@@ -98,14 +97,7 @@ impl Matter {
     pub fn of(workspace: Workspace, kinds: Kinds, faces: &Faces) -> Option<Self> {
         let cast = Cast::sketch(workspace, kinds)?;
         let snapshot = cast.snapshot();
-        let mut level = cast.level(None);
-        for _ in 0..DEEPEST {
-            let [(group, None)] = level[..] else { break };
-            match cast.level(Some(group)) {
-                inside if inside.is_empty() => break,
-                inside => level = inside,
-            }
-        }
+        let level = cast.level(None);
         let ids: Vec<_> = level.iter().map(|(id, _)| *id).collect();
         let feeds = Feeds::of(snapshot, &ids);
         let behind: Vec<_> = (0..ids.len()).map(|card| feeds.behind(card)).collect();
@@ -354,10 +346,10 @@ impl Making {
         let cards = cards.map(|(_, (id, bounds))| (&**id, *bounds));
         let mut cables = cast.cables(&cards.collect());
         cables.retain(|ends| {
-            let [a, b] = ends.map(|end| end.at);
+            let [a, b] = ends.map(|(end, _)| end.at);
             Bounds::from_corners(a.min(&b), a.max(&b)).intersects(&room)
         });
-        let far = |ends: &[Berth; 2]| !ends.iter().any(|end| room.contains(&end.at));
+        let far = |ends: &[(Berth, bool); 2]| !ends.iter().any(|(end, _)| room.contains(&end.at));
         cables.sort_by_key(far);
         cables.truncate(CABLES);
         let by = Pos::default() - frame.origin;

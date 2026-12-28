@@ -91,6 +91,7 @@ impl Scroll {
     }
 
     pub fn rest(&mut self, offset: f32) {
+        self.leap = None;
         self.travel = Glide::rest(offset);
     }
 

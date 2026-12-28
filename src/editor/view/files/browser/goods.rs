@@ -9,7 +9,7 @@ const LINE: f32 = 17.;
 fn entry(name: &str, size: Option<u64>) -> Div {
     let size = size.map_or("Size unknown".into(), amount);
     row()
-        .gap(px(12.))
+        .gap(px(PAD))
         .child(one_line(div()).flex_1().child(name.to_owned()))
         .child(div().flex_none().text_color(rgb(QUIET)).child(size))
 }
@@ -18,7 +18,7 @@ fn trouble(text: String) -> Div {
     let sign = row().flex_none().h(px(LINE)).child(dot(ORANGE));
     row()
         .items_start()
-        .gap(px(8.))
+        .gap(px(SPACE))
         .child(sign)
         .child(div().min_w_0().child(text))
 }
@@ -48,11 +48,11 @@ fn coin(goes: bool) -> impl IntoElement {
 
 fn choice(goes: bool) -> Div {
     row()
-        .mx(px(-8.))
-        .px(px(8.))
-        .py(px(4.))
-        .gap(px(8.))
-        .rounded(px(8.))
+        .mx(px(-SPACE))
+        .px(px(SPACE))
+        .py(px(TIGHT))
+        .gap(px(SPACE))
+        .rounded(px(CONTROL_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(PALE)))
         .when(!goes, |s| s.text_color(rgb(QUIET)))
@@ -70,13 +70,13 @@ impl Browser {
         let list = column()
             .id("goods")
             .absolute()
-            .top(plan.wall.top() + px(12.))
-            .right(px(plan.margin - 8.))
+            .top(plan.wall.top() + px(PAD))
+            .right(px(plan.margin - SPACE))
             .bottom_0()
-            .w(px(PRINT + 16.))
-            .px(px(8.))
-            .pb(px(20.))
-            .gap(px(9.))
+            .w(px(PRINT + 2. * SPACE))
+            .px(px(SPACE))
+            .pb(px(SECTION))
+            .gap(px(FORM_GAP))
             .text_size(px(SAYING))
             .line_height(px(LINE))
             .overflow_y_scroll();
@@ -132,25 +132,28 @@ impl Browser {
             .collect();
         let again =
             (!left.is_empty()).then_some("What you leave out is loaded or worked out again.");
-        list.child(slab(format!("About {}", amount(parcel.weight(left))), 16.))
-            .child(watch)
-            .children(parcel.warning.map(|text| trouble(text.into())))
-            .children(lacking)
-            .children(own)
-            .child(entry("Gemma", Some(parcel.rest())))
-            .when(!kept.is_empty(), |s| {
-                s.child(slab("Kept and loaded", 16.).pt(px(12.)))
-                    .child(column().gap(px(1.)).children(kept))
-                    .children(again.map(|text| div().text_color(rgb(QUIET)).child(text)))
-            })
-            .children(later.next().map(|first| {
-                let head = slab("Loaded at the first start", 16.).pt(px(12.));
-                column()
-                    .gap(px(9.))
-                    .child(head)
-                    .child(first)
-                    .children(later)
-            }))
+        list.child(heading(
+            format!("About {}", amount(parcel.weight(left))),
+            16.,
+        ))
+        .child(watch)
+        .children(parcel.warning.map(|text| trouble(text.into())))
+        .children(lacking)
+        .children(own)
+        .child(entry("Gemma", Some(parcel.rest())))
+        .when(!kept.is_empty(), |s| {
+            s.child(heading("Kept and loaded", 16.).pt(px(PAD)))
+                .child(column().gap(px(1.)).children(kept))
+                .children(again.map(|text| div().text_color(rgb(QUIET)).child(text)))
+        })
+        .children(later.next().map(|first| {
+            let head = heading("Loaded at the first start", 16.).pt(px(PAD));
+            column()
+                .gap(px(FORM_GAP))
+                .child(head)
+                .child(first)
+                .children(later)
+        }))
     }
 
     fn kept(name: &str, size: u64, key: &str, goes: bool, cx: &Context<Self>) -> Div {
@@ -201,7 +204,7 @@ impl Browser {
                 .flex_none()
                 .w_full()
                 .h(px(height))
-                .mb(px(4.))
+                .mb(px(TIGHT))
                 .child(print)
         });
         let notes = web.notes.iter().map(|note| {
@@ -215,21 +218,24 @@ impl Browser {
                     cx.stop_propagation();
                     cx.emit(BrowserEvent::See(card.clone(), text.clone()));
                 };
-            line.mx(px(-8.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(8.))
+            line.mx(px(-SPACE))
+                .px(px(SPACE))
+                .py(px(TIGHT))
+                .rounded(px(CONTROL_RADIUS))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(PALE)))
                 .on_mouse_down(MouseButton::Left, cx.listener(see))
         });
-        let size = slab(format!("About {}", amount(web.size)), 16.);
+        let size = heading(format!("About {}", amount(web.size)), 16.);
         let kept = (!web.plan.kept.is_empty()).then(|| {
             let rows =
                 web.plan.kept.iter().map(|(name, _, size)| {
                     Self::kept(name, *size, name, !web.left.contains(name), cx)
                 });
-            column().gap(px(1.)).child(slab("Kept", 16.)).children(rows)
+            column()
+                .gap(px(1.))
+                .child(heading("Kept", 16.))
+                .children(rows)
         });
         shown
             .into_iter()

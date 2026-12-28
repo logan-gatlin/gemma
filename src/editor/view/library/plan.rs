@@ -1,18 +1,19 @@
-use super::films;
 use super::stock::{Item, Shelf, Sign, kind_of};
+use super::{Text, films, kit};
 use crate::editor::{BAR, Pos, pos, sources::split, view::wall::Way};
 use gpui::{Bounds, Pixels, point, px, size};
 
-pub const HEAD: f32 = 76.;
-pub const SEARCH: f32 = 62.;
-pub const GAP: f32 = 16.;
+pub const TOP: f32 = kit::PAD;
+pub const SEARCH: f32 = TOP + kit::INSET + super::palette::FIELD + kit::SPACE;
+pub const HEAD: f32 = SEARCH + kit::SPACE;
+pub const GAP: f32 = kit::INSET;
 pub const LINE: f32 = 20.;
 pub const UNDER: f32 = 6.;
 const END: f32 = 60.;
-const APART: f32 = 64.;
-const LEAD: f32 = 16.;
-const ROW_ABOVE: f32 = 44.;
-const ROW_BELOW: f32 = 12.;
+const APART: f32 = kit::PAGE_MARGIN;
+const LEAD: f32 = kit::INSET;
+const ROW_ABOVE: f32 = kit::SECTION;
+const ROW_BELOW: f32 = kit::PAD;
 const SEEN: f32 = 84.;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -22,16 +23,6 @@ pub struct Space {
     pub pixels: f32,
     columns: usize,
     step: f32,
-}
-
-#[derive(Clone, Copy)]
-pub struct Text {
-    pub size: f32,
-    pub line: f32,
-}
-
-const fn text(size: f32, line: f32) -> Text {
-    Text { size, line }
 }
 
 impl Space {
@@ -67,16 +58,20 @@ impl Space {
         self.width < 1200.
     }
 
-    pub fn pill(&self) -> f32 {
-        (self.room() - GAP) / 2.
+    pub fn search_width(&self) -> f32 {
+        ((self.room() - GAP) / 2.).max(self.room().min(300.))
     }
 
     pub fn left(&self) -> f32 {
-        if self.small() { 136. } else { 148. }
+        if self.small() { 140. } else { 148. }
+    }
+
+    pub fn margin(&self) -> f32 {
+        if self.small() { kit::SPACE } else { kit::PAD }
     }
 
     pub fn right(&self) -> f32 {
-        if self.small() { 18. } else { 28. }
+        self.margin() + kit::INSET
     }
 
     pub fn room(&self) -> f32 {
@@ -85,33 +80,33 @@ impl Space {
 
     pub fn title(&self) -> Text {
         if self.large() {
-            text(42., 50.)
+            Text::LARGE_TITLE
         } else {
-            text(34., 42.)
+            Text::TITLE
         }
     }
 
     pub fn about(&self) -> Text {
         if self.large() {
-            text(17., 25.)
+            Text::LARGE_INTRO
         } else {
-            text(15., 22.)
+            Text::INTRO
         }
     }
 
     pub fn row(&self) -> Text {
         if self.large() {
-            text(24., 30.)
+            Text::LARGE_SECTION
         } else {
-            text(20., 26.)
+            Text::SECTION
         }
     }
 
     pub fn name(&self) -> Text {
         if self.large() {
-            text(15., 21.)
+            Text::LARGE_NAME
         } else {
-            text(13.5, 19.)
+            Text::NAME
         }
     }
 
@@ -165,6 +160,8 @@ pub enum Mark {
 }
 
 pub struct Head {
+    pub left: f32,
+    pub width: f32,
     pub mark: Mark,
     pub top: f32,
     pub bottom: f32,
@@ -208,43 +205,68 @@ impl Plan {
                 }
                 new.heads.push(Head {
                     mark: Mark::Sign(shelf),
+                    left: 0.,
+                    width: space.room(),
                     top,
                     bottom: y,
                 });
                 let package = sign.package.clone();
                 new.stretches.push(Stretch { package, top });
             }
-            for (at, row) in stands.rows.iter().enumerate() {
+            let mut at = 0;
+            while let Some(row) = stands.rows.get(at) {
+                let mut end = at + 1;
                 if row.name.is_some() {
-                    y += if stands.sign.is_none() && at == 0 {
-                        0.
-                    } else {
-                        ROW_ABOVE
-                    };
+                    if stands.sign.is_some() || at > 0 {
+                        y += ROW_ABOVE;
+                    }
                     let top = y;
                     y += space.row().line;
-                    new.heads.push(Head {
-                        mark: Mark::Row(shelf, at),
-                        top,
-                        bottom: y,
-                    });
+                    let mut used = 0;
+                    loop {
+                        let count = stands.rows[end - 1].items.len();
+                        let more = stands.rows.get(end).is_some_and(|next| {
+                            next.name.is_some() && used + count + next.items.len() <= grid.columns
+                        });
+                        let left = grid.left(used);
+                        let right = if more {
+                            grid.left(used + count) - GAP
+                        } else {
+                            space.room()
+                        };
+                        new.heads.push(Head {
+                            mark: Mark::Row(shelf, end - 1),
+                            left,
+                            width: right - left,
+                            top,
+                            bottom: y,
+                        });
+                        used += count;
+                        if !more {
+                            break;
+                        }
+                        end += 1;
+                    }
                     y += ROW_BELOW;
                 } else {
                     y += LEAD;
                 }
-                for items in row.items.chunks(grid.columns) {
-                    for (column, item) in items.iter().enumerate() {
-                        new.tiles.push(Tile {
-                            item: item.clone(),
-                            picture: Bounds::new(pos(grid.left(column), y), grid.picture),
-                            line,
-                            shelf,
-                        });
+                let items = stands.rows[at..end].iter().flat_map(|row| &row.items);
+                for (slot, item) in items.enumerate() {
+                    if slot > 0 && slot % grid.columns == 0 {
+                        y += grid.down;
+                        line += 1;
                     }
-                    y += grid.down;
-                    line += 1;
+                    new.tiles.push(Tile {
+                        item: item.clone(),
+                        picture: Bounds::new(pos(grid.left(slot % grid.columns), y), grid.picture),
+                        line,
+                        shelf,
+                    });
                 }
-                y -= LINE;
+                at = end;
+                y += grid.down - LINE;
+                line += 1;
             }
         }
         new.height = y;
@@ -272,18 +294,24 @@ impl Plan {
 
     pub fn under(&self, at: Pos, space: &Space) -> Option<usize> {
         let below = px(UNDER + space.name().line);
-        let mut tiles = self.tiles.iter();
-        tiles.position(|tile| {
-            let mut slot = tile.picture;
-            slot.size.height += below;
-            slot.contains(&at)
-        })
+        let start = self
+            .tiles
+            .partition_point(|tile| tile.picture.bottom() + below <= at.y);
+        self.tiles[start..]
+            .iter()
+            .take_while(|tile| tile.picture.top() <= at.y)
+            .position(|tile| {
+                let mut slot = tile.picture;
+                slot.size.height += below;
+                slot.contains(&at)
+            })
+            .map(|slot| start + slot)
     }
 
     pub fn first_seen(&self, offset: f32) -> usize {
-        let mut tiles = self.tiles.iter();
-        let seen = tiles.position(|tile| f32::from(tile.picture.top()) >= offset);
-        seen.unwrap_or_default()
+        self.tiles
+            .partition_point(|tile| f32::from(tile.picture.top()) < offset)
+            .min(self.tiles.len().saturating_sub(1))
     }
 
     pub fn sign_at(&self, y: f32) -> Option<&str> {
@@ -297,6 +325,16 @@ impl Plan {
 
     pub fn has(&self, package: &str) -> bool {
         self.start(package).is_some()
+    }
+
+    pub fn first_in(&self, package: &str) -> Option<&str> {
+        let tile = self.tiles.iter().find(|tile| {
+            self.sign(tile.shelf).map_or_else(
+                || split(&tile.item.kind).0 == package,
+                |sign| sign.package == package,
+            )
+        })?;
+        Some(&tile.item.key)
     }
 
     pub fn start(&self, package: &str) -> Option<f32> {
@@ -422,7 +460,12 @@ mod tests {
             items: (0..count).map(|n| item(format!("{name}{n}"))).collect(),
         };
         let shelf = |rows| Shelf { sign: None, rows };
-        let views = [(1440., 900., 1.), (2560., 1440., 2.), (900., 600., 1.25)];
+        let views = [
+            (1440., 900., 1.),
+            (2560., 1440., 2.),
+            (900., 600., 1.25),
+            (3840., 2160., 1.),
+        ];
         for (width, height, pixels) in views {
             let space = Space::new(size(px(width), px(height)), pixels);
             let shelves = vec![
@@ -430,6 +473,11 @@ mod tests {
                 shelf(vec![row("c", 9)]),
             ];
             let plan = Plan::new(shelves, &space);
+            if space.wall_grid().columns >= 9 {
+                assert_eq!(plan.heads[0].top, plan.heads[1].top);
+                assert!(plan.heads[0].width < plan.heads[1].left);
+                assert_eq!(plan.heads[1].left, f32::from(plan.tiles[7].picture.left()));
+            }
             for (i, tile) in plan.tiles.iter().enumerate() {
                 let spot = tile.picture;
                 assert!(f32::from(spot.right()) <= space.room() + 0.01);

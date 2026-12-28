@@ -25,7 +25,7 @@ use std::{
 };
 
 pub const NOTHING: &str =
-    "Needs a Screen, a Speaker or a Virtual Webcam, or a picture for a web page.";
+    "Needs a Screen, Speaker, Virtual Webcam or Web Server, or a picture for a web page.";
 
 #[derive(Default)]
 struct Hold {
@@ -85,7 +85,7 @@ pub struct Goods {
     pub later: Vec<(String, Option<u64>)>,
 }
 
-pub const UNSEEN: &str = "No sound, screen or camera output seen yet";
+pub const UNSEEN: &str = "No sound, screen, camera or web server output seen yet";
 
 pub enum Presentation {
     Ready,
@@ -106,10 +106,12 @@ impl Presentation {
 
 pub fn presentation(project: &Project, graph: &Graph, presents: bool) -> Presentation {
     if presents
-        || graph
-            .nodes
-            .iter()
-            .any(|node| node.kind == "@gemma/sound#speaker")
+        || graph.nodes.iter().any(|node| {
+            matches!(
+                node.kind.as_str(),
+                "@gemma/sound#speaker" | "@gemma/devices#web-server"
+            )
+        })
     {
         return Presentation::Ready;
     }
@@ -247,6 +249,15 @@ impl Parcel {
             files.whole = false;
             portion.keep(&mut workspace, &mut hold).map_err(fault)?;
         }
+        files.whole &= !inventory.serves;
+        workspace.graph.update_project(|node| {
+            if node.kind == "@gemma/devices#web-server" {
+                let folder =
+                    node.config.get("serve").and_then(|value| value.as_str()) == Some("Folder");
+                node.config
+                    .shift_remove(if folder { "page" } else { "folder" });
+            }
+        });
         workspace
             .each_file(|config, pick| files.look(config, pick))
             .map_err(fault)?;

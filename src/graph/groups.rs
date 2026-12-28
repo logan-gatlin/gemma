@@ -13,6 +13,7 @@ const OUTLET: &str = "out";
 pub struct NodeGroup {
     pub id: String,
     pub name: String,
+    pub paper: u8,
     pub independent: bool,
     pub identity: Option<String>,
     pub variants: Option<Arc<super::Variants>>,
@@ -59,11 +60,14 @@ impl Share {
         let Some((named, own)) = self.divide() else {
             return vec![];
         };
+        if !own {
+            return named.iter().cloned().collect();
+        }
         let owners = graph
             .groups
             .iter()
-            .filter(|group| group.independent && named.contains(&group.id) != own);
-        let main = (own != named.contains("")).then(String::new);
+            .filter(|group| group.independent && !named.contains(&group.id));
+        let main = (!named.contains("")).then(String::new);
         main.into_iter()
             .chain(owners.map(|group| group.id.clone()))
             .collect()
@@ -78,6 +82,7 @@ impl Share {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Routes {
     owners: HashMap<String, String>,
+    slips: HashMap<String, Vec<Endpoint>>,
     homes: HashMap<String, String>,
     feeds: HashMap<Endpoint, Feed>,
     late: HashSet<Endpoint>,
@@ -90,6 +95,10 @@ pub(super) struct Feed {
 }
 
 impl Routes {
+    pub fn slips(&self, id: &str) -> &[Endpoint] {
+        self.slips.get(id).map_or(&[], Vec::as_slice)
+    }
+
     pub fn owner(&self, id: &str) -> &str {
         self.owners.get(id).map_or("", String::as_str)
     }
@@ -390,7 +399,55 @@ impl Graph {
                 }
             }
         }
+        let mut slips = HashMap::new();
+        if !self.groups.is_empty() {
+            let mut before: HashMap<&str, Vec<&Endpoint>> = HashMap::new();
+            for wire in &self.connections {
+                if !matches!(places[&wire.from.node], Place::Inlet(_)) {
+                    before.entry(&wire.to.node).or_default().push(&wire.from);
+                }
+            }
+            for group in &self.groups {
+                let mut front: Vec<Endpoint> = Vec::new();
+                let directed = group.outputs.iter().filter_map(|port| {
+                    let to = Endpoint {
+                        node: group.outlet(),
+                        port: port.clone(),
+                    };
+                    arriving.get(&to).copied()
+                });
+                for end in directed {
+                    if group.members.contains(&end.node)
+                        && !front.iter().any(|e| e.node == end.node)
+                    {
+                        front.push(end.clone());
+                        if front.len() == 2 {
+                            break;
+                        }
+                    }
+                }
+                if let [last] = &front[..]
+                    && let Some(others) = before.get(last.node.as_str())
+                    && let Some(end) = others.iter().find(|e| e.node != last.node)
+                {
+                    front.push((*end).clone());
+                }
+                for id in group.members.iter().rev() {
+                    if front.len() == 2 {
+                        break;
+                    }
+                    if !front.iter().any(|e| &e.node == id) {
+                        front.push(Endpoint {
+                            node: id.clone(),
+                            port: String::new(),
+                        });
+                    }
+                }
+                slips.insert(group.id.clone(), front);
+            }
+        }
         let mut routes = Routes {
+            slips,
             homes,
             owners,
             feeds,

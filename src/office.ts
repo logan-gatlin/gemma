@@ -65,12 +65,22 @@ const unless = (...codes: readonly string[]) => (error: unknown) => {
 const about = (path: string) => promises.stat(path).catch(unless("ENOENT"));
 const stampOf = (about: Stats | null) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 
-async function drafted(goal: string, mode: number, fill: (draft: string) => Promise<unknown>) {
+async function unlocked<T>(work: () => Promise<T>) {
+  for (let wait = 10;; wait *= 2) {
+    try { return await work(); }
+    catch (error) {
+      if (wait > SOON || !["EBUSY", "EPERM", "EACCES"].includes(codeOf(error))) throw error;
+      await Bun.sleep(wait);
+    }
+  }
+}
+
+async function drafted(goal: string, mode: number, fill: (draft: string) => Promise<unknown>, rename = promises.rename) {
   const draft = join(dirname(goal), ".gemma-" + crypto.randomUUID());
   try {
     await promises.writeFile(draft, "", { mode, flag: "wx" });
     await fill(draft);
-    await promises.rename(draft, goal);
+    await rename(draft, goal);
   } catch (error) {
     await promises.rm(draft, { force: true });
     throw error;
@@ -126,11 +136,11 @@ async function trim(folder: string) {
 }
 
 async function keep(path: string, bytes: Uint8Array | null, progress: () => void) {
-  if (!bytes) return promises.rm(path, { force: true });
-  if ((await promises.readFile(path).catch(unless("ENOENT")))?.equals(bytes)) return;
+  if (!bytes) return unlocked(() => promises.rm(path, { force: true }));
+  if ((await unlocked(() => promises.readFile(path)).catch(unless("ENOENT")))?.equals(bytes)) return;
   const folder = dirname(path);
   await promises.mkdir(folder, { recursive: true, mode: 0o700 });
-  await drafted(path, 0o600, draft => fill(draft, bytes, progress));
+  await drafted(path, 0o600, draft => fill(draft, bytes, progress), (from, to) => unlocked(() => promises.rename(from, to)));
   if ((slack -= bytes.length) >= 0) return;
   slack = SLACK;
   await trim(folder);

@@ -351,6 +351,31 @@ impl<'a> Tree<'a> {
         if super::print::printing() {
             return el.into_any_element();
         }
+        if let Some(Press::Hand { name, .. }) = &part.scroll {
+            let (id, name) = (self.node.to_owned(), name.clone());
+            let source = self.display.source.clone();
+            let bounds = Rc::new(Cell::new(Bounds::default()));
+            let layout = bounds.clone();
+            el.interactivity().on_hitboxes = Some(Box::new(move |area, hits| {
+                layout.set(area);
+                if let Some(hit) = hits.first_mut() {
+                    hit.interactive = false;
+                }
+            }));
+            el = el.on_scroll(cx.listener(move |editor, event: &ScrollEvent, _, cx| {
+                let delta = event.delta;
+                let lines = f32::from(delta.pixel_delta(px(1.)).y);
+                if lines == 0. || editor.authoring.editing() {
+                    return;
+                }
+                cx.stop_propagation();
+                let mut pull = Grip::new(scale).hand(event.position, bounds.get(), false, false);
+                pull["gesture"] = "scroll".into();
+                pull["dy"] = (lines / if delta.precise() { 84. } else { 3. }).into();
+                editor.worker.act(&id, &name, pull, &source);
+                cx.notify();
+            }));
+        }
         if let Some(aimed) = self
             .aimed
             .or_else(|| self.card.map(|(editor, _)| &editor.aimed))

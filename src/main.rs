@@ -55,7 +55,7 @@ impl Shown {
                 return Bounds::new(Default::default(), extent);
             }
             Self::Told([_, note]) | Self::Retry([_, note]) => {
-                let more = note.matches("\n\n").count() as f32;
+                let more = note.matches("\n\n").take(3).count() as f32;
                 Told::SIZE + size(px(0.), px(72. * more))
             }
             Self::Crash(_) | Self::Farewell => Told::SIZE,
@@ -173,7 +173,6 @@ fn main() {
             let (Some(name), Some(reason)) = (words.next(), words.next()) else {
                 exit(2)
             };
-            let reason = &reason[..reason.floor_char_boundary(150)];
             Shown::Retry([name, format!("{reason} Gemma will keep trying.")])
         }
         Some("play") => {

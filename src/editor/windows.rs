@@ -4,7 +4,7 @@ use gemma::devices::{News, Watched};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Write},
     path::PathBuf,
@@ -31,6 +31,7 @@ struct Open {
     size: Option<Size>,
     file: Option<PathBuf>,
     asks_anew: bool,
+    presented: bool,
 }
 
 impl Open {
@@ -40,6 +41,7 @@ impl Open {
             size: None,
             file: None,
             asks_anew: true,
+            presented: false,
         }
     }
 }
@@ -69,6 +71,7 @@ struct State {
     point: Option<Point>,
     show: Option<Show>,
     staged: Option<BTreeMap<String, String>>,
+    held: BTreeSet<String>,
 }
 
 #[derive(Clone, Default)]
@@ -212,6 +215,11 @@ impl State {
                 if let Some(open) = self.on(&monitor) {
                     open.size = Some(Size { width, height });
                     open.asks_anew = true;
+                }
+            }
+            Word::Presented(monitor) => {
+                if let Some(open) = self.on(&monitor) {
+                    open.presented = true;
                 }
             }
             Word::Missed(monitor) => {
@@ -451,15 +459,37 @@ impl Windows {
         state.cast();
     }
 
+    pub fn presented(&self) -> BTreeSet<String> {
+        self.state()
+            .open
+            .iter()
+            .filter(|(_, open)| open.presented)
+            .map(|(node, _)| node.clone())
+            .collect()
+    }
+
+    pub fn hold_screens(&self, held: BTreeSet<String>) -> bool {
+        let mut state = self.state();
+        if state.held == held {
+            return false;
+        }
+        state.held = held;
+        true
+    }
+
     pub fn tend(&self, nodes: &BTreeMap<&str, &str>) {
         let mut state = self.state();
         let before = state.open.len();
-        let State { open, lit, .. } = &mut *state;
-        open.retain(|node, _| nodes.contains_key(node.as_str()) || lit.contains_key(node));
+        let State {
+            open, lit, held, ..
+        } = &mut *state;
+        open.retain(|node, _| {
+            nodes.contains_key(node.as_str()) || lit.contains_key(node) || held.contains(node)
+        });
         if state.open.len() != before {
             state.send();
         }
-        state.tended = !nodes.is_empty();
+        state.tended = !nodes.is_empty() || !state.held.is_empty();
         self.hold(&mut state);
     }
 
@@ -519,7 +549,10 @@ impl Windows {
 
     pub fn wants(&self) -> Value {
         let state = self.state();
-        let open = state.open.iter().filter(|(_, open)| !open.asks_anew);
+        let open = state
+            .open
+            .iter()
+            .filter(|(id, open)| !open.asks_anew && !state.held.contains(*id));
         let sizes: BTreeMap<_, _> = open
             .filter_map(|(node, open)| {
                 let mut size = json!(open.size?);
@@ -549,6 +582,7 @@ impl Windows {
         }
         for (node, file) in files {
             if let Some(open) = state.open.get_mut(&node) {
+                open.presented = false;
                 open.file = Some(file);
             } else {
                 let _ = fs::remove_file(file);

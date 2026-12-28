@@ -428,6 +428,14 @@ impl Graph {
                 steps[maker].doors.insert(format!(">{}", made.port));
             }
         }
+        for slip in self.groups.iter().flat_map(|group| routes.slips(&group.id)) {
+            if let Some(&maker) = index.get(slip.node.as_str()) {
+                let doors = &mut steps[maker].doors;
+                if !slip.port.is_empty() || !doors.iter().any(|port| port.starts_with('>')) {
+                    doors.insert(format!(">{}", slip.port));
+                }
+            }
+        }
         for source in held {
             let step = &mut steps[index[source.node.as_str()]];
             step.held.insert(source.port.clone());

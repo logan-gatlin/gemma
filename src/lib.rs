@@ -7,6 +7,7 @@ mod graph;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
 mod meter;
+pub mod network;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;

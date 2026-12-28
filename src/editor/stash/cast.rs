@@ -170,7 +170,7 @@ impl Cast {
         inside.chain(fed.map(|end| end.node.clone())).collect()
     }
 
-    pub fn cables(&self, cards: &HashMap<&str, Bounds<Pixels>>) -> Vec<[Berth; 2]> {
+    pub fn cables(&self, cards: &HashMap<&str, Bounds<Pixels>>) -> Vec<[(Berth, bool); 2]> {
         let seat = |end: &Endpoint, input| {
             let own = cards.get(&*end.node)?;
             let Some(layout) = self.layouts.get(&end.node) else {
@@ -185,12 +185,35 @@ impl Cast {
             Some(layout.ports.seat(input, row)?.moved(own.origin))
         };
         let wires = self.snapshot.graph.connections.iter();
-        let ends = wires.filter_map(|wire| Some([seat(&wire.from, false)?, seat(&wire.to, true)?]));
+        let mount = |end: &Endpoint, input| {
+            Some((
+                seat(end, input)?,
+                self.snapshot.graph.group(&end.node).is_some(),
+            ))
+        };
+        let ends =
+            wires.filter_map(|wire| Some([mount(&wire.from, false)?, mount(&wire.to, true)?]));
         ends.collect()
     }
 
     pub fn lay(&mut self, editor: &mut Editor, id: &str) {
-        let only = HashSet::from([id.to_owned()]);
+        let mut only = HashSet::from([id.to_owned()]);
+        if let Some(inside) = self.snapshot.insides.get(id) {
+            let names = inside
+                .nodes
+                .iter()
+                .map(|&at| &self.snapshot.graph.nodes[at].id);
+            only.extend(
+                names
+                    .filter(|id| {
+                        self.previews
+                            .displays
+                            .get(*id)
+                            .is_some_and(|d| !d.lines.is_empty())
+                    })
+                    .cloned(),
+            );
+        }
         self.play(editor, |editor| {
             let worker = &editor.worker;
             let displays = &worker.previews.displays;

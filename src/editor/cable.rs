@@ -316,7 +316,7 @@ struct Landing {
 }
 
 pub(super) enum Transfer {
-    Withdrawing(Berth, Joint),
+    Withdrawing(Berth, Joint, bool),
     Loose(Head),
     AtOutput(Head, Joint),
 }
@@ -671,6 +671,13 @@ impl CardLayout {
 }
 
 impl Editor {
+    pub(super) fn paper_tag(&self, id: &str) -> bool {
+        matches!(
+            self.place_of(id),
+            Some(gemma::Place::Group(_) | gemma::Place::Inlet(_) | gemma::Place::Outlet(_))
+        )
+    }
+
     pub(super) fn port_on_card(
         &self,
         end: &Endpoint,
@@ -682,13 +689,6 @@ impl Editor {
         let corner = self.seen_at(&end.node)?;
         let seat = layout.ports.seat(input, row)?.moved(corner);
         Some((seat, layout.bounds + corner))
-    }
-
-    pub(super) fn socket_home(&self, end: &Endpoint, input: bool) -> Option<Pos> {
-        let spec = self.worker.snapshot.interfaces.get(&end.node)?;
-        let row = row_of(spec, &end.port, input)?;
-        let seat = self.layouts.get(&end.node)?.ports.seat(input, row)?;
-        Some(seat.at + *self.positions.get(&end.node)?)
     }
 
     pub(super) fn port_seat(&self, end: &Endpoint, input: bool) -> Option<Berth> {
@@ -800,9 +800,10 @@ impl Editor {
         }
         let head = match &landing.approach {
             Approach::Displaced(origin, joint) => {
+                let tag = self.paper_tag(&origin.node);
                 let origin = self.port_seat(origin, true)?;
                 if remaining > motion::span(TRANSFER) {
-                    return Some(Transfer::Withdrawing(origin, joint.lift_off(age)));
+                    return Some(Transfer::Withdrawing(origin, joint.lift_off(age), tag));
                 }
                 Head::seated(origin).towards(goal, stage(age, RELEASE, TRANSFER))
             }

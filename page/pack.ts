@@ -364,7 +364,7 @@ for (const { kept: chosen, ...task } of allScenes) {
     for (const sender of sources.get(id) ?? []) roots.add(sender);
   }
   const skipped = all.filter(({ id, kind, interface: spec }) => !roots.has(id) && foreign.has(dirname(files[kinds[kind]])) && !Object.keys(spec.outputs).length);
-  const unavailable = [...devices].filter(([id]) => roots.has(id)).map(([id, kinds]) => [id, refusal(kinds)] as const);
+  const unavailable = [...devices].filter(([id, kinds]) => roots.has(id) || kinds.has("server:")).map(([id, kinds]) => [id, refusal(kinds)] as const);
   faults[task.name] = [...unavailable, ...told(trialFaults).filter(([id]) => !roots.has(id)), ...skipped.map(({ id }) => [id, "The page leaves this node out. It has no outputs and sent no sound in the trial run. Use a Speaker to include sound."] as const)];
   const used = all.filter(({ id }) => roots.has(id));
   scenes.push({ ...task, cache, kinds: Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]])), live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });

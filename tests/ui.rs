@@ -1749,6 +1749,7 @@ fn the_first_control_of_an_input_decides_the_row_of_a_group() {
     let wires = wires.map(|port| gemma::Connection::new(end("g/in", port), end("n", port)));
     graph.connections.extend(wires);
     graph.groups.push(gemma::NodeGroup {
+        paper: 0,
         independent: false,
         identity: None,
         variants: None,
@@ -1791,6 +1792,7 @@ fn only_a_key_that_a_card_draws_is_a_key_in_the_row_of_a_group() {
         let wire = gemma::Connection::new(end("g/in"), end("n"));
         graph.connections.push(wire);
         graph.groups.push(gemma::NodeGroup {
+            paper: 0,
             independent: false,
             identity: None,
             variants: None,
@@ -1829,6 +1831,7 @@ fn a_node_hands_its_group_the_values_it_makes_and_the_key_it_waits_for() {
     let wires = outputs.map(|port| gemma::Connection::new(end("n", port), end("g/out", port)));
     graph.connections.extend(wires);
     graph.groups.push(gemma::NodeGroup {
+        paper: 0,
         independent: false,
         identity: None,
         variants: None,

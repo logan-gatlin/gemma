@@ -1,4 +1,7 @@
-use super::key::Key;
+use super::{
+    key::Key,
+    wire::{Memories, Version},
+};
 use crate::editor::{memory, remembered, revise};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -24,8 +27,16 @@ pub struct Claim {
 
 impl Claim {
     pub fn covers(&self, other: &Self) -> bool {
-        other.groups.is_subset(&self.groups) && other.nodes.is_subset(&self.nodes)
+        other.groups.is_subset(&self.groups)
+            && (self.groups.contains("") && other.groups.contains("")
+                || other.nodes.is_subset(&self.nodes))
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Transfer {
+    pub version: Version,
+    pub memories: Memories,
 }
 
 pub type Assignments = BTreeMap<String, BTreeMap<String, Key>>;
@@ -36,6 +47,8 @@ pub struct Book {
     pub identities: BTreeMap<String, String>,
     pub machines: BTreeMap<Key, Machine>,
     pub given: BTreeMap<String, Assignments>,
+    pub transfers: BTreeMap<Key, BTreeMap<String, Transfer>>,
+    pub returned: BTreeMap<String, Transfer>,
     pub owed: BTreeMap<Key, BTreeMap<String, Claim>>,
 }
 

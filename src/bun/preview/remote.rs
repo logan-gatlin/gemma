@@ -271,6 +271,13 @@ impl Bun {
     }
 
     pub(crate) fn borrow_cards(&mut self, cards: RemoteCards) {
+        if let Some(before) = &self.samples.remote {
+            for (id, row) in &before.rows {
+                if !cards.rows.contains_key(id) && row.picture() {
+                    self.samples.held.entry(id.clone()).or_insert(None);
+                }
+            }
+        }
         self.samples.remote = (!cards.rows.is_empty()
             || !cards.flowing.is_empty()
             || !cards.errors.is_empty()

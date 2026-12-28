@@ -7,10 +7,9 @@ use gpui_component::input::InputState;
 const WIDE: f32 = 1000.;
 const TALL: f32 = 640.;
 const LIST: f32 = 384.;
+const NARROW: f32 = 680.;
 const LINE: f32 = 46.;
 const HEAD: f32 = 30.;
-const PAD: f32 = 16.;
-const GAP: f32 = 10.;
 const LOOSE: &str = "Without category";
 const ABOUT: &str = "A channel carries a value to any number of receivers, without cables.";
 
@@ -44,6 +43,15 @@ impl Channels {
         Some(&line.name)
     }
 
+    fn empty(&self) -> bool {
+        !self.known.any
+    }
+
+    pub(in crate::editor::view) fn width(&self, at: Pos, view: gpui::Size<Pixels>) -> f32 {
+        let side = f32::from(at.x.max(view.width - at.x)) - FIELD / 2. - INSET;
+        side.min(if self.empty() { PANEL_WIDTH } else { WIDE })
+    }
+
     fn height(view: gpui::Size<Pixels>) -> f32 {
         f32::from(view.height - px(120.)).min(TALL)
     }
@@ -63,11 +71,14 @@ impl Channels {
     pub(super) fn turn(
         &mut self,
         known: Option<Known>,
+        at: Pos,
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) {
         let tall = Self::height(window.viewport_size());
-        self.room = (tall - 2. * PAD - GAP - palette::FIELD).max(0.);
+        let narrow = self.width(at, window.viewport_size()) < NARROW;
+        let header = if narrow { 2. * FIELD + SPACE } else { FIELD };
+        self.room = (tall - 2. * INSET - FORM_GAP - header).max(0.);
         if let Some(known) = known {
             let searched = known.seen.0 != self.known.seen.0;
             self.known = known;
@@ -172,7 +183,7 @@ impl Editor {
             known: Known::default(),
             press: None,
         };
-        self.open_popup(Pos::default(), Face::Channels(Box::new(list)));
+        self.open_popup(window.mouse_position(), Face::Channels(Box::new(list)));
         let known = |name: &String| self.worker.snapshot.channel(name).is_some();
         if let Some(tuned) = tuned.filter(known) {
             self.open_channel(Some(&tuned), cx);
@@ -476,8 +487,8 @@ impl Editor {
             .id(gpui::SharedString::from(id))
             .flex_none()
             .h(px(LINE))
-            .px(px(10.))
-            .gap(px(12.))
+            .px(px(FORM_GAP))
+            .gap(px(PAD))
             .rounded(px(CORNER))
             .bg(rgb(if open { near } else { ground }))
             .when(chosen, |s| s.bg(rgb(INK)))
@@ -539,6 +550,7 @@ impl Editor {
     pub(in crate::editor::view) fn channels_slip(
         &self,
         list: &Channels,
+        wide: f32,
         view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -550,19 +562,38 @@ impl Editor {
                     true => LOOSE.to_owned(),
                     false => category.clone(),
                 };
-                let head = row().flex_none().h(px(HEAD)).px(px(10.));
-                head.child(bold(name, WORD).text_color(rgb(FADED)))
+                let head = row().flex_none().h(px(HEAD)).px(px(FORM_GAP));
+                head.child(heading(name, palette::HEADING))
                     .into_any_element()
             }
         });
         let rows: Vec<_> = rows.collect();
-        let any = list.known.any;
         let none = list.known.rows.is_empty();
-        let none = none.then(|| said("No channel is called that.").p(px(10.)));
+        let none = none.then(|| said("No channel is called that.").p(px(FORM_GAP)));
         let target = list.target.clone();
-        let new = button("New channel", YELLOW, cx, move |this: &mut Self, _, _| {
-            this.worker.queue(Edit::Radio(Radio::New(target.clone())));
-        });
+        let new = action_button(
+            "New channel",
+            YELLOW,
+            cx,
+            move |this: &mut Self, window, _| {
+                if let Some(popup) = this.plain_popup_mut()
+                    && matches!(&popup.face, Face::Channels(list) if list.empty())
+                {
+                    popup.at = window.mouse_position();
+                }
+                this.worker.queue(Edit::Radio(Radio::New(target.clone())));
+            },
+        );
+        if list.empty() {
+            return wide_slip(wide)
+                .track_focus(&list.search.focus_handle(cx))
+                .child(headline("Channels"))
+                .child(said(ABOUT))
+                .child(new.self_start())
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .into_any_element();
+        }
         let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             if let Some(list) = this.channels() {
                 let search = list.search.clone();
@@ -571,14 +602,17 @@ impl Editor {
         };
         let field = search(&list.search, "Search channels", true, clear, cx);
         let page = div().flex().size_full();
-        let page = if any {
+        let page = {
+            let narrow = wide < NARROW;
+            let head = if narrow { column() } else { row() };
+            let field = field.when(narrow, |s| s.flex_none().w_full());
             let left = column()
                 .flex_none()
-                .w(px(LIST))
+                .w(px(LIST.min(wide * 0.46)))
                 .h_full()
-                .p(px(PAD))
-                .gap(px(GAP))
-                .child(row().flex_none().gap(px(8.)).child(field).child(new))
+                .p(px(INSET))
+                .gap(px(FORM_GAP))
+                .child(head.flex_none().gap(px(SPACE)).child(field).child(new))
                 .children(none)
                 .child(
                     column()
@@ -596,17 +630,11 @@ impl Editor {
                         .child(column().absolute().top(px(top)).w_full().children(rows))
                         .children(list.scroll.bar(list.most())),
                 );
-            let line = div().flex_none().w(px(2.)).h_full().bg(rgb(CREASE));
+            let line = div().flex_none().w(px(1.)).h_full().bg(rgb(palette::RULE));
             let right = self.channel_details(&list.open, &list.known.categories, cx);
             let right = right.map(|right| right.flex_1().min_w_0().h_full());
             page.child(left).child(line).children(right)
-        } else {
-            let middle = page.track_focus(&list.search.focus_handle(cx));
-            let middle = middle.flex_col().items_center().justify_center();
-            let middle = middle.gap(px(16.));
-            middle.child(said(ABOUT)).child(new)
         };
-        let wide = f32::from(view.width - px(80.)).min(WIDE);
         let tall = Channels::height(view);
         slip()
             .w(px(wide))

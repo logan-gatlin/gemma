@@ -66,6 +66,48 @@ Use [append](files.md#replace-or-append) for repeated sends, for example `write(
 
 If a note controls a sound, see [when it takes effect](sound.md#when-a-change-takes-effect) during Play and in a film.
 
+## Web server
+
+Put `vote.html` in the project. While the project plays, `read("server:8080?vote.html")` serves it on port 8080 on the local network. Use `read("server:127.0.0.1:8080?vote.html")` for this computer alone, or give the IPv4 address of one of its networks to serve just there.
+
+The first read can give `null`. When the server is ready you get `{ link, visitors }`. Open `link` in a browser or connect it to QR Code. Each browser tab is a visitor with an `id`, the last `value` it sent and a list `sent` of everything it sent since your last read, in order, including repeats. Reloading the tab keeps its number and clears its value.
+
+If more than 1,024 messages arrive on the port between your reads, Gemma drops the oldest and tells you on the card.
+
+```js
+import { address, number, read, setting, string, write } from "@gemma/core";
+
+export default {
+  name: "Vote",
+  settings: { page: setting(address(".html")) },
+  outputs: { link: string(), yes: number() },
+  execute({ page }) {
+    if (!page) return null;
+    const server = read(`server:8080?${page}`);
+    if (!server) return null;
+    const yes = server.visitors.filter(visitor => visitor.value === "yes").length;
+    write("server:8080", yes);
+    return { link: server.link, yes };
+  },
+};
+```
+
+Choose `vote.html` for Page. In it, load `/gemma.js` to send and receive values. The visitor’s number is `gemma.id` while connected.
+
+```text
+<script src="/gemma.js"></script>
+<button onclick="gemma.send('yes')">Yes</button>
+<button onclick="gemma.send('no')">No</button>
+<output></output>
+<script>
+  gemma.onmessage = ({ data }) => document.querySelector("output").value = data;
+</script>
+```
+
+`write("server:8080", value)` sends to everyone. New visitors get the last such value when they join. `write("server:8080/3", value)` sends just to visitor 3 if connected. A private reply isn’t saved for later.
+
+To serve a folder with its own `index.html`, end the path in `/`. Anyone on the chosen network can read the visible files in that folder. Use a different port for each server. Nodes that read the same page on the same address and port share one server. If they ask for different pages, the first keeps the port until it leaves. It closes when the last reader leaves or the project stops.
+
 ## Mouse, keyboard and gamepad
 
 Use `read("mouse:")` to follow the pointer in a window. To let the user drag a control on a node’s face instead, use [`onDrag`](actions.md#ondrag).

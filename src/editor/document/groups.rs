@@ -134,7 +134,12 @@ impl Document {
         self.graph.interfaces(routes, self.live.interfaces())
     }
 
-    pub fn group(&mut self, ids: &[String], closed: &[Socket]) -> Result<String, Refusal> {
+    pub fn group(
+        &mut self,
+        ids: &[String],
+        closed: &[Socket],
+        paper: u8,
+    ) -> Result<String, Refusal> {
         let routes = self.routes();
         let specs = self.interfaces(&routes);
         let inside: HashSet<_> = ids.iter().map(String::as_str).collect();
@@ -154,6 +159,7 @@ impl Document {
         let names: Vec<_> = self.graph.groups.iter().map(|group| &group.name).collect();
         let mut next = self.next_id;
         let mut group = NodeGroup {
+            paper,
             independent: false,
             identity: None,
             variants: None,
@@ -360,6 +366,17 @@ impl Document {
         self.commit(graph)
     }
 
+    pub fn repaper(&mut self, id: &str, paper: u8) -> Result<(), Refusal> {
+        let mut graph = self.graph.clone();
+        let group = graph
+            .groups
+            .iter_mut()
+            .find(|g| g.id == id)
+            .ok_or(GROUP_GONE)?;
+        group.paper = paper;
+        self.commit(graph)
+    }
+
     pub fn independent(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         let group = graph
@@ -522,7 +539,7 @@ mod tests {
     }
 
     fn group_of<const N: usize>(doc: &mut Document, ids: [&str; N]) -> String {
-        doc.group(&ids.map(str::to_owned), &[]).unwrap()
+        doc.group(&ids.map(str::to_owned), &[], 0).unwrap()
     }
 
     fn group_left_with(doc: &mut Document, id: &str) -> String {
@@ -595,7 +612,7 @@ mod tests {
         let before = doc.graph.clone();
         for few in [vec![], vec!["mix-3"], vec!["mix-3"; 2], vec![&group]] {
             let ids: Vec<_> = few.iter().map(|id| (*id).to_owned()).collect();
-            assert_eq!(doc.group(&ids, &[]), Err(TOO_FEW.into()), "{few:?}");
+            assert_eq!(doc.group(&ids, &[], 0), Err(TOO_FEW.into()), "{few:?}");
             assert_eq!(doc.graph, before);
         }
         let outer = group_of(&mut doc, [&group, "mix-3"]);
@@ -700,12 +717,12 @@ mod tests {
                 input: false,
             },
         ];
-        let first = doc.group(&ids, &closed).unwrap();
+        let first = doc.group(&ids, &closed, 0).unwrap();
         let group = doc.graph.group(&first).unwrap();
         assert_eq!(group.inputs, ["B"]);
         assert_eq!(group.outputs, ["Color"]);
         doc.ungroup(&first).unwrap();
-        let next = doc.group(&ids, &[]).unwrap();
+        let next = doc.group(&ids, &[], 0).unwrap();
         let group = doc.graph.group(&next).unwrap();
         assert_eq!(group.inputs, ["A", "B"]);
         assert_eq!(group.outputs, ["Result", "Color"]);
@@ -755,8 +772,8 @@ mod tests {
             doc.connect(port(&green, "color"), port(&mix, "color"))
                 .is_err()
         );
-        assert!(doc.group(&[green.clone(), mix.clone()], &[]).is_err());
-        assert!(doc.group(&[mix.clone(), outlet.clone()], &[]).is_err());
+        assert!(doc.group(&[green.clone(), mix.clone()], &[], 0).is_err());
+        assert!(doc.group(&[mix.clone(), outlet.clone()], &[], 0).is_err());
         doc.delete(&[outlet, inlet].into()).unwrap();
         assert_eq!(wires(&doc), before);
 
@@ -995,6 +1012,7 @@ mod tests {
             let mut graph = Graph {
                 connections: wires.into(),
                 groups: vec![NodeGroup {
+                    paper: 0,
                     independent: false,
                     identity: None,
                     variants: None,

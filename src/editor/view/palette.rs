@@ -1,22 +1,10 @@
 pub(super) use super::colors::*;
-use gpui::{linear_color_stop, linear_gradient, rgba};
 use std::f32::consts::PI;
 
-pub(super) const GROUND: u32 = 0x12335a;
-pub(super) const HEADING: f32 = 14.;
-pub(super) const SAYING: f32 = 13.;
-pub(super) const WORD: f32 = 12.;
-pub(super) const SMALL_WORD: f32 = 11.;
-pub(super) const SIDE_WORD: f32 = 10.5;
-pub(super) const RIM: f32 = 4.;
-pub(super) const LOW: f32 = 4.;
-pub(super) const DROP: f32 = 8.;
-pub(super) const DROP_DARK: f32 = 0.35;
-pub(super) const TOP: f32 = 56.;
-pub(super) const PRESS: f32 = 28.;
-pub(super) const FIELD: f32 = 36.;
-pub(super) const CORNER: f32 = 8.;
-pub(super) const SLIP: f32 = 14.;
+pub(super) use super::kit::{
+    CORNER, DROP, DROP_DARK, FIELD, HEADING, LOW, PRESS, RIM, SAYING, SIDE_WORD, SMALL_WORD, TOP,
+    WORD,
+};
 
 pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
     let part = |shift: u32| {
@@ -24,14 +12,6 @@ pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
         ((at(from) + (at(to) - at(from)) * t).round() as u32) << shift
     };
     part(16) | part(8) | part(0)
-}
-
-pub(super) fn fade(angle: f32, from: u32, to: u32) -> gpui::Background {
-    linear_gradient(
-        angle,
-        linear_color_stop(rgba(from), 0.),
-        linear_color_stop(rgba(to), 1.),
-    )
 }
 
 pub(super) fn tint(package: &str) -> Option<u32> {

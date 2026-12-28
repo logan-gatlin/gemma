@@ -1507,6 +1507,139 @@ fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
     assert!(server.wait().unwrap().success());
 }
 
+fn server_ports<const N: usize>() -> [u16; N] {
+    let sockets: [_; N] = std::array::from_fn(|_| TcpListener::bind("127.0.0.1:0").unwrap());
+    sockets.map(|socket| socket.local_addr().unwrap().port())
+}
+
+#[test]
+fn visitors_get_only_the_chosen_file_or_the_visible_contents_of_the_chosen_folder() {
+    let place = Place::new();
+    fs::create_dir(place.path("show")).unwrap();
+    place.put("show/index.html", "page");
+    place.put("show/style.css", "style");
+    place.put("show/.notes", "hidden");
+    place.put("notes", "private");
+    #[cfg(unix)]
+    for (name, to) in [("outside", "../notes"), ("inside", ".notes")] {
+        std::os::unix::fs::symlink(to, place.path(&format!("show/{name}"))).unwrap();
+    }
+    let node = "outputs: { got: any() }, async execute() {
+        const file = read('server:127.0.0.1:ONE?show/index.html'), folder = read('server:127.0.0.1:ALL?show/');
+        if (!file || !folder) return null;
+        const get = async (door, path) => {
+            const reply = await fetch(door.link + '/' + path);
+            return reply.ok ? reply.text() : [reply.status, await reply.text()];
+        };
+        return { got: await Promise.all([get(file, ''), get(file, 'style.css'), get(folder, 'style.css'),
+            ...['.notes', 'inside', 'outside', 'missing'].map(path => get(folder, path))]) };
+    }";
+    let [one, all] = server_ports();
+    let node = node
+        .replace("ONE", &one.to_string())
+        .replace("ALL", &all.to_string());
+    let mut live = place.live(&[("door", &node)], json!({"door":{"kind":"door"}}));
+    live.0.perform(true).unwrap();
+    let no = json!([404, ""]);
+    live.gives("door", &json!({"got":["page",no,"style",no,no,no,no]}));
+}
+
+#[test]
+fn web_server_shares_one_page_reports_a_taken_port_and_closes_on_the_last_read() {
+    let place = Place::new();
+    place.put("a.html", "a");
+    place.put("b.html", "b");
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap();
+    let node = format!("settings: {{ page: setting(string(), 'a.html') }}, outputs: {{ link: string() }},
+        execute({{ page }}) {{ return {{ link: read(`server:{address}?${{page}}`)?.link ?? null }}; }}");
+    let mut live = place.live(&[("host", &node)], json!({"one":{"kind":"host"}}));
+    live.0.perform(true).unwrap();
+    live.gives("one", &json!(format!("Port {} is in use", address.port())));
+    drop(taken);
+    let up = json!({"link":format!("http://{address}")});
+    live.gives("one", &up);
+    live.update(json!({"one":{"kind":"host"}, "two":{"kind":"host"}}));
+    live.gives("two", &up);
+    live.update(json!({"one":{"kind":"host"}, "two":{"kind":"host","settings":{"page":"b.html"}}}));
+    live.gives(
+        "two",
+        &json!(format!(
+            "Another node already shows a.html at server:{address}"
+        )),
+    );
+    live.update(json!({"two":{"kind":"host","settings":{"page":"b.html"}}}));
+    live.gives("two", &up);
+    live.update(json!({}));
+    until(|| {
+        live.1 += 1;
+        live.0.advance_to(Duration::from_millis(live.1), 1).unwrap();
+        TcpListener::bind(address).map(drop)
+    });
+}
+
+#[test]
+fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
+    for wait in ["", "async"] {
+        let place = Place::new();
+        place.put("vote.html", "Vote");
+        let [port] = server_ports();
+        let reader = "outputs: { seen: any() }, WAIT execute(_, last) {
+            const door = read('server:127.0.0.1:PORT?vote.html');
+            if (!door) return null;
+            const visitor = door.visitors[0];
+            let seen = last.seen ?? 0;
+            for (const value of visitor?.sent ?? []) {
+                if (seen < 250) {
+                    if (value !== Math.floor(seen / 2)) throw 'Out of order';
+                } else {
+                    try { value.point.x = 22; } catch {}
+                    if (value.point.x !== 2 || visitor.value.point.x !== 2) throw 'Changed';
+                    write('server:PORT', value.word);
+                    write('server:PORT/1', 'reply');
+                    if (write('server:PORT/92', 'gone')) throw 'Nobody there';
+                }
+                ++seen;
+            }
+            return { seen };
+        }"
+        .replace("WAIT", wait)
+        .replace("PORT", &port.to_string());
+        let mut live = place.live(&[("reader", &reader)], json!({"read":{"kind":"reader"}}));
+        live.0.perform(true).unwrap();
+        live.gives("read", &json!({"seen":0}));
+        let client = r#"
+            import { appendFileSync } from "node:fs";
+            const tab = new WebSocket("ws://127.0.0.1:PORT/?tab");
+            tab.onopen = () => {
+                for (let i = 0; i < 250; ++i) tab.send(String(Math.floor(i / 2)));
+                tab.send(JSON.stringify({ point: { x: 2 }, word: "A literal __proto__ word" }));
+            };
+            tab.onmessage = ({ data }) => {
+                const message = JSON.parse(data);
+                if ("data" in message) appendFileSync("heard", message.data + "\n");
+            };
+            await Bun.stdin.text();
+            tab.close();
+        "#
+        .replace("PORT", &port.to_string());
+        let mut tab = gemma::bun_command()
+            .args(["-e", &client])
+            .current_dir(place.0.path())
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        live.gives("read", &json!({"seen":251}));
+        until(|| {
+            let heard = place.text("heard");
+            (heard == "A literal __proto__ word\nreply\n")
+                .then_some(())
+                .ok_or(heard)
+        });
+        assert!(tab.wait().unwrap().success());
+    }
+}
+
 #[test]
 fn what_leads_to_a_node_counts_a_script_that_sends_nothing_yet() {
     let send = "settings: { to: setting(string(), '') }, outputs: {},

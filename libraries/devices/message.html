@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemma</title>
+<style>
+  body { margin: auto; padding: 1em; max-width: 32em; background: #182124; color: #ecf4f5; font: 1.2em system-ui }
+  output { display: block; margin: 18vh 0 1em; overflow-wrap: anywhere; white-space: pre-wrap }
+  form { display: flex; gap: .5em }
+  input, button { min-width: 0; padding: .75em; border: 0; border-radius: .5em; font: inherit }
+  input { flex: 1 }
+  button { background: #ffb45c; color: #182124; cursor: pointer }
+</style>
+<script src="gemma.js"></script>
+<output></output>
+<form><input aria-label="Message" placeholder="Message" required><button>Send</button></form>
+<script>
+  const input = document.querySelector("input");
+  gemma.onmessage = ({ data }) => document.querySelector("output").value = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  document.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    gemma.send(input.value);
+    input.value = "";
+  };
+</script>

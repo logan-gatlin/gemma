@@ -18,7 +18,7 @@
   "gemma": {
     "name": "Devices",
     "groups": {
-      "Receive": ["control", "lights-in", "notes", "osc", "pointer", "serial", "timecode-in", "websocket"],
+      "Receive": ["control", "lights-in", "notes", "osc", "pointer", "serial", "timecode-in", "web-server", "websocket"],
       "Web page": ["measure-page", "page-in", "page-out", "scroll", "visitor-preferences"],
       "Send": ["control-out", "lights", "notes-out", "osc-out"]
     },
@@ -39,6 +39,7 @@
       "serial": "./serial.ts",
       "timecode-in": "./timecode-in.ts",
       "visitor-preferences": "./visitor-preferences.ts",
+      "web-server": "./web-server.ts",
       "websocket": "./websocket.ts"
     }
   }

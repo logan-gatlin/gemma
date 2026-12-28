@@ -23,6 +23,14 @@ struct Row {
     plain: bool,
 }
 
+impl Row {
+    fn picture(&self) -> bool {
+        self.media
+            .iter()
+            .any(|medium| medium.picture && !medium.blocks.is_empty())
+    }
+}
+
 struct Medium {
     number: u64,
     data: Box<RawValue>,
@@ -118,6 +126,7 @@ struct Watching {
 pub(super) struct Samples {
     checks: Option<std::collections::BTreeSet<String>>,
     remote: Option<Arc<RemoteCards>>,
+    held: HashMap<String, Option<bool>>,
     watching: Option<Watching>,
     copies: Copies,
     flowing: Arc<HashSet<Endpoint>>,
@@ -187,13 +196,14 @@ impl Samples {
     pub fn forget(&mut self, plan: &Plan, before: Option<&Plan>) {
         self.watching = None;
         let mut actions = self.actions.lock().unwrap();
-        if !actions.screens.is_empty() {
+        if !actions.screens.is_empty() || !self.held.is_empty() {
             let current = plan.kinds();
             let previous = before.map(Plan::kinds).unwrap_or_default();
             let stays = |id: &str| current.contains_key(id) && current.get(id) == previous.get(id);
             actions.screens.retain(|_, screen| stays(&screen.node));
             actions.remote.retain(|_, (id, _)| stays(id));
             actions.until_sweep = 0;
+            self.held.retain(|id, _| stays(id));
         }
         match before {
             Some(before) => self.copies.keep(plan, before),
@@ -266,6 +276,19 @@ fn decode<T: DeserializeOwned>(response: Response) -> Result<(T, Vec<Vec<u8>>), 
 }
 
 impl Bun {
+    pub(crate) fn hold_pictures(&mut self, moving: impl Fn(&str) -> Option<bool>) {
+        let samples = &mut self.samples;
+        let remote = samples.remote.iter().flat_map(|cards| &cards.rows);
+        for (id, row) in samples.copies.rows.iter().chain(remote) {
+            if let Some(away) = moving(id)
+                && row.remote != away
+                && row.picture()
+            {
+                samples.held.insert(id.clone(), Some(away));
+            }
+        }
+    }
+
     pub fn offered(&self, name: &str) -> Option<(Option<Arc<RawValue>>, Value)> {
         let hand = name.strip_prefix("$gemma.hand ")?;
         let key = hand.rsplit_once(' ')?.1.parse::<u64>().ok()?;
@@ -324,6 +347,7 @@ impl Bun {
                     }
                 }
             }
+            ids.extend(self.samples.held.keys().map(String::as_str));
             let before = &old.view;
             if view.held != before.held {
                 ids.extend(before.held.as_deref());
@@ -415,16 +439,20 @@ impl Bun {
                 flowing.extend(remote.flowing.iter().cloned());
             }
         }
+        let held = &mut self.samples.held;
         let rows = ids
             .iter()
             .map(|id| {
-                Some((
-                    id.clone(),
-                    remote
-                        .and_then(|r| r.rows.get(id))
-                        .or_else(|| self.samples.copies.rows.get(id))?
-                        .clone(),
-                ))
+                let row = remote
+                    .and_then(|r| r.rows.get(id))
+                    .or_else(|| self.samples.copies.rows.get(id))?;
+                if let Some(away) = held.get(id)
+                    && (report.errors.contains_key(id)
+                        || away.is_none_or(|away| row.remote == away) && row.picture())
+                {
+                    held.remove(id);
+                }
+                Some((id.clone(), row.clone()))
             })
             .collect::<Option<_>>()
             .ok_or("Incomplete display snapshot")?;
@@ -453,6 +481,7 @@ impl Bun {
             plan: self.plan.as_ref().ok_or("No live plan")?.1.clone(),
             flowing: if layout { Arc::default() } else { flowing },
             later,
+            held: self.samples.held.keys().cloned().collect(),
             rows,
             offered,
             report,
@@ -472,6 +501,7 @@ pub(crate) struct Snapshot {
     plan: Arc<Plan>,
     flowing: Arc<HashSet<Endpoint>>,
     later: HashSet<String>,
+    held: HashSet<String>,
     rows: Vec<(String, Arc<Row>)>,
     offered: Offered,
     report: Report,
@@ -513,6 +543,9 @@ impl Snapshot {
         let any = |part: fn(&Sheet) -> bool| sheets.iter().any(part);
         let late = displays.len() < self.rows.len() || any(|sheet| sheet.waits);
         let late = self.report.late || late;
+        for id in &self.held {
+            displays.remove(id);
+        }
         Ok(PreviewFrame {
             flowing: self.flowing.clone(),
             displays,
@@ -702,6 +735,7 @@ impl Basis {
             plan: origin.plan.clone(),
             flowing: Arc::default(),
             later: HashSet::new(),
+            held: HashSet::new(),
             rows: self.rows.into_iter().collect(),
             offered: Offered::default(),
             report: Report {

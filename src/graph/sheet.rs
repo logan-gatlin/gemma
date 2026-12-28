@@ -190,6 +190,8 @@ pub struct Item {
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub nodes: Option<Items>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
+    pub paper: Option<u8>,
+    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub independent: Option<bool>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
@@ -515,6 +517,7 @@ impl Opening {
                 ("settings", grouped && item.settings.is_some()),
                 ("outputs", !grouped && item.outputs.is_some()),
                 ("ends", !grouped && item.ends.is_some()),
+                ("paper", !grouped && item.paper.is_some()),
                 ("independent", !grouped && item.independent.is_some()),
                 ("identity", !grouped && item.identity.is_some()),
                 ("variants", !grouped && item.variants.is_some()),
@@ -592,6 +595,7 @@ impl Opening {
             if let Some(nodes) = item.nodes {
                 let leaving = item.outputs.unwrap_or_default();
                 let group = NodeGroup {
+                    paper: item.paper.unwrap_or_default(),
                     independent: item.independent.unwrap_or_default(),
                     identity: item.identity,
                     variants: item.variants,
@@ -939,6 +943,7 @@ impl Sheet {
                     };
                     let spot = |id: String| self.places.get(&id).copied();
                     item.name = Some(group.name.clone());
+                    item.paper = (group.paper != 0).then_some(group.paper);
                     item.independent = group.independent.then_some(true);
                     item.identity.clone_from(&group.identity);
                     item.variants.clone_from(&group.variants);
@@ -1114,7 +1119,8 @@ mod tests {
           "kind": "circle",
           "inputs": { "point2": null, "point10": "~circle.edge", "stroke": "in.Color" }
         }
-      }
+      },
+      "paper": 3
     }
   }
 }

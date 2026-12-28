@@ -586,7 +586,7 @@ impl Editor {
             _ => return,
         };
         let heart = Heart::of(choice);
-        if next.0 == Page::Machines {
+        if matches!(next.0, Page::Machines | Page::Show) {
             self.worker.fleet.seek();
         }
         if let Some(choices) = self.choices_mut() {

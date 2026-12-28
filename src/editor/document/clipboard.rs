@@ -244,9 +244,11 @@ mod tests {
     async fn a_group_brings_its_contents_and_can_go_into_another_group() {
         let mut doc = Document::demo().await.unwrap();
         let inner = ["mix-3", "color-2"].map(str::to_owned);
-        let inner = doc.group(&inner, &[]).unwrap();
+        let inner = doc.group(&inner, &[], 0).unwrap();
         doc.rename(&inner, "Blend").unwrap();
-        let outer = doc.group(&["color-1".into(), inner.clone()], &[]).unwrap();
+        let outer = doc
+            .group(&["color-1".into(), inner.clone()], &[], 0)
+            .unwrap();
         assert_eq!([&*inner, &*outer], ["group-4", "group-5"]);
         let ends = doc.graph.group(&outer).unwrap().clone();
 
@@ -255,6 +257,7 @@ mod tests {
         let ids = doc.paste(clip.clone(), None, feeds).unwrap();
         let copy = doc.graph.group(&ids[&outer]).unwrap();
         assert_eq!(copy.name, "Group 2");
+        assert_eq!(copy.paper, ends.paper);
         assert_eq!((&copy.inputs, &copy.outputs), (&ends.inputs, &ends.outputs));
         assert_eq!(
             copy.members,

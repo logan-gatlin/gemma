@@ -200,7 +200,8 @@ pub enum Edit {
     Close(super::Socket),
     OpenInput(Endpoint),
     RemoveInput(Endpoint),
-    Group(Vec<String>, Pos, Vec<super::Socket>),
+    Group(Vec<String>, Pos, Vec<super::Socket>, u8),
+    Paper(String, u8),
     Independent(String),
     Variant(Option<String>, gemma::Change, Box<Layout>),
     Ungroup(String),
@@ -293,6 +294,7 @@ impl Edit {
             Self::OpenInput(_) => "add input",
             Self::RemoveInput(_) => "delete input",
             Self::Group(..) => "group",
+            Self::Paper(..) => "paper",
             Self::Independent(_) => "independent",
             Self::Variant(Some(_), ..) => "variant",
             Self::Variant(None, ..) => "setup",
@@ -423,6 +425,7 @@ enum Job {
     Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
+    Freeze(Box<dyn FnOnce(&mut LiveGraph) -> bool + Send>),
     Play(crate::peers::Play),
     Browse(mpsc::Receiver<Study>),
     Check(Target, String, mpsc::Sender<Verdict>),
@@ -729,9 +732,10 @@ fn evaluate(
             .map(|()| edited.shut = Some(Box::new(socket))),
         Edit::OpenInput(group) => doc.open_input(group),
         Edit::RemoveInput(input) => doc.remove_input(&input),
-        Edit::Group(ids, p, closed) => doc
-            .group(&ids, &closed)
+        Edit::Group(ids, p, closed, paper) => doc
+            .group(&ids, &closed, paper)
             .map(|id| edited.added = Some((id, p))),
+        Edit::Paper(id, paper) => doc.repaper(&id, paper),
         Edit::Independent(id) => doc.independent(&id),
         Edit::Variant(id, change, layout) => (|| {
             let specs = doc.interfaces(&doc.routes());
@@ -1402,9 +1406,14 @@ fn serve(
         if evaluate_plan && let Some(fleet) = &clock.fleet {
             fleet.reconcile(&doc.graph);
         }
+        if clock.ferry.busy()
+            && let Some(fleet) = &clock.fleet
+            && doc.windows.hold_screens(fleet.holding())
+        {
+            doc.tend_windows();
+        }
         if clock.ferry.busy() && (evaluate_plan || clock.ferry.regrouped()) {
-            let share = clock.ferry.divide(&doc.graph, &doc.live);
-            match doc.live.share(share, &doc.graph) {
+            match clock.ferry.divide(&doc.graph, &mut doc.live) {
                 Ok(moved) => evaluate_plan |= moved,
                 Err(error) => clock.fault(error.to_string()),
             }
@@ -1520,7 +1529,11 @@ fn serve(
                         .or_insert_with(|| super::problem(message));
                 }
             }
-            lender.report(|report| report.problems = problems);
+            let presented = doc.windows.presented();
+            lender.report(|report| {
+                report.problems = problems;
+                report.presented = presented;
+            });
         }
         let pending_report = report_later.then(|| report_due.saturating_duration_since(now));
         let wait = room
@@ -1643,6 +1656,12 @@ fn serve(
                     }
                     Err(error) => clock.fault(error.to_string()),
                 }
+            }
+            continue;
+        } else if let Job::Freeze(freeze) = job {
+            clock.tend(&mut doc.live);
+            if freeze(&mut doc.live) {
+                break;
             }
             continue;
         } else if let Job::Ask(ask) = job {
@@ -3420,6 +3439,28 @@ impl Worker {
             return Ok(());
         }
         if matches!(reply, Reply::Lent) {
+            if let Some(number) = self.fleet.inspect() {
+                let fleet = self.fleet.clone();
+                self.ask(move |live| {
+                    let nodes = live
+                        .interfaces()
+                        .keys()
+                        .filter(|id| live.runs(id))
+                        .cloned()
+                        .collect();
+                    let reset = live
+                        .memories(&nodes)
+                        .map(|memories| {
+                            memories
+                                .into_iter()
+                                .filter(|(_, m)| m.is_null())
+                                .map(|(id, _)| id)
+                                .collect()
+                        })
+                        .map_err(|e| e.to_string());
+                    fleet.inspected(number, reset);
+                });
+            }
             self.idle_frame = None;
         }
         if matches!(reply, Reply::Nudge | Reply::Lent) {
@@ -4166,7 +4207,7 @@ mod tests {
 
         let at = crate::editor::pos(44., -66.);
         let nodes = vec!["mix-3".to_owned(), "color-2".to_owned()];
-        let (added, ..) = edit(&mut worker, &mut events, Edit::Group(nodes, at, vec![])).await;
+        let (added, ..) = edit(&mut worker, &mut events, Edit::Group(nodes, at, vec![], 0)).await;
         assert_eq!(added, Some(("group-4".to_owned(), at)));
         assert_eq!(worker.snapshot.routes.home("mix-3"), Some("group-4"));
         assert!(worker.snapshot.interfaces.contains_key("group-4/out"));

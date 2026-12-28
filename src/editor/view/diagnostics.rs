@@ -23,6 +23,7 @@ const VALIDATION: Badge = Badge {
     color: AMBER,
     sign: ORANGE,
 };
+pub(super) const NO_CAMERA: &str = "Choose a camera or screen.";
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
 const ONLY_THE_FACE: &str = "Only the face is affected. The node still runs.";
 const WIDTH: f32 = 380.;
@@ -99,6 +100,15 @@ impl Editor {
         });
         let ran = ran.map(|trace| failure(trace, None));
         let mut list: Vec<_> = misfits.chain(ran).chain(refused).collect();
+        if self.worker.snapshot.routes.home(id).is_some()
+            && let Some(node) = self.worker.snapshot.node(id)
+            && definition.lacks_camera(node)
+        {
+            list.push(Issue {
+                badge: VALIDATION,
+                ..failure(NO_CAMERA, None)
+            });
+        }
         if self.layouts.get(id).is_some_and(|layout| layout.empty) {
             list.push(failure(
                 "The card needs a width and a height.",
@@ -175,10 +185,10 @@ impl Editor {
             this.open_trace(place.file.clone(), trace.clone(), window, cx);
         });
         let link = name
-            .px(px(8.))
+            .px(px(SPACE))
             .mx(px(-8.))
             .h(px(24.))
-            .rounded_full()
+            .rounded(px(CONTROL_RADIUS))
             .underline()
             .cursor_pointer()
             .hover(|s| s.bg(rgb(CREASE)))
@@ -202,21 +212,16 @@ impl Editor {
             return None;
         }
         let width = px(WIDTH).min(view.width - px(24.));
-        let x = if bounds.right() + width + px(24.) < view.width {
-            bounds.right() + px(12.)
-        } else {
-            bounds.left() - width - px(12.)
-        };
         let title = self.node_title(id)?;
         let home = home_of(&self.worker.snapshot.project, &definition.stem);
         let traces = issues.iter().map(|issue| issue.trace);
         let copy: Vec<_> = std::iter::once(&*title).chain(traces).collect();
         let copy = copy.join("\n\n");
         let header = row()
-            .pt(px(10.))
+            .pt(px(FORM_GAP))
             .pl(px(18.))
-            .pr(px(12.))
-            .gap(px(4.))
+            .pr(px(PAD))
+            .gap(px(TIGHT))
             .flex_none()
             .child(headline(title).flex_1().min_w_0().truncate())
             .child(quiet_button("Copy", cx, move |_: &mut Self, _, cx| {
@@ -238,7 +243,7 @@ impl Editor {
                 let words = column()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(6.))
+                    .gap(px(SMALL_GAP))
                     .children(lines.next())
                     .children(lines.next().map(|code| said(code).font_family(fonts::CODE)))
                     .children(place.map(|place| Self::place_link(issue.trace, place, cx)))
@@ -248,18 +253,15 @@ impl Editor {
                     .items_start()
                     .flex_none()
                     .pt(px(if at == 0 { 4. } else { 14. }))
-                    .pb(px(14.))
+                    .pb(px(INSET))
                     .px(px(18.))
-                    .gap(px(10.))
+                    .gap(px(FORM_GAP))
                     .when(at > 0, |s| s.border_t_1().border_color(rgb(CREASE)))
                     .child(dot(issue.badge.sign).mt(px(5.)))
                     .child(words)
             }))
-            .children(loads.into_iter().map(|load| load.pl(px(35.)).pb(px(14.))));
-        let slip = gpui::anchored()
-            .position(point(x, bounds.top()))
-            .snap_to_window_with_margin(px(10.))
-            .child(slip().w(width).child(header).child(body));
+            .children(loads.into_iter().map(|load| load.pl(px(35.)).pb(px(INSET))));
+        let slip = by_card(bounds, view, width).child(slip().w(width).child(header).child(body));
         Some((id.clone(), slip.into_any_element()))
     }
 }

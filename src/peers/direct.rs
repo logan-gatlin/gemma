@@ -3,7 +3,7 @@ use super::{
     key::{self, Key, Own},
     lead::within,
     pump::{Bell, Port},
-    wire::{self, COUNT, HEARD, Item, Owners, Word},
+    wire::{self, Beat, COUNT, HEARD, Item, Owners, Word},
 };
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use serde::{Deserialize, Serialize};
@@ -15,10 +15,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LINKS: usize = 4;
+pub(super) const LINKS: usize = 4;
 const PATIENCE: Duration = Duration::from_millis(400);
 const RETRY: Duration = Duration::from_secs(2);
 const PULSE: Duration = Duration::from_millis(40);
+const SYNC: Duration = Duration::from_millis(250);
 const MISSED: Duration = Duration::from_millis(160);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -39,6 +40,7 @@ pub struct Joined<'a> {
     session: [u8; 32],
     last: Vec<Peer>,
     revision: u64,
+    resuming: bool,
 }
 
 impl<'a> Joined<'a> {
@@ -51,7 +53,17 @@ impl<'a> Joined<'a> {
             session: key::random(),
             last: vec![],
             revision: 0,
+            resuming: false,
         }
+    }
+
+    pub fn resume(&mut self, session: [u8; 32]) {
+        self.session = session;
+        self.resuming = true;
+    }
+
+    pub fn session(&self) -> [u8; 32] {
+        self.session
     }
 
     pub fn prepare(&self, groups: &BTreeSet<String>, replace: bool) -> Owners {
@@ -88,9 +100,17 @@ impl<'a> Joined<'a> {
 
     pub fn introduce(&mut self) -> Option<Word> {
         let state = self.ferry.state();
-        if !state.company.contains_key(&self.id) {
+        if !state.company.contains_key(&self.id)
+            || self.resuming
+                && state.routes.contains_key("")
+                && state
+                    .routes
+                    .values()
+                    .any(|port| !state.company.contains_key(&port.id))
+        {
             return None;
         }
+        self.resuming = false;
         let peers = state.neighbours(self.id);
         if self.last == peers && self.revision == state.revision {
             return None;
@@ -98,6 +118,7 @@ impl<'a> Joined<'a> {
         self.revision = state.revision;
         self.last.clone_from(&peers);
         Some(Word::Peers {
+            keep: state.routes.contains_key(""),
             owners: state.owners.clone(),
             session: self.session,
             peers,
@@ -108,6 +129,9 @@ impl<'a> Joined<'a> {
 impl Drop for Joined<'_> {
     fn drop(&mut self) {
         let mut state = self.ferry.state();
+        if state.homes.contains_key("") && state.routes.values().any(|port| port.id == self.id) {
+            return;
+        }
         state.traffic.remove(&self.id);
         if state.company.remove(&self.id).is_some() {
             state.notify();
@@ -124,6 +148,7 @@ struct Permit {
 
 struct Route {
     permit: Arc<Permit>,
+    ready: bool,
     line: Connection,
     port: Arc<Port>,
     pending: VecDeque<(Instant, Item)>,
@@ -157,6 +182,26 @@ impl Drop for Mesh {
 }
 
 impl Mesh {
+    pub fn ready(&self) -> Option<BTreeSet<Key>> {
+        let connected = self
+            .links
+            .values()
+            .filter(|link| link.ready)
+            .map(|link| link.permit.peer.key)
+            .collect::<BTreeSet<_>>();
+        self.permits
+            .keys()
+            .all(|key| connected.contains(key))
+            .then_some(connected)
+    }
+
+    pub fn peers(&self) -> Vec<Peer> {
+        self.permits
+            .values()
+            .map(|permit| permit.peer.clone())
+            .collect()
+    }
+
     pub fn ports(&self) -> impl Iterator<Item = &Arc<Port>> {
         self.links.values().map(|route| &route.port)
     }
@@ -221,6 +266,10 @@ impl Mesh {
 }
 
 impl State {
+    fn detached(&self) -> bool {
+        self.keep && self.beat.is_none() && self.solo.is_some()
+    }
+
     fn neighbours(&self, id: u64) -> Vec<Peer> {
         let mut pairs = BTreeSet::new();
         let mut connect = |from: &String, to: &String| {
@@ -246,9 +295,18 @@ impl State {
                 }
             }
         }
+        let mut spare = BTreeSet::new();
+        if let Some(root) = self.routes.get("")
+            && self.company.contains_key(&root.id)
+        {
+            for other in self.company.keys().copied().filter(|&peer| peer != root.id) {
+                spare.insert((root.id.min(other), root.id.max(other)));
+            }
+        }
+        spare.retain(|pair| !pairs.contains(pair));
         let mut degrees = BTreeMap::<u64, usize>::new();
         let mut peers = vec![];
-        for (a, b) in pairs {
+        for (a, b) in pairs.into_iter().chain(spare) {
             if degrees.get(&a).copied().unwrap_or(0) >= LINKS
                 || degrees.get(&b).copied().unwrap_or(0) >= LINKS
             {
@@ -300,6 +358,18 @@ impl State {
         let mut rest = Vec::new();
         let mut batches: BTreeMap<u64, Vec<Item>> = BTreeMap::new();
         for item in &items {
+            if item.listens() {
+                if self.detached() {
+                    for (&id, route) in &self.mesh.links {
+                        if route.run == run {
+                            batches.entry(id).or_default().push(item.clone());
+                        }
+                    }
+                } else {
+                    rest.push(item.clone());
+                }
+                continue;
+            }
             let mut left = item.clone();
             left.to.retain(|to| {
                 let Some((&id, _)) = self
@@ -392,7 +462,6 @@ impl Ferry {
             if key == own.key
                 || state.mesh.permits.contains_key(&key)
                 || peer.groups.is_empty()
-                || peer.groups.contains("")
                 || !peer.groups.is_disjoint(&state.own)
             {
                 continue;
@@ -525,7 +594,7 @@ impl Ferry {
                 ..item.clone()
             };
             let relay = state.homes.get("")?;
-            if relay.catching_up() || !relay.put(run, vec![value, item]) {
+            if !state.detached() && (relay.catching_up() || !relay.put(run, vec![value, item])) {
                 return None;
             }
             port.open();
@@ -533,6 +602,7 @@ impl Ferry {
                 id,
                 Route {
                     permit: permit.clone(),
+                    ready: false,
                     line: line.clone(),
                     port: port.clone(),
                     pending: VecDeque::new(),
@@ -545,7 +615,9 @@ impl Ferry {
         }
         let marked = async {
             loop {
-                if self.state().mesh.markers.get(&permit.peer.key) == Some(&[marker; 2]) {
+                if self.state().detached()
+                    || self.state().mesh.markers.get(&permit.peer.key) == Some(&[marker; 2])
+                {
                     return;
                 }
                 permit.marked.wait().await;
@@ -553,7 +625,8 @@ impl Ferry {
         };
         let reads = async {
             loop {
-                let n = within(MISSED, wire::read::<u64>(&mut read, 64)).await??;
+                let (n, beat) =
+                    within(MISSED, wire::read::<(u64, Option<Beat>)>(&mut read, 256)).await??;
                 let mut state = self.state();
                 let route = state.mesh.links.get_mut(&id)?;
                 let held = usize::try_from(route.sent.checked_sub(n)?).ok()?;
@@ -568,12 +641,37 @@ impl Ferry {
                 {
                     return None;
                 }
+                if let Some(beat) = beat
+                    && permit.peer.groups.contains("")
+                    && state.detached()
+                    && let Some(lead) = &mut state.solo
+                {
+                    if beat.run == 0
+                        || !(1e-6..=1e6).contains(&beat.rate)
+                        || !(0.0..=1e12).contains(&beat.at)
+                    {
+                        return None;
+                    }
+                    lead.align(beat, Instant::now(), line.rtt() / 2);
+                    state.nudge();
+                }
             }
         };
         let writes = async {
+            let mut next = Instant::now();
             loop {
-                let arrived = self.state().mesh.links.get(&id)?.arrived;
-                wire::say(&mut send, &arrived).await?;
+                let message = {
+                    let state = self.state();
+                    let now = Instant::now();
+                    let beat = if now >= next && state.detached() && state.own.contains("") {
+                        next = now + SYNC;
+                        state.solo.map(|lead| lead.beat(now))
+                    } else {
+                        None
+                    };
+                    (state.mesh.links.get(&id)?.arrived, beat)
+                };
+                wire::say(&mut send, &message).await?;
                 future::or(port.told.wait(), async {
                     Timer::after(PULSE).await;
                 })
@@ -582,6 +680,7 @@ impl Ferry {
         };
         let pumps = async {
             within(PATIENCE, marked).await?;
+            self.state().mesh.links.get_mut(&id)?.ready = true;
             port.pump(self, &line, |_| async { None }).await;
             None::<()>
         };

@@ -7,11 +7,7 @@ use crate::editor::view::{
 use crate::editor::ways::{LIFT, SHORT};
 use gpui::ContentMask;
 
-pub(super) const PALE: u32 = 0xc4eaf8;
-pub(super) const QUIET: u32 = 0x3d5b69;
-pub(super) const FOLDED: u32 = 0x4b9fc9;
 pub(super) const HANG: f32 = 7.;
-const DEEP: [u32; 4] = [SKY, 0x6cbfe2, 0x5cb0d6, 0x4fa3ca];
 const TITLE: f32 = 27.;
 const FRONT: f32 = 12.;
 const BACK: f32 = 8.;
@@ -40,6 +36,7 @@ pub(super) struct Room {
     pub shelf: f32,
     pub left: f32,
     pub row: f32,
+    pub wrapped: bool,
     pub beyond: f32,
     pub wall: Bounds<Pixels>,
 }
@@ -61,52 +58,6 @@ pub(super) struct Pulled {
     before: Rc<Vec<Flap>>,
 }
 
-pub(super) fn slab(text: impl Into<String>, size: f32) -> Div {
-    div()
-        .font_family(fonts::SLAB)
-        .font_weight(fonts::LABEL)
-        .text_size(px(size))
-        .child(text.into())
-}
-
-fn shaped(text: impl Into<String>) -> Div {
-    row()
-        .relative()
-        .flex_none()
-        .h(px(FIELD))
-        .px(px(20.))
-        .rounded_full()
-        .child(slab(text, 15.))
-}
-
-pub(super) fn key<T: 'static>(
-    text: impl Into<String>,
-    cx: &Context<T>,
-    press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
-) -> Div {
-    shaped(text)
-        .bg(rgb(YELLOW))
-        .hover(|s| s.bg(rgb(blend(YELLOW, INK, 0.1))))
-        .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                press(this, window, cx);
-                cx.notify();
-            }),
-        )
-}
-
-pub(super) fn idle(text: impl Into<String>) -> Div {
-    shaped(text).cursor_default().text_color(rgb(QUIET))
-}
-
-pub(super) fn written(field: Div) -> Div {
-    let field = field.bg(rgb(PALE)).font_family(fonts::SLAB);
-    field.font_weight(fonts::LABEL)
-}
-
 pub(super) fn toggle<T: 'static>(
     text: &'static str,
     on: bool,
@@ -120,7 +71,7 @@ pub(super) fn toggle<T: 'static>(
         .cursor_pointer()
         .text_color(rgb(if on { INK } else { QUIET }))
         .hover(|s| s.text_color(rgb(INK)))
-        .child(slab(text, 14.))
+        .child(bold(text, HEADING))
         .when(on, |s| s.child(line.bg(rgb(INK))))
         .on_mouse_down(
             MouseButton::Left,
@@ -163,7 +114,7 @@ fn raised(tall: f32) -> f32 {
 }
 
 fn deepened(far: f32) -> u32 {
-    let at = |far: usize| DEEP[far.min(DEEP.len() - 1)];
+    let at = |far: usize| palette::FOLDER_TABS[far.min(palette::FOLDER_TABS.len() - 1)];
     blend(at(far as usize), at(far as usize + 1), far.fract())
 }
 
@@ -172,12 +123,18 @@ impl Browser {
         let sleeve = self.sleeve.as_ref()?;
         let [wide, high] = [view.width, view.height].map(f32::from);
         let edge = BAR + sleeve.tall + 12.;
-        let margin = margin(wide);
-        let shelf = (wide * 0.15).clamp(150., 250.);
-        let left = margin + shelf + 24.;
-        let row = edge + 22.;
+        let tight = wide < 720.;
+        let margin = if tight { PAD } else { margin(wide) };
+        let shelf = if tight {
+            (wide * 0.21).round().max(96.)
+        } else {
+            (wide * 0.15).clamp(150., 250.)
+        };
+        let left = margin + shelf + if tight { PAD } else { SECTION };
+        let row = edge + if tight { SPACE } else { 22. };
+        let wrapped = wide - left - margin < NARROW;
         let films = if self.films() { MORE } else { 0. };
-        let top = row + FIELD + films + 12.;
+        let top = row + FIELD + films + PAD + if wrapped { FIELD } else { 0. };
         let right = wide - margin - self.beside();
         Some(Room {
             edge,
@@ -185,6 +142,7 @@ impl Browser {
             shelf,
             left,
             row,
+            wrapped,
             beyond: margin.min(24.),
             wall: Bounds::from_corners(pos(left, top), pos(right, high)),
         })
@@ -376,10 +334,10 @@ impl Browser {
                     let top = edge + down - lift;
                     sleeve.paint(place, top, deepened(far), edge + down + 2., window);
                     let start = place[0] + 0.45 * tall;
-                    say(&flap.line, start, top + base, 0.72, window, cx);
+                    say(&flap.line, start, top + base, 1., window, cx);
                 }
             });
-            sleeve.paint(own, edge, SKY, edge + high, window);
+            sleeve.paint(own, edge, palette::CREAM, edge + high, window);
             let bounds =
                 Bounds::from_corners(pos(own[0] - 0.2 * tall, 0.), pos(own[1] + 0.2 * tall, high));
             let mut face = |line: &Line, wide: f32, ink: f32| {

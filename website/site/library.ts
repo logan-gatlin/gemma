@@ -1,4 +1,4 @@
-import { looks, paper, wording } from "./flower.js";
+import { looks, paper } from "./flower.js";
 import { play, rest } from "./films.js";
 import { still } from "./still.js";
 import { hold } from "./layer.js";
@@ -33,7 +33,7 @@ const roles: Record<string, string> = { "#e0661a": "has to be wired", "#14958a":
 const root = document.documentElement, host = $("#library"), narrow = matchMedia("(max-width: 899px)");
 const line = (path: string) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${path}"/></svg>`;
 const signs = { shut: line("M4 4l10 10M14 4L4 14"), back: line("M11 3L5 9l6 6"), on: line("M7 3l6 6-6 6"), glass: `<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.500" cy="7.500" r="5"/><path d="M11.300 11.300L16 16"/></svg>` };
-const tint = ({ color }: Family) => `--tint:${paper[color]};--on:${wording(color)}`;
+const tint = ({ color }: Family) => `--tint:${paper[color]};--on:${color === "royal" ? "#fff" : color === "violet" ? "#000" : paper.ink}`;
 const square = (family: Family) => `<i class="square${family.color === "cream" ? " pale" : ""}" style="${tint(family)}"></i>`;
 
 host.innerHTML = `<div class="wall"><div class="rows" tabindex="-1"></div><div class="top"><button type="button" class="shut" aria-label="Close the library">${signs.shut}</button><label class="find">${signs.glass}<input type="search" placeholder="Search ${total} nodes" aria-label="Search ${total} nodes" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="clear" aria-label="Clear the search" hidden>${signs.shut}</button></label></div>

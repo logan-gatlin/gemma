@@ -11,6 +11,7 @@ const all = {
   "lights:": { kind: "news", read: null, write: "single", own: true, noun: "stage lights" },
   "ws:": { kind: "news", read: "line", write: "line", socket: true, noun: "a WebSocket" },
   "wss:": { kind: "news", read: "line", write: "line", socket: true, noun: "a WebSocket" },
+  "server:": { kind: "crowd", read: "line", write: "line", noun: "a web server" },
   "pad:": { kind: "state", read: "pad", write: null, noun: "a gamepad" },
   "key:": { kind: "state", read: "single", write: null, page: true },
   "mouse:": { kind: "state", read: "single", write: null, page: true },

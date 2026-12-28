@@ -1,6 +1,5 @@
 use super::{
-    board::{square, write, write_line},
-    plan::Text,
+    board::{square, write_line},
     sheet::told,
     *,
 };
@@ -9,26 +8,13 @@ use crate::editor::{
     view::menu::Item as Petal,
 };
 
-const ROW: Text = Text {
-    size: 14.5,
-    line: 21.,
-};
-const SIDE: Text = Text {
-    size: 13.,
-    line: 19.,
-};
-const HEAD: Text = Text {
-    size: 21.,
-    line: 28.,
-};
-
 fn line() -> Div {
     row()
         .mx(px(-10.))
-        .px(px(10.))
-        .py(px(8.))
-        .gap(px(10.))
-        .rounded(px(CORNER))
+        .px(px(FORM_GAP))
+        .py(px(SPACE))
+        .gap(px(FORM_GAP))
+        .rounded(px(CONTROL_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(CREASE)))
 }
@@ -65,6 +51,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.authoring.drop_report();
+        self.showroom.package_cursor = name.clone();
         let page = name.map_or(Page::Packages, Page::Package);
         self.showroom.turn_to(page);
         self.redraw(cx);
@@ -94,15 +81,28 @@ impl Editor {
     fn package_row(&self, owner: &str, name: &str, state: String, cx: &Context<Self>) -> Div {
         let title = self.package_name(name);
         let id = (title != name && !name.is_empty()).then(|| {
-            let id = one_line(told(name, SIDE));
+            let id = one_line(told(name, Text::CAPTION));
             id.text_color(rgb(FADED)).flex_1()
         });
+        let marked = self.showroom.page == Page::Packages
+            && self.showroom.package_cursor.as_deref() == Some(name);
         let words = line()
+            .relative()
+            .when(self.showroom.page == Page::Packages, |s| {
+                s.child(self.mark(On::Entry, name))
+            })
+            .when(marked, |s| {
+                s.bg(rgb(CREASE)).child(focus_ring(CONTROL_RADIUS, None))
+            })
             .child(square(tint(name), FADED))
-            .child(write_line(title, ROW))
+            .child(write_line(title, Text::LARGE_NAME))
             .when(id.is_none(), |s| s.child(div().flex_1()))
             .children(id)
-            .child(told(state, SIDE).flex_none().text_color(rgb(FADED)));
+            .child(
+                told(state, Text::CAPTION)
+                    .flex_none()
+                    .text_color(rgb(FADED)),
+            );
         let (owner, name, show) = (owner.to_owned(), name.to_owned(), name.to_owned());
         let words = click(words, cx, move |this, _, cx| {
             this.show_package(Some(show.clone()), cx);
@@ -113,15 +113,18 @@ impl Editor {
     }
 
     fn ask_button(&self, text: &str, face: u32, item: Petal, cx: &Context<Self>) -> Div {
-        let words = button(text, face, cx, |_, _, _| {});
-        words.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                if let Petal::Ask(want, owner) = &item {
-                    this.name_package(*want, owner.clone(), None, e.position, window, cx);
-                }
-            }),
-        )
+        action_button(text, face, cx, move |this: &mut Self, window, cx| {
+            if let Petal::Ask(want, owner) = &item {
+                this.name_package(
+                    *want,
+                    owner.clone(),
+                    None,
+                    window.mouse_position(),
+                    window,
+                    cx,
+                );
+            }
+        })
     }
 
     fn more_button(&self, name: &str, cx: &Context<Self>) -> Div {
@@ -130,7 +133,7 @@ impl Editor {
             let whose = Whose::Package(String::new(), name.clone());
             this.raise_choices(whose, this.pointer, window, cx);
         };
-        button("More", CREASE, cx, press)
+        action_button("More", CREASE, cx, press)
     }
 
     fn report(&self, cx: &Context<Self>) -> Option<Div> {
@@ -142,15 +145,15 @@ impl Editor {
             row()
                 .items_start()
                 .mt(px(18.))
-                .p(px(14.))
-                .rounded(px(CORNER))
+                .p(px(INSET))
+                .rounded(px(CONTROL_RADIUS))
                 .bg(rgb(CREASE))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .font_family(fonts::CODE)
-                        .text_size(px(12.))
+                        .text_size(px(palette::WORD))
                         .line_height(px(18.))
                         .child(report.clone()),
                 )
@@ -158,8 +161,7 @@ impl Editor {
         )
     }
 
-    pub(super) fn package_list(&self, cx: &Context<Self>) -> (Div, Div) {
-        use crate::editor::view::authoring::packages::Want;
+    fn package_names(&self) -> Vec<&str> {
         let project = &self.worker.snapshot.project;
         let used = |name: &&String| !project.dependencies.contains_key(*name);
         let supplied = project.packages.keys().filter(used);
@@ -174,26 +176,59 @@ impl Editor {
                 .unwrap_or(usize::MAX)
         };
         names.sort_by_key(|name| place(name));
-        let names = std::iter::once("").chain(names);
+        names.insert(0, "");
+        names
+    }
+
+    pub(super) fn step_package(&mut self, way: Way) {
+        let names = self.package_names();
+        let room = &self.showroom;
+        let last = names.len() - 1;
+        let current = names
+            .iter()
+            .position(|name| Some(*name) == room.package_cursor.as_deref());
+        let height = f32::from(room.leaf.bounds().size.height);
+        let page = (height / FIELD).floor().max(1.) as usize;
+        let at = match way {
+            Way::First => 0,
+            Way::Last => last,
+            Way::Back | Way::Up => current.unwrap_or(0).saturating_sub(1),
+            Way::Down | Way::On => current.map_or(0, |at| at + 1).min(last),
+            Way::PageUp => current.unwrap_or(0).saturating_sub(page),
+            Way::PageDown => (current.unwrap_or(0) + page).min(last),
+        };
+        let name = names[at].to_owned();
+        let room = &mut self.showroom;
+        if let Some(bounds) = room.rows.get(&name) {
+            let top = room.travel.end().min(bounds.start - SPACE);
+            let goal = top.max(bounds.end + SPACE - height);
+            room.travel.go(goal, f32::from(room.leaf.max_offset().y));
+        }
+        room.package_cursor = Some(name);
+    }
+
+    pub(super) fn package_list(&self, cx: &Context<Self>) -> (Div, Div) {
+        use crate::editor::view::authoring::packages::Want;
+        let names = self.package_names().into_iter();
         let rows = names.map(|name| self.package_row("", name, self.package_state(name), cx));
         let rows: Vec<_> = rows.collect();
         let ask = |want| Petal::Ask(want, String::new());
         let free = !self.worker.managing();
         let ways = row()
             .flex_wrap()
-            .gap(px(8.))
-            .mt(px(22.))
+            .gap(px(SPACE))
+            .min_w_0()
+            .justify_end()
             .when(free, |s| {
                 s.child(self.ask_button("Add a package", YELLOW, ask(Want::Dependency), cx))
                     .child(self.ask_button("New package", CREASE, ask(Want::Package), cx))
             })
             .when(!free, |s| s.child(dead_button("Working…")))
             .child(self.more_button("", cx));
-        let words = column().child(self.page_title("Packages")).child(ways);
         let page = column()
             .children(self.report(cx))
             .child(column().children(rows));
-        (words, page)
+        (ways, page)
     }
 
     pub(super) fn package_page(&mut self, name: &str, cx: &mut Context<Self>) -> (Div, Div) {
@@ -202,14 +237,20 @@ impl Editor {
         let sign = Sign::new(name, &project.labels);
         let id = Some(name).filter(|name| !name.is_empty() && *name != sign.name);
         let state = id.map(|id| format!("{id}, ")).unwrap_or_default() + &self.package_state(name);
-        let words = column()
-            .child(self.page_title(&sign.name))
+        let words = self.more_button(name, cx);
+        let mut body = column()
             .when(!sign.about.is_empty(), |s| {
-                s.child(self.page_words(sign.about.clone()))
+                s.child(
+                    told(sign.about.clone(), Text::LARGE_NAME)
+                        .max_w(px(Text::LARGE_NAME.size * 42.)),
+                )
             })
-            .child(told(state, SIDE).pt(px(8.)).text_color(rgb(FADED)))
-            .child(row().mt(px(20.)).child(self.more_button(name, cx)));
-        let mut body = column().children(self.report(cx));
+            .child(
+                told(state, Text::CAPTION)
+                    .pt(px(SPACE))
+                    .text_color(rgb(FADED)),
+            )
+            .children(self.report(cx));
         let row = self.showroom.signs.iter().any(|sign| sign.package == name);
         if row {
             let library = self.worker.library.iter();
@@ -238,7 +279,7 @@ impl Editor {
         let files = files.map(|file| {
             let (path, target) = (file.clone(), file.clone());
             let name = file.strip_prefix(home).unwrap_or(file).display();
-            let words = line().child(write_line(name.to_string(), ROW));
+            let words = line().child(write_line(name.to_string(), Text::LARGE_NAME));
             let words = click(words, cx, move |this, window, cx| {
                 this.edit_file(path.clone(), window, cx);
             });
@@ -246,8 +287,7 @@ impl Editor {
         });
         let files: Vec<_> = files.collect();
         let part = |name: &str, rows: Vec<Div>| {
-            let head = write(name, HEAD).mb(px(6.));
-            (!rows.is_empty()).then(|| column().mt(px(40.)).child(head).children(rows))
+            (!rows.is_empty()).then(|| self.block(name).children(rows))
         };
         let needs = package.iter().flat_map(|package| &package.dependencies);
         let needs = needs.map(|(need, version)| self.package_row(name, need, version.clone(), cx));

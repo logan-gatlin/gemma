@@ -32,6 +32,7 @@ struct Stage {
     events: mpsc::Sender<Event>,
     number: usize,
     show: Option<Running>,
+    prepared: Option<Show>,
 }
 
 struct Running {
@@ -51,18 +52,19 @@ impl Stage {
     }
 
     fn open(&mut self, file: PathBuf, update: Update) {
-        self.end();
+        let prepared = self.prepared.take();
         let Show {
             mut doc,
             catalog,
             paths,
-        } = match Show::open(file, "lend", None) {
+        } = match prepared.map_or_else(|| Show::open(file, "lend", None), Ok) {
             Ok(show) => show,
             Err(error) => {
                 let _ = update.applied.try_send(Err(error.to_string()));
                 return self.fault(Some(error.to_string()));
             }
         };
+        self.end();
         self.fault(None);
         let (devices, windows) = (Devices::new(true), Windows::new(true));
         self.number += 1;
@@ -124,6 +126,7 @@ impl Stage {
     }
 
     fn end(&mut self) {
+        self.prepared = None;
         if let Some(show) = self.show.take() {
             show.interrupt.end();
             drop(show.jobs);
@@ -158,25 +161,31 @@ fn settle(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run(on: SocketAddr, setup: Option<&str>) -> Result<(), String> {
+fn run(on: SocketAddr, setup: Option<&str>, resume: bool) -> Result<(), String> {
     let root = depot().ok_or("There is no folder for lent projects.")?;
-    settle(&root).map_err(|error| error.to_string())?;
+    settle(&root.join("live")).map_err(|error| error.to_string())?;
     remember();
     heed_signs();
     let _stage = gemma_shared::perform();
     let (events, news) = mpsc::channel();
     let (ferry, orders) = (Ferry::default(), events.clone());
     let tell = move |order| drop(orders.send(Event::Order(order)));
-    let (lender, on) = Lender::open(on, setup.map(str::to_owned), ferry.clone(), tell)?;
+    let (lender, on) = Lender::open(on, setup.map(str::to_owned), resume, ferry.clone(), tell)?;
     hears_lines(events.clone());
     println!("{} can now be lent, at {on}.", lender.name());
-    println!("Choose it in Gemma on another computer, in the menu of a group that runs by itself.");
+    println!(
+        "In Gemma on another computer, choose this one in Setups or on a group that runs by itself."
+    );
+    if !resume {
+        println!("Use gemma lend --resume to start a kept show again when this command restarts.");
+    }
     let mut stage = Stage {
         ferry,
         lender,
         events,
         number: 0,
         show: None,
+        prepared: None,
     };
     let mut asked: Option<Sender<bool>> = None;
     for event in news {
@@ -210,6 +219,15 @@ fn run(on: SocketAddr, setup: Option<&str>) -> Result<(), String> {
                 println!("{}", if yes { "Allowed." } else { "Not allowed." });
                 let _ = answer.try_send(yes);
             }
+            Event::Order(Order::Prepare { file, ready }) => {
+                let result = Show::open(file, "lend", None)
+                    .map(|show| {
+                        stage.prepared = Some(show);
+                    })
+                    .map_err(|e| e.to_string());
+                let _ = ready.try_send(result);
+            }
+            Event::Order(Order::Cancel) => stage.prepared = None,
             Event::Order(Order::Show {
                 by,
                 file,
@@ -230,7 +248,11 @@ fn run(on: SocketAddr, setup: Option<&str>) -> Result<(), String> {
                     }
                 }
             }
-            Event::Order(Order::Refused) => stage.end(),
+            Event::Order(Order::Freeze(freeze)) => {
+                if let Some(show) = &stage.show {
+                    let _ = show.jobs.send(Job::Freeze(freeze));
+                }
+            }
             Event::Order(Order::Fault(fault)) => stage.fault(Some(fault)),
             Event::Order(Order::Lost(by)) => {
                 println!("{by} is gone. What runs here goes on.");
@@ -248,10 +270,12 @@ fn run(on: SocketAddr, setup: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn command(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
-    let (first, rest) = (words.next(), words.next());
+pub fn command(words: impl Iterator<Item = String>, setup: Option<&str>) -> i32 {
+    let mut resume = false;
+    let mut args = words.filter(|word| word != "--resume" || std::mem::replace(&mut resume, true));
+    let (first, rest) = (args.next(), args.next());
     let on = match (first.as_deref(), rest) {
-        (Some("--forget"), None) => {
+        (Some("--forget"), None) if !resume => {
             return match forget() {
                 Ok(names) if names.is_empty() => {
                     println!("No other computer was allowed.");
@@ -272,10 +296,10 @@ pub fn command(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> 
         _ => None,
     };
     let Some(on) = on else {
-        eprintln!("Usage: gemma lend [ADDRESS[:PORT]] [--setup NAME] | --forget");
+        eprintln!("Usage: gemma lend [ADDRESS[:PORT]] [--setup NAME] [--resume] | --forget");
         return 2;
     };
-    let ended = run(on, setup);
+    let ended = run(on, setup, resume);
     release();
     match ended {
         Ok(()) => 0,

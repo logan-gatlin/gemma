@@ -11,8 +11,6 @@ use crate::editor::{
     },
 };
 
-const REVIEW: f32 = 180.;
-
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor::view) enum Want {
     Package,
@@ -142,16 +140,11 @@ impl Editor {
             _ => (!ready).then(|| "Collecting the files".into()),
         };
         let answers = std::iter::once(cancel).chain(ready.then_some(agree));
-        wide_slip(QUESTION)
-            .child(headline(title))
-            .child(said(note))
-            .children(review.map(|text| {
-                said(text)
-                    .id("review")
-                    .max_h(px(REVIEW))
-                    .overflow_y_scroll()
-            }))
-            .child(buttons().children(answers))
+        question(
+            title,
+            std::iter::once(note.to_owned()).chain(review),
+            answers,
+        )
     }
 
     pub(in crate::editor::view) fn package_named(

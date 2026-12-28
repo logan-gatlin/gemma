@@ -352,7 +352,8 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     press!(Edit::Group(
         vec![one.clone(), two.clone()],
         Pos::default(),
-        vec![]
+        vec![],
+        0
     ));
     let group = desk.worker.snapshot.graph.groups[0].clone();
     press!(Edit::Independent(group.id.clone()));
@@ -421,7 +422,7 @@ async fn a_variant_or_factory_settings_are_one_step_inside_a_group_too() {
     };
     desk.press([
         Edit::Disconnect(free),
-        Edit::Group(cards, Pos::default(), vec![]),
+        Edit::Group(cards, Pos::default(), vec![], 0),
     ])
     .await;
     let group = desk.worker.snapshot.graph.groups[0].id.clone();

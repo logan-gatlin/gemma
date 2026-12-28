@@ -39,6 +39,7 @@ impl Editor {
                     known.asked = None;
                     known.cast = cast;
                 }
+                this.showroom.refresh_tiles();
                 this.redraw(cx);
             });
         });

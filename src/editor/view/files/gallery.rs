@@ -1040,19 +1040,13 @@ impl Gallery {
             let hidden = div().absolute().top_0().left_0().size_0().overflow_hidden();
             return hidden.child(field).into_any_element();
         }
-        let typed = !self.query.is_empty();
         let field = field
             .absolute()
             .left(seat.left())
             .top(seat.top())
             .w(seat.size.width)
             .h(seat.size.height)
-            .rounded(px(7.))
-            .bg(rgb(bar::PATCH))
-            .font_family(fonts::TITLE)
-            .font_weight(FontWeight::MEDIUM)
-            .occlude()
-            .when(typed, |s| s.border_2().border_color(rgb(INK)));
+            .occlude();
         gpui::deferred(field).into_any_element()
     }
 

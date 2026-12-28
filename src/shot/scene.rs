@@ -147,6 +147,24 @@ fn shipped(name: &str, film: &Film) -> Result<Entry, String> {
         if let Some(package) = &film.package {
             sheet.graph.belong(package);
         }
+        let folder = file.parent().unwrap();
+        if folder.join("files").is_dir() {
+            for value in sheet
+                .graph
+                .nodes
+                .iter_mut()
+                .flat_map(|node| node.config.values_mut())
+            {
+                if let Value::String(name) = value
+                    && name.starts_with("files/")
+                    && let path = folder.join(gemma::address::unescape(name).as_ref())
+                    && path.is_file()
+                    && let Some(path) = path.to_str()
+                {
+                    *name = gemma::address::file(path, false);
+                }
+            }
+        }
         let groups = sheet.graph.groups.iter();
         let mut sides =
             groups.map(|group| (&group.id, [group.inputs.clone(), group.outputs.clone()]));
@@ -568,18 +586,23 @@ mod tests {
     }
 
     #[test]
-    fn the_first_third_of_saved_states_are_valid_graphs() {
+    fn the_first_quarter_of_saved_states_are_valid_graphs() {
         check_states(0);
     }
 
     #[test]
-    fn the_second_third_of_saved_states_are_valid_graphs() {
+    fn the_second_quarter_of_saved_states_are_valid_graphs() {
         check_states(1);
     }
 
     #[test]
-    fn the_last_third_of_saved_states_are_valid_graphs() {
+    fn the_third_quarter_of_saved_states_are_valid_graphs() {
         check_states(2);
+    }
+
+    #[test]
+    fn the_last_quarter_of_saved_states_are_valid_graphs() {
+        check_states(3);
     }
 
     fn check_states(first: usize) {
@@ -604,7 +627,7 @@ mod tests {
         };
         check(
             &project,
-            &part(&scenes, first, 3).map(read).collect::<Vec<_>>(),
+            &part(&scenes, first, 4).map(read).collect::<Vec<_>>(),
         );
     }
 

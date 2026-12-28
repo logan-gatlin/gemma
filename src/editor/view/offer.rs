@@ -33,7 +33,7 @@ pub(in crate::editor) struct Offer {
     news: Option<News>,
     ready: Option<Version>,
     notes: Vec<Note>,
-    open: Option<Page>,
+    open: Option<(Page, Pos)>,
     alone: bool,
     home: bool,
 }
@@ -94,13 +94,13 @@ impl Offer {
         self.open.is_some()
     }
 
-    pub fn show_version(&mut self, cx: &mut Context<Self>) {
-        self.open = Some(Page::Version);
+    pub fn show_version(&mut self, at: Pos, cx: &mut Context<Self>) {
+        self.open = Some((Page::Version, at));
         self.look(false, cx);
     }
 
-    pub fn show_connect(&mut self, cx: &mut Context<Self>) {
-        self.open = Some(Page::Connect(false));
+    pub fn show_connect(&mut self, at: Pos, cx: &mut Context<Self>) {
+        self.open = Some((Page::Connect(false), at));
         cx.notify();
     }
 
@@ -138,7 +138,7 @@ impl Offer {
         text: String,
         open: bool,
         cx: &Context<Self>,
-        press: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        press: impl Fn(&mut Self, Pos, &mut Context<Self>) + 'static,
     ) -> Div {
         word(Some(color), text)
             .cursor_pointer()
@@ -148,36 +148,43 @@ impl Offer {
             .when(!open, |s| s.hover(|s| s.bg(rgb(bar::PATCH))))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    press(this, cx);
+                    press(this, e.position, cx);
                     cx.notify();
                 }),
             )
     }
 
     fn signs(&self, cx: &Context<Self>) -> Div {
+        let current = self.open.map(|(page, _)| page);
         let notes = self.notes.iter().enumerate().map(|(at, note)| {
             let page = Page::Note(at);
-            let open = self.open == Some(page);
-            self.sign(ORANGE, note.word.clone(), open, cx, move |this, _| {
-                this.open = (!open).then_some(page);
+            let open = current == Some(page);
+            self.sign(ORANGE, note.word.clone(), open, cx, move |this, at, _| {
+                this.open = (!open).then_some((page, at));
             })
         });
         let ready = self.updates().then(|| {
-            let open = self.open == Some(Page::Version);
-            self.sign(GREEN, "New version".into(), open, cx, move |this, cx| {
-                if open {
-                    this.open = None;
-                } else {
-                    this.show_version(cx);
-                }
-            })
+            let open = current == Some(Page::Version);
+            self.sign(
+                GREEN,
+                "New version".into(),
+                open,
+                cx,
+                move |this, at, cx| {
+                    if open {
+                        this.open = None;
+                    } else {
+                        this.show_version(at, cx);
+                    }
+                },
+            )
         });
         row()
             .h(px(if self.alone { 28. } else { BAR }))
-            .gap(px(4.))
-            .when(self.says(), |s| s.pr(px(8.)))
+            .gap(px(TIGHT))
+            .when(self.says(), |s| s.pr(px(SPACE)))
             .children(notes)
             .children(ready)
     }
@@ -222,7 +229,9 @@ impl Offer {
             let line = line.clone();
             move |this: &mut Self, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(line.clone()));
-                this.open = Some(Page::Connect(true));
+                if let Some((page, _)) = &mut this.open {
+                    *page = Page::Connect(true);
+                }
                 cx.notify();
             }
         });
@@ -276,15 +285,14 @@ impl Offer {
 
 impl Render for Offer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.open.and_then(|page| self.page(page, cx)).map(|page| {
-            page.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.open = None;
-                cx.notify();
-            }))
-        });
-        let card = page.map(|card| {
-            let place = div().absolute().top(px(BAR + 8.)).right(px(8.));
-            place.child(card)
+        let card = self.open.and_then(|(page, at)| {
+            let card = self
+                .page(page, cx)?
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.open = None;
+                    cx.notify();
+                }));
+            Some(beside(at).child(card))
         });
         row()
             .flex_none()

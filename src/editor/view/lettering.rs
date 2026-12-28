@@ -96,6 +96,70 @@ impl Word {
         }
     }
 
+    pub(super) fn stamp(&self, pen: &mut Pen, at: Pos, size: f32, angle: f32, color: u32) {
+        use svgtypes::SimplePathSegment as Segment;
+        if !self.drawn {
+            let ink = rgb(color).into();
+            let runs = [run(&self.text, self.weight, ink)];
+            let line =
+                pen.window
+                    .text_system()
+                    .shape_line(self.text.clone(), px(size), &runs, None);
+            let top = at - point(px(0.), line.ascent);
+            pen.text(line, top, ink);
+            return;
+        }
+        let (sin, cos) = angle.sin_cos();
+        let point = |p: gpui::Point<f32>| {
+            (
+                f64::from(cos * p.x - sin * p.y),
+                f64::from(sin * p.x + cos * p.y),
+            )
+        };
+        let path = self
+            .steps
+            .iter()
+            .map(|step| match *step {
+                GlyphStep::MoveTo(a) => {
+                    let (x, y) = point(a);
+                    Segment::MoveTo { x, y }
+                }
+                GlyphStep::LineTo(a) => {
+                    let (x, y) = point(a);
+                    Segment::LineTo { x, y }
+                }
+                GlyphStep::QuadTo(a, b) => {
+                    let (x1, y1) = point(a);
+                    let (x, y) = point(b);
+                    Segment::Quadratic { x1, y1, x, y }
+                }
+                GlyphStep::CubicTo(a, b, c) => {
+                    let (x1, y1) = point(a);
+                    let (x2, y2) = point(b);
+                    let (x, y) = point(c);
+                    Segment::CurveTo {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        x,
+                        y,
+                    }
+                }
+                GlyphStep::Close => Segment::ClosePath,
+            })
+            .collect();
+        pen.shape(
+            at,
+            marks::Shape {
+                outline: marks::Outline::Drawn(path, [size, size]),
+                stroke: None,
+                nonzero: true,
+                color: rgb(color).into(),
+            },
+        );
+    }
+
     fn cut(&self, size: f32) -> Option<CutPath> {
         let mut pen = PathBuilder::fill();
         let at = |at: gpui::Point<f32>| at.map(|v| px(v * size));

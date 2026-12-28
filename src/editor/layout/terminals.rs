@@ -1,8 +1,8 @@
 use super::*;
 
-const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
-const LEAST_ROW: f32 = 16.;
-const AIR: f32 = 5.;
+pub(in crate::editor) const ENVELOPE: f32 = 418.;
+pub(in crate::editor) const FIRST_TAG: f32 = 152.;
+pub(in crate::editor) const MARGIN: f32 = 62.;
 
 pub(in crate::editor) struct Door<'a> {
     pub input: &'a str,
@@ -17,112 +17,65 @@ impl CardLayout {
         doors: Vec<Door<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
-        let mut card = Self::terminals(spec, title, Some(WINDOW), None, width);
-        let outputs: Vec<_> = (0..card.ports.outputs.len()).collect();
-        let column = card.ports.fill(false, &outputs, BODY_TOP) - BODY_TOP;
-        if doors.is_empty() {
-            card.opening = card.bounds.size.height - px(BODY_TOP + BODY_MARGIN);
-            card.level_outputs();
-            return card;
+        let mut card = Self::rails(spec, None, width);
+        card.ports.width = ENVELOPE;
+        card.bounds.size.width = px(ENVELOPE);
+        let mut bottom = FIRST_TAG;
+        let mut doors = doors.into_iter().peekable();
+        for (input, count) in [(true, spec.inputs.len()), (false, spec.outputs.len())] {
+            let mut y = FIRST_TAG;
+            for index in 0..count {
+                let door = input
+                    .then(|| doors.next_if(|door| row_of(spec, door.input, true) == Some(index)))
+                    .flatten();
+                let high = door.as_ref().map_or(0., |d| d.surface.height);
+                let extra = (high - (PORT_STEP - GAP)).max(0.) * 0.5;
+                y += extra;
+                card.ports.wish(input, index, y);
+                if let Some(door) = door {
+                    card.pieces.push(Bounds::new(
+                        pos(MARGIN, y - high * 0.5),
+                        size(px(door.surface.width), px(high)),
+                    ));
+                    card.doors.push(door.end);
+                }
+                bottom = bottom.max(y + extra);
+                y += (PORT_RADIUS + card.ports.foot(input, index)).max(PORT_STEP) + extra;
+            }
         }
-        let taken = doors.iter().map(|door| door.surface.height + GAP);
-        let taken = taken.sum::<f32>() - GAP + SECTION_GAP;
-        let least = LEAST_ROW * outputs.len() as f32;
-        card.opening = WINDOW.height.max(px(least.max(column - taken)));
-        let last = outputs.last().map(|last| card.ports.foot(false, *last));
-        let level = px(column - last.unwrap_or_default() + PORT_RADIUS + 2. * AIR);
-        if level - card.opening <= px(PORT_STEP) {
-            card.opening = card.opening.max(level);
-        }
-        let mut ports = PortLayout::new(card.bounds.size.width.into(), feet(&card.legends));
-        let left = card.inner(true);
-        let body = card.bounds.size.width - left - card.inner(false);
-        let mut top = px(BODY_TOP) + card.opening;
-        let mut bottom = px(0.);
-        for door in doors {
-            let Some(index) = row_of(spec, door.input, true) else {
-                continue;
-            };
-            let height = px(door.surface.height);
-            let gap = if card.doors.is_empty() {
-                SECTION_GAP
-            } else {
-                GAP
-            };
-            let y = (top + px(gap) + height * 0.5).max(bottom + px(PORT_RADIUS));
-            ports.wish(true, index, y.into());
-            bottom = y + px(ports.foot(true, index));
-            top = y + height * 0.5;
-            card.pieces.push(Bounds::new(
-                point(left, y - height * 0.5),
-                size(body, height),
-            ));
-            card.doors.push(door.end);
-        }
-        card.ports = ports;
-        card.level_outputs();
-        let height = card.ports.finish(f32::from(top) + BODY_MARGIN);
-        card.bounds.size.height = px(height);
+        card.opening = px(bottom - FIRST_TAG + 64.);
+        card.bounds.size.height = px(bottom + 98.);
+        card.header = Bounds::new(pos(60., bottom + 28.), size(px(ENVELOPE - 120.), px(52.)));
+        card.short_title = short_title(title, px(146.), width);
         card
     }
 
-    fn level_outputs(&mut self) {
-        let height = self.window().size.height;
-        let rows = self.rows(self.ports.outputs.len());
-        let ports = &mut self.ports;
-        let mut feet = (0..rows.len()).map(|index| ports.foot(false, index));
-        if feet.all(|foot| rows[0].size.height >= px(PORT_RADIUS + foot)) {
-            for (index, row) in rows.iter().enumerate() {
-                ports.wish(false, index, row.center().y.into());
-            }
+    pub fn result_area(&self) -> Bounds<Pixels> {
+        let strips = !self.doors.is_empty();
+        let left = if strips {
+            MARGIN + FIELD + GAP
         } else {
-            let all: Vec<_> = (0..rows.len()).collect();
-            let end = ports.fill(false, &all, BODY_TOP) - BODY_TOP;
-            let last = end - ports.foot(false, rows.len() - 1) + PORT_RADIUS;
-            let spare = (f32::from(height) - last) * 0.5;
-            ports.fill(false, &all, BODY_TOP + spare.clamp(0., AIR));
-        }
-    }
-
-    pub fn rows(&self, count: usize) -> Vec<Bounds<Pixels>> {
-        let window = self.window();
-        let height = window.size.height / count.max(1) as f32;
-        let row = |index| {
-            let top = window.top() + height * index as f32;
-            Bounds::new(point(window.left(), top), size(window.size.width, height))
+            MARGIN + 22.
         };
-        (0..count).map(row).collect()
-    }
-
-    pub fn level_rows(&self) -> Option<Vec<Bounds<Pixels>>> {
-        let window = self.window();
-        let ports = 0..self.ports.outputs.len();
-        let ports: Vec<_> = ports.map(|i| self.ports.offset(false, i).y).collect();
-        let edges = ports.iter();
-        let edges = edges.map(|y| (*y - window.top()).min(window.bottom() - *y));
-        let gaps = ports.windows(2).map(|pair| (pair[1] - pair[0]) * 0.5);
-        let half = edges.chain(gaps).fold(window.size.height, Pixels::min);
-        let row = |y: Pixels| {
-            let corner = point(window.left(), y - half);
-            Bounds::new(corner, size(window.size.width, half * 2.))
-        };
-        (half >= px(PORT_RADIUS - 1.)).then(|| ports.into_iter().map(row).collect())
+        let right = ENVELOPE - MARGIN - if strips { -6. } else { 22. };
+        Bounds::new(
+            pos(left, FIRST_TAG - 32.),
+            size(px(right - left), self.opening),
+        )
     }
 
     pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &Bounds<Pixels>)> {
         self.doors.iter().zip(&self.pieces)
     }
 
-    pub fn terminals(
+    fn rails(
         spec: &gemma::Interface,
-        title: &str,
-        window: Option<gpui::Size<Pixels>>,
         spare: Option<Spare<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
         let legends = legends(spec, spare, width);
         let ports = PortLayout::new(0., feet(&legends));
-        let mut card = Self {
+        Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
             corner: CORNER,
@@ -143,7 +96,25 @@ impl CardLayout {
             strips: vec![],
             names: Default::default(),
             places: vec![],
-        };
+        }
+    }
+
+    pub fn terminals(
+        spec: &gemma::Interface,
+        title: &str,
+        window: Option<gpui::Size<Pixels>>,
+        spare: Option<Spare<'_>>,
+        width: &dyn Fn(&str, Type) -> Pixels,
+    ) -> Self {
+        let mut card = Self::rails(spec, spare, width);
+        if window.is_none() {
+            let input = !card.ports.inputs.is_empty();
+            let count = card.legends.len();
+            let high = card.ports.fill(input, &(0..count).collect::<Vec<_>>(), 16.);
+            card.ports.width = 88.;
+            card.bounds.size = size(px(88.), px(high + 12.));
+            return card;
+        }
         let heading = width(title, Type::Title).min(px(MAX_TITLE));
         let least = window.unwrap_or_default();
         let body = heading.max(least.width);
@@ -179,12 +150,12 @@ impl CardLayout {
     }
 
     pub fn window(&self) -> Bounds<Pixels> {
+        if self.opening > px(0.) {
+            let pad = pos(20., 10.);
+            return Bounds::from_corners(pad, self.bounds.bottom_right() - pad);
+        }
         let (left, right) = (self.inner(true), self.inner(false));
-        let height = if self.doors.is_empty() {
-            self.bounds.size.height - px(BODY_TOP + BODY_MARGIN)
-        } else {
-            self.opening
-        };
+        let height = self.bounds.size.height - px(BODY_TOP + BODY_MARGIN);
         let width = self.bounds.size.width - left - right;
         Bounds::new(point(left, px(BODY_TOP)), size(width, height))
     }
@@ -212,19 +183,10 @@ mod tests {
         px(each * text.chars().count() as f32)
     }
 
-    fn card(
-        spec: &gemma::Interface,
-        title: &str,
-        window: bool,
-        spare: Option<Spare>,
-    ) -> CardLayout {
-        CardLayout::terminals(spec, title, window.then_some(WINDOW), spare, &advance)
-    }
-
     #[test]
     fn every_legend_stands_under_its_jack_and_clear_of_the_next_one() {
         let spec = spec(&["rate", "noise depth", "color"], &["speed"]);
-        let card = card(&spec, "Wobble", true, None);
+        let card = CardLayout::group(&spec, "Wobble", vec![], &advance);
         assert_eq!(card.legends.len(), 4);
         for legend in &card.legends {
             let jack = card.ports.offset(legend.input, legend.index);
@@ -233,7 +195,7 @@ mod tests {
             assert_eq!(jack.y + px(PORT_RADIUS - 0.5), bounds.top());
             assert!(bounds.bottom() < card.bounds.bottom());
             assert!(card.bounds.contains(&jack));
-            assert!(!card.window().intersects(&bounds));
+            assert!(!card.result_area().intersects(&bounds));
             assert!(!legend.clipped);
         }
         let rows = card.ports.inputs.iter().flatten();
@@ -246,7 +208,7 @@ mod tests {
         let long = "a name that goes on and on until it is far too long for a card";
         for (input, output) in [(long, long), ("x", long), (long, "x")] {
             let spec = spec(&[input], &[output]);
-            let card = card(&spec, long, true, None);
+            let card = CardLayout::group(&spec, long, vec![], &advance);
             for legend in &card.legends {
                 let bounds = card.legend_bounds(legend);
                 for line in &legend.lines {
@@ -271,7 +233,7 @@ mod tests {
                 input: true,
                 caption,
             });
-            let card = card(&spec(names, &[]), "Outputs", false, spare);
+            let card = CardLayout::terminals(&spec(names, &[]), "Outputs", None, spare, &advance);
             assert_eq!(card.ports.inputs.len(), names.len() + 1);
             assert!(card.ports.outputs.is_empty());
             let jack = card.ports.offset(true, names.len());
@@ -281,12 +243,17 @@ mod tests {
     }
 
     #[test]
-    fn a_group_without_ports_is_just_its_window() {
-        let card = card(&spec(&[], &[]), "Notes", true, None);
-        assert_eq!(
-            card.window().bottom() + px(BODY_MARGIN),
-            card.bounds.bottom()
+    fn adding_ports_keeps_the_punched_holes_in_place() {
+        let small = CardLayout::group(&spec(&["a"], &["x"]), "Swell", vec![], &advance);
+        let large = CardLayout::group(
+            &spec(&["a", "b", "c"], &["x", "y"]),
+            "Swell",
+            vec![],
+            &advance,
         );
-        assert_eq!(card.window().size.width, px(FIELD));
+        for input in [false, true] {
+            assert_eq!(small.ports.offset(input, 0), large.ports.offset(input, 0));
+        }
+        assert!(large.header.top() > large.ports.offset(true, 2).y);
     }
 }

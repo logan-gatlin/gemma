@@ -1352,6 +1352,7 @@ pub type Kept = (String, PathBuf, u64);
 
 #[derive(Default, serde::Deserialize)]
 pub struct Inventory {
+    pub serves: bool,
     pub film: bool,
     pub captures: Vec<String>,
     pub displays: Vec<String>,
@@ -1805,6 +1806,11 @@ impl LiveGraph {
             .runtime
             .part(share.away(graph))
             .map_err(Error::Runtime)?;
+        self.engine.runtime.hold_pictures(|id| {
+            let owner = self.resolved.routes.owner(id);
+            let local = share.runs(owner);
+            (self.share.runs(owner) != local).then_some(!local)
+        });
         self.engine.runtime.borrow_cards(Default::default());
         self.share = share;
         self.idle_requests = None;
@@ -1817,6 +1823,44 @@ impl LiveGraph {
 
     pub fn runs(&self, node: &str) -> bool {
         self.share.runs(self.routes().owner(node))
+    }
+
+    pub fn memories(
+        &mut self,
+        nodes: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, serde_json::Value>, Error> {
+        let reply = self.engine.request(json!(["memories", nodes]));
+        decode(reply.map_err(Error::Execution)?)
+    }
+
+    pub fn pass_notes(
+        &mut self,
+        memories: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<(), Error> {
+        let notes: Vec<_> = memories
+            .iter()
+            .filter(|(_, value)| {
+                value
+                    .get(4)
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|notes| !notes.is_empty())
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if !notes.is_empty() {
+            self.engine
+                .request(json!(["passNotes", notes]))
+                .map_err(Error::Execution)?;
+        }
+        Ok(())
+    }
+
+    pub fn recall(&mut self, memories: &BTreeMap<String, serde_json::Value>) -> Result<(), Error> {
+        if memories.is_empty() {
+            return Ok(());
+        }
+        let reply = self.engine.request(json!(["recall", memories]));
+        reply.map(drop).map_err(Error::Execution)
     }
 
     pub fn join(&mut self, time: Duration) -> Result<(), Error> {

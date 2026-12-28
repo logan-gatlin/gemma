@@ -199,7 +199,7 @@ mod tests {
         doc.connect(port(&number, "value"), port(&repeat, "list"))
             .unwrap();
         let mix = "mix-3".to_owned();
-        let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
+        let group = doc.group(&["color-2".into(), mix.clone()], &[], 0).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
         assert_eq!(wrong.text, "Color takes a color, not a list of 2 numbers.");

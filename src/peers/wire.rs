@@ -1,4 +1,4 @@
-use super::{direct::Peer, pace::Flow, pair::Secret};
+use super::{direct::Peer, key::Key, pace::Flow, pair::Secret};
 use quinn::SendStream;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -12,8 +12,8 @@ use std::{
 pub const VALUES: u8 = 0;
 pub const SOUNDS: u8 = 1;
 pub const GOOD: u8 = 2;
-pub const STOP: u8 = 3;
 pub const PICTURES: u8 = 4;
+pub type Memories = BTreeMap<String, serde_json::Value>;
 pub type Owners = BTreeMap<String, u64>;
 const GREETING: usize = 4096;
 const LONGEST: usize = 16 << 20;
@@ -24,6 +24,29 @@ pub const COUNT: usize = 4096;
 const TOGETHER: usize = 1 << 16;
 
 pub type Hash = String;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Version {
+    pub number: u64,
+    pub digest: Hash,
+}
+
+impl Version {
+    pub fn of(
+        number: u64,
+        file: &str,
+        text: &str,
+        list: &[Good],
+        groups: &BTreeSet<String>,
+        screens: &BTreeSet<String>,
+    ) -> Self {
+        let data = serde_json::to_vec(&(file, text, list, groups, screens)).unwrap();
+        Self {
+            number,
+            digest: hash(&data),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum Refusal {
@@ -45,6 +68,15 @@ pub struct Beat {
     pub when: i64,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Playing {
+    pub session: [u8; 32],
+    pub owners: Owners,
+    pub screens: BTreeSet<String>,
+    pub beat: Beat,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Good {
@@ -58,6 +90,10 @@ pub struct Good {
 #[serde(deny_unknown_fields)]
 pub struct Report {
     pub runs: bool,
+    pub applied: u64,
+    pub presented: BTreeSet<String>,
+    pub restart: bool,
+    pub kept: Option<BTreeSet<Key>>,
     pub traffic: BTreeSet<(String, String)>,
     pub pictures: BTreeMap<String, String>,
     pub groups: BTreeSet<String>,
@@ -92,8 +128,11 @@ pub enum Word {
     Open(Secret),
     Welcome {
         name: String,
+        playing: Option<Box<Playing>>,
+        version: Option<Version>,
     },
     Peers {
+        keep: bool,
         owners: Owners,
         session: [u8; 32],
         peers: Vec<Peer>,
@@ -104,12 +143,20 @@ pub enum Word {
         marker: u64,
     },
     Ready,
-    Applied,
+    Prepared(u64),
+    Applied(u64),
     Failed(String),
     Want(Vec<Hash>),
-    Graph {
+    Start {
+        number: u64,
+        keep: bool,
+        session: [u8; 32],
+        memories: Memories,
         owners: Owners,
         beat: Beat,
+    },
+    Graph {
+        version: Version,
         title: String,
         list: Vec<Good>,
         file: String,
@@ -121,7 +168,9 @@ pub enum Word {
     Play(Play),
     Report(Report),
     Quality(BTreeMap<String, BTreeMap<String, u8>>),
-    Ended,
+    Stop(u64),
+    Ended(u64, Option<Memories>),
+    Received(u64),
 }
 
 #[derive(Debug, Deserialize, Serialize)]

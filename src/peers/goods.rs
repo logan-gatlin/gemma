@@ -2,7 +2,7 @@ use super::wire::{GOOD, Good, Hash, hash};
 use crate::editor::Parcel;
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT};
 use quinn::{Connection, RecvStream};
-use serde_json::from_slice;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use smol::io::{AsyncReadExt, AsyncWriteExt as _};
 use std::{
@@ -15,7 +15,6 @@ use std::{
 };
 
 pub const READS: &str = "reads";
-const INDEX: &str = "index.json";
 const COMING: &str = "coming";
 const BITE: usize = 1 << 18;
 
@@ -169,20 +168,29 @@ impl Goods {
 }
 
 pub fn depot() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join("gemma").join("lent"))
+    Some(dirs::data_local_dir()?.join("gemma").join("lent"))
 }
 
-type Laid = BTreeMap<String, Good>;
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Package {
+    pub file: String,
+    pub text: String,
+    pub list: Vec<Good>,
+}
+
+fn valid(path: &Path, good: &Good) -> bool {
+    stamp(path)
+        .is_ok_and(|s| s.size == good.bytes && hash_file(path, &s).is_ok_and(|h| h == good.hash))
+}
 
 pub struct Depot {
     root: PathBuf,
-    laid: Laid,
     list: Vec<Good>,
     missing: BTreeMap<Hash, Option<u64>>,
     graph: Option<(String, String)>,
 }
 
-fn safe(to: &str) -> bool {
+pub(super) fn safe(to: &str) -> bool {
     let path = Path::new(to);
     let mut parts = path.components();
     let first = parts.next().and_then(|part| part.as_os_str().to_str());
@@ -204,11 +212,9 @@ impl Depot {
     pub fn open(root: PathBuf) -> io::Result<Self> {
         let _ = fs::remove_dir_all(root.join(COMING));
         fs::create_dir_all(root.join(COMING))?;
-        let laid = fs::read(root.join(INDEX)).unwrap_or_default();
-        let laid = from_slice(&laid).unwrap_or_default();
+        fs::create_dir_all(root.join("files"))?;
         Ok(Self {
             root,
-            laid,
             list: vec![],
             missing: BTreeMap::new(),
             graph: None,
@@ -231,8 +237,7 @@ impl Depot {
             return None;
         }
         let there = |good: &Good| {
-            self.laid.get(&good.to) == Some(good) && self.root.join(&good.to).exists()
-                || self.coming(&good.hash).exists()
+            valid(&self.pin(&good.hash), good) || valid(&self.coming(&good.hash), good)
         };
         let wanted = list.iter().filter(|good| !there(good));
         let missing: BTreeMap<_, _> = wanted
@@ -282,64 +287,92 @@ impl Depot {
         Some(Ok(()))
     }
 
-    pub fn lay(&mut self) -> io::Result<Option<(PathBuf, String, bool)>> {
-        let Some((file, text)) = self.graph.take_if(|_| self.missing.is_empty()) else {
-            return Ok(None);
-        };
-        let next: Laid = self
-            .list
-            .iter()
-            .map(|g| (g.to.clone(), g.clone()))
-            .collect();
-        let mut changed = false;
-        let previous = self.laid.keys().find_map(|to| {
-            let root = to.strip_prefix("project/")?.split_once('/')?.0;
-            Some(format!("project/{root}/workspace.json"))
-        });
-        if let Some(last) = previous
-            && last != file
-        {
-            let _ = fs::remove_file(self.root.join(last));
-        }
-        for to in self.laid.keys() {
-            if !next.contains_key(to) {
-                changed = true;
-                let _ = fs::remove_file(self.root.join(to));
+    fn pin(&self, hash: &str) -> PathBuf {
+        self.root.join("files").join(hash)
+    }
+
+    pub fn lay(&mut self) -> io::Result<Package> {
+        let (file, text) = self
+            .graph
+            .take_if(|_| self.missing.is_empty())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        for good in &self.list {
+            let source = self.coming(&good.hash);
+            if source.exists() {
+                if !valid(&source, good) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                fs::rename(source, self.pin(&good.hash))?;
+            }
+            if !valid(&self.pin(&good.hash), good) {
+                return Err(io::Error::other(format!(
+                    "{} is missing or damaged.",
+                    good.to
+                )));
             }
         }
-        for (to, good) in &next {
-            let path = self.root.join(to);
-            if self.laid.get(to) == Some(good) && path.symlink_metadata().is_ok() {
-                continue;
-            }
-            changed = true;
-            if let Some(folder) = path.parent() {
-                fs::create_dir_all(folder)?;
-            }
-            let mut draft = tempfile::NamedTempFile::new_in(self.root.join(COMING))?;
-            let mut source = fs::File::open(self.coming(&good.hash))?;
-            io::copy(&mut source, &mut draft)?;
+        Ok(Package {
+            file,
+            text,
+            list: std::mem::take(&mut self.list),
+        })
+    }
+
+    pub fn live(&self, package: &Package) -> PathBuf {
+        self.root.join("live").join(&package.file)
+    }
+
+    pub fn activate(&self, package: &Package) -> io::Result<PathBuf> {
+        let draft = tempfile::tempdir_in(self.root.join(COMING))?;
+        for good in &package.list {
+            let path = draft.path().join(&good.to);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::copy(self.pin(&good.hash), &path)?;
             #[cfg(unix)]
             if good.runs {
                 use std::os::unix::fs::PermissionsExt as _;
-                fs::set_permissions(draft.path(), fs::Permissions::from_mode(0o755))?;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
             }
-            gemma_shared::system::persist(draft, &path)?;
         }
-        for entry in fs::read_dir(self.root.join(COMING))?.flatten() {
-            let _ = fs::remove_file(entry.path());
+        fs::create_dir_all(draft.path().join(LIBRARY))?;
+        if !draft.path().join(READS).exists() {
+            fs::write(draft.path().join(READS), "{}")?;
         }
-        let reads = self.root.join(READS);
-        if !next.contains_key(READS) {
-            fs::write(reads, "{}")?;
+        let workspace = draft.path().join(&package.file);
+        fs::create_dir_all(workspace.parent().unwrap())?;
+        fs::write(workspace, &package.text)?;
+        let live = self.root.join("live");
+        if live.exists() {
+            fs::remove_dir_all(&live)?;
         }
-        let index = serde_json::to_vec(&next)?;
-        fs::write(self.root.join(INDEX), index)?;
-        self.laid = next;
-        let file = self.root.join(file);
-        fs::create_dir_all(file.parent().unwrap_or(&self.root))?;
-        fs::write(&file, &text)?;
-        Ok(Some((file, text, changed)))
+        fs::rename(draft.path(), live)?;
+        Ok(self.live(package))
+    }
+
+    pub fn retain(&self, saved: Option<&Package>) -> io::Result<()> {
+        for entry in fs::read_dir(self.root.join(COMING))? {
+            fs::remove_file(entry?.path())?;
+        }
+        let keep = saved
+            .into_iter()
+            .flat_map(|p| &p.list)
+            .map(|g| &g.hash)
+            .collect::<BTreeSet<_>>();
+        for entry in fs::read_dir(self.root.join("files"))? {
+            let path = entry?.path();
+            if !keep.contains(&path.file_name().unwrap().to_string_lossy().into_owned()) {
+                fs::remove_file(path)?;
+            }
+        }
+        if let Some(package) = saved {
+            let file = self.live(package);
+            if fs::read_to_string(&file).ok().as_ref() != Some(&package.text) {
+                fs::write(file, &package.text)?;
+            }
+        } else if self.root.join("live").exists() {
+            fs::remove_dir_all(self.root.join("live"))?;
+        }
+        Ok(())
     }
 }
 

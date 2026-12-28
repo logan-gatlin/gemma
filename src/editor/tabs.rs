@@ -446,8 +446,12 @@ impl Tabs {
                     }
                 }
                 TabEvent::About(at) => this.ask_about(*at, window, cx),
-                TabEvent::Version => this.offer.update(cx, Offer::show_version),
-                TabEvent::Connect => this.offer.update(cx, Offer::show_connect),
+                TabEvent::Version => this.offer.update(cx, |offer, cx| {
+                    offer.show_version(window.mouse_position(), cx)
+                }),
+                TabEvent::Connect => this.offer.update(cx, |offer, cx| {
+                    offer.show_connect(window.mouse_position(), cx)
+                }),
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Stays => this.stop_finding(window, cx),
                 TabEvent::Goes(path) => this.go_to(path, None, window, cx),

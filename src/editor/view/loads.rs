@@ -17,7 +17,7 @@ impl Editor {
     fn load_question(load: &Load, cx: &Context<Self>) -> Div {
         let size = load.size.map_or("Size unknown".into(), amount);
         column()
-            .gap(px(6.))
+            .gap(px(SMALL_GAP))
             .child(headline(format!("Load {}?", load.name)))
             .child(said(format!("{size}, from {}", load.from)))
             .child(
@@ -63,16 +63,12 @@ impl Editor {
             let questions = loads.into_iter().map(|load| Self::load_question(load, cx));
             let slip = wide_slip(WIDTH)
                 .id(gpui::SharedString::from(format!("loads-{card}")))
-                .gap(px(16.))
+                .gap(px(INSET))
                 .max_h(px(355.).min(view.height - px(70.)))
                 .overflow_y_scroll()
                 .children(questions.map(|question| question.flex_none()));
-            let x = bounds.center().x - px(WIDTH / 2.);
             window.intersects(&bounds).then(|| {
-                let slip = gpui::anchored()
-                    .position(point(x, bounds.bottom() + px(8.)))
-                    .snap_to_window_with_margin(px(10.))
-                    .child(slip);
+                let slip = by_card(bounds, view, px(WIDTH)).child(slip);
                 (format!("{card:?}"), slip.into_any_element())
             })
         });

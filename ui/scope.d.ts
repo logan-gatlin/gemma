@@ -73,13 +73,14 @@ declare global {
   interface Travel { from: number; to: number; readonly state: unknown; readonly start: number; ms: number }
   interface Steady { readonly value: number; readonly places: number; readonly until: number; readonly unit: string; readonly size: number }
   interface Stay { readonly over: boolean; readonly until?: number }
+  interface InkTrace { readonly values: { at: number; y: number }[] }
   interface Motion {
     readonly now: number;
     readonly still?: boolean;
     moving?: boolean;
     until?: number;
     asked?: Map<string, number>;
-    tracks?: Map<string, Travel | Steady | Stay>;
+    tracks?: Map<string, Travel | Steady | Stay | InkTrace>;
   }
   interface Card {
     readonly guest?: boolean;

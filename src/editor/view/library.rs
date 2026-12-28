@@ -14,7 +14,6 @@ use crate::editor::{
     plugs::Want,
     stash::{Card, Cast, Saved},
 };
-use board::ROUND;
 use films::{Demo, Demos, Extent, Reel, Wanted};
 use flight::Flight;
 use gemma::profiler;
@@ -24,8 +23,7 @@ use gpui::{
 use gpui_component::input::{self, InputState};
 use marks::Pose;
 use palette::{
-    ASH, CHALK, CORNER, CREAM, CREASE, FADED, HAZE, INK, INSIDE, MIST, ORANGE, PATCH, SEAM, TILE,
-    YELLOW, fade, ink, tint,
+    BLUE, CHALK, CREAM, CREASE, FADED, FOCUS, INK, IVORY, MIST, ORANGE, RULE, TILE, YELLOW, tint,
 };
 use plan::{HEAD, Plan, Space};
 use print::{Keep, Print, Setting};
@@ -127,6 +125,7 @@ pub(in crate::editor) struct Showroom {
     space: Space,
     signs: Vec<Sign>,
     plan: Plan,
+    board: board::Cache,
     rack: Rack,
     count: usize,
     misfits: bool,
@@ -141,6 +140,7 @@ pub(in crate::editor) struct Showroom {
     standing: Option<String>,
     page: Page,
     ring: Option<String>,
+    package_cursor: Option<String>,
     shown: Option<String>,
     told: bool,
     read: Page,
@@ -193,6 +193,7 @@ impl Showroom {
             space: Space::default(),
             signs: vec![],
             plan: Plan::default(),
+            board: board::Cache::default(),
             rack: Rack::default(),
             count: 0,
             misfits: false,
@@ -207,6 +208,7 @@ impl Showroom {
             standing: None,
             page: Page::Cover,
             ring: None,
+            package_cursor: None,
             shown: None,
             told: false,
             read: Page::Cover,
@@ -246,6 +248,10 @@ impl Showroom {
             lead: None,
             ahead: 0,
         }
+    }
+
+    pub(super) fn refresh_tiles(&mut self) {
+        self.board.invalidate();
     }
 
     pub(super) fn sockets_ready(&mut self) {
@@ -338,16 +344,11 @@ impl Showroom {
 
     fn close_page(&mut self) {
         self.told = false;
-        if let Page::Node(key) = &self.page
-            && self.plan.ring(key).is_none()
-        {
-            let ring = self.ring.clone();
-            let ring = ring.filter(|ring| self.plan.ring(ring).is_some());
-            self.page = ring.map_or(Page::Cover, Page::Node);
-        }
-        if let Some(ring) = self.chosen().map(str::to_owned) {
-            self.reveal(&ring, false);
-        }
+        let ring = self
+            .ring
+            .clone()
+            .filter(|key| self.plan.ring(key).is_some());
+        self.page = ring.map_or(Page::Cover, Page::Node);
     }
 
     fn hold(&self) -> Option<Hold> {
@@ -420,7 +421,8 @@ impl Showroom {
         if matches!(page, Page::Cover | Page::Lost) {
             self.told = false;
         }
-        if let Page::Node(key) = &page
+        if !self.told
+            && let Page::Node(key) = &page
             && let Some(ring) = self.plan.ring(key)
         {
             self.ring = Some(ring.to_owned());
@@ -444,7 +446,7 @@ impl Showroom {
         };
         let goal = self.plan.reveal(at, self.scroll.end(), &self.space);
         if glide {
-            self.scroll.go(goal, self.most());
+            self.scroll.leap(goal, self.most(), self.space.height);
         } else {
             self.scroll.rest(goal);
         }
@@ -471,6 +473,10 @@ impl Showroom {
             }
             let drawn = self.drawn.borrow();
             let leaf = self.leaf.bounds();
+            if self.page == Page::Packages || pointer.y < leaf.top() && sheet::stacked(&self.space)
+            {
+                return None;
+            }
             return drawn.iter().find_map(|((on, key), bounds)| {
                 if !bounds.contains(&pointer) {
                     return None;
@@ -614,7 +620,7 @@ impl Showroom {
             self.gone = None;
             if self.read != self.page {
                 self.travel.rest(0.);
-                self.drawn.borrow_mut().clear();
+                self.drawn.borrow_mut().retain(|(on, _), _| *on == On::Wall);
                 self.previous = None;
                 if matches!(self.page, Page::Node(_)) && self.open.end() == 1. {
                     self.turned = Glide::coast(0., 1., OPEN, now);
@@ -703,7 +709,7 @@ impl Render for Stand {
 }
 
 fn filled(picture: &Arc<RenderImage>) -> Div {
-    let picture = image(picture).size_full().rounded(px(ROUND));
+    let picture = image(picture).size_full().rounded(px(SHEET_RADIUS));
     div().absolute().inset_0().child(picture)
 }
 
@@ -998,6 +1004,7 @@ impl Editor {
         room.stale = false;
         room.kin = None;
         room.plan = plan;
+        room.board = board::Cache::default();
         if !kept {
             room.lost = room.told;
             room.show(Page::Cover);
@@ -1105,6 +1112,7 @@ impl Editor {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
                 this.showroom.demos = found;
+                this.showroom.board = board::Cache::default();
                 this.showroom.reading = None;
                 this.showroom.foreseen = None;
                 this.redraw(cx);
@@ -1117,12 +1125,12 @@ impl Editor {
         }));
     }
 
-    fn still(&mut self, demo: &Demo, size: gpui::Size<Pixels>) -> Option<Div> {
+    fn still(&mut self, demo: &Demo, size: gpui::Size<Pixels>) -> Option<Arc<RenderImage>> {
         let pixels = self.showroom.space.still_pixels();
         let wanted = (demo.still.clone(), films::extent(size, pixels));
         let still = films::still(&wanted, Instant::now());
         self.showroom.wanted.push(wanted);
-        still.as_ref().map(filled)
+        still
     }
 
     fn foresee_stills(&mut self) {
@@ -1147,7 +1155,10 @@ impl Editor {
                 let mut passed = wanted.drain(..at.map_or(wanted.len(), |at| at + 1));
                 at.and_then(|_| passed.next_back())
             };
-            let Some(wanted) = next(&mut room.wanted).or_else(|| next(&mut room.later)) else {
+            let Some(wanted) = next(&mut room.wanted)
+                .or_else(|| next(&mut room.board.pending))
+                .or_else(|| next(&mut room.later))
+            else {
                 return;
             };
             room.coming += 1;
@@ -1155,11 +1166,14 @@ impl Editor {
             let made = cx.background_spawn(async move { films::develop(&file) });
             cx.spawn(async move |this, cx| {
                 let made = made.await;
-                cx.update(|cx| films::keep(wanted, made, cx));
+                cx.update(|cx| films::keep(wanted.clone(), made, cx));
                 let _ = this.update(cx, |this, cx| {
                     this.showroom.coming -= 1;
+                    let visible = this.showroom.board.developed(&wanted);
                     this.fetch_stills(cx);
-                    if this.picker.is_some() {
+                    if this.picker.is_some()
+                        && (visible || this.showroom.open.at(Instant::now()) > 0.)
+                    {
                         this.redraw(cx);
                     }
                 });
@@ -1262,7 +1276,7 @@ impl Editor {
         let layers = layers.map(|(frame, shown)| filled(frame).opacity(shown));
         let layers: Vec<_> = layers.collect();
         let still = self.still(&demo, size);
-        whole.children(still).children(layers)
+        whole.children(still.as_ref().map(filled)).children(layers)
     }
 
     fn demo_of(&self, item: &Item) -> Option<&Demo> {
@@ -1341,7 +1355,7 @@ impl Editor {
         let now = Instant::now();
         let goal = room.plan.reveal(at, room.scroll.end(), &room.space);
         if goal != room.scroll.end() {
-            room.scroll.go(goal, room.most());
+            room.scroll.leap(goal, room.most(), room.space.height);
         }
         if !room.scroll.landed(now) {
             self.redraw(cx);
@@ -1453,7 +1467,10 @@ impl Editor {
             return false;
         }
         match self.showroom.page {
-            Page::Package(_) => self.showroom.turn_to(Page::Packages),
+            Page::Package(_) => {
+                self.showroom.package_cursor = None;
+                self.showroom.turn_to(Page::Packages);
+            }
             Page::Packages => self.showroom.show(Page::Cover),
             _ => self.showroom.close_page(),
         }
@@ -1486,6 +1503,11 @@ impl Editor {
                 Escape::Clear => self.clear_search(window, cx),
                 Escape::Close => self.shut_library(window, cx),
             },
+            "enter" | "return" if self.showroom.page == Page::Packages => {
+                if let Some(name) = self.showroom.package_cursor.clone() {
+                    self.show_package(Some(name), cx);
+                }
+            }
             "enter" | "return" if cmd => {
                 if let Some(item) = item {
                     self.showroom.tell(item.key);
@@ -1738,9 +1760,29 @@ impl Editor {
     }
 
     fn step_wall(&mut self, way: Way, cx: &mut Context<Self>) {
-        let room = &self.showroom;
+        let room = &mut self.showroom;
+        if room.page == Page::Packages {
+            self.step_package(way);
+            return self.redraw(cx);
+        }
+        if room.speaks() {
+            let most = f32::from(room.leaf.max_offset().y);
+            let height = f32::from(room.leaf.bounds().size.height);
+            let at = room.travel.end();
+            let goal = match way {
+                Way::First => 0.,
+                Way::Last => most,
+                Way::PageUp => at - height,
+                Way::PageDown => at + height,
+                Way::Up | Way::Back => at - FIELD,
+                Way::Down | Way::On => at + FIELD,
+            };
+            room.travel.go(goal, most);
+            return self.redraw(cx);
+        }
         let at = match room.stands_at() {
             Some(at) => room.plan.step(at, way),
+            None if matches!(way, Way::Last | Way::First) => room.plan.step(0, way),
             None => room.plan.first_seen(room.scroll.end()),
         };
         let Some(tile) = room.plan.tiles.get(at) else {
@@ -1749,7 +1791,13 @@ impl Editor {
         let key = tile.item.key.clone();
         let room = &mut self.showroom;
         room.turn_to(Page::Node(key.clone()));
-        room.reveal(&key, true);
+        match way {
+            Way::First => room.scroll.leap(0., room.most(), room.space.height),
+            Way::Last => room
+                .scroll
+                .leap(room.most(), room.most(), room.space.height),
+            _ => room.reveal(&key, true),
+        }
         self.redraw(cx);
     }
 
@@ -1826,14 +1874,17 @@ impl Editor {
         self.play_demo(now, window, cx);
         self.showroom.seen = self.showroom.parts();
         self.showroom.rows = self.showroom.marked(On::Entry);
-        self.showroom.drawn.borrow_mut().clear();
+        self.showroom
+            .drawn
+            .borrow_mut()
+            .retain(|(on, _), _| *on == On::Wall);
         if self.showroom.show_trouble() | self.showroom.reach_variants() {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         self.showroom.wanted.clear();
         let open = self.showroom.open.at(now);
         let board = if open < 1. {
-            self.board(now, cx)
+            self.board_frame(now, cx)
         } else {
             let ear = written_line(&self.showroom.search, |line| line);
             div().absolute().size_0().overflow_hidden().child(ear)
@@ -1864,8 +1915,9 @@ impl Editor {
         let whole = div()
             .absolute()
             .inset_0()
-            .bg(rgb(INSIDE))
-            .text_color(rgb(CHALK))
+            .bg(rgb(CREAM))
+            .text_color(rgb(INK))
+            .font_family(fonts::TITLE)
             .child(passage::fading(board, 1.).heard(!speaks))
             .children(shade)
             .children(sheet);
@@ -1978,6 +2030,7 @@ impl Editor {
         let x = f32::from(e.position.x);
         if room.speaks() {
             let most = f32::from(room.leaf.max_offset().y);
+            room.package_cursor = None;
             room.travel.wheel(e, most);
         } else if x >= room.space.left() || room.rail.max_offset().y <= px(0.) {
             let most = room.most();

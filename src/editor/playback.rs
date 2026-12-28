@@ -156,6 +156,7 @@ pub(super) struct Playback {
     pub screens: std::collections::BTreeSet<String>,
     told: Option<(bool, Option<String>)>,
     run: Option<u64>,
+    memories: std::collections::BTreeMap<String, serde_json::Value>,
     applying: Option<smol::channel::Sender<Result<(), String>>>,
     pub walked: Arc<AtomicU64>,
     pub visits: Arc<AtomicU64>,
@@ -206,6 +207,7 @@ impl Playback {
             screens: Default::default(),
             told: Default::default(),
             run: None,
+            memories: Default::default(),
             applying: None,
             walked: Arc::default(),
             visits: Arc::default(),
@@ -244,7 +246,22 @@ impl Playback {
     }
 
     fn follow(&mut self, live: &mut LiveGraph) -> Result<(), String> {
+        if !self.ferry.busy() {
+            return Ok(());
+        }
         if !self.ferry.follows() {
+            if let Some(lead) = self.ferry.resume() {
+                let now = Instant::now();
+                let time = lead.time(now);
+                live.join(Duration::from_secs_f64(time))
+                    .map_err(|e| e.to_string())?;
+                self.restart(now);
+                self.status.running = lead.running;
+                self.status.rate = lead.rate;
+                self.anchor(now, time);
+                self.status.position = time;
+                self.progress.time = time;
+            }
             return Ok(());
         }
         let Some(lead) = self.ferry.lead() else {
@@ -259,6 +276,8 @@ impl Playback {
             self.restart(now);
             self.run = Some(lead.run);
         }
+        live.recall(&std::mem::take(&mut self.memories))
+            .map_err(|e| e.to_string())?;
         self.status.running = lead.running;
         self.status.rate = lead.rate;
         (self.status.anchor, self.status.origin) = (lead.anchor, lead.origin);
@@ -266,9 +285,13 @@ impl Playback {
     }
 
     pub fn apply(&mut self, update: Update) {
+        self.memories = update.memories;
         self.screens = update.screens;
+        self.ferry.state().screens.clone_from(&self.screens);
         self.ferry.follow(update.groups, update.owners);
-        self.ferry.beat(update.beat);
+        if let Some(beat) = update.beat {
+            self.ferry.beat(beat);
+        }
         self.applying = Some(update.applied);
         self.told = Default::default();
     }

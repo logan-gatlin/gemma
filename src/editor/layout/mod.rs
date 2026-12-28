@@ -20,11 +20,10 @@ pub(super) use shorten::ellipsize;
 use shorten::short_title;
 pub(super) use slid::{Lean, Strip};
 use sockets::Span;
-pub(super) use terminals::Door;
+pub(super) use terminals::{Door, ENVELOPE, FIRST_TAG};
 #[cfg(not(target_family = "wasm"))]
 pub(super) use typography::Typography;
 
-use gemma::ui_metrics::SECTION_GAP;
 pub(super) use gemma::ui_metrics::{FIELD, GAP, PORT_STEP, TIGHT_GAP};
 pub(super) const VALUE_PAD: f32 = 5.;
 pub(super) const PREVIEW_ROWS: usize = 5;

@@ -859,6 +859,11 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
     }
     let folder = tempfile::tempdir()?;
     let (_, scenes) = make(subjects, folder.path(), &Interrupt::default())?;
+    for scene in &scenes {
+        for note in &scene.notes {
+            println!("{}: {note}", scene.name);
+        }
+    }
     fs::create_dir_all(out)?;
     let scenes_to_write = names.iter().map(|name| (name.as_str(), name.as_str()));
     let batch = files(folder.path(), scenes_to_write, out)?;
@@ -877,11 +882,6 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
     for file in files {
         let name = file.file_name();
         println!("{:>10}  {}", amount(file.metadata()?.len()), name.display());
-    }
-    for scene in &scenes {
-        for note in &scene.notes {
-            println!("{}: {note}", scene.name);
-        }
     }
     for note in notes {
         println!("{note}");

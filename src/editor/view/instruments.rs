@@ -3,9 +3,7 @@ use super::{
     *,
 };
 use crate::editor::layout::CORNER;
-pub(super) use gemma::ui_metrics::{
-    AMBER, CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT, RED,
-};
+pub(super) use gemma::ui_metrics::{AMBER, CONTROL_RADIUS, INK, IVORY, LEGEND, MINT, RED};
 use gpui::{Background, BoxShadow, PaintQuad};
 
 pub(super) const NEAR: u32 = 0x75baff;

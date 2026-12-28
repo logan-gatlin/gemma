@@ -1,5 +1,5 @@
 use super::{
-    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, SMALL_WORD, WORD, YELLOW},
+    palette::{ASH, CREAM, CREASE, FADED, INK, SMALL_WORD, WORD, YELLOW},
     *,
 };
 use crate::editor::disk::apart;
@@ -66,6 +66,7 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
+            Goal::Address(group) if group.is_empty() => true,
             Goal::Variant(Some(group), _) | Goal::Address(group) => {
                 snapshot.graph.group(group).is_some()
             }
@@ -890,7 +891,7 @@ impl Editor {
         let submit = if busy {
             dead_button(verb)
         } else {
-            button(verb, YELLOW, cx, Self::submit_name)
+            action_button(verb, YELLOW, cx, Self::submit_name)
         };
         let browses = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
         let field = field(&naming.field, naming.hint, true, cx).children(browses.then(|| {
@@ -902,14 +903,33 @@ impl Editor {
             };
             icon_button("folder.svg", 14., INK, cx, browse).mr(px(-7.))
         }));
-        let submit = submit.h(px(FIELD));
-        wide_slip(320.)
-            .p(px(12.))
-            .children(heading.map(|heading: String| headline(heading).px(px(6.))))
+        let notes = (!naming.notes.is_empty() || taken.is_some()).then(|| {
+            column()
+                .id("naming-notes")
+                .gap(px(FORM_GAP))
+                .min_h_0()
+                .overflow_y_scroll()
+                .children(naming.notes.iter().map(|note| said(note).flex_none()))
+                .children(taken.map(|note| warning(note).flex_none()))
+        });
+        wide_slip(PANEL_WIDTH)
+            .max_h(px(SLIP_HEIGHT))
+            .children(heading.map(|head| {
+                column()
+                    .id("naming-head")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(headline(head).flex_none())
+            }))
             .children(choice)
-            .child(row().gap(px(8.)).child(field).child(submit))
-            .children(naming.notes.iter().map(|text| said(text).px(px(6.))))
-            .children(taken.map(|text| warning(text).px(px(6.))))
+            .child(
+                row()
+                    .flex_none()
+                    .gap(px(FORM_GAP))
+                    .child(field)
+                    .child(submit),
+            )
+            .children(notes)
             .id("naming")
             .into_any_element()
     }
@@ -933,9 +953,9 @@ impl Editor {
             .id(at)
             .flex_none()
             .h(px(ROW))
-            .px(px(12.))
-            .gap(px(10.))
-            .rounded_full()
+            .px(px(PAD))
+            .gap(px(FORM_GAP))
+            .rounded(px(CONTROL_RADIUS))
             .cursor_pointer()
             .when(!chosen, |s| s.hover(|s| s.bg(rgb(CREASE))))
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {

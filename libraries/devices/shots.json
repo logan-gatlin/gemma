@@ -289,6 +289,11 @@
   },
   "scroll": { "middle": { "settings": { "page": 0.42 } } },
   "visitor-preferences": { "dark": { "settings": { "colors": "Dark", "motion": "Reduced" } } },
+  "web-server": {
+    "closed": {},
+    "folder": { "settings": { "port": 9000, "serve": "Folder", "folder": "libraries/devices/" } },
+    "own": { "settings": { "address": "127.0.0.1", "page": "libraries/devices/message.html" } }
+  },
   "websocket": {
     "chat": { "settings": { "address": "homeassistant.local:8123/api" } },
     "talking": {

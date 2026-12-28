@@ -1,17 +1,18 @@
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
-import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
+import { cacheFolder, escapeName, fileAddress, fileFault, fileName, mediaIn, unescapeName } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
+import type { Binding } from "./visitors.ts";
 import { schemes } from "./reach.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
 type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial" | "pad" | "screen" | "screenOutput" | "window";
-export type Kind = "sound" | "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page";
+export type Kind = "sound" | "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page" | "crowd";
 export type Message = Buffer | string;
 export type Value = Buffer | readonly Message[] | Picture | Sound;
 export type Piece = readonly [value: Uint8Array | null, more: boolean];
 export type Raw = Uint8Array | readonly Dirent[];
-export interface Source { readonly pair?: number; readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean; readonly own?: boolean }
+export interface Source { readonly pair?: number; readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean; readonly own?: boolean; readonly binding?: Binding; readonly page?: Source }
 export interface Held { readonly issue?: string; readonly charset?: string; readonly value?: unknown; readonly fault?: string }
 type Parsed = Source & { readonly more: boolean };
 export type Picker = Outlet | "channel" | "line" | "single";
@@ -19,7 +20,7 @@ export type Picker = Outlet | "channel" | "line" | "single";
 export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addressed" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
-  const { join } = process.getBuiltinModule("node:path");
+  const { join } = process.getBuiltinModule("node:path"), LONGEST = 1e6;
   const table = process.env?.GEMMA_READS;
   const carried: Record<string, string> | undefined = table && JSON.parse(process.getBuiltinModule("node:fs").readFileSync(table, "utf8"));
 
@@ -53,7 +54,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
   const isOne = (...kinds: readonly Kind[]) => ({ kind }: Pick<Source, "kind">) => kinds.includes(kind);
-  const line = isOne("news", "state", "list", "page"), local = isOne("file", "folder", "kept"), sight = isOne("sight");
+  const line = isOne("news", "state", "list", "page", "crowd"), local = isOne("file", "folder", "kept"), sight = isOne("sight");
   const keyOf = ({ name, kind }: Pick<Source, "name" | "kind">) => local({ kind }) ? kind === "folder" ? join(resolve(name), "/") : resolve(name) : name;
   const weigh = (value: unknown) => 64 + (typeof value === "string" ? Buffer.byteLength(value) : (value as Partial<Message> | null)?.length ?? 0);
   const keptAt = (name: string): Source => ({ name: join(cacheFolder("kept"), digest(name)), kind: "kept", label: name });
@@ -84,6 +85,17 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
       if (!name) throw `This is no web address: ${plain}`;
       return { name, kind, socket, more: plain !== address.trim() };
     }
+    if (kind === "crowd") {
+      const at = rest.indexOf("?"), endpoint = (at < 0 ? rest : rest.slice(0, at)).trim();
+      const [, host, number, visitor] = /^(?:((?:\d{1,3}\.){3}\d{1,3}):)?([1-9]\d{0,4})(?:\/([1-9]\d*))?$/.exec(endpoint) ?? [];
+      if (!number || +number > 65535) throw "Choose a port from 1 to 65535, for example server:8080";
+      if (host && (host === "0.0.0.0" || host.split(".").some(part => +part > 255 || String(+part) !== part))) throw "Choose an IPv4 address of this computer";
+      if (writes && at >= 0) throw "Choose the page when reading from the server";
+      if (!writes && (visitor || at < 0)) throw "Choose a page or folder, for example server:8080?vote.html";
+      const page = writes || api.inputs ? undefined : parse(rest.slice(at + 1), id, "read");
+      if (page && page.kind !== "file" && page.kind !== "folder") throw "Choose a file or a folder to serve";
+      return { name: begin + number + (visitor ? "/" + visitor : ""), kind, binding: { host, port: +number }, page, more: !!visitor };
+    }
     const [path, ...ways] = (kind ? rest.trim() : address).split("?"), way = ways.join("?"), words = ways.length ? way.split("&") : [], added = writes && words.includes("append"), head = kind ? begin : "";
     if (added) words.splice(words.indexOf("append"), 1);
     if (kind === "channel" && !path && !writes) return { name: head, kind, more: false };
@@ -98,17 +110,23 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     if (most && writes && !/^.+:\d+$/.test(path)) throw `Packets go to a computer and a number: ${head}10.0.0.7:8000`;
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
-    const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && !folder && carried?.[digest(name)];
+    const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && carried?.[digest(name)];
     return { name: inside || name, whole: !!speed, most, own, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
   }
 
   function cast(source: Source, value: unknown): Value | null {
-    if (value === null) return null;
+    if (value === null && source.kind !== "crowd") return null;
     if (sight(source)) return api.picture(value);
     if (source.kind === "sound") return api.sound(value);
     if (local(source)) {
       if (typeof value !== "string" && !(value instanceof Uint8Array)) fail("write", "expected a text or bytes for a file");
       return Buffer.from(value as Uint8Array);
+    }
+    if (source.kind === "crowd") {
+      const medium = mediaIn(value), text = medium && medium !== "points" ? undefined : JSON.stringify(value, (_, part) => ArrayBuffer.isView(part) ? Array.from(part as Uint8Array) : part);
+      if (text === undefined) return fail("write", "expected a text, a number, a list or a record for the visitors");
+      if (text.length > LONGEST) throw `Visitors take at most ${LONGEST / 1e6} MB at once`;
+      return source.binding?.host ? [text, source.binding.host] : [text];
     }
     const { whole, socket, most = Infinity } = source, messages = (Array.isArray(value) ? value : [value]).filter(message => message !== null).map(message => whole && typeof message === "string" ? Buffer.from(message) : message);
     if (!messages.every(message => message instanceof Uint8Array || socket && typeof message === "string")) fail("write", whole ? "expected a text or bytes" : `expected a message as ${socket ? "a text or " : ""}bytes, or a list of them`);
@@ -135,6 +153,8 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   }
 
   const refused = ({ name, kind }: Source, error: unknown): Held => kind === "kept" ? { value: null } : { fault: fileFault(error, name, kind) };
+
+  const readStamp = (kind: Kind, held: Held, stamp: string) => kind === "kept" && held.value === null ? "" : stamp;
 
   function laid(held: Held, pieces: readonly Piece[] = []): Held {
     if (!pieces.length) return held;
@@ -175,7 +195,8 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     const effects = draft.effects ??= {};
     (effects.files ??= new Map()).set(key, stamp);
     if (source.kind === "file") (effects.paths ??= new Set()).add(source.name);
+    if (source.page?.kind === "folder") (effects.paths ??= new Set()).add(source.page.name);
   }
 
-  return { picker, entered, printed, parse, speaker, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
+  return { picker, entered, printed, parse, speaker, observed, cast, still, shaped, refused, readStamp, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
 };
