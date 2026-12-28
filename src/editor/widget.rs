@@ -123,6 +123,24 @@ pub struct LongText {
     pub help: Vec<(String, String)>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Paper {
+    pub rows: usize,
+    pub width: f32,
+    pub size: f32,
+}
+
+impl LongText {
+    pub fn paper(&self) -> Option<Paper> {
+        let page = &self.page;
+        (self.language == Language::Text).then(|| Paper {
+            rows: page.rows,
+            width: page.width.unwrap_or(FIELD) - if page.sheet { 28. } else { 20. },
+            size: page.size.unwrap_or(13.),
+        })
+    }
+}
+
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Card {

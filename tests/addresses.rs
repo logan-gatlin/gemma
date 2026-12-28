@@ -1264,3 +1264,25 @@ fn a_lamp_gets_three_channels_for_a_color_and_each_number_of_a_plain_list() {
         assert_eq!(said[0].1[0][18..], channels, "{port}");
     }
 }
+
+#[test]
+fn a_color_never_lies_across_two_groups_of_channels() {
+    let place = Place::new();
+    let source = "outputs: { colors: array(color()), numbers: array(number()) }, execute: () => ({
+        colors: Array(171).fill([1, 0.2, 0]), numbers: Array(513).fill(1) })";
+    for (port, sizes) in [("colors", [510, 4]), ("numbers", [512, 2])] {
+        let mut engine = place.engine(&[("source", source)]);
+        let lights = library_node("lights");
+        engine.register_at("lights", &lights, None).unwrap();
+        let graph = plan(json!({
+            "source":{"kind":"source"},
+            "lights":{"kind":"lights","inputs":{"levels":format!("source.{port}")}}
+        }));
+        let mut live = Live(engine.live(&graph).unwrap(), 0);
+        live.0.perform(true).unwrap();
+        live.now("lights");
+        let said = live.0.said();
+        let sent = said[0].1.iter().map(|packet| packet.len() - 18);
+        assert_eq!(sent.collect::<Vec<_>>(), sizes, "{port}");
+    }
+}

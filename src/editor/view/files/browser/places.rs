@@ -28,18 +28,37 @@ impl Place {
     }
 }
 
+pub struct Ground {
+    pub file: PathBuf,
+    pub project: PathBuf,
+    pub known: Vec<PathBuf>,
+}
+
+fn usual(errand: Errand, kind: &str, home: &Path) -> Option<PathBuf> {
+    let (own, name) = match (errand, kind) {
+        (Errand::Page, _) => return home::beside("Web pages"),
+        (Errand::Show, _) => (dirs::desktop_dir(), "Desktop"),
+        (_, "Images") => (dirs::picture_dir(), "Pictures"),
+        (_, "Films") => (dirs::video_dir(), "Videos"),
+        (_, "Sounds") => (dirs::audio_dir(), "Music"),
+        (_, "Texts") => (dirs::document_dir(), "Documents"),
+        _ => return None,
+    };
+    Some(own.unwrap_or_else(|| home.join(name)))
+}
+
 impl Start {
     pub(in crate::editor::view::files) fn find(
         errand: Errand,
-        root: &Path,
+        kind: &str,
         current: &str,
-        known: Vec<PathBuf>,
+        ground: &Ground,
     ) -> Self {
         let home = dirs::home_dir().unwrap_or("/".into());
-        let root = if errand == Errand::Package {
-            &home
-        } else {
-            root
+        let root = match errand {
+            Errand::Package => &home,
+            Errand::Open | Errand::Save | Errand::Show => &ground.file,
+            _ => &ground.project,
         };
         let projects = home::folder();
         let path = match errand {
@@ -57,36 +76,37 @@ impl Start {
             _ if field || errand == Errand::Target => path.parent(),
             _ => None,
         };
-        let extra = match errand {
-            Errand::Page => home::beside("Web pages"),
-            Errand::Show => dirs::desktop_dir(),
-            _ => None,
+        let usual = usual(errand, kind, &home).filter(|p| p != &home);
+        let downloads = dirs::download_dir().unwrap_or_else(|| home.join("Downloads"));
+        let documents = dirs::document_dir().unwrap_or_else(|| home.join("Documents"));
+        let begin = match errand {
+            Errand::Picture | Errand::Film | Errand::Target => Some(&ground.project),
+            _ => usual.as_ref(),
         };
-        let fallback = if field || matches!(errand, Errand::Target | Errand::Folder) {
-            root
-        } else {
-            &home
-        };
-        let mut usual = vec![Place::named("Home", home.clone())];
-        usual.extend(projects.map(|p| Place::named("Projects", p)));
-        let system = [
-            dirs::document_dir(),
-            dirs::picture_dir(),
-            dirs::audio_dir(),
-            dirs::video_dir(),
-            dirs::download_dir(),
-        ];
-        let dirs = system.into_iter().flatten().filter(|p| p != &home);
-        usual.extend(dirs.map(Place::new));
+        let gets = (errand == Errand::File).then_some(&downloads);
+        let known: Vec<_> = ground
+            .known
+            .iter()
+            .map(|p| ground.project.join(p))
+            .collect();
         let known = known.iter().map(PathBuf::as_path);
         let mut candidates = near
             .into_iter()
             .chain(known.clone())
-            .chain(extra.as_deref());
+            .chain(begin.into_iter().chain(gets).map(PathBuf::as_path));
+        let own = match errand {
+            Errand::Open | Errand::Save => projects.map(|p| Place::named("Projects", p)),
+            _ => Some(Place::named("Project", ground.project.clone())),
+        };
+        let others = [usual.as_ref().unwrap_or(&documents), &downloads];
+        let others = others.into_iter().filter(|p| **p != home);
+        let mut shelf: Vec<_> = own.into_iter().collect();
+        shelf.extend(others.map(|p| Place::new(p.clone())));
+        shelf.push(Place::named("Home", home.clone()));
         let mut seen = HashSet::new();
         let all = candidates
             .clone()
-            .chain(usual.iter().map(|p| p.path.as_path()));
+            .chain(shelf.iter().map(|p| p.path.as_path()));
         let paths: Vec<_> = all
             .filter(|p| seen.insert(*p))
             .map(Path::to_owned)
@@ -102,21 +122,18 @@ impl Start {
         };
         let checked = each(paths, PATIENCE, check);
         let valid: HashSet<_> = checked.into_iter().flatten().flatten().collect();
-        let picked = candidates.find(|p| valid.contains(*p)).unwrap_or(fallback);
+        let picked = candidates.find(|p| valid.contains(*p)).unwrap_or(&home);
         let folder = if basename && picked == path {
             root
         } else {
             picked
         };
-        usual.retain(|p| valid.contains(&p.path));
-        let fresh = |p: &&Path| valid.contains(*p) && !usual.iter().any(|place| place.path == **p);
+        shelf.retain(|p| valid.contains(&p.path));
+        let fresh = |p: &&Path| valid.contains(*p) && !shelf.iter().any(|place| place.path == **p);
         let recent = known
             .filter(fresh)
             .map(|p| Place::new(p.to_owned()))
             .collect();
-        if cfg!(unix) {
-            usual.push(Place::named("Computer", "/".into()));
-        }
         let name = match errand {
             Errand::Open | Errand::Folder => String::new(),
             Errand::Save => names::name(&path),
@@ -126,9 +143,9 @@ impl Start {
             _ => names::name(Path::new(current)),
         };
         Self {
-            folder: folder.to_owned(),
+            folder: folder.components().collect(),
             name,
-            places: vec![usual, recent],
+            places: vec![shelf, recent],
             ..Self::default()
         }
     }

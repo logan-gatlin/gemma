@@ -288,7 +288,7 @@ impl Editor {
                 let press = struck(key, cx);
                 self.strike_code(&press, window, cx);
             }
-            Writing::Entry => _ = self.edit_key(&struck(key, cx), cx),
+            Writing::Entry => _ = self.edit_key(&struck(key, cx), window, cx),
             Writing::Line(line) => act(line, key, window, cx),
         }
         if self.choices().is_some() {

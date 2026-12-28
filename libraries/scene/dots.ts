@@ -2,7 +2,7 @@ import { number, points, vector, type Bounds, type Kind, type Points, type Table
 import { atMost, memo } from "@gemma/core/internal.ts";
 import { about, fromRecord, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
-import { isTable, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
+import { isTable, most, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
 import { boxAround } from "./moved.ts";
 import { boundsOf, sixOf } from "./surface.ts";
 import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.ts";
@@ -15,7 +15,6 @@ export interface About { readonly least?: number; readonly widest?: number; read
 interface Painted { readonly paints: Data | null; readonly faint: boolean; readonly clear: boolean }
 interface Sized { readonly sizes: Data; readonly least: number; readonly widest: number }
 const { abs, max, min, sqrt } = Math;
-const most = 4_000_000;
 export const breadth = 5;
 
 function only(kept: Table<Kind>, places: Listed) {

@@ -9,9 +9,9 @@ use super::{
 use crate::editor::{
     buffer,
     catalog::{Destination, NodeKind, node_at},
-    controls::Target,
-    display::{Blank, Language, Page, Piece},
-    layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK},
+    controls::{Entry, Field, Input, Target},
+    display::{Blank, Language, LongText, Page, Paper, Piece},
+    layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK, TextField},
     sources::path_of,
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
@@ -19,11 +19,15 @@ use gpui::{App, Entity, Focusable, StyledText};
 use gpui_component::input::{self, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{
+    cell::Cell,
     collections::BTreeMap,
     iter,
     ops::Range,
     path::{Path, PathBuf},
+    rc::Rc,
 };
+use surface::Shown;
+pub(in crate::editor) use surface::Surface as Leaf;
 
 const WRONG: u32 = 0xb92a1a;
 
@@ -460,6 +464,87 @@ impl Editor {
         self.read_code(file, card, Some(trace), true, window, cx);
     }
 
+    fn text_at(&self, id: &str, key: Option<&str>) -> Option<(&TextField, String)> {
+        let display = self.worker.previews.displays.get(id);
+        let field = self.layouts[id].text_fields.iter().find(|field| {
+            !display.is_some_and(|display| display.driven.contains_key(&field.key))
+                && key.is_none_or(|key| field.key == key)
+        })?;
+        let typed = Field::new(Target::new(id, &field.key), String::new(), None);
+        let typed = self.controls.written(&Input::Field(typed));
+        let kept = || {
+            let spec = self.worker.snapshot.interfaces.get(id)?;
+            Some(spec.written(&field.key)?.as_str()?.to_owned())
+        };
+        let typed = typed.map(|(entry, _)| entry.buffer.text.to_string());
+        Some((field, typed.or_else(kept)?))
+    }
+
+    fn type_here(
+        &mut self,
+        target: Target,
+        paper: Paper,
+        text: &str,
+        seat: Option<(Pos, Bounds<Pixels>, f32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = Input::Field(Field::written(target, paper));
+        let mut entry = Entry::new(field, text.to_owned());
+        if let Some((at, bounds, scale)) = seat
+            && let Some(leaf) = entry.leaf.clone()
+        {
+            leaf.borrow_mut().fit(paper.size * scale, scale);
+            leaf.borrow_mut().layout(bounds, &entry.buffer, window);
+            entry.press(at, 1, false);
+        }
+        self.controls.entry = Some(entry);
+        self.focus.focus(window, cx);
+        self.follow_sweep(window, cx);
+        cx.notify();
+    }
+
+    fn leaf(
+        field: Input,
+        paper: Option<Paper>,
+        scale: f32,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let size = paper.map_or(13., |paper| paper.size) * scale;
+        let (editor, own) = (cx.entity(), field.clone());
+        let laying = editor.clone();
+        let lay = move |bounds, window: &mut Window, cx: &mut App| {
+            laying.update(cx, |this, _| {
+                let written = this.controls.written(&own);
+                if let Some((entry, Some(leaf))) = written.map(|(entry, _)| (entry, &entry.leaf)) {
+                    leaf.borrow_mut().fit(size, scale);
+                    leaf.borrow_mut().layout(bounds, &entry.buffer, window);
+                }
+            });
+        };
+        let paint = move |_, (), window: &mut Window, cx: &mut App| {
+            let sweeps = editor.update(cx, |this, cx| {
+                let (entry, live) = this.controls.written(&field)?;
+                let shown = Shown {
+                    buffer: &entry.buffer,
+                    matches: &[],
+                    fault: None,
+                    caret: live,
+                };
+                entry.leaf.as_ref()?.borrow().paint(&shown, window, cx);
+                (live && entry.sweep.is_some()).then_some(())
+            });
+            if sweeps.is_some() {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase.capture() {
+                        editor.update(cx, |this, cx| this.sweep_entry(e, cx));
+                    }
+                });
+            }
+        };
+        canvas(lay, paint).absolute().inset_0()
+    }
+
     fn edit_text(
         &mut self,
         id: &str,
@@ -473,33 +558,20 @@ impl Editor {
         let Some(definition) = self.node_definition(id) else {
             return;
         };
-        let Some(field) = self.layouts[id].text_fields.iter().find(|field| {
-            !self
-                .worker
-                .previews
-                .displays
-                .get(id)
-                .is_some_and(|d| d.driven.contains_key(&field.key))
-                && key.is_none_or(|key| field.key == key)
-        }) else {
+        let Some((field, text)) = self.text_at(id, key) else {
             return;
         };
-        let Some(text) = self.worker.snapshot.interfaces[id]
-            .written(&field.key)
-            .and_then(|v| v.as_str())
-        else {
-            return;
-        };
+        let target = Target::new(id, &field.key);
         let title = Title {
             name: self.node_title(id).unwrap_or_default(),
             field: (!field.name.eq_ignore_ascii_case(&definition.metadata.name))
                 .then(|| field.name.clone()),
             icon: Some(definition.icon.clone()),
         };
-        let dest = Destination::Text(Target::new(id, &field.key));
+        let dest = Destination::Text(target.clone());
         let draft = cx.new(|cx| {
-            let ask = self.worker.checker(Target::new(id, &field.key));
-            let mut draft = Draft::new(dest, title, field.language, text, window, cx);
+            let ask = self.worker.checker(target);
+            let mut draft = Draft::new(dest, title, field.language, &text, window, cx);
             draft.teach(field.help.clone(), window);
             draft.with_checker(ask, cx)
         });
@@ -509,12 +581,21 @@ impl Editor {
     pub(super) fn text_field(
         &self,
         (target, scale): (Target, f32),
-        name: Option<&str>,
+        words: &LongText,
         (value, fault): (Option<&str>, Option<&gemma::Refused>),
-        language: Language,
-        page: &Page,
         cx: &mut Context<Self>,
     ) -> Div {
+        let (name, language, page) = (words.label.as_deref(), words.language, &words.page);
+        let ground = words.paper();
+        let input = ground.map(|paper| Input::Field(Field::written(target.clone(), paper)));
+        let written = input.as_ref();
+        let written = written.and_then(|input| self.controls.written(input));
+        let typed = written.map(|(entry, _)| entry.buffer.text.to_string());
+        let value = typed.as_deref().or(value);
+        let rect = Rc::new(Cell::new(Bounds::default()));
+        let laid = rect.clone();
+        let frame = canvas(move |bounds, _, _| laid.set(bounds), |_, _, _, _| {});
+        let frame = frame.absolute().inset_0();
         let u = |n| px(n * scale);
         let code = !language.multiline_preview();
         let sheet = page.sheet && !code;
@@ -534,7 +615,11 @@ impl Editor {
             (Some(_), place) => place.map(|(line, _)| format!("Line {line}")),
             (None, _) => (lines > 1).then(|| format!("{lines} lines")),
         };
-        let count = count.map(|count| strong(count).flex_none());
+        let live = written.is_some_and(|(_, live)| live);
+        let count = count.filter(|_| !(sheet && live)).map(|count| {
+            let count = strong(count).flex_none();
+            count.when(sheet, |s| s.group_hover("text-field", |s| s.opacity(0.)))
+        });
         let message = fault.and_then(|fault| fault.message.lines().next());
         let footer = page.footer || fault.is_some();
         let ink = match fault {
@@ -604,6 +689,9 @@ impl Editor {
         } else {
             let rows = page.rows - usize::from(footer && !page.footer);
             let preview = value.and_then(|text| excerpt(text, page, rows, place));
+            let leaf = input.as_ref().filter(|_| written.is_some());
+            let leaf = leaf.map(|field| Self::leaf(field.clone(), ground, scale, cx));
+            let bare = leaf.is_none();
             field
                 .py(u(PREVIEW_PADDING))
                 .children((1..=page.rows).map(|n| {
@@ -617,6 +705,7 @@ impl Editor {
                 }))
                 .child(
                     div()
+                        .relative()
                         .flex_1()
                         .min_h_0()
                         .overflow_hidden()
@@ -625,7 +714,9 @@ impl Editor {
                         .when(page.monospace, |s| s.font_family(fonts::CODE))
                         .when_some(page.size, |s, size| s.text_size(u(size)))
                         .when(!page.wrap, |s| s.whitespace_nowrap())
-                        .map(|s| match (&page.shows[..], preview) {
+                        .child(frame)
+                        .children(leaf)
+                        .when(bare, |s| match (&page.shows[..], preview) {
                             (pieces @ [_, ..], _) if fault.is_none() => s.child(filled(pieces)),
                             (_, Some(Excerpt { text, mark: None })) => s.child(text),
                             (_, Some(Excerpt { text, mark })) => {
@@ -646,7 +737,7 @@ impl Editor {
                     let info = info.h(u(PREVIEW_FOOTER)).flex_none();
                     s.child(info.when(!sheet, |s| s.pr(u(24.))))
                 })
-                .when(!sheet && !footer, |s| {
+                .when(!sheet && !footer && bare, |s| {
                     let last = PREVIEW_PADDING + (page.rows as f32 - 1.) * PREVIEW_LINE_HEIGHT;
                     let fade = div().absolute().right(u(8.)).top(u(last + 1.)).w(u(34.));
                     s.child(fade.h(u(PREVIEW_LINE_HEIGHT - 1.)).bg(linear_gradient(
@@ -655,19 +746,32 @@ impl Editor {
                         linear_color_stop(rgb(0xf5f4e4), 0.3),
                     )))
                 })
-                .when(!sheet, |s| {
-                    let key = div().absolute().right(u(5.)).bottom(u(5.));
-                    s.child(
-                        key.w(u(24.))
-                            .h(u(18.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(u(4.))
-                            .bg(instruments::ramp(0xfffef8, 0xcfcfc7))
-                            .border(u(1.))
-                            .border_color(rgb(0x20272a))
-                            .child(symbol("pencil.svg", u(11.), instruments::INK)),
+                .child({
+                    let target = target.clone();
+                    let key = row()
+                        .absolute()
+                        .right(u(5.))
+                        .bottom(u(5.))
+                        .w(u(24.))
+                        .h(u(18.))
+                        .justify_center()
+                        .rounded(u(4.))
+                        .bg(instruments::ramp(0xfffef8, 0xcfcfc7))
+                        .border(u(1.))
+                        .border_color(rgb(0x20272a))
+                        .cursor_pointer()
+                        .child(symbol("pencil.svg", u(11.), instruments::INK));
+                    key.when(sheet && !live, |s| {
+                        s.opacity(0.).group_hover("text-field", |s| s.opacity(1.))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.commit_entry();
+                            this.edit_text(&target.node, Some(&target.key), window, cx);
+                        }),
                     )
                 })
         };
@@ -688,16 +792,23 @@ impl Editor {
         } else {
             content
         };
-        content
-            .cursor(CursorStyle::IBeam)
-            .group("text-field")
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.edit_text(&target.node, Some(&target.key), window, cx);
-                }),
-            )
+        let content = content.cursor(CursorStyle::IBeam).group("text-field");
+        if let Some((entry, true)) = written {
+            return Self::select_register(content, entry, cx);
+        }
+        let text = value.unwrap_or_default().to_owned();
+        content.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                let here = ground.filter(|paper| paper.holds(&text, cx));
+                let Some(paper) = here else {
+                    return this.edit_text(&target.node, Some(&target.key), window, cx);
+                };
+                let seat = (e.position, rect.get(), scale);
+                this.type_here(target.clone(), paper, &text, Some(seat), window, cx);
+            }),
+        )
     }
 
     pub(in crate::editor) fn resume_draft(&mut self, cx: &mut Context<Self>) {
@@ -765,10 +876,16 @@ impl Editor {
             && matches!(key, "enter" | "return")
         {
             let id = self.selected.iter().next().unwrap().clone();
-            if self.layouts[&id].text_fields.is_empty() {
+            let Some((field, text)) = self.text_at(&id, None) else {
                 return;
+            };
+            match field.paper.filter(|paper| paper.holds(&text, cx)) {
+                Some(paper) => {
+                    let target = Target::new(&id, &field.key);
+                    self.type_here(target, paper, &text, None, window, cx);
+                }
+                None => self.edit_text(&id, None, window, cx),
             }
-            self.edit_text(&id, None, window, cx);
         } else {
             return;
         }

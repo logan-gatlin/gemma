@@ -111,24 +111,31 @@ mod tests {
         let [assets, last] = ["assets", "last"].map(|name| root.join(name));
         std::fs::create_dir(&assets).unwrap();
         std::fs::create_dir(&last).unwrap();
-        let known = [root.join("gone"), last.clone()];
-        let locate = |errand, current| Start::find(errand, root, current, known.to_vec()).folder;
-        let folder = |current| locate(Errand::File, current);
+        let known = vec![root.join("gone"), "last".into()];
+        let on = |known: &[PathBuf]| Ground {
+            file: root.join("workspace.json"),
+            project: root.to_owned(),
+            known: known.to_vec(),
+        };
+        let find = |errand, current: &str, ground: Ground| {
+            Start::find(errand, "Files", current, &ground).folder
+        };
+        let folder = |current| find(Errand::File, current, on(&known));
         assert_eq!(folder("assets/gone.png"), assets);
         assert_eq!(folder("/no such folder/a.png"), last);
         assert_eq!(
             [folder("gone.png"), folder("")],
             [last.clone(), last.clone()]
         );
-        assert_eq!(Start::find(Errand::File, root, "", vec![]).folder, root);
-        let folder = |current| locate(Errand::Folder, current);
+        assert_ne!(find(Errand::File, "", on(&[])), root);
+        let folder = |current| find(Errand::Folder, current, on(&known));
         assert_eq!(
             [folder("assets"), folder("gone")],
             [assets.clone(), last.clone()]
         );
-        assert_eq!(Start::find(Errand::Folder, root, "", vec![]).folder, root);
-        let folder = |current| locate(Errand::Target, current);
+        let folder = |current| find(Errand::Target, current, on(&known));
         assert_eq!(folder("assets/new.png"), assets);
         assert_eq!([folder("new.png"), folder("")], [root.to_owned(), last]);
+        assert_eq!(find(Errand::Target, "", on(&[])), root);
     }
 }

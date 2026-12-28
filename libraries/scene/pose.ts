@@ -145,7 +145,9 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
   });
 }
 
+const crowd = 100_000;
 function solid(places: Settled, { items, strength, ...change }: Setting & { readonly items: Places }, view: Vector2) {
+  if (places.length > crowd) return portrait([places], view);
   const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), thing = markerFor(own);
   const far = (n: number) => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));

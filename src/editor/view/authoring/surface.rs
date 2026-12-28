@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const INSET_Y: Pixels = px(8.);
 const RIGHT: Pixels = px(22.);
+const MARGIN: Pixels = px(18.);
 const ACTIVE: u32 = 0x1b2532;
 const NUMBER: u32 = 0x5d6675;
 
@@ -154,13 +155,30 @@ fn source_offset(start: usize, tabs: &[usize], index: usize) -> usize {
     offset
 }
 
-pub(super) struct Surface {
-    pub scroll: Scroll,
+#[derive(Clone, Copy)]
+struct Inks {
+    text: gpui::Hsla,
+    chosen: gpui::Hsla,
+    marked: gpui::Hsla,
+    caret: gpui::Hsla,
+}
+
+pub(super) struct Shown<'a> {
+    pub buffer: &'a Buffer,
+    pub matches: &'a [Range<usize>],
+    pub fault: Option<usize>,
+    pub caret: bool,
+}
+
+pub(in crate::editor) struct Surface {
+    pub(super) scroll: Scroll,
     pub bounds: Bounds<Pixels>,
     pub wrap: bool,
     pub reveal: bool,
     pub gutter: Pixels,
     pub preferred_x: Option<Pixels>,
+    room: [Pixels; 3],
+    inks: Inks,
     font: Font,
     font_size: Pixels,
     height: Pixels,
@@ -180,6 +198,13 @@ impl Surface {
             reveal: true,
             gutter: px(0.),
             preferred_x: None,
+            room: [MARGIN, RIGHT, INSET_Y],
+            inks: Inks {
+                text: rgb(CHALK).into(),
+                chosen: rgb(0x284f79).into(),
+                marked: rgb(SKY).into(),
+                caret: rgb(CREAM).into(),
+            },
             font: gpui::font(if code { fonts::CODE } else { fonts::TEXT }),
             font_size: px(if code { 15. } else { 16. }),
             height: px(if code { 22. } else { 24. }),
@@ -191,11 +216,38 @@ impl Surface {
         }
     }
 
-    fn run(&self, len: usize, color: u32) -> TextRun {
+    pub fn on_card() -> Self {
+        let ink = gpui::Hsla::from(rgb(instruments::INK));
+        Self {
+            room: [px(0.); 3],
+            inks: Inks {
+                text: ink,
+                chosen: ink.opacity(0.3),
+                marked: ink,
+                caret: ink,
+            },
+            ..Self::new(false)
+        }
+    }
+
+    pub fn fit(&mut self, size: f32, scale: f32) {
+        let (size, height) = (px(size), px(PREVIEW_LINE_HEIGHT * scale));
+        if (self.font_size, self.height) != (size, height) {
+            (self.font_size, self.height) = (size, height);
+            self.revision = None;
+            self.visible.clear();
+        }
+    }
+
+    pub fn overflows(&self, buffer: &Buffer) -> bool {
+        self.count(buffer) > self.page_rows()
+    }
+
+    fn run(&self, len: usize, color: impl Into<gpui::Hsla>) -> TextRun {
         TextRun {
             len,
             font: self.font.clone(),
-            color: rgb(color).into(),
+            color: color.into(),
             underline: None,
             strikethrough: None,
             background_color: None,
@@ -211,7 +263,7 @@ impl Surface {
             return;
         }
 
-        let width = (self.bounds.size.width - self.gutter - RIGHT).max(px(40.));
+        let width = (self.bounds.size.width - self.gutter - self.room[1]).max(px(40.));
         let mut wrapper = window
             .text_system()
             .line_wrapper(self.font.clone(), self.font_size);
@@ -291,14 +343,14 @@ impl Surface {
                 for (part, style) in syntax.styles(&(start..end), &*SYNTAX) {
                     let len = part.len() + tabs.partition_point(|&i| i < part.end)
                         - tabs.partition_point(|&i| i < part.start);
-                    let mut run = self.run(len, CHALK);
+                    let mut run = self.run(len, self.inks.text);
                     if let Some(color) = style.color {
                         run.color = color;
                     }
                     runs.push(run);
                 }
             } else {
-                runs.push(self.run(value.len(), CHALK));
+                runs.push(self.run(value.len(), self.inks.text));
             }
             let old = self.visible.get(&row).and_then(|l| l.spans.get(index));
             let shaped = match old {
@@ -346,7 +398,7 @@ impl Surface {
     }
 
     fn page_rows(&self) -> usize {
-        ((self.bounds.size.height - INSET_Y * 2.) / self.height)
+        ((self.bounds.size.height - self.room[2] * 2.) / self.height + 0.01)
             .floor()
             .max(1.) as usize
     }
@@ -367,7 +419,7 @@ impl Surface {
             let digits = buffer.text.lines_len().to_string().len().max(2);
             (px(34.) + self.font_size * (digits as f32 * 0.6)).ceil()
         } else {
-            px(18.)
+            self.room[0]
         };
         let changed = self.revision != Some(buffer.revision) || (resized && self.wrap);
         if changed {
@@ -410,12 +462,12 @@ impl Surface {
             offset.x = offset
                 .x
                 .min(px(10.) - x)
-                .max(bounds.size.width - self.gutter - RIGHT - x);
+                .max(bounds.size.width - self.gutter - self.room[1] - x);
         }
         let width = if self.wrap {
             bounds.size.width
         } else {
-            self.widest + self.gutter + RIGHT
+            self.widest + self.gutter + self.room[1]
         };
         offset.x = offset
             .x
@@ -557,31 +609,35 @@ impl Surface {
         buffer.move_to(self.on_row(row, offset), extend);
     }
 
-    pub fn paint(&self, draft: &super::draft::Draft, window: &mut Window, cx: &mut App) {
-        window.with_content_mask(
-            Some(ContentMask {
-                bounds: self.viewport(),
-            }),
-            |window| {
-                self.paint_rows(draft, window, cx);
-            },
-        );
+    pub(super) fn paint(&self, shown: &Shown, window: &mut Window, cx: &mut App) {
+        let mut bounds = self.viewport();
+        bounds.size.width += self.caret_width();
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            self.paint_rows(shown, window, cx);
+        });
     }
 
-    fn paint_rows(&self, draft: &super::draft::Draft, window: &mut Window, cx: &mut App) {
-        let buffer = &draft.buffer;
+    fn caret_width(&self) -> Pixels {
+        (self.height / 12.).round().max(px(1.))
+    }
+
+    fn paint_rows(&self, shown: &Shown, window: &mut Window, cx: &mut App) {
+        let buffer = shown.buffer;
         let selection = buffer.selection;
         let range = selection.range();
         let current = self.row(buffer, selection.head);
         let code = buffer.language.code();
         let left = self.bounds.left() + self.gutter;
+        let beyond = if self.room[1] > px(0.) {
+            px(-14.)
+        } else {
+            self.caret_width()
+        };
         let content = Bounds::from_corners(
             point(left - px(3.), self.bounds.top()),
-            self.bounds.bottom_right() - point(px(14.), px(0.)),
+            self.bounds.bottom_right() + point(beyond, px(0.)),
         );
-        let show_cursor =
-            draft.focus.is_focused(window) && draft.can_edit() && draft.cursor_visible;
-        let diagnostic = draft.error.as_ref().and_then(|e| e.offset);
+        let diagnostic = shown.fault;
         for (&row, line) in &self.visible {
             let origin = self.origin(row);
             let active = row == current;
@@ -607,7 +663,7 @@ impl Surface {
                     } else {
                         NUMBER
                     };
-                    let run = self.run(number.len(), color);
+                    let run = self.run(number.len(), rgb(color));
                     let label = window.text_system().shape_line(
                         number.into(),
                         self.font_size - px(2.),
@@ -629,43 +685,45 @@ impl Surface {
                     .wrapped
                     .get(row + 1)
                     .is_some_and(|r| r.start == line.range.end);
-                let mark =
-                    |range: &Range<usize>, color: u32, underline: bool, window: &mut Window| {
-                        if range.is_empty()
-                            || range.end <= line.range.start
-                            || range.start > line.range.end
-                            || (soft_break && range.start == line.range.end)
-                        {
-                            return;
-                        }
-                        let x = line.x(range.start);
-                        let extra = if !soft_break && range.end > line.range.end {
-                            px(6.)
-                        } else {
-                            px(0.)
-                        };
-                        let width = (line.x(range.end) + extra - x).max(px(2.));
-                        let (y, height) = if underline {
-                            (self.height - px(3.), px(2.))
-                        } else {
-                            (px(0.), self.height)
-                        };
-                        window.paint_quad(fill(
-                            Bounds::new(origin + point(x, y), size(width, height)),
-                            rgb(color),
-                        ));
+                let mark = |range: &Range<usize>,
+                            color: gpui::Hsla,
+                            underline: bool,
+                            window: &mut Window| {
+                    if range.is_empty()
+                        || range.end <= line.range.start
+                        || range.start > line.range.end
+                        || (soft_break && range.start == line.range.end)
+                    {
+                        return;
+                    }
+                    let x = line.x(range.start);
+                    let extra = if !soft_break && range.end > line.range.end {
+                        px(6.)
+                    } else {
+                        px(0.)
                     };
-                let matches = &draft.matches;
+                    let width = (line.x(range.end) + extra - x).max(px(2.));
+                    let (y, height) = if underline {
+                        (self.height - px(3.), px(2.))
+                    } else {
+                        (px(0.), self.height)
+                    };
+                    window.paint_quad(fill(
+                        Bounds::new(origin + point(x, y), size(width, height)),
+                        color,
+                    ));
+                };
+                let matches = shown.matches;
                 let first = matches.partition_point(|m| m.end <= line.range.start);
                 for m in matches[first..]
                     .iter()
                     .take_while(|m| m.start < line.range.end)
                 {
-                    mark(m, 0x52442b, false, window);
+                    mark(m, rgb(0x52442b).into(), false, window);
                 }
-                mark(&range, 0x284f79, false, window);
+                mark(&range, self.inks.chosen, false, window);
                 if let Some(marked) = &buffer.marked {
-                    mark(marked, SKY, true, window);
+                    mark(marked, self.inks.marked, true, window);
                 }
                 line.paint(origin, self.height, window, cx);
                 if error && let Some(offset) = diagnostic {
@@ -675,11 +733,11 @@ impl Surface {
                         rgb(RED),
                     ));
                 }
-                if active && show_cursor {
+                if active && shown.caret {
                     let pos = origin + point(line.x(selection.head).round(), px(2.));
                     window.paint_quad(fill(
-                        Bounds::new(pos, size(px(2.), self.height - px(4.))),
-                        rgb(CREAM),
+                        Bounds::new(pos, size(self.caret_width(), self.height - px(4.))),
+                        self.inks.caret,
                     ));
                 }
             });

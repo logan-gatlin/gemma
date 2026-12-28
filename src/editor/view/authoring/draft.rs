@@ -6,7 +6,7 @@ mod search;
 
 use super::{
     buffer::{Buffer, LineEdit, Selection},
-    surface::Surface,
+    surface::{Shown, Surface},
     *,
 };
 use check::Checker;

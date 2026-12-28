@@ -4,7 +4,6 @@ import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/gra
 import { about, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { positionOf } from "@gemma/motion/elements.ts";
-import { limit } from "./layouts.ts";
 import { numbersOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { rgba, rgbaColor, type Stop } from "@gemma/graphics/stops.ts";
@@ -236,9 +235,10 @@ const changes: Record<Name, (own: Float64Array, by: Colored, shares: Shares, tur
   },
 };
 
+export const most = 4_000_000;
 const none = new Float64Array();
 export function moved(places: Settled, by: Colored, shares: Shares) {
-  atMost(places.length, limit, "places");
+  atMost(places.length, most, "places");
   usable(places);
   const active: Record<Name, boolean> = {
     position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: !!by.colors || by.color[3] > 0, opacity: by.opacity < 1,

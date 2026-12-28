@@ -81,7 +81,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       if ((rows || language || help) && !spot.output && !spot.path) {
         const shows = Reflect.get(own, Symbol.for("gemma.clipboard"));
         const words = writing(spot.key, shows ? label : label || currentCard().label(spot.key), { rows, language, help, hint });
-        if (shows && words.page) Object.assign(words.page, { sheet: true, shows });
+        if (words.page) Object.assign(words.page, { width }, shows && { sheet: true, shows });
         return box(width, words.page ? 19 * words.page.rows + (language ? 18 : shows ? 43 : 36) : 56, new Element({ words }).sizeFull().data);
       }
       const single = singleAddress(spot.kinds[0]);

@@ -25,9 +25,11 @@ use crate::{
 pub(crate) use folder::inspect;
 use folder::{Kind, Left, Listing, Reader, Sieve};
 use futures::{StreamExt as _, channel::mpsc};
+use gemma_shared::Real as _;
 pub(super) use goods::PRINT;
 use gpui::{ClickEvent, Focusable as _};
 use gpui_component::input;
+pub(super) use places::Ground;
 use places::{Place, around, twins};
 pub(in crate::editor::view) use sleeve::Berth;
 use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
@@ -126,30 +128,16 @@ impl Wish {
             (Open | Save, _) => projects::KIND,
             (Show, _) => "Exports",
             (Page, _) => "Web pages",
-            (Picture, _) | (File, Some("Images")) => "Images",
-            (Film, _) | (File, Some("Films")) => "Films",
+            (Picture | Film | Target, _) => "Saved",
             (Package, _) => "Packages",
             (Folder, _) => "Folders",
-            (Target, _) => "Targets",
+            (File, Some("Images")) => "Images",
+            (File, Some("Films")) => "Films",
             (File, Some("Sounds")) => "Sounds",
             (File, Some("Models")) => "Models",
             (File, Some("Texts")) => "Texts",
             (File, _) => "Files",
         }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn equivalent_file_choices_remember_the_same_folder() {
-    let mut file = Wish::new(Errand::File);
-    for (filter, errand) in [
-        ("Images", Errand::Picture),
-        ("Films", Errand::Film),
-        ("Files", Errand::File),
-    ] {
-        file.filter = Some(filter.into());
-        assert_eq!(file.history(), Wish::new(errand).history());
     }
 }
 
@@ -160,6 +148,7 @@ pub(in crate::editor) struct Browser {
     text: String,
     name: String,
     wish: Wish,
+    project: PathBuf,
     base: PathBuf,
     folder: PathBuf,
     visited: PathBuf,
@@ -255,7 +244,6 @@ fn load(
     match ending.as_str() {
         "json" if poster.is_some() => drawn(&path.with_extension("svg"), room),
         "json" => {
-            use gemma_shared::Real as _;
             let real = path.real().ok()?;
             pictures::project(&real, faces, room, 0.)
         }
@@ -278,6 +266,7 @@ impl Browser {
             text: String::new(),
             name: String::new(),
             wish: Wish::new(Errand::Open),
+            project: PathBuf::new(),
             base: PathBuf::new(),
             folder: PathBuf::new(),
             visited: PathBuf::new(),
@@ -320,7 +309,8 @@ impl Browser {
     pub(super) fn begin(
         &mut self,
         wish: Wish,
-        start: impl FnOnce(Vec<PathBuf>) -> Start + Send + 'static,
+        project: PathBuf,
+        start: impl FnOnce(&str, Vec<PathBuf>) -> Start + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -329,6 +319,7 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history();
         self.wish = wish;
+        self.project = project;
         self.write("", window, cx);
         self.vast = false;
         self.length
@@ -339,7 +330,7 @@ impl Browser {
         let drives = read(cx.background_executor(), places::drives);
         self.laid = None;
         let start = read(cx.background_executor(), move || {
-            start(projects::folders(kind))
+            start(kind, projects::folders(kind))
         });
         self.starting = Some(cx.spawn_in(window, async move |this, cx| {
             let start = start.await;
@@ -876,8 +867,13 @@ impl Browser {
     fn remember(&self, path: &Path) {
         if !matches!(self.wish.errand, Errand::Open | Errand::Save) {
             let folder = path.parent().unwrap_or(path).to_owned();
-            let kind = self.wish.history();
-            drop(apart(move || projects::use_folder(kind, &folder)));
+            let (kind, project) = (self.wish.history(), self.project.clone());
+            drop(apart(move || {
+                let real = project.real().ok();
+                let mut roots = [Some(project), real].into_iter().flatten();
+                let inner = roots.find_map(|root| folder.strip_prefix(root).ok());
+                projects::use_folder(kind, inner.unwrap_or(&folder));
+            }));
         }
     }
 
@@ -1516,6 +1512,8 @@ impl Browser {
         }
         let kind = match self.wish.errand {
             Errand::Picture => "Pictures",
+            Errand::Film => "Films",
+            Errand::Target => "Files",
             _ => self
                 .wish
                 .filter

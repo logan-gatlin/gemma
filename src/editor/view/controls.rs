@@ -209,11 +209,11 @@ impl Editor {
         surface
             .key_context(TYPING_CONTEXT)
             .on_action(cx.listener(|this, _: &NextField, _, cx| {
-                this.move_entry(Move::Next);
+                this.move_entry(Move::Next, cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| {
-                this.move_entry(Move::Previous);
+                this.move_entry(Move::Previous, cx);
                 cx.notify();
             }))
     }
@@ -266,18 +266,18 @@ impl Editor {
         }
     }
 
-    fn sweep_entry(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+    pub(super) fn sweep_entry(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some(entry) = &mut self.controls.entry else {
             return;
         };
         if !e.dragging() {
             entry.sweep = None;
-        } else if entry.sweep(e.position.x) {
+        } else if entry.sweep(e.position) {
             cx.notify();
         }
     }
 
-    fn follow_sweep(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn follow_sweep(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(sweep) = self.controls.entry.as_mut().and_then(|e| e.sweep.as_mut()) else {
             return;
         };
@@ -289,11 +289,20 @@ impl Editor {
                 let sweeps = this.update_in(cx, |this, window, cx| {
                     let entry = this.controls.entry.as_mut()?;
                     entry.sweep.as_ref()?;
+                    let at = window.mouse_position();
+                    if let Some(leaf) = &entry.leaf {
+                        let turns = leaf.borrow_mut().drag_scroll(at, &entry.buffer, window);
+                        if turns {
+                            entry.sweep(at);
+                            cx.notify();
+                        }
+                        return Some(());
+                    }
                     let field = entry.laid.borrow().as_ref()?.field;
-                    let x = window.mouse_position().x;
+                    let x = at.x;
                     let near = x.clamp(field.left() - px(BEYOND), field.right() + px(BEYOND));
                     let beyond = x < field.left() || x > field.right();
-                    if beyond && entry.sweep(near) {
+                    if beyond && entry.sweep(point(near, at.y)) {
                         cx.notify();
                     }
                     Some(())
@@ -305,7 +314,7 @@ impl Editor {
         }));
     }
 
-    fn select_register(register: Div, entry: &Entry, cx: &mut Context<Self>) -> Div {
+    pub(super) fn select_register(register: Div, entry: &Entry, cx: &mut Context<Self>) -> Div {
         let target = entry.target.clone();
         let active = move |entry: &Entry| entry.target == target;
         let (left, right) = (active.clone(), active.clone());
@@ -315,7 +324,7 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if let Some(entry) = this.controls.entry.as_mut().filter(|e| left(e)) {
-                        entry.press(e.position.x, e.click_count, e.modifiers.shift);
+                        entry.press(e.position, e.click_count, e.modifiers.shift);
                         this.follow_sweep(window, cx);
                         cx.notify();
                     }
@@ -327,7 +336,7 @@ impl Editor {
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if let Some(entry) = this.controls.entry.as_mut().filter(|e| right(e)) {
                         entry.sweep = None;
-                        if let Some(at) = entry.place(e.position.x) {
+                        if let Some(at) = entry.place(e.position, false) {
                             entry.buffer.point(at);
                         }
                         this.open_writing(Writing::Entry, e.position, window, cx);
@@ -336,6 +345,14 @@ impl Editor {
                 }),
             )
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                if let Some(entry) = &this.controls.entry
+                    && let Some(leaf) = &entry.leaf
+                    && leaf.borrow().overflows(&entry.buffer)
+                {
+                    leaf.borrow_mut().wheel(e);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
                 if this
                     .controls
                     .entry
@@ -406,7 +423,7 @@ impl Editor {
                     })));
                 }
                 this.controls.entry = (!numeric).then(|| Entry {
-                    sweep: Some(Sweep::new(None, e.position.x, 1)),
+                    sweep: Some(Sweep::new(None, e.position, 1)),
                     ..Entry::new(Input::Field(field.clone()), text.clone())
                 });
                 this.follow_sweep(window, cx);
@@ -489,13 +506,11 @@ impl Editor {
         }
         self.text_field(
             (Target::new(card.id, &sheet.binding), scale),
-            sheet.label.as_deref(),
+            sheet,
             (
                 card.spec.written(&sheet.binding).and_then(|v| v.as_str()),
                 card.spec.refused.get(&sheet.binding),
             ),
-            sheet.language,
-            &sheet.page,
             cx,
         )
     }

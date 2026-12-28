@@ -1,5 +1,5 @@
 use super::surface::Surface;
-use super::widget::{Card, Language, LongText, single_line};
+use super::widget::{Card, Language, LongText, Paper, single_line};
 use super::*;
 
 mod legends;
@@ -66,6 +66,7 @@ impl From<&LongText> for TextField {
             key: sheet.binding.clone(),
             name: sheet.label.as_ref().unwrap_or(&sheet.binding).clone(),
             language: sheet.language,
+            paper: sheet.paper(),
             help: sheet.help.clone(),
         }
     }
@@ -76,6 +77,7 @@ pub(super) struct TextField {
     pub key: String,
     pub name: String,
     pub language: Language,
+    pub paper: Option<Paper>,
     pub help: Vec<(String, String)>,
 }
 

@@ -30,7 +30,7 @@ const TIME: Duration = Duration::from_millis(1500);
 const SIZE: u64 = 16 << 20;
 const MEMORY: usize = 60;
 const RECENT: usize = 24;
-const USED: usize = 4;
+const USED: usize = 3;
 const PROJECTS: &str = "recent.json";
 const TABS: &str = "tabs";
 pub(super) const KIND: &str = "Projects";
@@ -470,14 +470,9 @@ fn recent() -> Vec<PathBuf> {
 
 pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
     let known: Option<Folders> = memory(FOLDERS_USED).map(|list| remembered(&list));
-    let known = known.and_then(|mut known| known.remove(kind));
-    let usual = match kind {
-        "Images" => dirs::picture_dir(),
-        "Films" => dirs::video_dir(),
-        "Sounds" => dirs::audio_dir(),
-        _ => None,
-    };
-    known.into_iter().flatten().chain(usual).collect()
+    known
+        .and_then(|mut known| known.remove(kind))
+        .unwrap_or_default()
 }
 
 pub(super) fn around<'a>(project: &'a Path, home: Option<&Path>) -> Option<&'a Path> {

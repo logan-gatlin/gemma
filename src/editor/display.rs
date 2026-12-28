@@ -1,5 +1,5 @@
 pub(super) use super::surface::Surface;
-pub(super) use super::widget::{Blank, Card, Language, LongText, Page, Piece, single_line};
+pub(super) use super::widget::{Blank, Card, Language, LongText, Page, Paper, Piece, single_line};
 use super::{
     parts::Part,
     surface::{Primitive, Root},

@@ -4,7 +4,7 @@ import { canvas, field, plate } from "@gemma/ui";
 import { host, send, sendTo } from "./network.ts";
 
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
-const port = 6454, room = 512, pace = 25, again = 800;
+const port = 6454, most = 512, pace = 25, again = 800;
 
 type Levels = Gappy<readonly (number | Color | readonly number[])[]>;
 const isColored = () => {
@@ -17,7 +17,7 @@ const channelsOf = (levels: Levels, colored: boolean) => !colored ? levels.flat(
   return [red, green, blue].map(light => (light ?? 0) * (opacity ?? 1));
 });
 
-function packets(levels: readonly number[], universe: number, sequence: number) {
+function packets(levels: readonly number[], room: number, universe: number, sequence: number) {
   return Array.from({ length: Math.ceil(levels.length / room) }, (_, i) => {
     const some = levels.slice(i * room, (i + 1) * room), size = some.length + some.length % 2;
     const packet = Buffer.alloc(18 + size);
@@ -51,7 +51,8 @@ export default node({
     const pending = last.pending || levels !== last.levels || host !== last.sendTo || universe !== last.universe;
     if (elapsed < (pending ? pace : again)) return { pending };
     const sequence = (last.sequence ?? 0) % 255 + 1;
-    const frames = packets(channelsOf(levels, isColored()).map(level => level ?? 0), Math.floor(universe), sequence);
+    const colored = isColored(), room = colored ? most - most % 3 : most;
+    const frames = packets(channelsOf(levels, colored).map(level => level ?? 0), room, Math.floor(universe), sequence);
     return { error: send(host, port, frames), then: now, sequence, pending: false };
   },
   display({ levels, sendTo: host }) {

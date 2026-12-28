@@ -6,10 +6,11 @@ use super::history::Way;
 use super::pull::{Draw, Grip, Scrub, Slide};
 use super::surface;
 use super::typing::Typist;
+use super::view::Leaf;
 use super::worker::EDIT_ACTION;
 use super::*;
 use super::{
-    display::{Display, Language},
+    display::{Display, Language, Paper},
     surface::Primitive,
 };
 use gpui::{ClipboardItem, KeyDownEvent};
@@ -20,6 +21,24 @@ use std::{
     ops::Range,
     rc::Rc,
 };
+
+impl Paper {
+    pub fn holds(self, text: &str, cx: &gpui::App) -> bool {
+        let font = gpui::font(crate::fonts::TEXT);
+        let mut wrapper = cx.text_system().line_wrapper(font, gpui::px(self.size));
+        let mut rows = 0;
+        for line in text.split('\n').take(self.rows + 1) {
+            let line = line.replace('\t', "  ");
+            let line = [gpui::LineFragment::text(&line)];
+            let room = gpui::px(self.width);
+            rows += 1 + wrapper
+                .wrap_line(&line, room, gpui::IndentAdjustment::SameIndent)
+                .take(self.rows)
+                .count();
+        }
+        rows <= self.rows
+    }
+}
 
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -50,6 +69,7 @@ pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
+    pub(super) paper: Option<Paper>,
     unit: Option<String>,
     near: Box<Near>,
     action: Option<String>,
@@ -78,9 +98,17 @@ impl Field {
             target,
             path,
             rules,
+            paper: None,
             unit: None,
             near: Box::default(),
             action: None,
+        }
+    }
+
+    pub(super) fn written(target: Target, paper: Paper) -> Self {
+        Self {
+            paper: Some(paper),
+            ..Self::new(target, String::new(), None)
         }
     }
 
@@ -200,6 +228,7 @@ pub struct Entry {
     pub(super) sweep: Option<Sweep>,
     pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) laid: Rc<RefCell<Option<Laid>>>,
+    pub(super) leaf: Option<Rc<RefCell<Leaf>>>,
     pub(super) turns: Turns,
 }
 
@@ -212,13 +241,13 @@ pub(super) struct Turns {
 
 pub(super) struct Sweep {
     pub from: Option<Selection>,
-    pub start: Pixels,
+    pub start: Pos,
     pub clicks: usize,
     pub beyond: Option<gpui::Task<()>>,
 }
 
 impl Sweep {
-    pub fn new(from: Option<Selection>, start: Pixels, clicks: usize) -> Self {
+    pub fn new(from: Option<Selection>, start: Pos, clicks: usize) -> Self {
         Self {
             from,
             start,
@@ -305,7 +334,10 @@ impl Entry {
     pub fn new(target: Input, text: String) -> Self {
         let mut buffer = Buffer::new(&text, Language::Text);
         buffer.select(0..text.len());
+        let paper = matches!(&target, Input::Field(field) if field.paper.is_some());
+        let leaf = paper.then(Leaf::on_card);
         Self {
+            leaf: leaf.map(|leaf| Rc::new(RefCell::new(leaf))),
             target,
             start: None,
             ahead: false,
@@ -386,37 +418,43 @@ impl Entry {
         }
     }
 
-    pub(super) fn place(&self, x: Pixels) -> Option<usize> {
-        let at = self.laid.borrow().as_ref()?.place(x);
+    pub(super) fn place(&self, at: Pos, word: bool) -> Option<usize> {
+        let place = match &self.leaf {
+            Some(leaf) => leaf.borrow_mut().hit(&self.buffer, at, word),
+            None => self.laid.borrow().as_ref()?.place(at.x),
+        };
         let text = &self.buffer.text;
-        (at <= text.len() && text.is_char_boundary(at)).then_some(at)
+        (place <= text.len() && text.is_char_boundary(place)).then_some(place)
     }
 
-    pub(super) fn press(&mut self, x: Pixels, clicks: usize, extend: bool) {
+    pub(super) fn press(&mut self, at: Pos, clicks: usize, extend: bool) {
         self.sweep = None;
-        let at = self.place(x);
-        let whole = clicks > 2 || clicks == 2 && self.target.numeric();
-        let Some(at) = at.filter(|_| !whole) else {
+        let place = self.place(at, clicks == 2);
+        let lines = self.leaf.is_some();
+        let whole = !lines && (clicks > 2 || clicks == 2 && self.target.numeric());
+        let Some(place) = place.filter(|_| !whole) else {
             return self.buffer.select(0..self.buffer.text.len());
         };
-        let mut unit = self.buffer.unit(at, clicks);
+        let mut unit = self.buffer.unit(place, clicks);
         if extend {
             unit.anchor = self.buffer.selection.anchor;
         }
         self.buffer.select(unit);
-        self.sweep = Some(Sweep::new(Some(unit), x, clicks));
+        self.sweep = Some(Sweep::new(Some(unit), at, clicks));
     }
 
-    pub(super) fn sweep(&mut self, x: Pixels) -> bool {
+    pub(super) fn sweep(&mut self, at: Pos) -> bool {
         let Some(sweep) = &self.sweep else {
             return false;
         };
         let from = match sweep.from {
-            None if (x - sweep.start).abs() < px(3.) => return false,
-            None => self.place(sweep.start).map(Selection::at),
+            None if (at.x - sweep.start.x).abs() < px(3.) => return false,
+            None => self.place(sweep.start, false).map(Selection::at),
             from => from,
         };
-        let (Some(from), Some(to), clicks) = (from, self.place(x), sweep.clicks) else {
+        let (Some(from), Some(to), clicks) =
+            (from, self.place(at, sweep.clicks == 2), sweep.clicks)
+        else {
             return false;
         };
         if let Some(sweep) = &mut self.sweep {
@@ -448,9 +486,11 @@ impl Entry {
             _ => &[],
         };
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        let text = text
-            .trim_matches('\n')
-            .replace(|c: char| c.is_control() && !signs.contains(&c), " ");
+        let text = match self.leaf {
+            Some(_) => &text,
+            None => text.trim_matches('\n'),
+        };
+        let text = text.replace(|c: char| c.is_control() && !signs.contains(&c), " ");
         let marked = self.buffer.marked.clone();
         if text.is_empty() && marked.is_none() {
             return Ok(());
@@ -881,6 +921,18 @@ impl Editor {
             {
                 found.push((Field::placed(node, edit), edit.text.clone()));
             }
+            if let Some(words) = &part.words
+                && !display.driven.contains_key(&words.binding)
+                && let Some(paper) = words.paper()
+                && let Some(spec) = self.worker.snapshot.interfaces.get(node)
+            {
+                let text = spec.written(&words.binding).and_then(Value::as_str);
+                let target = Target::new(node, &words.binding);
+                found.push((
+                    Field::written(target, paper),
+                    text.unwrap_or_default().into(),
+                ));
+            }
         };
         let card = self.layouts.get(self.holder(node));
         let doors = card.map_or(&[][..], |card| &card.doors);
@@ -898,7 +950,7 @@ impl Editor {
         display.error.is_none().then_some(found)
     }
 
-    pub(super) fn move_entry(&mut self, to: Move) {
+    pub(super) fn move_entry(&mut self, to: Move, cx: &gpui::App) {
         let Some(Entry {
             target: Input::Field(field),
             start,
@@ -911,7 +963,10 @@ impl Editor {
         if *ahead {
             return;
         }
-        let fields = self.fields(&field.target.node).unwrap_or_default();
+        let mut fields = self.fields(&field.target.node).unwrap_or_default();
+        fields.retain(|(own, text)| {
+            own == field || own.paper.is_none_or(|paper| paper.holds(text, cx))
+        });
         let first = start.as_ref().unwrap_or(field).clone();
         let above = |(other, _): &&(Field, String)| {
             other.target == first.target && other.near.below.as_ref() == Some(&first.path)
@@ -984,7 +1039,12 @@ impl Editor {
         }
     }
 
-    pub fn edit_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+    pub fn edit_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(entry) = &mut self.controls.entry else {
             return false;
         };
@@ -1004,6 +1064,32 @@ impl Editor {
         let word = stroke.modifiers.alt || stroke.modifiers.control;
         let buffer = &mut entry.buffer;
         let selected = !buffer.selection.empty();
+        if let Some(leaf) = entry.leaf.clone() {
+            let mut leaf = leaf.borrow_mut();
+            leaf.ensure_layout(buffer, window);
+            leaf.reveal = true;
+            match key {
+                "enter" | "return" if command => {
+                    drop(leaf);
+                    self.commit_entry();
+                    return true;
+                }
+                "enter" | "return" => buffer.newline(),
+                "up" | "down" | "pageup" | "pagedown" => {
+                    let (down, page) = (key.ends_with("down"), key.starts_with("page"));
+                    leaf.vertical(buffer, down, page, extend, window);
+                    return true;
+                }
+                "home" | "end" if !command => leaf.line_edge(buffer, key == "end", extend),
+                _ => leaf.preferred_x = None,
+            }
+            if matches!(key, "enter" | "return" | "home" | "end") {
+                leaf.preferred_x = None;
+                if !command {
+                    return true;
+                }
+            }
+        }
         match Transfer::of(stroke).filter(|_| selected || key != "delete") {
             None => {}
             Some(Transfer::Paste) => {
@@ -1031,7 +1117,9 @@ impl Editor {
             }
         }
         match key {
-            "enter" | "return" => self.move_entry(if extend { Move::Above } else { Move::Below }),
+            "enter" | "return" => {
+                self.move_entry(if extend { Move::Above } else { Move::Below }, cx);
+            }
             "escape" => self.leave_entry(),
             "home" => buffer.move_to(0, extend),
             "end" => buffer.move_to(buffer.text.len(), extend),
@@ -1057,14 +1145,21 @@ impl Typist for Editor {
             return;
         };
         self.controls.typed = Some(std::time::Instant::now());
+        if let Some(leaf) = &entry.leaf {
+            leaf.borrow_mut().reveal = true;
+        }
         if let Err(error) = entry.insert(text, put) {
             self.refuse(error);
         }
         cx.notify();
     }
 
-    fn caret(&mut self, _: Range<usize>) -> Option<Bounds<Pixels>> {
-        self.controls.entry.as_ref()?.caret.get()
+    fn caret(&mut self, range: Range<usize>) -> Option<Bounds<Pixels>> {
+        let entry = self.controls.entry.as_ref()?;
+        match &entry.leaf {
+            Some(leaf) => leaf.borrow().caret_bounds(&entry.buffer, range),
+            None => entry.caret.get(),
+        }
     }
 
     fn index(&mut self, _: Pos) -> Option<usize> {
@@ -1197,6 +1292,10 @@ mod tests {
         assert!(entry.buffer.dirty());
     }
 
+    fn along(x: f32) -> Pos {
+        Pos::new(px(x), px(0.))
+    }
+
     fn lay(entry: &Entry) {
         let ends = (0..=entry.buffer.text.len()).map(|at| (at, px(10. * at as f32)));
         entry.laid.replace(Some(Laid {
@@ -1212,9 +1311,9 @@ mod tests {
         let name = Input::Name(Target::new("group-1", ""));
         let mut entry = Entry::new(name, "one two three".into());
         lay(&entry);
-        entry.press(px(50.), 2, false);
+        entry.press(along(50.), 2, false);
         for (x, text) in [(52., "two"), (90., "two three"), (10., "one two")] {
-            entry.sweep(px(x));
+            entry.sweep(along(x));
             assert_eq!(entry.buffer.selected(), text);
         }
     }
@@ -1222,15 +1321,15 @@ mod tests {
     #[test]
     fn a_trembling_press_leaves_the_whole_value_selected() {
         let mut entry = Entry::new(number(), "12.5".into());
-        entry.sweep = Some(Sweep::new(None, px(10.), 1));
+        entry.sweep = Some(Sweep::new(None, along(10.), 1));
         lay(&entry);
         for x in [11., 8., 12.] {
-            entry.sweep(px(x));
+            entry.sweep(along(x));
             assert!(entry.selected());
         }
-        entry.sweep(px(30.));
+        entry.sweep(along(30.));
         assert_eq!(entry.buffer.selected(), "2.");
-        entry.sweep(px(11.));
+        entry.sweep(along(11.));
         assert!(entry.buffer.selection.empty());
     }
 

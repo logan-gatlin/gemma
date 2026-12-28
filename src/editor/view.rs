@@ -58,7 +58,7 @@ use super::{
     *,
 };
 use crate::{export, fonts};
-pub(super) use authoring::Authoring;
+pub(super) use authoring::{Authoring, Leaf};
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
@@ -1557,7 +1557,7 @@ impl Render for Editor {
                 if !this.canvas_focused(cx) && !this.has_opened() {
                     return;
                 }
-                if this.edit_key(e, cx)
+                if this.edit_key(e, window, cx)
                     || this.history_key(&e.keystroke, cx)
                     || this.canvas_key(&e.keystroke, window, cx)
                     || this.group_key(&e.keystroke, window.viewport_size())

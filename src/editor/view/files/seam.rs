@@ -361,14 +361,10 @@ impl Editor {
         if !self.choosing_files(errand, window, cx) {
             return false;
         }
-        let root = match errand {
-            Errand::Open | Errand::Save | Errand::Show => self
-                .file()
-                .map(Path::to_owned)
-                .or_else(|| tabs::opened(cx).last().cloned())
-                .unwrap_or_default(),
-            _ => self.worker.snapshot.project.root.clone(),
-        };
+        let file = self.file().map(Path::to_owned);
+        let file = file.or_else(|| tabs::opened(cx).last().cloned());
+        let file = file.unwrap_or_default();
+        let project = self.worker.snapshot.project.root.clone();
         if errand == Errand::Show {
             let Some(plan) = self.plan_parcel() else {
                 self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
@@ -385,8 +381,14 @@ impl Editor {
         };
         let last = self.film_length();
         let usual = wish.endings.first().map(|ending| format!("take.{ending}"));
-        let start = move |known| {
-            let mut start = Start::find(errand, &root, &current, known);
+        let root = project.clone();
+        let start = move |kind: &str, known| {
+            let ground = Ground {
+                file,
+                project: root,
+                known,
+            };
+            let mut start = Start::find(errand, kind, &current, &ground);
             if errand == Errand::Target && start.name.is_empty() {
                 start.name = usual.unwrap_or_default();
             }
@@ -400,8 +402,9 @@ impl Editor {
             start.vast = side > browser::SHOWN;
             start
         };
-        self.browser
-            .update(cx, |browser, cx| browser.begin(wish, start, window, cx));
+        self.browser.update(cx, |browser, cx| {
+            browser.begin(wish, project, start, window, cx);
+        });
         true
     }
 

@@ -45,20 +45,23 @@ pub fn typed(
 }
 
 pub fn trail(folder: &Path, home: Option<&Path>, most: usize) -> Vec<(String, PathBuf)> {
-    let home = home.filter(|home| folder.starts_with(home));
-    let mut parts: Vec<_> = folder
-        .ancestors()
-        .take_while(|path| home.is_none_or(|home| path.starts_with(home)))
-        .take(most)
-        .map(|path| {
-            let name = match path.file_name() {
-                _ if home == Some(path) => "Home".into(),
-                Some(name) => name.to_string_lossy().into_owned(),
-                None => path.display().to_string(),
-            };
-            (name, path.to_owned())
-        })
-        .collect();
+    let name = |path: &Path| match path.file_name() {
+        _ if home == Some(path) => "Home".into(),
+        Some(name) => name.to_string_lossy().into_owned(),
+        None if cfg!(unix) => "Computer".into(),
+        None => path.display().to_string(),
+    };
+    let inside = home.filter(|home| folder.starts_with(home));
+    let mut parts = vec![];
+    for path in folder.ancestors() {
+        parts.push((name(path), path.to_owned()));
+        if inside == Some(path) {
+            let top = path.ancestors().last().filter(|_| path == folder);
+            parts.extend(top.map(|top| (name(top), top.to_owned())));
+            break;
+        }
+    }
+    parts.truncate(most);
     parts.reverse();
     parts
 }

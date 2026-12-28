@@ -53,7 +53,15 @@ impl Draft {
                     if draft.can_edit() {
                         window.handle_input(&draft.focus, Typing(paint.clone()), cx);
                     }
-                    draft.surface.paint(draft, window, cx);
+                    let shown = Shown {
+                        buffer: &draft.buffer,
+                        matches: &draft.matches,
+                        fault: draft.error.as_ref().and_then(|error| error.offset),
+                        caret: draft.focus.is_focused(window)
+                            && draft.can_edit()
+                            && draft.cursor_visible,
+                    };
+                    draft.surface.paint(&shown, window, cx);
                     if draft.drag.is_some() {
                         let target = paint.downgrade();
                         window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
