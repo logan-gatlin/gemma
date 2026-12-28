@@ -1,4 +1,5 @@
 {
+  "source": "8181e8185f3745ba86353782ffb83975",
   "main": "merge",
   "description": "Recover highlights from two aligned exposures in linear light. For a longer bracket, merge the darkest pair first and connect the result to Dark",
   "tags": ["hdr", "bracket", "stops", "highlight recovery", "photography", "dynamic range"],

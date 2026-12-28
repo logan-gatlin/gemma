@@ -1,7 +1,7 @@
 mod inputs;
 
 use super::{
-    book::Claim,
+    book::{Book, Claim, Handoff},
     clock::Offset,
     direct::{Company, Mesh},
     key::Key,
@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 type Wake = Box<dyn Fn() + Send>;
@@ -37,13 +37,17 @@ pub struct State {
     pub own: BTreeSet<String>,
     pub returned: Memories,
     pub receipt: Option<(String, u64)>,
-    pub staging: bool,
+    pub returning: Option<Return>,
+    pub handoff: Handoff,
+    pub keeper: Option<u64>,
+    pub project: String,
+    pub failed: Option<String>,
+    pub sound_delays: BTreeMap<String, u32>,
     pub owners: Owners,
     pub traffic: BTreeMap<u64, BTreeSet<(String, String)>>,
     pub sending: BTreeMap<String, (String, Vec<String>)>,
     pub revision: u64,
     pub downstream: BTreeMap<String, BTreeMap<String, u8>>,
-    serial: u64,
     withdrawn: BTreeSet<String>,
     regrouped: bool,
     ports: Vec<Arc<Port>>,
@@ -56,6 +60,13 @@ pub struct State {
     pub renews: bool,
     woken: bool,
     wake: Option<Wake>,
+}
+
+pub struct Return {
+    pub port: Arc<Port>,
+    pub number: u64,
+    pub stepped: bool,
+    pub since: Instant,
 }
 
 #[derive(Default)]
@@ -149,15 +160,10 @@ impl State {
             return None;
         }
         let generation = *self.owners.get(&owner)?;
-        self.serial = if self.serial == 0 {
-            fresh(0)
-        } else {
-            self.serial + 1
-        };
         Some(Origin {
             owner,
             generation,
-            order: self.serial,
+            order: number().ok()?,
             waited: 0,
             clear,
         })
@@ -211,6 +217,82 @@ impl Ferry {
 
     pub fn replan(&self) {
         self.regroup(&mut self.state());
+    }
+
+    pub fn select(&self, project: String, handoff: Handoff, keeper: Option<u64>) {
+        let mut state = self.state();
+        if let Some(prior) = state.returning.take() {
+            prior.port.release.ring();
+            state.returned.clear();
+        }
+        state.project = project;
+        state.handoff = handoff;
+        state.keeper = keeper;
+        state.failed = None;
+    }
+
+    pub fn started(
+        &self,
+        port: Option<(&Port, u64)>,
+        screens: BTreeSet<String>,
+    ) -> Result<(), String> {
+        let mut state = self.state();
+        if !state.handoff.pending() {
+            return Ok(());
+        }
+        let to = state.handoff.to;
+        match port {
+            Some((port, ticket))
+                if to.is_some()
+                    && state.homes.get("").is_some_and(|p| p.id == port.id)
+                    && port.ticket() == ticket => {}
+            None if to.is_none()
+                && state.own.contains("")
+                && state.returning.as_ref().is_some_and(|r| r.stepped)
+                && state.handoff.screens.is_subset(&screens) => {}
+            _ => return Ok(()),
+        }
+        let mut confirmed = None;
+        Book::change(|book| {
+            if let Some(next) = book.handoffs.get_mut(&state.project)
+                && next.confirm(state.handoff.number, to)
+            {
+                next.screens = screens;
+                confirmed = Some(next.clone());
+            }
+        })?;
+        let Some(home) = confirmed else {
+            return Err("The show has moved again.".into());
+        };
+        state.handoff = home;
+        state.keeper = port.map(|(p, _)| p.id);
+        for port in &state.ports {
+            port.release.ring();
+        }
+        self.regroup(&mut state);
+        Ok(())
+    }
+
+    pub fn returning(&self) -> Option<BTreeSet<String>> {
+        if !self.busy() {
+            return None;
+        }
+        let state = self.state();
+        (state.handoff.to.is_none() && state.handoff.pending() && state.returning.is_some())
+            .then(|| state.handoff.screens.clone())
+    }
+
+    pub fn stepped(&self) {
+        if !self.busy() {
+            return;
+        }
+        let mut state = self.state();
+        if !state.regrouped
+            && state.own.contains("")
+            && let Some(back) = &mut state.returning
+        {
+            back.stepped = true;
+        }
     }
 
     pub fn assign(&self, homes: BTreeMap<String, Arc<Port>>, ports: Vec<Arc<Port>>) {
@@ -284,7 +366,16 @@ impl Ferry {
                 port.run(Claim::default());
             }
             let previous = port.claim();
-            if !work.covers(&previous) {
+            if previous.groups.contains("") && work.groups.contains("") {
+                held.extend(previous.groups.difference(&work.groups).cloned());
+            } else if !work.covers(&previous)
+                && !state
+                    .returning
+                    .as_ref()
+                    .is_some_and(|r| r.port.id == port.id)
+                && (!previous.groups.contains("")
+                    || state.keeper == Some(port.id) && !state.handoff.staging())
+            {
                 held.extend(previous.groups.difference(&work.groups).cloned());
                 for node in previous.nodes.difference(&work.nodes) {
                     if live.interfaces().contains_key(node) {
@@ -301,12 +392,14 @@ impl Ferry {
             work.nodes
                 .retain(|id| work.groups.contains(routes.owner(id)));
             let prior = port.planned();
-            let delay = state.staging && work.groups.contains("") && !prior.groups.contains("");
+            let delay =
+                state.handoff.staging() && work.groups.contains("") && !prior.groups.contains("");
             for group in &work.groups {
-                if delay && !prior.groups.contains(group) {
-                    all.remove(group);
-                } else {
+                if !delay || prior.groups.contains(group) {
                     state.routes.insert(group.clone(), port.clone());
+                }
+                if state.handoff.staging() && state.keeper.is_none() && work.groups.contains("") {
+                    all.remove(group);
                 }
             }
             port.run(work);
@@ -318,7 +411,7 @@ impl Ferry {
                 continue;
             }
             let port = state.routes.get(group).map(|p| p.id);
-            if port.is_none() {
+            if !all.contains(group) {
                 local.insert(group.to_owned());
             }
             let same = previous.get(group).map(|p| p.id) == port;
@@ -330,15 +423,12 @@ impl Ferry {
                 .unwrap_or_else(generation);
             owners.insert(group.to_owned(), generation);
         }
-        if state.routes.contains_key("") {
-            state.staging = false;
-        }
         let active: BTreeSet<_> = state.routes.values().map(|port| port.id).collect();
         state.company.retain(|port, _| active.contains(port));
         state.traffic.retain(|port, _| active.contains(port));
         state.own = local;
         state.install(owners);
-        if state.homes.is_empty() && held.is_empty() {
+        if state.homes.is_empty() && held.is_empty() && state.returning.is_none() {
             self.0.busy.store(false, Ordering::Relaxed);
             (state.run, state.beat) = (0, None);
         }
@@ -352,8 +442,9 @@ impl Ferry {
         let _moving = self.0.moving.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(memories) = port.cancel() {
             let mut state = self.state();
-            state.returned.extend(memories);
-            state.staging = state.homes.contains_key("") && !port.claim().groups.contains("");
+            if !state.handoff.staging() {
+                state.returned.extend(memories);
+            }
             self.regroup(&mut state);
         }
     }
@@ -361,14 +452,24 @@ impl Ferry {
     pub fn divide(&self, graph: &Graph, live: &mut LiveGraph) -> Result<bool, Error> {
         let _moving = self.0.moving.lock().unwrap_or_else(PoisonError::into_inner);
         let share = self.plan(graph, live);
-        let (root, mut returned, receipt) = {
+        let (root, staging, mut returned, receipt) = {
             let mut state = self.state();
             if state.follows {
                 drop(state);
                 return live.share(share, graph);
             }
+            let mut root = state.routes.get("").cloned();
+            if state.handoff.staging()
+                && let Some(keeper) = state.keeper
+                && state.returning.is_none()
+                && let Some(old) = state.ports.iter().find(|port| port.id == keeper)
+            {
+                old.release.ring();
+                root = None;
+            }
             (
-                state.routes.get("").cloned(),
+                root,
+                state.handoff.staging(),
                 std::mem::take(&mut state.returned),
                 state.receipt.take(),
             )
@@ -383,9 +484,11 @@ impl Ferry {
                 .filter(|id| live.runs(id))
                 .cloned()
                 .collect::<BTreeSet<_>>();
-            if !moved.is_empty() {
+            if !moved.is_empty() && (!staging || port.waiting()) {
                 memories = live.memories(&moved)?;
-                live.pass_notes(&memories)?;
+                if !staging {
+                    live.pass_notes(&memories)?;
+                }
             }
             for id in claim.nodes {
                 if let Some(memory) = returned.remove(&id) {
@@ -394,7 +497,9 @@ impl Ferry {
             }
         }
         let moved = live.share(share, graph)?;
-        if let Some(port) = root {
+        if let Some(port) = root
+            && (port.waiting() || !moved)
+        {
             port.save(memories);
         }
         returned.retain(|node, _| live.runs(node));
@@ -493,6 +598,9 @@ impl Ferry {
             return;
         }
         let gifts = live.gifts();
+        if let Some(delays) = live.sound_delays.take() {
+            self.state().sound_delays = delays;
+        }
         if gifts.is_empty() {
             return;
         }
@@ -501,7 +609,7 @@ impl Ferry {
         }
         let mut state = self.state();
         if !state.follows && state.run == 0 {
-            state.run = fresh(0);
+            state.run = generation();
         }
         let gifts = gifts
             .into_iter()
@@ -561,17 +669,17 @@ impl Ferry {
         state.nudge();
     }
 
-    pub fn arrive(&self, port: u64, run: u64, items: &[Item]) -> bool {
+    pub fn arrive(&self, port: u64, run: u64, items: &[Item]) {
         let mut state = self.state();
         let direct = !state.known(port);
         if run < state.run || (run != state.run && (direct || !state.follows)) {
-            return true;
+            return;
         }
         let Some(source) = (!direct)
             .then_some(None)
             .or_else(|| state.mesh.sender(port, run).map(Some))
         else {
-            return true;
+            return;
         };
         let mut accepted = Vec::new();
         let mut forward = Vec::new();
@@ -599,7 +707,7 @@ impl Ferry {
         }
         let ahead = run > state.run;
         if ahead && run < state.ahead {
-            return true;
+            return;
         }
         if ahead && run > state.ahead {
             state.ahead = run;
@@ -607,22 +715,16 @@ impl Ferry {
         }
         let sounds = items.first().is_some_and(|item| item.heard);
         let batches = Self::batches(&state, Some(port), &forward);
-        if sounds && batches.iter().any(|(port, batch)| !port.room(run, batch)) {
-            return false;
-        }
         let wake = !accepted.is_empty();
         let queue = if ahead {
             &mut state.early
         } else {
             &mut state.inputs
         };
-        if !queue.accept(accepted) {
-            if sounds {
-                return false;
-            }
-            if let Some(port) = state.homes.values().find(|p| p.id == port) {
-                port.choke();
-            }
+        if !queue.accept(accepted)
+            && let Some(port) = state.homes.values().find(|p| p.id == port)
+        {
+            port.choke();
         }
         if direct && sounds {
             state.mesh.received(port, items.len());
@@ -640,7 +742,6 @@ impl Ferry {
         if wake {
             state.nudge();
         }
-        true
     }
 
     pub fn stamp(&self) -> Option<i64> {
@@ -662,7 +763,7 @@ impl Ferry {
             return;
         }
         if state.run == 0 {
-            state.run = fresh(0);
+            state.run = generation();
         }
         let beat = Beat {
             run: state.run,
@@ -684,7 +785,7 @@ impl Ferry {
         if state.follows {
             return;
         }
-        state.run = fresh(state.run);
+        state.run = generation().max(state.run + 1);
         state.beat = None;
         state.inputs = Inputs::default();
     }
@@ -811,16 +912,26 @@ impl Ferry {
     }
 }
 
-fn fresh(last: u64) -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let now = now.map_or(0, |now| now.as_micros() as u64);
-    now.max(last + 1)
+pub fn number() -> Result<u64, String> {
+    static NUMBERS: Mutex<std::ops::Range<u64>> = Mutex::new(0..0);
+    let mut numbers = NUMBERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(next) = numbers.next() {
+        return Ok(next);
+    }
+    let mut start = 0;
+    Book::change(|book| {
+        start = book.high + 1;
+        book.high += 1 << 30;
+    })?;
+    *numbers = start + 1..start + (1 << 30);
+    Ok(start)
 }
 
 pub fn generation() -> u64 {
-    static NEXT: std::sync::LazyLock<std::sync::atomic::AtomicU64> =
-        std::sync::LazyLock::new(|| std::sync::atomic::AtomicU64::new(fresh(0)));
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    number().unwrap_or_else(|error| {
+        eprintln!("{error}");
+        0
+    })
 }
 
 #[cfg(test)]

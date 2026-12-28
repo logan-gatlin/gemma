@@ -43,7 +43,7 @@ export default (api: Surroundings) => {
   const published = (key: string) => is(key) || key.startsWith("page:");
   const tableFor = (name: string) => local && published(name) ? local.current : live;
 
-  function begin(id: string, clock: Clock, members: ReadonlyMap<string, Step>) {
+  function begin(id: string, clock: Clock, members: ReadonlyMap<string, Step>, now?: number) {
     const intake = new Map(live.entries().filter(([key]) => published(key)));
     const retry = new Set<string>(), received = new Map<string, unknown>();
     for (const [key, reader] of streams) if (reader.id === id) {
@@ -53,7 +53,7 @@ export default (api: Surroundings) => {
         continue;
       }
       if (stream.pending) retry.add(spot[0]);
-      received.set(key, stream.read(voice?.value ?? null, api.clocks, clock));
+      received.set(key, stream.read(voice?.value ?? null, api.clocks, clock, now));
     }
     lanes.set(id, { id, clock, members, intake, current: new Map(intake), received, offered: new Map() });
     return retry;
@@ -112,7 +112,7 @@ export default (api: Surroundings) => {
     return sent;
   }
 
-  function receive(owner: string, name: string, packet: Broadcast | null, current: boolean, sound: boolean) {
+  function receive(owner: string, name: string, packet: Broadcast | null, current: boolean, sound: boolean, at?: number) {
     const key = "remote:" + owner, voices = new Map(live.get(name));
     if (packet) {
       const { node, value, since } = packet, previous = voices.get(key);
@@ -120,7 +120,7 @@ export default (api: Surroundings) => {
         voices.set(key, { owner, since, spot: [node], start: 0, value, stamp: JSON.stringify([++serial, node]) });
       }
       if (sound && top(voices) === voices.get(key)) {
-        for (const reader of streams.values()) if (reader.name === name) reader.stream.take(value);
+        for (const reader of streams.values()) if (reader.name === name) reader.stream.take(value, at);
       }
     } else voices.delete(key);
     if (current) {
@@ -630,6 +630,12 @@ export default (api: Surroundings) => {
   return {
     begin, within, finish, subscriptions, broadcasts, receive, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
     released,
+    delays(measure: (from: string, to: string, stream: Stream) => void) {
+      for (const { id, name, stream } of streams.values()) if (stream.presented !== undefined) {
+        const voice = top(live.get(name));
+        if (voice) measure(voice.owner, id, stream);
+      }
+    },
     pending: (id: string) => streams.values().some(reader => reader.id === id && reader.stream.pending),
     fault: (id: string) => streams.values().find(reader => reader.spot[0] === id && reader.stream.fault)?.stream.fault,
     forget(gone: (spot: Spot, name: string) => boolean) {

@@ -1,4 +1,5 @@
 {
+  "source": "3a9f617e19ef4c29a3af778a98e378d9",
   "main": "dot-product",
   "description": "How far two vectors point the same way: their numbers multiplied in pairs and added up",
   "tags": ["scalar product", "projection", "inner product", "vector", "angle", "between directions", "cosine", "similarity", "facing"],

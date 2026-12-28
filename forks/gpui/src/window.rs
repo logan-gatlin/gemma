@@ -5709,11 +5709,6 @@ impl Window {
         let mask = self.snapped_content_mask().bounds;
         let place = |at: Point<Pixels>| at.map(|v| v * scale) + corner;
         let reach = Bounds::from_corners(place(reach.origin), place(reach.bottom_right()));
-        let bounds = reach.scale(scale_factor).dilate(ScaledPixels(1.));
-        let bounds = bounds.intersect(&mask);
-        if bounds.is_empty() {
-            return None;
-        }
         let corner = corner.map(|v| v.0 * scale_factor);
         let whole = corner.map(f32::floor);
         let scale = scale * scale_factor;
@@ -5745,12 +5740,22 @@ impl Window {
                 });
                 (cut, letters)
             });
+        let mut bounds = reach.scale(scale_factor);
+        if let Some(mut ink) = cut.ink {
+            ink.origin += corner.map(ScaledPixels);
+            bounds = bounds.union(&ink);
+        }
+        let bounds = bounds.dilate(ScaledPixels(1.)).intersect(&mask);
+        if bounds.is_empty() {
+            return None;
+        }
         self.next_frame.scene.claim(Claim {
             bounds,
             depth: cut.depth,
             max_kind: PrimitiveKind::NativeView,
             max_shared_kind: PrimitiveKind::Shadow,
             parts: Parts::Stack(PlacedStack {
+                bounds,
                 stack: stack.clone(),
                 cut: cut.clone(),
                 letters,

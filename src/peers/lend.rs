@@ -9,6 +9,7 @@ use super::{
     lead::within,
     pair::{Guard, Meeting, Side, spoken},
     pump::Port,
+    watch::{self, Station, Visit},
     wire::{
         Beat, Memories, Owners, Refusal, Report, Version, Word, build, greeting, hear, name, plain,
         say, stamp,
@@ -90,10 +91,11 @@ struct Applying {
 #[derive(Default)]
 struct Exchange {
     applying: Option<Applying>,
-    stop: Option<u64>,
+    stop: Option<(u64, watch::Route)>,
 }
 
 struct Shared {
+    station: Arc<Station>,
     endpoint: Endpoint,
     own: &'static Own,
     name: String,
@@ -144,6 +146,7 @@ impl Lender {
         let endpoint = Endpoint::server(answers, on).map_err(taken)?;
         let on = endpoint.local_addr().map_err(taken)?;
         let lender = Self(Arc::new(Shared {
+            station: Default::default(),
             endpoint: endpoint.clone(),
             own,
             name: name(),
@@ -156,6 +159,12 @@ impl Lender {
             report: Mutex::default(),
             tell: Box::new(tell),
         }));
+        let weak = Arc::downgrade(&lender.0);
+        lender.0.station.bind(move |order| {
+            if let Some(shared) = weak.upgrade() {
+                (shared.tell)(order)
+            }
+        });
         if let Err(error) = lender.resume() {
             (lender.0.tell)(Order::Fault(format!(
                 "The show could not be restored. {error}"
@@ -232,6 +241,7 @@ impl Lender {
         }
         let Word::Hello {
             build: theirs,
+            watch,
             name,
             project,
             title,
@@ -241,7 +251,51 @@ impl Lender {
             return None;
         };
         let name = plain(&name);
-        if theirs != build() {
+        if let Some(visit) = watch {
+            let mut says = says;
+            if let Some(message) = super::wire::other_build(&theirs) {
+                return watch::stop(&mut says, message).await;
+            }
+            return match visit {
+                Visit::Cards => {
+                    watch::cards(&self.0.station, says, hears, || {
+                        let allowed = lock(&self.0.lease)
+                            .as_ref()
+                            .is_some_and(|lease| !lease.ending && lease.key == key);
+                        allowed && guests().contains_key(&key)
+                            || self
+                                .0
+                                .ferry
+                                .parts()
+                                .get("")
+                                .is_some_and(|(owner, _)| *owner == key)
+                    })
+                    .await
+                }
+                Visit::Show(id) => {
+                    if !self.groups().contains("") || !self.0.ferry.state().keep {
+                        let why = match (id, self.0.station.latest()) {
+                            (Some(id), Some(show)) if show.invite.id == id => watch::IDLE,
+                            (Some(_), _) => watch::ENDED,
+                            _ => "This computer is not sharing a show.",
+                        };
+                        return self.0.station.redirect(&mut says, key, id, why).await;
+                    }
+                    let lender = self.clone();
+                    let tell = Arc::new(move || {
+                        let names = lender.0.station.names();
+                        lender.report(|r| r.watching = names);
+                    });
+                    let source = watch::Source {
+                        station: self.0.station.clone(),
+                        ferry: self.0.ferry.clone(),
+                        tell,
+                    };
+                    source.serve(&line, says, hears, key, id).await
+                }
+            };
+        }
+        if super::wire::other_build(&theirs).is_some() {
             refuse(&line, says, Refusal::Build(build().into())).await;
         } else if let Some(seal) = meets {
             self.meet(&line, key, &name, seal, says, hears).await;
@@ -401,6 +455,7 @@ impl Lender {
             pending
         };
         let _ = pending.recv().await;
+        self.0.station.set(None);
         self.0.ferry.leave();
         if let Err(error) = lock(&self.0.depot).retain(None) {
             (self.0.tell)(Order::Fault(format!(
@@ -409,6 +464,30 @@ impl Lender {
         }
         *lock(&self.0.lease) = None;
         true
+    }
+
+    async fn mirror(&self, line: &Connection, key: Key) -> Option<()> {
+        let (mut send, mut read) = line.open_bi().await.ok()?;
+        let invite = self.0.station.latest().map(|s| s.invite.clone());
+        say(&mut send, &invite).await?;
+        while let Some(next) =
+            super::wire::read::<Option<Arc<watch::Show>>>(&mut read, 16 << 20).await
+        {
+            if !guests().contains_key(&key) {
+                return None;
+            }
+            let revision = next.as_ref().map_or(0, |s| s.revision);
+            if self.groups().contains("") {
+                self.0.station.set(next);
+                if !self.checkpoint() {
+                    return None;
+                }
+                say(&mut send, &revision).await?;
+            } else {
+                say(&mut send, &0u64).await?;
+            }
+        }
+        Some(())
     }
 
     async fn work(
@@ -451,13 +530,17 @@ impl Lender {
                     .await;
                 false
             };
+            let mirror = async {
+                self.mirror(&line, key).await;
+                future::pending().await
+            };
             let cards = async {
                 super::cards::send(&line, |order| (self.0.tell)(order)).await;
                 future::pending().await
             };
             future::or(
                 future::or(talks, hears),
-                future::or(asks, future::or(pumps, cards)),
+                future::or(asks, future::or(pumps, future::or(cards, mirror))),
             )
             .await
         } else {
@@ -472,8 +555,9 @@ impl Lender {
                 .ferry
                 .introduce(&self.0.endpoint, self.0.own, [0; 32], vec![]);
         }
-        if ended && let Some(number) = exchange.stop {
-            match self.returned(number).await {
+        if ended && let Some((number, route)) = exchange.stop {
+            self.0.station.retire(route);
+            match self.returned(number, true).await {
                 Ok((path, receipt)) if self.end(Some(line.stable_id()), false).await => {
                     let _ = say(&mut says, &Word::Ended(receipt.number, receipt.memories)).await;
                     if matches!(within(PATIENCE,hear(&mut hears)).await,Some(Some(Word::Received(id))) if id == number)
@@ -510,12 +594,17 @@ impl Lender {
                 *current = None;
             } else {
                 lease.line = None;
+                self.0.station.control(None);
                 (self.0.tell)(Order::Lost(name));
             }
         }
     }
 
-    async fn returned(&self, number: u64) -> Result<(PathBuf, restart::Receipt), String> {
+    async fn returned(
+        &self,
+        number: u64,
+        stop: bool,
+    ) -> Result<(PathBuf, restart::Receipt), String> {
         let (path, current) = {
             let lease = lock(&self.0.lease);
             let lease = lease.as_ref().ok_or("The lease has ended.")?;
@@ -531,7 +620,9 @@ impl Lender {
                 number,
                 memories: None,
             };
-            receipt.save(path.clone()).map_err(|e| e.to_string())?;
+            if stop {
+                receipt.save(path.clone()).map_err(|e| e.to_string())?;
+            }
             return Ok((path, receipt));
         }
         let (done, pending) = bounded(1);
@@ -553,12 +644,14 @@ impl Lender {
                     number,
                     memories: Some(memories),
                 };
-                receipt.save(file).map_err(|e| e.to_string())?;
-                let _ = live.pass_notes(receipt.memories.as_ref().unwrap());
+                if stop {
+                    receipt.save(file).map_err(|e| e.to_string())?;
+                    let _ = live.pass_notes(receipt.memories.as_ref().unwrap());
+                }
                 Ok(receipt)
             };
             let result = freeze();
-            let over = result.is_ok();
+            let over = stop && result.is_ok();
             let _ = done.try_send(result);
             over
         })));
@@ -624,6 +717,7 @@ impl Lender {
                 if state.keep {
                     report.kept = state.mesh.ready();
                 }
+                report.sound_delays.clone_from(&state.sound_delays);
                 report.traffic = state
                     .sending
                     .values()
@@ -684,8 +778,15 @@ impl Lender {
                     }
                     self.answer(words, Word::Applied(number));
                 }
-                Some(Word::Stop(number)) => {
-                    exchange.stop = Some(number);
+                Some(Word::Recall(number)) => {
+                    let answer = match self.returned(number, false).await {
+                        Ok((_, receipt)) => Word::Snapshot(number, receipt.memories),
+                        Err(error) => Word::Failed(error),
+                    };
+                    self.answer(words, answer);
+                }
+                Some(Word::Stop(number, route)) => {
+                    exchange.stop = Some((number, route));
                     return true;
                 }
                 Some(Word::Graph {
@@ -826,6 +927,9 @@ impl Lender {
                             return false;
                         };
                         lease.title = plain(&title);
+                        if !groups.contains("") {
+                            self.0.station.set(None)
+                        }
                         let anew = std::mem::replace(&mut lease.fresh, false) || changed || reopen;
                         {
                             let mut state = self.0.ferry.state();

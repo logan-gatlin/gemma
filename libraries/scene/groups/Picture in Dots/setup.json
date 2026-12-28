@@ -1,4 +1,5 @@
 {
+  "source": "d289de7510ed4b6aa305b9f29132afae",
   "main": "dots",
   "description": "Turn a picture into dots, each in the color it covers and larger where the picture is brighter",
   "tags": [

@@ -144,8 +144,14 @@ impl Document {
         self.keep_wired(node, id, &graph.connections)?;
         let canvas = self.routes().home(id).map(str::to_owned);
         let seat = Some((main, id));
-        let (graph, ids, next_id) =
-            self.merge(graph, clip, seat, canvas.as_deref(), vec![], false)?;
+        let (graph, ids, next_id) = self.merge(
+            graph,
+            clip,
+            seat,
+            canvas.as_deref(),
+            vec![],
+            super::clipboard::Transfer::Bring,
+        )?;
         self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)

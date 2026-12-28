@@ -46,6 +46,7 @@ pub enum Form {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sheet {
+    pub source: Option<String>,
     pub main: Option<String>,
     pub description: Option<String>,
     pub tags: Vec<String>,
@@ -85,6 +86,12 @@ pub struct View {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, remote = "Self", expecting = "an object")]
 struct Page {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    source: Option<String>,
     #[serde(
         default,
         deserialize_with = "there",
@@ -195,6 +202,8 @@ pub struct Item {
     pub independent: Option<bool>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
+    pub origin: Option<std::sync::Arc<super::GroupOrigin>>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub variants: Option<std::sync::Arc<Variants>>,
 }
@@ -520,6 +529,7 @@ impl Opening {
                 ("paper", !grouped && item.paper.is_some()),
                 ("independent", !grouped && item.independent.is_some()),
                 ("identity", !grouped && item.identity.is_some()),
+                ("origin", !grouped && item.origin.is_some()),
                 ("variants", !grouped && item.variants.is_some()),
             ] {
                 if stray {
@@ -598,6 +608,7 @@ impl Opening {
                     paper: item.paper.unwrap_or_default(),
                     independent: item.independent.unwrap_or_default(),
                     identity: item.identity,
+                    origin: item.origin,
                     variants: item.variants,
                     name: item.name.unwrap_or_else(|| id.clone()),
                     members: vec![],
@@ -731,6 +742,7 @@ impl Page {
     fn open(self, form: Form) -> Result<Sheet, Flaw> {
         let ticks = self.ticks.unwrap_or(DEFAULT_TICKS);
         for (word, foreign) in [
+            ("source", self.source.is_some() && form != Form::Setup),
             ("main", self.main.is_some() && form == Form::Project),
             (
                 "description",
@@ -787,6 +799,7 @@ impl Page {
         let channels = channels.map(|(name, channel)| Channel { name, ..channel });
         let mut opening = Opening {
             sheet: Sheet {
+                source: self.source,
                 main: self.main,
                 description: self.description,
                 tags: self.tags.unwrap_or_default(),
@@ -849,6 +862,7 @@ impl Sheet {
 
     fn page(&self) -> Page {
         Page {
+            source: self.source.clone(),
             main: self.main.clone(),
             description: self.description.clone(),
             tags: Some(self.tags.clone()).filter(|tags| !tags.is_empty()),
@@ -946,6 +960,7 @@ impl Sheet {
                     item.paper = (group.paper != 0).then_some(group.paper);
                     item.independent = group.independent.then_some(true);
                     item.identity.clone_from(&group.identity);
+                    item.origin.clone_from(&group.origin);
                     item.variants.clone_from(&group.variants);
                     item.inputs = ports(&group.inputs, &mut inputs);
                     let leaving = ports(&group.outputs, &mut leaving);

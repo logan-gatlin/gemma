@@ -57,7 +57,7 @@ impl Start {
         let home = dirs::home_dir().unwrap_or("/".into());
         let root = match errand {
             Errand::Package => &home,
-            Errand::Open | Errand::Save | Errand::Show => &ground.file,
+            Errand::Open | Errand::Compare | Errand::Save | Errand::Show => &ground.file,
             _ => &ground.project,
         };
         let projects = home::folder();
@@ -69,6 +69,7 @@ impl Start {
         let basename = field && !current.is_empty() && path.parent() == Some(root);
         let near = match errand {
             Errand::Open => projects::around(root, projects.as_deref()),
+            Errand::Compare => projects::around(root, None),
             Errand::Save => path.parent(),
             _ if current.is_empty() => None,
             Errand::Folder => Some(path.as_path()),
@@ -94,7 +95,9 @@ impl Start {
             .chain(known.clone())
             .chain(begin.into_iter().chain(gets).map(PathBuf::as_path));
         let own = match errand {
-            Errand::Open | Errand::Save => projects.map(|p| Place::named("Projects", p)),
+            Errand::Open | Errand::Compare | Errand::Save => {
+                projects.map(|p| Place::named("Projects", p))
+            }
             _ => Some(Place::named("Project", ground.project.clone())),
         };
         let mut shelf: Vec<_> = own.into_iter().collect();
@@ -142,7 +145,7 @@ impl Start {
             .map(|p| Place::new(p.to_owned()))
             .collect();
         let name = match errand {
-            Errand::Open | Errand::Folder => String::new(),
+            Errand::Open | Errand::Compare | Errand::Folder => String::new(),
             Errand::Save => names::name(&path),
             Errand::Page => current.to_lowercase().replace([' ', '/'], "-"),
             Errand::Show => errand.free(folder, &projects::title(root)),

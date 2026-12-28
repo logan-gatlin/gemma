@@ -186,12 +186,14 @@ struct Slip {
     name: String,
     accent: u32,
     result: Option<Line>,
+    icon: Option<Arc<gpui::RenderImage>>,
     nested: Option<Box<Envelope>>,
 }
 
 #[derive(Clone)]
 #[cfg_attr(test, derive(Default))]
 pub(in crate::editor) struct Envelope {
+    pub(super) comparing: bool,
     paper: u32,
     height: f32,
     name: String,
@@ -202,10 +204,10 @@ pub(in crate::editor) struct Envelope {
 
 impl Editor {
     pub(in crate::editor) fn envelope(&self, group: &NodeGroup) -> Envelope {
-        self.fill_envelope(group, 0)
+        self.fill_envelope(group, 0, false)
     }
 
-    fn fill_envelope(&self, group: &NodeGroup, depth: usize) -> Envelope {
+    pub(super) fn fill_envelope(&self, group: &NodeGroup, depth: usize, still: bool) -> Envelope {
         let snapshot = &self.worker.snapshot;
         let mut slips = vec![];
         if depth < 2 {
@@ -229,8 +231,13 @@ impl Editor {
                         })
                         .cloned()
                 });
-                let nested = nested.map(|group| Box::new(self.fill_envelope(group, depth + 1)));
+                let nested =
+                    nested.map(|group| Box::new(self.fill_envelope(group, depth + 1, still)));
+                let icon = kind
+                    .filter(|_| still && result.is_none())
+                    .and_then(|kind| radio::badge(&kind.metadata.icon, BLUE));
                 slips.push(Slip {
+                    icon,
                     name,
                     accent,
                     result,
@@ -243,6 +250,7 @@ impl Editor {
             .get(&group.id)
             .map_or(250., |card| card.bounds.size.height.into());
         Envelope {
+            comparing: false,
             paper: palette::paper(group.paper),
             height: if depth == 1 { 223. } else { height },
             name: group.name.clone(),
@@ -377,6 +385,11 @@ impl Slip {
             1.2,
             rgb(blend(self.accent, BLUE, 0.52)),
         );
+        if let Some(icon) = &self.icon {
+            let side = px(32. * plane.scale);
+            let center = plane.at(12. + width * 0.5, 50.);
+            pen.image(Bounds::centered_at(center, size(side, side)), icon.clone());
+        }
         if self.plot() {
             let grid = plane.child(12., 33., 1., 0.);
             let rows = (0..=3).map(|i| {
@@ -697,6 +710,11 @@ struct Fold {
 }
 
 impl Fold {
+    fn back(self) -> Bounds<Pixels> {
+        let at = self.plane().at(W * 0.5, self.high() - 9.);
+        Bounds::centered_at(at, size(px(92.), px(44.)))
+    }
+
     fn plane(self) -> Plane {
         Plane {
             origin: self.area.origin,
@@ -994,7 +1012,8 @@ impl Editor {
         } else {
             None
         };
-        let unfolded = (fold.open >= 0.7).then(|| fold.cover(self.fill_envelope(group, 2), 1.));
+        let unfolded =
+            (fold.open >= 0.7).then(|| fold.cover(self.fill_envelope(group, 2, false), 1.));
         let (id, name, color) = (
             group.id.clone(),
             group.name.clone(),
@@ -1011,6 +1030,13 @@ impl Editor {
                 .children(unfolded)
                 .children(outside),
         )
+    }
+
+    pub(super) fn back_at(&self, at: Pos) -> bool {
+        self.open_group()
+            .and_then(|id| self.worker.snapshot.graph.group(id))
+            .and_then(|g| self.fold_at(g))
+            .is_some_and(|f| f.back().contains(&at))
     }
 
     pub(super) fn folded_over(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -1046,8 +1072,7 @@ impl Editor {
                 }
                 layers.extend(ports);
             }
-            let at = fold.plane().at(W * 0.5, fold.high() - 9.);
-            let hit = Bounds::centered_at(at, size(px(92.), px(44.)));
+            let hit = fold.back();
             let back = cards::place(div(), hit).cursor_pointer().on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {

@@ -3,6 +3,7 @@ mod cable;
 mod carry;
 mod catalog;
 mod clipboard;
+mod compare;
 mod controls;
 mod digits;
 mod disk;
@@ -48,6 +49,7 @@ mod trace;
 mod types;
 mod typing;
 mod view;
+mod watch;
 mod ways;
 mod web;
 mod widget;
@@ -387,8 +389,15 @@ struct CardData<'a> {
     scale: f32,
     sign: Option<&'a view::Sign>,
     pick: Option<view::Pick<'a>>,
+    marked: Option<&'a Marked>,
     kind: Option<&'a str>,
     still: bool,
+}
+
+#[derive(Default)]
+struct Marked {
+    settings: Vec<String>,
+    hands: Option<HashSet<String>>,
 }
 
 impl CardData<'_> {
@@ -527,6 +536,8 @@ pub struct Editor {
     faces: Arc<view::Faces>,
     shows_faces: bool,
     hidden: bool,
+    visit: Option<watch::Visit>,
+    host: Option<crate::peers::watch::Host>,
     hand: Option<clipboard::Handful>,
 }
 
@@ -559,7 +570,7 @@ impl Editor {
     }
 
     fn waiting(&self) -> bool {
-        self.hidden && self.file().is_none() && !self.opening()
+        self.visit.is_none() && self.hidden && self.file().is_none() && !self.opening()
     }
 
     fn starting(&self) -> bool {
@@ -581,6 +592,10 @@ impl Editor {
         goes: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Task<()> {
+        self.host.take();
+        if self.visit.take().is_some() {
+            return gpui::Task::ready(());
+        }
         self.close_inspection();
         let unread = (goes && self.file().is_none()).then(|| path.to_owned());
         self.part_with_picture(cx);
@@ -666,7 +681,14 @@ impl Editor {
                             Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
                         );
                         let drawing = matches!(&reply, Reply::Edited(Edited { drawing: true, .. }));
+                        let publish = editor.host.is_some() && matches!(
+                            reply,
+                            Reply::Ready { .. } | Reply::Edited(_) | Reply::Canvas(_) | Reply::Ui { .. }
+                        );
                         let change = editor.receive(reply, cx);
+                        if publish {
+                            editor.publish();
+                        }
                         let more = editor.worker.dispatch_controls();
                         editor.show(change, drawing || setting && more, window, cx);
                         editor.finish_edits(cx);
@@ -775,6 +797,8 @@ impl Editor {
             faces: Default::default(),
             shows_faces: false,
             hidden: false,
+            visit: None,
+            host: None,
             hand: None,
         }
     }
@@ -887,17 +911,25 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
         }
-        if self.inspection.is_some()
-            && matches!(
-                reply,
+        if self.inspection.is_some() {
+            match &reply {
                 Reply::Edited(_)
-                    | Reply::Canvas(_)
-                    | Reply::Ready { .. }
-                    | Reply::Ui { .. }
-                    | Reply::Failed(_)
-            )
-        {
-            self.end_inspection();
+                | Reply::Canvas(_)
+                | Reply::Ready { .. }
+                | Reply::Ui { .. }
+                | Reply::Failed(_) => self.end_inspection(),
+                Reply::Frame(Ok((frame, _)))
+                    if self.compared_controls().is_some_and(|controls| {
+                        frame.displays.iter().any(|(id, display)| {
+                            display.limits.is_some()
+                                && controls.get(id).is_some_and(|c| c.hands.is_none())
+                        })
+                    }) =>
+                {
+                    cx.notify()
+                }
+                _ => {}
+            }
         }
         if let Reply::Kinds(kinds) = reply {
             return self.sketch(*kinds, cx);
@@ -935,6 +967,15 @@ impl Editor {
             return Change::Bars;
         }
         if matches!(reply, Reply::Lent) {
+            if self.host.is_none()
+                && let Some(offer) = self.worker.fleet.invitation()
+                && let Err(error) = self.share(Some(offer))
+            {
+                self.refuse(error);
+            }
+            if self.host.is_some() {
+                cx.notify();
+            }
             let _ = self.worker.receive(reply);
             return Change::Cards(self.group_cards().map(str::to_owned).collect());
         }
@@ -1495,7 +1536,11 @@ impl Editor {
             layouts.push((id.clone(), layout));
         }
         for group in &snapshot.graph.groups {
-            let spare = |input, caption| Some(layout::Spare { input, caption });
+            let spare = |input, caption| {
+                self.visit
+                    .is_none()
+                    .then_some(layout::Spare { input, caption })
+            };
             if !same(&group.id) {
                 let spec = &snapshot.interfaces[&group.id];
                 let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
@@ -1526,6 +1571,7 @@ impl Editor {
             scale: self.camera.scale(),
             sign: None,
             pick: None,
+            marked: None,
             kind: None,
             still: false,
         }
@@ -1541,6 +1587,7 @@ impl Editor {
             scale: self.camera.scale(),
             sign: None,
             pick: None,
+            marked: None,
             kind: Some(kind),
             still: true,
         })

@@ -1,4 +1,5 @@
 {
+  "source": "38480cbe0f584ae7aa1532d019a96081",
   "main": "mask",
   "description": "Select highlights by brightness and get both a mask and the selected picture. Reverse Low and High for shadows",
   "tags": ["luma", "luminance", "highlights", "shadows", "selection", "light", "photography"],

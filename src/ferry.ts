@@ -1,7 +1,7 @@
 import type { Given, Media, Values } from "./types.ts";
 
 export type Gift = readonly [id: string, to: readonly string[], heard: boolean, owner: string, clear: boolean, picture: boolean, waited: number];
-interface Load { readonly exact?: boolean; readonly owner: string; readonly order: number; readonly value: unknown; readonly to: ReadonlySet<string> }
+interface Load { readonly exact?: boolean; readonly owner: string; readonly order: number; readonly value: unknown; readonly to: ReadonlySet<string>; readonly at?: number }
 type Quality = Readonly<Record<string, Readonly<Record<string, number>>>>;
 type Packet = [Gift, Uint8Array];
 interface Batch { readonly quality: Quality; readonly items: Map<string, Load>; readonly since: number; readonly ready: Map<string, Packet[]> }
@@ -14,7 +14,7 @@ export default (api: Surroundings) => {
   const waits = new Map<string, Load>(), loading = new Map<string, Batch>();
   const stills = new Map<string, { item: Load; due: number }>();
 
-  const session = performance.timeOrigin;
+  const session = 0;
   let serial = 0, thin: Quality = {};
   const received = new Map<string, { session: number; current: number; sound: number }>();
 
@@ -34,7 +34,7 @@ export default (api: Surroundings) => {
     for (const [level, targets] of routes) {
       const { value, media } = pack(root, { across: heard ? undefined : level });
       const picture = !heard && media.some(part => "handle" in part && "texture" in part.handle);
-      const bytes = new Uint8Array(serialize({ value, media, order, session, update: true }));
+      const bytes = new Uint8Array(serialize({ value, media, order, session, update: true, at: item.at }));
       if (!picture) return [[[id, [...to], heard, owner, clear, false, 0], bytes]];
       if (level && given.get(id) === item && media.some(part => "blocks" in part && part.blocks)) {
         stills.set(id, { item, due: performance.now() + 160 });
@@ -53,8 +53,8 @@ export default (api: Surroundings) => {
 
   return {
     thin(ids: Quality) { thin = ids; },
-    give(id: string, value: unknown, to: ReadonlySet<string>, heard: boolean, owner: string) {
-      const item = { value, to, owner, order: ++serial }, last = given.get(id);
+    give(id: string, value: unknown, to: ReadonlySet<string>, heard: boolean, owner: string, at?: number) {
+      const item = { value, to, owner, at, order: ++serial }, last = given.get(id);
       if (heard) sounds.push(...packed(id, item, true));
       else if (last && alike(last, item)) return;
       else {
@@ -100,8 +100,8 @@ export default (api: Surroundings) => {
     },
     owes: () => waits.size > 0 || loading.size > 0 || stills.size > 0,
     opened(bytes: Uint8Array) {
-      const data = deserialize(bytes) as Parameters<typeof unpack>[0] & { order: number; session: number; update: boolean };
-      return { value: unpack(data).value, order: data.order, session: data.session, update: data.update };
+      const data = deserialize(bytes) as Parameters<typeof unpack>[0] & { order: number; session: number; update: boolean; at?: number };
+      return { value: unpack(data).value, order: data.order, session: data.session, update: data.update, at: data.at };
     },
     accept(id: string, heard: boolean, { order, session, update }: { order: number; session: number; update: boolean }) {
       let last = received.get(id);

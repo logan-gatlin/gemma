@@ -27,9 +27,8 @@ pub struct Claim {
 
 impl Claim {
     pub fn covers(&self, other: &Self) -> bool {
-        other.groups.is_subset(&self.groups)
-            && (self.groups.contains("") && other.groups.contains("")
-                || other.nodes.is_subset(&self.nodes))
+        self.groups.contains("") && other.groups.contains("")
+            || other.groups.is_subset(&self.groups) && other.nodes.is_subset(&self.nodes)
     }
 }
 
@@ -39,11 +38,48 @@ pub struct Transfer {
     pub memories: Memories,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Handoff {
+    pub number: u64,
+    pub home: Option<Key>,
+    pub to: Option<Key>,
+    pub invitation: Option<super::watch::Invitation>,
+    pub screens: BTreeSet<String>,
+}
+
+impl Handoff {
+    pub fn select(&mut self, to: Option<Key>) {
+        if self.to != to {
+            self.number += 1;
+            self.to = to;
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.home != self.to
+    }
+
+    pub fn staging(&self) -> bool {
+        self.pending() && self.to.is_some()
+    }
+
+    pub fn confirm(&mut self, number: u64, home: Option<Key>) -> bool {
+        if self.number != number || self.to != home {
+            return false;
+        }
+        self.home = home;
+        true
+    }
+}
+
 pub type Assignments = BTreeMap<String, BTreeMap<String, Key>>;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Book {
+    pub high: u64,
+    pub redirect: Option<super::watch::Invitation>,
+    pub handoffs: BTreeMap<String, Handoff>,
     pub identities: BTreeMap<String, String>,
     pub machines: BTreeMap<Key, Machine>,
     pub given: BTreeMap<String, Assignments>,
@@ -114,4 +150,28 @@ pub fn forget() -> std::io::Result<Vec<String>> {
         revise(&file, Guests::clear)?;
     }
     Ok(known.into_values().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_selected_move_can_retire_the_last_confirmed_home() {
+        let (b, c) = (Key([1; 32]), Key([2; 32]));
+        let mut show = Handoff::default();
+        show.select(Some(b));
+        let pending = serde_json::to_string(&show).unwrap();
+        let mut show: Handoff = serde_json::from_str(&pending).unwrap();
+        assert_eq!(show.home, None);
+        assert!(show.confirm(1, Some(b)));
+        show.select(Some(c));
+        assert_eq!(show.home, Some(b));
+        assert!(!show.confirm(2, None));
+        show.select(None);
+        assert!(!show.confirm(2, Some(c)));
+        assert_eq!(show.home, Some(b));
+        assert!(show.confirm(3, None));
+        assert!(!show.pending());
+    }
 }

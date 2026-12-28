@@ -130,9 +130,9 @@ pub(super) struct Layout {
     positions: BTreeMap<String, Spot>,
     found: BTreeSet<String>,
     order: Vec<String>,
-    closed: BTreeMap<String, Vec<String>>,
-    camera: Option<View>,
-    exposure: gemma::Exposure,
+    pub(super) closed: BTreeMap<String, Vec<String>>,
+    pub(super) camera: Option<View>,
+    pub(super) exposure: gemma::Exposure,
 }
 
 fn xy(p: Pos) -> Spot {
@@ -367,6 +367,7 @@ impl Workspace {
         let text = str::from_utf8(bytes).map_err(|_| NO_PROJECT)?;
         let mut sheet = Sheet::read(text, form).map_err(|said| unread(bytes, &said))?;
         let own = Sheet {
+            source: sheet.source.take(),
             main: sheet.main.take(),
             description: sheet.description.take(),
             tags: std::mem::take(&mut sheet.tags),
@@ -585,6 +586,12 @@ impl Layout {
         layout
     }
 
+    pub(super) fn move_from(&mut self, before: &Self, id: &str) {
+        if let Some(at) = before.positions.get(id) {
+            self.positions.insert(id.into(), *at);
+        }
+    }
+
     pub fn places(&self) -> HashMap<String, Pos> {
         let places = self.positions.iter();
         let places = places.map(|(id, [x, y])| (id.clone(), pos(*x as f32, *y as f32)));
@@ -619,6 +626,16 @@ impl Layout {
             }
         }
         self.forget(&[group.id.clone(), group.inlet(), group.outlet()]);
+    }
+
+    pub fn replace_inside(&mut self, group: &str, inside: &HashSet<String>, mut clip: Layout) {
+        self.positions.retain(|id, _| !inside.contains(id));
+        self.closed.retain(|id, _| !inside.contains(id));
+        self.order.retain(|id| !inside.contains(id));
+        clip.forget(&[group.to_owned()]);
+        self.positions.extend(clip.positions);
+        self.closed.extend(clip.closed);
+        self.order.extend(clip.order);
     }
 
     pub fn forget(&mut self, ids: &[String]) {
@@ -693,24 +710,46 @@ impl Layout {
         }
     }
 
-    fn place_ends(&mut self, group: &NodeGroup) {
+    pub fn complete_body(nodes: &mut gemma::Items, ends: &mut Option<[Spot; 2]>) {
+        if ends.is_some() && nodes.0.values().all(|n| n.at.is_some()) {
+            return;
+        }
+        let mut layout = Self::default();
+        layout.positions.extend(
+            nodes
+                .0
+                .iter()
+                .filter_map(|(id, n)| Some((id.clone(), n.at?))),
+        );
+        layout.find_places(&nodes.0.keys().collect::<Vec<_>>());
+        for (id, node) in &mut nodes.0 {
+            node.at = layout.positions.get(id).copied();
+        }
+        ends.get_or_insert_with(|| Self::ends(&layout.known(nodes.0.keys())));
+    }
+
+    fn ends(members: &[Spot]) -> [Spot; 2] {
         let step = f64::from(GRID);
-        let members = self.known(group.members.iter());
         let [x, y] = centroid(members.iter().copied()).map(|v| (v / step).round() * step);
         let edges = members.iter().map(|[x, _]| *x);
         let left = edges.clone().fold(x, f64::min) - 16. * step;
         let right = edges.fold(x, f64::max) + 24. * step;
-        for (id, x) in [(group.inlet(), left), (group.outlet(), right)] {
+        [[left, y], [right, y]]
+    }
+
+    fn place_ends(&mut self, group: &NodeGroup) {
+        let ends = Self::ends(&self.known(group.members.iter()));
+        for (id, at) in [group.inlet(), group.outlet()].into_iter().zip(ends) {
             if !self.positions.contains_key(&id) {
                 self.found.insert(id.clone());
-                self.positions.insert(id, [x, y]);
+                self.positions.insert(id, at);
             }
         }
     }
 }
 
 impl Editor {
-    fn workspace_view(&mut self) -> Option<View> {
+    pub(super) fn workspace_view(&mut self) -> Option<View> {
         if self.visiting() {
             return self.look.seen.clone();
         }
@@ -737,6 +776,7 @@ impl Editor {
     }
 
     pub(super) fn save_as_it_is(&mut self, cx: &mut Context<Self>) {
+        self.publish();
         self.look.due.get_or_insert_with(|| Instant::now() + LATEST);
         self.save_soon(cx);
     }

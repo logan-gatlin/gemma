@@ -11,6 +11,7 @@ mod lend;
 mod pace;
 mod pair;
 mod pump;
+pub mod watch;
 mod wire;
 
 pub use book::forget;

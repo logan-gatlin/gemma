@@ -1088,6 +1088,12 @@ impl Editor {
     pub(super) fn sample(&mut self, visible: Arc<[String]>, cx: &mut Context<Self>) {
         self.canvas.due = false;
         self.canvas.sampled = visible;
+        if let Some(visit) = &self.visit {
+            if !self.hidden {
+                visit.watch.see(Some(self.canvas.sampled.clone()))
+            }
+            return;
+        }
         if !self.hidden {
             self.request_samples(cx);
         }
@@ -1666,6 +1672,10 @@ impl Editor {
         if self.aimed.listening {
             for node in &self.worker.snapshot.graph.nodes {
                 asks.entry(&node.id).or_insert_with(|| json!({}))["guest"] = true.into();
+            }
+        } else if let Some(controls) = self.compared_controls() {
+            for id in controls.keys() {
+                asks.entry(id).or_insert_with(|| json!({}))["guest"] = true.into();
             }
         }
         let asks = if asks.is_empty() {

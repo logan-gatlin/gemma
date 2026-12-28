@@ -1,4 +1,5 @@
 {
+  "source": "d37033dd07a0401fa49d5e3c62d0f1af",
   "main": "launch",
   "description": "Press Request to take File on the next Beat when ready. Cancel or change File to disarm. Fade sets the transition in seconds",
   "tags": ["video", "cue", "standby", "preload", "switch", "preview", "dissolve", "crossfade", "live", "show", "playlist", "tempo", "trigger", "quantize", "VJ", "bar", "downbeat"],

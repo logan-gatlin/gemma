@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.21"
+version = "0.0.22"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2148,6 +2148,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
+ "toml 0.8.23",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-typescript",

@@ -1,4 +1,5 @@
 {
+  "source": "bed9a73830ae49e18a6eb9e74cce4fb9",
   "main": "cut",
   "description": "Show the next of several pictures at every lit pad. Open it to paint the pattern, and wire Position to a Tempo's Bar Position",
   "tags": ["cut", "edit", "switch", "pattern", "rhythm", "beat", "sequencer", "music video", "slideshow", "strobe", "visualizer", "vj", "dj", "bpm", "sync", "next picture"],

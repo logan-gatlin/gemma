@@ -109,6 +109,40 @@ impl Variants {
 }
 
 impl Graph {
+    pub fn set_origins(&mut self, origins: &mut BTreeMap<String, Arc<crate::GroupOrigin>>) {
+        fn parked(
+            variants: &mut Option<Arc<Variants>>,
+            origins: &mut BTreeMap<String, Arc<crate::GroupOrigin>>,
+        ) {
+            if let Some(variants) = variants
+                && !origins.is_empty()
+            {
+                for body in Arc::make_mut(variants).others.values_mut() {
+                    inside(&mut body.nodes, origins);
+                }
+            }
+        }
+        fn inside(nodes: &mut Items, origins: &mut BTreeMap<String, Arc<crate::GroupOrigin>>) {
+            for (id, item) in &mut nodes.0 {
+                if let Some(origin) = origins.remove(id) {
+                    item.origin = Some(origin);
+                }
+                if let Some(nodes) = &mut item.nodes {
+                    inside(nodes, origins);
+                }
+                parked(&mut item.variants, origins);
+            }
+        }
+        for group in &mut self.groups {
+            if let Some(origin) = origins.remove(&group.id) {
+                group.origin = Some(origin);
+            }
+        }
+        for group in &mut self.groups {
+            parked(&mut group.variants, origins);
+        }
+    }
+
     pub fn project(&self) -> impl Iterator<Item = Entry<'_>> {
         let live = self.nodes.iter().map(|n| Entry {
             id: &n.id,

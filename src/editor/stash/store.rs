@@ -14,7 +14,7 @@ use gemma::{Form, Graph, Node, Project, Sheet};
 use gemma_shared::{Real as _, numbered, publish_beside, publish_folder, system};
 use serde_json::Value;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
@@ -51,6 +51,7 @@ pub fn folder(_: &Path) -> Option<PathBuf> {
 }
 
 pub struct Setup {
+    pub source: Option<String>,
     pub main: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -62,6 +63,7 @@ impl Setup {
         let (workspace, own) = Workspace::of(text, Form::Setup)
             .map_err(|error| format!("Its file {FILE} is damaged. {error}"))?;
         Ok(Self {
+            source: own.source,
             main: own
                 .main
                 .ok_or_else(|| format!("Its file {FILE} names no main node."))?,
@@ -74,6 +76,7 @@ impl Setup {
     pub fn text(&self) -> String {
         let description = Some(&self.description).filter(|text| !text.is_empty());
         let sheet = Sheet {
+            source: self.source.clone(),
             main: Some(self.main.clone()),
             description: description.cloned(),
             tags: self.tags.clone(),
@@ -154,12 +157,63 @@ fn cards(graph: &Graph, main: &str, workspace: &Workspace) -> (Vec<Card>, usize)
 }
 
 impl Saved {
-    pub(super) fn check(&self) -> Result<(), String> {
+    fn unchanged(&self) -> bool {
+        self.bundle
+            .iter()
+            .all(|(path, stamp)| &Stamp::of(path) == stamp)
+    }
+
+    fn identify(&mut self, setup: &mut Setup) -> Result<(), String> {
+        let Some(source) = setup.source.take().filter(|s| !s.trim().is_empty()) else {
+            return Ok(());
+        };
+        fn paths(value: &Value, found: &mut BTreeSet<String>) {
+            match value {
+                Value::String(s) if s.starts_with("files/") => {
+                    found.insert(gemma::address::unescape(s).into_owned());
+                }
+                Value::Array(items) => items.iter().for_each(|v| paths(v, found)),
+                Value::Object(items) => items.values().for_each(|v| paths(v, found)),
+                _ => {}
+            }
+        }
+        let mut found = BTreeSet::new();
+        setup.workspace.graph.update_project(|node| {
+            for value in node.config.values() {
+                paths(value, &mut found);
+            }
+        });
+        let mut contents = BTreeMap::new();
+        for name in found {
+            if !Path::new(&name)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+            {
+                return Err(format!("Cannot read {name}."));
+            }
+            let path = self.path.join(&name);
+            self.bundle.insert(path.clone(), Stamp::of(&path));
+            let bytes = brought(&self.path, &name)
+                .and_then(|p| crate::editor::compare::file_digest(&p).ok().flatten())
+                .ok_or_else(|| format!("Cannot read {name}."))?;
+            contents.insert(name, bytes);
+        }
+        let package = self.package.as_deref().unwrap_or_default();
+        let body = (&setup.main, setup.workspace.text(), contents);
+        self.origin = Some(gemma::GroupOrigin {
+            source: format!("{package}#{source}"),
+            saved: super::digest(&serde_json::to_vec(&body).unwrap()),
+            placed: String::new(),
+        });
+        Ok(())
+    }
+
+    pub(in crate::editor) fn check(&self) -> Result<(), String> {
         let Some(expected) = &self.stamps[0] else {
             return Ok(());
         };
         match Stamp::of(&self.path.join(FILE)) {
-            Some(now) if *expected == now => Ok(()),
+            Some(now) if *expected == now && self.unchanged() => Ok(()),
             Some(_) => Err("It changed. Open the library again.".into()),
             None => Err(GONE.into()),
         }
@@ -185,8 +239,10 @@ impl Saved {
             channel: None,
             config: None,
             setup: vec![],
+            origin: None,
             damage: None,
             stamps,
+            bundle: BTreeMap::new(),
         };
         let setup = Setup::bytes(folder).and_then(|bytes| {
             let setup = Setup::from_bytes(&bytes, saved.package.as_deref())?;
@@ -198,7 +254,10 @@ impl Saved {
             false => Err("It lies in the wrong folder of the library.".into()),
         });
         match setup {
-            Ok(setup) => {
+            Ok(mut setup) => {
+                if group {
+                    saved.damage = saved.identify(&mut setup).err();
+                }
                 let graph = &setup.workspace.graph;
                 saved.kind = setup.kind().map(str::to_owned);
                 let kinds = graph
@@ -239,10 +298,15 @@ pub fn list(folder: &Path, packages: &[PathBuf], known: &[Arc<Saved>]) -> Vec<Ar
             }
             let stamps = [FILE, PICTURE].map(|name| Stamp::of(&path.join(name)));
             if stamps[0].is_some() {
-                let same = known.get(&*path).filter(|old| old.stamps == stamps);
+                let same = known
+                    .get(&*path)
+                    .filter(|old| old.stamps == stamps && old.unchanged());
                 let saved = same.map(|same| (*same).clone());
                 found.push(saved.unwrap_or_else(|| {
-                    let saved = Saved::read(&path, group, stamps);
+                    let mut saved = Saved::read(&path, group, stamps);
+                    if shipped && saved.package.is_none() {
+                        saved.origin = None;
+                    }
                     Arc::new(Saved { shipped, ..saved })
                 }));
             } else if depth < DEEPEST {
@@ -406,6 +470,22 @@ pub fn save(
             return Err(Refusal::Taken(name.to_string_lossy().into_owned()));
         }
     }
+    if node.is_none() {
+        setup.source = Some(
+            old.as_deref()
+                .and_then(|p| Setup::read(p).ok()?.source)
+                .unwrap_or_else(crate::peers::group_identity),
+        );
+        if let Some(main) = setup
+            .workspace
+            .graph
+            .groups
+            .iter_mut()
+            .find(|g| g.id == setup.main)
+        {
+            main.origin = None;
+        }
+    }
     for node in nodes {
         node.check(&project).map_err(Refusal::Other)?;
         node.keep(folder)?;
@@ -517,26 +597,46 @@ pub fn bring_files(
     }
     let (interfaces, _) = doc.live.rehearse(&clip.graph, false).unwrap_or_default();
     clip.find_files(&catalog.entries, &interfaces);
+    import_files(saved, clip, catalog, copies, |_| true)
+}
+
+pub(in crate::editor) fn import_files(
+    saved: &Path,
+    clip: &mut Workspace,
+    catalog: &Catalog,
+    copies: &mut Vec<PathBuf>,
+    selected: impl Fn(&str) -> bool,
+) -> Result<(), String> {
     let mut known = HashMap::<String, String>::new();
-    let carried = clip.carry_files(&mut |path, _| {
-        if let Some(to) = known.get(path) {
-            return Ok(to.clone());
+    clip.each_file(|config, pick| {
+        if !selected(&pick.node) || pick.slot.role == gemma::FileRole::Target {
+            return Ok(());
         }
-        let Some(from) = brought(saved, path) else {
-            return Ok(path.to_owned());
+        let Some((text, path)) = pick.setting(config) else {
+            return Ok(());
         };
+        if !path.starts_with(FILES) || !path.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            return Ok(());
+        }
+        let path = path.to_str().ok_or(home::UNREADABLE)?;
+        if let Some(to) = known.get(path) {
+            *text = pick.address(to);
+            return Ok(());
+        }
+        let from = brought(saved, path).ok_or_else(|| format!("Cannot read {path}."))?;
         let root = &catalog.sources.project.root;
         let (to, new) = bring(&from, root).map_err(|error| {
             let name = from.file_name().unwrap_or_default().to_string_lossy();
-            io::Error::other(format!("Could not copy {name} into the project. {error}"))
+            format!("Could not copy {name} into the project. {error}")
         })?;
         if new {
             copies.push(root.join(&to));
         }
-        known.insert(path.to_owned(), to.clone());
-        Ok(to)
-    });
-    carried.map_err(|error| error.to_string())
+        *text = pick.address(&to);
+        known.insert(path.to_owned(), to);
+        Ok(())
+    })
 }
 
 pub fn bring(from: &Path, root: &Path) -> io::Result<(String, bool)> {
@@ -638,6 +738,7 @@ pub(in crate::editor) mod tests {
                 layout,
             );
             Setup {
+                source: None,
                 main: main.into(),
                 description: String::new(),
                 tags: vec![],
@@ -1057,6 +1158,269 @@ pub(in crate::editor) mod tests {
         assert_eq!(desk.catalog.entries[&graph.nodes[0].kind].stem, "dial");
         let copy = desk.catalog.sources.path("dial");
         assert_eq!(fs::read_to_string(copy).unwrap(), dial(2));
+    }
+
+    #[test]
+    fn a_group_follows_its_saved_source_and_checks_both_copies_of_a_file() {
+        let mut desk = Desk::new();
+        let here = desk.root.join("assets/art.png");
+        put(&here, "original");
+        let make = |desk: &Desk| {
+            desk.setup(
+                json!({"nodes":{"g":{"nodes":{
+                    "a":{"kind":"image","settings":{"file":"assets/art.png"}}
+                }}}}),
+                "g",
+            )
+        };
+        let path = desk.save("Glow", make(&desk), false).unwrap();
+        let old = desk.list().remove(0);
+        let fit = Fit {
+            saved: old.clone(),
+            goal: Goal::Add {
+                canvas: None,
+                kind: String::new(),
+                at: Default::default(),
+            },
+        }
+        .make(&mut desk.doc, &mut desk.catalog)
+        .unwrap();
+        let group = desk.doc.graph.group(&fit.main).unwrap();
+        let text = fs::read_to_string(path.join(FILE)).unwrap();
+        put(&path.join(FILE), &(text + "  "));
+        assert!(!desk.list()[0].updates(group));
+        let path = rename(&path, "Sky").unwrap();
+        desk.save("Glow", make(&desk), false).unwrap();
+        let both = desk.list();
+        assert!(!both[0].updates(group));
+        assert_eq!(both[1].origin, old.origin);
+        let file = path.join("files/art.png");
+        put(&file, "new");
+        let saved = list(&desk.shelf, &[], &both).pop().unwrap();
+        assert!(saved.updates(group));
+        put(&here, "local");
+        let now = Workspace::capture(
+            &desk.doc.graph,
+            &desk.catalog.entries,
+            desk.doc.live.interfaces(),
+            &Default::default(),
+            fit.layout,
+        );
+        let review = crate::editor::compare::Review {
+            now,
+            id: fit.main,
+            saved: saved.clone(),
+            interfaces: desk.doc.interfaces(&desk.doc.routes()),
+        };
+        let before = review.prepare(&mut desk.doc, &desk.catalog).unwrap();
+        assert!(before.extras.update.unwrap().edited);
+        assert!(!before.extras.files.is_empty());
+        fs::remove_file(file).unwrap();
+        assert!(saved.check().is_err());
+    }
+
+    #[test]
+    fn updates_leave_control_values_and_local_edits_in_place() {
+        use crate::editor::compare::{Refresh, Review};
+        let mut desk = Desk::new();
+        put(
+            &desk.root.join("package.json"),
+            r#"{"workspaces":["libraries/*"],"dependencies":{"palette":"workspace:*"}}"#,
+        );
+        let package = desk.root.join("libraries/palette");
+        put(
+            &package.join("package.json"),
+            r#"{"name":"palette","gemma":{"name":"Palette","nodes":{"color":"./color.js"}}}"#,
+        );
+        fs::copy(desk.root.join("nodes/color.js"), package.join("color.js")).unwrap();
+        desk.reload();
+        let path = package.join("groups/Color/Glow/setup.json");
+        let saved_group = || list(&desk.shelf, std::slice::from_ref(&package), &[]).remove(0);
+        let setup = |hue, red, input: &str, output: &str| {
+            json!({"source":"glow","main":"g","nodes":{"g":{
+                "inputs":{input:null},"outputs":{output:"c.color"},
+                "nodes":{"c":{"kind":"color","settings":{"hue":hue,"brightness":0.5},
+                    "inputs":{"brightness":format!("in.{input}")}}},
+                "variants":{"active":"Blue","others":{"Red":{
+                    "nodes":{"other":{"kind":"color","settings":{"hue":red}}},
+                    "outputs":{output:"other.color"}
+                }}}
+            }}})
+            .to_string()
+        };
+        put(&path, &setup(210, 0, "Light", "Color"));
+        let saved = saved_group();
+        let mut here =
+            Workspace::parse(br#"{"nodes":{"parent":{"name":"Parent","nodes":{}}}}"#).unwrap();
+        here.clone()
+            .apply(&mut desk.doc, &mut desk.catalog)
+            .unwrap();
+        let mut ids = vec![];
+        for _ in 0..3 {
+            let goal = Goal::Add {
+                canvas: Some("parent".into()),
+                kind: String::new(),
+                at: Default::default(),
+            };
+            let fitted = Fit {
+                saved: saved.clone(),
+                goal,
+            }
+            .make(&mut desk.doc, &mut desk.catalog)
+            .unwrap();
+            ids.push(fitted.main);
+            here.layout
+                .replace_inside("", &Default::default(), fitted.layout);
+        }
+        here.layout.complete(&desk.doc.graph);
+        let mut now = Workspace::capture(
+            &desk.doc.graph,
+            &desk.catalog.entries,
+            desk.doc.live.interfaces(),
+            &Default::default(),
+            here.layout,
+        );
+        let group = now
+            .graph
+            .groups
+            .iter_mut()
+            .find(|g| g.id == ids[0])
+            .unwrap();
+        assert_eq!(group.origin.as_ref().unwrap().source, "palette#glow");
+        group.name = "Mine".into();
+        group.paper = 3;
+        let node = group.members[0].clone();
+        now.graph
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == node)
+            .unwrap()
+            .config
+            .insert("brightness".into(), json!(0.7));
+        let edited = now.graph.group(&ids[2]).unwrap().members[0].clone();
+        now.graph
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == edited)
+            .unwrap()
+            .config
+            .insert("hue".into(), json!(80));
+        let parent = now
+            .graph
+            .groups
+            .iter_mut()
+            .find(|g| g.id == "parent")
+            .unwrap();
+        parent.inputs.push("Level".into());
+        parent.outputs.push("Result".into());
+        let endpoint = |node: String, port: &str| gemma::Endpoint {
+            node,
+            port: port.into(),
+        };
+        now.graph.connections.extend([
+            gemma::Connection::new(
+                endpoint(parent.inlet(), "Level"),
+                endpoint(ids[0].clone(), "Light"),
+            ),
+            gemma::Connection::new(
+                endpoint(ids[0].clone(), "Color"),
+                endpoint(parent.outlet(), "Result"),
+            ),
+        ]);
+        let now = Workspace::parse(now.text().as_bytes()).unwrap();
+        now.clone().apply(&mut desk.doc, &mut desk.catalog).unwrap();
+        put(&path, &setup(180, 0, "Level", "Paint"));
+        let saved = saved_group();
+        let interfaces = desk.doc.interfaces(&desk.doc.routes());
+        let review = Review {
+            now,
+            interfaces,
+            id: ids[0].clone(),
+            saved: saved.clone(),
+        };
+        let before = review.prepare(&mut desk.doc, &desk.catalog).unwrap();
+        let update = before.extras.update.unwrap();
+        assert!(!update.edited);
+        let batch = update.others.unwrap();
+        assert_eq!(batch.ids, ids[..2]);
+        let expected = desk.doc.graph.clone();
+        let change = Refresh {
+            expected,
+            proof: update.proof,
+            saved: saved.clone(),
+            page: batch.page,
+            ids: batch.ids,
+        };
+        let layout = change.apply(&mut desk.doc, &mut desk.catalog).unwrap();
+        let graph = &desk.doc.graph;
+        let group = graph.group(&ids[0]).unwrap();
+        assert_eq!(group.name, "Mine");
+        assert_eq!(group.paper, 3);
+        assert_eq!(group.inputs, ["Level"]);
+        assert_eq!(group.outputs, ["Paint"]);
+        assert!(
+            graph
+                .connections
+                .iter()
+                .any(|w| w.to == endpoint(ids[0].clone(), "Level") && w.from.node == "parent/in")
+        );
+        assert!(
+            graph
+                .connections
+                .iter()
+                .any(|w| w.from == endpoint(ids[0].clone(), "Paint") && w.to.node == "parent/out")
+        );
+        assert_eq!(desk.doc.routes().home(&ids[0]), Some("parent"));
+        assert_eq!(group.variants.as_ref().unwrap().active, "Blue");
+        assert!(!saved.updates(group));
+        assert!(saved.updates(graph.group(&ids[2]).unwrap()));
+        let config = |id: &str| &graph.nodes.iter().find(|n| n.id == id).unwrap().config;
+        assert_eq!(config(&node)["brightness"], json!(0.7));
+        assert_eq!(config(&node)["hue"], 180);
+        assert_eq!(config(&edited)["hue"], 80);
+        let after = Workspace::capture(
+            graph,
+            &desk.catalog.entries,
+            desk.doc.live.interfaces(),
+            &Default::default(),
+            *layout,
+        );
+        let reloaded = Workspace::parse(after.text().as_bytes()).unwrap();
+        assert_eq!(
+            reloaded.fingerprints(&ids, &desk.catalog.sources.project, &mut Default::default())
+                [&group.id],
+            group.origin.as_ref().unwrap().placed
+        );
+
+        use crate::editor::{
+            compare::{self, Change},
+            worker::Snapshot,
+        };
+        put(&path, &setup(200, 15, "Light", "Color"));
+        let mut snapshot = Snapshot::default();
+        snapshot.graph = reloaded.graph.clone();
+        let review = Review {
+            now: reloaded.clone(),
+            interfaces: desk.doc.interfaces(&desk.doc.routes()),
+            id: ids[2].clone(),
+            saved: saved_group(),
+        };
+        let before = review.prepare(&mut desk.doc, &desk.catalog).unwrap();
+        assert!(before.extras.update.as_ref().unwrap().edited);
+        let changes = compare::compare(&before.workspace, &reloaded, &before.extras);
+        let red = changes
+            .iter()
+            .find(|d| d.change == Change::Variant("Red".into()))
+            .unwrap();
+        assert!(
+            red.action(
+                &before.workspace,
+                &snapshot,
+                &before.extras,
+                &desk.catalog.entries
+            )
+            .is_err()
+        );
     }
 
     #[test]

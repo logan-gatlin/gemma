@@ -1,4 +1,5 @@
 {
+  "source": "5196f3ad3a82402ba17e155c71d04d57",
   "main": "pivot",
   "description": "Turn and scale drawings or letters together around one point. Open Transform to drag the pivot",
   "tags": ["pose", "pivot", "anchor", "camera", "zoom", "push", "parent", "null object", "transform", "letters", "rotate", "scale"],

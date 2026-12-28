@@ -1,16 +1,17 @@
+use super::super::pump::Audio;
 use super::super::wire::{COUNT, HEARD, Item, LARGEST};
+use indexmap::IndexMap;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 type Version = (u64, u64);
 
 #[derive(Default)]
 pub struct Inputs {
-    latest: BTreeMap<String, Item>,
+    latest: IndexMap<String, Item>,
     dirty: BTreeSet<String>,
-    sounds: Vec<Item>,
+    sounds: Audio,
     bytes: [usize; 2],
     count: [usize; 2],
-    audio: usize,
     history: BTreeMap<(String, bool), Version>,
     recent: VecDeque<((String, bool), Version)>,
 }
@@ -29,79 +30,77 @@ impl Inputs {
         }
     }
 
-    pub fn accept(&mut self, mut items: Vec<Item>) -> bool {
-        let (mut bytes, mut audio, mut count, mut blocks) =
-            (self.bytes, self.audio, self.count, self.sounds.len());
-        items.retain(|item| {
-            let stamp = item.version();
-            if self
-                .history
-                .get(&(item.id.clone(), false))
-                .is_some_and(|last| *last >= stamp)
-            {
-                return false;
-            }
-            if item.heard {
-                if self
-                    .history
-                    .get(&(item.id.clone(), true))
-                    .is_some_and(|last| *last >= stamp)
-                {
-                    return false;
-                }
-                audio += item.size();
-                blocks += 1;
-            } else {
-                if let Some(last) = self.latest.get(&item.id) {
-                    if last.version() >= stamp {
-                        return false;
-                    }
-                    bytes[usize::from(last.picture)] -= last.size();
-                    count[usize::from(last.picture)] -= 1;
-                }
-                bytes[usize::from(item.picture)] += item.size();
-                count[usize::from(item.picture)] += 1;
-            }
-            true
-        });
-        if bytes.iter().any(|&n| n > LARGEST)
-            || audio > HEARD
-            || count.iter().any(|&n| n > COUNT)
-            || blocks > COUNT
-        {
-            return false;
-        }
-        (self.bytes, self.audio, self.count) = (bytes, audio, count);
+    fn remove(&mut self, id: &str) -> Option<Item> {
+        let item = self.latest.shift_remove(id)?;
+        let kind = usize::from(item.picture);
+        self.bytes[kind] -= item.size();
+        self.count[kind] -= 1;
+        self.dirty.remove(id);
+        Some(item)
+    }
+
+    pub fn accept(&mut self, items: Vec<Item>) -> bool {
+        let mut room = true;
         for item in items {
+            let newer = |heard| {
+                self.history
+                    .get(&(item.id.clone(), heard))
+                    .is_some_and(|last| *last >= item.version())
+            };
+            if newer(false) || item.heard && newer(true) {
+                continue;
+            }
             if item.heard {
                 self.remember(&item);
-                self.sounds.push(item);
-            } else {
-                self.dirty.insert(item.id.clone());
-                self.latest.insert(item.id.clone(), item);
+                room &= self.sounds.push(item);
+                continue;
             }
+            if self
+                .latest
+                .get(&item.id)
+                .is_some_and(|last| last.version() >= item.version())
+            {
+                continue;
+            }
+            if item.size() > LARGEST {
+                room = false;
+                continue;
+            }
+            self.remove(&item.id);
+            let kind = usize::from(item.picture);
+            while self.bytes[kind] + item.size() > LARGEST || self.count[kind] >= COUNT {
+                room = false;
+                let Some(old) = self.latest.values().find(|old| old.picture == item.picture) else {
+                    break;
+                };
+                let id = old.id.clone();
+                if let Some(old) = self.remove(&id) {
+                    self.remember(&old);
+                }
+            }
+            self.bytes[kind] += item.size();
+            self.count[kind] += 1;
+            self.dirty.insert(item.id.clone());
+            self.latest.insert(item.id.clone(), item);
         }
-        true
+        room
     }
 
     pub fn drain(&mut self) -> Vec<Item> {
-        self.audio = 0;
         let mut batch = Vec::new();
         for id in std::mem::take(&mut self.dirty) {
             let Some(item) = self.latest.get(&id) else {
                 continue;
             };
             if item.origin.clear {
-                let item = self.latest.remove(&id).unwrap();
-                self.bytes[usize::from(item.picture)] -= item.size();
-                self.count[usize::from(item.picture)] -= 1;
+                let item = self.remove(&id).unwrap();
                 self.remember(&item);
                 batch.push(item);
             } else {
                 batch.push(item.clone());
             }
         }
-        batch.extend(self.sounds.drain(..).filter(|item| {
+        batch.extend(self.sounds.take(HEARD).into_iter().filter(|item| {
             self.history
                 .get(&(item.id.clone(), false))
                 .is_none_or(|last| *last < item.version())
@@ -123,7 +122,6 @@ impl Inputs {
             self.bytes[usize::from(item.picture)] += item.size();
             self.count[usize::from(item.picture)] += 1;
         }
-        self.audio = self.sounds.iter().map(Item::size).sum();
     }
 }
 
@@ -147,6 +145,27 @@ mod tests {
             heard: false,
             picture: false,
             data: Arc::new(vec![order as u8]),
+        }
+    }
+
+    #[test]
+    fn congestion_keeps_the_live_end_of_both_queues() {
+        let mut queue = Inputs::default();
+        for n in 1..=5000 {
+            let mut sound = item("sound", n);
+            sound.heard = true;
+            queue.accept(vec![sound, item(&n.to_string(), n)]);
+        }
+        let batch = queue.drain();
+        for heard in [true, false] {
+            let orders = batch
+                .iter()
+                .filter(|i| i.heard == heard)
+                .map(|i| i.origin.order)
+                .collect::<BTreeSet<_>>();
+            assert!(orders.contains(&5000));
+            assert!(!orders.contains(&1));
+            assert!(orders.len() <= COUNT);
         }
     }
 

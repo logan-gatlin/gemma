@@ -85,6 +85,7 @@ pub enum Request {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Errand {
     Open,
+    Compare,
     Save,
     File,
     Folder,

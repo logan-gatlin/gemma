@@ -1,4 +1,5 @@
 {
+  "source": "b35ce8e9f0904b0e8311ebc764c0546e",
   "main": "change",
   "description": "Prepare File at In, then cut on Go or fade for Fade seconds. Connect Audio to wait for sound too",
   "tags": ["video", "cue", "standby", "preload", "switch", "dissolve", "crossfade", "player", "live", "scene", "show", "playlist"],

@@ -1,4 +1,5 @@
 {
+  "source": "fd13bfe300734846ada2a8010d41dada",
   "main": "draw-itself",
   "description": "Draw the shapes of a picture line by line. Progress runs from 0, nothing drawn, to 1, all of it",
   "tags": ["logo", "reveal", "draw on", "write on", "handwriting", "signature", "line art", "sketch", "outline", "animate", "stroke", "intro", "trace", "title"],

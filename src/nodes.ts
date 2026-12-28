@@ -858,7 +858,7 @@ export default (given: Given) => {
 
   function deliver(progress: object) {
     const { gifts, blocks } = ferry.take();
-    return addresses.samples.deliver({ ...progress, ...ferry.owes() && { look: 0.004 }, gifts, ...about() }, blocks);
+    return addresses.samples.deliver({ ...progress, ...ferry.owes() && { look: 0.004 }, sound_delays: groups.soundDelays(), gifts, ...about() }, blocks);
   }
 
   interface Pending { poll(): ReturnType<typeof addresses.samples.deliver>; late?: string; draft?: Pick<Simulation, "plan" | "state"> }

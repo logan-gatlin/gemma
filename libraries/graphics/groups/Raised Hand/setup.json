@@ -1,4 +1,5 @@
 {
+  "source": "bff0678d399744c68a55d5103713eea3",
   "main": "raised",
   "description": "A switch for each hand that is on while the wrist is above the shoulder",
   "tags": ["arm", "gesture", "body", "person", "trigger", "wave", "lift", "up", "boolean", "interactive", "touchless", "camera", "live"],

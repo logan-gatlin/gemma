@@ -23,6 +23,7 @@ mod variants;
 
 pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
+pub(super) use groups::free_name;
 pub use groups::{LONGEST_NAME, SHARED, TOO_FEW, dissolve, tidy};
 pub use refusal::{Misplaced, Refusal};
 
@@ -113,6 +114,7 @@ pub struct Document {
     pub(super) popup: Option<Target>,
     pub(super) faces: Arc<Value>,
     pub(super) trying: bool,
+    pub(super) checking: Option<Box<super::compare::Check>>,
 }
 
 fn compatible_ports(
@@ -138,7 +140,7 @@ fn rewrites(source: &Interface, output: &str, wanted: &Shape) -> Option<bool> {
     wanted.takes(&given).then(|| wanted.rewrites(&given))
 }
 
-fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
+pub(super) fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
     fn place(
         source: usize,
         options: &[Vec<usize>],
@@ -284,6 +286,7 @@ impl Document {
             popup: None,
             faces: Arc::default(),
             trying: false,
+            checking: None,
         }
     }
 
@@ -365,6 +368,9 @@ impl Document {
         let late = candidate.late();
         for wire in &mut candidate.connections {
             wire.late = late.contains(&wire.to);
+        }
+        if let Some(check) = &self.checking {
+            check.validate(candidate, next.interfaces())?;
         }
         self.live.install(next)?;
         self.graph = std::mem::take(candidate);

@@ -1,4 +1,5 @@
 {
+  "source": "cc1dd07ecdef41a19823d0aad6df2ff4",
   "main": "contrast",
   "description": "Bring out detail by comparing each pixel with the light around it. Negative amounts soften contrast",
   "tags": ["detail", "clarity", "midtone contrast", "haze", "texture", "photography"],

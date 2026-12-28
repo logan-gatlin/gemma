@@ -1,4 +1,5 @@
 {
+  "source": "af453810962945f1aacd589483e26ee4",
   "main": "obs-scene",
   "description": "Change the scene in OBS Studio, whose WebSocket password must be turned off",
   "tags": [

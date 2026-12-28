@@ -1,4 +1,5 @@
 {
+  "source": "7b81e889cff34a7d97bf3782c8f784b3",
   "main": "pluck",
   "description": "A string that is plucked when Start goes on, and rings out over Length",
   "tags": ["synth", "string", "guitar", "harp", "instrument", "note", "melody", "lead", "music"],

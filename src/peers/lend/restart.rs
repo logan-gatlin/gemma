@@ -19,6 +19,8 @@ use std::{
 
 #[derive(Deserialize, Serialize)]
 struct Kept {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    share: Option<Arc<super::watch::Show>>,
     key: Key,
     title: String,
     project: String,
@@ -113,6 +115,7 @@ impl Lender {
         };
         let peers = self.0.ferry.state().mesh.peers();
         let kept = Kept {
+            share: self.0.station.latest(),
             key: lease.key,
             title: lease.title.clone(),
             project: lease.project.clone(),
@@ -149,6 +152,8 @@ impl Lender {
             ending: false,
             fresh: true,
         });
+        self.0.station.set(kept.share);
+        self.0.station.control(None);
         if !self.0.resume || !kept.restart {
             println!(
                 "The saved show will wait for its editor. Start the lender with --resume both times for automatic restart."
@@ -267,7 +272,7 @@ fn a_lost_reply_never_transfers_an_unsaved_or_empty_snapshot() {
         write(outgoing.clone(), &transfer).map_err(|e| e.to_string())
     };
     for _ in 0..2 {
-        assert!(port.reserve(ticket));
+        assert!(port.reserve(ticket, true));
         assert!(port.commit(ticket, save).is_err());
         assert!(!outgoing.exists());
     }
@@ -275,13 +280,20 @@ fn a_lost_reply_never_transfers_an_unsaved_or_empty_snapshot() {
     assert!(port.commit(ticket, |_, _| Err("disk full".into())).is_err());
     assert_eq!(port.cancel(), Some(memory.clone()));
     assert!(port.claim().groups.is_empty());
-    assert!(port.reserve(ticket));
+    assert!(port.reserve(ticket, true));
     port.save(memory.clone());
     port.commit(ticket, save).unwrap();
     assert_eq!(port.claim(), claim);
-    let sent: Transfer = serde_json::from_slice(&fs::read(outgoing).unwrap()).unwrap();
+    let sent: Transfer = serde_json::from_slice(&fs::read(&outgoing).unwrap()).unwrap();
     assert_eq!(sent.memories, memory);
     let final_state = Memories::from([("counter".into(), serde_json::json!(42))]);
+    assert!(port.reserve(ticket, true));
+    assert!(port.waiting());
+    assert!(port.commit(ticket, save).is_err());
+    port.save(final_state.clone());
+    port.commit(ticket, save).unwrap();
+    let resent: Transfer = serde_json::from_slice(&fs::read(outgoing).unwrap()).unwrap();
+    assert_eq!(resent.memories, final_state);
     Receipt {
         number: 2,
         memories: Some(final_state.clone()),

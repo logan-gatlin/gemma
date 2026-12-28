@@ -16,6 +16,7 @@ use gemma::{Channel, Config, Graph, Node, Sheet};
 use nodes::{Own, Twins};
 use serde_json::json;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
+pub(super) use store::import_files;
 pub use store::{
     Draft, NODES, Refusal, Setup, alike, bring, equal, folder, list, picture, relocate, remove,
     rename, save, title,
@@ -38,8 +39,10 @@ pub struct Saved {
     pub channel: Option<Channel>,
     pub config: Option<Config>,
     setup: Vec<u8>,
+    pub origin: Option<gemma::GroupOrigin>,
     damage: Option<String>,
     pub stamps: Stamps,
+    pub(super) bundle: BTreeMap<PathBuf, Option<Stamp>>,
 }
 
 pub type Stamps = [Option<Stamp>; 2];
@@ -51,7 +54,134 @@ pub struct Card {
     pub main: bool,
 }
 
+pub(super) fn digest(bytes: &[u8]) -> String {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    URL_SAFE_NO_PAD.encode(&Sha256::digest(bytes)[..16])
+}
+
+#[derive(Default)]
+pub(in crate::editor) struct Proof {
+    files: BTreeMap<PathBuf, (Option<Stamp>, Option<String>)>,
+}
+
+impl Proof {
+    pub fn get(&mut self, path: PathBuf) -> Option<String> {
+        self.files
+            .entry(path.clone())
+            .or_insert_with(|| {
+                let stamp = Stamp::of(&path);
+                let hash = super::compare::file_digest(&path).ok().flatten().map(|v| {
+                    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+                    URL_SAFE_NO_PAD.encode(&v[..16])
+                });
+                (stamp, hash)
+            })
+            .1
+            .clone()
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if self
+            .files
+            .iter()
+            .any(|(path, (stamp, _))| *stamp != Stamp::of(path))
+        {
+            return Err("A project file changed. Compare again.".into());
+        }
+        Ok(())
+    }
+}
+
+impl Workspace {
+    pub fn origins(
+        &self,
+        ids: &[String],
+        project: &gemma::Project,
+        proof: &mut Proof,
+        origin: &gemma::GroupOrigin,
+    ) -> BTreeMap<String, Arc<gemma::GroupOrigin>> {
+        self.fingerprints(ids, project, proof)
+            .into_iter()
+            .map(|(id, placed)| {
+                (
+                    id,
+                    Arc::new(gemma::GroupOrigin {
+                        placed,
+                        ..origin.clone()
+                    }),
+                )
+            })
+            .collect()
+    }
+
+    pub fn fingerprints(
+        &self,
+        ids: &[String],
+        project: &gemma::Project,
+        proof: &mut Proof,
+    ) -> BTreeMap<String, String> {
+        let ids = ids.iter().map(String::as_str).collect();
+        let bodies = self.sheet().group_bodies(&ids, |id, item| {
+            if let Some(kind) = &mut item.kind
+                && !kind.contains('#')
+                && let Some(path) = project.nodes.get(kind)
+            {
+                let hash = proof.get(path.clone());
+                kind.push('#');
+                kind.push_str(hash.as_deref().unwrap_or("missing"));
+            }
+            let Some(fields) = item.resources.as_ref().or_else(|| self.resources.get(id)) else {
+                return;
+            };
+            let Some(config) = &mut item.settings else {
+                return;
+            };
+            for slot in &fields.files {
+                if slot.role == gemma::FileRole::Target {
+                    continue;
+                }
+                let pick = workspace::Pick {
+                    node: id.into(),
+                    title: String::new(),
+                    slot: slot.clone(),
+                };
+                if let Some((text, path)) = pick.setting(config) {
+                    let hash = proof.get(project.root.join(path));
+                    text.push('#');
+                    text.push_str(hash.as_deref().unwrap_or("missing"));
+                }
+            }
+        });
+        bodies
+            .into_iter()
+            .map(|(id, mut item)| {
+                item.layout(Layout::complete_body);
+                (id, digest(&serde_json::to_vec(&item).unwrap()))
+            })
+            .collect()
+    }
+}
+
 impl Saved {
+    pub fn remember(&self, doc: &mut Document, catalog: &Catalog, layout: &Layout, ids: &[String]) {
+        let Some(origin) = &self.origin else { return };
+        if ids.is_empty() {
+            return;
+        }
+        let mut placed = Workspace::capture(
+            &doc.graph,
+            &catalog.entries,
+            doc.live.interfaces(),
+            &Default::default(),
+            layout.clone(),
+        );
+        placed.brought = doc.untouched();
+        let mut origins =
+            placed.origins(ids, &catalog.sources.project, &mut Proof::default(), origin);
+        doc.graph.set_origins(&mut origins);
+    }
+
     pub fn is_group(&self) -> bool {
         self.node.is_none()
     }
@@ -82,8 +212,10 @@ impl Saved {
             channel: None,
             config: Some(config),
             setup: vec![],
+            origin: None,
             damage: None,
             stamps: [None, None],
+            bundle: BTreeMap::new(),
         }
     }
 
@@ -99,7 +231,7 @@ impl Saved {
         })
     }
 
-    fn open(&self) -> Result<(Workspace, String), String> {
+    pub(in crate::editor) fn open(&self) -> Result<(Workspace, String), String> {
         if let Some((config, kind)) = self.config.as_ref().zip(self.kind.as_ref()) {
             let graph = Graph {
                 nodes: vec![Node {
@@ -323,8 +455,14 @@ impl Fit {
             doc.bring(clip.graph, canvas.as_deref())?
         };
         doc.copy_brought(&clip.brought, &ids);
-        doc.record_brought(&ids[&main], &ids);
         clip.layout.rename(&ids);
+        self.saved.remember(
+            doc,
+            catalog,
+            &clip.layout,
+            std::slice::from_ref(&ids[&main]),
+        );
+        doc.record_brought(&ids[&main], &ids);
         let main = ids[&anchor].clone();
         let routes = doc.routes();
         let home = routes.home(&main);

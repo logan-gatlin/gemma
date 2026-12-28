@@ -37,6 +37,11 @@ export default (api: Surroundings) => {
   let groups = new Map<string, Group>(), marked = false, away: ReadonlySet<string> = new Set();
   let joining: number | undefined;
   const arrived = new Map<string, unknown>();
+  const delayed = new Map<string, { owner: string; name?: string; bytes: number; frames: { at: number; value: unknown; bytes: number }[] }>();
+  const waitingForSound = new Set<string>();
+  const presented = new Map<string, number>();
+  const delays = new Map<string, number>();
+  let reported = "", measured = -Infinity;
   const listeners = new Map<string, Set<string>>();
   const subscriptions = new Map<string, string[]>();
   const channels = new Map<string, Map<string, Broadcast>>();
@@ -46,9 +51,16 @@ export default (api: Surroundings) => {
     const old = groups, before = away, { plan, state: { clock } } = live();
     if (reset) joining = undefined;
     away = next;
+    if (reset) delayed.clear();
+    delays.clear();
+    presented.clear();
+    waitingForSound.clear();
+    measured = -Infinity;
     const streams = new Map<string, Stream>();
     if (reset) api.radio().forget(() => true);
-    else for (const group of old.values()) for (const crossing of group.imports) streams.set(crossing.key, crossing.stream);
+    else for (const group of old.values()) for (const crossing of group.imports) {
+      if (before.has(crossing.from) === away.has(crossing.from) && before.has(crossing.to) === away.has(crossing.to)) streams.set(crossing.key, crossing.stream);
+    }
     groups = new Map();
     marked = away.size > 0 || plan.values().some(step => step.entry.owner || step.wires.some(([, from]) => from.via));
     function group(id: string) {
@@ -108,13 +120,20 @@ export default (api: Surroundings) => {
       arrived.clear();
       ferry.reset();
     }
-    if (!away.size) return;
+    if (!away.size) {
+      delayed.clear();
+      return;
+    }
+    for (const { imports } of here()) for (const { from, wire } of imports) {
+      if (away.has(from) && plan.get(wire.node)?.outputs?.[wire.port]?.type === "sound") waitingForSound.add(from);
+    }
     for (const { imports } of groups.values()) for (const { id, from, to } of imports) {
       if (away.has(from)) wanted.add(id);
       else if (away.has(to)) sends.add(id);
     }
     for (const [owner, names] of channels) for (const name of names.keys()) sends.add(channel(owner, name));
     for (const group of here()) sends.add(listen(group.id));
+    for (const [id, { owner, name }] of delayed) if (name ? !remote(owner) : !wanted.has(id)) delayed.delete(id);
     ferry.keep(sends);
     for (const id of arrived.keys()) if (!wanted.has(id)) {
       arrived.delete(id);
@@ -150,7 +169,8 @@ export default (api: Surroundings) => {
       return id !== owner && (names.has(name) || names.has("channel:"));
     }));
     const id = channel(owner, name);
-    if (to.size) ferry.give(id, packet, to, sound, owner);
+    const group = groups.get(owner);
+    if (to.size) ferry.give(id, packet, to, sound, owner, group && group.clock.ms + group.origin * 1000);
     else ferry.unsend(id);
   }
 
@@ -183,6 +203,7 @@ export default (api: Surroundings) => {
 
   function withdraw(owners: readonly string[]) {
     live().state.changed = undefined;
+    for (const [id, { owner }] of delayed) if (owners.includes(owner)) delayed.delete(id);
     for (const owner of owners) {
       listeners.delete(owner);
       ferry.forget(listen(owner));
@@ -194,6 +215,33 @@ export default (api: Surroundings) => {
     }
   }
 
+  function defer(id: string, owner: string, value: unknown, bytes: number, at?: number, name?: string) {
+    if (at === undefined || !waitingForSound.has(owner) && !presented.has(owner) && !delayed.has(id)) return false;
+    const queue = delayed.get(id) ?? { owner, name, frames: [], bytes: 0 };
+    const { frames } = queue;
+    frames.push({ at, value, bytes });
+    queue.bytes += bytes;
+    while (frames.length > 128 || frames.length > 1 && queue.bytes > 16 << 20) {
+      let drop = 0;
+      if (frames.length > 2 && frames[1].at > (presented.get(owner) ?? -Infinity)) {
+        drop = 1;
+        for (let i = 2; i + 1 < frames.length; i++) {
+          if (frames[i + 1].at - frames[i - 1].at < frames[drop + 1].at - frames[drop - 1].at) drop = i;
+        }
+      }
+      queue.bytes -= frames.splice(drop, 1)[0].bytes;
+    }
+    delayed.set(id, queue);
+    return true;
+  }
+
+  function measure(from: string, to: string, stream: Stream) {
+    if (!remote(from) || stream.presented === undefined) return;
+    waitingForSound.delete(from);
+    presented.set(from, Math.min(presented.get(from) ?? Infinity, stream.presented));
+    if (stream.delay) for (const id of [from, to]) delays.set(id, Math.max(delays.get(id) ?? 0, stream.delay));
+  }
+
   function arrive(items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], data: readonly Uint8Array[]) {
     let wants: ReturnType<typeof listening> | undefined;
     const deliveries = items.map(([id, heard, generation, order], i) => {
@@ -202,8 +250,9 @@ export default (api: Surroundings) => {
         if (key && (key.length !== 3 || !away.size)) return;
         const delivery = ferry.opened(data[i]);
         if (generation !== undefined && order !== undefined) Object.assign(delivery, { session: generation, order });
+        else delivery.at = undefined;
         if (key?.[0] === "channel" && delivery.value !== null && !(wants ??= listening())(key[2])) return;
-        return { id, key, heard, ...delivery };
+        return { id, key, heard, bytes: data[i].byteLength, ...delivery };
       } catch {
         return;
       }
@@ -222,7 +271,9 @@ export default (api: Surroundings) => {
         if (kind !== "channel" || !remote(owner)) continue;
         const packet = value as Broadcast | null;
         if (packet && live().plan.has(packet.node) && (live().plan.get(packet.node)?.entry.owner ?? "") !== owner) continue;
-        api.radio().receive(owner, name, packet, current, sound);
+        if (current && !heard && packet && defer(id, owner, packet, delivery.bytes, delivery.at, name)) continue;
+        if (current) delayed.delete(id);
+        api.radio().receive(owner, name, packet, current, sound, delivery.at);
         if (current) {
           const names = channels.get(owner) ?? new Map<string, Broadcast>();
           if (packet) names.set(name, packet);
@@ -235,8 +286,17 @@ export default (api: Surroundings) => {
         }
         continue;
       }
-      if (sound) for (const { imports } of here()) for (const crossing of imports) if (crossing.id === id && away.has(crossing.from)) crossing.stream.take(value);
+      let owner: string | undefined;
+      for (const { imports } of here()) for (const crossing of imports) if (crossing.id === id && away.has(crossing.from)) {
+        owner = crossing.from;
+        if (sound) {
+          crossing.stream.take(value, delivery.at);
+          measure(owner, crossing.to, crossing.stream);
+        }
+      }
       if (current) {
+        if (!heard && owner !== undefined && defer(id, owner, value, delivery.bytes, delivery.at)) continue;
+        delayed.delete(id);
         arrived.set(id, value);
         show(id, value);
       }
@@ -258,8 +318,9 @@ export default (api: Surroundings) => {
       }
     }
     for (const [id, { value, offered, to }] of loads) {
-      if (!heard(value)) ferry.give(id, value, to, false, group.id);
-      else if (offered && (clock?.delta || !plainSound(value))) ferry.give(id, value, to, true, group.id);
+      const at = group.clock.ms + group.origin * 1000;
+      if (!heard(value)) ferry.give(id, value, to, false, group.id, at);
+      else if (offered && (clock?.delta || !plainSound(value))) ferry.give(id, value, to, true, group.id, at);
     }
   }
 
@@ -283,12 +344,13 @@ export default (api: Surroundings) => {
     sim.state.edited = whole.state.edited;
     const at = time === null ? null : Math.max(0, time - group.origin);
     const next = at === null ? clocks.fixed(clock.tick + 1, whole.hz, undefined, clock) : clocks.live(clock, whole.hz, at);
-    const retry = api.radio().begin(id, next, plan);
+    const now = time === null ? next.ms : time * 1000;
+    const retry = api.radio().begin(id, next, plan, now);
     const intake = new Map<Source, unknown>(), sent = new Map<string, Delivery>();
-    for (const crossing of imports) {
+    function read(crossing: Crossing) {
       const { wire, key, last, late, stream, reader } = crossing;
       const raw = incoming(crossing), received = stream.ready, prior = group.sent.get(key);
-      const before = stream.read(raw, clocks, next), value = late ? prior?.before ?? null : before;
+      const before = stream.read(raw, clocks, next, now), value = late ? prior?.before ?? null : before;
       const fresh = late ? !!prior?.received : received;
       sent.set(key, { value, before, raw, received, fresh });
       if (last) {
@@ -296,6 +358,11 @@ export default (api: Surroundings) => {
         if (fresh || prior?.fresh) retry.add(reader);
       }
     }
+    if (delayed.size) {
+      for (const crossing of imports) if (crossing.stream.presented !== undefined) read(crossing);
+      advance(now);
+    }
+    for (const crossing of imports) if (!sent.has(crossing.key)) read(crossing);
     if (retry.size) sim.state.retry = retry.union(new Set(sim.state.retry));
     const work = start(sim, at, { ...options, scope: id, document: whole.plan, intake });
     group.tick = { ...work, dirty: new Set(), document: whole.plan, sim, sent };
@@ -331,10 +398,43 @@ export default (api: Surroundings) => {
     tick.done();
   }
 
+  function advance(now: number) {
+    delays.clear();
+    presented.clear();
+    for (const { imports } of here()) for (const { stream, from, to } of imports) {
+      measure(from, to, stream);
+    }
+    api.radio().delays(measure);
+    for (const [id, queue] of delayed) {
+      const { owner, frames, name } = queue;
+      if (waitingForSound.has(owner)) {
+        if (now - frames[0].at < 500) continue;
+        waitingForSound.delete(owner);
+      }
+      const until = presented.get(owner) ?? now;
+      let ready = 0;
+      while (ready < frames.length && frames[ready].at <= until + 1e-6) ready++;
+      if (!ready) continue;
+      const { value } = frames[ready - 1];
+      if (name) {
+        const packet = value as Broadcast;
+        api.radio().receive(owner, name, packet, true, false);
+        const names = channels.get(owner) ?? new Map<string, Broadcast>();
+        channels.set(owner, names.set(name, packet));
+      } else {
+        arrived.set(id, value);
+        show(id, value);
+      }
+      for (const frame of frames.splice(0, ready)) queue.bytes -= frame.bytes;
+      if (!frames.length) delayed.delete(id);
+    }
+  }
+
   function play(time: number | null, options: Options, drain: boolean) {
     const { state, hz } = live();
     const first = joining !== undefined || state.clock.tick < 0, at = first ? joining ?? 0 : time ?? clocks.position(state.clock, 1);
     const moving = first || at > clocks.position(state.clock) + 5e-10;
+    if (away.size) advance(at * 1000);
     let steps = 0, changed = false;
     const begun = new Set<Group>();
     function turn(group: Group) {
@@ -379,6 +479,7 @@ export default (api: Surroundings) => {
       live().state = { ...state };
     }
     if (remote) next = clocks.position(state.clock, 1);
+    if (delayed.size) next = Math.min(next, at + 1 / hz);
     if (!marked && !running) groups.clear();
     const tick = joining === undefined ? state.clock.tick : -1;
     const progress: Progress = {
@@ -415,6 +516,17 @@ export default (api: Surroundings) => {
 
   return {
     capture,
+    soundDelays() {
+      if (!delays.size && !reported) return;
+      const now = clocks.wall();
+      if (now - measured < 500) return;
+      measured = now;
+      const current = Object.fromEntries(delays.entries().map(([id, ms]) => [id, Math.round(ms)]));
+      const next = delays.size ? JSON.stringify(current) : "";
+      if (reported === next) return;
+      reported = next;
+      return current;
+    },
     clock: (owner = "") => !away.has(owner) && groups.get(owner)?.clock || live().state.clock,
     moments: () => groups.size ? Object.fromEntries(here().map(({ id, clock }) => [id, clock])) : undefined,
     join(time: number) {
@@ -446,6 +558,6 @@ export default (api: Surroundings) => {
     pending: () => groups.values().some(group => !!group.tick),
     drafts: () => groups.values().flatMap(({ tick }) => tick?.draft ? [tick.draft] : []),
     fault: (id: string) => groups.values().flatMap(group => group.imports).find(entry => entry.reader === id && entry.stream.fault)?.stream.fault,
-    held: () => groups.values().flatMap(({ sent, tick, imports }) => [...sent.values(), ...tick?.sent.values() ?? [], ...imports.map(entry => entry.stream.held)]).toArray().concat(arrived.values().toArray()),
+    held: () => groups.values().flatMap(({ sent, tick, imports }) => [...sent.values(), ...tick?.sent.values() ?? [], ...imports.map(entry => entry.stream.held)]).toArray().concat(arrived.values().toArray(), delayed.values().map(queue => queue.frames).toArray()),
   };
 };

@@ -39,6 +39,7 @@ pub(super) enum Deed {
 }
 
 pub(super) enum TabEvent {
+    Watch(crate::peers::Key),
     Does(usize, Deed, Pos),
     Names,
     About(Pos),
@@ -114,7 +115,8 @@ pub(super) struct Tab {
     pub id: usize,
     pub path: PathBuf,
     pub calls: bool,
-    editor: Option<Entity<Editor>>,
+    pub watch: bool,
+    pub(super) editor: Option<Entity<Editor>>,
     held: Option<EntityId>,
     origin: Option<usize>,
     moves: bool,
@@ -404,6 +406,7 @@ impl Tabs {
             id: self.count,
             path,
             calls: false,
+            watch: false,
             editor: None,
             held: None,
             origin: None,
@@ -438,6 +441,28 @@ impl Tabs {
             editor,
             window,
             |this, editor, event, window, cx| match event {
+                TabEvent::Watch(key) => {
+                    if this.hand.holder.is_some() {
+                        return;
+                    }
+                    let folder = match super::watch::Visit::folder() {
+                        Ok(folder) => folder,
+                        Err(message) => {
+                            editor.update(cx, |e, cx| {
+                                e.refuse(message);
+                                cx.notify()
+                            });
+                            return;
+                        }
+                    };
+                    this.add(folder.path().join("workspace.json"));
+                    let other = cx.new(|cx| Editor::watching(*key, folder, window, cx));
+                    let tab = this.open.last_mut().unwrap();
+                    tab.watch = true;
+                    tab.editor = Some(other.clone());
+                    Self::hear(&other, window, cx);
+                    this.show(&other, window, cx);
+                }
                 TabEvent::Does(id, deed, at) => this.does(*id, *deed, *at, window, cx),
                 TabEvent::Names => {
                     let front = this.open.iter().find(|tab| this.shows(tab));
@@ -512,6 +537,10 @@ impl Tabs {
     }
 
     fn settle(&mut self, editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
+        if editor.read(cx).visit.is_some() {
+            cx.notify();
+            return;
+        }
         self.tell(cx);
         self.pay(window, cx);
         self.name_due(&editor, window, cx);
@@ -590,10 +619,19 @@ impl Tabs {
             self.path_renamed(&former, &path, cx);
         }
         self.color(cx);
-        let files: Vec<_> = self.open.iter().map(|tab| tab.path.clone()).collect();
+        let files: Vec<_> = self
+            .open
+            .iter()
+            .filter(|t| !t.watch)
+            .map(|tab| tab.path.clone())
+            .collect();
         let front = self.open.iter().find(|tab| self.shows(tab));
-        let front = front.map(|tab| tab.path.clone());
-        let editors = self.open.iter().map(|tab| tab.editor.as_ref());
+        let front = front.filter(|tab| !tab.watch).map(|tab| tab.path.clone());
+        let editors = self
+            .open
+            .iter()
+            .filter(|tab| !tab.watch)
+            .map(|tab| tab.editor.as_ref());
         let editors = editors.map(|editor| editor.map(Entity::downgrade));
         let writing = self
             .open
@@ -638,7 +676,12 @@ impl Tabs {
 
     fn color(&self, cx: &App) {
         let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
-        let open: Vec<_> = self.open.iter().map(|tab| &*tab.path).collect();
+        let open: Vec<_> = self
+            .open
+            .iter()
+            .filter(|tab| !tab.watch)
+            .map(|tab| &*tab.path)
+            .collect();
         let new = open.iter().copied();
         let new = new.filter(|path| gallery.is_none_or(|known| known.known(path).is_none()));
         if tints::give(&new.map(|path| [path; 2]).collect::<Vec<_>>(), &open) {
@@ -1174,7 +1217,7 @@ impl Tabs {
         }
         self.over = None;
         let Some(id) = id else { return };
-        if self.front.read(cx).carries() {
+        if self.front.read(cx).carries() && !self.open.iter().any(|t| t.id == id && t.watch) {
             let task = cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(LINGER).await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1200,7 +1243,7 @@ impl Tabs {
         };
         let to = self.open[at].editor.as_ref();
         let deaf = to.is_some_and(|to| front == *to || to.read(cx).stopped());
-        if deaf || self.open[at].moves {
+        if deaf || self.open[at].moves || self.open[at].watch {
             return;
         }
         if let Some(cards) = front.update(cx, |front, cx| front.hand_over(cx)) {
@@ -1499,6 +1542,10 @@ impl Tabs {
 
     fn go_on(&mut self, editor: &Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
         let again = self.aim == Aim::Again(editor.entity_id());
+        if editor.read(cx).visit.is_some() {
+            self.close(editor, window, cx);
+            return;
+        }
         if self.place(editor).is_none() || !self.agrees(editor, window, cx) {
         } else if again {
             self.renew(editor, window, cx);
@@ -1508,6 +1555,9 @@ impl Tabs {
     }
 
     fn lets_go(&self, at: usize, cx: &App) -> bool {
+        if self.open[at].watch {
+            return true;
+        }
         let editor = self.open[at].editor.as_ref();
         editor.is_none_or(|editor| editor.read(cx).may_go(cx))
     }
@@ -1529,6 +1579,9 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if editor.read(cx).visit.is_some() {
+            return true;
+        }
         let again = self.aim == Aim::Again(editor.entity_id());
         let (goes, waits) = editor.update(cx, |editor, cx| {
             let goes = if again {
@@ -1665,6 +1718,9 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         let front = self.front.clone();
+        if front.read(cx).visit.is_some() {
+            return;
+        }
         if front.read(cx).shows_choices() {
             return front.update(cx, |front, cx| front.shut_choices(window, cx));
         }
@@ -1676,6 +1732,9 @@ impl Tabs {
 
     pub(super) fn ask_about(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
         let front = self.front.clone();
+        if front.read(cx).visit.is_some() {
+            return;
+        }
         if front.read(cx).shows_choices() {
             return front.update(cx, |front, cx| front.shut_choices(window, cx));
         }
@@ -1702,6 +1761,9 @@ impl Tabs {
 
     fn asked(&self, id: usize, cx: &App) -> Option<AskedTab> {
         let tab = self.open.iter().find(|tab| tab.id == id)?;
+        if tab.watch || self.front.read(cx).visit.is_some() {
+            return None;
+        }
         Some(AskedTab {
             id,
             path: tab.path.clone(),

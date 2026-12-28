@@ -271,7 +271,13 @@ impl Tabs {
         let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
         let known = gallery.and_then(|gallery| gallery.known(&tab.path));
         let origin = known.and_then(|project| project.origin.as_deref());
-        let name = Name::of(&projects::title(&tab.path), origin, window);
+        let title = tab
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.read(cx).visit.as_ref())
+            .map(|visit| visit.title.clone())
+            .unwrap_or_else(|| projects::title(&tab.path));
+        let name = Name::of(&title, origin, window);
         let clear = wide - closes.map_or(0., |_| CROSS + 5.);
         let till = if self.on_paper(tab) {
             clear
@@ -484,7 +490,7 @@ impl Tabs {
         let tab = self
             .open
             .iter()
-            .find(|tab| tab.id == id && tabs::may_rename(&tab.path, cx));
+            .find(|tab| !tab.watch && tab.id == id && tabs::may_rename(&tab.path, cx));
         let Some((tab, seat)) = tab.zip(self.name_seat(id)) else {
             return;
         };

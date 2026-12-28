@@ -67,6 +67,7 @@ pub struct PathTiles {
     /// Every tile's curve list, concatenated.
     curves: Vec<PathCurve>,
     pub place: cell::Cell<(u64, [u32; 2])>,
+    pub geometry_hash: cell::OnceCell<u64>,
 }
 
 impl PathTiles {
@@ -100,6 +101,7 @@ impl PathTiles {
 
     /// Drops the tiles that lie entirely outside `mask`.
     pub(crate) fn retain_visible(&mut self, mask: Bounds<ScaledPixels>) {
+        self.geometry_hash.take();
         self.tiles.retain(|tile| {
             tile.top_left.x < mask.right().0
                 && tile.top_left.y < mask.bottom().0
@@ -128,7 +130,7 @@ pub(crate) fn bin(curves: &[PathCurve], even_odd: bool, scale: f32) -> PathTiles
             bounds: Bounds::from_corners(device(min), device(max)),
             tiles,
             curves,
-            place: cell::Cell::default(),
+            ..Default::default()
         }
     })
 }

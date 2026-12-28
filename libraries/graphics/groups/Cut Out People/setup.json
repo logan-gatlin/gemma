@@ -1,4 +1,5 @@
 {
+  "source": "c28df512fbc04f75a5232b969af163a0",
   "main": "people",
   "description": "Cut the people out of a live picture and leave the rest clear. Lay the result over another picture with Composite",
   "tags": ["cutout", "background", "remove background", "virtual background", "green screen", "keying", "person", "silhouette", "segmentation", "camera", "webcam", "live", "transparent"],

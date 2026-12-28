@@ -1,4 +1,5 @@
 {
+  "source": "337412ab6b594949be829f30053e4279",
   "main": "crossfade",
   "description": "Fade from one thing to the next: Index says which one is on, and each gets a weight for a mix",
   "tags": [

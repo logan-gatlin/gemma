@@ -1,5 +1,6 @@
 // Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 mod cosmic_text_system;
+mod damage;
 #[cfg(not(target_family = "wasm"))]
 mod eye;
 mod posing;

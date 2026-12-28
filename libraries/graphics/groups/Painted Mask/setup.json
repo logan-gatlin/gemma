@@ -1,4 +1,5 @@
 {
+  "source": "c048ddba9dd7400ebb5ca7fb7b3722c5",
   "main": "mask",
   "description": "Put a painted mask on every face in a picture, turning with the head. Give Mask a picture of your own, laid out like the fox in the Shader inside",
   "tags": ["face paint", "face filter", "fox", "costume", "disguise", "carnival", "makeup", "person", "people", "head", "camera", "webcam", "live"],

@@ -213,10 +213,11 @@ impl Editor {
                     ..Choice::new(Item::Turn(Page::Paper), "Paper")
                 });
             }
-            let active = graph
-                .group(group)
-                .and_then(|g| g.variants.as_ref())
-                .map(|v| v.active.clone());
+            let active = graph.group(group).and_then(|g| {
+                self.group_update(g)
+                    .map(|_| "Update".to_owned())
+                    .or_else(|| g.variants.as_ref().map(|v| v.active.clone()))
+            });
             list.push(Choice::new(Item::Turn(Page::Variants), "Variants").side(active));
             let independent = graph.group(group).is_some_and(|group| group.independent);
             list.push(match independent {

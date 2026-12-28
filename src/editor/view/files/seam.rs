@@ -295,6 +295,11 @@ impl Editor {
                     );
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
+                BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::Compare) => {
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                    this.browser.update(cx, |browser, _| browser.rest());
+                    this.compare_file(path.clone(), cx);
+                }
                 BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::Package) => {
                     this.name_path(path, window, cx);
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
@@ -395,6 +400,14 @@ impl Editor {
         let recording = self.file_bar.read(cx).recording().is_some();
         self.browser
             .update(cx, |browser, cx| browser.focus(recording, window, cx));
+    }
+
+    pub(in crate::editor::view) fn choose_comparison(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.browse_files(Wish::new(Errand::Compare), String::new(), None, window, cx);
     }
 
     pub(super) fn browse_files(
@@ -639,6 +652,15 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.visit.is_some() {
+            if matches!(
+                command,
+                Command::Close | Command::NextTab | Command::StartPage
+            ) {
+                cx.emit(TabEvent::Asks(command));
+            }
+            return;
+        }
         self.file_bar
             .update(cx, |bar, cx| bar.command(command, window, cx));
     }
@@ -690,6 +712,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn retire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(visit) = &self.visit {
+            self.hidden = true;
+            self.drag = None;
+            visit.watch.see(None);
+            return;
+        }
         self.close_inspection();
         if self.renames_in_place().is_some() {
             self.leave_name(window, cx);
@@ -718,6 +746,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn come_back(&mut self, anew: bool, cx: &mut Context<Self>) {
+        if let Some(visit) = &self.visit {
+            self.hidden = false;
+            visit.watch.see(Some(Default::default()));
+            cx.notify();
+            return;
+        }
         crate::profile::focus(self.worker.owner);
         if anew {
             self.look_for_projects(cx);

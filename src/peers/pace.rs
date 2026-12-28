@@ -80,6 +80,7 @@ pub struct Flow {
     last: u64,
     flying: usize,
     rate: f64,
+    ceiling: f64,
     next: Instant,
     checked: Instant,
     sent: usize,
@@ -100,6 +101,7 @@ impl Flow {
             last: 0,
             flying: 0,
             rate: 420_000.,
+            ceiling: 125_000_000.,
             next: now,
             checked: now,
             sent: 0,
@@ -122,6 +124,9 @@ impl Flow {
             let delivered = self.received as f64 / elapsed.as_secs_f64();
             let sent = self.sent as f64 / elapsed.as_secs_f64();
             if extra > 0.006 || extra > 0.004 && self.rate > 500_000. {
+                if extra > 0.025 && sent > self.rate * 0.5 {
+                    self.ceiling = (self.rate * 0.7).max(128000.);
+                }
                 self.rate = (self.rate * 0.8).min(0.85 * delivered).max(128000.);
             } else if extra < 0.00055 && sent > self.rate * 0.1 {
                 self.rate = (self.rate * 1.18).min(125_000_000.);
@@ -131,6 +136,8 @@ impl Flow {
                     .min(delivered * 1.8)
                     .clamp(self.rate, 125_000_000.);
             }
+            self.rate = self.rate.min(self.ceiling);
+            self.ceiling *= 1. + elapsed.as_secs_f64() / 180.;
             self.received = 0;
             self.sent = 0;
             self.checked = now;

@@ -55,7 +55,7 @@ impl Tabs {
         self.peek.over = None;
         self.peek.leave();
         let tab = self.open.iter().find(|tab| Some(tab.id) == under);
-        let Some(tab) = tab.filter(|_| self.may_peek(cx)) else {
+        let Some(tab) = tab.filter(|tab| !tab.watch && self.may_peek(cx)) else {
             return;
         };
         let id = tab.id;

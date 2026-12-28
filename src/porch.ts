@@ -5,12 +5,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { LIMIT, type Binding, type Turn } from "./visitors.ts";
 
 export interface Plate extends Binding { readonly id: number; readonly page: string; readonly folder: boolean; readonly stamp: string }
-interface Visitor { readonly id: number; readonly from: string; web?: Web; late?: boolean; leaving?: Timer }
+interface Visitor { readonly id: number; web?: Web; late?: boolean; leaving?: Timer; silent?: Timer }
 interface Lobby { readonly name: string; plate: Plate; server?: Bun.Server<Visit>; retry?: Timer; readonly ids: Map<string, number>; readonly visitors: Map<string, Visitor>; last: string; serial: number; unheard: number; readonly waiting: Turn[]; queued: number; lost?: boolean; revision: string; watcher?: FSWatcher; refresh?: Timer }
-interface Visit { readonly lobby: Lobby; readonly key: string; readonly from: string; readonly revision?: string }
+interface Visit { readonly lobby: Lobby; readonly key: string; readonly revision?: string }
 type Web = Bun.ServerWebSocket<Visit>;
 
-const MESSAGE = 16_384, EACH = 8, MOST = 500, KNOWN = 10_000, LINGER = 3000, SILENT = 8, SLOW = 1 << 20, AGAIN = 1000, REPLACED = 4000, LEFT = 4001;
+const MESSAGE = 16_384, MOST = 500, KNOWN = 10_000, LINGER = 3000, SILENT = 8, SLOW = 1 << 20, AGAIN = 1000, REPLACED = 4000, LEFT = 4001;
 const lobbies = new Map<string, Lobby>();
 let port: MessagePort, bell: Int32Array<SharedArrayBuffer>;
 
@@ -127,6 +127,11 @@ function tell(lobby: Lobby, turn: Turn) {
       lobby.lost = true;
     }
     waiting.push(turn);
+    if (waiting.length >= LIMIT * 2) {
+      const present = Array.from(lobby.visitors.values(), ({ id, web }) => [id, !!web]);
+      const messages = waiting.filter(([, what]) => what === "sent");
+      waiting.splice(0, waiting.length, ...messages, [0, "present", JSON.stringify(present)]);
+    }
   }
 }
 
@@ -175,9 +180,8 @@ async function answer(lobby: Lobby, request: Request, server: Bun.Server<Visit>)
   if (headers.get("upgrade")?.toLowerCase() === "websocket") {
     const origin = headers.get("origin"), [key, revision] = search.slice(1).split("&"), { visitors } = lobby;
     if (inner || origin && URL.parse(origin)?.host !== host || !/^[\w-]{1,64}$/.test(key)) return no(403);
-    const beside = from.startsWith("127.") ? 0 : visitors.values().filter(visitor => visitor.from === from).toArray().length;
-    if (!visitors.has(key) && (visitors.size >= MOST || beside >= EACH)) return no(429);
-    return server.upgrade(request, { data: { lobby, key, from, revision } }) ? undefined : no(400);
+    if (!visitors.has(key) && visitors.size >= MOST) return no(429);
+    return server.upgrade(request, { data: { lobby, key, revision } }) ? undefined : no(400);
   }
   if (inner === "gemma.js") return new Response(script(lobby.revision), { headers: { ...plain, "content-type": "text/javascript;charset=utf-8" } });
   const file = await fileOf(lobby.plate, inner);
@@ -199,14 +203,15 @@ function numbered(lobby: Lobby, key: string) {
 const websocket: Bun.WebSocketHandler<Visit> = {
   maxPayloadLength: MESSAGE, idleTimeout: SILENT, sendPings: true, perMessageDeflate: false, backpressureLimit: 16 * SLOW, closeOnBackpressureLimit: true,
   open(web) {
-    const { lobby, key, from } = web.data, { visitors } = lobby, old = visitors.get(key);
-    if (lobbies.get(lobby.name) !== lobby) return web.close(LEFT);
+    const { lobby, key } = web.data, { visitors } = lobby, old = visitors.get(key);
+    if (lobbies.get(lobby.name) !== lobby || !old && visitors.size >= MOST) return web.close(LEFT);
     if (web.data.revision && web.data.revision !== lobby.revision) {
       web.send('{"anew":true}');
-      return;
+      return web.close(LEFT);
     }
     clearTimeout(old?.leaving);
-    const visitor: Visitor = { id: numbered(lobby, key), from, web };
+    clearTimeout(old?.silent);
+    const visitor: Visitor = { id: numbered(lobby, key), web, silent: setTimeout(() => web.close(LEFT), SILENT * 1000) };
     visitors.set(key, visitor);
     old?.web?.close(REPLACED);
     tell(lobby, [visitor.id, "came"]);
@@ -218,10 +223,14 @@ const websocket: Bun.WebSocketHandler<Visit> = {
     const { lobby, key } = web.data, visitor = lobby.visitors.get(key);
     if (visitor?.web !== web) return;
     if (text === "?") {
+      visitor.silent?.refresh();
       web.send("!");
       return;
     }
-    if (!web.data.revision || web.data.revision === lobby.revision) tell(lobby, [visitor.id, "sent", text]);
+    if (web.data.revision && web.data.revision !== lobby.revision) return;
+    try { JSON.parse(text); } catch { return; }
+    visitor.silent?.refresh();
+    tell(lobby, [visitor.id, "sent", text]);
   },
   drain(web) {
     const { lobby, key } = web.data, visitor = lobby.visitors.get(key);
@@ -232,6 +241,7 @@ const websocket: Bun.WebSocketHandler<Visit> = {
   close(web) {
     const { lobby, key } = web.data, { visitors } = lobby, visitor = visitors.get(key);
     if (visitor?.web !== web) return;
+    clearTimeout(visitor.silent);
     visitor.web = undefined;
     tell(lobby, [visitor.id, "away"]);
     visitor.leaving = setTimeout(() => {
@@ -272,7 +282,8 @@ function shut({ visitors, server, retry, watcher, refresh }: Lobby) {
   clearTimeout(refresh);
   clearTimeout(retry);
   server?.stop(true);
-  for (const [key, { web, leaving }] of visitors) {
+  for (const [key, { web, leaving, silent }] of visitors) {
+    clearTimeout(silent);
     visitors.delete(key);
     clearTimeout(leaving);
     web?.close(1001);

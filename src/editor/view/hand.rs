@@ -260,6 +260,12 @@ impl Editor {
         petals: &mut Vec<Petal>,
     ) {
         for choice in self.offered(choices, page, cx) {
+            if matches!(
+                choice.item,
+                Item::Share | Item::Turn(Page::Watch) | Item::Watch(_)
+            ) {
+                continue;
+            }
             let within = match choice.item {
                 Item::Turn(page) => Some(page),
                 _ => None,
@@ -445,6 +451,9 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        if self.front.read(cx).visit.is_some() {
+            return vec![];
+        }
         let Some(next) = self.hand.next(self.front.entity_id()).map(|seat| seat.id) else {
             return vec![];
         };
@@ -550,24 +559,7 @@ impl Tabs {
         };
         let deaf = !holds && task.is_some() && !seat.present();
         let knob = hand.knob.at(now).clamp(0., 1.);
-        let track = blend(ASH, seat.color, knob);
-        let (wide, high) = TRACK;
-        let round = high - 5.;
-        let knob = div()
-            .absolute()
-            .top(px(2.5))
-            .left(px(2.5 + knob * (wide - high)))
-            .size(px(round))
-            .rounded_full()
-            .bg(rgb(CREAM));
-        let switch = div()
-            .relative()
-            .flex_none()
-            .w(px(wide))
-            .h(px(high))
-            .rounded_full()
-            .bg(rgb(track))
-            .child(knob);
+        let switch = sign(Some(seat.color), knob);
         let beat = hand.beat.map_or(1., |beat| {
             (beat.elapsed().as_secs_f32() / BEATS.as_secs_f32()).min(1.)
         });
@@ -730,4 +722,25 @@ impl Tabs {
 
 fn ring() -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow::new(px(0.), px(0.), rgb(CREAM).into()).spread_radius(px(1.5))]
+}
+
+pub(super) fn sign(color: Option<u32>, knob: f32) -> Div {
+    let track = blend(ASH, color.unwrap_or(ASH), knob);
+    let (wide, high) = TRACK;
+    let round = high - 5.;
+    let knob = div()
+        .absolute()
+        .top(px(2.5))
+        .left(px(2.5 + knob * (wide - high)))
+        .size(px(round))
+        .rounded_full()
+        .bg(rgb(CREAM));
+    div()
+        .relative()
+        .flex_none()
+        .w(px(wide))
+        .h(px(high))
+        .rounded_full()
+        .bg(rgb(track))
+        .child(knob)
 }

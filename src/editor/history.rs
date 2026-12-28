@@ -598,6 +598,62 @@ impl History {
         [&self.past, &self.future].map(|steps| steps.last().map(|step| step.id))
     }
 
+    pub(super) fn before(&self, id: u64, project: &gemma::Project) -> Option<compare::Before> {
+        let steps = self.past.iter().rev();
+        let (at, step) = steps.clone().enumerate().find(|(_, step)| step.id == id)?;
+        let state = &step.state;
+        let mut workspace = workspace::Workspace::from(gemma::Sheet::default());
+        workspace.graph = state.parts.graph();
+        workspace.brought = (*state.parts.brought).clone();
+        workspace.layout =
+            workspace::Layout::new(&state.positions, &state.order, &state.closed, None);
+        workspace.layout.exposure = state.film.map(|(_, exposure)| exposure).unwrap_or_default();
+        let mut extras = compare::Extras::default();
+        let mut titles = steps
+            .clone()
+            .take(at + 1)
+            .filter_map(|s| s.aside.title.as_ref());
+        if let Some(first) = titles.next() {
+            let old = &titles.next_back().unwrap_or(first)[1];
+            if old != &first[0] {
+                extras
+                    .notices
+                    .push(format!("Project name   {old} → {}", first[0]));
+            }
+        }
+        let mut edits = BTreeMap::new();
+        for code in steps
+            .take(at + 1)
+            .filter_map(|step| step.aside.code.as_ref())
+        {
+            edits.entry(&code.path).or_insert((code, code)).1 = code;
+        }
+        for (first, code) in edits.into_values() {
+            if code.reaches_start_of(first) {
+                continue;
+            }
+            extras.edited.insert(code.path.clone());
+            if let Some((kind, _)) = project.nodes.iter().find(|(_, path)| **path == code.path) {
+                extras.code.insert(kind.clone());
+            } else {
+                let file = code.path.file_name().unwrap_or_default().to_string_lossy();
+                extras.notices.push(format!("Code changed · {file}"));
+            }
+        }
+        let title = if at == 0 {
+            "1 edit ago".into()
+        } else {
+            format!("{} edits ago", at + 1)
+        };
+        Some(compare::Before {
+            group: None,
+            title,
+            workspace,
+            extras,
+            cards: None,
+        })
+    }
+
     pub fn entries(&self, way: Way, most: usize) -> Vec<(u64, &'static str)> {
         let steps = match way {
             Way::Undo => &self.past,

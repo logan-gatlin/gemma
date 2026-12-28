@@ -204,6 +204,8 @@ pub enum Edit {
     Paper(String, u8),
     Independent(String),
     Variant(Option<String>, gemma::Change, Box<Layout>),
+    Restore(Box<super::compare::Restore>),
+    Refresh(Box<super::compare::Refresh>),
     Ungroup(String),
     MoveCard {
         card: String,
@@ -298,6 +300,8 @@ impl Edit {
             Self::Independent(_) => "independent",
             Self::Variant(Some(_), ..) => "variant",
             Self::Variant(None, ..) => "setup",
+            Self::Restore(_) => "restore change",
+            Self::Refresh(_) => "update groups",
             Self::Ungroup(_) => "ungroup",
             Self::MoveCard { .. } => "move between groups",
             Self::Rename(..) => "rename",
@@ -359,7 +363,14 @@ struct FrameRequest {
 
 type Ends = (Arc<Saved>, Option<gemma::Interface>);
 
+type ReviewAnswer = Result<super::compare::Before, String>;
+
 enum Study {
+    Review(
+        Box<super::compare::Review>,
+        futures::channel::oneshot::Sender<ReviewAnswer>,
+    ),
+    Compare(Box<Graph>, futures::channel::oneshot::Sender<Cards>),
     Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
     Ends(Vec<Arc<Saved>>, asynchronous::UnboundedSender<Ends>),
 }
@@ -383,6 +394,18 @@ fn study(catalog: Catalog, requests: mpsc::Receiver<Study>) {
             Some(job)
         };
         match request {
+            Some(Study::Review(review, tell)) => {
+                if !tell.is_canceled() {
+                    let _ = tell.send(review.prepare(&mut doc, &catalog));
+                }
+            }
+            Some(Study::Compare(graph, tell)) => {
+                if !tell.is_canceled()
+                    && let Some(cards) = super::compare::preview(*graph, &mut doc, &catalog)
+                {
+                    let _ = tell.send(cards);
+                }
+            }
             Some(Study::Cast(saved, tell)) => {
                 let cast = Cue::prepare(&saved, &mut doc, &catalog, &kinds)
                     .and_then(|cue| cue.cast(&mut doc, &catalog));
@@ -656,6 +679,8 @@ fn evaluate(
             | Edit::Delete(_)
             | Edit::Radio(Radio::Air(_))
             | Edit::Variant(..)
+            | Edit::Restore(_)
+            | Edit::Refresh(_)
             | Edit::Travel(..)
             | Edit::GiveBack(_)
     );
@@ -737,6 +762,13 @@ fn evaluate(
             .map(|id| edited.added = Some((id, p))),
         Edit::Paper(id, paper) => doc.repaper(&id, paper),
         Edit::Independent(id) => doc.independent(&id),
+        Edit::Refresh(request) => request
+            .apply(doc, catalog)
+            .map(|layout| edited.switched = Some(layout)),
+        Edit::Restore(request) => request.apply(doc, catalog).map(|(changed, layout)| {
+            edited.checked = changed;
+            edited.switched = layout;
+        }),
         Edit::Variant(id, change, layout) => (|| {
             let specs = doc.interfaces(&doc.routes());
             let mut workspace = Workspace::capture(
@@ -1403,6 +1435,11 @@ fn serve(
         if evaluate_plan {
             report_due = Instant::now();
         }
+        if clock.ferry.busy()
+            && let Some(fleet) = &clock.fleet
+        {
+            fleet.check_move();
+        }
         if evaluate_plan && let Some(fleet) = &clock.fleet {
             fleet.reconcile(&doc.graph);
         }
@@ -1423,6 +1460,17 @@ fn serve(
                 });
             }
             clock.ferry.borders(&mut doc.live);
+            if let Some(screens) = clock.ferry.returning()
+                && !screens.is_empty()
+            {
+                let monitors = doc
+                    .monitors()
+                    .into_iter()
+                    .filter(|(id, _)| screens.contains(*id))
+                    .map(|(id, monitor)| (id.to_owned(), monitor.to_owned()))
+                    .collect();
+                doc.windows.stage(monitors, |_| {});
+            }
             if let Some(lender) = clock.lender.clone() {
                 let screens = doc
                     .monitors()
@@ -1534,6 +1582,17 @@ fn serve(
                 report.problems = problems;
                 report.presented = presented;
             });
+        }
+        if !clock.progress.pending
+            && clock.ferry.returning().is_some()
+            && doc.live.faults().is_ok_and(|faults| {
+                !faults
+                    .keys()
+                    .any(|id| doc.live.routes().owner(id).is_empty())
+            })
+            && let Err(error) = clock.ferry.started(None, doc.windows.presented())
+        {
+            clock.fault(error);
         }
         let pending_report = report_later.then(|| report_due.saturating_duration_since(now));
         let wait = room
@@ -2579,11 +2638,25 @@ impl Worker {
         if self.fleet.used() {
             self.fleet.retire();
         }
-        self.visits.fetch_or(1, Ordering::Relaxed);
+        if !self.fleet.station().active() {
+            self.visits.fetch_or(1, Ordering::Relaxed);
+        }
     }
 
     pub fn retired(&self) -> bool {
         self.visits.load(Ordering::Relaxed) % 2 == 1
+    }
+
+    pub(super) fn show_to_guests(&self) {
+        let jobs = Arc::downgrade(&self.jobs);
+        self.fleet.station().bind(move |order| {
+            if let crate::peers::Order::Look(ask) = order
+                && let Some(jobs) = jobs.upgrade()
+            {
+                let _ = jobs.send(Job::Ask(ask));
+            }
+        });
+        let _ = self.jobs.send(Job::Wake);
     }
 
     pub fn sleep(&mut self) {
@@ -2730,6 +2803,11 @@ impl Worker {
 
     pub fn waits(&self) -> bool {
         !self.pending.is_empty()
+            || self.fleet.station().active()
+                && (self.dirty.is_some()
+                    || self.gives_way()
+                    || !self.moved.is_empty()
+                    || self.needs_layout)
     }
 
     pub fn will_travel(&self) -> bool {
@@ -3349,6 +3427,21 @@ impl Worker {
         let _ = send.send(job);
     }
 
+    pub fn review(
+        &self,
+        review: super::compare::Review,
+    ) -> futures::channel::oneshot::Receiver<ReviewAnswer> {
+        let (send, answer) = futures::channel::oneshot::channel();
+        self.study(Study::Review(Box::new(review), send));
+        answer
+    }
+
+    pub fn comparison(&self, graph: Graph) -> futures::channel::oneshot::Receiver<Cards> {
+        let (send, answer) = futures::channel::oneshot::channel();
+        self.study(Study::Compare(Box::new(graph), send));
+        answer
+    }
+
     pub fn cast(&self, saved: Arc<Saved>) -> mpsc::Receiver<Box<Cast>> {
         let (cast, answer) = mpsc::channel();
         self.study(Study::Cast(saved, cast));
@@ -3614,6 +3707,9 @@ impl Worker {
                 let replaced = replacement.is_some();
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
+                    if self.fleet.station().active() {
+                        self.show_to_guests()
+                    }
                     self.listen(next.interrupt);
                     self.asked.clear();
                     self.popup = None;

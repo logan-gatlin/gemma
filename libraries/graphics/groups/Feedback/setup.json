@@ -1,4 +1,5 @@
 {
+  "source": "fd87b43d9c5848738cc8b76a5e427033",
   "main": "feedback",
   "description": "Leave a trail that grows, turns and changes color as it fades",
   "tags": ["echo", "trails", "afterimage", "delay", "motion", "persistence", "loop", "zoom", "rotate", "hue", "decay", "lighten"],

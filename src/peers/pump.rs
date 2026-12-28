@@ -21,6 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const HEARD_ACK: u8 = 3;
+pub const LIVE: Duration = Duration::from_millis(400);
 const DEADLINE: Duration = Duration::from_millis(150);
 const CHOKED: Duration = Duration::from_secs(5);
 
@@ -48,11 +50,10 @@ struct Out {
     open: bool,
     run: u64,
     values: BTreeMap<String, Item>,
+    order: indexmap::IndexSet<String>,
     held: BTreeMap<String, (Instant, Item)>,
     loose: BTreeSet<String>,
-    retained: VecDeque<Item>,
-    sounds: VecDeque<Item>,
-    audio: usize,
+    sounds: Audio,
     choked: Option<Instant>,
     pictures: pictures::Pictures,
 }
@@ -65,32 +66,65 @@ impl Out {
         if self.run != run {
             self.pictures = pictures::Pictures::default();
             self.values.clear();
+            self.order.clear();
             self.held.clear();
             self.loose.clear();
-            self.retained.clear();
-            self.sounds.clear();
-            self.audio = 0;
+            self.sounds = Audio::default();
             self.run = run;
         }
         true
     }
+}
 
-    fn audio_batch(&mut self) -> Vec<Item> {
-        if self.retained.is_empty() {
-            self.audio = 0;
-            return self.sounds.drain(..).collect();
-        }
-        let mut left = HEARD;
-        let mut batch = Vec::new();
-        while batch.len() < COUNT
-            && let Some(item) = self.retained.front()
+#[derive(Default)]
+pub struct Audio {
+    queue: VecDeque<(Instant, Item)>,
+    bytes: usize,
+}
+
+impl Audio {
+    fn pop(&mut self) -> Option<Item> {
+        let (_, item) = self.queue.pop_front()?;
+        self.bytes -= item.size();
+        Some(item)
+    }
+
+    fn trim(&mut self) -> bool {
+        let mut dropped = false;
+        while self.bytes > HEARD
+            || self.queue.len() > COUNT
+            || self
+                .queue
+                .front()
+                .is_some_and(|(at, _)| at.elapsed() > LIVE)
         {
-            let size = item.size();
-            if !batch.is_empty() && size > left {
+            self.pop();
+            dropped = true;
+        }
+        dropped
+    }
+
+    pub fn push(&mut self, item: Item) -> bool {
+        self.bytes += item.size();
+        self.queue.push_back((Instant::now(), item));
+        !self.trim()
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&Item) -> bool) {
+        self.queue.retain(|(_, item)| keep(item));
+        self.bytes = self.queue.iter().map(|(_, item)| item.size()).sum();
+    }
+
+    pub fn take(&mut self, limit: usize) -> Vec<Item> {
+        self.trim();
+        let mut batch = Vec::new();
+        let mut left = limit;
+        while let Some((_, item)) = self.queue.front() {
+            if !batch.is_empty() && item.size() > left {
                 break;
             }
-            left = left.saturating_sub(size);
-            batch.push(self.retained.pop_front().unwrap());
+            left = left.saturating_sub(item.size());
+            batch.push(self.pop().unwrap());
         }
         batch
     }
@@ -172,11 +206,17 @@ impl Port {
         lock(&self.work).waiting
     }
 
-    pub fn applied(&self, ticket: u64) {
+    pub fn applied(&self, ticket: u64) -> Option<Claim> {
         let mut work = lock(&self.work);
-        if work.ticket == ticket {
-            work.memories.clear();
+        if work.ticket != ticket {
+            return None;
         }
+        work.memories.clear();
+        if work.given == work.wanted {
+            return None;
+        }
+        work.given = work.wanted.clone();
+        Some(work.given.clone())
     }
 
     pub fn wants(&self) -> Claim {
@@ -229,8 +269,11 @@ impl Port {
         if work.ticket != ticket || work.waiting || work.reserved.as_ref() != Some(&work.wanted) {
             return Err("The show changed during the move.".into());
         }
-        save(&work.wanted, &work.memories)?;
-        work.given = work.reserved.take().unwrap();
+        let mut claim = work.wanted.clone();
+        claim.groups.extend(work.given.groups.iter().cloned());
+        save(&claim, &work.memories)?;
+        work.reserved = None;
+        work.given = claim;
         Ok(())
     }
 
@@ -239,7 +282,7 @@ impl Port {
         !work.wanted.covers(&work.given)
     }
 
-    pub fn reserve(&self, ticket: u64) -> bool {
+    pub fn reserve(&self, ticket: u64, staging: bool) -> bool {
         let mut work = lock(&self.work);
         if work.ticket != ticket || !work.wanted.covers(&work.given) {
             return false;
@@ -247,7 +290,8 @@ impl Port {
         if let Some(claim) = &work.reserved {
             return *claim == work.wanted;
         }
-        work.waiting = work.wanted.groups.contains("") && !work.given.groups.contains("");
+        work.waiting =
+            work.wanted.groups.contains("") && (staging || !work.given.groups.contains(""));
         work.reserved = Some(work.wanted.clone());
         true
     }
@@ -273,26 +317,14 @@ impl Port {
         if !out.begin(run) {
             return;
         }
-        let Out {
-            sounds, retained, ..
-        } = &mut *out;
-        retained.append(sounds);
-        retained.extend(batch);
-        out.audio = 0;
+        for item in batch {
+            out.sounds.push(item);
+        }
         self.sounds.ring();
     }
 
     pub fn catching_up(&self) -> bool {
-        !lock(&self.out).retained.is_empty()
-    }
-
-    pub fn room(&self, run: u64, sounds: &[Item]) -> bool {
-        let out = lock(&self.out);
-        !out.open
-            || out.run != run
-            || out.sounds.is_empty()
-            || out.sounds.len() + sounds.len() <= COUNT
-                && out.audio + sounds.iter().map(Item::size).sum::<usize>() <= HEARD
+        !lock(&self.out).sounds.queue.is_empty()
     }
 
     pub fn put(&self, run: u64, mut items: Vec<Item>) -> bool {
@@ -300,22 +332,16 @@ impl Port {
         if !out.begin(run) {
             return false;
         }
-        let mut bytes = out.audio;
-        let mut count = out.sounds.len();
-        for item in items.iter().filter(|item| item.heard) {
-            bytes += item.size();
-            count += 1;
-        }
-        let room = bytes <= HEARD && count <= COUNT;
-        if !room {
-            out.choked = Some(Instant::now());
-            self.told.ring();
-        }
+        let mut room = true;
         let mut groups = BTreeSet::new();
         let mut added = 0;
         items.retain(|item| {
             if item.heard {
-                return room;
+                return true;
+            }
+            if item.size() > LARGEST {
+                room = false;
+                return false;
             }
             if out
                 .values
@@ -345,8 +371,11 @@ impl Port {
             .sum::<usize>();
         for item in items {
             if item.heard {
-                out.audio += item.size();
-                out.sounds.push_back(item);
+                if !out.sounds.push(item) {
+                    room = false;
+                    out.choked = Some(Instant::now());
+                    self.told.ring();
+                }
                 self.sounds.ring();
                 continue;
             }
@@ -356,11 +385,31 @@ impl Port {
             if let Some(last) = old.as_ref().or_else(|| held.as_ref().map(|(_, v)| v)) {
                 bytes -= last.size();
             }
-            if bytes + item.size() > LARGEST || out.values.len() + out.held.len() >= COUNT {
-                out.choked = Some(Instant::now());
-                self.told.ring();
-                continue;
+            out.order.shift_remove(&item.id);
+            while bytes + item.size() > LARGEST || out.values.len() + out.held.len() >= COUNT {
+                let Some(id) = out.order.shift_remove_index(0) else {
+                    break;
+                };
+                if let Some(old) = out
+                    .values
+                    .remove(&id)
+                    .or_else(|| out.held.remove(&id).map(|(_, v)| v))
+                {
+                    bytes -= old.size();
+                    out.choked = Some(Instant::now());
+                    self.told.ring();
+                }
             }
+            if out.order.len() == COUNT {
+                let Out {
+                    order,
+                    values,
+                    held,
+                    ..
+                } = &mut *out;
+                order.retain(|id| values.contains_key(id) || held.contains_key(id));
+            }
+            out.order.insert(item.id.clone());
             bytes += item.size();
             if groups.contains(&item.origin.owner)
                 && !out.loose.contains(&item.origin.owner)
@@ -409,7 +458,11 @@ impl Port {
         self.late.store(0, Ordering::Relaxed);
         self.open();
         ferry.renew();
-        let sends = future::or(self.send(ferry, line, false), self.send(ferry, line, true));
+        let (received, credit) = bounded(256);
+        let sends = future::or(
+            self.send(ferry, line, None),
+            self.send(ferry, line, Some(&credit)),
+        );
         let sends = future::or(sends, self.pictures(ferry, line));
         let (values, sounds) = (AtomicBool::new(false), AtomicBool::new(false));
         let incoming = stream::try_unfold((), |()| async {
@@ -422,10 +475,20 @@ impl Port {
                 Err(quinn::ReadExactError::ReadError(quinn::ReadError::Reset(_))) => return Ok(()),
                 Err(_) => return Err(()),
             }
+            let mut reply = None;
             match kind[0] {
+                HEARD_ACK => loop {
+                    stream.read_exact(&mut kind).await.map_err(|_| ())?;
+                    received.try_send(()).map_err(|_| ())?;
+                },
                 GOOD => return goods(stream).await.ok_or(()),
                 VALUES if !values.swap(true, Ordering::Relaxed) => (),
-                SOUNDS if !sounds.swap(true, Ordering::Relaxed) => (),
+                SOUNDS if !sounds.swap(true, Ordering::Relaxed) => {
+                    let mut ack = line.open_uni().await.map_err(|_| ())?;
+                    ack.set_priority(2).map_err(|_| ())?;
+                    ack.write_all(&[HEARD_ACK]).await.map_err(|_| ())?;
+                    reply = Some(ack);
+                }
                 PICTURES => (),
                 _ => return Err(()),
             };
@@ -439,8 +502,9 @@ impl Port {
                 if let Some(when) = bill.when {
                     self.came(ferry, when);
                 }
-                while !ferry.arrive(self.id, bill.run, &items) {
-                    smol::Timer::after(Duration::from_millis(2)).await;
+                ferry.arrive(self.id, bill.run, &items);
+                if let Some(ack) = &mut reply {
+                    ack.write_all(&[0]).await.map_err(|_| ())?;
                 }
             }
             if kind[0] == PICTURES { Ok(()) } else { Err(()) }
@@ -448,7 +512,15 @@ impl Port {
         future::or(sends, async { reads.await.ok() }).await;
     }
 
-    async fn send(&self, ferry: &Ferry, line: &Connection, heard: bool) -> Option<()> {
+    async fn send(
+        &self,
+        ferry: &Ferry,
+        line: &Connection,
+        credit: Option<&Receiver<()>>,
+    ) -> Option<()> {
+        let heard = credit.is_some();
+        let mut pending: VecDeque<(Instant, usize)> = VecDeque::new();
+        let mut outstanding = 0;
         let mut stream = line.open_uni().await.ok()?;
         let (kind, bell) = if heard {
             (SOUNDS, &self.sounds)
@@ -475,11 +547,24 @@ impl Port {
             } else {
                 bell.wait().await;
             }
+            if let Some(credit) = credit {
+                let window = line.min_rtt() + LIVE;
+                while let Some((when, bytes)) = pending.front() {
+                    if pending.len() >= 256 || outstanding >= 256 << 10 || when.elapsed() >= window
+                    {
+                        credit.recv().await.ok()?;
+                    } else if credit.try_recv().is_err() {
+                        break;
+                    }
+                    outstanding -= bytes;
+                    pending.pop_front();
+                }
+            }
             let (run, items) = {
                 let mut out = lock(&self.out);
                 let items = if heard {
-                    let batch = out.audio_batch();
-                    if !out.retained.is_empty() || !out.sounds.is_empty() {
+                    let batch = out.sounds.take(32 << 10);
+                    if !out.sounds.queue.is_empty() {
                         self.sounds.ring();
                     }
                     batch
@@ -491,6 +576,9 @@ impl Port {
                         .collect();
                     out.loose
                         .extend(expired.iter().map(|item| item.origin.owner.clone()));
+                    if out.held.is_empty() {
+                        out.order.clear();
+                    }
                     std::mem::take(&mut out.values)
                         .into_values()
                         .chain(expired)
@@ -501,7 +589,11 @@ impl Port {
             if items.is_empty() {
                 continue;
             }
-            send(&mut stream, run, ferry.stamp(), &items, None).await?;
+            let bytes = send(&mut stream, run, ferry.stamp(), &items, None).await?;
+            if heard {
+                pending.push_back((Instant::now(), bytes));
+                outstanding += bytes;
+            }
         }
     }
 
@@ -571,5 +663,32 @@ impl Port {
             last - last / 16 + late / 16
         };
         self.late.store(next.max(1), Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_keeper_releases_just_the_departing_group_on_acknowledgement() {
+        let port = Port::default();
+        let before = Claim {
+            groups: BTreeSet::from([String::new(), "side".into()]),
+            ..Claim::default()
+        };
+        let after = Claim {
+            groups: BTreeSet::from([String::new()]),
+            ..Claim::default()
+        };
+        port.remember(before.clone());
+        port.run(after.clone());
+        let ticket = port.ticket();
+        assert!(!port.releasing());
+        assert!(port.reserve(ticket, false));
+        port.commit(ticket, |_, _| Ok(())).unwrap();
+        assert_eq!(port.claim(), before);
+        assert_eq!(port.applied(ticket), Some(after.clone()));
+        assert_eq!(port.claim(), after);
     }
 }

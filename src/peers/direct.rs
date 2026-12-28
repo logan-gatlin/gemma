@@ -181,6 +181,22 @@ impl Drop for Mesh {
     }
 }
 
+impl Ferry {
+    pub(super) fn parts(&self) -> BTreeMap<String, super::watch::Target> {
+        let state = self.state();
+        state
+            .company
+            .values()
+            .chain(state.mesh.permits.values().map(|permit| &permit.peer))
+            .flat_map(|peer| {
+                peer.groups
+                    .iter()
+                    .map(|id| (id.clone(), (peer.key, peer.place)))
+            })
+            .collect()
+    }
+}
+
 impl Mesh {
     pub fn ready(&self) -> Option<BTreeSet<Key>> {
         let connected = self
@@ -432,7 +448,14 @@ impl State {
             if self.run == route.run
                 && let Some(relay) = self.homes.get("")
             {
-                relay.replay(self.run, route.pending.drain(..).map(|(_, item)| item));
+                relay.replay(
+                    self.run,
+                    route
+                        .pending
+                        .drain(..)
+                        .filter(|(at, _)| at.elapsed() <= super::pump::LIVE)
+                        .map(|(_, item)| item),
+                );
             }
             self.renews = true;
             self.nudge();

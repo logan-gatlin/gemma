@@ -1,4 +1,5 @@
 {
+  "source": "a5749852208a4daaadcc778a7e660a92",
   "main": "next",
   "description": "Show the next of several pictures each time a signal turns on. After the last comes the first",
   "tags": ["switch", "advance", "step", "cycle", "playlist", "slideshow", "gallery", "presentation", "slides", "click", "cut", "flip through"],

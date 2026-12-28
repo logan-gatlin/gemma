@@ -64,6 +64,10 @@ impl Rewrite {
         self.old != self.new
     }
 
+    pub(super) fn reaches_start_of(&self, first: &Self) -> bool {
+        self.new == first.old
+    }
+
     pub fn move_to(&mut self, from: &Path, to: &Path) {
         self.path = moved(&self.path, from, to);
     }
@@ -179,7 +183,7 @@ impl NodeKind {
         self.stem == "@gemma/graphics#video-input" && device.is_none_or(str::is_empty)
     }
 
-    fn unread(stem: &str, known: Option<&Metadata>) -> Self {
+    pub(super) fn unread(stem: &str, known: Option<&Metadata>) -> Self {
         let unknown = || Metadata {
             name: split(stem).1.into(),
             ..Metadata::default()

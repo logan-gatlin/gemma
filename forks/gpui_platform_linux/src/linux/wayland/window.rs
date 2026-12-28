@@ -1069,11 +1069,18 @@ impl WaylandWindowStatePtr {
             return;
         }
 
-        if state.presentation.requires_presentation()
-            || frame_loop == FrameLoop::RescheduleRequested
-            || state.redraw_requested
-        {
+        if state.presentation.requires_presentation() || state.redraw_requested {
             self.retry_frame(&state, FRAME_RETRY_INTERVAL);
+            return;
+        }
+
+        if frame_loop == FrameLoop::RescheduleRequested {
+            let interval = state
+                .display
+                .as_ref()
+                .and_then(|(_, display)| display.refresh_interval)
+                .unwrap_or(FRAME_RETRY_INTERVAL);
+            self.retry_frame(&state, interval);
             return;
         }
 

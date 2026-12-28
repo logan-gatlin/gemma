@@ -98,9 +98,67 @@ impl Variants {
     }
 
     pub fn duplicate(&mut self, fresh: &mut impl FnMut(&str) -> String, identity: fn() -> String) {
-        for body in self.others.values_mut() {
+        self.align(None, fresh, identity);
+    }
+
+    pub fn align(
+        &mut self,
+        current: Option<&Self>,
+        fresh: &mut impl FnMut(&str) -> String,
+        identity: fn() -> String,
+    ) {
+        fn normalized(body: &Inside) -> Inside {
+            let mut body = body.clone();
+            let mut next = 0;
+            copy(
+                &mut body.nodes,
+                &mut body.outputs,
+                &mut |_| {
+                    next += 1;
+                    next.to_string()
+                },
+                String::new,
+            );
+            body
+        }
+        for (name, body) in &mut self.others {
+            if let Some(here) = current.and_then(|v| v.others.get(name))
+                && normalized(here) == normalized(body)
+            {
+                body.clone_from(here);
+                continue;
+            }
             copy(&mut body.nodes, &mut body.outputs, fresh, identity);
         }
+    }
+
+    pub fn controls(&self) -> BTreeMap<String, Vec<String>> {
+        fn collect(body: &Items, ports: &[String], controls: &mut Vec<String>) {
+            for item in body.0.values() {
+                for (key, wire) in &item.inputs {
+                    if let Some(port) = wire
+                        .as_deref()
+                        .and_then(|s| s.trim_start_matches('~').strip_prefix("in."))
+                        && (ports.is_empty() || ports.iter().any(|k| k == port))
+                    {
+                        if let Some(value) = item.settings.as_ref().and_then(|s| s.get(key)) {
+                            controls.push(format!("{port} › {key} = {value}"));
+                        }
+                        if let Some(nodes) = &item.nodes {
+                            collect(nodes, std::slice::from_ref(key), controls);
+                        }
+                    }
+                }
+            }
+        }
+        self.others
+            .iter()
+            .filter_map(|(name, body)| {
+                let mut found = vec![];
+                collect(&body.nodes, &[], &mut found);
+                (!found.is_empty()).then(|| (name.clone(), found))
+            })
+            .collect()
     }
 
     pub fn port(&mut self, input: bool, old: &str, new: Option<&str>) {
@@ -241,12 +299,12 @@ impl Graph {
 }
 
 impl Items {
-    fn find_group(&mut self, id: &str) -> Option<&mut Item> {
+    fn find_item(&mut self, id: &str) -> Option<&mut Item> {
         for (key, item) in &mut self.0 {
             if key == id {
                 return Some(item);
             }
-            if let Some(found) = item.nodes.as_mut().and_then(|nodes| nodes.find_group(id)) {
+            if let Some(found) = item.nodes.as_mut().and_then(|nodes| nodes.find_item(id)) {
                 return Some(found);
             }
         }
@@ -289,7 +347,184 @@ impl Item {
     }
 }
 
+impl Items {
+    fn walk(&self, visit: &mut impl FnMut(&str, &Item)) {
+        for (id, item) in &self.0 {
+            if let Some(inside) = &item.nodes {
+                visit(id, item);
+                inside.walk(visit);
+                if let Some(variants) = &item.variants {
+                    for other in variants.others.values() {
+                        other.nodes.walk(visit);
+                    }
+                }
+            }
+        }
+    }
+
+    fn normalize(&mut self, controls: &[String], visit: &mut impl FnMut(&str, &mut Item)) {
+        for (id, item) in &mut self.0 {
+            let exposed: Vec<_> = item
+                .inputs
+                .iter()
+                .filter_map(|(port, wire)| {
+                    let name = wire
+                        .as_deref()?
+                        .trim_start_matches('~')
+                        .strip_prefix("in.")?;
+                    controls.iter().any(|key| key == name).then(|| port.clone())
+                })
+                .collect();
+            if item.nodes.is_some() {
+                item.normalize(&exposed, visit, false);
+            } else {
+                visit(id, item);
+                if let Some(values) = &mut item.settings {
+                    for key in exposed {
+                        values.shift_remove(&key);
+                    }
+                    if values.is_empty() {
+                        item.settings = None;
+                    }
+                }
+                item.resources = None;
+            }
+        }
+    }
+
+    fn reveal(&mut self, target: &str, steps: &mut Vec<(String, String)>) -> bool {
+        if self.0.contains_key(target) {
+            return true;
+        }
+        for (id, item) in &mut self.0 {
+            if item
+                .nodes
+                .as_mut()
+                .is_some_and(|nodes| nodes.reveal(target, steps))
+            {
+                return true;
+            }
+            if let Some(variants) = &mut item.variants {
+                let active = variants.active.clone();
+                let name = Arc::make_mut(variants)
+                    .others
+                    .iter_mut()
+                    .find_map(|(name, body)| {
+                        body.nodes.reveal(target, steps).then(|| name.clone())
+                    });
+                if let Some(name) = name {
+                    item.pick(name, true).unwrap();
+                    steps.push((id.clone(), active));
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+impl Item {
+    pub fn layout(&mut self, place: fn(&mut Items, &mut Option<[Spot; 2]>)) {
+        if let Some(nodes) = &mut self.nodes {
+            place(nodes, &mut self.ends);
+            for member in nodes.0.values_mut() {
+                member.layout(place);
+            }
+        }
+        if let Some(v) = &mut self.variants {
+            for other in Arc::make_mut(v).others.values_mut() {
+                place(&mut other.nodes, &mut other.ends);
+                for member in other.nodes.0.values_mut() {
+                    member.layout(place);
+                }
+            }
+        }
+    }
+
+    fn normalize(
+        &mut self,
+        controls: &[String],
+        visit: &mut impl FnMut(&str, &mut Item),
+        root: bool,
+    ) {
+        if root && let Some(variants) = &self.variants {
+            self.pick(variants.names().min().unwrap().clone(), true)
+                .unwrap();
+        }
+        if let Some(variants) = &mut self.variants {
+            for body in Arc::make_mut(variants).others.values_mut() {
+                body.nodes
+                    .normalize(if root { controls } else { &[] }, visit);
+                body.outputs.retain(|_, v| v.is_some());
+            }
+        }
+        if let Some(nodes) = &mut self.nodes {
+            nodes.normalize(controls, visit);
+        }
+    }
+}
+
 impl Sheet {
+    pub fn group_bodies(
+        &self,
+        wanted: &std::collections::HashSet<&str>,
+        mut visit: impl FnMut(&str, &mut Item),
+    ) -> BTreeMap<String, Item> {
+        let mut found = BTreeMap::new();
+        self.nodes().walk(&mut |id, item| {
+            if !wanted.contains(id) {
+                return;
+            }
+            let mut item = item.clone();
+            item.at = None;
+            item.paper = None;
+            item.name = None;
+            item.independent = None;
+            item.identity = None;
+            item.origin = None;
+            item.brought = None;
+            item.closed.clear();
+            item.inputs.values_mut().for_each(|wire| *wire = None);
+            let inputs: Vec<_> = item.inputs.keys().cloned().collect();
+            item.normalize(&inputs, &mut visit, true);
+            let mut next = 0;
+            let mut fresh = |_: &str| {
+                next += 1;
+                next.to_string()
+            };
+            copy(
+                item.nodes.as_mut().unwrap(),
+                item.outputs.get_or_insert_default(),
+                &mut fresh,
+                String::new,
+            );
+            if let Some(variants) = &mut item.variants {
+                Arc::make_mut(variants).duplicate(&mut fresh, String::new);
+            }
+            found.insert(id.to_owned(), item);
+        });
+        found
+    }
+
+    pub fn reveal(&self, target: &str, steps: &mut Vec<(String, String)>) -> Result<Self, String> {
+        let mut page = self.page();
+        if !page.nodes.reveal(target, steps) {
+            return Err("The group is gone.".into());
+        }
+        page.open(Form::Project).map_err(|e| e.why)
+    }
+
+    pub fn selections(&self, steps: Vec<(String, String)>) -> Result<Self, String> {
+        let mut page = self.page();
+        for (id, name) in steps {
+            page.nodes
+                .find_item(&id)
+                .ok_or("The group is gone.")?
+                .pick(name, true)?;
+        }
+        page.open(Form::Project).map_err(|e| e.why)
+    }
+
     pub fn vary(
         &self,
         id: &str,
@@ -301,7 +536,7 @@ impl Sheet {
         let mut page = self.page();
         let group = page
             .nodes
-            .find_group(id)
+            .find_item(id)
             .filter(|item| item.nodes.is_some())
             .ok_or("That group is gone.")?;
         let variants = group.variants.get_or_insert_with(|| {

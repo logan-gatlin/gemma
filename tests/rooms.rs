@@ -47,6 +47,7 @@ impl Window {
         });
         let stack = Rc::new(Stack::new(parts));
         let placed = [PlacedStack {
+            bounds: Default::default(),
             cut: stack.cut(1.),
             stack,
             letters: None,

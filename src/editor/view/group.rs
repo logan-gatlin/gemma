@@ -103,7 +103,9 @@ impl Editor {
                     .cloned()
             }));
         }
-        let Sight { values, picture } = self.window_shows(group);
+        let Sight {
+            values, picture, ..
+        } = self.window_shows(group);
         inks.lines.extend(
             values
                 .into_iter()
@@ -121,7 +123,8 @@ impl Editor {
     ) -> Div {
         let scale = data.scale;
         let u = |n| px(n * scale);
-        let paper = self.envelope(group);
+        let mut paper = self.fill_envelope(group, 0, data.still);
+        paper.comparing = data.marked.is_some();
         let id = &group.id;
         let rim = if self.chosen(data) || self.hauls_to(id) {
             Some(paper::chosen(scale))
@@ -129,7 +132,11 @@ impl Editor {
             self.trouble(id, &[])
                 .or_else(|| self.canvas.beams.lights(id).map(|c| rgb(c).into()))
         };
-        let lift = self.paper_lift(id);
+        let lift = if paper.comparing {
+            0.
+        } else {
+            self.paper_lift(id)
+        };
         let small = envelope::small(print::scale(scale));
         let behind = drawing(scale, move |bounds, scale, pen| {
             paper.draw(bounds, scale, rim, lift, small, pen)
@@ -347,19 +354,20 @@ impl Editor {
             return vec![];
         };
         let room = data.layout.result_area();
-        let Sight { picture, values } = self.window_shows(group);
-        let mut prints = vec![];
-        let mut fit = |(node, surface): (&str, &Surface), space: Bounds<Pixels>| {
-            let sides = size(px(surface.width), px(surface.height));
-            let share = (space.size.height / sides.height)
-                .min(space.size.width / sides.width)
-                .min(1.25);
-            let shown = Bounds::centered_at(space.center(), sides.map(|side| side * share));
-            prints.push(self.print(data, (node, surface), share, shown.origin, cx));
-        };
+        let Sight {
+            picture,
+            values,
+            output,
+        } = self.window_shows(group);
         let mut image = room;
-        let rows = values.iter().rposition(Option::is_some);
-        if let Some(last) = rows {
+        if let Some((_, surface)) = picture.filter(|_| output) {
+            let rows = values
+                .iter()
+                .enumerate()
+                .filter_map(|(i, value)| value.map(|_| i));
+            let sides = size(px(surface.width), px(surface.height));
+            image = data.layout.picture_area(sides, rows, group.independent);
+        } else if let Some(last) = values.iter().rposition(Option::is_some) {
             let low = data.layout.ports.offset(false, last).y + px(layout::PORT_STEP * 0.5);
             if picture.is_some() && room.bottom() - low < px(55.) {
                 image.size.width *= 0.52;
@@ -368,27 +376,36 @@ impl Editor {
                 image.origin.y = low;
             }
         }
-        let left = if picture.is_some() && image.origin.y == room.origin.y && rows.is_some() {
-            image.right()
-        } else {
-            room.left()
+        let mut prints = vec![];
+        let mut fit = |(node, surface): (&str, &Surface), space: Bounds<Pixels>, limit: f32| {
+            let sides = size(px(surface.width), px(surface.height));
+            let share = (space.size.height / sides.height)
+                .min(space.size.width / sides.width)
+                .min(limit);
+            let shown = Bounds::centered_at(space.center(), sides.map(|side| side * share));
+            prints.push(self.print(data, (node, surface), share, shown.origin, cx));
         };
         for (i, value) in values.into_iter().enumerate() {
             if data.pick.is_none_or(Pick::takes)
                 && let Some(value) = value
             {
-                let center = point(
-                    (left + room.right()) * 0.5,
-                    data.layout.ports.offset(false, i).y,
+                let y = data.layout.ports.offset(false, i).y;
+                let mut slot = Bounds::new(
+                    point(room.left(), y - px(layout::PORT_STEP * 0.5)),
+                    size(room.size.width, px(layout::PORT_STEP)),
                 );
-                let slot = size(room.right() - left, px(layout::PORT_STEP));
-                fit(value, Bounds::centered_at(center, slot));
+                if picture.is_some() && image.intersects(&slot) {
+                    let left = image.right() + if output { px(layout::GAP) } else { px(0.) };
+                    slot.size.width = room.right() - left;
+                    slot.origin.x = left;
+                }
+                fit(value, slot, 1.25);
             }
         }
         if data.pick.is_none_or(Pick::takes)
             && let Some(value) = picture
         {
-            fit(value, image);
+            fit(value, image, if output { f32::INFINITY } else { 1.25 });
         }
         prints
     }
@@ -405,6 +422,9 @@ impl Editor {
         } else {
             data.spec.outputs.len()
         };
+        if slot == 0 && self.visit.is_some() {
+            return div();
+        }
         let color = palette::paper(group.paper);
         let rim = self
             .chosen(data)
@@ -436,7 +456,9 @@ impl Editor {
                 .size_full(),
             )
             .children(self.port_labels(data, true, cx))
-            .child(self.spare_row(data, input, slot))
+            .when(self.visit.is_none(), |card| {
+                card.child(self.spare_row(data, input, slot))
+            })
     }
 
     pub(super) fn chosen(&self, data: CardData<'_>) -> bool {

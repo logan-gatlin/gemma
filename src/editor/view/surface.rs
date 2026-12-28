@@ -173,7 +173,12 @@ impl<'a> Tree<'a> {
             place.absolute().inset_0()
         });
         let slot = slot.children(frame);
-        slot.child(self.element(root, Slot::Fill, path, cx))
+        let marked = self.card.and_then(|(_, card)| card.marked);
+        if marked.is_some_and(|control| !control.settings.is_empty()) {
+            slot.child(self.element::<true>(root, Slot::Fill, path, cx))
+        } else {
+            slot.child(self.element::<false>(root, Slot::Fill, path, cx))
+        }
     }
 
     fn noted(&self, child: AnyElement, path: &str) -> AnyElement {
@@ -188,11 +193,16 @@ impl<'a> Tree<'a> {
         .into_any_element()
     }
 
-    fn inside(&self, part: &Primitive, path: &str, cx: &mut Context<Editor>) -> Vec<AnyElement> {
+    fn inside<const MARK: bool>(
+        &self,
+        part: &Primitive,
+        path: &str,
+        cx: &mut Context<Editor>,
+    ) -> Vec<AnyElement> {
         let face = self.measuring.as_ref().and_then(|(_, asked)| asked.face);
         part.branches(path, face)
             .map(|(child, path, slot)| {
-                let el = self.element(child, slot, &path, cx);
+                let el = self.element::<MARK>(child, slot, &path, cx);
                 self.rolled(el, child, &path[self.base..])
             })
             .collect()
@@ -217,7 +227,7 @@ impl<'a> Tree<'a> {
         slot.child(el).into_any_element()
     }
 
-    fn element(
+    fn element<const MARK: bool>(
         &self,
         part: &Primitive,
         slot: Slot,
@@ -336,9 +346,15 @@ impl<'a> Tree<'a> {
         }
         let stated = matches!(edit, Some((.., Some((entry, _)))) if entry.states_unit());
         if let Some(shows) = &part.shows {
-            el = self.shown(part, shows, el, |cx| self.inside(part, path, cx), cx);
+            el = self.shown(
+                part,
+                shows,
+                el,
+                |cx| self.inside::<MARK>(part, path, cx),
+                cx,
+            );
         } else if !stated {
-            el = el.children(self.inside(part, path, cx));
+            el = el.children(self.inside::<MARK>(part, path, cx));
         }
         if self.measuring.is_some() {
             let el = el.into_any_element();
@@ -408,6 +424,42 @@ impl<'a> Tree<'a> {
                 _ => None,
             })
             .or(part.edit.as_ref().map(|edit| edit.binding.as_str()));
+        if MARK
+            && let Some((_, card)) = self.card
+            && let Some(control) = card.marked
+        {
+            let marked = |key: &str| control.settings.iter().any(|k| k == key);
+            let hand = Grasp::of(part).any(|grasp| match grasp {
+                Grasp::Button { place, .. } | Grasp::Knob { place, .. } => control
+                    .hands
+                    .as_ref()
+                    .is_some_and(|hands| hands.contains(&place)),
+                _ => control.settings.iter().any(|key| grasp.turns(key)),
+            });
+            if hand
+                || bound.is_some_and(marked)
+                || part
+                    .words
+                    .as_ref()
+                    .is_some_and(|words| marked(&words.binding))
+            {
+                let light = gpui::Hsla::from(rgb(palette::YELLOW));
+                let round = part.shape().is_some_and(|area| {
+                    let [_, _, w, h] = area.bounds();
+                    (w - h).abs() < 0.1
+                });
+                el = el.child(
+                    div()
+                        .absolute()
+                        .inset(px(-1.))
+                        .rounded(px(6.))
+                        .when(round, |s| s.rounded_full())
+                        .border_2()
+                        .border_color(light)
+                        .bg(light.opacity(0.045)),
+                );
+            }
+        }
         for (button, action) in [
             (MouseButton::Right, &part.right_press),
             (MouseButton::Left, &part.press),
@@ -674,7 +726,7 @@ fn measure(
         measuring: Some((locations.clone(), &asked)),
         ..Tree::plain("", display, FINE)
     };
-    let tree = tree.element(asked.root, Slot::Free, "", cx);
+    let tree = tree.element::<false>(asked.root, Slot::Free, "", cx);
     let whole = div().flex().text_size(px(13. * FINE)).child(tree);
     let mut element = whole.into_any_element();
     let id = element.request_layout(window, cx);
@@ -701,6 +753,15 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         cast.lay(self, id);
+        self.measure_faces(cast, window, cx);
+    }
+
+    pub(super) fn measure_faces(
+        &self,
+        cast: &mut Cast,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let width = &|text: &str, role| self.typography.width(text, role);
         cast.measure(|display, layout, spec| {
             layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))

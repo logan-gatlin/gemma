@@ -8,7 +8,7 @@ mod scene;
 mod step;
 mod wrist;
 
-pub(super) use grasp::{Grasp, Handle};
+pub(super) use grasp::{Grasp, Handle, same};
 pub(super) use names::{Side, alike};
 pub(super) use queue::Batch;
 pub(super) use step::{Beside, Of, Spot};
@@ -36,6 +36,7 @@ pub(super) use wrist::drift;
 const COLORS: [u32; 6] = [0xff932e, 0x8a5ff2, 0x12a06b, 0xffb0c6, 0x8bd7f3, 0xffc52e];
 const LONGEST: usize = 60;
 const STEPS: usize = 40;
+const WATCHING: &str = "This tab is only for watching a show.";
 const NO_PROJECT: &str = "No project is open. The start page is shown.";
 const USER_HAS: &str = "The user has control.";
 const GLANCE: Duration = Duration::from_millis(30);
@@ -340,6 +341,9 @@ impl Tabs {
 
     fn desk(&self, cx: &App) -> Result<EntityId, String> {
         let front = self.front.read(cx);
+        if front.visit.is_some() {
+            return Err(WATCHING.into());
+        }
         match self.at_home() || front.opening() {
             true => Err(NO_PROJECT.into()),
             false => Ok(self.front.entity_id()),
@@ -587,7 +591,10 @@ impl Tabs {
     }
 
     pub(super) fn give(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hand.holder == Some(guest) || self.hand.seat(guest).is_none() {
+        if self.front.read(cx).visit.is_some()
+            || self.hand.holder == Some(guest)
+            || self.hand.seat(guest).is_none()
+        {
             return;
         }
         let clipboard = self.hand.seat(guest).map(|seat| seat.clipboard.clone());
@@ -597,6 +604,11 @@ impl Tabs {
         });
         window.defer(cx, |window, cx| window.let_go_of_touches(cx));
         self.hand.holder = Some(guest);
+        if let Some(host) = &self.front.read(cx).host
+            && let Some(seat) = self.hand.seat(guest)
+        {
+            host.control(Some((seat.name.to_string(), seat.color)));
+        }
         self.hand.turn += 1;
         self.hand.reviewed = false;
         self.hand.since = Instant::now();
@@ -830,6 +842,9 @@ impl Tabs {
         self.front
             .update(cx, |editor, _| editor.aimed.clipboard = None);
         self.hand.holder = None;
+        if let Some(host) = &self.front.read(cx).host {
+            host.control(None);
+        }
         self.hand.under = None;
         self.hand.turn += 1;
         self.hand.over = false;
@@ -1202,6 +1217,9 @@ impl Table for Tabs {
         if let Some(seat) = self.hand.seat_mut(guest) {
             seat.heard = Instant::now();
             seat.silent = false;
+        }
+        if self.front.read(cx).visit.is_some() {
+            return Task::ready(Err(WATCHING.into()));
         }
         Task::ready(match tool {
             "look" => self.look(guest, text(&with, "at").as_deref(), window, cx),

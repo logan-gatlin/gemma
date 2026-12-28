@@ -1262,6 +1262,7 @@ impl Engine {
             engine: self,
             share: Share::Whole,
             gifts: vec![],
+            sound_delays: None,
             thin: BTreeMap::new(),
             resolved,
             judging: true,
@@ -1323,6 +1324,7 @@ pub struct LiveGraph {
     engine: Engine,
     share: Share,
     gifts: Vec<Gift>,
+    pub sound_delays: Option<BTreeMap<String, u32>>,
     thin: BTreeMap<String, BTreeMap<String, u8>>,
     resolved: Resolved,
     judging: bool,
@@ -1422,6 +1424,7 @@ struct Advance {
     said: Vec<Said>,
     #[serde(default)]
     gifts: Vec<Delivery>,
+    sound_delays: Option<BTreeMap<String, u32>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -2154,7 +2157,11 @@ impl LiveGraph {
             asked,
             said,
             gifts,
+            sound_delays,
         } = decode(whole(header)?)?;
+        if sound_delays.is_some() {
+            self.sound_delays = sound_delays;
+        }
         if audio.len() + gifts.len() != blocks.len() {
             return Err(Error::Runtime("Missing blocks".into()));
         }

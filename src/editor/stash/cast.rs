@@ -131,6 +131,10 @@ impl Cast {
         })
     }
 
+    pub fn keep_faces(&mut self, ids: &HashSet<String>) {
+        self.previews.displays.retain(|id, _| ids.contains(id));
+    }
+
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
     }
@@ -155,6 +159,10 @@ impl Cast {
         self.positions.get(id).copied().unwrap_or_default()
     }
 
+    pub fn cards(&self) -> impl Iterator<Item = (&String, &CardLayout)> {
+        self.layouts.iter()
+    }
+
     pub fn extent(&self, id: &str) -> Option<gpui::Size<Pixels>> {
         Some(self.layouts.get(id)?.bounds.size)
     }
@@ -171,7 +179,14 @@ impl Cast {
     }
 
     pub fn cables(&self, cards: &HashMap<&str, Bounds<Pixels>>) -> Vec<[(Berth, bool); 2]> {
-        let seat = |end: &Endpoint, input| {
+        self.links(cards).map(|(_, ends)| ends).collect()
+    }
+
+    pub fn links<'a>(
+        &'a self,
+        cards: &'a HashMap<&str, Bounds<Pixels>>,
+    ) -> impl Iterator<Item = (&'a Connection, [(Berth, bool); 2])> {
+        let seat = move |end: &Endpoint, input| {
             let own = cards.get(&*end.node)?;
             let Some(layout) = self.layouts.get(&end.node) else {
                 let side = if input { own.left() } else { own.right() };
@@ -185,15 +200,15 @@ impl Cast {
             Some(layout.ports.seat(input, row)?.moved(own.origin))
         };
         let wires = self.snapshot.graph.connections.iter();
-        let mount = |end: &Endpoint, input| {
+        let mount = move |end: &Endpoint, input| {
             Some((
                 seat(end, input)?,
                 self.snapshot.graph.group(&end.node).is_some(),
             ))
         };
-        let ends =
-            wires.filter_map(|wire| Some([mount(&wire.from, false)?, mount(&wire.to, true)?]));
-        ends.collect()
+        wires.filter_map(move |wire| {
+            Some((wire, [mount(&wire.from, false)?, mount(&wire.to, true)?]))
+        })
     }
 
     pub fn lay(&mut self, editor: &mut Editor, id: &str) {

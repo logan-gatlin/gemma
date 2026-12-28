@@ -1,4 +1,5 @@
 {
+  "source": "5770f80f4e2643cb973d9675151033bf",
   "main": "chart",
   "description": "Turn numbers into editable line, area and bar paths, with a point for each number. Leave Lowest and Highest blank to fit the data and zero",
   "tags": ["graph", "plot", "line chart", "area chart", "bar graph", "data", "series", "statistics", "diagram", "paths", "points", "drawing"],

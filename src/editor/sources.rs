@@ -612,7 +612,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn relative_paths(file: &Path, source: &str) -> BTreeSet<PathBuf> {
+pub(super) fn relative_paths(file: &Path, source: &str) -> BTreeSet<PathBuf> {
     static PATHS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"["'`]((?:\.\.?/)+[^"'`\n?#$]*[^"'`\n?#$/])["'`?#]"#).unwrap()
     });
@@ -632,7 +632,7 @@ fn relative_paths(file: &Path, source: &str) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-fn candidates(name: &Path) -> impl Iterator<Item = PathBuf> {
+pub(super) fn candidates(name: &Path) -> impl Iterator<Item = PathBuf> {
     let extensions = SCRIPTS.into_iter().chain(["json"]);
     let extended = extensions.flat_map(move |extension| {
         [

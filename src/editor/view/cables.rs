@@ -233,17 +233,25 @@ fn thread_tag(center: Pos, way: Way, scale: f32, mount: &Mount, pen: &mut Pen) {
 }
 
 pub(super) fn strung(cables: &[[(Berth, bool); 2]], by: Pos, pen: &mut Pen) {
-    let cables = cables
+    let ends = cables
         .iter()
-        .map(|ends| ends.map(|(end, tag)| (end.moved(by), tag)));
+        .map(|ends| (ends.map(|(end, tag)| (end.moved(by), tag)), None));
+    string_with(ends, Look::LIVE, pen);
+}
+
+pub(super) fn string_with(
+    cables: impl Iterator<Item = ([(Berth, bool); 2], Option<Lane>)>,
+    look: Look,
+    pen: &mut Pen,
+) {
     let cables: Vec<_> = cables
-        .map(|[from, to]| {
+        .map(|([from, to], lane)| {
             let head = cable::Head::seated(to.0);
-            (from, to, WirePath::to_head(from.0, head, None, 1., 1.))
+            (from, to, WirePath::to_head(from.0, head, lane, 1., 1.))
         })
         .collect();
     for (.., path) in &cables {
-        path.paint(Look::LIVE, Pos::default(), pen);
+        path.paint(look, Pos::default(), pen);
     }
     for (from, to, path) in cables {
         let outlet = Mount {

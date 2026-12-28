@@ -1,4 +1,5 @@
 {
+  "source": "f3b33ba5126c41e9be74a46d8bc02f8b",
   "main": "beat",
   "description": "A drum machine with a row of sixteen pads each for Kick, Snare and Hi-Hat. Open it to paint your own beat, and wire Position to a Tempo's Bar Position",
   "tags": ["drum machine", "drums", "beat", "rhythm", "sequencer", "pattern", "loop", "groove", "808", "percussion", "kick", "snare", "hi-hat", "bpm", "music"],

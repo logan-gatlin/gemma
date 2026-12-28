@@ -3,6 +3,7 @@ use super::*;
 pub(in crate::editor) const ENVELOPE: f32 = 418.;
 pub(in crate::editor) const FIRST_TAG: f32 = 152.;
 pub(in crate::editor) const MARGIN: f32 = 62.;
+const FRONT: f32 = MARGIN + 22.;
 
 pub(in crate::editor) struct Door<'a> {
     pub input: &'a str,
@@ -52,16 +53,62 @@ impl CardLayout {
 
     pub fn result_area(&self) -> Bounds<Pixels> {
         let strips = !self.doors.is_empty();
-        let left = if strips {
-            MARGIN + FIELD + GAP
-        } else {
-            MARGIN + 22.
-        };
+        let left = if strips { MARGIN + FIELD + GAP } else { FRONT };
         let right = ENVELOPE - MARGIN - if strips { -6. } else { 22. };
         Bounds::new(
             pos(left, FIRST_TAG - 32.),
             size(px(right - left), self.opening),
         )
+    }
+
+    pub fn picture_area(
+        &self,
+        picture: gpui::Size<Pixels>,
+        rows: impl Iterator<Item = usize> + Clone,
+        independent: bool,
+    ) -> Bounds<Pixels> {
+        let room = self.result_area();
+        let gap = px(GAP);
+        let bottom = self.header.top() - if independent { gap } else { px(0.) };
+        let mut best = Bounds::default();
+        let mut scale = 0.;
+        let mut consider = |left, top, right, bottom| {
+            let space: Bounds<Pixels> =
+                Bounds::from_corners(point(left, top), point(right, bottom));
+            let fit = (space.size.width / picture.width).min(space.size.height / picture.height);
+            if fit > scale {
+                best = space;
+                scale = fit;
+            }
+        };
+        let mut band = |left, top: Pixels, bottom: Pixels| {
+            if top >= bottom {
+                return;
+            }
+            let mut y = top;
+            let half = px(PORT_STEP * 0.5 + TIGHT_GAP);
+            for i in rows.clone() {
+                let row = self.ports.offset(false, i).y;
+                if row - half >= bottom {
+                    break;
+                }
+                consider(left, y, room.right(), row - half);
+                y = y.max(row + half);
+            }
+            consider(left, y, room.right(), bottom);
+            let split = room.right() - room.size.width * 0.48 - gap;
+            consider(left, top, split, bottom);
+        };
+        band(room.left(), room.top(), bottom);
+        if !self.doors.is_empty() {
+            let mut top = room.top();
+            for (_, control) in self.lines() {
+                band(px(FRONT), top, control.top() - gap);
+                top = control.bottom() + gap;
+            }
+            band(px(FRONT), top, bottom);
+        }
+        best
     }
 
     pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &Bounds<Pixels>)> {
@@ -201,6 +248,17 @@ mod tests {
         let rows = card.ports.inputs.iter().flatten();
         let steps = rows.clone().skip(1).zip(rows);
         assert!(steps.into_iter().all(|(b, a)| b - a >= PORT_STEP));
+    }
+
+    #[test]
+    fn a_square_picture_uses_the_full_height_beside_a_readout() {
+        let spec = spec(&[], &["Points", "Code"]);
+        let card = CardLayout::group(&spec, "Finger Pad", vec![], &advance);
+        let area = card.picture_area(size(px(180.), px(180.)), [0].into_iter(), false);
+        assert!(area.size.width >= area.size.height);
+        assert_eq!(area.top(), card.result_area().top());
+        assert_eq!(area.bottom(), card.header.top());
+        assert!(area.right() + px(100.) <= card.result_area().right());
     }
 
     #[test]

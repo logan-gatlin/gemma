@@ -708,6 +708,9 @@ impl Playback {
             self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
         }
         self.ferry.collect(live);
+        if progress.steps > 0 && !progress.pending {
+            self.ferry.stepped();
+        }
         if !self.status.running && self.run.is_none() && self.progress.steps > 0 {
             self.anchor(dispatch, self.progress.time);
         }

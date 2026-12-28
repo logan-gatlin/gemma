@@ -1,12 +1,13 @@
 use super::{
     book::{Assignments, Book, Claim, Machine, Transfer},
     cards::Lens,
-    ferry::Ferry,
+    ferry::{Ferry, Return},
     find::{self, Found},
     goods::Goods,
     key::{Key, Own},
     pair::{Meeting, Side, spoken},
     pump::{Bell, Port},
+    watch::{Host, Invitation, Route, Station},
     wire::{Refusal, Report, Version, Word, build, greeting, hash, hear, name, plain, say, stamp},
 };
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
@@ -64,7 +65,7 @@ fn endpoint(place: SocketAddr) -> Option<&'static Endpoint> {
     socket.get_or_init(|| Endpoint::client(bind).ok()).as_ref()
 }
 
-async fn reach(place: SocketAddr, key: Option<Key>) -> Option<Connection> {
+pub(super) async fn reach(place: SocketAddr, key: Option<Key>) -> Option<Connection> {
     let config = Own::get().ok()?.calls(key).ok()?;
     let calls = endpoint(place)?.connect_with(config, place, "gemma").ok()?;
     within(PATIENCE, calls).await?.ok()
@@ -102,6 +103,10 @@ async fn either<T>(
         Either::Right((None, rest)) => rest.await,
         Either::Left((found, _)) | Either::Right((found, _)) => found,
     }
+}
+
+pub(super) async fn locate(place: SocketAddr, key: Key) -> Option<Connection> {
+    either(reach(place, Some(key)), meet_again(key)).await
 }
 
 fn told(refusal: &Refusal) -> String {
@@ -160,6 +165,7 @@ struct Far {
     waiting: VecDeque<Delivery>,
     loads: bool,
     fault: Option<String>,
+    started: Option<Instant>,
 }
 
 impl Far {
@@ -195,6 +201,10 @@ impl Far {
 }
 
 struct Line {
+    station: Arc<Station>,
+    publish: Bell,
+    resume: Mutex<Option<Invitation>>,
+    shared: AtomicU64,
     key: Key,
     project: Mutex<String>,
     identity: String,
@@ -214,7 +224,7 @@ impl Drop for Closes {
 }
 
 impl Line {
-    fn new(key: Key, project: &str, told: Claim) -> Arc<Self> {
+    fn new(station: Arc<Station>, key: Key, project: &str, told: Claim) -> Arc<Self> {
         let port = Arc::new(Port::default());
         port.remember(told.clone());
         let book = Book::read();
@@ -226,11 +236,30 @@ impl Line {
             .cloned()
             .unwrap_or_default();
         let far = Far {
-            checking: !told.groups.is_empty(),
+            checking: !told.groups.is_empty()
+                && !book
+                    .handoffs
+                    .get(&identity)
+                    .is_some_and(|h| h.pending() && h.to == Some(key)),
+            screens: book
+                .handoffs
+                .get(&identity)
+                .filter(|h| h.home == Some(key))
+                .map(|h| h.screens.clone())
+                .unwrap_or_default(),
             transfer,
             ..Far::default()
         };
+        let resume = book
+            .handoffs
+            .get(&identity)
+            .filter(|h| h.to == Some(key) && !station.active())
+            .and_then(|h| h.invitation.clone());
         Arc::new(Self {
+            station,
+            publish: Default::default(),
+            resume: Mutex::new(resume),
+            shared: Default::default(),
             key,
             project: Mutex::new(project.to_owned()),
             identity,
@@ -249,12 +278,48 @@ impl Line {
         }
     }
 
+    fn confirm(&self, ferry: &Ferry) {
+        let ticket = self.port.ticket();
+        let mut far = lock(&self.far);
+        if far.ready("", ticket) {
+            if let Err(error) = ferry.started(Some((&self.port, ticket)), far.screens.clone()) {
+                far.unsaved = Some(error);
+            } else {
+                let state = ferry.state();
+                if state.handoff.home == Some(self.key)
+                    && self
+                        .station
+                        .latest()
+                        .is_some_and(|show| show.invite.route.number != state.handoff.number)
+                    && self.station.route(Route::from(&state.handoff))
+                {
+                    self.publish.ring();
+                }
+            }
+            return;
+        }
+        if far.started.is_some_and(|at| at.elapsed() >= PATIENCE)
+            && far.report.applied == far.transfer.version.number
+            && far.report.applied != 0
+            && (far.problem("").is_some() || !far.screens.is_subset(&far.report.presented))
+        {
+            let mut state = ferry.state();
+            if state.handoff.staging() && state.handoff.to == Some(self.key) {
+                state.failed = Some(
+                    far.problem("")
+                        .unwrap_or_else(|| "The new screen did not open.".into()),
+                );
+                state.nudge();
+            }
+        }
+    }
+
     fn end(&self) {
         self.lens.hide();
         {
             let mut far = lock(&self.far);
             far.ends = true;
-            far.screens.clear();
+            self.shared.store(0, Ordering::Release);
             far.missing.clear();
             far.goods = None;
             far.plans.clear();
@@ -279,6 +344,12 @@ impl Line {
             transfer.memories.extend(memories.clone());
             transfer.memories.retain(|id, _| claim.nodes.contains(id));
             Book::change(|book| {
+                if let Some(handoff) = book.handoffs.get_mut(&self.identity)
+                    && handoff.home == Some(self.key)
+                    && !handoff.pending()
+                {
+                    handoff.screens.clone_from(&far.screens);
+                }
                 book.transfers
                     .entry(self.key)
                     .or_default()
@@ -295,9 +366,19 @@ impl Line {
         far.unsaved.is_none().then(|| far.transfer.memories.clone())
     }
 
-    fn applied(&self, ticket: u64, version: Version) {
+    fn applied(&self, ferry: &Ferry, ticket: u64, version: Version) {
         let mut far = lock(&self.far);
-        self.port.applied(ticket);
+        if let Some(claim) = self.port.applied(ticket) {
+            let project = lock(&self.project).clone();
+            far.unsaved = Book::change(|book| {
+                book.owed
+                    .entry(self.key)
+                    .or_default()
+                    .insert(project, claim);
+            })
+            .err();
+            ferry.replan();
+        }
         if !far.transfer.memories.is_empty()
             || far.transfer.version != version
             || far.unsaved.is_some()
@@ -314,9 +395,13 @@ impl Line {
             })
             .err();
         }
+        far.started = Some(Instant::now());
         far.checking = false;
         far.different = false;
         far.trouble = None;
+        if self.station.active() {
+            self.publish.ring()
+        }
     }
 
     fn keep(self: &Arc<Self>, ferry: Ferry, tell: Tell) {
@@ -407,7 +492,71 @@ impl Line {
                 .max(far.installed.as_ref().map_or(0, |v| v.number))
                 .checked_add(1)?
         };
-        say(says, &Word::Stop(number)).await?;
+        let taking = self.port.claim().groups.contains("");
+        if taking {
+            loop {
+                {
+                    let state = ferry.state();
+                    if state.keeper != Some(self.port.id)
+                        || !state.handoff.staging()
+                        || state
+                            .homes
+                            .get("")
+                            .is_some_and(|next| next.id != self.port.id && next.waiting())
+                    {
+                        break;
+                    }
+                }
+                self.port.release.wait().await;
+            }
+        }
+        if taking && ferry.state().keeper == Some(self.port.id) {
+            let waiting = ferry
+                .state()
+                .returning
+                .as_ref()
+                .is_some_and(|r| r.port.id == self.port.id && r.number == number);
+            if !waiting {
+                say(says, &Word::Recall(number)).await?;
+                loop {
+                    match replies.recv().await.ok()? {
+                        Word::Snapshot(id, memories) if id == number => {
+                            let memories = memories
+                                .unwrap_or_else(|| lock(&self.far).transfer.memories.clone());
+                            let mut state = ferry.state();
+                            if !state.handoff.pending() || state.keeper != Some(self.port.id) {
+                                return None;
+                            }
+                            state.returning = Some(Return {
+                                port: self.port.clone(),
+                                number,
+                                stepped: false,
+                                since: Instant::now(),
+                            });
+                            state.returned.extend(memories);
+                            break;
+                        }
+                        Word::Failed(_) => return None,
+                        _ => {}
+                    }
+                }
+                ferry.replan();
+            }
+            while ferry.state().keeper == Some(self.port.id) {
+                {
+                    let state = ferry.state();
+                    if !state.handoff.pending() || state.returning.is_none() {
+                        return None;
+                    }
+                }
+                self.port.release.wait().await;
+            }
+        }
+        if taking && ferry.state().handoff.to == Some(self.key) {
+            return None;
+        }
+        let route = Route::from(&ferry.state().handoff);
+        say(says, &Word::Stop(number, route)).await?;
         loop {
             let Word::Ended(id, memories) = replies.recv().await.ok()? else {
                 continue;
@@ -420,6 +569,9 @@ impl Line {
                 let mut memories = memories.unwrap_or_else(|| far.transfer.memories.clone());
                 let claim = self.port.claim();
                 memories.retain(|id, _| claim.groups.contains("") && claim.nodes.contains(id));
+                if taking {
+                    memories.clear();
+                }
                 let receipt = Transfer {
                     version: Version {
                         number,
@@ -455,9 +607,18 @@ impl Line {
             {
                 let mut state = ferry.state();
                 self.port.remember(Claim::default());
+                if state
+                    .returning
+                    .as_ref()
+                    .is_some_and(|r| r.port.id == self.port.id)
+                {
+                    state.returning = None;
+                }
                 if !receipt.memories.is_empty() {
                     state.receipt = Some((self.identity.clone(), number));
-                    state.returned.extend(receipt.memories);
+                    if !state.own.contains("") {
+                        state.returned.extend(receipt.memories);
+                    }
                 }
             }
             let _ = say(says, &Word::Received(number)).await;
@@ -468,14 +629,71 @@ impl Line {
         }
     }
 
+    async fn mirror(&self, line: &Connection, tell: &Tell) -> Option<()> {
+        let (mut send, mut read) = line.accept_bi().await.ok()?;
+        send.set_priority(-3).ok()?;
+        let prior = super::wire::read::<Option<Invitation>>(&mut read, 1 << 20).await?;
+        let mut sharing = prior.is_some();
+        if prior
+            .as_ref()
+            .is_some_and(|invite| !self.station.ended(invite))
+            && !self.station.active()
+        {
+            *lock(&self.resume) = prior;
+            tell();
+        }
+        if sharing || self.station.active() {
+            self.publish.ring()
+        }
+        loop {
+            self.publish.wait().await;
+            if !self.wanted().contains("")
+                || lock(&self.far).checking
+                || lock(&self.resume).is_some()
+            {
+                continue;
+            }
+            let show = self.station.latest();
+            if (!sharing && show.is_none()) || show.as_ref().is_some_and(|s| s.revision == 0) {
+                continue;
+            }
+            sharing = show.is_some();
+            say(&mut send, &show).await?;
+            let revision = super::wire::read::<u64>(&mut read, 64).await?;
+            self.shared.store(revision, Ordering::Release);
+            if let Some(show) = show
+                && revision != 0
+                && show
+                    .invite
+                    .route
+                    .target
+                    .is_some_and(|(key, _)| key == self.key)
+                && Book::read()
+                    .handoffs
+                    .get(&self.identity)
+                    .is_some_and(|h| h.invitation.is_some())
+            {
+                let _ = Book::change(|book| {
+                    if let Some(current) = book.handoffs.get_mut(&self.identity)
+                        && current.number == show.invite.route.number
+                    {
+                        current.invitation = None;
+                    }
+                });
+            }
+            tell();
+        }
+    }
+
     async fn attempt(&self, ferry: &Ferry, tell: &Tell) -> Result<(), String> {
         let known = Book::read().machines.remove(&self.key);
         let Machine { place, .. } = known.ok_or("It is not known any more.")?;
-        let line = either(reach(place, Some(self.key)), meet_again(self.key)).await;
+        let line = locate(place, self.key).await;
         let line = Closes(line.ok_or_else(silent)?);
         let opened = within(PATIENCE, line.0.open_bi()).await;
         let (mut says, mut hears) = opened.and_then(Result::ok).ok_or_else(silent)?;
         let hello = Word::Hello {
+            watch: None,
             build: build().into(),
             name: name(),
             project: self.identity.clone(),
@@ -554,6 +772,7 @@ impl Line {
             loop {
                 Timer::after(RETRY).await;
                 self.changed(ferry).await;
+                self.confirm(ferry);
                 let next = self.port.rates();
                 if rates != next {
                     rates = next;
@@ -565,9 +784,16 @@ impl Line {
             self.lens.watch(&line.0, || tell()).await;
             future::pending().await
         };
+        let mirror = async {
+            self.mirror(&line.0, tell).await;
+            future::pending().await
+        };
         let done = future::or(
             future::or(talks, hears),
-            future::or(changes, future::or(echoes, future::or(pumps, cards))),
+            future::or(
+                changes,
+                future::or(echoes, future::or(pumps, future::or(cards, mirror))),
+            ),
         )
         .await;
         match done {
@@ -676,7 +902,7 @@ impl Line {
                         && let Some(current) = same
                         && current.number.checked_add(1) == Some(version.number)
                     {
-                        self.applied(ticket, current.clone());
+                        self.applied(ferry, ticket, current.clone());
                         joined.applied(&groups, false);
                         continuing = None;
                         lit.clone_from(&screens);
@@ -704,9 +930,10 @@ impl Line {
                         };
                         let response = if matches!(response, Word::Prepared(id) if id == version.number)
                         {
+                            let staging = ferry.state().handoff.staging();
                             {
                                 let far = lock(&self.far);
-                                if far.ends || !self.port.reserve(ticket) {
+                                if far.ends || !self.port.reserve(ticket, staging) {
                                     return None;
                                 }
                             }
@@ -744,7 +971,7 @@ impl Line {
                         };
                         match response {
                             Word::Applied(id) if id == version.number => {
-                                self.applied(ticket, version.clone());
+                                self.applied(ferry, ticket, version.clone());
                                 installed = Some(version);
                                 beat = Some(now);
                                 rejected = None;
@@ -752,7 +979,12 @@ impl Line {
                                 tell();
                                 lit = screens;
                             }
-                            Word::Failed(_) => {
+                            Word::Failed(error) => {
+                                let mut state = ferry.state();
+                                if state.handoff.staging() && state.handoff.to == Some(self.key) {
+                                    state.failed = Some(error);
+                                    state.nudge();
+                                }
                                 shown = None;
                                 rejected = Some(next);
                                 continue;
@@ -784,6 +1016,7 @@ impl Line {
                     far.lit.clone_from(&lit);
                     drop(far);
                     if changed {
+                        self.confirm(ferry);
                         tell();
                     }
                 }
@@ -820,6 +1053,7 @@ impl Line {
                     word @ (Word::Want(_)
                     | Word::Prepared(_)
                     | Word::Applied(_)
+                    | Word::Snapshot(..)
                     | Word::Failed(_)
                     | Word::Ended(..)),
                 ) => {
@@ -856,7 +1090,7 @@ impl Line {
                         };
                         far.report = report;
                     }
-
+                    self.confirm(ferry);
                     tell();
                 }
                 _ => return false,
@@ -956,6 +1190,10 @@ impl Yard {
                     }
                 });
         }
+        let line = &self.lines[root];
+        if let Some(show) = line.station.latest() {
+            ready &= show.revision != 0 && show.revision == line.shared.load(Ordering::Acquire);
+        }
         if ready {
             Step::Kept(lock(&self.lines[root].far).report.restart)
         } else {
@@ -965,6 +1203,7 @@ impl Yard {
 }
 
 struct Shared {
+    station: Arc<Station>,
     ferry: Ferry,
     used: AtomicBool,
     view: AtomicU64,
@@ -1003,12 +1242,61 @@ pub struct Known {
 impl Fleet {
     pub fn new(ferry: Ferry) -> Self {
         Self(Arc::new(Shared {
+            station: Default::default(),
             ferry,
             used: AtomicBool::new(false),
             view: AtomicU64::default(),
             yard: Mutex::default(),
             tell: Mutex::default(),
         }))
+    }
+
+    pub fn share(&self, title: String, invite: Option<Invitation>) -> Result<Host, String> {
+        let fleet = self.clone();
+        let wake = Arc::new(move || {
+            let yard = lock(&fleet.0.yard);
+            if let Some(line) = yard.given.get("").and_then(|key| yard.lines.get(key)) {
+                lock(&line.resume).take();
+                if !fleet.0.station.active() {
+                    let _ = Book::change(|book| {
+                        if let Some(handoff) = book.handoffs.get_mut(&line.identity) {
+                            handoff.invitation = None;
+                        }
+                    });
+                }
+                line.publish.ring();
+            }
+        });
+        Host::start(
+            self.0.station.clone(),
+            self.0.ferry.clone(),
+            title,
+            invite,
+            wake,
+            self.tell(),
+        )
+    }
+
+    pub fn invitation(&self) -> Option<Invitation> {
+        let yard = lock(&self.0.yard);
+        let line = yard.lines.get(yard.given.get("")?)?;
+        if lock(&line.far).checking {
+            return None;
+        }
+        lock(&line.resume).take()
+    }
+
+    pub fn audience(&self) -> Vec<String> {
+        let yard = lock(&self.0.yard);
+        yard.given
+            .get("")
+            .and_then(|key| yard.lines.get(key))
+            .map(|line| lock(&line.far).report.watching.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn station(&self) -> &Station {
+        &self.0.station
     }
 
     pub fn ferry(&self) -> &Ferry {
@@ -1031,7 +1319,7 @@ impl Fleet {
         yard.machines.clone_from(&book.machines);
         yard.assignments = book.given.get(&file).cloned().unwrap_or_default();
         for (key, groups) in book.owes(&file) {
-            let line = Line::new(key, &file, groups.clone());
+            let line = Line::new(self.0.station.clone(), key, &file, groups.clone());
             yard.lines.insert(key, line);
         }
         let identity = book.identity(&file);
@@ -1164,16 +1452,32 @@ impl Fleet {
             })
             .collect();
         let opening = std::mem::take(&mut yard.opening);
-        if opening || yard.given.get("").copied() != keep {
-            let resume = keep.filter(|key| {
-                opening
-                    && yard
-                        .lines
-                        .get(key)
-                        .is_some_and(|line| line.port.claim().groups.contains(""))
+        if (opening || yard.given.get("").copied() != keep)
+            && let Some(file) = &yard.file
+            && (keep.is_some() || !yard.lines.is_empty())
+        {
+            let mut project = String::new();
+            let mut handoff = Default::default();
+            let saved = Book::change(|book| {
+                project = book.identity(file);
+                let record = book.handoffs.entry(project.clone()).or_default();
+                if record.to != keep {
+                    record.select(keep);
+                    record.invitation = self.0.station.latest().map(|show| show.invite.clone());
+                }
+                handoff = record.clone();
             });
+            if let Err(error) = saved {
+                yard.unsaved.insert(String::new(), error);
+                return;
+            }
+            let keeper = handoff
+                .home
+                .and_then(|key| yard.lines.get(&key))
+                .map(|line| line.port.id);
+            let resume = handoff.home.filter(|_| opening);
             self.0.ferry.reconnect(resume);
-            self.0.ferry.state().staging = keep.is_some() && resume.is_none();
+            self.0.ferry.select(project, handoff, keeper);
         }
         if yard.given != next || opening && !yard.lines.is_empty() {
             yard.given = next;
@@ -1208,7 +1512,9 @@ impl Fleet {
         let wanted: BTreeSet<_> = yard.given.values().copied().collect();
         for key in &wanted {
             let line = yard.lines.entry(*key);
-            let line = line.or_insert_with(|| Line::new(*key, &file, Claim::default()));
+            let line = line.or_insert_with(|| {
+                Line::new(self.0.station.clone(), *key, &file, Claim::default())
+            });
             lock(&line.far).ends = false;
         }
         for (key, line) in &yard.lines {
@@ -1307,17 +1613,55 @@ impl Fleet {
         }
     }
 
+    pub fn check_move(&self) {
+        let (to, home, error) = {
+            let mut state = self.0.ferry.state();
+            if !state.handoff.pending() && state.handoff.home.is_none() && self.0.station.active() {
+                self.0.station.route(Route {
+                    number: state.handoff.number,
+                    target: None,
+                });
+            }
+            if state.handoff.to.is_none()
+                && state.handoff.pending()
+                && state
+                    .returning
+                    .as_ref()
+                    .is_some_and(|r| r.since.elapsed() > PATIENCE)
+            {
+                state.failed = Some("The show could not start here.".into());
+            }
+            let Some(error) = state.failed.take() else {
+                return;
+            };
+            (state.handoff.to, state.handoff.home, error)
+        };
+        let mut yard = lock(&self.0.yard);
+        if yard.given.get("").copied() == to {
+            self.choose(&mut yard, "", home);
+            yard.unsaved.insert(
+                String::new(),
+                format!("The show stayed where it was. {error}"),
+            );
+        }
+    }
+
     pub fn close(&self) {
         if !self.0.used.load(Ordering::Acquire) {
             return;
         }
         let mut yard = lock(&self.0.yard);
-        let keep = yard
-            .given
-            .get("")
-            .is_some_and(|key| yard.lines[key].port.claim().groups.contains(""));
+        let home = {
+            let mut state = self.0.ferry.state();
+            state.handoff.to = state.handoff.home;
+            state.handoff.home
+        };
+        let keep = home.is_some();
         for line in std::mem::take(&mut yard.lines).into_values() {
-            if keep && !line.wanted().is_empty() && !line.port.releasing() {
+            let wanted = line.wanted();
+            if home == Some(line.key)
+                || keep && !wanted.is_empty() && !wanted.contains("") && !line.port.releasing()
+            {
                 line.detached.ring();
             } else {
                 line.end();
@@ -1532,6 +1876,7 @@ impl Fleet {
             pictures: None,
         };
         if let Some(line) = given.and_then(|key| yard.lines.get(key)) {
+            let local_delay = self.0.ferry.state().sound_delays.get(group).copied();
             let far = lock(&line.far);
             home.lamp = if far.lamp == Lamp::On && !far.ready(group, line.port.ticket()) {
                 Lamp::Loads
@@ -1549,10 +1894,32 @@ impl Fleet {
                     .rates()
                     .remove(group)
                     .or_else(|| far.report.pictures.get(group).cloned());
+                let remote_delay = far.report.sound_delays.get(group).copied();
+                if let Some(ms) = local_delay.max(remote_delay) {
+                    let label = format!("Sound {ms} ms");
+                    home.pictures = Some(match home.pictures {
+                        Some(pictures) => format!("{pictures} · {label}"),
+                        None => label,
+                    });
+                }
             }
             home.late = line.port.late().filter(|_| far.lamp == Lamp::On);
         }
         home.trouble = unsaved.or(home.trouble);
+        if group.is_empty() {
+            let state = self.0.ferry.state();
+            if state.handoff.pending() || left.is_some() {
+                let name = state
+                    .handoff
+                    .home
+                    .as_ref()
+                    .map(called)
+                    .unwrap_or_else(|| "This computer".into());
+                home.trouble = Some(format!(
+                    "{name} is running the show. Another copy may be running."
+                ));
+            }
+        }
         Some(home)
     }
 
@@ -1759,6 +2126,31 @@ impl Fleet {
         let mut encounter = yard.encounter.clone()?;
         if matches!(encounter.step, Step::Moving(_)) {
             encounter.step = yard.progress();
+            if matches!(encounter.step, Step::Kept(_))
+                && (self.0.ferry.state().handoff.pending()
+                    || yard.lines.iter().any(|(key, line)| {
+                        yard.given.get("") != Some(key) && line.port.claim().groups.contains("")
+                    }))
+            {
+                encounter.step = Step::Moving(None);
+            }
+            if let Step::Moving(note) = &mut encounter.step {
+                let state = self.0.ferry.state();
+                let status = if state.handoff.pending() {
+                    let home = state
+                        .handoff
+                        .home
+                        .and_then(|key| yard.machines.get(&key))
+                        .map_or("This computer", |m| m.name.as_str());
+                    format!("{home} is still running the show. Another copy may be running.")
+                } else {
+                    format!("{} took over the show.", encounter.name)
+                };
+                *note = Some(match note {
+                    Some(detail) => format!("{detail} {status}"),
+                    None => format!("{status} Keep the project open until the move is complete."),
+                });
+            }
         }
         Some(encounter)
     }
@@ -1893,6 +2285,7 @@ async fn compare(
     let (mut says, mut hears) = opened.and_then(Result::ok).ok_or_else(nobody)?;
     let meeting = Meeting::new(Side::Editor, own.key, key);
     let hello = Word::Hello {
+        watch: None,
         build: build().into(),
         name: name(),
         project: String::new(),

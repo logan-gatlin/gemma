@@ -1,4 +1,5 @@
 {
+  "source": "c831dbb0e6ba4b1895fa75846f46a444",
   "main": "scenes",
   "description": "Connect Beats from Tempo to fade through pictures every 16 beats or at an interval you choose",
   "tags": ["tempo", "crossfade", "dissolve", "slideshow", "transition", "switch", "rhythm", "music video", "playlist", "vj", "bpm", "sync", "loop"],

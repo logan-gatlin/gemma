@@ -191,9 +191,11 @@ impl Editor {
             if let Some(left) = &home.left {
                 hint = format!("Waiting for {left} to stop.");
             }
-            if let Some(note) = home.trouble.as_ref().or(home.pictures.as_ref()) {
+            if let Some(note) = &home.trouble {
                 let name = home.name.as_deref().unwrap_or("This computer");
                 hint = format!("{name}\n{note}");
+            } else if let Some(note) = &home.pictures {
+                hint = format!("{hint}\n{note}");
             }
         }
         let area = tipped(
@@ -380,5 +382,59 @@ impl Editor {
             .child(answers);
         let slip = by_card(bounds, view, px(width)).child(slip);
         Some(("encounter".into(), slip.into_any_element()))
+    }
+}
+
+impl Editor {
+    pub(super) fn audience(&self, cx: &Context<Self>) -> Option<Div> {
+        let strip = || {
+            row()
+                .absolute()
+                .right(px(16.))
+                .top(px(48.))
+                .occlude()
+                .items_center()
+                .gap(px(8.))
+                .p(px(6.))
+                .rounded(px(10.))
+                .bg(rgb(CREAM))
+                .text_color(rgb(palette::INK))
+                .text_size(px(13.))
+        };
+        if let Some(visit) = &self.visit {
+            if let Some(message) = &visit.message {
+                return Some(strip().child(message.clone()));
+            }
+            let who = visit
+                .holder
+                .as_ref()
+                .map_or_else(|| "The user".to_string(), |(name, _)| name.clone());
+            let color = visit.holder.as_ref().map(|(_, color)| *color);
+            return Some(
+                strip()
+                    .child(super::hand::sign(color, f32::from(color.is_some())))
+                    .child(format!("{who} has control")),
+            );
+        }
+        let host = self.host.as_ref()?;
+        let mut names = host.names();
+        names.extend(self.worker.fleet.audience());
+        names.sort();
+        names.dedup();
+        let label = if names.is_empty() {
+            "Sharing show".to_string()
+        } else {
+            format!("Watching · {}", names.join(", "))
+        };
+        Some(strip().child(label).child(super::kit::quiet_button(
+            "Stop sharing",
+            cx,
+            |this, _, cx| {
+                if let Some(host) = this.host.take() {
+                    host.stop()
+                }
+                cx.notify();
+            },
+        )))
     }
 }

@@ -1,7 +1,7 @@
 export const NETWORKS = "networks:", LIMIT = 1024;
 
 export interface Binding { readonly host?: string; readonly port: number }
-export type Turn = readonly [id: number, what: "came" | "sent" | "away" | "went" | "lost", text?: string];
+export type Turn = readonly [id: number, what: "came" | "sent" | "away" | "went" | "lost" | "present", text?: string];
 interface Message { readonly id: number; readonly value: unknown }
 interface Cursor { next?: number; missed?: number }
 
@@ -33,6 +33,14 @@ export class Visitors {
     for (const [id, what, text] of turns) {
       if (what === "lost") {
         this.first = ++this.end;
+      } else if (what === "present") {
+        const present = new Map<number, boolean>(JSON.parse(text!));
+        this.connected.clear();
+        for (const id of this.values.keys()) if (!present.has(id)) this.values.delete(id);
+        for (const [id, online] of present) {
+          if (online) this.connected.add(id);
+          if (!this.values.has(id)) this.values.set(id, null);
+        }
       } else if (what === "came") {
         this.connected.add(id);
         this.values.set(id, null);

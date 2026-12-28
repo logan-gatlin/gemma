@@ -6,6 +6,7 @@ mod cables;
 mod calm;
 mod cards;
 pub(super) mod colors;
+mod comparison;
 mod controls;
 mod costs;
 mod device;
@@ -383,7 +384,7 @@ impl Editor {
             });
         let ports = &data.layout.ports;
         let spares = (0..spec.groups.len()).map(|i| spec.inputs.len() + i);
-        for slot in spares.filter(|slot| !ports.is_placed(true, *slot)) {
+        for slot in spares.filter(|slot| self.visit.is_none() && !ports.is_placed(true, *slot)) {
             card = card.child(self.spare_row(data, true, slot));
         }
         if preview {
@@ -439,6 +440,10 @@ impl Editor {
                 }
                 Place::Group(group) => group,
                 _ => return None,
+            };
+            let data = CardData {
+                still: true,
+                ..data
             };
             let lines = editor.door_lines(data, cx);
             let card = editor.group_card(data, group, cx).child(lines);
@@ -634,6 +639,9 @@ impl Editor {
     fn jacks(&self, id: &str, held: &Ports) -> Vec<Jack> {
         let data = self.card_data(id);
         let mut jacks = self.sockets(data, Some(held));
+        if self.visit.is_some() {
+            return jacks;
+        }
         match self.place_of(id) {
             Some(Place::Node(_)) => jacks.extend(self.spares(data, Some(held))),
             Some(Place::Inlet(_)) => {
@@ -662,8 +670,11 @@ impl Editor {
                 let lit = held.is_some() && self.hovers(data.id, name, input);
                 let marked = |s: &Socket| s.matches(data.id, name, input);
                 let idle = data.spec.covers(input, name) && mount.open();
-                let mut ports = self.controls.closed.iter();
-                let shut = ports.find(|port| held.is_some() && marked(port));
+                let shut = if held.is_some() || data.marked.is_some() {
+                    self.controls.closed.iter().find(|port| marked(port))
+                } else {
+                    None
+                };
                 let closed = idle || shut.is_some_and(|port| !self.opens(port));
                 let end = data
                     .kind
@@ -1115,7 +1126,9 @@ impl Editor {
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
                         let _ = editor.update(cx, |this, cx| {
-                            if !this.hidden {
+                            if this.visit.is_some() && e.pressed_button.is_none() {
+                                this.drag = None;
+                            } else if !this.hidden {
                                 this.motion(e, window, cx);
                             }
                         });
@@ -1129,7 +1142,7 @@ impl Editor {
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
                     if phase.capture() {
                         let _ = pressed.update(cx, |this, cx| {
-                            if this.hidden {
+                            if this.hidden || this.visit.is_some() {
                                 return;
                             }
                             this.act_at(e.position);
@@ -1263,7 +1276,82 @@ impl Editor {
         }
     }
 
+    fn watch_canvas(&self, cx: &Context<Self>) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.settle_view();
+                    if this.back_at(e.position) {
+                        this.leave_group();
+                    } else if let Some((id, _)) = this.target_at(e.position, Some(e.button))
+                        && this.worker.snapshot.graph.group(id).is_some()
+                    {
+                        let id = id.to_owned();
+                        this.enter_group(&id, window.viewport_size());
+                    } else {
+                        this.drag = Some(Drag::Pan {
+                            offset: this.camera.unproject(e.position),
+                            still: true,
+                        });
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                    this.settle_view();
+                    this.drag = Some(Drag::Pan {
+                        offset: this.camera.unproject(e.position),
+                        still: true,
+                    });
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    if this.open_group().is_some() {
+                        this.leave_group();
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
+                this.pointer = e.position;
+                let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
+                let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
+                this.scroll(e.delta, held, least);
+                this.redraw(cx);
+            }))
+    }
+
     fn editor_input(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        if self.visit.is_some() {
+            return root
+                .on_mouse_move(cx.listener(Self::hover))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.drag = None),
+                )
+                .on_mouse_up(
+                    MouseButton::Middle,
+                    cx.listener(|this, _, _, _| this.drag = None),
+                )
+                .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    if let Some(command) = Command::pressed(&e.keystroke, cx) {
+                        this.command(command, window, cx)
+                    } else if e.keystroke.key == "escape" && this.open_group().is_some() {
+                        this.leave_group();
+                        cx.notify();
+                    }
+                }));
+        }
         if self.inspection.is_some() {
             return root.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -1367,6 +1455,26 @@ impl Render for Editor {
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
+        }
+        if let Some(sample) = self.comparison_view() {
+            if !self.hidden {
+                self.catch_up(window, cx);
+            }
+            if self.comparison_view().is_some() {
+                let view = window.viewport_size();
+                self.sample(sample, cx);
+                let layer = row()
+                    .relative()
+                    .size_full()
+                    .track_focus(&self.focus)
+                    .bg(rgb(palette::INK))
+                    .text_color(rgb(palette::CHALK))
+                    .text_size(px(14.))
+                    .map(|s| self.editor_input(s, cx))
+                    .children(self.show_inspection(view, window, cx));
+                phases.built();
+                return self.framed(layer, view);
+            }
         }
         self.resolve_layout(window, cx);
         let glides = self.glide_cards();
@@ -1521,10 +1629,24 @@ impl Render for Editor {
             .when(self.value_trace().is_none(), |s| {
                 s.children(self.beam_tags(view, cx))
             })
-            .children(self.empty_note(cx));
+            .when(self.visit.is_none(), |s| s.children(self.empty_note(cx)));
         self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;
+        }
+        if self.visit.is_some() {
+            return row()
+                .relative()
+                .size_full()
+                .track_focus(&self.focus)
+                .bg(rgb(palette::INK))
+                .text_color(rgb(palette::CHALK))
+                .text_size(px(14.))
+                .map(|s| self.editor_input(s, cx))
+                .child(workspace)
+                .child(self.watch_canvas(cx))
+                .children(self.audience(cx))
+                .map(|s| self.framed(s, view));
         }
         let library = self.library(now, window, cx);
         let library = library.map(|view| ("library", view.into_any_element()));
@@ -1606,6 +1728,7 @@ impl Render for Editor {
             .children(cover)
             .children(self.show_inspection(view, window, cx))
             .children(last)
+            .children(self.audience(cx))
             .map(|s| {
                 phases.built();
                 self.framed(s, view)

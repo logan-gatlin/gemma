@@ -293,6 +293,7 @@ pub(crate) struct Posed {
     copies: Vec<Copy>,
     pub batches: Vec<Batch>,
     pub counts: [u32; 8],
+    pub stack_count: usize,
     runs: [Range<u64>; 8],
     poses: Range<u64>,
     letters: Range<u64>,
@@ -366,7 +367,8 @@ fn pieces(scene: &Scene, stacks: &[PlacedStack]) -> Vec<Piece> {
         }
     }
     use PrimitiveKind::*;
-    let mut pieces = Vec::new();
+    let count = stacks.iter().map(|s| s.cut.pieces.len()).sum::<usize>();
+    let mut pieces = Vec::with_capacity(count + 256);
     live(&mut pieces, Shadow, &scene.shadows, |part| {
         (part.order, None)
     });
@@ -404,13 +406,13 @@ fn pieces(scene: &Scene, stacks: &[PlacedStack]) -> Vec<Piece> {
             only: piece.only,
         }));
     }
-    arranged(pieces)
+    pieces
 }
 
-fn arranged(mut pieces: Vec<Piece>) -> Vec<Piece> {
+fn arranged(pieces: &mut [Piece]) -> Vec<u32> {
     let mut kinds = SmallVec::<[(PrimitiveKind, u32); 16]>::new();
     let mut last = 0;
-    for piece in &pieces {
+    for piece in pieces.iter() {
         let (order, kind, texture) = piece.key();
         last = last.max(order);
         if !kinds.contains(&(kind, texture)) {
@@ -420,7 +422,7 @@ fn arranged(mut pieces: Vec<Piece>) -> Vec<Piece> {
     let rooms = (last as usize + 1) * kinds.len();
     if rooms > 4 * pieces.len() {
         pieces.sort_by_key(Piece::key);
-        return pieces;
+        return (0..pieces.len() as u32).collect();
     }
     kinds.sort_unstable();
     let room = |piece: &Piece| {
@@ -441,8 +443,7 @@ fn arranged(mut pieces: Vec<Piece>) -> Vec<Piece> {
         order[starts[*place] as usize] = number as u32;
         starts[*place] += 1;
     }
-    let arranged = order.iter().map(|number| pieces[*number as usize].clone());
-    arranged.collect()
+    order
 }
 
 impl Rooms {
@@ -716,7 +717,9 @@ impl Posing {
             runs.count = 0;
         }
         let mut batches = Vec::<Batch>::new();
-        for piece in pieces(scene, stacks) {
+        let mut pieces = pieces(scene, stacks);
+        for index in arranged(&mut pieces) {
+            let piece = &pieces[index as usize];
             let kind = piece.kind as usize;
             let drawn = if kind == PAINTS { TILES } else { kind };
             let start = runs[drawn].count;
@@ -767,11 +770,12 @@ impl Posing {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &Scene,
+        stacks: &[PlacedStack],
     ) -> Result<Posed> {
-        let all = scene.stacks.len();
+        let all = stacks.len();
         let mut count = all;
         loop {
-            match self.fill(device, queue, scene, &scene.stacks[..count]) {
+            match self.fill(device, queue, scene, &stacks[..count]) {
                 Err(error) if count > 0 => {
                     count /= 2;
                     log::error!("{error:#}, so {count} of {all} stacks are drawn");
@@ -801,6 +805,7 @@ impl Posing {
                 let known = tables.iter().find(|(table, _)| *table == Rc::as_ptr(cuts));
                 pose.letters = known.map(|(_, start)| *start).unwrap_or_else(|| {
                     let start = letters.len() as u32;
+                    tables.push((Rc::as_ptr(cuts), start));
                     let cuts = cuts.list.borrow();
                     letters.extend(
                         cuts.iter()
@@ -808,7 +813,6 @@ impl Posing {
                     );
                     start
                 });
-                tables.push((Rc::as_ptr(cuts), pose.letters));
             }
             poses.push(pose);
         }
@@ -895,6 +899,7 @@ impl Posing {
         drop(data);
         self.rooms.wrote();
         Ok(Posed {
+            stack_count: stacks.len(),
             copies,
             batches,
             counts,

@@ -9,7 +9,7 @@ use crate::editor::{Socket, ports::NEW_PORT};
 pub const LONGEST_NAME: usize = 60;
 pub const TOO_FEW: &str = "Select at least two nodes to group.";
 
-pub(super) fn free_name(wish: &str, taken: &[impl AsRef<str>]) -> String {
+pub(in crate::editor) fn free_name(wish: &str, taken: &[impl AsRef<str>]) -> String {
     let free = |name: &String| taken.iter().all(|taken| taken.as_ref() != name);
     let end = wish.rsplit_once(' ');
     let base = end.filter(|(_, end)| end.parse::<u32>().is_ok());
@@ -162,6 +162,7 @@ impl Document {
             paper,
             independent: false,
             identity: None,
+            origin: None,
             variants: None,
             id: fresh_id(&self.graph, "group", &mut next),
             name: free_name("Group", &names),
@@ -450,7 +451,16 @@ impl Document {
 
     pub fn rename_port(&mut self, old: &Endpoint, name: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let (group, inlet) = end_of(&mut graph, &old.node).ok_or(GROUP_GONE)?;
+        Self::rename_in(&mut graph, old, name)?;
+        self.commit(graph)
+    }
+
+    pub(in crate::editor) fn rename_in(
+        graph: &mut Graph,
+        old: &Endpoint,
+        name: &str,
+    ) -> Result<(), Refusal> {
+        let (group, inlet) = end_of(graph, &old.node).ok_or(GROUP_GONE)?;
         let id = group.id.clone();
         let names = if inlet {
             &mut group.inputs
@@ -485,7 +495,7 @@ impl Document {
                 }
             }
         }
-        self.commit(graph)
+        Ok(())
     }
 
     pub fn remove_port(&mut self, port: &Endpoint) -> Result<(), Refusal> {
@@ -1015,6 +1025,7 @@ mod tests {
                     paper: 0,
                     independent: false,
                     identity: None,
+                    origin: None,
                     variants: None,
                     id: "g".into(),
                     name: "G".into(),

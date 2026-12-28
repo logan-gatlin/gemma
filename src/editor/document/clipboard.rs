@@ -47,7 +47,36 @@ pub fn excerpt(
     (part, feeds)
 }
 
+pub(super) enum Transfer {
+    Paste,
+    Bring,
+    Restore,
+}
+
 impl Document {
+    pub(in crate::editor) fn paste_saved(
+        &mut self,
+        clip: Graph,
+        canvas: Option<&str>,
+        feeds: Vec<Connection>,
+    ) -> Result<(), super::Refusal> {
+        let (graph, _, _) = self.merge(
+            self.graph.clone(),
+            clip,
+            None,
+            canvas,
+            feeds,
+            Transfer::Restore,
+        )?;
+        let ends: Vec<_> = graph
+            .connections
+            .iter()
+            .filter(|wire| !self.graph.connections.contains(wire))
+            .map(|w| w.to.clone())
+            .collect();
+        self.commit_wires(graph, &ends)
+    }
+
     pub fn paste(
         &mut self,
         clip: Graph,
@@ -72,8 +101,18 @@ impl Document {
         feeds: Vec<Connection>,
         ours: bool,
     ) -> Result<HashMap<String, String>, String> {
-        let (graph, ids, next_id) =
-            self.merge(self.graph.clone(), clip, None, canvas, feeds, ours)?;
+        let (graph, ids, next_id) = self.merge(
+            self.graph.clone(),
+            clip,
+            None,
+            canvas,
+            feeds,
+            if ours {
+                Transfer::Paste
+            } else {
+                Transfer::Bring
+            },
+        )?;
         self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)
@@ -86,8 +125,18 @@ impl Document {
         seat: Option<(&str, &str)>,
         canvas: Option<&str>,
         feeds: Vec<Connection>,
-        ours: bool,
+        transfer: Transfer,
     ) -> Result<(Graph, HashMap<String, String>, usize), String> {
+        let restore = matches!(transfer, Transfer::Restore);
+        if restore
+            && (!clip.groups.is_empty()
+                || clip
+                    .nodes
+                    .iter()
+                    .any(|n| graph.project().any(|p| p.id == n.id)))
+        {
+            return Err("A saved card is already in this project.".into());
+        }
         let within = clip.routes().map_err(|e| e.to_string())?;
         let mut ids = HashMap::new();
         let mut next_id = self.next_id;
@@ -101,7 +150,11 @@ impl Document {
                 *nodes.find(|node| node.id == id).ok_or(NODE_GONE)? = node;
                 continue;
             }
-            let id = fresh_id(&graph, &node.kind, &mut next_id);
+            let id = if restore {
+                node.id.clone()
+            } else {
+                fresh_id(&graph, &node.kind, &mut next_id)
+            };
             let old = std::mem::replace(&mut node.id, id.clone());
             if within.home(&old).is_none() {
                 top.push(id.clone());
@@ -149,7 +202,9 @@ impl Document {
         let there = |end: &Endpoint| {
             self.graph.place(&end.node).is_some() && routes.home(&end.node) == canvas
         };
-        let feeds = feeds.into_iter().filter(|wire| there(&wire.from));
+        let feeds = feeds
+            .into_iter()
+            .filter(|wire| restore || there(&wire.from));
         for mut wire in clip.connections.into_iter().chain(feeds) {
             for end in [&mut wire.from, &mut wire.to] {
                 if let Some(id) = ids.get(&end.node) {
@@ -159,7 +214,12 @@ impl Document {
             graph.connections.push(wire);
         }
         let new = ids.values().chain(&parked).map(String::as_str).collect();
-        self.join_channels(&mut graph, &new, clip.channels, ours)?;
+        self.join_channels(
+            &mut graph,
+            &new,
+            clip.channels,
+            !matches!(transfer, Transfer::Bring),
+        )?;
         Ok((graph, ids, next_id))
     }
 }

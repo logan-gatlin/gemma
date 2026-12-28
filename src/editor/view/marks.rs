@@ -681,6 +681,16 @@ pub(in crate::editor) struct Sheet {
 }
 
 impl Sheet {
+    pub(super) fn shapes(&self) -> impl Iterator<Item = (Pos, &Shape)> {
+        self.layers
+            .iter()
+            .flat_map(|l| &l.marks)
+            .filter_map(|mark| match &mark.stamp {
+                Stamp::Shape(shape, _) => Some((mark.bounds.origin, &**shape)),
+                _ => None,
+            })
+    }
+
     pub(in crate::editor) fn drawn(window: &mut Window, draw: impl FnOnce(&mut Pen)) -> Self {
         let mut sheet = Self::default();
         draw(&mut sheet.pen(None, false, 1., window));

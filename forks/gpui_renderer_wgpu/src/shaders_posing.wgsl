@@ -176,6 +176,9 @@ fn part_of(quad: Quad, part: u32) -> Quad {
     if (!has_background && !(bordered && quad.border_color.a != 0.0)) {
         return nothing();
     }
+    if (part == 5u) {
+        return quad;
+    }
     let rounded = has_rounded_corners(quad.corner_radii);
     let whole = all(quad.bounds.origin == round(quad.bounds.origin))
         && all(quad.bounds.size == round(quad.bounds.size));

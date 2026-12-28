@@ -427,6 +427,7 @@ impl Scene {
         match &claim.parts {
             Parts::Stack(placed) => self.stacks.push(PlacedStack {
                 lowest,
+                bounds: claim.bounds,
                 ..placed.clone()
             }),
             Parts::Sprites(sprites) => {
@@ -688,7 +689,7 @@ pub enum Primitive {
 
 #[expect(missing_docs)]
 impl Primitive {
-    pub(crate) fn kind(&self) -> PrimitiveKind {
+    pub fn kind(&self) -> PrimitiveKind {
         match self {
             Primitive::Shadow(_) => PrimitiveKind::Shadow,
             Primitive::Quad(_) => PrimitiveKind::Quad,
@@ -738,7 +739,7 @@ impl Primitive {
         }
     }
 
-    fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
+    pub fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
         self.transformation()
             .transform_bounds(*self.bounds())
             .intersect(&self.content_mask().bounds)

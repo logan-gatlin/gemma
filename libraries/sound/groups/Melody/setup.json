@@ -1,4 +1,5 @@
 {
+  "source": "f334da68e96f42668ed8694db314d9cc",
   "main": "melody",
   "description": "Eight notes in a row, two to a beat, with 0 for a rest. Wire Pitch and Start to a Pluck or a Bass, and Position to a Tempo's Bar Position",
   "tags": ["sequencer", "steps", "pattern", "tune", "notes", "arpeggio", "loop", "rhythm", "music"],

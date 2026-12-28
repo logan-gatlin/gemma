@@ -1,4 +1,5 @@
 {
+  "source": "c460a79226cd44dba960b8b199c5a105",
   "main": "slideshow",
   "description": "Show the pictures of a folder one after another, each fading into the next. Seconds is the time for each picture",
   "tags": [

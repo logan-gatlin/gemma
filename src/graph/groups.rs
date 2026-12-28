@@ -9,6 +9,14 @@ use crate::{Interface, Interfaces, Role, Shape};
 const INLET: &str = "in";
 const OUTLET: &str = "out";
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupOrigin {
+    pub source: String,
+    pub saved: String,
+    pub placed: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeGroup {
     pub id: String,
@@ -16,6 +24,7 @@ pub struct NodeGroup {
     pub paper: u8,
     pub independent: bool,
     pub identity: Option<String>,
+    pub origin: Option<Arc<GroupOrigin>>,
     pub variants: Option<Arc<super::Variants>>,
     pub members: Vec<String>,
     pub inputs: Vec<String>,
@@ -156,7 +165,7 @@ impl Routes {
         path
     }
 
-    pub(super) fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
+    pub fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
         let port = |from| self.feeds.get_key_value(from);
         std::iter::successors(port(from), move |(_, feed)| port(feed.from.as_ref()?))
             .map(|(port, _)| port)

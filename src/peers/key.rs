@@ -120,6 +120,7 @@ impl Own {
     pub fn get() -> Result<&'static Self, String> {
         static OWN: OnceLock<Result<Own, String>> = OnceLock::new();
         let own = OWN.get_or_init(|| {
+            super::ferry::number()?;
             let seed = seed().map_err(|error| format!("Gemma has no key of its own. {error}"))?;
             Self::from(seed).ok_or_else(|| "The key of this Gemma is broken.".into())
         });

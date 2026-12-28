@@ -34,7 +34,7 @@ thread_local! {
     static BADGES: RefCell<Badges> = RefCell::default();
 }
 
-fn badge(icon: &str, color: u32) -> Option<Arc<RenderImage>> {
+pub(super) fn badge(icon: &str, color: u32) -> Option<Arc<RenderImage>> {
     BADGES.with_borrow_mut(|badges| {
         let known = badges.entry((icon.to_owned(), color));
         let drawn = known.or_insert_with(|| crate::icons::stencil(icon, color).ok());

@@ -8,6 +8,8 @@ pub(in crate::editor) struct Inspection {
 
 pub(super) enum Study {
     Costs(Costs),
+    Comparing { _task: gpui::Task<()> },
+    Comparison(Box<super::comparison::Comparison>),
     Tracing { _task: gpui::Task<()> },
     Trace(Trace),
 }
@@ -77,6 +79,9 @@ impl Editor {
             study,
             previous: None,
         }));
+        if self.compared_controls().is_some() {
+            self.ask_faces();
+        }
         cx.notify();
     }
 
@@ -162,16 +167,25 @@ impl Editor {
 
     pub(in crate::editor) fn close_inspection(&mut self) {
         self.back_from_visit();
+        let compared = self.compared_controls().is_some();
         self.inspection = None;
+        if compared {
+            self.ask_faces();
+        }
     }
 
     pub(super) fn show_inspection(
-        &self,
+        &mut self,
         view: gpui::Size<Pixels>,
-        window: &Window,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let inspection = self.inspection.as_ref()?;
+        let mut inspection = self.inspection.take()?;
+        if let Study::Comparison(comparison) = &mut inspection.study {
+            let canvas = comparison.show(self, window, cx);
+            self.inspection = Some(inspection);
+            return Some(canvas);
+        }
         let overlay = div()
             .absolute()
             .inset_0()
@@ -183,6 +197,8 @@ impl Editor {
                 cx.notify();
             }));
         let (overlay, content) = match &inspection.study {
+            Study::Comparison(_) => unreachable!(),
+            Study::Comparing { .. } => (overlay, slip().p(px(12.)).child(bold("Comparing…", 14.))),
             Study::Costs(costs) => self.show_costs(costs, overlay, view, cx),
             Study::Tracing { .. } => (
                 overlay,
@@ -190,6 +206,7 @@ impl Editor {
             ),
             Study::Trace(trace) => self.show_trace(trace, overlay, view, window, cx),
         };
+        self.inspection = Some(inspection);
         let content = content.on_any_mouse_down(|_, _, cx| cx.stop_propagation());
         let place = row()
             .absolute()

@@ -130,6 +130,7 @@ pub struct WgpuSurfaceConfig {
 }
 
 struct WgpuPipelines {
+    erase: wgpu::RenderPipeline,
     quads: wgpu::RenderPipeline,
     opaque_quads: wgpu::RenderPipeline,
     shadows: wgpu::RenderPipeline,
@@ -366,6 +367,7 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
+    retained: crate::damage::Retained,
     /// Read by the headless renderer to create its render target.
     #[cfg(all(
         not(target_family = "wasm"),
@@ -597,7 +599,8 @@ impl WgpuRenderer {
         }
 
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (surface_caps.usages & wgpu::TextureUsages::COPY_DST),
             format: surface_format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
@@ -921,7 +924,7 @@ impl WgpuRendererCore {
                                texture_layout: Option<&wgpu::BindGroupLayout>,
                                topology: wgpu::PrimitiveTopology,
                                color_targets: &[Option<wgpu::ColorTargetState>],
-                               depth_write_enabled: bool,
+                               depth_write: Option<wgpu::CompareFunction>,
                                module: &wgpu::ShaderModule| {
             let mut bind_group_layouts = vec![Some(globals_layout), Some(data_layout)];
             bind_group_layouts.extend(texture_layout.map(Some));
@@ -957,8 +960,8 @@ impl WgpuRendererCore {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(depth_write_enabled),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    depth_write_enabled: Some(depth_write.is_some()),
+                    depth_compare: Some(depth_write.unwrap_or(wgpu::CompareFunction::Greater)),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -977,10 +980,26 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
+        let erase = create_pipeline(
+            "erase",
+            "vs_erase",
+            "fs_erase",
+            &layouts.globals,
+            &layouts.instances,
+            None,
+            wgpu::PrimitiveTopology::TriangleStrip,
+            &[Some(wgpu::ColorTargetState {
+                format: surface_format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            Some(wgpu::CompareFunction::Always),
+            &shader_module,
+        );
         let opaque_quads = create_pipeline(
             "opaque_quads",
             "vs_opaque_quad",
@@ -994,7 +1013,7 @@ impl WgpuRendererCore {
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
-            true,
+            Some(wgpu::CompareFunction::Greater),
             &shader_module,
         );
 
@@ -1007,7 +1026,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
@@ -1020,7 +1039,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
@@ -1033,7 +1052,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
@@ -1046,7 +1065,7 @@ impl WgpuRendererCore {
             Some(&layouts.texture),
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
@@ -1077,7 +1096,7 @@ impl WgpuRendererCore {
                     blend: Some(subpixel_blend),
                     write_mask: wgpu::ColorWrites::COLOR,
                 })],
-                false,
+                None,
                 subpixel_module,
             ))
         } else {
@@ -1093,7 +1112,7 @@ impl WgpuRendererCore {
             Some(&layouts.texture),
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            None,
             &shader_module,
         );
 
@@ -1106,11 +1125,12 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target)],
-            false,
+            None,
             &shader_module,
         );
 
         WgpuPipelines {
+            erase,
             quads,
             opaque_quads,
             shadows,
@@ -1162,12 +1182,16 @@ impl WgpuRenderer {
     pub fn set_subpixel_layout(&mut self, is_bgr: bool) {
         self.is_bgr = is_bgr;
         if let Some(core) = self.core_mut() {
+            if core.is_bgr != is_bgr {
+                core.retained = Default::default();
+            }
             core.is_bgr = is_bgr;
         }
     }
 
     pub fn set_rendering_parameters(&mut self, rendering_params: RenderingParameters) {
         if let Some(core) = self.core_mut() {
+            core.retained = Default::default();
             core.rendering_params = rendering_params;
         }
     }
@@ -1248,6 +1272,7 @@ impl WgpuRenderer {
             self.device_errors
                 .observe_error(&mut self.observed_error_generation)
         }) {
+            core.retained = Default::default();
             self.failed_frame_count += 1;
             log::error!(
                 "GPU error during frame (failure {} of 10): {error}",
@@ -1440,6 +1465,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
+            retained: Default::default(),
             #[cfg(all(
                 not(target_family = "wasm"),
                 any(test, feature = "bench-support", feature = "test-support")
@@ -1458,6 +1484,7 @@ impl WgpuRendererCore {
         surface_format: wgpu::TextureFormat,
         alpha_mode: wgpu::CompositeAlphaMode,
     ) {
+        self.retained = Default::default();
         self.resources.pipelines = Self::create_pipelines(
             &self.resources.device,
             &self.resources.bind_group_layouts,
@@ -1613,6 +1640,7 @@ impl WgpuRendererCore {
 
         self.record_frame(scene, target_view, size, clear_color, queries)
             .inspect_err(|_| {
+                self.retained = Default::default();
                 // Queue writes are staged before encoding; flush them even if the frame fails.
                 self.resources.queue.submit(std::iter::empty());
                 if let Some(posing) = &mut self.resources.posing {
@@ -1629,7 +1657,22 @@ impl WgpuRendererCore {
         clear_color: wgpu::Color,
         mut queries: Option<&mut (dyn FrameQueries + 'static)>,
     ) -> Result<()> {
-        let (instance_bindings, batches, quad_count, posed) = self.prepare_instances(scene)?;
+        let target = frame_view.texture();
+        let repaint = self.resources.posing.as_ref().and_then(|_| {
+            self.retained
+                .prepare(&self.resources.device, &self.atlas, scene, target)
+        });
+        let changes = repaint.as_ref().and_then(|frame| frame.changes.as_ref());
+        let stacks = changes.map_or(&scene.stacks, |changes| &changes.stacks);
+        let kept = repaint.as_ref().map(|frame| &frame.view);
+        let (instance_bindings, batches, quad_count, posed) =
+            self.prepare_instances(scene, stacks)?;
+        if posed
+            .as_ref()
+            .is_some_and(|posed| posed.stack_count != stacks.len())
+        {
+            self.retained = Default::default();
+        }
         let depth_scale = quad_depth_scale(quad_count);
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
@@ -1674,10 +1717,14 @@ impl WgpuRendererCore {
                     .as_deref_mut()
                     .and_then(|queries| queries.timestamp_writes()),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
+                    view: kept.unwrap_or(frame_view),
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
+                        load: if changes.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(clear_color)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -1685,7 +1732,7 @@ impl WgpuRendererCore {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
+                        load: wgpu::LoadOp::Clear(if changes.is_some() { 1. } else { 0. }),
                         store: wgpu::StoreOp::Discard,
                     }),
                     stencil_ops: None,
@@ -1696,6 +1743,15 @@ impl WgpuRendererCore {
                 queries.pass_began(&mut pass);
             }
             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+            if let Some(changes) = changes {
+                pass.set_pipeline(&self.resources.pipelines.erase);
+                pass.set_bind_group(1, &instance_bindings.quads.bind_group, &[]);
+                for &[x, y, w, h] in &changes.areas {
+                    pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0., 1.);
+                    pass.draw(0..4, 0..1);
+                }
+                pass.set_viewport(0., 0., size.width.0 as f32, size.height.0 as f32, 0., 1.);
+            }
 
             self.draw_instances(
                 &instance_bindings.quads,
@@ -1770,6 +1826,13 @@ impl WgpuRendererCore {
             }
         }
 
+        if let Some(view) = kept {
+            encoder.copy_texture_to_texture(
+                view.texture().as_image_copy(),
+                target.as_image_copy(),
+                target.size(),
+            );
+        }
         self.resources()
             .queue
             .submit(std::iter::once(encoder.finish()));
@@ -1815,6 +1878,7 @@ impl WgpuRendererCore {
     fn prepare_instances(
         &mut self,
         scene: &Scene,
+        stacks: &[gpui::PlacedStack],
     ) -> Result<(InstanceBindings, Vec<Batch>, usize, Option<Posed>)> {
         let WgpuResources {
             device,
@@ -1824,7 +1888,7 @@ impl WgpuRendererCore {
             ..
         } = &mut self.resources;
         if let Some(posing) = posing {
-            let mut posed = posing.prepare(device, queue, scene)?;
+            let mut posed = posing.prepare(device, queue, scene, stacks)?;
             let batches = std::mem::take(&mut posed.batches);
             let instance_bindings =
                 Self::bind_posed_instances(device, bind_group_layouts, posing, &posed);

@@ -94,8 +94,11 @@ pub struct Report {
     pub presented: BTreeSet<String>,
     pub restart: bool,
     pub kept: Option<BTreeSet<Key>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watching: Vec<String>,
     pub traffic: BTreeSet<(String, String)>,
     pub pictures: BTreeMap<String, String>,
+    pub sound_delays: BTreeMap<String, u32>,
     pub groups: BTreeSet<String>,
     pub trouble: Option<String>,
     pub screens: BTreeMap<String, String>,
@@ -114,6 +117,8 @@ pub struct Play {
 #[serde(deny_unknown_fields)]
 pub enum Word {
     Hello {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        watch: Option<super::watch::Visit>,
         build: String,
         name: String,
         project: String,
@@ -168,7 +173,9 @@ pub enum Word {
     Play(Play),
     Report(Report),
     Quality(BTreeMap<String, BTreeMap<String, u8>>),
-    Stop(u64),
+    Recall(u64),
+    Snapshot(u64, Option<Memories>),
+    Stop(u64, super::watch::Route),
     Ended(u64, Option<Memories>),
     Received(u64),
 }
@@ -245,6 +252,10 @@ pub fn plain(name: &str) -> String {
 pub fn hash(data: &[u8]) -> Hash {
     let hash = Sha256::digest(data);
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn other_build(theirs: &str) -> Option<&'static str> {
+    (theirs != build()).then_some("It has another version of Gemma.")
 }
 
 pub fn build() -> &'static str {

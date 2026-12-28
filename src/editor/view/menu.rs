@@ -74,7 +74,10 @@ pub(super) enum Page {
     Ship,
     Wireless,
     Machines,
+    Compare,
+    CompareVariants,
     Show,
+    Watch,
     Paper,
     Variants,
     Setups,
@@ -147,6 +150,10 @@ pub(super) enum Item {
     FindSlow,
     Trace(Socket),
     Travel(Way),
+    CompareFile,
+    ComparePast(u64),
+    CompareVariant(String, String),
+    Review(String, Arc<Saved>),
     File(File),
     NewNode(Destination),
     Packages,
@@ -166,6 +173,8 @@ pub(super) enum Item {
     Paper(String, u8),
     Independent(String),
     Variant(Option<String>, gemma::Change),
+    Share,
+    Watch(Key),
     Give(String, Option<Key>),
     Screens(String, Vec<String>, bool),
     Meet(String, String, SocketAddr),
@@ -221,6 +230,11 @@ impl Item {
 
     fn look(&self) -> (Art, u32, Option<usize>) {
         let (art, color, seat) = match self {
+            Self::Turn(Page::Compare | Page::CompareVariants) => (Art::Duplicate, SKY, 2),
+            Self::CompareFile => (Art::Open, SKY, TOP),
+            Self::CompareVariant(..) => return (Art::Group, SKY, None),
+            Self::Review(..) => (Art::Update, GREEN, 0),
+            Self::ComparePast(_) => return (Art::Clock, PINK, None),
             Self::Version => (Art::Update, GREEN, TOP),
             Self::Connect => (Art::Plug, VIOLET, 5),
             Self::Licenses => (Art::Words, SKY, 7),
@@ -280,6 +294,8 @@ impl Item {
             Self::Variant(_, gemma::Change::New(_)) => (Art::Plus, SKY, TOP),
             Self::Variant(_, gemma::Change::Rename(_)) => (Art::Rename, PINK, 6),
             Self::Variant(_, gemma::Change::Remove) => (Art::Bin, RED, 7),
+            Self::Turn(Page::Watch) => (Art::Enter, SKY, 6),
+            Self::Share => (Art::Screen, VIOLET, 4),
             Self::Turn(Page::Machines | Page::Show) => (Art::Screen, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
@@ -304,7 +320,7 @@ impl Item {
             Self::Ask(..) => Art::Package,
             Self::Put(_) => Art::Library,
             Self::Take(_) => Art::Save,
-            Self::Screen(..) => Art::Screen,
+            Self::Screen(..) | Self::Watch(_) => Art::Screen,
             Self::Device(..) | Self::Unavailable | Self::Turn(Page::Pairs(_)) => Art::Plug,
             _ => Art::More,
         }
@@ -855,7 +871,13 @@ impl Editor {
         let mut list = self.page_choices(choices, page, cx);
         for choice in &mut list {
             if let Item::Turn(page) = choice.item {
-                choice.offer(self.page_choices(choices, page, cx));
+                if page == Page::Compare {
+                    if self.history.position()[0].is_none() {
+                        choice.offer([Choice::new(Item::CompareFile, "Another project")]);
+                    }
+                } else {
+                    choice.offer(self.page_choices(choices, page, cx));
+                }
             }
         }
         list
@@ -872,7 +894,28 @@ impl Editor {
         match (&choices.whose, page) {
             (_, Page::Setups) => self.setup_choices(),
             (_, Page::Show) => self.machine_choices(""),
+            (_, Page::Watch) => self
+                .worker
+                .fleet
+                .known()
+                .into_iter()
+                .filter(|m| m.met)
+                .map(|m| Choice::new(Item::Watch(m.key), m.name))
+                .collect(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
+            (Whose::Tab(_), Page::Compare) => {
+                let mut choices = vec![Choice::new(Item::CompareFile, "Another project")];
+                let steps = self.history.entries(Way::Undo, usize::MAX);
+                for (at, (id, name)) in steps.into_iter().enumerate() {
+                    let ago = if at == 0 {
+                        "1 edit ago".into()
+                    } else {
+                        format!("{} edits ago", at + 1)
+                    };
+                    choices.push(Choice::new(Item::ComparePast(id), ago).side(Some(name.into())));
+                }
+                choices
+            }
             (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames),
             (Whose::Gemma(newer), _) => {
                 let licensed = choices.asked.licensed;
@@ -903,6 +946,20 @@ impl Editor {
                         art: Art::Sheet,
                         ..Choice::new(Item::Paper(id.clone(), i as u8), name)
                             .seat([1, 2, 5, 8, 7, 6, 3, 0][i])
+                    })
+                    .collect()
+            }
+            (Whose::Cards(cards), Page::CompareVariants) => {
+                let id = &cards[0];
+                self.worker
+                    .snapshot
+                    .graph
+                    .group(id)
+                    .and_then(|g| g.variants.as_ref())
+                    .into_iter()
+                    .flat_map(|v| v.names().skip(1))
+                    .map(|name| {
+                        Choice::new(Item::CompareVariant(id.clone(), name.clone()), name.clone())
                     })
                     .collect()
             }
@@ -1011,12 +1068,42 @@ impl Editor {
         Choice::new(Item::Playback, "Playback").side(Some(self.time()))
     }
 
+    pub(super) fn group_update(&self, group: &gemma::NodeGroup) -> Option<&Arc<Saved>> {
+        let here = group.origin.as_ref()?;
+        let mut matches = self
+            .all_saved()
+            .iter()
+            .filter(|s| s.origin.as_ref().is_some_and(|o| o.source == here.source));
+        let saved = matches.next()?;
+        if matches.next().is_some() || !saved.updates(group) {
+            return None;
+        }
+        self.kinds().trouble(saved).is_none().then_some(saved)
+    }
+
     fn variant_choices(&self, id: &str) -> Vec<Choice> {
         let Some(group) = self.worker.snapshot.graph.group(id) else {
             return vec![];
         };
         let options = group.variants.as_ref().into_iter().flat_map(|v| v.names());
-        Self::options(Some(id.to_owned()), options)
+        let mut choices = Self::options(Some(id.to_owned()), options);
+        if group
+            .variants
+            .as_ref()
+            .is_some_and(|v| v.names().nth(1).is_some())
+        {
+            choices.push(Choice::new(
+                Item::Turn(Page::CompareVariants),
+                "Compare with",
+            ));
+        }
+        if let Some(saved) = self.group_update(group) {
+            choices.push(
+                Choice::new(Item::Review(id.to_owned(), saved.clone()), "Review update")
+                    .side(Some(saved.name.clone())),
+            );
+        }
+        choices
     }
 
     fn setup_choices(&self) -> Vec<Choice> {
@@ -1027,6 +1114,19 @@ impl Editor {
             .map(|setup| &setup.name);
         let mut options = Self::options(None, names);
         if self.worker.file().is_some() {
+            if self.aimed.clipboard.is_none() {
+                if self.host.is_none() {
+                    options.push(
+                        Choice::new(Item::Share, "Share show")
+                            .under(crate::peers::watch::audience()),
+                    );
+                }
+                options.push(
+                    Choice::new(Item::Turn(Page::Watch), "Watch show")
+                        .sometimes(self.worker.fleet.known().iter().any(|m| m.met))
+                        .under("Open a read-only tab on a paired computer’s show.".into()),
+                );
+            }
             let home = self.worker.fleet.home("");
             let status = home.as_ref().map_or_else(
                 || "Stops on close. On sleep, only lent groups run.".into(),
@@ -1149,7 +1249,7 @@ impl Editor {
             true => Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true),
             false => deed(Deed::Export, "Export", "").sometimes(tab.ships),
         };
-        vec![
+        let mut choices = vec![
             deed(Deed::Rename, "Rename", "F2").sometimes(renames),
             deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
             Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
@@ -1158,7 +1258,11 @@ impl Editor {
                 7,
             ),
             export,
-        ]
+        ];
+        if tab.front {
+            choices.push(Choice::new(Item::Turn(Page::Compare), "Compare with"));
+        }
+        choices
     }
 
     pub(in crate::editor) fn open_about(
@@ -1266,6 +1370,10 @@ impl Editor {
             Item::FindSlow => self.find_slow(cx),
             Item::Trace(socket) => self.trace_value(socket, window, cx),
             Item::Travel(way) => self.travel(way, cx),
+            Item::CompareFile => self.choose_comparison(window, cx),
+            Item::Review(id, saved) => self.review_group(id, saved, cx),
+            Item::CompareVariant(id, name) => self.compare_variant(id, name, cx),
+            Item::ComparePast(id) => self.compare_past(id, cx),
             Item::File(command) => self
                 .file_bar
                 .update(cx, |bar, cx| bar.command(command, window, cx)),
@@ -1294,6 +1402,18 @@ impl Editor {
             Item::Paper(id, color) => self.worker.queue(Edit::Paper(id, color)),
             Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
             Item::Screens(group, nodes, show) => self.worker.fleet.screens(&group, nodes, show),
+            Item::Share => {
+                if self.aimed.clipboard.is_none()
+                    && let Err(error) = self.share(None)
+                {
+                    self.refuse(error)
+                }
+            }
+            Item::Watch(key) => {
+                if self.aimed.clipboard.is_none() {
+                    cx.emit(crate::editor::tabs::TabEvent::Watch(key));
+                }
+            }
             Item::Give(group, key) => self.worker.fleet.give(&group, key),
             Item::Meet(group, name, place) => self.worker.fleet.meet(&name, place, &group),
             Item::Address(group) => self.name_address(group, press, window, cx),

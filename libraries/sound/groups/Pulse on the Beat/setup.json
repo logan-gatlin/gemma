@@ -1,4 +1,5 @@
 {
+  "source": "f1ccc4fc2fb843b0ac831823517fce59",
   "main": "pulse",
   "description": "Let a picture jump on every beat of the music. Wire any picture to Image, or use Pulse to move something else",
   "tags": ["beat", "bounce", "throb", "kick", "music", "audio reactive", "visualizer", "dance", "bpm", "rhythm", "scale", "sync", "heartbeat", "dj"],

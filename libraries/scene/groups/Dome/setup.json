@@ -1,4 +1,5 @@
 {
+  "source": "f6f66bbf450549dcb08415da71867d13",
   "main": "dome",
   "description": "Show objects as one round picture for a planetarium or a fisheye projector. A first number of 90 in Rotation puts the top of the sky in the middle",
   "tags": ["planetarium", "fulldome", "fisheye", "dome master", "round", "180", "360", "sky", "projection", "immersive", "camera", "wide angle"],

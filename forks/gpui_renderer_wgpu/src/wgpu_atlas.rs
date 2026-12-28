@@ -404,6 +404,8 @@ impl AtlasBackend for WgpuAtlasTextures {
                     .free_list
                     .push(texture.id.index as usize);
             } else {
+                texture.generation = self.next_texture_generation;
+                self.next_texture_generation = self.next_texture_generation.wrapping_add(1);
                 *texture_slot = Some(texture);
             }
         }

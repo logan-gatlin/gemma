@@ -453,7 +453,7 @@ impl Worker {
         }
     }
 
-    fn capture(&self, layout: Layout) -> Workspace {
+    pub(in crate::editor) fn capture(&self, layout: Layout) -> Workspace {
         let mut workspace = Workspace::capture(
             &self.snapshot.graph,
             &self.library,

@@ -1571,3 +1571,13 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
 
     return ycbcr_to_RGB * y_cb_cr;
 }
+
+@vertex
+fn vs_erase(@builtin(vertex_index) vertex_id: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(2.0 * f32(vertex_id & 1u) - 1.0, f32(vertex_id & 2u) - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_erase() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}

@@ -117,6 +117,7 @@ pub struct Stencil {
     pub glyphs: Vec<Rc<u32>>,
     pub place: Cell<(u64, [[u32; 4]; 2])>,
     pub recut: Cell<bool>,
+    pub revision: Cell<u64>,
     pub cuts: Cell<u64>,
     pub tiles: RefCell<Vec<[u32; 2]>>,
 }
@@ -170,12 +171,16 @@ impl Stencil {
         }
         let name =
             self.quads.len() as u32 | within.bits() | if step.is_some() { STEPPED } else { 0 };
-        let parts = if bare && quad.corner_radii == Corners::default() {
-            1
+        let opaque = quad
+            .background
+            .as_solid()
+            .is_some_and(|color| color.is_opaque());
+        let large = quad.bounds.size.width.max(quad.bounds.size.height) > px(64.);
+        if bare && (!opaque || !large || quad.corner_radii == Corners::default()) {
+            self.names[1].push(name | 5 << 24);
         } else {
-            5
-        };
-        self.names[1].extend((0..parts).map(|part| name | part << 24));
+            self.names[1].extend((0..5).map(|part| name | part << 24));
+        }
         let mut border_widths = quad.border_widths.scale(1.);
         if let Some((length, count)) = step {
             border_widths.left = length.scale(1.);
@@ -219,6 +224,7 @@ impl Stencil {
         }
         path.cut = cut;
         self.recut.set(true);
+        self.revision.set(self.revision.get().wrapping_add(1));
         self.cuts.set(0);
     }
 
@@ -284,6 +290,7 @@ pub struct StackCut {
     subpixel: bool,
     letters: Option<Weak<LetterCuts>>,
     orders: SmallVec<[u32; 8]>,
+    pub(crate) ink: Option<Bounds<ScaledPixels>>,
     pub(crate) depth: u32,
     pub pieces: Vec<StackPiece>,
 }
@@ -353,9 +360,20 @@ impl Stack {
         let ends = self.parts.iter().zip(&orders);
         let depth = ends.map(|(part, order)| order + part.depth).max();
         let mut pieces = Vec::new();
+        let mut ink: Option<Bounds<ScaledPixels>> = None;
         for (number, (part, lowest)) in self.parts.iter().zip(&orders).enumerate() {
             let stencil = &part.stencil;
             let textures = textures(stencil);
+            if let Some(letters) = letters {
+                let cuts = letters.list.borrow();
+                for sprite in &stencil.letters {
+                    if let Some(Some(cut)) = cuts[sprite.tile.tile_id.0 as usize] {
+                        let at = sprite.bounds.origin.map(|v| v * scale);
+                        let bounds = Bounds::new(at + cut.bounds.origin, cut.bounds.size);
+                        ink = Some(ink.map_or(bounds, |ink| ink.union(&bounds)));
+                    }
+                }
+            }
             let mut starts = [0; 4];
             for (order, ends) in (*lowest..).zip(&stencil.layers) {
                 for column in 0..4 {
@@ -398,6 +416,7 @@ impl Stack {
             subpixel,
             letters: letters.map(Rc::downgrade),
             orders,
+            ink,
             depth: depth.unwrap_or_default(),
             pieces,
         });
@@ -409,6 +428,7 @@ impl Stack {
 #[derive(Clone)]
 #[expect(missing_docs)]
 pub struct PlacedStack {
+    pub bounds: Bounds<ScaledPixels>,
     pub stack: Rc<Stack>,
     pub cut: Rc<StackCut>,
     pub letters: Option<Rc<LetterCuts>>,

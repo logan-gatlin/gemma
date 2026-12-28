@@ -18,7 +18,7 @@ mod spread;
 
 pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
 pub(crate) use could::{Found, Open};
-pub use groups::{NodeGroup, Place, Routes, Share};
+pub use groups::{GroupOrigin, NodeGroup, Place, Routes, Share};
 pub use misfits::Misfits;
 pub use sheet::{
     Change, Entry, Film, Flaw, Form, Item, Items, LEAVING, ProjectNode, Resources, Setup, Sheet,

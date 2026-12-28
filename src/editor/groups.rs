@@ -449,6 +449,7 @@ pub(super) fn doors<'a>(
 }
 
 pub(super) struct Sight<'a> {
+    pub output: bool,
     pub picture: Option<(&'a str, &'a Surface)>,
     pub values: Vec<Option<(&'a str, &'a Surface)>>,
 }
@@ -541,8 +542,13 @@ impl Editor {
                 }
             })
             .collect();
+        let output = picture.is_some();
         let picture = picture.or_else(|| wish("?")).or_else(|| wish("~"));
-        Sight { picture, values }
+        Sight {
+            picture,
+            values,
+            output,
+        }
     }
 
     pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {
@@ -1218,6 +1224,7 @@ mod tests {
             paper: 0,
             independent: false,
             identity: None,
+            origin: None,
             variants: None,
             id: id.into(),
             name: id.into(),

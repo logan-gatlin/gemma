@@ -140,7 +140,7 @@ impl Wish {
     fn history(&self) -> &str {
         use Errand::*;
         match (self.errand, self.filter.as_deref()) {
-            (Open | Save, _) => projects::KIND,
+            (Open | Compare | Save, _) => projects::KIND,
             (Show, _) => "Exports",
             (Page, _) => "Web pages",
             (Picture | Film | Target, _) => "Saved",
@@ -433,6 +433,7 @@ impl Browser {
     fn title(&self) -> &'static str {
         match self.wish.errand {
             Errand::Open => WORDS[0],
+            Errand::Compare => "Compare with",
             Errand::Save | Errand::Target => "Save as",
             Errand::File => "Choose a file",
             Errand::Folder => "Choose a folder",
@@ -563,7 +564,7 @@ impl Browser {
 
     fn seeks(&self) -> bool {
         match self.wish.errand {
-            Errand::Open | Errand::File => true,
+            Errand::Open | Errand::Compare | Errand::File => true,
             Errand::Folder | Errand::Package => self.sieve.seeks(),
             _ => false,
         }
@@ -662,7 +663,10 @@ impl Browser {
     fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (folder, visit) = (self.folder.clone(), self.visit);
         self.house = home::known().is_some_and(|home| folder.starts_with(home));
-        let projects = matches!(self.wish.errand, Errand::Open | Errand::Save);
+        let projects = matches!(
+            self.wish.errand,
+            Errand::Open | Errand::Compare | Errand::Save
+        );
         let mut partial = !self.listing.whole;
         let near = self.near.clone();
         self.patience = Some(cx.spawn(async move |this, cx| {
@@ -946,7 +950,10 @@ impl Browser {
     }
 
     fn remember(&self, path: &Path) {
-        if !matches!(self.wish.errand, Errand::Open | Errand::Save) {
+        if !matches!(
+            self.wish.errand,
+            Errand::Open | Errand::Compare | Errand::Save
+        ) {
             let folder = path.parent().unwrap_or(path).to_owned();
             let (kind, project) = (self.wish.history().to_owned(), self.project.clone());
             drop(apart(move || {
@@ -1526,7 +1533,10 @@ impl Browser {
                 this.sift(|sieve| sieve.newest = !sieve.newest, cx);
             },
         );
-        let all = matches!(self.wish.errand, Errand::Open | Errand::File);
+        let all = matches!(
+            self.wish.errand,
+            Errand::Open | Errand::Compare | Errand::File
+        );
         let all = all || self.sieve.all || self.left.any();
         let all = all.then(|| {
             toggle("All files", self.sieve.all, cx, |this: &mut Self, _, cx| {
@@ -1752,7 +1762,7 @@ impl Browser {
             kit::search(&self.input, hint, live, Self::clear, cx)
         };
         let word = match self.wish.errand {
-            Errand::Open | Errand::File => None,
+            Errand::Open | Errand::Compare | Errand::File => None,
             Errand::Folder | Errand::Package => {
                 let mut name = names::trail(&self.folder, user_folder().as_deref(), 1);
                 let name = name.pop().filter(|_| self.trouble.is_none());
