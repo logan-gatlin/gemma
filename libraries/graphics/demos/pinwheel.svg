@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-510 -340 1020 680" width="1020" height="680">
+  <defs>
+    <linearGradient id="sun" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#ff5638"/><stop offset="1" stop-color="#ffc52e"/>
+    </linearGradient>
+    <g id="leaf">
+      <path fill="url(#sun)" d="M0 0 Q-72 -182 0 -287 L124 -216 Q54 -178 0 0Z"/>
+      <path fill="#ff5638" d="M0 0 Q54 -178 124 -216 Q122 -79 0 0Z"/>
+    </g>
+  </defs>
+  <use id="North" href="#leaf"/>
+  <use id="Northeast" href="#leaf" transform="rotate(60)"/>
+  <use id="Southeast" href="#leaf" transform="rotate(120)"/>
+  <use id="South" href="#leaf" transform="rotate(180)"/>
+  <use id="Southwest" href="#leaf" transform="rotate(240)"/>
+  <use id="Northwest" href="#leaf" transform="rotate(300)"/>
+  <circle id="Hub" r="28" fill="#fffaf2" stroke="#112948" stroke-width="13"/>
+</svg>

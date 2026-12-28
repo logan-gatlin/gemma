@@ -1,6 +1,6 @@
 use super::{Errand, Start, names};
 use crate::editor::{
-    disk::{PATIENCE, each},
+    disk::{PATIENCE, available},
     projects::{self, home},
 };
 use std::{
@@ -78,7 +78,6 @@ impl Start {
         };
         let usual = usual(errand, kind, &home).filter(|p| p != &home);
         let downloads = dirs::download_dir().unwrap_or_else(|| home.join("Downloads"));
-        let documents = dirs::document_dir().unwrap_or_else(|| home.join("Documents"));
         let begin = match errand {
             Errand::Picture | Errand::Film | Errand::Target => Some(&ground.project),
             _ => usual.as_ref(),
@@ -98,11 +97,17 @@ impl Start {
             Errand::Open | Errand::Save => projects.map(|p| Place::named("Projects", p)),
             _ => Some(Place::named("Project", ground.project.clone())),
         };
-        let others = [usual.as_ref().unwrap_or(&documents), &downloads];
-        let others = others.into_iter().filter(|p| **p != home);
         let mut shelf: Vec<_> = own.into_iter().collect();
-        shelf.extend(others.map(|p| Place::new(p.clone())));
         shelf.push(Place::named("Home", home.clone()));
+        let others = [
+            dirs::picture_dir().unwrap_or_else(|| home.join("Pictures")),
+            dirs::video_dir().unwrap_or_else(|| home.join("Videos")),
+            dirs::audio_dir().unwrap_or_else(|| home.join("Music")),
+            downloads.clone(),
+            dirs::document_dir().unwrap_or_else(|| home.join("Documents")),
+        ];
+        shelf.extend(others.into_iter().map(Place::new));
+        shelf.extend(usual.iter().cloned().map(Place::new));
         let mut seen = HashSet::new();
         let all = candidates
             .clone()
@@ -113,25 +118,27 @@ impl Start {
             .collect();
         let specific = basename.then(|| path.clone());
         let check = move |p: &Path| {
-            let ok = if Some(p) == specific.as_deref() {
+            if Some(p) == specific.as_deref() {
                 p.is_file()
             } else {
                 p.is_dir()
-            };
-            ok.then(|| p.to_owned())
+            }
         };
-        let checked = each(paths, PATIENCE, check);
-        let valid: HashSet<_> = checked.into_iter().flatten().flatten().collect();
+        let patience = if near.is_some() {
+            PATIENCE
+        } else {
+            PATIENCE / 5
+        };
+        let mut valid = available(paths, patience, check);
         let picked = candidates.find(|p| valid.contains(*p)).unwrap_or(&home);
         let folder = if basename && picked == path {
             root
         } else {
             picked
         };
-        shelf.retain(|p| valid.contains(&p.path));
-        let fresh = |p: &&Path| valid.contains(*p) && !shelf.iter().any(|place| place.path == **p);
+        shelf.retain(|p| valid.remove(&p.path));
         let recent = known
-            .filter(fresh)
+            .filter(|p| valid.remove(*p))
             .map(|p| Place::new(p.to_owned()))
             .collect();
         let name = match errand {

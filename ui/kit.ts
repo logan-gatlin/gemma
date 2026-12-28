@@ -142,6 +142,32 @@ const { kit, whole, standard } = (() => {
 
   const standard = () => plate(...[...currentCard().settings, ...unseen()].map(name => parts.field(name)), ...currentCard().outputs.filter(name => !currentCard().known(name)).map(name => parts.field(">" + name)));
 
+  function refresh(data: Data): Card["refresh"] {
+    const gauge = seats.get(data)?.gauge;
+    if (gauge && data.children?.length === 1) {
+      const { key, output, paint } = gauge;
+      return (previous, read, changes) => {
+        const child = previous.children![0], next = paint(child, read(key, output));
+        const value = next.text ?? next.canvas?.commands.at(-1)?.d;
+        if (typeof value === "string" && child.style === next.style && child.children === next.children) changes.values?.push(value);
+        else changes.values = undefined;
+        return child === next ? previous : { ...previous, children: [next] };
+      };
+    }
+    if (!data.holds || !data.children?.length) return;
+    const updates = data.children.map(refresh);
+    if (updates.some(update => !update)) return;
+    return (previous, read, changes) => {
+      const children = previous.children!;
+      let next: Data[] | undefined;
+      for (let i = 0; i < children.length; i++) {
+        const child = updates[i]!(children[i], read, changes);
+        if (child !== children[i]) (next ??= children.slice())[i] = child;
+      }
+      return next ? { ...previous, children: next } : previous;
+    };
+  }
+
   function whole(face: unknown) {
     if (!isElement(face)) return null;
     if (face.paint) {
@@ -152,6 +178,7 @@ const { kit, whole, standard } = (() => {
     const root = standing({}, () => face.build()), { children = [] } = root, at = children.findIndex(child => child.holds === "face"), body = children[at], { shell } = face;
     if (!shell || !body) return { root };
     const untouched = root.style === shell.look && Object.keys(root).length === 2 && children.length === shell.before.length + 1 + shell.after.length;
+    if (untouched && current().motion && !current().motion?.moving) currentCard().refresh = refresh(body);
     const cut = (): Data => ({ ...root, children: children.with(at, shell.body) });
     return { root: untouched ? shell.root ??= currentCard().still(cut()) : cut(), face: body };
   }

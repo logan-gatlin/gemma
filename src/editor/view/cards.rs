@@ -1341,6 +1341,11 @@ impl Editor {
                 asks.insert(node.clone(), ask.into());
             }
         }
+        if self.aimed.listening {
+            for node in &self.worker.snapshot.graph.nodes {
+                asks.entry(&node.id).or_insert_with(|| json!({}))["guest"] = true.into();
+            }
+        }
         let asks = if asks.is_empty() {
             serde_json::Value::Null
         } else {

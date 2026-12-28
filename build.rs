@@ -68,6 +68,8 @@ fn fetch(name: &str, expected: &str, path: &Path) -> Result<Vec<u8>, Box<dyn std
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
+    let root = env::var("CARGO_MANIFEST_DIR")?.replace('\\', "/");
+    println!("cargo:rustc-env=GEMMA_TEST_ROOT={root}");
     decoders()?;
     println!("cargo:rerun-if-changed=bundle");
     println!("cargo:rerun-if-env-changed=GEMMA_BUN_ARCHIVE");

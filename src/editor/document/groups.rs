@@ -238,6 +238,110 @@ impl Document {
         Ok(id)
     }
 
+    pub fn move_card(&mut self, card: &str, group: &str, into: bool) -> Result<(), Refusal> {
+        let mut graph = self.graph.clone();
+        let routes = self.routes();
+        let boundary = graph.group(group).ok_or(GROUP_GONE)?;
+        let (inlet, outlet) = (boundary.inlet(), boundary.outlet());
+        let outside = routes.home(group);
+        let (before, after) = if into {
+            (outside, Some(group))
+        } else {
+            (Some(group), outside)
+        };
+        if card == group || routes.home(card) != before || graph.place(card).is_none() {
+            return Err("The card and the group are no longer beside each other.".into());
+        }
+        for canvas in &mut graph.groups {
+            if Some(canvas.id.as_str()) == before {
+                canvas.members.retain(|id| id != card);
+            }
+            if Some(canvas.id.as_str()) == after {
+                canvas.members.push(card.to_owned());
+            }
+        }
+        let (near_in, near_out, far_in, far_out) = if into {
+            (group, group, &*inlet, &*outlet)
+        } else {
+            (&*outlet, &*inlet, group, group)
+        };
+        let mut incoming = HashMap::new();
+        let mut outgoing = HashMap::new();
+        let mut bypassed = HashSet::new();
+        let mut linked = HashMap::new();
+        let wires = std::mem::take(&mut graph.connections);
+        for wire in &wires {
+            if wire.to.node == far_out {
+                incoming.insert(port(near_out, &wire.to.port), wire);
+                if !wire.late {
+                    linked.insert(wire.from.clone(), port(near_out, &wire.to.port));
+                }
+            }
+            if wire.to.node == near_in {
+                if wire.from.node == card {
+                    outgoing.insert(port(far_in, &wire.to.port), wire);
+                } else if !wire.late {
+                    linked.insert(wire.from.clone(), port(far_in, &wire.to.port));
+                }
+            }
+        }
+        let specs = self.interfaces(&routes);
+        let mut next = vec![];
+        for mut wire in wires.iter().cloned() {
+            let takes = wire.to.node == card;
+            let gives = wire.from.node == card;
+            if let Some(feed) = outgoing.get(&wire.from) {
+                wire.from = feed.from.clone();
+                wire.late |= feed.late;
+            } else if gives && wire.to.node == near_in {
+                continue;
+            } else if takes && wire.from.node == near_out {
+                bypassed.insert(wire.from.clone());
+                let Some(feed) = incoming.get(&wire.from) else {
+                    continue;
+                };
+                wire.from = feed.from.clone();
+                wire.late |= feed.late;
+            } else if takes != gives {
+                let from = wire.from.clone();
+                let input = into == takes;
+                let (end, source, sink) = if input {
+                    (&*inlet, &*inlet, group)
+                } else {
+                    (&*outlet, group, &*outlet)
+                };
+                if let Some(existing) = linked.get(&from) {
+                    wire.from = existing.clone();
+                } else {
+                    let name = specs
+                        .get(&from.node)
+                        .map(|spec| spec.name(false, &from.port));
+                    let new = new_port(&mut graph, end, name.as_deref())?;
+                    next.push(Connection::new(from.clone(), port(sink, &new.port)));
+                    wire.from = port(source, &new.port);
+                    linked.insert(from, wire.from.clone());
+                }
+            }
+            next.push(wire);
+        }
+        for wire in &next {
+            bypassed.remove(&wire.from);
+        }
+        next.retain(|wire| {
+            wire.to.node != far_out || !bypassed.contains(&port(near_out, &wire.to.port))
+        });
+        let (group, _) = end_of(&mut graph, &inlet).ok_or(GROUP_GONE)?;
+        let (to, from) = if into {
+            (&mut group.inputs, &mut group.outputs)
+        } else {
+            (&mut group.outputs, &mut group.inputs)
+        };
+        to.retain(|key| !outgoing.contains_key(&port(far_in, key)));
+        from.retain(|key| !bypassed.contains(&port(near_out, key)));
+        graph.connections = next;
+        self.commit(graph)
+    }
+
     pub fn independent(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         let group = graph
@@ -419,6 +523,44 @@ mod tests {
     fn set(doc: &mut Document, id: &str, key: &str, value: Value) {
         doc.set(id, gemma::Values::from([(key.to_owned(), value)]))
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn moving_a_card_keeps_an_immediate_feed_beside_a_delayed_one() {
+        let mut doc = Document::demo().await.unwrap();
+        let hold = doc.add("hold").unwrap();
+        let group = group_of(&mut doc, ["mix-3", "color-2"]);
+        let source = port("color-1", "color");
+        let sink = port(&hold, "value");
+        doc.connect(source.clone(), sink.clone()).unwrap();
+        doc.graph
+            .connections
+            .iter_mut()
+            .find(|wire| wire.to.node == group && wire.from == source)
+            .unwrap()
+            .late = true;
+        let check = |doc: &Document| {
+            let routes = doc.routes();
+            let wire = doc
+                .graph
+                .connections
+                .iter()
+                .find(|wire| wire.to == sink)
+                .unwrap();
+            assert_eq!(routes.source(&wire.from), Some(&source));
+            assert!(!routes.late(&wire.from, &sink));
+            assert!(
+                doc.graph
+                    .connections
+                    .iter()
+                    .any(|wire| wire.to.node == "mix-3" && routes.late(&wire.from, &wire.to))
+            );
+        };
+        check(&doc);
+        doc.move_card(&hold, &group, true).unwrap();
+        check(&doc);
+        doc.move_card(&hold, &group, false).unwrap();
+        check(&doc);
     }
 
     #[tokio::test]

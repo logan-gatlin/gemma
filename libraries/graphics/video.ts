@@ -1,5 +1,5 @@
 import { boolean, input, node, number, output, texture, optional, address } from "@gemma/core";
-import { asClock, clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
+import { asClock, cabled, clamp, momentOf, openFilm, soon, wrapped } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { warmUp } from "./develop.ts";
 
@@ -19,23 +19,27 @@ export default node({
   },
   outputs: {
     image: output(texture(), "The picture of the film at this moment."),
+    ready: output(boolean(), "On when the picture for this file and time has been decoded."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
   execute(given) {
     const { file: path, loop } = given;
+    if (path && cabled("ready")) soon();
     const film = path?.trim() ? openFilm(path) : null;
     if (!film) {
       warmUp();
-      return null;
+      return { image: null, ready: false, duration: null };
     }
     const { seconds } = film, at = wrapped(momentOf(given), seconds, loop);
-    return { image: at === null ? null : film.show(at), duration: seconds };
+    const image = at === null ? null : film.show(at);
+    return { image, ready: at !== null && film.ready(at), duration: seconds };
   },
-  display({ file, time, loop }, { image, duration, error }) {
+  display({ file, time, loop }, { image, duration, ready, error }) {
     const length = file && !error && duration, at = length ? wrapped(momentOf({ time }), length, loop) : null;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.show(image, 5, 5, width - 10, length ? rail - 10 : height - 10);
+      if (file) p.circle(width - 14, 14, 5, { fill: ready ? "cable" : "faint", stroke: "#172126" });
       if (!length) return;
       p.show(length, width / 2, rail, width / 2 - rim, 26, asClock({ align: "end", color: "quiet", size: 13 }));
       if (at === null || length < 0) return;
@@ -45,7 +49,7 @@ export default node({
       p.circle(x, rail, 3, color);
       p.show(clamp(at, 0, length), rim, rail, width / 2 - rim, 26, asClock({ align: "start", size: 13 }));
     });
-    return plate(panel.ports({ input: "time", output: "image", at: rail / 2 / height }).ports({ output: "duration", at: 1 - 15 / height }),
+    return plate(panel.ports({ output: "ready", at: 14 / height }).ports({ input: "time", output: "image", at: rail / 2 / height }).ports({ output: "duration", at: 1 - 15 / height }),
       field("file"), field("loop"));
   },
 });

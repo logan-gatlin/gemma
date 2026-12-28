@@ -116,25 +116,25 @@ fn a_node_follows_the_file_and_the_folder_that_it_reads() {
     let mut live = place.live(
         &[READER, LATER],
         json!({
-            "a":node("reader", "why%3F.txt"), "b":node("later", "why%3F.txt"),
+            "a":node("reader", "why%25.txt"), "b":node("later", "why%25.txt"),
             "c":node("reader", "box/"), "d":node("later", "box/"),
             "e":node("reader", "why?.txt"),
         }),
     );
     for id in ["a", "b"] {
-        live.gives(id, &json!("There is no such file: why?.txt"));
+        live.gives(id, &json!("There is no such file: why%.txt"));
     }
     for id in ["c", "d"] {
         live.gives(id, &json!({"told":["take 2.txt","take 10.txt"]}));
     }
     let wrong = "A question mark in the name of a file is written %3F: why%3F.txt";
     live.gives("e", &json!(wrong));
-    place.put("why?.txt", "because");
+    place.put("why%.txt", "because");
     fs::create_dir(place.path("box/more")).unwrap();
     for id in ["a", "b"] {
         live.gives(id, &json!({"told":"because"}));
     }
-    place.put("why?.txt", "why not");
+    place.put("why%.txt", "why not");
     for id in ["a", "b"] {
         live.gives(id, &json!({"told":"why not"}));
     }
@@ -1329,6 +1329,44 @@ fn a_note_ends_when_its_last_player_goes() {
     live.update(graph(json!([])));
     live.now("a");
     assert_eq!(live.0.said(), [played(128, 60, 0)]);
+}
+
+#[test]
+fn a_lighting_desk_gives_one_level_per_slot_and_no_blackout_on_loss() {
+    let place = Place::new();
+    let mut engine = place.engine(&[]);
+    engine
+        .register_at("lights-in", &library_node("lights-in"), None)
+        .unwrap();
+    let graph = plan(json!({"desk":{"kind":"lights-in"}}));
+    let mut live = Live(engine.live(&graph).unwrap(), 0);
+    live.0.perform(true).unwrap();
+    let idle = json!({"levels":null,"live":false});
+    live.gives("desk", &idle);
+    let line = "lights:sACN:1";
+    assert_eq!(live.0.watched().unwrap().controls, [line.to_owned()].into());
+    let frame = |levels: &[u8]| {
+        [News(
+            line.to_owned(),
+            json!({"levels":levels, "live":!levels.is_empty()}),
+            None,
+        )]
+    };
+    live.0.touch(&frame(&[255, 0, 51])).unwrap();
+    live.gives("desk", &json!({"levels":[1,0,0.2],"live":true}));
+    live.0.touch(&frame(&[])).unwrap();
+    live.gives("desk", &idle);
+    live.update(json!({"desk":{"kind":"lights-in","settings":{"universe":2}}}));
+    live.now("desk");
+    assert_eq!(
+        live.0.watched().unwrap().controls,
+        ["lights:sACN:2".to_owned()].into()
+    );
+    live.update(json!({}));
+    live.0
+        .advance_to(Duration::from_millis(live.1 + 1), 1)
+        .unwrap();
+    assert!(live.0.watched().unwrap().controls.is_empty());
 }
 
 #[test]

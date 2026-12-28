@@ -293,6 +293,7 @@ impl Editor {
         let display = &self.worker.previews.displays[&target.node];
         let tree = Tree {
             controls: Some(&self.controls),
+            aimed: Some(&self.aimed),
             ..Tree::plain(&target.node, display, 1.)
         };
         let slip = div()

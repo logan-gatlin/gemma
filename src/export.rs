@@ -4,8 +4,8 @@ use crate::{
     saving::{self, Failure, FilmFormat, Recorder, filmed, folder},
 };
 use gemma::{
-    CompiledGraph, Endpoint, Engine, FrameRate, Graph, Interrupt, MediaBuffer, Picture, Project,
-    Values, words,
+    CompiledGraph, Endpoint, Engine, Exposure, FrameRate, Graph, Interrupt, MediaBuffer, Picture,
+    Project, Values, words,
 };
 use gemma_shared::{Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
+const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
@@ -82,7 +82,7 @@ pub enum Export {
         graph: Graph,
         id: String,
         end: Duration,
-        fps: Option<FrameRate>,
+        exposure: Option<Exposure>,
     },
 }
 
@@ -95,6 +95,8 @@ pub struct Pictures {
     pub frames: Range<u32>,
     pub end: Option<Duration>,
     pub fps: FrameRate,
+    pub shutter: u16,
+    pub looks: u16,
     pub size: Option<(u32, u32)>,
     pub taken: Taken,
 }
@@ -246,6 +248,8 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         frames: 0..0,
         end: None,
         fps: FrameRate::default(),
+        shutter: 0,
+        looks: Exposure::LOOKS,
         size: None,
         taken: Taken::Refuse,
     };
@@ -256,6 +260,8 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
             "--start" => start = value()?.parse()?,
             "--frames" => count = value()?.parse()?,
             "--fps" => job.fps = value()?.parse::<u32>()?.into(),
+            "--shutter" => job.shutter = value()?.parse()?,
+            "--looks" => job.looks = value()?.parse()?,
             "--force" => job.taken = Taken::Replace,
             "--size" => {
                 let size = value()?;
@@ -337,15 +343,15 @@ impl Export {
         let made = {
             let clock = match &self {
                 Self::Picture(job) => Some(job.fps),
-                Self::Save { fps, .. } => *fps,
+                Self::Save { exposure, .. } => exposure.map(|film| film.fps),
             };
             let ticks = clock.unwrap_or_else(|| selected.graph.ticks.into());
             let mut plan = engine.compile_at(&selected.graph, ticks)?;
             let made = match &self {
                 Self::Picture(job) => job.make(&mut plan, stop, tell, &mut beside),
-                Self::Save { id, end, fps, .. } => {
-                    save(&mut plan, id, *end, fps.unwrap_or_default(), tell)
-                }
+                Self::Save {
+                    id, end, exposure, ..
+                } => save(&mut plan, id, *end, exposure.unwrap_or_default(), tell),
             };
             if made.is_ok()
                 && matches!(self, Self::Save { .. })
@@ -415,10 +421,12 @@ fn save(
     plan: &mut CompiledGraph<'_>,
     id: &str,
     end: Duration,
-    fps: FrameRate,
+    exposure: Exposure,
     tell: Option<Tell>,
 ) -> Result<Shot, Failure> {
+    let Exposure { fps, shutter } = exposure;
     plan.save_only(id, fps)?;
+    plan.shutter(shutter, Exposure::LOOKS, Some(end))?;
     let frames = u32::try_from(fps.before(end))?;
     let steps = frames.min(STEPS as u32);
     for step in 0..steps {
@@ -480,6 +488,7 @@ impl Pictures {
     ) -> Result<Shot, Failure> {
         let film = self.check()?;
         plan.export_only(&self.from, self.fps)?;
+        plan.shutter(self.shutter, self.looks, self.end)?;
         let recorder = || {
             let film = FilmFormat {
                 fps: self.fps,
@@ -704,10 +713,43 @@ mod tests {
             frames: 0..1,
             end: None,
             fps: FrameRate::default(),
+            shutter: 0,
+            looks: Exposure::LOOKS,
             size: None,
             taken: Taken::Refuse,
         };
         (folder, job)
+    }
+
+    #[test]
+    fn a_half_open_shutter_averages_half_a_frame_of_light() {
+        let paint = "{ outputs: { image: texture() }, execute(_, { time = -1 / 24, count = 0 }) {
+            time += delta();
+            if (Math.abs(performance.now() / 1000 - time) > 1e-8) throw Error('Time drifted');
+            const data = new Uint8Array(4 * 144);
+            for (let i = 0; i < 144; i++) {
+                const x = i + 0.5 - time * 24 * 64;
+                data[i*4] = x >= 0 && x < 40 ? 255 : 0;
+                data[i*4+1] = count;
+                data[i*4+3] = 255;
+            }
+            return { time, count: count + 1, image: { width: 144, height: 1, data } };
+        } }";
+        let (_folder, mut job) = job(&[("paint", paint)]);
+        job.frames = 1..2;
+        job.fps = 24.into();
+        job.shutter = 180;
+        job.looks = 32;
+        let done = Export::Picture(job)
+            .export(&Interrupt::default(), None)
+            .unwrap();
+        let row = image::open(&done.file).unwrap().into_rgba8();
+        for (x, _, pixel) in row.enumerate_pixels() {
+            assert_eq!(pixel[1], 1);
+            let lit = (x as f32 - 47.).clamp(0., 32.) - (x as f32 - 87.).clamp(0., 32.);
+            let linear = ((f32::from(pixel[0]) / 255. + 0.055) / 1.055).powf(2.4);
+            assert!((linear * 32. - lit).abs() < 0.2, "pixel {x}: {pixel:?}");
+        }
     }
 
     #[test]
@@ -797,7 +839,12 @@ mod tests {
         let (mut engine, _) = server.accept().unwrap();
         ends.end();
         engine.set_nonblocking(true).unwrap();
-        until(|| engine.read(&mut [0; 4096]).is_ok_and(|count| count == 0));
+        until(|| {
+            matches!(
+                engine.read(&mut [0; 4096]).map_err(|e| e.kind()),
+                Ok(0) | Err(io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted)
+            )
+        });
         assert!(made.join().unwrap().starts_with("This was stopped"));
         until(|| fs::read_to_string(folder.path().join("closed")).is_ok_and(|text| text == "done"));
         assert!(!folder.path().join("a.png").exists());

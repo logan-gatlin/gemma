@@ -501,7 +501,7 @@ pub struct Editor {
     remembered: Option<std::path::PathBuf>,
     asked: view::Stakes,
     given: view::Stakes,
-    lasting: Option<(f64, gemma::FrameRate)>,
+    lasting: Option<(f64, gemma::Exposure)>,
     pointer: Pos,
     place: Option<Pos>,
     remark: Option<view::Remark>,
@@ -959,6 +959,7 @@ impl Editor {
                 landing = self.arrive(done, edited.rewrite.as_deref());
                 change = Change::All;
             } else if done {
+                self.follow_entry(&edited.snapshot);
                 self.record_edit(&edited.snapshot, edited.rewrite.as_deref());
                 let shut = edited.shut.as_deref();
                 let shut = shut.filter(|port| !self.controls.closed.contains(port));
@@ -1170,8 +1171,9 @@ impl Editor {
                 }
             }
             for (id, position) in placed {
-                self.positions.insert(id.clone(), *position);
-                self.order.push(id.clone());
+                if self.positions.insert(id.clone(), *position).is_none() {
+                    self.order.push(id.clone());
+                }
             }
             if let Some(channel) = channel {
                 self.unnamed = Some(channel.clone());
@@ -2129,6 +2131,7 @@ impl Editor {
     }
 
     fn leave_picker(&mut self) {
+        self.stash.stop_seeing();
         self.picker = None;
         if self.laid.is_some() {
             self.cancel_wire();

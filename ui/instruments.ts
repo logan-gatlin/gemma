@@ -50,7 +50,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
     const frame = current().motion;
     if (!frame || frame.still) return target;
     const tracks = frame.tracks ??= new Map();
-    key = ownName(frame, key);
+    key = ownName(frame, "travel:" + key);
     const old = tracks.get(key) as Travel | undefined;
     const at = (part: Travel) => {
       if (part.from === part.to) return part.to;
@@ -70,7 +70,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
   };
   const cabled = (names: string, driven: boolean) => {
     const key = "cabled:" + names, share = travel(key, driven ? 1 : 0);
-    current().motion?.asked?.delete(key);
+    current().motion?.asked?.delete("travel:" + key);
     return share;
   };
   const loose = (names: readonly string[]) => {
@@ -214,21 +214,36 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
     knob.data.turn = bearing(value, span);
     return knob;
   }
-  function meter(p: Tools, value: unknown, [min, max]: Span, x: number, y: number, size: number) {
+  function dialAt([min, max]: Span, x: number, y: number, size: number) {
     const { bounded, marks, share } = round(min, max), long = size / 2, foot = bounded ? y + 0.27 * size : y, { PI } = Math;
     const spoke = (at: number, from: number, to: number) => {
       const angle = PI * (bounded ? 0.8 - 0.6 * at : 0.5 - 2 * at), [c, s] = [Math.cos(angle), Math.sin(angle)];
       return gp.trail([[x + from * c, foot - from * s], [x + to * c, foot - to * s]]);
     };
     const rim = bounded ? 1.06 * long : long - 7;
-    if (bounded) p.well(x - long, y - 0.36 * size, size, 0.72 * size);
-    else p.well(x - long, y - long, size, size);
-    for (const [every, reach, color, weight] of [[1, 0.08, dim, 1.1], [5, 0.15, low, 1.6]] as const)
-      p.path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(i / 20, rim - reach * size, rim)).join(""), color, weight);
-    if (isNumber(value)) p.path(spoke(share(value), bounded ? 0.16 * size : 0, rim), mint, 1.6);
-    else p.line(x - 7, y, x + 7, y, dim, 2);
+    const needle = (value: number) => spoke(share(value), bounded ? 0.16 * size : 0, rim);
+    function draw(p: Tools, value: unknown) {
+      if (bounded) p.well(x - long, y - 0.36 * size, size, 0.72 * size);
+      else p.well(x - long, y - long, size, size);
+      for (const [every, reach, color, weight] of [[1, 0.08, dim, 1.1], [5, 0.15, low, 1.6]] as const)
+        p.path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(i / 20, rim - reach * size, rim)).join(""), color, weight);
+      if (isNumber(value)) p.path(needle(value), mint, 1.6);
+      else p.line(x - 7, y, x + 7, y, dim, 2);
+    }
+    return { draw, needle };
   }
-  const meterFace = (value: number | null, span: Span, size = knobSize) => face(size, size, p => meter(p, value, span, size / 2, size / 2, size));
+  function meter(p: Tools, value: unknown, span: Span, x: number, y: number, size: number) {
+    dialAt(span, x, y, size).draw(p, value);
+  }
+  function meterFace(value: number | null, span: Span, size = knobSize) {
+    const dial = dialAt(span, size / 2, size / 2, size);
+    const paint: Repaint = (before, value) => {
+      const canvas = before.canvas!, last = canvas.commands.at(-1)!, d = dial.needle(value);
+      if (last.d === d) return before;
+      return { ...before, canvas: { ...canvas, commands: canvas.commands.with(-1, { ...last, d }) } };
+    };
+    return { root: face(size, size, p => dial.draw(p, value)), paint };
+  }
   function gauge({ draw, line }: Tools, x: number, y: number, w: number, h: number, share: number | null, from = 0) {
     const tall = h > w;
     draw.rect(x, y, w, h, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
@@ -261,8 +276,21 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
       ...(field && { edit: { ...field, text: value ?? "" } }),
     };
   }
-  function figure(value: number | null, { key = "", unit, format, size, room, right, color, quiet, live, field, peers, align = "end" }: Row): Data {
-    const print = steady(key, value, { format, unit, size, room, peers, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
+  function figure(value: number | null, row: Row, bind?: (paint: Repaint) => void): Data {
+    const { key = "", unit, format, size, room, live, peers } = row;
+    const options = { format, unit, size, room, peers, least: live ? 11 : 8, ...(!live && { places: 4 }) };
+    const slot = numberSlot(key), print = steady(slot, value, options);
+    bind?.((before, next) => {
+      const fresh = steady(slot, next, options);
+      if ((before.style!.text as Style).font_size === length(fresh.size) && (before.children?.[0]?.text ?? "") === fresh.unit)
+        return fresh.text === before.text ? before : { ...before, text: fresh.text };
+      const digits = digitsOf(fresh, row);
+      return { ...before, ...digits, children: digits.children ?? [] };
+    });
+    return digitsOf(print, row);
+  }
+  function digitsOf(print: ReturnType<typeof steady>, { format, room, right, color, quiet, field, align = "end" }: Row): Data {
+    const type = print.size, small = gp.round(Math.min(14, unitShare * type));
     const suffix = {
       text: print.unit,
       style: {
@@ -286,7 +314,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   const backgrounds = kept<string, Data>(512);
-  function pane(value: unknown, field: Edited | null | undefined, look: PaneLook): Surface {
+  function pane(value: unknown, field: Edited | null | undefined, look: PaneLook, bind?: (paint: Repaint) => void): Surface {
     const { width = fieldSize.width, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
     const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), live = !field;
     const ground = grounds[live ? "glass" : "paper"], color = wrong ? wrongInk : value != null || !shown ? look.color ?? inkOf(value, live) : low;
@@ -311,7 +339,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
       return { ...made, canvas: currentCard().still(made.canvas!) };
     }) : drawPane();
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
-    const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print, rows) : figure(value as number | null, print);
+    const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print, rows) : figure(value as number | null, print, ruled || layers.length ? undefined : bind);
     const children = [...layers, ...suffix];
     if (press && field) children.push(sideKey(press, height));
     if (ruled && field) {

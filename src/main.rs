@@ -22,6 +22,7 @@ mod shot;
 #[path = "../tests/shown/mod.rs"]
 mod shown;
 mod sound_file;
+mod vector;
 mod windows;
 
 use editor::{Editor, Ended, Tabs, Told};
@@ -114,6 +115,9 @@ fn main() {
     let first = words.next();
     if first.as_deref() == Some("inspect-folder") {
         exit(i32::from(editor::inspect().is_err()));
+    }
+    if first.as_deref() == Some("vector-file") {
+        exit(vector::command());
     }
     let mut code = 0;
     if first.as_deref() == Some("mcp") {
@@ -250,8 +254,9 @@ fn main() {
     });
     editor::release();
     release::end();
+    gemma::left();
     release::restart();
-    exit(code)
+    process::exit(code)
 }
 
 fn typescript_queries() -> String {

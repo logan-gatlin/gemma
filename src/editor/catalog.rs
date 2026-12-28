@@ -1395,7 +1395,7 @@ mod tests {
                 execute: () => ({ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }),
                 display: (_, { places }) => gp.text(places?.position?.[0] ? words(31) : ''),
             };";
-        let places = places.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+        let places = places.replace("ROOT", env!("GEMMA_TEST_ROOT"));
         files.nodes.insert("places".into(), places);
         let (mut doc, mut catalog) = Catalog::open(files.clone()).unwrap();
         let (key, _) = catalog

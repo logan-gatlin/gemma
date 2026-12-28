@@ -5,17 +5,17 @@ use std::{fs, path::Path, process::Command, time::Duration};
 
 const TELLER: &str = "import { openFilm } from '@gemma/core/internal.ts';
 export default {
-    settings: { path: setting(string(), ''), times: setting(array(number()), [0]) }, outputs: { number: number() },
+    settings: { path: setting(string(), ''), times: setting(array(number()), [0]) }, outputs: { number: number(), ready: boolean() },
     execute({ path, times }) {
         const film = openFilm(path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
         if (!picture) return null;
         const light = picture.data, row = 8 * film.width;
-        return { number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
+        return { ready: film.ready(time), number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
-const TIMES: [f64; 6] = [0., 2.5, 0.31, 2.95, 2.9, 1.2];
-const NUMBERS: [u32; 6] = [0, 75, 9, 88, 87, 36];
+const TIMES: [f64; 9] = [0., 2.5, 0.31, 2.95, 2.9, 1.2, 0.033, 0.066, 0.099];
+const NUMBERS: [u32; 9] = [0, 75, 9, 88, 87, 36, 0, 1, 2];
 
 fn graph(nodes: &Value) -> Graph {
     serde_json::from_value(json!({ "nodes": nodes })).unwrap()
@@ -46,6 +46,7 @@ fn an_export_waits_for_every_picture() {
     let mut plan = engine.compile(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
         let values = plan.run_at(Duration::from_secs(second)).unwrap();
+        assert_eq!(values["teller"]["ready"], true);
         assert_eq!(values["teller"]["number"], number, "second {second}");
     }
 }
@@ -61,11 +62,14 @@ fn a_waiting_project_comes_to_the_right_picture() {
         until(|| {
             let time = Duration::from_secs(second);
             let progress = live.advance_to(time, usize::MAX).unwrap();
-            progress.reached && progress.running == 0
+            live.refresh_at(&["teller".into()], time).unwrap();
+            let seen = &live.results()["teller"];
+            if !progress.reached || seen["ready"] != true {
+                return false;
+            }
+            assert_eq!(seen["number"], number, "second {second}");
+            progress.running == 0
         });
-        live.refresh(&["teller".into()]).unwrap();
-        let values = &live.results()["teller"];
-        assert_eq!(values["number"], number, "second {second}");
     }
 }
 
@@ -83,8 +87,8 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
             settings: { path: setting(string(), '') },
             outputs: { ready: boolean() },
             execute({ path }) {
-                const picture = openFilm(path)?.show(1.2);
-                return { ready: !!picture && !performance.now() && !delta() };
+                const film = openFilm(path), picture = film?.show(1.2);
+                return { ready: !!picture && film.ready(1.2) && !performance.now() && !delta() };
             }
         }"#,
             None,
@@ -120,10 +124,10 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
     };
     let source = "import { openFilm } from '@gemma/core/internal.ts';
         export default {
-            settings: { path: setting(string(), '') }, outputs: { short: boolean(), blue: boolean() },
+            settings: { path: setting(string(), '') }, outputs: { short: boolean(), blue: boolean(), ready: boolean() },
             execute({ path }) {
-                const film = openFilm(path), light = film?.show(Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0)?.data;
-                return light ? { short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : null;
+                const film = openFilm(path), at = Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0, light = film?.show(at)?.data;
+                return light ? { ready: film.ready(at), short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : null;
             },
         };";
     let mut engine = Engine::new().unwrap();
@@ -144,8 +148,14 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
             live.advance_to(time, usize::MAX).unwrap();
             live.refresh_at(&["watch".into()], time).unwrap();
             let shown = &live.results()["watch"];
+            if i > 0 {
+                assert!(shown["blue"].is_boolean());
+            }
             assert_eq!(shown["short"], shown["blue"], "{i}");
-            shown["short"] == (i % 2 == 1)
+            if shown["ready"] == true {
+                assert_eq!(shown["short"], i % 2 == 1);
+            }
+            shown["ready"] == true
         });
     }
 }

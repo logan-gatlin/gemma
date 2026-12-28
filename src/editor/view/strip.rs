@@ -58,7 +58,12 @@ impl Editor {
         }
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();
-        let time = paused.then(|| word(None, format!("Paused at {}", self.time())));
+        let open = self.player_here(cx);
+        let time = if paused {
+            Some(format!("Paused at {}", self.time()))
+        } else {
+            (status.runs() && status.rate != 1. && !open).then(|| self.playing_speed())
+        };
         let words = self.words(broad, cx);
         let trail = self.trail(cx);
         let file = self.file_bar.update(cx, |bar, cx| bar.state(INK, cx));
@@ -71,8 +76,7 @@ impl Editor {
             .children(file)
             .children(words)
             .children(time.map(|time| {
-                let open = self.player_here(cx);
-                let time = time
+                let time = word(None, time)
                     .cursor_pointer()
                     .map(|s| match open {
                         true => s.bg(rgb(INK)).text_color(rgb(CREAM)),
@@ -92,7 +96,7 @@ impl Editor {
                     .flex_none()
                     .gap(px(3.))
                     .child(time)
-                    .child(self.resume(cx))
+                    .children(paused.then(|| self.resume(cx)))
             }))
     }
 

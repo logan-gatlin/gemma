@@ -1,4 +1,4 @@
-import type { Clock } from "./types.ts";
+import type { Clock, FrameRate } from "./types.ts";
 
 type Storage = new () => { getStore(): unknown; run<T>(store: boolean, run: () => T): T; enterWith(store: boolean): void };
 
@@ -14,6 +14,16 @@ export default (AsyncLocalStorage: Storage) => {
     const ms = (elapsed?.time ?? 0) * 1000 + (rate ? steps * 1000 * rate[1] / rate[0] : steps * 1000 / hz);
     return { tick, hz, rate, began, elapsed, ms, delta: rate ? rate[1] / rate[0] : 1 / hz, rehearsal };
   }
+  function shutter(rate: FrameRate, degrees: number, looks: number, end: number | null) {
+    const offsets = Array.from({ length: looks }, (_, i) => ((i + 0.5) / looks - 0.5) * degrees / 360);
+    return function* (clock: Clock) {
+      for (const offset of offsets) {
+        const frame = Math.max(0, clock.tick + offset), look = frame * rate[1] / rate[0];
+        if (end !== null && look >= end) break;
+        yield frame === clock.tick ? clock : { ...clock, look, ms: look * 1000, delta: (1 + offset) * clock.delta };
+      }
+    };
+  }
   function live(previous: Clock, hz: number, time: number): Clock {
     const tick = previous.tick + 1, ms = tick ? time * 1000 : 0;
     const scheduled = position(previous, 1), start = time + 5e-10;
@@ -23,7 +33,8 @@ export default (AsyncLocalStorage: Storage) => {
     const listenFrom = previous.rehearsal ?? previous.elapsed?.listenFrom;
     return { tick, hz, due, elapsed: { tick, time: tick ? time : 0, from, steps, lead, listenFrom }, ms, delta: (ms - previous.ms) / 1000 };
   }
-  function position({ tick, hz, rate, elapsed, ms, due, rehearsal }: Clock, ahead = 0) {
+  function position({ tick, hz, rate, elapsed, ms, due, rehearsal, look }: Clock, ahead = 0) {
+    if (look !== undefined) return look + ahead / hz;
     if (rehearsal !== undefined) return rehearsal + ahead / hz;
     if (!elapsed) return rate ? Math.max(0, tick + ahead) * rate[1] / rate[0] : Math.max(0, tick + ahead) / hz;
     if (tick === elapsed.tick && !ahead) return elapsed.time;
@@ -91,6 +102,13 @@ export default (AsyncLocalStorage: Storage) => {
   return Object.freeze({
     wall, date, note, echo, sample, asked, available, closed, data,
     now: () => start + wall(),
+    timeline(numerator: number, denominator: number, stop: number) {
+      const { tick, rate, look } = current;
+      const frame = rate && look === undefined ? tick * rate[1] * numerator / (rate[0] * denominator) : position(current) * numerator / denominator;
+      const at = look === undefined ? Math.floor(frame + 1e-8) : frame;
+      if (at < stop) note();
+      return at;
+    },
     elapsed() {
       if (!note()) return wall() / 1000;
       return current.rate ? position(current) : current.ms / 1000;
@@ -114,7 +132,7 @@ export default (AsyncLocalStorage: Storage) => {
     },
     outside: <T>(run: () => T) => outside.run(true, run),
     inside: () => outside.enterWith(false),
-    fixed, live, position, enter,
+    fixed, shutter, live, position, enter,
     within<T>(clock: Clock, run: () => T, heard: () => void) {
       const outer = current, prior = asked[0], tracking = following;
       following = true;

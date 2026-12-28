@@ -398,7 +398,7 @@ async fn a_range_picks_letters_words_or_lines() {
             const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
             return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};
         }} }}",
-        env!("CARGO_MANIFEST_DIR")
+        env!("GEMMA_TEST_ROOT")
     );
     engine.register("pieces", pieces).await.unwrap();
     let mut cut =

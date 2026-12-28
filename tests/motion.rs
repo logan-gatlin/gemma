@@ -376,7 +376,7 @@ async fn a_falloff_weighs_places_that_are_on_the_graphics_card() {
             outputs: {{ places: kind, angles: array(number()) }},
             execute: () => ({{ places: fromRecord(kind, {{ length: 3, ...computeColumns({{ code, groups: 1, columns: {{ position: 9 }} }}) }}), angles: [0, 0, 90] }}),
         }};"#,
-        env!("CARGO_MANIFEST_DIR")
+        env!("GEMMA_TEST_ROOT")
     );
     engine.register("places", source).await.unwrap();
     let limited = "export default { inputs: { list: input(array(number({ min: 0.125, max: 0.25 })), null) }, outputs: { list: array(number()) }, execute: ({ list }) => ({ list }) };";

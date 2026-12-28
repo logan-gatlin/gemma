@@ -20,6 +20,11 @@
     "bytes": { "module": "src/shot/websocket.ts", "lit": true },
     "nobody": { "module": "src/shot/websocket.ts" }
   },
+  "@gemma/devices#lights-in": {
+    "live": { "module": "src/shot/lights-in.ts" },
+    "full": { "module": "src/shot/lights-in.ts" },
+    "held": { "module": "src/shot/lights-in.ts" }
+  },
   "@gemma/devices#lights": {
     "few": { "lit": true }
   },

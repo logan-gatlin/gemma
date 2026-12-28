@@ -19,6 +19,10 @@ pub trait Part: Send + Sync + Sized + 'static {
     const EXPECTED: &'static str;
 
     fn decode<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error>;
+
+    fn sequence<'de, A: de::SeqAccess<'de>>(seq: A) -> Result<Arc<Self>, A::Error> {
+        Self::decode(value::SeqAccessDeserializer::new(seq)).map(Arc::new)
+    }
 }
 
 #[derive(Default)]
@@ -66,7 +70,7 @@ impl<'de, T: Part> Deserialize<'de> for Shared<T> {
             }
 
             fn visit_seq<A: de::SeqAccess<'de>>(self, seq: A) -> Result<Arc<T>, A::Error> {
-                T::decode(value::SeqAccessDeserializer::new(seq)).map(Arc::new)
+                T::sequence(seq)
             }
         }
 
@@ -193,6 +197,42 @@ mod tests {
     fn drawing(display: &Display) -> &Drawing {
         let surface = display.card.as_ref().unwrap();
         surface.root.canvas.as_ref().unwrap()
+    }
+
+    #[test]
+    fn moving_fields_match_the_whole_card_even_after_a_skipped_frame() {
+        use std::time::Duration;
+        let mut engine =
+            gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
+                .unwrap();
+        engine.register_at("meter", r#"import { field, knob, plate, row } from "@gemma/ui";
+            export default {
+                outputs: { time: number({ unit: "s" }), angle: number() },
+                execute: () => ({ time: performance.now() / 1000 + 0.9, angle: performance.now() / 200 }),
+                display: () => plate(row(field("time"), knob("angle")))
+            }"#, None).unwrap();
+        let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"meter"}}})).unwrap();
+        let mut live = engine.live(&graph).unwrap();
+        let ids = ["n".into()];
+        let mut presenter = gemma::Presenter::default();
+        let mut displays = Displays::default();
+        let mut reference = gemma::Presenter::default();
+        for time in [0, 25, 50, 100, 125] {
+            live.advance_to(Duration::from_millis(time), 32).unwrap();
+            let frame = live.prepare_frame(&ids, None, false)(&mut presenter).unwrap();
+            if time == 25 {
+                continue;
+            }
+            let next = displays.decode(frame.displays, frame.parts, frame.prints);
+            let whole = live.prepare_preview(&ids, None, false)(&mut reference).unwrap();
+            let expected: Display = serde_json::from_value(whole.displays["n"].clone()).unwrap();
+            let card = &next["n"];
+            assert_eq!(card.error, None);
+            assert!(
+                card.card.is_some() && card.card == expected.card,
+                "{time} ms"
+            );
+        }
     }
 
     #[test]

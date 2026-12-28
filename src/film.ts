@@ -7,15 +7,15 @@ import type { Fail, RanAt, Reels } from "./types.ts";
 
 type Span = readonly [from: number, to: number, parts: readonly Plane[]];
 interface Reel extends Omit<Exposed, "parts"> { readonly seconds: number }
-interface Wish { readonly at: number; readonly back: boolean }
-interface Seen { facts: Reel | null; held: Map<number, Span>; slots?: number; wish?: Wish; shown?: { readonly span: Span; readonly turn: number; readonly picture: Picture }; face?: Reel | null; asks?: boolean }
+interface Wish { readonly at: number; readonly back: boolean; readonly still: boolean }
+interface Seen { stamp?: string; facts: Reel | null; held: Map<number, Span>; slots?: number; wish?: Wish; shown?: { readonly span: Span; readonly turn: number; readonly picture: Picture }; face?: Reel | null; asks?: boolean }
 interface News extends Line { readonly facts?: Reel; readonly slots?: number; readonly changed?: boolean; readonly slot: number; readonly from: number; readonly to: number; readonly parts: readonly Plane[] }
 type Read = Reader<string> & Seen;
 
-export default (api: Reels & { readonly program: string; first(): boolean }) => {
+export default (api: Reels & { readonly program: string; first(): boolean; stamp(file: string): string }) => {
   "use strict";
   const { freezeTree, graphics, resolve, wall, place, need, program, makeReaders } = api, fail: Fail = api.fail;
-  const NEAR = 0.001, PATIENCE = 90_000;
+  const PATIENCE = 90_000;
   const missing = "FFmpeg 9 was not found on this computer";
   const alone = "Gemma's program for films, gemma-film, is missing";
   let patient = false;
@@ -27,12 +27,16 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
   const covers = ([from, to]: Span, at: number) => from <= at && at < to;
   const gap = (span: Span, at: number) => covers(span, at) ? -1 : Math.max(span[0] - at, at - span[1]);
 
+  function reload(reader: Read) {
+    close(reader);
+    Object.assign(reader, { crashes: 0, asks: true });
+  }
+
   function news() {
     const touched = new Set<string>();
     for (const [reader, { facts, slots, error, changed, slot, from, to, parts }] of hear()) {
       if (changed) {
-        close(reader);
-        Object.assign(reader, { crashes: 0, asks: true });
+        reload(reader);
       } else if (error) {
         reader.error = error;
       } else if (facts) {
@@ -57,7 +61,7 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
       if (wall() > end) throw "This film took too long to read";
   }
 
-  function ask(reader: Read, { seconds }: Reel, { at, back }: Wish) {
+  function ask(reader: Read, { seconds }: Reel, { at, back, still }: Wish) {
     const { held, slots = 0 } = reader;
     const far = (span: Span) => {
       if (covers(span, at)) return -1;
@@ -67,7 +71,7 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
     };
     const free = [...held].sort(([, a], [, b]) => far(a) - far(b)).slice(slots * 3 >> 2).map(([slot]) => slot);
     for (const slot of free) held.delete(slot);
-    tell(reader, { want: { at, back, free } });
+    tell(reader, { want: { at, back, still, free } });
   }
 
   function settle(reader: Read, at: number, wish: Wish) {
@@ -98,12 +102,14 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
   function aim(reader: Read, at: number) {
     const { wish } = reader, step = at - (wish?.at ?? at);
     reader.asks ||= !patient && (!wish || step !== 0);
-    reader.wish = { at, back: step ? step < 0 && step > -1 : !!wish?.back };
+    reader.wish = { at, still: !step, back: step ? step < 0 && step > -1 : !!wish?.back };
   }
+
+  const point = (seconds: number) => Math.max(0, seconds) * (1 + Number.EPSILON);
 
   function show(reader: Read, seconds: number) {
     if (!Number.isFinite(seconds)) fail("film", "expected a time in seconds");
-    const at = Math.max(0, seconds) + NEAR;
+    const at = point(seconds);
     if (api.first()) {
       aim(reader, at);
       const ready = () => reader.held.values().some(span => covers(span, at));
@@ -122,13 +128,23 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
   function open(path: unknown): Film | null {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
-    const file = resolve(fileName(path)), reader = use(JSON.stringify([spot, file]), spot[0], file, api.first());
+    const file = resolve(fileName(path)), stamp = api.stamp(file), key = JSON.stringify(spot), old = readers.get(key);
+    if (old && old.what !== file) {
+      close(old);
+      readers.delete(key);
+    } else if (old && old.stamp !== stamp) reload(old);
+    const reader = use(key, spot[0], file, api.first());
+    reader.stamp = stamp;
     if (patient) until(() => reader.facts || reader.error);
     if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
     if (!reader.face && api.first()) hold(reader, () => !!reader.face);
     if (!reader.face) return null;
     const [width, height] = graphics("develop.ts").sizeOf(reader.face);
-    return Object.freeze({ width, height, seconds: reader.face.seconds, show: (seconds: number) => show(reader, seconds) });
+    return Object.freeze({
+      width, height, seconds: reader.face.seconds,
+      show: (seconds: number) => show(reader, seconds),
+      ready: (seconds: number) => !!reader.facts && reader.shown?.turn === reader.turn && covers(reader.shown.span, point(seconds)),
+    });
   }
 
   function look(ranAt: RanAt) {

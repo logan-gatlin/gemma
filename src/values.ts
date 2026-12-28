@@ -972,7 +972,7 @@ export default (api: Shared) => {
   }
 
   return {
-    limited, supplied, Reading, Handed, Recalled, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
+    limited, supplied, colored, Reading, Handed, Recalled, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
     answerOf, readOnce, closures, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
     checkedOutputs, received, admit, arriving, kept, sameValue, bulk, wireValue, mediaIn,
   };

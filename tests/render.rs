@@ -751,7 +751,7 @@ async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through(
                 : [{{ geometry: copied(mesh, places, 'Origin').copies }}];
             return {{ camera, light0, object0 }};
         }}",
-        root = env!("CARGO_MANIFEST_DIR"),
+        root = env!("GEMMA_TEST_ROOT"),
     );
     let Some(mut engine) = probe("render", &fixture).await else {
         return;

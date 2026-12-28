@@ -35,7 +35,8 @@ let serial = 0, room = least;
 export const nearestLevels = 10;
 const thinning: GPUColorTargetState = { format: "r16float", blend: { color: { srcFactor: "zero", dstFactor: "one-minus-src" }, alpha: { srcFactor: "zero", dstFactor: "one" } } };
 const ranks = 4, over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
-export const ownTextures = ({ limits }: GPUDevice) => limits.maxSampledTexturesPerShaderStage - (limits.maxStorageBuffersInFragmentStage === 0 ? 13 : 8);
+const listsLayers = (device: GPUDevice, model: string) => device.limits.maxStorageBuffersInFragmentStage !== 0 && model !== "apple-paravirtual-device";
+export const ownTextures = (device: GPUDevice, model: string) => device.limits.maxSampledTexturesPerShaderStage - (listsLayers(device, model) ? 8 : 13);
 const nearestCode = `${corner}@group(0) @binding(0) var above: texture_depth_2d;
 @fragment fn nearest(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
   let p = 2u * vec2u(at.xy);
@@ -104,7 +105,7 @@ function tilesOf(width: number, height: number, most: number) {
 export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client, job: Placing & Painting & Meshing, targets: readonly Item<GPUTexture>[], again: boolean) {
   const { device, flags, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, blank, cut, back, full, tight } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples, gather = "", corners: cornering } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE, VERTEX } = flags.GPUBufferUsage;
-  const listed = device.limits.maxStorageBuffersInFragmentStage !== 0, stages = ["ahead", "solid", "thin", ...listed ? ["lay"] as const : ["peel", "blend"] as const] as const;
+  const listed = listsLayers(device, card.model), stages = ["ahead", "solid", "thin", ...listed ? ["lay"] as const : ["peel", "blend"] as const] as const;
   const many = samples > 1, hazy = parts.some(part => "lay" in part && part.runs.some(([, many]) => many));
   let share = many ? largest : Infinity;
   while (many && share > smallest && tight(weights[hazy ? "hazy" : "plain"] * min(share, width * height))) share /= 2;
@@ -137,7 +138,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
       vertex: { module, entryPoint: part.vertex, buffers, constants },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats, constants } }),
       multisample: { count },
-      depthStencil: { format, depthWriteEnabled: writes, depthCompare: stage === "lay" ? "always" : "greater", depthBias: Number(biased) },
+      depthStencil: { format, depthWriteEnabled: writes, depthCompare: stage === "lay" ? "always" : biased ? "greater-equal" : "greater", depthBias: Number(biased) },
     }));
   }
 

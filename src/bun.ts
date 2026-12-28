@@ -312,7 +312,7 @@ function openOffice(): Office {
   };
 }
 
-const FREE = 0, NATIVE = 1, ENDED = 2, ALIVE = 100, RESTED = 0, RESTS = 1;
+const FREE = 0, NATIVE = 1, ENDED = 2, RESTED = 0, RESTS = 1;
 function spawn(requests: readonly Registering[], closed: () => void): Spawned {
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
@@ -457,6 +457,7 @@ async function* requests() {
       if (end < 0) break;
       chunk = chunk.subarray(end + 1);
       const line = Buffer.concat(parts.splice(0)).toString();
+      if (line === "x") return;
       if (line[0] === "s") lent = sharing.open(JSON.parse(line.slice(1)));
       else if (line[0] === "m") {
         const [at, size] = JSON.parse(line.slice(1));
@@ -500,9 +501,6 @@ async function serve() {
       write("e" + readable(JSON.stringify(explain(error))) + "\n");
     }
   }
-  const lives = () => write("x\n");
-  lives();
-  setInterval(lives, ALIVE);
   await dispatch?.(["shutdown"]);
   process.exit(0);
 }

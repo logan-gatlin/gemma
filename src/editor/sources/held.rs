@@ -1,4 +1,5 @@
 use gemma::Code;
+use gemma_shared::Real as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
@@ -199,7 +200,9 @@ fn newer(base: &Path, used: &mut BTreeSet<PathBuf>) -> bool {
 }
 
 fn written(base: &Path, code: &Code) -> io::Result<TempDir> {
-    let folder = tempfile::Builder::new().prefix("gemma-").tempdir()?;
+    let folder = tempfile::Builder::new()
+        .prefix("gemma-")
+        .tempdir_in(std::env::temp_dir().real()?)?;
     for (file, bytes) in code {
         let path = folder.path().join(file);
         fs::create_dir_all(path.parent().unwrap())?;

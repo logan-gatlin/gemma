@@ -218,6 +218,7 @@ export interface Clock {
   readonly tick: number; readonly hz: number; readonly ms: number; readonly due?: number; readonly delta: number; readonly began?: number;
   readonly elapsed?: { readonly tick: number; readonly time: number; readonly from: number; readonly steps: number; readonly lead: number; readonly listenFrom?: number };
   readonly rehearsal?: number;
+  readonly look?: number;
 }
 export interface Fault { readonly message: string; readonly passing?: Passes; readonly by?: string }
 export type Trouble = { readonly message?: string; readonly passing?: Passes; readonly by?: string; readonly code?: string; readonly place?: readonly number[]; readonly alone?: boolean };
@@ -235,6 +236,7 @@ export interface Owner {
   readonly key: number; readonly names: Set<string>; readonly files: Map<string, string>; readonly paths: Set<string>; file?: string; clock?: Clock | null; draft: Draft; inputs: Results; heeds?: boolean; changed?: boolean; whole?: boolean;
 }
 export interface Draft {
+  route?: string;
   events?: { readonly batch?: string; readonly rows: readonly Results[] };
   ordered?: boolean;
   offered?: Set<string>;
@@ -266,6 +268,7 @@ export interface Errand<S extends Doer = Doer> {
   readonly start: number; readonly number: number; document?: Plan; item?: Active; late?: string; readonly reads: Map<string, string>; seen: number; closing?: boolean; thread?: Thread; posted?: number; report?: Results; read?: Reading; cancelled?: boolean; reply?: Reply; asks?: Reply[];
 }
 export interface Sample {
+  readonly route?: string;
   readonly events?: Draft["events"]; readonly ordered?: boolean;
   readonly offered?: ReadonlySet<string>;
   readonly files?: ReadonlyMap<string, string>; readonly fault?: string; readonly curve?: Draft["curve"]; readonly report?: Results;
@@ -292,7 +295,7 @@ export interface Step {
   readonly seen: Record<string, WeakMap<object, { readonly value: unknown; readonly error?: undefined } | { readonly value?: undefined; readonly error: Error }>>; run: Run;
   readonly structure: string; readonly signature: string; readonly sink: boolean; readonly config: Config; readonly values: Config; readonly slots: Table<Slot>; readonly limits: Table<Kind>; readonly types: Table<Kind>; judge(name: string, value: unknown): Verdict | null; readonly groups: Table<Group>; readonly shapes: Table<Kind>; readonly outputs: Table<Kind>; readonly entry: Entry;
   layout?: Drawing; clockTick?: number; timeout?: Timeout; displayTimeout?: Timeout; past?: { timeout?: Timeout; displayTimeout?: Timeout }; index?: number; looks?: Table<Kind>; listed?: readonly (readonly string[])[];
-  readonly media: { readonly reads: Reading; remembers?: boolean; stores?: boolean; makes?: boolean; tells?: boolean; names?: boolean; last: Frame | null; proofs?: ReadonlySet<object>; checked?: ReadonlySet<object>; looks?: Record<string, Look> };
+  readonly media: { readonly reads: Reading; holds?: boolean; remembers?: boolean; stores?: boolean; makes?: boolean; tells?: boolean; names?: boolean; last: Frame | null; proofs?: ReadonlySet<object>; checked?: ReadonlySet<object>; looks?: Record<string, Look> };
 }
 export type Plan = Map<string, Step>;
 export interface Seen extends Sample { readonly busy?: boolean; readonly waits?: boolean; readonly item?: readonly (readonly [at: number, count: number])[]; readonly all?: Everything; readonly memory?: Results | null }
@@ -346,10 +349,12 @@ export interface Body {
   readonly image?: { readonly pixels?: unknown }; readonly canvas?: Size & { readonly commands: readonly unknown[]; readonly open?: number }; shows?: { readonly what: string; readonly port?: string; readonly input?: boolean }; readonly [look: string]: unknown;
 }
 export interface Card { readonly root: Body; readonly face?: Body }
-export interface FaceRequest { readonly gone?: readonly string[]; readonly places?: readonly Size[] }
+export interface FaceRequest { readonly guest?: boolean; readonly gone?: readonly string[]; readonly places?: readonly Size[] }
 export interface Line { readonly port: string; readonly surface: Card }
 export interface Drawing {
-  readonly serial: number; readonly hands: ReadonlyMap<string, Results>; readonly card: Card; readonly surface?: Card; readonly asked?: FaceRequest; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
+  readonly update?: { readonly base: Body; readonly values: readonly string[] };
+  readonly refresh?: (face: Body, read: (key: string, output: boolean) => number, changes: { values?: string[] }) => Body;
+  readonly serial: number; readonly limits?: Results; readonly hands: ReadonlyMap<string, Results>; readonly card: Card; readonly surface?: Card; readonly asked?: FaceRequest; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
   readonly moving?: boolean; readonly until?: number;
   readonly reads: readonly (readonly [string, unknown])[]; readonly results: readonly (readonly [string, unknown])[]; readonly recalls: readonly (readonly [string, unknown])[]; readonly wholes: readonly (readonly [keyof Omit<Everything, "at">, string, unknown])[];
 }
@@ -379,7 +384,7 @@ export type Order =
   | Call<"letGo" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "webcams" | "listens" | "recordings" | "taken"> | Call<"allow", Parameters<Addresses["allow"]>> | Registering
   | Call<"finish", [whole: boolean]>
   | Call<"reset", [picks: readonly number[]]>
-  | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"check", Taken<"checked">>
+  | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
   | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
   | Call<"disable", [id: string, display: boolean, stops: number]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
@@ -387,7 +392,7 @@ export type Order =
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
   | Call<"previewPlan" | "live", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
-  | Call<"move", Parameters<Savers["move"]>> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>
+  | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>
   | Call<"advance", [time: number | null, options?: Options]> | Call<"play", [time: number, pace: readonly [slice: number, exact: boolean, busy: string | null, seek: boolean], awake: boolean, intake?: Intake, blocks?: readonly Uint8Array[]]>
   | Call<"export", [wanted: Source | null, fps: FrameRate]> | Call<"recording", [id: string]>;
 export type Dispatch = ReturnType<typeof nodes>;

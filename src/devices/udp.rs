@@ -24,7 +24,7 @@ impl Line {
 }
 
 #[cfg(unix)]
-fn networks() -> Vec<Ipv4Addr> {
+fn networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     let mut found = vec![];
     let mut first = std::ptr::null_mut();
     unsafe {
@@ -40,7 +40,16 @@ fn networks() -> Vec<Ipv4Addr> {
             {
                 let address = network.ifa_addr.cast::<libc::sockaddr_in>();
                 let address = address.read_unaligned().sin_addr.s_addr;
-                found.push(Ipv4Addr::from(u32::from_be(address)));
+                let mask = network.ifa_netmask.cast::<libc::sockaddr_in>();
+                let mask = if mask.is_null() {
+                    u32::MAX
+                } else {
+                    mask.read_unaligned().sin_addr.s_addr
+                };
+                found.push((
+                    Ipv4Addr::from(u32::from_be(address)),
+                    Ipv4Addr::from(u32::from_be(mask)),
+                ));
             }
             next = network.ifa_next;
         }
@@ -50,19 +59,48 @@ fn networks() -> Vec<Ipv4Addr> {
 }
 
 #[cfg(windows)]
-fn networks() -> Vec<Ipv4Addr> {
-    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let found = (name, 0).to_socket_addrs().into_iter().flatten();
-    found
-        .filter_map(|address| match address.ip() {
-            IpAddr::V4(address) => Some(address),
-            IpAddr::V6(_) => None,
+fn networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetIpAddrTable, MIB_IPADDR_DELETED, MIB_IPADDR_DISCONNECTED, MIB_IPADDRTABLE,
+    };
+    let mut size = 0;
+    unsafe { GetIpAddrTable(std::ptr::null_mut(), &mut size, 0) };
+    let mut data = vec![0u32; (size as usize).div_ceil(size_of::<u32>())];
+    let table = data.as_mut_ptr().cast::<MIB_IPADDRTABLE>();
+    if data.is_empty() || unsafe { GetIpAddrTable(table, &mut size, 0) } != 0 {
+        return vec![];
+    }
+    let rows = unsafe {
+        std::slice::from_raw_parts((*table).table.as_ptr(), (*table).dwNumEntries as usize)
+    };
+    rows.iter()
+        .filter(|row| {
+            row.dwAddr != 0
+                && u32::from(row.wType) & (MIB_IPADDR_DELETED | MIB_IPADDR_DISCONNECTED) == 0
+        })
+        .map(|row| {
+            (
+                Ipv4Addr::from(row.dwAddr.to_ne_bytes()),
+                Ipv4Addr::from(row.dwMask.to_ne_bytes()),
+            )
+        })
+        .collect()
+}
+
+pub fn broadcasts() -> Vec<Ipv4Addr> {
+    networks()
+        .into_iter()
+        .filter_map(|(address, mask)| {
+            let mask = u32::from(mask);
+            let broadcast = Ipv4Addr::from(u32::from(address) | !mask);
+            (!address.is_loopback() && !broadcast.is_broadcast() && mask.count_ones() < 31)
+                .then_some(broadcast)
         })
         .collect()
 }
 
 pub fn ways() -> Vec<Ipv4Addr> {
-    let mut found = networks();
+    let mut found: Vec<_> = networks().into_iter().map(|(address, _)| address).collect();
     if found.iter().any(|address| !address.is_loopback()) {
         found.retain(|address| !address.is_loopback());
     }
@@ -84,17 +122,20 @@ fn open(goal: SocketAddr, from: IpAddr) -> Result<UdpSocket, Error> {
     Ok(socket)
 }
 
+pub fn multicast(goal: SocketAddr, networks: Vec<Ipv4Addr>) -> Result<Line, Error> {
+    let open = |from: &Ipv4Addr| open(goal, (*from).into()).ok();
+    let sockets: Vec<_> = networks.iter().filter_map(open).collect();
+    if sockets.is_empty() {
+        return Err(ErrorKind::NetworkUnreachable.into());
+    }
+    Ok(Line { sockets, networks })
+}
+
 pub fn connect(goal: &str) -> Result<Line, Error> {
     let goal = goal.to_socket_addrs()?.min_by_key(SocketAddr::is_ipv6);
     let goal = goal.ok_or(ErrorKind::NotFound)?;
     if goal.is_ipv4() && goal.ip().is_multicast() {
-        let networks = ways();
-        let open = |from: &Ipv4Addr| open(goal, (*from).into()).ok();
-        let sockets: Vec<_> = networks.iter().filter_map(open).collect();
-        if sockets.is_empty() {
-            return Err(ErrorKind::NetworkUnreachable.into());
-        }
-        return Ok(Line { sockets, networks });
+        return multicast(goal, ways());
     }
     let from = if goal.is_ipv6() {
         Ipv6Addr::UNSPECIFIED.into()

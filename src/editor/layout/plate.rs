@@ -2,7 +2,7 @@ use super::super::surface::Primitive;
 use super::*;
 use serde::Deserialize;
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Shows {
     pub what: What,

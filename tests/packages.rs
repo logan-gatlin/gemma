@@ -470,7 +470,7 @@ fn packages_are_restored_only_when_they_changed() {
     ];
     for (lock, again, runs) in cases {
         put(&root, "bun.lock", lock);
-        fs::remove_file(&link).unwrap();
+        system::unlink_folder(&link).unwrap();
         let restore = if again {
             Project::reinstall
         } else {

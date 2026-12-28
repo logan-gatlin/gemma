@@ -37,6 +37,7 @@ pub struct Saved {
     pub package: Option<String>,
     pub channel: Option<Channel>,
     pub config: Option<Config>,
+    setup: Vec<u8>,
     damage: Option<String>,
     pub stamps: Stamps,
 }
@@ -80,6 +81,7 @@ impl Saved {
             package: None,
             channel: None,
             config: Some(config),
+            setup: vec![],
             damage: None,
             stamps: [None, None],
         }
@@ -112,7 +114,7 @@ impl Saved {
             main,
             mut workspace,
             ..
-        } = Setup::read(&self.path)?;
+        } = Setup::from_bytes(&self.setup, self.package.as_deref())?;
         let mut groups = workspace.graph.groups.iter_mut();
         if let Some(group) = groups.find(|group| group.id == main) {
             group.name.clone_from(&self.name);
@@ -247,6 +249,7 @@ impl Fit {
         catalog: &mut Catalog,
         copies: &mut Vec<PathBuf>,
     ) -> Result<Fitted, String> {
+        self.saved.check()?;
         let (mut clip, main) = self.saved.open()?;
         let mut nodes = clip.graph.nodes.iter();
         if matches!(self.goal, Goal::Swap(..)) && nodes.all(|node| node.id != main) {

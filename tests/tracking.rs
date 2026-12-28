@@ -3,7 +3,7 @@ use gemma::{LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 fn settled(kinds: &[(&str, &str)], nodes: Value) -> LiveGraph {
     let project = Project::open(ROOT).unwrap();

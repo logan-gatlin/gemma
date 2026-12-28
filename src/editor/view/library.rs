@@ -248,7 +248,12 @@ impl Showroom {
         }
     }
 
+    pub(super) fn sockets_ready(&mut self) {
+        self.stale = true;
+    }
+
     pub(in crate::editor) fn outdate(&mut self) {
+        self.signs.clear();
         self.stale = true;
         self.unread = true;
     }
@@ -898,8 +903,19 @@ impl Editor {
         if same && self.showroom.channels == channels {
             return;
         }
+        let reusable = !stale
+            && self.showroom.channels == channels
+            && self
+                .showroom
+                .order
+                .as_ref()
+                .is_some_and(|last| last.want == order.want && last.swap == order.swap);
         self.showroom.channels = channels;
-        let mut rack = self.rack();
+        let mut rack = if reusable {
+            std::mem::take(&mut self.showroom.rack)
+        } else {
+            self.rack()
+        };
         let library = &self.worker.library;
         let labels = &self.worker.snapshot.project.labels;
         let wish = match &order.want {
@@ -956,9 +972,8 @@ impl Editor {
                 }
             }
         }
-        if stale || self.showroom.signs.is_empty() {
-            let blank = stock::stock(library, labels, &rack, Wish::Any, "").shelves;
-            self.showroom.signs = blank.into_iter().filter_map(|shelf| shelf.sign).collect();
+        if self.showroom.signs.is_empty() {
+            self.showroom.signs = stock::signs(library, labels, &rack);
         }
         let kinds = self.kinds();
         let tile = |key: &String| kinds.tile(key).to_owned();
@@ -998,7 +1013,7 @@ impl Editor {
             if !asked {
                 room.before = Some((room.page.clone(), hold.clone()));
             }
-            if !same || !kept {
+            if !same || !kept || !lost && room.page == Page::Lost {
                 room.told = false;
                 room.scroll.rest(0.);
                 room.show(match first.filter(|_| !lost) {
@@ -1066,7 +1081,7 @@ impl Editor {
         let moving = self
             .showroom
             .advance(now, &mut self.passages.library, window);
-        if self.advance_flight() || moving {
+        if self.advance_flight(window) || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
     }

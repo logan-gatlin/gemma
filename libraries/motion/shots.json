@@ -1,4 +1,7 @@
 {
+  "timeline": {
+    "parked": { "settings": { "parked": 57, "bars": [{ "name": "Fall", "from": 30, "to": 44 }, { "name": "Bounce", "from": 45, "to": 69 }, { "name": "Lettering", "from": 48, "to": 96 }] } }
+  },
   "clock": {
     "seconds": { "after": 14.125 },
     "running": { "after": 83.25 },
@@ -96,6 +99,7 @@
     "long": { "settings": { "duration": 1234567.890125 } }
   },
   "curve": {
+    "fall": { "settings": { "frames": 24, "speed": true, "keys": [{ "at": 0, "value": 1, "out": [0.3333333333333333, 0] }, { "at": 1, "value": 0, "in": [-0.3333333333333333, 0.6666666666666666] }] } },
     "guides": { "settings": { "keys": [{ "at": 0, "value": 0.12 }, { "at": 1, "value": -0.14 }] } },
     "upper-guide": {
       "settings": { "selected": 0, "keys": [{ "at": 0, "value": 1.12 }, { "at": 1, "value": 0 }] }

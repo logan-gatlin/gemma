@@ -128,7 +128,7 @@ pub(super) struct Layout {
     order: Vec<String>,
     closed: BTreeMap<String, Vec<String>>,
     camera: Option<View>,
-    fps: Option<gemma::FrameRate>,
+    exposure: gemma::Exposure,
 }
 
 fn xy(p: Pos) -> Spot {
@@ -296,7 +296,10 @@ impl From<Sheet> for Workspace {
                 order: sheet.order,
                 closed: sheet.closed,
                 camera: sheet.view,
-                fps: sheet.fps,
+                exposure: gemma::Exposure {
+                    fps: sheet.fps.unwrap_or_default(),
+                    shutter: sheet.shutter.unwrap_or_default(),
+                },
             },
             brought: sheet.brought,
             files: vec![],
@@ -367,7 +370,9 @@ impl Workspace {
         Sheet {
             project: self.project.clone(),
             view: layout.camera.clone(),
-            fps: layout.fps,
+            fps: (layout.exposure.fps != gemma::FrameRate::default())
+                .then_some(layout.exposure.fps),
+            shutter: (layout.exposure.shutter != 0).then_some(layout.exposure.shutter),
             graph: self.graph.clone(),
             places: layout.positions.clone(),
             order: layout.order.clone(),
@@ -507,7 +512,7 @@ impl Layout {
             order: order.to_vec(),
             closed: BTreeMap::new(),
             camera: view,
-            fps: None,
+            exposure: gemma::Exposure::default(),
         };
         for Socket { endpoint, input } in closed {
             let ports = layout.closed.entry(endpoint.node.clone()).or_default();
@@ -709,8 +714,7 @@ impl Editor {
         let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
         let view = viewport.seen(camera);
         let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, view);
-        let fps = self.film_rate();
-        layout.fps = (fps != gemma::FrameRate::default()).then_some(fps);
+        layout.exposure = self.exposure();
         layout
     }
 
@@ -804,7 +808,8 @@ impl Editor {
         if kept {
             self.keep_work();
         } else {
-            self.lasting = layout.fps.map(|fps| (super::shoot::USUAL, fps));
+            self.lasting = (layout.exposure != gemma::Exposure::default())
+                .then_some((super::shoot::USUAL, layout.exposure));
         }
         *self.positions = layout.places();
         let seats = self.positions.keys().map(|id| {
@@ -1294,8 +1299,10 @@ fn create(
             "This name is a link that leads nowhere.".into(),
         ));
     }
-    put.look(Some(active))?;
     let agreed = put.stamp(&put.path);
+    let lock = || (path == active).then(|| present.replacing.lock().unwrap());
+    let turn = agreed.as_ref().and_then(|_| lock());
+    put.look(Some(active))?;
     if let Some(root) = &workspace.project
         && agreed.is_none()
         && home::portable(root)
@@ -1337,7 +1344,7 @@ fn create(
         file.as_file().set_permissions(rights)?;
     }
     let stamp = Stamp::entry(file.path())?;
-    let turn = (path == active).then(|| present.replacing.lock().unwrap());
+    let turn = turn.or_else(lock);
     put.leash.held()?;
     let done = publish(file.into_temp_path(), &path, agreed.as_ref());
     let beside = done.map_err(|error| put.failed(error.error))?;
@@ -1785,6 +1792,7 @@ mod tests {
                         fs::rename(&shelf.path, other).unwrap();
                     } else {
                         fs::write(&other, theirs).unwrap();
+                        protect(&shelf.path, false);
                         fs::rename(other, &shelf.path).unwrap();
                     }
                     let saved = |e: &Event| matches!(e, Event::Saved(_, Ok(_)));

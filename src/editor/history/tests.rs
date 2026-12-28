@@ -35,7 +35,7 @@ struct Desk {
     positions: HashMap<String, Pos>,
     order: Vec<String>,
     closed: Vec<Socket>,
-    film: Option<(f64, gemma::FrameRate)>,
+    film: Option<(f64, gemma::Exposure)>,
     note: Option<String>,
     error: Option<String>,
     changes: Changes,

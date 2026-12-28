@@ -110,8 +110,8 @@ impl Editor {
             |this, (), window, cx| match put.ware.clone() {
                 Ware::Project => unreachable!(),
                 Ware::Picture(shot) => this.save_photo(shot, put, window, cx),
-                Ware::Film(shot, seconds, fps) => {
-                    this.save_film(shot, seconds, fps, put, window, cx)
+                Ware::Film(shot, seconds, exposure) => {
+                    this.save_film(shot, seconds, exposure, put, window, cx)
                 }
                 Ware::Program(parcel, left) => this.send_parcel(parcel, left, put, window, cx),
                 Ware::Page(web) => this.put_web(web, put, window, cx),
@@ -300,10 +300,10 @@ impl Editor {
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
                 }
-                BrowserEvent::Record(seconds, fps) => {
+                BrowserEvent::Record(seconds, exposure) => {
                     if let Some(id) = bar.read(cx).recording().map(str::to_owned) {
                         bar.update(cx, |bar, cx| bar.cancel(window, cx));
-                        this.save_take(id, *seconds, *fps, cx);
+                        this.save_take(id, *seconds, *exposure, cx);
                     }
                 }
                 BrowserEvent::Put(put) => {
@@ -365,13 +365,14 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let fps = self.take_for(&id).and_then(|(title, _)| {
-            (title != crate::editor::shoot::SOUND).then(|| self.film_rate())
-        });
+        let exposure = self
+            .take_for(&id)
+            .and_then(|(title, _)| (title != crate::editor::shoot::SOUND).then(|| self.exposure()));
         if self.choosing_files(Errand::Film, Some((id, at)), window, cx) {
             let seconds = self.film_length();
-            self.browser
-                .update(cx, |browser, cx| browser.record(seconds, fps, window, cx));
+            self.browser.update(cx, |browser, cx| {
+                browser.record(seconds, exposure, window, cx)
+            });
         }
     }
 
@@ -449,7 +450,7 @@ impl Editor {
         };
         self.browser.update(cx, |browser, cx| {
             browser.begin(wish, project, start, window, cx);
-            browser.fps = (errand == Errand::Film).then(|| self.film_rate());
+            browser.exposure = (errand == Errand::Film).then(|| self.exposure());
         });
         true
     }
@@ -696,6 +697,7 @@ impl Editor {
             self.save_workspace(cx);
         }
         self.showroom.rest_films(cx);
+        self.stash.stop_seeing();
         self.hand = None;
         self.store_workspace();
         self.haul = None;

@@ -4,7 +4,7 @@ use gemma::{MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 #[test]
 fn what_is_near_has_a_small_distance() {

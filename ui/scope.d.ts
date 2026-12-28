@@ -82,6 +82,7 @@ declare global {
     tracks?: Map<string, Travel | Steady | Stay>;
   }
   interface Card {
+    readonly guest?: boolean;
     readonly inputs: Table<"required" | "override" | "optional">;
     readonly refused: Table<Refused>;
     readonly stray: readonly string[];
@@ -105,7 +106,8 @@ declare global {
     wired(name: string): boolean;
     held(name: string): boolean;
     known(name: string): boolean;
-    value(name: string, output?: boolean): unknown;
+    value(name: string, output?: boolean, control?: boolean): unknown;
+    refresh?: (face: Data, read: (key: string, output: boolean) => number, changes: { values?: string[] }) => Data;
     kind(name: string, output?: boolean): Kind | undefined;
     label(name: string, output?: boolean): string;
     group(name: string): { readonly members: readonly string[]; readonly min?: number; readonly shape: Kind };

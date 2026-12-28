@@ -1,3 +1,4 @@
+mod grasp;
 mod meant;
 mod names;
 mod play;
@@ -7,8 +8,8 @@ mod scene;
 mod step;
 mod wrist;
 
+pub(super) use grasp::{Grasp, Handle};
 pub(super) use names::{Side, alike};
-pub(super) use play::Grasp;
 pub(super) use queue::Batch;
 pub(super) use step::{Beside, Of, Spot};
 
@@ -56,11 +57,13 @@ pub(super) struct Seat {
     pub name: String,
     pub color: u32,
     pub pointer: Pointer,
+    pub glove: super::glove::GuestGlove,
     pub listens: bool,
     pub held: bool,
     silent: bool,
     heard: Instant,
     round: usize,
+    clipboard: super::clipboard::Clipboard,
     wrist: Wrist,
     rests: Option<Task<()>>,
     changed: Vec<String>,
@@ -260,7 +263,7 @@ fn tools() -> Vec<Tool> {
             does: Does::Queues,
             ..tool(
                 "do",
-                "Work in the project as a hand would: place, connect, set and press, choose from the menu of anything, undo, or point. The steps are played one after the other before the user's eyes; Gemma finds the way through menus and the library by itself. While the user has control they wait in your queue. All steps are checked first: if one can't work, none is taken and you hear why. The answer tells what changed, so you needn't look again.",
+                "Work in the project as a hand would: place, connect, set and press, drop cards into or out of groups, choose from the menu of anything, undo, or point. The steps are played one after the other before the user's eyes; Gemma finds the way through menus and the library by itself. Copy, Cut and Paste use your own clipboard. While the user has control the steps wait in your queue. All steps are checked first: if one can't work, none is taken and you hear why. The answer tells what changed, so you needn't look again.",
                 object(
                     json!({
                         "task": {"type": "string", "description": "What this is for, short, so that it goes on after your name: \"Claude wants to …\". E.g. \"count the button presses\"."},
@@ -302,6 +305,17 @@ fn tools() -> Vec<Tool> {
 }
 
 impl Tabs {
+    pub(super) fn show_controls(&self, cx: &mut Context<Self>) {
+        let listening = !self.hand.seats.is_empty();
+        if self.front.read(cx).aimed.listening != listening {
+            self.front.update(cx, |editor, cx| {
+                editor.aimed.listening = listening;
+                editor.redraw(cx);
+                cx.notify();
+            });
+        }
+    }
+
     fn desk(&self, cx: &App) -> Result<EntityId, String> {
         let front = self.front.read(cx);
         match self.at_home() || front.opening() {
@@ -333,6 +347,10 @@ impl Tabs {
         Sight {
             editor: self.front.read(cx),
             names: self.hand.names(desk),
+            copied: self
+                .hand
+                .seat(guest)
+                .is_some_and(|seat| seat.clipboard.borrow().is_some()),
             given: self.hand.seat(guest).map_or(&[], |seat| &seat.given),
             coming,
             first,
@@ -464,9 +482,18 @@ impl Tabs {
                 let before: Vec<_> = queued.chain(before).map(|step| &step.deed).collect();
                 let coming = before.iter().filter_map(|deed| coming(deed)).collect();
                 let moved = before.iter().any(|deed| moves(deed));
-                let sight = self.sight((desk, guest), coming, [before.is_empty(), moved], cx);
-                let deed = sight.read(step);
-                deed.and_then(|deed| sight.check(&deed).map(|()| deed))
+                let mut sight = self.sight((desk, guest), coming, [before.is_empty(), moved], cx);
+                sight.copied |= before.iter().any(|deed| deed.copies());
+                sight.read(step).and_then(|deed| {
+                    sight.check(&deed)?;
+                    if let Deed::Set { what, .. } = &deed
+                        && let Some(card) = what.card.id.as_deref()
+                        && before.iter().any(|prior| matches!(prior, Deed::Connect { to, .. } if to.card.id == what.card.id && sight.editor.fed_by(card, what.key(), to.key())))
+                    {
+                        return Err(format!("A preceding step connects a cable that sets {}.", what.name()));
+                    }
+                    Ok(deed)
+                })
             };
             let deed =
                 deed.map_err(|why| format!("Step {}: {why}\nNo step was taken over.", count + 1))?;
@@ -476,7 +503,10 @@ impl Tabs {
     }
 
     fn mark(&mut self, desk: EntityId, guest: usize, cx: &App) -> bool {
-        let own = self.hand.owns(guest);
+        self.mark_after(desk, guest, self.hand.owns(guest), cx)
+    }
+
+    fn mark_after(&mut self, desk: EntityId, guest: usize, own: bool, cx: &App) -> bool {
         if let Some(names) = self.hand.names.get(&desk) {
             self.hand.queue.renew(desk, names);
         }
@@ -497,12 +527,13 @@ impl Tabs {
                 let before = steps[..at].iter().filter(|(home, _)| *home == desk);
                 let before = before.map(|(_, step)| &step.deed);
                 let coming = before.clone().filter_map(coming).collect();
-                let sight = self.sight(
+                let mut sight = self.sight(
                     (desk, guest),
                     coming,
                     [at == 0, before.clone().any(moves)],
                     cx,
                 );
+                sight.copied |= before.clone().any(Deed::copies);
                 let trouble = sight.check(&step.deed).err();
                 let now = sight.meant(&step.deed, step.parts.len());
                 marks.push((step.id.clone(), trouble, Some(now)));
@@ -522,8 +553,11 @@ impl Tabs {
         if self.hand.holder == Some(guest) || self.hand.seat(guest).is_none() {
             return;
         }
-        self.front
-            .update(cx, |editor, cx| editor.hands_free(true, window, cx));
+        let clipboard = self.hand.seat(guest).map(|seat| seat.clipboard.clone());
+        self.front.update(cx, |editor, cx| {
+            editor.hands_free(true, window, cx);
+            editor.aimed.clipboard = clipboard;
+        });
         window.defer(cx, |window, cx| window.let_go_of_touches(cx));
         self.hand.holder = Some(guest);
         self.hand.turn += 1;
@@ -705,13 +739,22 @@ impl Tabs {
 
     pub(super) fn landed(&mut self, step: &str, told: String, cx: &mut Context<Self>) {
         let batch = self.hand.queue.seat(step);
-        let guest = batch.map(|(batch, _)| self.hand.queue.batches[batch].guest);
+        let batch = batch.map(|(batch, at)| {
+            let batch = &self.hand.queue.batches[batch];
+            let interrupted = batch.steps[at]
+                .proof
+                .as_ref()
+                .and_then(|proof| proof.interrupted);
+            (batch.guest, batch.desk, interrupted)
+        });
         self.hand.queue.land(step, told);
-        if let (Some(guest), Ok(desk)) = (guest, self.know(cx)) {
-            if self.hand.owns(guest) {
+        if let (Some((guest, home, interrupted)), Ok(desk)) = (batch, self.know(cx)) {
+            let own = self.hand.owns(guest)
+                || home == desk && interrupted == Some(self.front.read(cx).worker.deeds());
+            if own {
                 self.learnt(guest, desk, cx);
             }
-            self.mark(desk, guest, cx);
+            self.mark_after(desk, guest, own, cx);
         }
         self.hand.since = Instant::now();
         cx.notify();
@@ -723,22 +766,40 @@ impl Tabs {
         };
         let played = self.hand.plays.take().is_some();
         let under = self.hand.under.clone();
-        if let Some(step) = &under {
+        let holding = self
+            .hand
+            .seat(guest)
+            .is_some_and(|seat| seat.pointer.holds.is_some());
+        if !holding && let Some(step) = &under {
             self.prove(step, cx);
         }
-        if let Ok(desk) = self.know(cx) {
+        if self.front.read(cx).worker.setting() {
+            if let Some(step) = under.as_ref().and_then(|id| self.hand.queue.step_mut(id)) {
+                step.proof = None;
+            }
+        } else if !self.hand.queue.passed(guest)
+            && let Ok(desk) = self.know(cx)
+        {
             if self.hand.owns(guest) {
                 self.learnt(guest, desk, cx);
             }
             self.mark(desk, guest, cx);
         }
+        self.front
+            .update(cx, |editor, _| editor.aimed.clipboard = None);
         self.hand.holder = None;
         self.hand.under = None;
         self.hand.turn += 1;
         self.hand.over = false;
         self.hand.beat = None;
         window.keep_input(None::<fn(&PlatformInput, &mut Window, &mut App) -> bool>);
-        if played || !self.front.read(cx).shows_choices() {
+        let busy = under
+            .as_ref()
+            .is_some_and(|id| self.hand.queue.seat(id).is_some());
+        if played && busy
+            || self.front.read(cx).worker.setting()
+            || self.front.read(cx).open_things(cx).is_none()
+        {
             self.front
                 .update(cx, |editor, cx| editor.hands_free(false, window, cx));
         }
@@ -748,6 +809,11 @@ impl Tabs {
             held = seat.pointer.holds.take().zip(Some(seat.pointer.at));
         }
         if let Some(step) = under.filter(|_| self.hand.queue.passed(guest)) {
+            if let Some(own) = self.hand.queue.step_mut(&step)
+                && let Some(proof) = &mut own.proof
+            {
+                proof.interrupted = Some(self.front.read(cx).worker.deeds());
+            }
             self.land_later(step, cx);
         }
         self.rest_pointer(guest, 700, window, cx);
@@ -838,6 +904,11 @@ impl Tabs {
             return Err(why);
         }
         self.hand.queue.sweep();
+        if self.hand.queue.next(guest).is_none()
+            && let Some(seat) = self.hand.seat_mut(guest)
+        {
+            seat.held = false;
+        }
         self.mark(desk, guest, cx);
         self.play(window, cx);
         cx.notify();
@@ -1002,6 +1073,7 @@ impl Table for Tabs {
             id: guest.id,
             name: guest.name.clone(),
             color: *free.unwrap_or(&COLORS[guest.id % COLORS.len()]),
+            glove: Default::default(),
             pointer: Pointer {
                 at: Bounds::new(Pos::default(), window.viewport_size()).center(),
                 on: None,
@@ -1011,6 +1083,7 @@ impl Table for Tabs {
                 home: false,
             },
             round: 0,
+            clipboard: Default::default(),
             wrist: Wrist::of(guest.id),
             rests: None,
             listens: false,
@@ -1022,6 +1095,7 @@ impl Table for Tabs {
             knows: None,
             given: vec![],
         });
+        self.show_controls(cx);
         self.rest_pointer(guest.id, 1600, window, cx);
     }
 
@@ -1031,6 +1105,7 @@ impl Table for Tabs {
         }
         self.hand.queue.leave(guest);
         self.hand.seats.retain(|seat| seat.id != guest);
+        self.show_controls(cx);
         if self.hand.seats.is_empty() {
             self.hand.listed = false;
         }

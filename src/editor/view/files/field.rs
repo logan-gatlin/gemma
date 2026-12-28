@@ -67,25 +67,27 @@ impl Editor {
         folder: bool,
         cx: &mut Context<Self>,
     ) {
+        let Some(before) = self.address_setting(&target).map(str::to_owned) else {
+            return self.refuse("The file field is gone.");
+        };
         let root = self.worker.snapshot.project.root.clone();
         let answer = read(cx.background_executor(), move || {
             let text = home::within(&root, &path).map(|path| gemma::address::file(&path, folder));
             (root, path, text)
         });
-        let before = self.address_setting(&target).map(str::to_owned);
         let own = target.clone();
         let task = cx.spawn(async move |this, cx| {
             let answer = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.controls.pathing.remove(&target);
-                if this.address_setting(&target) != before.as_deref() {
+                if this.address_setting(&target) != Some(before.as_str()) {
                     return;
                 }
                 match answer {
                     Some((root, path, _)) if this.worker.snapshot.project.root != root => {
                         this.set_path(target, path, folder, cx)
                     }
-                    Some((_, _, Ok(text))) if before.is_some() => {
+                    Some((_, _, Ok(text))) => {
                         this.worker
                             .set_field(&target.node, &target.key, text.into())
                     }

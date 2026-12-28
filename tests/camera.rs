@@ -4,7 +4,7 @@ use gemma::{Engine, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 async fn library(kind: &str) -> Engine {
     let mut engine = Engine::new().unwrap();

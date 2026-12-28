@@ -1,15 +1,23 @@
+mod artnet;
+mod input;
+mod sacn;
+pub use input::listen;
+
 use super::{Kind, LOOK, PARTING, Shared, udp};
+use mio::{Events, Poll, Token, Waker, net::UdpSocket};
 use serde::Deserialize;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
     sync::{Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc},
     thread::{Builder, spawn},
     time::{Duration, Instant},
 };
 
 pub const OUT: &str = "lights:";
-const PACE: Duration = Duration::from_millis(25);
+const FRAME: Duration = Duration::from_nanos(1_000_000_000_u64.div_ceil(44));
+const REPEAT: Duration = Duration::from_millis(25);
 const AGAIN: Duration = Duration::from_millis(800);
 const TIMES: u8 = 3;
 const ENDS: u8 = 0x40;
@@ -78,14 +86,16 @@ impl Look {
 }
 
 type Source = (u64, String);
-type Key = (Source, Seat);
+type Key = (Option<Source>, Seat);
 
 struct Desk {
     looks: BTreeMap<Source, Look>,
     projects: BTreeMap<u64, Weak<Shared>>,
     holders: BTreeMap<Seat, u64>,
     turns: usize,
-    started: bool,
+    inputs: BTreeMap<u64, input::Project>,
+    wake: Option<Waker>,
+    retune: bool,
     closed: bool,
     ended: bool,
 }
@@ -95,7 +105,9 @@ static DESK: Mutex<Desk> = Mutex::new(Desk {
     projects: BTreeMap::new(),
     holders: BTreeMap::new(),
     turns: 0,
-    started: false,
+    inputs: BTreeMap::new(),
+    wake: None,
+    retune: false,
     closed: false,
     ended: false,
 });
@@ -106,6 +118,28 @@ fn desk() -> MutexGuard<'static, Desk> {
 }
 
 impl Desk {
+    fn start(&mut self) -> bool {
+        if self.wake.is_some() || self.closed {
+            return !self.closed;
+        }
+        let Ok(poll) = Poll::new() else { return false };
+        let Ok(wake) = Waker::new(poll.registry(), Token(0)) else {
+            return false;
+        };
+        let thread = Builder::new().name("gemma-lights".into());
+        if thread.spawn(move || serve(poll)).is_err() {
+            return false;
+        }
+        self.wake = Some(wake);
+        true
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            let _ = wake.wake();
+        }
+    }
+
     fn turn(&mut self) {
         let Self { looks, holders, .. } = self;
         let mut used = BTreeSet::new();
@@ -114,7 +148,7 @@ impl Desk {
         }
         holders.retain(|seat, project| used.contains(&(seat.clone(), *project)));
         self.turns += 1;
-        TURNED.notify_all();
+        self.wake();
     }
 }
 
@@ -131,10 +165,7 @@ pub fn say(project: u64, shared: Weak<Shared>, name: &str, messages: Vec<Vec<u8>
     }
     desk.looks.insert((project, name.to_owned()), look);
     desk.projects.insert(project, shared);
-    if !desk.started && !desk.closed {
-        let thread = Builder::new().name("gemma-lights".into());
-        desk.started = thread.spawn(serve).is_ok();
-    }
+    desk.start();
     desk.turn();
 }
 
@@ -167,8 +198,8 @@ pub fn leave(project: u64) {
 pub fn end() {
     let mut desk = desk();
     desk.closed = true;
-    if desk.started && !desk.ended {
-        TURNED.notify_all();
+    if desk.wake.is_some() && !desk.ended {
+        desk.wake();
         let _ = TURNED.wait_timeout_while(desk, PARTING, |desk| !desk.ended);
     }
 }
@@ -182,8 +213,12 @@ struct Stream {
 
 impl Stream {
     fn due(&self) -> Option<Instant> {
-        self.last
-            .map(|last| last + if self.left > 0 { PACE } else { AGAIN })
+        let after = match self.left {
+            TIMES => FRAME,
+            0 => AGAIN,
+            _ => REPEAT,
+        };
+        self.last.map(|last| last + after)
     }
 }
 
@@ -198,37 +233,39 @@ fn art_net(levels: &[u8], universe: u16, sequence: u8) -> Vec<u8> {
     packet
 }
 
-fn sacn(source: &str, levels: &[u8], universe: u16, sequence: u8, options: u8) -> Vec<u8> {
-    let size = 126 + levels.len();
-    let digits = source.replace('-', "");
-    let id = u128::from_str_radix(&digits, 16).unwrap_or_default();
-    let mut packet = vec![0; size];
-    let mut put = |at: usize, bytes: &[u8]| packet[at..at + bytes.len()].copy_from_slice(bytes);
-    let length = |from: usize| (0x7000 + (size - from) as u16).to_be_bytes();
-    put(0, b"\0\x10\0\0ASC-E1.17\0\0\0");
-    put(16, &length(16));
-    put(18, &4u32.to_be_bytes());
-    put(22, &id.to_be_bytes());
-    put(38, &length(38));
-    put(40, &2u32.to_be_bytes());
-    put(44, b"Gemma");
-    put(108, &[100, 0, 0, sequence, options]);
-    put(113, &universe.to_be_bytes());
-    put(115, &length(115));
-    put(117, &[2, 0xa1, 0, 0, 0, 1]);
-    put(123, &(1 + levels.len() as u16).to_be_bytes());
-    put(126, levels);
-    packet
+enum Route {
+    ArtNet(SocketAddr),
+    Sacn(udp::Line),
 }
 
-type Opened = (String, Option<udp::Line>);
+impl Route {
+    fn open(protocol: Protocol, goal: &str) -> Option<Self> {
+        match protocol {
+            Protocol::ArtNet => {
+                let peer = goal.to_socket_addrs().ok()?.find(SocketAddr::is_ipv4)?;
+                let IpAddr::V4(ip) = peer.ip() else {
+                    return None;
+                };
+                (!ip.is_broadcast() && !ip.is_multicast() && !ip.is_unspecified())
+                    .then_some(Self::ArtNet(peer))
+            }
+            Protocol::Sacn => udp::connect(goal).ok().map(Self::Sacn),
+        }
+    }
+}
+
+type Opened = (String, Option<Route>);
 
 struct Board {
     streams: BTreeMap<Key, Stream>,
-    lines: BTreeMap<String, (Option<udp::Line>, Instant)>,
+    owners: BTreeMap<Seat, Vec<Source>>,
+    goals: BTreeMap<String, Protocol>,
+    lines: BTreeMap<String, (Option<Route>, Instant)>,
     opening: BTreeSet<String>,
     opens: mpsc::Sender<Opened>,
     opened: mpsc::Receiver<Opened>,
+    art: artnet::Network,
+    discovery: sacn::Discovery,
 }
 
 impl Board {
@@ -236,19 +273,57 @@ impl Board {
         let (opens, opened) = mpsc::channel();
         Self {
             streams: BTreeMap::new(),
+            owners: BTreeMap::new(),
+            goals: BTreeMap::new(),
             lines: BTreeMap::new(),
             opening: BTreeSet::new(),
             opens,
             opened,
+            art: artnet::Network::default(),
+            discovery: sacn::Discovery::default(),
         }
     }
 
     fn follow(&mut self, desk: &Desk) -> Vec<(Key, Stream)> {
-        let wanted = desk.looks.iter().flat_map(|(source, look)| {
-            let seats = look.seats();
-            let held = seats.filter(|(seat, _)| desk.holders.get(seat) == Some(&source.0));
-            held.map(|(seat, levels)| ((source.clone(), seat), levels))
-        });
+        for (goal, line) in self.opened.try_iter() {
+            self.opening.remove(&goal);
+            self.lines.insert(goal, (line, Instant::now()));
+        }
+        let mut wanted = BTreeMap::<Key, Cow<'_, [u8]>>::new();
+        self.owners.clear();
+        self.goals.clear();
+        for (source, look) in &desk.looks {
+            for (mut seat, levels) in look.seats() {
+                if desk.holders.get(&seat) != Some(&source.0) {
+                    continue;
+                }
+                self.goals.insert(seat.goal.clone(), seat.protocol);
+                if seat.protocol == Protocol::Sacn {
+                    wanted.insert((Some(source.clone()), seat), Cow::Borrowed(levels));
+                    continue;
+                }
+                if let Some((Some(Route::ArtNet(peer)), _)) = self.lines.get(&seat.goal)
+                    && seat.goal.parse::<SocketAddr>().is_err()
+                {
+                    seat.goal = peer.to_string();
+                    self.goals.insert(seat.goal.clone(), seat.protocol);
+                }
+                self.owners
+                    .entry(seat.clone())
+                    .or_default()
+                    .push(source.clone());
+                wanted
+                    .entry((None, seat))
+                    .and_modify(|combined| {
+                        let bytes = combined.to_mut();
+                        bytes.resize(bytes.len().max(levels.len()), 0);
+                        for (level, &other) in bytes.iter_mut().zip(levels) {
+                            *level = (*level).max(other);
+                        }
+                    })
+                    .or_insert(Cow::Borrowed(levels));
+            }
+        }
         let mut old = std::mem::take(&mut self.streams);
         for (key, levels) in wanted {
             let mut stream = old.remove(&key).unwrap_or(Stream {
@@ -257,8 +332,11 @@ impl Board {
                 left: 0,
                 last: None,
             });
-            if stream.levels != levels {
-                levels.clone_into(&mut stream.levels);
+            if stream.levels != *levels {
+                match levels {
+                    Cow::Borrowed(bytes) => bytes.clone_into(&mut stream.levels),
+                    Cow::Owned(bytes) => stream.levels = bytes,
+                }
                 stream.left = TIMES;
             }
             self.streams.insert(key, stream);
@@ -270,62 +348,60 @@ impl Board {
         for (key, mut stream) in streams {
             if key.1.protocol == Protocol::Sacn && stream.last.is_some() {
                 for _ in 0..TIMES {
-                    self.pass(&key, &mut stream, ENDS);
+                    self.pass(&key, &mut stream, ENDS, None);
                 }
             }
         }
     }
 
-    fn pass(&mut self, key: &Key, stream: &mut Stream, options: u8) {
-        let ((_, source), seat) = key;
-        let Seat {
-            protocol,
-            goal,
-            universe,
-        } = seat;
-        let number = stream.sequence;
-        let packet = match protocol {
-            Protocol::ArtNet => art_net(&stream.levels, *universe, number.max(1)),
-            Protocol::Sacn => sacn(source, &stream.levels, *universe, number, options),
+    fn pass(&mut self, key: &Key, stream: &mut Stream, options: u8, socket: Option<&UdpSocket>) {
+        let (source, seat) = key;
+        let Some((line, _)) = self.lines.get_mut(&seat.goal) else {
+            return;
         };
-        if let Some((line, _)) = self.lines.get_mut(goal)
-            && line
-                .as_ref()
-                .is_some_and(|line| !udp::send(line, &[packet]))
-        {
+        let number = stream.sequence;
+        let ok = match line {
+            Some(Route::ArtNet(peer)) => {
+                let bytes = art_net(&stream.levels, seat.universe, number.max(1));
+                stream.sequence = number.max(1) % 255 + 1;
+                socket.is_some_and(|s| s.send_to(&bytes, *peer).is_ok())
+            }
+            Some(Route::Sacn(line)) => {
+                let Some((_, name)) = source else { return };
+                let id = sacn::cid(name);
+                let bytes = sacn::data(id, &stream.levels, seat.universe, number, options);
+                stream.sequence = number.wrapping_add(1);
+                self.discovery.sent(id);
+                udp::send(line, &[bytes])
+            }
+            None => return,
+        };
+        if !ok {
             *line = None;
         }
-        stream.sequence = match protocol {
-            Protocol::ArtNet => number.max(1) % 255 + 1,
-            Protocol::Sacn => number.wrapping_add(1),
-        };
     }
 
     fn open(&mut self) {
-        for (goal, line) in self.opened.try_iter() {
-            self.opening.remove(&goal);
-            self.lines.insert(goal, (line, Instant::now()));
-        }
-        let streams = &self.streams;
-        let used = |goal: &String| streams.keys().any(|(_, seat)| seat.goal == *goal);
-        self.lines.retain(|goal, _| used(goal));
-        let ways = self.lines.values().flat_map(|(line, _)| line);
-        let ways = ways.clone().any(udp::Line::wide).then(udp::ways);
-        for goal in streams.keys().map(|(_, seat)| &seat.goal) {
-            let now = Instant::now();
+        self.lines.retain(|goal, _| self.goals.contains_key(goal));
+        let now = Instant::now();
+        let mut ways = None;
+        for (goal, &protocol) in &self.goals {
             match self.lines.get_mut(goal) {
                 Some((_, seen)) if now.duration_since(*seen) < LOOK => {}
-                Some((Some(line), seen)) if ways.as_ref().is_none_or(|ways| line.fits(ways)) => {
+                Some((Some(Route::ArtNet(_)), seen)) => *seen = now,
+                Some((Some(Route::Sacn(line)), seen))
+                    if !line.wide() || line.fits(ways.get_or_insert_with(udp::ways)) =>
+                {
                     *seen = now;
                 }
                 _ if goal.parse::<SocketAddr>().is_ok() => {
-                    let line = udp::connect(goal).ok();
-                    self.lines.insert(goal.clone(), (line, Instant::now()));
+                    let line = Route::open(protocol, goal);
+                    self.lines.insert(goal.clone(), (line, now));
                 }
                 _ if self.opening.insert(goal.clone()) => {
                     let (goal, opens) = (goal.clone(), self.opens.clone());
                     spawn(move || {
-                        let line = udp::connect(&goal).ok();
+                        let line = Route::open(protocol, &goal);
                         let _ = opens.send((goal, line));
                         desk().turn();
                     });
@@ -333,65 +409,102 @@ impl Board {
                 _ => {}
             }
         }
+        let mut targets = BTreeMap::<SocketAddr, std::ops::RangeInclusive<u16>>::new();
+        for seat in self.owners.keys() {
+            if let Some((Some(Route::ArtNet(peer)), _)) = self.lines.get(&seat.goal) {
+                let n = seat.universe;
+                let range = targets.entry(*peer).or_insert(n..=n);
+                *range = n.min(*range.start())..=n.max(*range.end());
+            }
+        }
+        self.art.follow(targets);
     }
 
-    fn send(&mut self) {
-        let now = Instant::now();
+    fn ready(&self, seat: &Seat, socket: Option<&UdpSocket>) -> bool {
+        match self.lines.get(&seat.goal) {
+            Some((Some(Route::Sacn(_)), _)) => true,
+            Some((Some(Route::ArtNet(peer)), _)) => {
+                socket.is_some() && self.art.subscribed(peer, seat.universe)
+            }
+            _ => false,
+        }
+    }
+
+    fn send(&mut self, socket: Option<&UdpSocket>, now: Instant) {
         let mut streams = std::mem::take(&mut self.streams);
         for (key, stream) in &mut streams {
-            if !matches!(self.lines.get(&key.1.goal), Some((Some(_), _))) {
+            if !self.ready(&key.1, socket) {
                 stream.left = TIMES;
                 stream.last = None;
                 continue;
             }
-            if stream.due().is_some_and(|due| due > now) {
+            let due = stream.due().unwrap_or(now);
+            if due > now {
                 continue;
             }
-            self.pass(key, stream, 0);
+            self.pass(key, stream, 0, socket);
+            stream.last = Some(
+                if stream.left == TIMES && now - due <= Duration::from_millis(2) {
+                    due
+                } else {
+                    now
+                },
+            );
             stream.left = stream.left.saturating_sub(1);
-            stream.last = Some(now);
         }
         self.streams = streams;
+        self.discovery.announce(&self.streams, now);
     }
 
-    fn troubles(&self) -> BTreeMap<Source, String> {
-        let lost = |seat: &Seat| matches!(self.lines.get(&seat.goal), Some((None, _)));
-        let troubles = self.streams.keys().rev().filter(|(_, seat)| lost(seat));
+    fn troubles(&self, socket: Option<&UdpSocket>) -> BTreeMap<Source, String> {
+        let mut troubles = BTreeMap::new();
+        for (source, seat) in self.streams.keys().rev() {
+            let host = seat
+                .goal
+                .rsplit_once(':')
+                .map_or(&*seat.goal, |(host, _)| host);
+            let reason = match self.lines.get(&seat.goal) {
+                _ if seat.protocol == Protocol::ArtNet && socket.is_none() => {
+                    super::taken("Port 6454")
+                }
+                Some((None, _)) => format!("{host} can't be reached."),
+                Some((Some(Route::ArtNet(peer)), _)) if self.art.missing(peer, seat.universe) => {
+                    format!(
+                        "{host} has not subscribed to Art-Net universe {}.",
+                        seat.universe
+                    )
+                }
+                _ => continue,
+            };
+            if let Some(owners) = self.owners.get(seat) {
+                for owner in owners {
+                    troubles.insert(owner.clone(), reason.clone());
+                }
+            } else if let Some(source) = source {
+                troubles.insert(source.clone(), reason);
+            }
+        }
         troubles
-            .map(|(source, Seat { goal, .. })| {
-                let host = goal.rsplit_once(':').map_or(&**goal, |(host, _)| host);
-                (source.clone(), format!("{host} can't be reached."))
-            })
-            .collect()
     }
 
     fn next(&self) -> Option<Instant> {
-        let due = |((_, seat), stream): (&Key, &Stream)| match self.lines.get(&seat.goal)? {
-            (Some(_), _) => stream.due(),
-            (None, seen) => Some(*seen + LOOK),
-        };
-        self.streams.iter().filter_map(due).min()
+        self.streams
+            .values()
+            .filter_map(Stream::due)
+            .chain(self.discovery.next())
+            .min()
     }
 }
 
-fn serve() {
+fn serve(mut poll: Poll) {
     let mut board = Board::new();
+    let mut inputs = input::Listener::default();
+    let mut events = Events::with_capacity(8);
     let mut seen = None;
+    let mut check = Instant::now();
+    let mut told = Vec::new();
     loop {
         let mut desk = desk();
-        while !desk.closed && seen == Some(desk.turns) {
-            let wait = board.next().map(|next| next.duration_since(Instant::now()));
-            if wait.is_some_and(|wait| wait.is_zero()) {
-                break;
-            }
-            desk = match wait {
-                Some(wait) => {
-                    let woken = TURNED.wait_timeout(desk, wait);
-                    woken.unwrap_or_else(PoisonError::into_inner).0
-                }
-                None => TURNED.wait(desk).unwrap_or_else(PoisonError::into_inner),
-            };
-        }
         if desk.closed {
             drop(desk);
             let streams = std::mem::take(&mut board.streams);
@@ -400,22 +513,58 @@ fn serve() {
             TURNED.notify_all();
             return;
         }
-        seen = Some(desk.turns);
-        let gone = board.follow(&desk);
-        let told: Vec<_> = desk
-            .looks
-            .keys()
-            .filter_map(|source| Some((source.clone(), desk.projects.get(&source.0)?.clone())))
-            .collect();
+        let idle = desk.inputs.is_empty() && desk.looks.is_empty();
+        let retune = std::mem::take(&mut desk.retune);
+        if retune {
+            inputs.follow(&desk.inputs);
+        }
+        let changed = seen.replace(desk.turns) != Some(desk.turns);
+        let was_sending = !board.owners.is_empty();
+        let gone = changed.then(|| {
+            told.clear();
+            told.extend(desk.looks.keys().filter_map(|source| {
+                Some((source.clone(), desk.projects.get(&source.0)?.clone()))
+            }));
+            board.follow(&desk)
+        });
         drop(desk);
-        board.end(gone);
-        board.open();
-        board.send();
-        let mut troubles = board.troubles();
-        for (source, project) in told {
-            if let Some(shared) = project.upgrade() {
-                shared.trouble(Kind::Lights, &source.1, troubles.remove(&source));
+        let now = Instant::now();
+        if let Some(gone) = gone {
+            board.end(gone);
+        }
+        if changed || now >= check {
+            board.open();
+        }
+        let sending = !board.owners.is_empty();
+        if retune || sending != was_sending || now >= check {
+            inputs.networks(&poll, retune, sending);
+            board.art.networks(inputs.art().is_some());
+            check = now + LOOK;
+        }
+        let mut next = inputs.expire(now, check);
+        let socket = inputs.art();
+        if let Some(socket) = socket {
+            board.art.run(socket, now, inputs.subscriptions());
+            if let Some(at) = board.art.next() {
+                next = next.min(at);
             }
+        }
+        board.send(socket, now);
+        let mut troubles = board.troubles(socket);
+        for (source, project) in &told {
+            if let Some(shared) = project.upgrade() {
+                shared.trouble(Kind::Lights, &source.1, troubles.remove(source));
+            }
+        }
+        if let Some(at) = board.next() {
+            next = next.min(at);
+        }
+        let wait = (!idle).then(|| next.saturating_duration_since(Instant::now()));
+        if poll.poll(&mut events, wait).is_err() {
+            continue;
+        }
+        for event in &events {
+            inputs.receive(event.token(), &mut board.art, &board.discovery);
         }
     }
 }

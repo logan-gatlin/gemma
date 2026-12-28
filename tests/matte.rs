@@ -3,7 +3,7 @@ use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 struct Lab {
     folder: tempfile::TempDir,

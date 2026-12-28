@@ -121,7 +121,25 @@
       }
     }
   },
+  "lights-in": {
+    "live": { "settings": { "universe": 12 } },
+    "full": { "settings": { "universe": 7, "bank": 7 } },
+    "held": { "settings": { "protocol": "Art-Net", "universe": 0 } }
+  },
   "lights": {
+    "strip": {
+      "settings": { "depth": "16 bit", "order": "GRBW" },
+      "inputs": { "levels": "list.value" },
+      "nodes": {
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "red.color", "in1": "cyan.color", "in2": "white.color" }
+        },
+        "red": { "kind": "@gemma/graphics#color", "settings": { "hue": 2, "saturation": 0.8 } },
+        "cyan": { "kind": "@gemma/graphics#color", "settings": { "hue": 175, "saturation": 0.7 } },
+        "white": { "kind": "@gemma/graphics#color", "settings": { "saturation": 0 } }
+      }
+    },
     "colors": {
       "inputs": { "levels": "list.value" },
       "nodes": {

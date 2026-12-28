@@ -52,10 +52,11 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
     sharing.drop(ring);
   }
 
-  function leave() {
+  function leave(ms: number) {
     if (!desk) return;
-    desk.post("leave");
-    for (const late = wall() + PATIENCE; !left && wall() < late; gather()) pause();
+    const patience = Math.max(ms, PATIENCE);
+    desk.post("leave", patience);
+    for (const late = wall() + patience + PATIENCE; !left && wall() < late; gather()) pause();
   }
 
   const makeReaders = <W, X extends object, L extends Line>({ name, program, alone, missing, broken, tries = Infinity, blank, awake = () => true }: Program<X>) => {

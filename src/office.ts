@@ -9,7 +9,7 @@ interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; readonly
 interface Queued { readonly message: Part; readonly more: boolean }
 interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
 interface Line { readonly id: number; turns: number; web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
-interface Talk { readonly child: Child; poured: Promise<void>; left: number }
+interface Talk { readonly child: Child; readonly detached?: boolean; poured: Promise<void>; left: number }
 
 const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 10_000, PULSE = 5000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
 const talks = new Map<number, Talk>(), lines = new Map<string, Line>(), goals = new Map<string, Goal>(), fetches = new Map<string, AbortController>();
@@ -44,6 +44,15 @@ async function end(talk: Talk) {
     await talk.poured;
     await talk.child.stdin.end();
   } catch {}
+}
+
+function stop({ child, detached }: Talk) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    process.kill(detached ? -child.pid : child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
 }
 
 const codeOf = (error: unknown) => String((error as Partial<NodeJS.ErrnoException> | null)?.code);
@@ -252,7 +261,7 @@ const orders = {
     } catch (error) {
       return say(id, null, (error as Error).message);
     }
-    const talk: Talk = { child, poured: Promise.resolve(), left: FIRST }, last = lastWords(child.stderr), text = new TextDecoder();
+    const talk: Talk = { child, detached: options.detached, poured: Promise.resolve(), left: FIRST }, last = lastWords(child.stderr), text = new TextDecoder();
     talks.set(id, talk);
     const over = (words?: string) => {
       if (!talks.delete(id)) return;
@@ -261,11 +270,7 @@ const orders = {
     };
     const beat = setInterval(() => {
       if (talk.left--) return pour(talk, "\n");
-      try {
-        process.kill(options.detached ? -child.pid : child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
+      stop(talk);
       over("it no longer answered");
     }, BEAT);
     let rest = "";
@@ -290,8 +295,14 @@ const orders = {
     await Bun.sleep(GRACE);
     talk.child.kill("SIGKILL");
   },
-  async leave() {
-    await Promise.all([...talks.values()].map(end));
+  async leave(patience: number) {
+    const open = [...talks.values()];
+    const done = Promise.all(open.map(async talk => {
+      await end(talk);
+      if (talk.detached) await talk.child.exited;
+    }));
+    await Promise.race([done, Bun.sleep(patience)]);
+    for (const talk of open) if (talk.detached) stop(talk);
     say(0);
   },
 };

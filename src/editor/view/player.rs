@@ -67,6 +67,10 @@ fn nearest(at: f32) -> usize {
     (at.round().max(0.) as usize).min(SPEEDS.len() - 1)
 }
 
+fn speed(at: f32) -> String {
+    format!("{}×", SPEEDS[nearest(at)].1)
+}
+
 fn drawn(at: f32) -> f32 {
     let stop = nearest(at) as f32;
     stop + 4. * (at - stop).powi(3)
@@ -127,6 +131,10 @@ fn comb(count: usize, color: u32) -> impl IntoElement {
 }
 
 impl Editor {
+    pub(super) fn playing_speed(&self) -> String {
+        speed(seat(self.worker.status.rate))
+    }
+
     pub(in crate::editor) fn player_here(&self, cx: &gpui::App) -> bool {
         self.player.open
             && !self.at_home()
@@ -298,8 +306,7 @@ impl Editor {
                 .h(px(26.))
                 .child(bold(text, SAYING))
         };
-        let near = nearest(self.player.knob.at);
-        let knob = stop(format!("{}×", SPEEDS[near].1))
+        let knob = stop(speed(self.player.knob.at))
             .absolute()
             .left(px(EDGE + self.player.knob.at * STOP))
             .top(px(EDGE))

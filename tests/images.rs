@@ -539,6 +539,12 @@ async fn levels_reads_and_returns_the_numbers_of_a_picture_of_numbers() {
     let results = plan.run().unwrap();
     assert_eq!(results["n"]["image"]["texture"]["format"], "r32f");
     match plan.read_buffer("n", "image", Some("r32f")) {
+        Ok(MediaBuffer::F32(found)) if cfg!(target_os = "macos") => {
+            assert_eq!(found.len(), 4);
+            for (level, wanted) in found.iter().zip([0., 0., 0.5, 1.]) {
+                assert!((level - wanted).abs() <= f32::EPSILON, "{found:?}");
+            }
+        }
         Ok(MediaBuffer::F32(found)) => assert_eq!(found, [0., 0., 0.5, 1.]),
         Ok(other) => panic!("{other:?}"),
         Err(error) => needs_graphics(error),

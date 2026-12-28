@@ -135,9 +135,11 @@ function standing<T>(under: Under, build: () => T) {
 }
 const sideOf = (color: unknown): "glass" | "paper" | undefined => typeof color === "object" && color !== null ? sideOf((color as Style).from)
   : typeof color === "string" && /^#[0-9a-f]{6}/i.test(color) && !/^#.{6}[0-7].$/.test(color) ? [0.3, 0.59, 0.11].reduce((sum, share, i) => sum + share * channel(color, i), 0) < 128 ? "glass" : "paper" : undefined;
-interface Made extends Size { readonly root: Data | Element }
+type Repaint = (previous: Data, value: number) => Data;
+interface Gauge { readonly key: string; readonly output: boolean; readonly paint: Repaint }
+interface Made extends Size { readonly root: Data | Element; readonly gauge?: Gauge }
 type Heading = "inside" | "rail" | "none";
-interface Seating { readonly width: number; readonly least: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly lines?: boolean }
+interface Seating { readonly gauge?: Gauge; readonly width: number; readonly least: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly lines?: boolean }
 const seats = new WeakMap<Data, Seating>();
 interface Button { readonly port: string; readonly make: (width: number) => Made }
 const buttons = new WeakMap<Data, Button>();
@@ -381,7 +383,7 @@ class Element implements Box {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
   #held(data: Data, at: string) {
-    const { hands, wired, known, serial } = currentCard(), ports = portsIn(Object.keys(this.hands?.drag ?? {}));
+    const { hands, wired, known, serial, guest } = currentCard(), ports = portsIn(Object.keys(this.hands?.drag ?? {}));
     for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
       const cell = way === "press" && data.edit?.next;
       const names = Object.keys(sets), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
@@ -398,7 +400,7 @@ class Element implements Box {
       if (way === "press" && data.edit) {
         const { binding, path, rules, ...edit } = data.edit, value = valueAt(currentCard().value(binding), path);
         data.edit = given({ ...edit, binding, path, action: name, text: rules && !rules.words ? undefined : edit.text ?? data.text ?? value, rules: rules && !rules.words ? { from: value as number, ...rules } : rules });
-      } else data[way] = given({ type: "hand", name, area: this.area });
+      } else data[way] = given({ type: "hand", name, sets: guest ? names.filter(name => !wired(name)) : undefined, area: this.area });
       if (way === "drag" && ports.length && ports.every(wired)) data.style = { ...data.style, mouse_cursor: "PointingHand" };
     }
   }
@@ -432,8 +434,8 @@ class Element implements Box {
     this.fresh = false;
     if (this.seat) {
       const { seat } = this, { size = {}, text } = data.style ?? {}, own = pixelsOf((size as Style).height), make: Seating["make"] = (width, height, name) => seat.make(width, height, name, text as Style | undefined);
-      const { width, height, root } = make(this.room ?? naturalOf(this), own, this.railed ? "rail" : "inside");
-      seats.set(data, { ...seat, make });
+      const { width, height, root, gauge } = make(this.room ?? naturalOf(this), own, this.railed ? "rail" : "inside");
+      seats.set(data, { ...seat, make, gauge });
       data.style = { position: "Relative", flex_shrink: 0, ...data.style, size: { width: length(width), height: length(height) } };
       data.children = [root instanceof Element ? root.build(width, height, depth + 1, at + "/~") : root];
     }

@@ -9,7 +9,10 @@ use gpui::{
     AbsoluteLength, Background, DefiniteLength, Hsla, Length, StyleRefinement, Styled,
     linear_color_stop, linear_gradient,
 };
-use serde::{Deserialize, Deserializer, de::Error as _};
+use serde::{
+    Deserialize, Deserializer,
+    de::{Error as _, SeqAccess, value::StringDeserializer},
+};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 use svgtypes::{SimplePathSegment, SimplifyingPathParser};
@@ -32,7 +35,7 @@ fn dimension<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     }
 }
 
-#[derive(Default, Deserialize, PartialEq)]
+#[derive(Clone, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Primitive {
     pub id: Option<String>,
@@ -68,7 +71,7 @@ pub struct Primitive {
     pub children: Vec<Root>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Sent {
     pub control: Option<String>,
@@ -197,6 +200,8 @@ pub enum Press {
     },
     Hand {
         name: String,
+        #[serde(default)]
+        sets: Vec<String>,
         area: Option<Area>,
     },
 }
@@ -321,6 +326,8 @@ pub enum Drag {
     },
     Hand {
         name: String,
+        #[serde(default)]
+        sets: Vec<String>,
         area: Option<Area>,
     },
 }
@@ -355,6 +362,70 @@ pub type Style = Shared<StyleRefinement>;
 pub type Root = Shared<Primitive>;
 
 impl Root {
+    fn refresh<'de, A: SeqAccess<'de>>(&mut self, values: &mut A) -> Result<(), A::Error> {
+        let part = Arc::make_mut(&mut self.0);
+        if part.holds.is_some() {
+            for child in &mut part.children {
+                child.refresh(values)?;
+            }
+            return Ok(());
+        }
+        let [field] = part.children.as_mut_slice() else {
+            return Err(A::Error::custom("expected a single field"));
+        };
+        let value: String = values
+            .next_element()?
+            .ok_or_else(|| A::Error::custom("missing field value"))?;
+        let field = Arc::make_mut(&mut field.0);
+        if field.text.is_some() {
+            field.text = Some(value);
+        } else {
+            let needle = field
+                .canvas
+                .as_mut()
+                .and_then(|canvas| Arc::make_mut(canvas).commands.last_mut());
+            let Some(Command::Path { d, .. }) = needle.map(|command| Arc::make_mut(&mut command.0))
+            else {
+                return Err(A::Error::custom("expected a meter needle"));
+            };
+            *d = path(StringDeserializer::new(value))?;
+            if d.is_empty() {
+                return Err(A::Error::custom("empty meter needle"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn same_print(&self, other: &Self) -> bool {
+        if Arc::ptr_eq(&self.0, &other.0) {
+            return true;
+        }
+        let channel = |part: &Primitive| matches!(part.press, Some(Press::Channel { .. }));
+        self.style == other.style
+            && self.canvas == other.canvas
+            && self.text == other.text
+            && self.image == other.image
+            && self.hover == other.hover
+            && self.armed == other.armed
+            && self.sent == other.sent
+            && self.shut == other.shut
+            && self.port == other.port
+            && self.shows == other.shows
+            && self.words == other.words
+            && self.edit == other.edit
+            && self.shape() == other.shape()
+            && self.holds == other.holds
+            && self.rides == other.rides
+            && self.anchors == other.anchors
+            && channel(self) == channel(other)
+            && self.children.len() == other.children.len()
+            && self
+                .children
+                .iter()
+                .zip(&other.children)
+                .all(|(a, b)| a.same_print(b))
+    }
+
     pub fn same_layout(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0) || self.0.same_layout(&other.0)
     }
@@ -559,7 +630,7 @@ impl Style {
     }
 }
 
-#[derive(Default, Deserialize, PartialEq)]
+#[derive(Clone, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Drawing {
     #[serde(deserialize_with = "dimension")]
@@ -581,7 +652,7 @@ impl Drawing {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Fill {
     Solid(Hsla),
@@ -601,7 +672,7 @@ impl Fill {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Shadow {
     pub color: Hsla,
@@ -612,7 +683,7 @@ pub struct Shadow {
     pub blur: f32,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(
     tag = "op",
     rename_all = "camelCase",
@@ -663,7 +734,7 @@ pub enum Command {
     },
 }
 
-#[derive(Default, Deserialize, PartialEq)]
+#[derive(Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Align {
     #[default]
@@ -678,6 +749,14 @@ fn one() -> f32 {
 
 impl Part for Primitive {
     const EXPECTED: &'static str = "struct Primitive";
+
+    fn sequence<'de, A: SeqAccess<'de>>(mut seq: A) -> Result<Arc<Self>, A::Error> {
+        let mut base: Root = seq
+            .next_element()?
+            .ok_or_else(|| A::Error::custom("missing field layout"))?;
+        base.refresh(&mut seq)?;
+        Ok(base.0)
+    }
 
     fn decode<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Self::deserialize(d)

@@ -26,6 +26,7 @@ export type World = ReturnType<ReturnType<typeof worlds>>;
 const longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",
+  vectorFile: "A web page can't read vector files yet",
 };
 
 class Memory extends ArrayBuffer {}
@@ -150,6 +151,18 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
         generation++;
         late = null;
         ask(["reset", []]);
+      },
+      async rehearse(onto: Canvas) {
+        const end = wall() + longest;
+        for (;;) {
+          try {
+            this.hang(onto);
+            return;
+          } catch (error) {
+            const wait = missing();
+            if (!wait || (error as { passing?: string })?.passing !== "late" || wall() >= end || !await came(wait, end - wall())) throw error;
+          }
+        }
       },
       hang(onto: Canvas, picture = shown) {
         if (this.hanging && hung.ticket) return false;

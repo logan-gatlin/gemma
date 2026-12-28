@@ -228,9 +228,10 @@ impl Editor {
             self.say(
                 None,
                 format!(
-                    "Films last {} s at {} fps again.",
+                    "Films last {} s at {} fps again with shutter {}.",
                     self.film_length(),
-                    self.film_rate().label()
+                    self.exposure().fps.label(),
+                    self.exposure().label()
                 ),
                 cx,
             );

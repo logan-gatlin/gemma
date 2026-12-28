@@ -88,12 +88,14 @@ export default node({
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   settings: { by: setting(choice(...measures), "Order"), from: setting(choice(...origins), "First") },
-  inputs: {
+  inputs: ({ by }) => ({
     time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself.", { label: "Elapsed" }),
     list: input(array(any()), null, "The items to start one after another."),
-    delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds.", { label: "Delay between" }),
+    delay: by === "Distance"
+      ? input(number({ unit: "s" }), 0.001, "How much later an item starts for each pixel it lies further away, in seconds.", { label: "Delay per pixel" })
+      : input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds.", { label: "Delay between" }),
     each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds.", { label: "Each lasts" }),
-  },
+  }),
   outputs: () => ({
     progress: output(array(number(), lengthOf(typeOf("list"))), "How far each item has come, from 0 to 1."),
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),

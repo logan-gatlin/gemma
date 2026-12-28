@@ -783,8 +783,12 @@ impl Tabs {
         if *editor == self.front {
             return;
         }
+        self.take(window, cx);
         let before = self.front.clone();
-        before.update(cx, |before, cx| before.retire(window, cx));
+        before.update(cx, |before, cx| {
+            before.aimed.listening = false;
+            before.retire(window, cx);
+        });
         let left = self.place(&before);
         let left = left.map(|at| (self.open[at].id, self.open[at].path.clone()));
         if left.is_some() {
@@ -813,6 +817,7 @@ impl Tabs {
         }
         let anew = !self.ways.open();
         to.update(cx, |to, cx| to.come_back(anew, cx));
+        self.show_controls(cx);
         self.fit(window, cx);
         if *to == home {
             self.fall(before, left, swept, window, cx);
@@ -1585,6 +1590,9 @@ impl Tabs {
             return None;
         }
         let (editor, home) = (self.open[at].editor.clone()?, self.home.clone()?);
+        if self.front == editor {
+            self.take(window, cx);
+        }
         let left = self.open[at].path.clone();
         let swept = Some(left.clone()).filter(|left| editor.read(cx).leaves_nothing(left));
         let sheds = swept.is_some();
@@ -1845,6 +1853,9 @@ impl Tabs {
         if !self.lets_go(at, cx) {
             return;
         }
+        if self.open[at].editor.as_ref() == Some(&self.front) {
+            self.take(window, cx);
+        }
         self.open[at].path.clone_from(&path);
         if let Some(old) = self.open[at].editor.take() {
             old.update(cx, |old, cx| old.part(&path, false, cx))
@@ -1853,6 +1864,7 @@ impl Tabs {
             if self.front == old {
                 let new = self.editor(at, window, cx);
                 self.front = new.clone();
+                self.show_controls(cx);
                 new.update(cx, |new, cx| new.come_back(false, cx));
                 self.ways.swap(&old, &new);
             }

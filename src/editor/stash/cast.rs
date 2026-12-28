@@ -42,35 +42,21 @@ pub struct Cue {
 }
 
 impl Cue {
-    pub fn next(
-        cue: &mut Option<Self>,
+    pub fn prepare(
         saved: &Saved,
         doc: &mut Document,
         catalog: &Catalog,
-    ) -> Result<Option<Self>, String> {
-        let Some(open) = cue.take() else {
-            *cue = Some(Self::open(saved, catalog)?);
-            return Ok(None);
-        };
-        let mut kinds = open.clip.graph.nodes.iter().map(|node| &node.kind);
-        let Some(missing) = kinds.find(|kind| doc.live.metadata(kind).is_none()) else {
-            return Ok(Some(open));
-        };
-        catalog.ensure(doc, missing)?;
-        *cue = Some(open);
-        Ok(None)
-    }
-
-    fn open(saved: &Saved, catalog: &Catalog) -> Result<Self, String> {
-        let (mut clip, main) = saved.open()?;
-        let kinds = Kinds::of(&catalog.entries);
+        kinds: &Kinds,
+    ) -> Result<Self, String> {
         if let Some(trouble) = kinds.trouble(saved) {
             return Err(trouble);
         }
+        let (mut clip, main) = saved.open()?;
         for node in &mut clip.graph.nodes {
             if let Some(kind) = kinds.key(&node.kind) {
                 node.kind = kind.to_owned();
             }
+            catalog.ensure(doc, &node.kind)?;
         }
         let nodes = saved.cards.iter().all(|card| card.kind.is_some());
         let alone = !saved.is_group() && saved.cards.len() <= 1 && nodes;

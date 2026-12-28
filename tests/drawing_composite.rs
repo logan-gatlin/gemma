@@ -54,7 +54,7 @@ async fn run(source: &str, inputs: Value) -> LiveGraph {
     let graph = every_ms(json!({"n":{"kind":"probe","inputs":inputs}}));
     let mut engine = Engine::new().unwrap();
     engine
-        .register("probe", source.replace("ROOT", env!("CARGO_MANIFEST_DIR")))
+        .register("probe", source.replace("ROOT", env!("GEMMA_TEST_ROOT")))
         .await
         .unwrap();
     engine.compile(&graph).unwrap().run().unwrap();

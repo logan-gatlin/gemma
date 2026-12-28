@@ -529,22 +529,25 @@ mod tests {
         for name in ["Zoo", "album 2", "album 10", ".cache"] {
             fs::create_dir(root.join(name)).unwrap();
         }
-        for name in [
-            "b.PNG",
-            "B.png",
-            "a10.png",
-            "a9.png",
-            "notes.txt",
-            ".secret.png",
-            "日本.png",
-        ] {
+        for name in ["a10.png", "a9.png", "notes.txt", ".secret.png", "日本.png"] {
             fs::write(root.join(name), "").unwrap();
         }
         symlink(root.join("Zoo"), root.join("Yard")).unwrap();
         symlink(root.join("nowhere"), root.join("gone.png")).unwrap();
         symlink(root.join("loop.png"), root.join("loop.png")).unwrap();
-        fs::write(root.join(OsString::from_vec(b"odd\xff.png".into())), "").unwrap();
-        let listing = whole(root, false);
+        let unusual = [b"b.PNG".as_slice(), b"B.png", b"odd\xff.png"]
+            .map(|bytes| OsString::from_vec(bytes.into()));
+        #[cfg(not(target_os = "macos"))]
+        for name in unusual {
+            fs::write(root.join(name), "").unwrap();
+        }
+        let entries = read(root, false, |_| Ok(())).unwrap();
+        #[cfg(target_os = "macos")]
+        let entries = entries
+            .into_iter()
+            .chain(unusual.map(|name| Entry::new(name, Kind::File)))
+            .collect();
+        let listing = Listing::new(entries, true);
         let mut sieve = Sieve {
             endings: vec!["png".into()],
             ..Sieve::default()

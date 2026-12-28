@@ -182,3 +182,76 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
         assert_eq!(plan.run().unwrap()["c"]["color"], json!([0, 1, 0, opacity]));
     }
 }
+
+#[tokio::test]
+async fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
+    let mut engine = Engine::new().unwrap();
+    let source = "import cue from 'NODE'; export default { ...cue, inputs: { ...cue.inputs, names: input(array(string()), []), keys: input(array(string()), []), select: input(number(), 0) } }";
+    engine
+        .register("cue-list", source.replace("NODE", &node_path("cue-list")))
+        .await
+        .unwrap();
+    let cues = |names: &[&str], select: i32, go: bool| {
+        graph(
+            json!({"stage":{"kind":"cue-list","settings":{"names":names,"keys":names,"select":select,"go":go}}}),
+        )
+    };
+    let names = &["Lights", "Song", "Bow"];
+    let mut live = engine.live(&cues(names, 0, false)).unwrap();
+    let mut step = |names: &[&str], select, go, expected| {
+        live.step().unwrap();
+        live.update(&cues(names, select, go)).unwrap();
+        live.refresh(&["stage".into()]).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        let result = &live.results()["stage"];
+        assert_eq!(
+            json!([result["live"], result["next"], result["taken"]]),
+            expected
+        );
+    };
+    step(names, 0, false, json!([null, 0, false]));
+    step(names, 2, true, json!([0, 2, true]));
+    step(names, 2, false, json!([0, 2, false]));
+    step(names, 2, true, json!([2, 2, true]));
+    step(names, 2, true, json!([2, 2, false]));
+    step(names, 0, false, json!([2, 0, false]));
+    step(names, 0, true, json!([0, 1, true]));
+    step(names, 0, true, json!([0, 1, false]));
+    step(names, 2, false, json!([0, 2, false]));
+    step(names, 0, true, json!([2, 0, true]));
+    step(names, 0, false, json!([2, 0, false]));
+    step(names, 0, true, json!([0, 1, true]));
+    step(&["Song", "Lights"], 0, false, json!([1, 0, false]));
+    step(&["Bow", "Lights"], 0, true, json!([1, null, false]));
+    step(&[], 0, false, json!([null, null, false]));
+    step(names, 0, true, json!([0, null, false]));
+    step(names, 1, false, json!([0, 1, false]));
+    for ready in [false, true] {
+        let mut request = cues(names, 1, true);
+        request.nodes[0].config.insert("ready".into(), json!(ready));
+        live.update(&request).unwrap();
+        live.step().unwrap();
+        live.refresh(&["stage".into()]).unwrap();
+        assert_eq!(live.results()["stage"]["live"], 0);
+        assert_eq!(live.results()["stage"]["taken"], false);
+    }
+    let mut press = cues(names, 1, true);
+    press.nodes[0].config.insert("pressed".into(), json!(true));
+    live.update(&press).unwrap();
+    live.step().unwrap();
+    live.refresh(&["stage".into()]).unwrap();
+    assert_eq!(live.results()["stage"]["live"], 1);
+    assert_eq!(live.results()["stage"]["taken"], true);
+    for (keys, labels, go) in [
+        (["a", "b", "c"], ["A", "Flight", "A"], false),
+        (["c", "a", "b"], ["A", "A", "Flight"], true),
+    ] {
+        let mut request = cues(&labels, 2, go);
+        request.nodes[0].config.insert("keys".into(), json!(keys));
+        live.update(&request).unwrap();
+        live.step().unwrap();
+        live.refresh(&["stage".into()]).unwrap();
+    }
+    assert_eq!(live.results()["stage"]["live"], 0);
+    assert_eq!(live.results()["stage"]["taken"], true);
+}

@@ -8347,6 +8347,7 @@ impl Window {
         self.dispatch_action_on_node_inner(node_id, action, cx);
 
         if !cx.propagate_event
+            && self.keeper.is_none()
             && cx.cursor_hide_mode == CursorHideMode::OnTypingAndAction
             && self.last_input_was_keyboard()
             && self.held_button.is_none()

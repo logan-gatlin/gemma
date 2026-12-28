@@ -92,6 +92,7 @@ pub fn spelled(key: &str) -> String {
 
 pub fn shown(spec: &Interface, side: Side, key: &str) -> String {
     match side {
+        Side::Setting if spec.inputs.contains_key(key) => words::capital(&spec.name(true, key)),
         Side::Setting => spelled(key),
         side => words::capital(&spec.name(side == Side::Input, key)),
     }
@@ -109,8 +110,12 @@ pub fn parts(spec: &Interface, side: Side) -> Vec<&str> {
 }
 
 pub fn part<'a>(spec: &'a Interface, side: Side, name: &str) -> Option<&'a str> {
-    let mut parts = parts(spec, side).into_iter();
-    parts.find(|key| alike(&shown(spec, side, key), name) || alike(key, name))
+    let parts = parts(spec, side);
+    parts
+        .iter()
+        .copied()
+        .find(|key| alike(&shown(spec, side, key), name))
+        .or_else(|| parts.into_iter().find(|key| alike(key, name)))
 }
 
 impl Editor {

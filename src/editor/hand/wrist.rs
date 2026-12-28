@@ -9,7 +9,7 @@ const SETTLES: f32 = 0.2;
 const HARDER: f32 = 0.145;
 const LEAST: f32 = 8.;
 const EASY: f32 = 44.;
-const FASTEST: f32 = 2200.;
+const FASTEST: f32 = 1700.;
 const LAP: f32 = 0.07;
 const SCATTER: (f32, f32) = (0.05, 36.);
 const BOW: (f32, f32) = (0.045, 34.);
@@ -204,7 +204,6 @@ impl Wrist {
         let hard = (far / size + 1.).log2();
         let eye = (far / size.min(EASY) + 1.).log2();
         let long = (SETTLES + HARDER * eye) * slower * (1. + 0.07 * dice.bell());
-        let long = long.max(2.3 * far / FASTEST);
         let twice = hard > 3.6 && dice.next() < (hard - 3.) / 4.5;
         let count = match loose > 0. && hard > 1.6 && far > 40. {
             true => 1 + usize::from(twice),
@@ -212,7 +211,7 @@ impl Wrist {
         };
         let shorts: Vec<_> = (0..count).map(|_| dice.within(0.17, 0.24)).collect();
         let spent = shorts.iter().sum::<f32>() - LAP * count as f32;
-        let surge = (long - spent).max(0.6 * long);
+        let surge = (long - spent).max(0.6 * long).max(2.3 * far / FASTEST);
         let mut left = (far, 0.);
         let mut step = left;
         if count > 0 {

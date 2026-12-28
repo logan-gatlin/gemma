@@ -412,13 +412,12 @@ export default (api: Surroundings) => {
     return failures.splice(0);
   }
 
-  async function shutdown() {
-    const start = clocks.wall();
+  async function shutdown(until = clocks.wall() + LAST_GRACE) {
     sync();
     for (const thread of closing) if (thread.run && !thread.run.cancelled) cancel(thread.run);
-    await settle(Infinity, () => !threads.values().some(({ run }) => run));
+    await settle(until - clocks.wall() - GRACE, () => !threads.values().some(({ run }) => run));
     for (const thread of threads.values()) close(thread);
-    await addresses.settled(LAST_GRACE, start);
+    await addresses.settled(until);
     await settle(GRACE, () => !ending.size);
   }
 

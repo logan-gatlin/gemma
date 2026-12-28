@@ -92,7 +92,7 @@ impl Film {
         self.held.sort_by(|a, b| far(a).total_cmp(&far(b)));
         let most = self.held.len().min(self.slots * 3 / 4);
         let free: Vec<_> = self.held.drain(most..).map(|(slot, ..)| slot).collect();
-        self.tell(&json!({ "want": { "at": at, "back": back, "free": free } }));
+        self.tell(&json!({ "want": { "at": at, "back": back, "still": false, "free": free } }));
     }
 
     fn number(&self, slot: usize) -> usize {

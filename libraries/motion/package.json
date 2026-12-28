@@ -22,13 +22,14 @@
   "gemma": {
     "name": "Motion",
     "groups": {
-      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "steps", "tempo"],
+      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "steps", "tempo", "timeline"],
       "Shape": ["curve", "envelope", "oscillator"],
       "Follow": ["history", "tape", "smooth", "spring"],
       "Vary": ["falloff", "noise", "stagger"]
     },
     "nodes": {
       "clock": "./clock.ts",
+      "timeline": "./timeline.ts",
       "frame-rate": "./frame-rate.ts",
       "progress": "./progress.ts",
       "curve": "./curve.ts",

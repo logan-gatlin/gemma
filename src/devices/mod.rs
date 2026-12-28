@@ -7,12 +7,11 @@ mod serial;
 mod tests;
 mod udp;
 
-use crate::bun::program;
+use crate::bun::helper;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    process::Command,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -337,7 +336,7 @@ impl State {
     }
 
     fn report(&mut self, news: News) {
-        let full = self.news.len() >= FULL;
+        let full = self.news.len() >= FULL || news.0.starts_with(lights::OUT);
         let mut old = self.news.iter_mut().rev().filter(|_| full);
         match old.find(|old| old.0 == news.0) {
             Some(old) => *old = news,
@@ -595,7 +594,7 @@ pub fn serial_ports() -> Vec<String> {
 }
 
 fn live(words: &[&str]) -> Result<String, String> {
-    let done = Command::new(program("gemma-live")).args(words).output();
+    let done = helper("gemma-live").args(words).output();
     let done = done.map_err(|_| {
         "Gemma's program for cameras and screens, gemma-live, is missing.".to_owned()
     })?;
@@ -627,6 +626,9 @@ impl Drop for Owner {
     fn drop(&mut self) {
         let mut state = self.shared.state();
         state.closed = true;
+        if self.real {
+            lights::listen(self.id, &self.shared, &mut state);
+        }
         let outs = std::mem::take(&mut state.outs);
         drop(state);
         drop(outs);
@@ -667,6 +669,9 @@ impl Devices {
         let Owner { shared, real, .. } = &*self.0;
         let mut state = shared.state();
         let result = change(&mut state);
+        if *real {
+            lights::listen(self.0.id, shared, &mut state);
+        }
         for (kind, serve) in KINDS {
             let needed = !state.wants(kind).nothing();
             if *real && needed && state.started.insert(serve) {

@@ -13,7 +13,7 @@ use crate::{
     saving::draft,
 };
 use futures::{StreamExt as _, channel::mpsc};
-use gemma::{Connection, Endpoint, Feeds, FrameRate, Graph, Interfaces, Node, NodeGroup, Picture};
+use gemma::{Connection, Endpoint, Exposure, Feeds, Graph, Interfaces, Node, NodeGroup, Picture};
 use gpui::{Context, Task, Window};
 use std::{
     collections::{HashMap, HashSet},
@@ -282,7 +282,7 @@ impl Editor {
         &mut self,
         shot: Arc<Shot<Film>>,
         seconds: f64,
-        fps: FrameRate,
+        exposure: Exposure,
         put: Put,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -295,9 +295,11 @@ impl Editor {
                 root: shot.root.clone(),
                 graph: graph.clone(),
                 from: shot.from.clone(),
-                frames: 0..fps.before(end) as u32,
+                frames: 0..exposure.fps.before(end) as u32,
                 end: Some(end),
-                fps,
+                fps: exposure.fps,
+                shutter: exposure.shutter,
+                looks: Exposure::LOOKS,
                 size: None,
                 taken: put.stamp(&put.path).map_or(Taken::Next, Taken::Swap),
                 file: put.path,
@@ -307,7 +309,7 @@ impl Editor {
             let file = export.file.clone();
             let filmed = (export.root.clone(), export.from.node.clone());
             let export = || Ok(Export::Picture(export));
-            if let Err(error) = this.start_film(filmed, export, seconds, fps, file, cx) {
+            if let Err(error) = this.start_film(filmed, export, seconds, exposure, file, cx) {
                 return this.answer_put(Err(error.into()), window, cx);
             }
             this.answer_put(Ok(()), window, cx);
@@ -357,7 +359,7 @@ impl Editor {
         &mut self,
         id: String,
         seconds: f64,
-        fps: Option<FrameRate>,
+        exposure: Option<Exposure>,
         cx: &mut Context<Self>,
     ) {
         let Some((_, file)) = self.take_for(&id) else {
@@ -387,14 +389,14 @@ impl Editor {
                 graph,
                 id,
                 end: Duration::from_secs_f64(seconds),
-                fps,
+                exposure,
             })
         };
         if let Err(error) = self.start_film(
             filmed,
             export,
             seconds,
-            fps.unwrap_or_else(|| self.film_rate()),
+            exposure.unwrap_or_else(|| self.exposure()),
             file,
             cx,
         ) {
@@ -407,16 +409,16 @@ impl Editor {
         filmed: (PathBuf, String),
         export: impl FnOnce() -> Result<Export, String> + Send + 'static,
         seconds: f64,
-        fps: FrameRate,
+        exposure: Exposure,
         file: PathBuf,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
         let job = Job::start(filmed, export, file, cx)?;
         self.exports.push(job);
         self.show_film(cx);
-        if self.film_length() != seconds || self.film_rate() != fps {
+        if self.film_length() != seconds || self.exposure() != exposure {
             self.record_step("film settings");
-            self.lasting = Some((seconds, fps));
+            self.lasting = Some((seconds, exposure));
             self.save_workspace(cx);
         }
         Ok(())

@@ -9,8 +9,9 @@ use super::{
 use crate::editor::{
     Socket, Tabs,
     controls::Input,
-    hand::{Batch, Grasp, Of, Seat, Side, Spot, alike, drift},
+    hand::{Batch, Grasp, Handle, Of, Seat, Side, Spot, alike, drift},
     motion,
+    surface::Area,
     tabs::{self, Deed},
 };
 use gpui::{App, PathBuilder, PlatformInput};
@@ -27,12 +28,12 @@ const WIDE: f32 = 330.;
 const SAYS: f32 = 270.;
 const ARROW: [(f32, f32); 4] = [(0., 0.), (5.4, 17.), (8.9, 9.9), (16., 6.4)];
 
-type Marks = Vec<(Grasp, Bounds<Pixels>)>;
-
 #[derive(Default)]
 pub(in crate::editor) struct Aimed {
+    pub(in crate::editor) listening: bool,
     card: Option<String>,
-    seats: Rc<RefCell<Marks>>,
+    seats: Rc<RefCell<Vec<Handle>>>,
+    pub(in crate::editor) clipboard: Option<crate::editor::clipboard::Clipboard>,
 }
 
 impl Aimed {
@@ -40,12 +41,23 @@ impl Aimed {
         self.card.as_deref() == Some(card)
     }
 
-    pub fn mark(&self, grasp: Grasp) -> gpui::Canvas<()> {
-        let seats = self.seats.clone();
+    pub fn handles(&self, card: &str) -> Vec<Handle> {
+        match self.is(card) {
+            true => self.seats.borrow().clone(),
+            false => vec![],
+        }
+    }
+
+    pub fn mark(&self, grasp: Grasp, area: Option<&Area>) -> gpui::Canvas<()> {
+        let (seats, area) = (self.seats.clone(), area.cloned());
         let place = move |bounds, _: &mut Window, _: &mut App| {
             let mut seats = seats.borrow_mut();
-            seats.retain(|(own, _)| *own != grasp);
-            seats.push((grasp.clone(), bounds));
+            seats.retain(|own| own.grasp != grasp);
+            seats.push(Handle {
+                grasp: grasp.clone(),
+                bounds,
+                area: area.clone(),
+            });
         };
         canvas(place, |_, (), _, _| {}).absolute().inset_0()
     }
@@ -295,6 +307,7 @@ impl Editor {
     ) {
         self.hands_off(cx);
         self.drop_held(cx);
+        self.worker.finish_setting(false);
         if !keeps {
             self.leave_entry();
         }
@@ -320,16 +333,18 @@ impl Editor {
         self.redraw(cx);
     }
 
+    pub(in crate::editor) fn handles(&self, card: &str) -> Option<Vec<Handle>> {
+        Some(self.aimed.handles(card)).filter(|handles| !handles.is_empty())
+    }
+
     pub(in crate::editor) fn grasp_seat(
         &self,
         card: &str,
         grasp: &Grasp,
     ) -> Option<Bounds<Pixels>> {
-        let seats = self.aimed.seats.borrow();
-        let mut seats = seats.iter().filter(|_| self.aimed.is(card));
-        seats
-            .find(|(own, _)| own == grasp)
-            .map(|(_, bounds)| *bounds)
+        let mut handles = self.aimed.handles(card).into_iter();
+        let own = handles.find(|handle| handle.grasp == *grasp)?;
+        Some(own.bounds)
     }
 }
 
@@ -387,6 +402,14 @@ impl Tabs {
         let shows = self.hand.holder.unwrap_or(next);
         let mut sways = false;
         for at in 0..self.hand.seats.len() {
+            let seat = &mut self.hand.seats[at];
+            let working = self.hand.holder == Some(seat.id) && seat.pointer.on.is_none();
+            let editor = working.then(|| self.front.read(cx));
+            let style = working
+                .then(|| window.cursor_style())
+                .flatten()
+                .unwrap_or(CursorStyle::Arrow);
+            sways |= seat.glove.pose(style, seat.pointer.holds, editor);
             let on = self.hand.seats[at].pointer.on.clone();
             let seen = on.and_then(|on| self.spot(&on, cx));
             let since = self.hand.seats[at].pointer.since;
@@ -409,7 +432,7 @@ impl Tabs {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         let view = window.viewport_size();
-        let out = self.hand.seats.iter().filter(|seat| !seat.pointer.home);
+        let out = self.hand.seats.iter_mut().filter(|seat| !seat.pointer.home);
         let pointers: Vec<_> = out.map(|seat| Self::hand_pointer(seat, view)).collect();
         let mut layers = vec![];
         if self.hand.listed {
@@ -420,14 +443,9 @@ impl Tabs {
         layers
     }
 
-    fn hand_pointer(seat: &Seat, view: gpui::Size<Pixels>) -> AnyElement {
-        let edge = point(view.width, view.height) - pos(24., 24.);
-        let at = seat.pointer.at.clamp(&pos(4., 4.), &edge);
-        let scale = if seat.pointer.holds.is_some() {
-            0.84
-        } else {
-            1.
-        };
+    fn hand_pointer(seat: &mut Seat, view: gpui::Size<Pixels>) -> AnyElement {
+        let edge = point(view.width, view.height);
+        let at = seat.pointer.at.clamp(&Pos::default(), &edge);
         let name = row()
             .h(px(21.))
             .px(px(8.))
@@ -446,11 +464,10 @@ impl Tabs {
         });
         let words = column().items_start().gap(px(6.)).child(name);
         let words = gpui::anchored()
-            .position(at + pos(15., 15.))
+            .position(at + pos(12., 19.))
             .snap_to_window_with_margin(px(8.))
             .child(words.children(says));
-        let tip = div().absolute().left(at.x).top(at.y);
-        let tip = tip.child(arrow(seat.color, scale));
+        let tip = seat.glove.draw(seat.color, at);
         let both = div().absolute().inset_0().child(tip).child(words);
         both.into_any_element()
     }

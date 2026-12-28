@@ -167,7 +167,6 @@ impl Snapshot {
 pub(super) const EDIT_ACTION: &str = "$gemma.edit";
 const FACE_PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 100 });
 const DEVELOPING: Duration = Duration::from_millis(4);
-const ROOM: Duration = Duration::from_millis(8);
 
 enum Submission {
     Discrete,
@@ -188,6 +187,7 @@ pub enum Edit {
     Fit(Box<Fit>),
     Plug(Box<Edit>, Vec<WireSource>),
     Reset(Vec<String>),
+    Revert(String),
     Trash(String),
     Publish(Destination, String),
     Delete(HashSet<String>),
@@ -199,6 +199,12 @@ pub enum Edit {
     Group(Vec<String>, Pos, Vec<super::Socket>),
     Independent(String),
     Ungroup(String),
+    MoveCard {
+        card: String,
+        group: String,
+        into: bool,
+        at: Pos,
+    },
     Rename(String, String),
     AddPort(String),
     RenamePort(Endpoint, String),
@@ -284,6 +290,7 @@ impl Edit {
             Self::Group(..) => "group",
             Self::Independent(_) => "independent",
             Self::Ungroup(_) => "ungroup",
+            Self::MoveCard { .. } => "move between groups",
             Self::Rename(..) => "rename",
             Self::AddPort(_) => "add port",
             Self::RenamePort(..) => "rename port",
@@ -297,7 +304,7 @@ impl Edit {
                 Radio::Wire(_) => "cables",
             },
             Self::Action { event, .. } if event["gesture"] == GO => return None,
-            Self::Set { .. } | Self::Action { .. } => "setting",
+            Self::Set { .. } | Self::Action { .. } | Self::Revert(_) => "setting",
             Self::Publish(Destination::Text(_), _) => "change text",
             Self::Ticks(_) => "change rate",
             Self::Publish(Destination::File { .. }, _) => "change code",
@@ -340,7 +347,53 @@ struct FrameRequest {
     later: Vec<String>,
 }
 
-type Ends = Option<gemma::Interface>;
+type Ends = (Arc<Saved>, Option<gemma::Interface>);
+
+enum Study {
+    Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
+    Ends(Vec<Arc<Saved>>, asynchronous::UnboundedSender<Ends>),
+}
+
+fn study(catalog: Catalog, requests: mpsc::Receiver<Study>) {
+    let Ok(live) = catalog.sources.engine() else {
+        return;
+    };
+    let mut doc = Document::new(live);
+    let kinds = super::stash::Kinds::of(&catalog.entries);
+    let mut scan = None;
+    loop {
+        let request = if scan.is_some() {
+            match requests.try_recv() {
+                Ok(job) => Some(job),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
+        } else {
+            let Ok(job) = requests.recv() else { break };
+            Some(job)
+        };
+        match request {
+            Some(Study::Cast(saved, tell)) => {
+                let cast = Cue::prepare(&saved, &mut doc, &catalog, &kinds)
+                    .and_then(|cue| cue.cast(&mut doc, &catalog));
+                if let Ok(cast) = cast {
+                    let _ = tell.send(Box::new(cast));
+                }
+            }
+            Some(Study::Ends(all, tell)) => scan = Some((all.into_iter(), tell)),
+            None => {
+                let (waiting, tell) = scan.as_mut().unwrap();
+                let Some(saved) = waiting.next().filter(|_| !tell.is_closed()) else {
+                    scan = None;
+                    continue;
+                };
+                let ends = Cue::prepare(&saved, &mut doc, &catalog, &kinds)
+                    .and_then(|cue| cue.ends(&mut doc, &catalog));
+                let _ = tell.unbounded_send((saved, ends.ok()));
+            }
+        }
+    }
+}
 
 enum Job {
     Take(Box<Turn>),
@@ -362,8 +415,7 @@ enum Job {
     Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
-    Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
-    Ends(Vec<Arc<Saved>>, mpsc::Sender<Ends>),
+    Browse(mpsc::Receiver<Study>),
     Check(Target, String, mpsc::Sender<Verdict>),
     Refuses(WireSource, Endpoint, mpsc::Sender<bool>),
     News,
@@ -566,7 +618,7 @@ fn evaluate(
         edit => (edit, vec![]),
     };
     let checked = match &edit {
-        Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
+        Edit::Set { id, .. } | Edit::Action { id, .. } | Edit::Revert(id) => vec![id.clone()],
         Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
         Edit::Reset(ids) => ids.clone(),
         Edit::Fit(fit) => fit.applied().into_iter().map(str::to_owned).collect(),
@@ -667,6 +719,14 @@ fn evaluate(
             .map(|id| edited.added = Some((id, p))),
         Edit::Independent(id) => doc.independent(&id),
         Edit::Ungroup(id) => doc.ungroup(&id),
+        Edit::MoveCard {
+            card,
+            group,
+            into,
+            at,
+        } => doc
+            .move_card(&card, &group, into)
+            .map(|()| edited.placed.push((card, at))),
         Edit::Rename(id, name) => doc.rename(&id, &name),
         Edit::AddPort(end) => doc
             .add_port(&end)
@@ -692,6 +752,10 @@ fn evaluate(
                     .map(|new| edited.placed = new)
             }
             Radio::Wire(id) => doc.wire_channel(&id),
+        },
+        Edit::Revert(_) => match &start {
+            Some(start) => doc.revert(start).map(|changed| edited.checked = changed),
+            None => Ok(()),
         },
         Edit::Set { id, values, .. } => {
             let free = vec![];
@@ -1140,10 +1204,6 @@ fn serve(
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
-    let mut foreseen: Option<(std::vec::IntoIter<Arc<Saved>>, mpsc::Sender<Ends>)> = None;
-    let mut casts: VecDeque<(Arc<Saved>, mpsc::Sender<Box<Cast>>)> = VecDeque::new();
-    let (mut seen, mut staged) = (None, None);
-    let mut ticked = false;
     let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
@@ -1197,8 +1257,6 @@ fn serve(
             && poses.is_empty()
             && checking.is_none()
             && judged.is_ready()
-            && foreseen.is_none()
-            && casts.is_empty()
         {
             tired = false;
             clock.sleep(&mut doc.live);
@@ -1262,40 +1320,8 @@ fn serve(
         let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
         let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
         let wait = room.into_iter().chain(developing).min();
-        let roomy = std::mem::take(&mut ticked) || room.is_none_or(|room| room > ROOM);
         let job = if let Some(job) = later.pop_front() {
             job
-        } else if (foreseen.is_some() || !casts.is_empty()) && roomy {
-            match jobs.try_recv() {
-                Ok(job) => job,
-                Err(mpsc::TryRecvError::Disconnected) => break,
-                Err(mpsc::TryRecvError::Empty) => {
-                    if let Some((saved, _)) = casts.front() {
-                        let cue = Cue::next(&mut staged, saved, &mut doc, &catalog);
-                        if let Some(cue) = cue.transpose() {
-                            let cast = cue.and_then(|cue| cue.cast(&mut doc, &catalog));
-                            if let (Some((_, told)), Ok(cast)) = (casts.pop_front(), cast) {
-                                let _ = told.send(Box::new(cast));
-                            }
-                        }
-                    } else if let Some((all, told)) = &mut foreseen {
-                        let cue = all.as_slice().first().map(|saved| {
-                            Cue::next(&mut seen, saved, &mut doc, &catalog).transpose()
-                        });
-                        let over = cue.is_none_or(|cue| {
-                            cue.is_some_and(|cue| {
-                                let ends = cue.and_then(|cue| cue.ends(&mut doc, &catalog));
-                                all.next();
-                                told.send(ends.ok()).is_err()
-                            })
-                        });
-                        if over {
-                            foreseen = None;
-                        }
-                    }
-                    continue;
-                }
-            }
         } else if let Some(wait) = wait {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
@@ -1308,7 +1334,6 @@ fn serve(
                     } else {
                         Ok(false)
                     };
-                    ticked = due && clock.progress.steps > 0;
                     let changed = result.unwrap_or_else(|e| {
                         clock.fault(e);
                         true
@@ -1335,8 +1360,7 @@ fn serve(
             | Job::Photo(..)
             | Job::Cards(_)
             | Job::Ask(_)
-            | Job::Cast(..)
-            | Job::Ends(..)
+            | Job::Browse(_)
             | Job::Check(..)
             | Job::Refuses(..)
             | Job::News
@@ -1406,12 +1430,10 @@ fn serve(
         } else if let Job::Refuses(wire, end, told) = job {
             let _ = told.send(doc.refuses(wire, end));
             continue;
-        } else if let Job::Cast(saved, cast) = job {
-            casts.push_back((saved, cast));
-            continue;
-        } else if let Job::Ends(all, told) = job {
-            foreseen = Some((all.into_iter(), told));
-            seen = None;
+        } else if let Job::Browse(requests) = job {
+            let catalog = catalog.clone();
+            let thread = thread::Builder::new().name("gemma-library".into());
+            drop(thread.spawn(move || study(catalog, requests)));
             continue;
         } else if let Job::Hold(node) = job {
             if node.is_none() {
@@ -1650,7 +1672,10 @@ fn serve(
                 unreachable!()
             };
             let travel = matches!(edit, Edit::Travel(..));
-            let mut setting = matches!(edit, Edit::Set { .. } | Edit::Action { .. });
+            let mut setting = matches!(
+                edit,
+                Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_)
+            );
             let known = ports(&doc);
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
@@ -1850,6 +1875,7 @@ impl Pace {
 }
 
 pub struct Worker {
+    studies: std::sync::OnceLock<mpsc::Sender<Study>>,
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
     pub(super) windows: Windows,
@@ -1863,6 +1889,7 @@ pub struct Worker {
     passing: bool,
     hand: Option<String>,
     pub(super) unfinished: HashMap<String, Starting>,
+    setting: Option<(String, u64)>,
     popup: Option<Target>,
     needs_layout: bool,
     commanded: Option<bool>,
@@ -2022,6 +2049,7 @@ impl Worker {
         };
         (
             Self {
+                studies: Default::default(),
                 jobs,
                 devices,
                 windows,
@@ -2035,6 +2063,7 @@ impl Worker {
                 passing: false,
                 hand: None,
                 unfinished: HashMap::new(),
+                setting: None,
                 popup: None,
                 needs_layout: true,
                 commanded: None,
@@ -2242,6 +2271,9 @@ impl Worker {
     }
 
     pub fn sleep(&mut self) {
+        if self.retired() {
+            self.studies.take();
+        }
         let idle = self.state == State::Idle && self.pending.is_empty();
         if self.retired() && !self.asleep && idle && !self.windows.play() {
             self.asleep = self.jobs.send(Job::Sleep).is_ok();
@@ -2316,7 +2348,7 @@ impl Worker {
     fn enqueue(&mut self, edit: Edit, drag: bool) {
         if !matches!(
             edit,
-            Edit::Set { .. } | Edit::Action { .. } | Edit::Transport(_)
+            Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) | Edit::Transport(_)
         ) {
             self.lead.end();
         }
@@ -2324,7 +2356,13 @@ impl Worker {
         if self.pending.is_empty() {
             self.idle_frame = None;
         }
-        let step = self.step;
+        let (step, drag) = match (&self.setting, &edit) {
+            (
+                Some((card, step)),
+                Edit::Set { id, .. } | Edit::Action { id, .. } | Edit::Revert(id),
+            ) if id == card => (*step, true),
+            _ => (self.step, drag),
+        };
         self.deeds += u64::from(edit.lasts());
         self.pending.push_back((Stamp { at, step, drag }, edit));
         self.dispatch_controls();
@@ -2333,6 +2371,10 @@ impl Worker {
     pub fn begin_step(&mut self) -> u64 {
         self.step += 1;
         self.step
+    }
+
+    pub(super) const fn deeds(&self) -> u64 {
+        self.deeds
     }
 
     pub const fn step(&self) -> u64 {
@@ -2425,7 +2467,7 @@ impl Worker {
                 self.pending.front(),
                 Some((
                     _,
-                    Edit::Set { .. } | Edit::Action { .. } | Edit::Transport(_)
+                    Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) | Edit::Transport(_)
                 ))
             )
         {
@@ -2525,6 +2567,30 @@ impl Worker {
             .any(|(_, edit)| matches!(edit, Edit::Transport(Command::Overflow)))
     }
 
+    pub(super) fn begin_setting(&mut self, card: &str) {
+        self.begin_drag(card);
+        self.setting = Some((card.to_owned(), self.begin_step()));
+    }
+
+    pub(super) fn setting(&self) -> bool {
+        self.setting.is_some()
+    }
+
+    pub(super) fn finish_setting(&mut self, keep: bool) {
+        let Some((card, _)) = &self.setting else {
+            return;
+        };
+        if !keep {
+            self.queue(Edit::Revert(card.clone()));
+        }
+        self.setting = None;
+        self.begin_step();
+    }
+
+    pub(super) fn confirmed_setting(&self, card: &str) -> bool {
+        self.confirmed(card)
+    }
+
     pub fn begin_drag(&mut self, id: &str) {
         self.unfinished.entry(id.to_owned()).or_default();
     }
@@ -2541,9 +2607,9 @@ impl Worker {
                 || self.pending.iter().any(|(stamp, edit)| {
                     stamp.drag
                         && matches!(edit,
-                    Edit::Set {id: node, ..} | Edit::Action {id: node, ..} if node == id)
+                    Edit::Set {id: node, ..} | Edit::Action {id: node, ..} | Edit::Revert(node) if node == id)
                 });
-            if held == Some(id) || pending {
+            if held == Some(id) || pending || self.setting.as_ref().is_some_and(|(card, _)| card == id) {
                 return true;
             }
             changed |= before.changed(&self.snapshot);
@@ -2816,7 +2882,7 @@ impl Worker {
             && self.needs_layout
             && matches!(
                 self.pending.front(),
-                Some((_, Edit::Set { .. } | Edit::Action { .. }))
+                Some((_, Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_)))
             ) {
             self.layout_job()
         } else if let Some((from, to, copied)) = self.moved.pop_front() {
@@ -2830,7 +2896,7 @@ impl Worker {
         } else if let Some((Stamp { at, step, drag }, edit)) = self.pending.pop_front() {
             self.editing = edit.lasts();
             self.making = match &edit {
-                Edit::Set { id, .. } | Edit::Action { id, .. } => {
+                Edit::Set { id, .. } | Edit::Action { id, .. } | Edit::Revert(id) => {
                     self.unseen.get_or_insert(at);
                     Some(id.clone())
                 }
@@ -2846,7 +2912,7 @@ impl Worker {
                 State::Adding(canvas.map(str::to_owned), kind.into(), saved.cloned(), at)
             });
             self.state = adding.unwrap_or_else(|| match &edit {
-                Edit::Set { .. } | Edit::Action { .. } => State::Validating,
+                Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) => State::Validating,
                 Edit::Publish(..) => State::Publishing,
                 Edit::Package(_) => State::Managing,
                 Edit::Connect(from, to) => State::Connecting(from.clone(), to.clone()),
@@ -2941,15 +3007,27 @@ impl Worker {
         let _ = self.jobs.send(Job::News);
     }
 
+    fn study(&self, job: Study) {
+        if self.retired() {
+            return;
+        }
+        let send = self.studies.get_or_init(|| {
+            let (send, requests) = mpsc::channel();
+            let _ = self.jobs.send(Job::Browse(requests));
+            send
+        });
+        let _ = send.send(job);
+    }
+
     pub fn cast(&self, saved: Arc<Saved>) -> mpsc::Receiver<Box<Cast>> {
         let (cast, answer) = mpsc::channel();
-        let _ = self.jobs.send(Job::Cast(saved, cast));
+        self.study(Study::Cast(saved, cast));
         answer
     }
 
-    pub fn ends(&self, all: Vec<Arc<Saved>>) -> mpsc::Receiver<Ends> {
-        let (told, answer) = mpsc::channel();
-        let _ = self.jobs.send(Job::Ends(all, told));
+    pub fn ends(&self, all: Vec<Arc<Saved>>) -> asynchronous::UnboundedReceiver<Ends> {
+        let (told, answer) = asynchronous::unbounded();
+        self.study(Study::Ends(all, told));
         answer
     }
 
@@ -2980,6 +3058,17 @@ impl Worker {
     }
 
     pub fn receive(&mut self, reply: Reply) -> Result<(), Refusal> {
+        if matches!(
+            &reply,
+            Reply::Ready { .. }
+                | Reply::Ui { .. }
+                | Reply::Edited(Edited {
+                    library: Some(_),
+                    ..
+                })
+        ) {
+            self.studies.take();
+        }
         if self.obsolete(&reply) {
             self.stale_preview = false;
             if matches!(reply, Reply::Layout { .. }) {
@@ -3148,6 +3237,7 @@ impl Worker {
                 let restored = layout.is_some();
                 if let Some((_, controls)) = layout {
                     self.unfinished.clear();
+                    self.setting = None;
                     self.previews = *controls;
                     self.workspace_error = None;
                     self.file.iter_mut().for_each(file::File::restored);

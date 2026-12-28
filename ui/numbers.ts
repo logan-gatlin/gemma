@@ -165,7 +165,11 @@ function numberText(value: number | null, { format, ...options }: Digits & Pick<
 }
 const unitShare = 0.73, unitGap = 3;
 const cellWidth = (ch: string) => ".,: ".includes(ch) ? 0.269 : ch === "e" ? 0.583 : 0.648;
-const numberWidth = (text: string) => Array.from(text).reduce((sum, ch) => sum + cellWidth(ch), 0);
+function numberWidth(text: string) {
+  let width = 0;
+  for (const ch of text) width += cellWidth(ch);
+  return width;
+}
 function fitNumber(text: string, unit: string, size: number, room: number) {
   const most = unit ? (room - unitGap) / (numberWidth(text) + unitShare * instruments.measure(unit)) : room / numberWidth(text);
   return most < size ? Math.max(1, Math.floor(2 * most) / 2) : size;
@@ -174,7 +178,7 @@ function fitNumber(text: string, unit: string, size: number, room: number) {
 function ownName(frame: Motion, key: string) {
   const asked = frame.asked ??= new Map(), times = asked.get(key) ?? 0;
   asked.set(key, times + 1);
-  return times ? key + " " + times : key;
+  return times + ":" + key;
 }
 
 function stays(key: string, value: number, low: number, high: number, lull = 4000) {
@@ -189,19 +193,22 @@ function stays(key: string, value: number, low: number, high: number, lull = 400
 
 const lull = 500, placesOf = (text: string) => text.includes("e") ? 0 : (text.split(".")[1] ?? "").length;
 interface Fitting { readonly format?: string; readonly size?: number; readonly room?: number; readonly least?: number; readonly peers?: Numbers }
+function numberSlot(key: string) {
+  const frame = current().motion;
+  return frame ? ownName(frame, "number:" + key) : key;
+}
 function steady(key: string, value: number | null, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, peers = [], ...options }: Digits & Fitting = {}): Printed & { readonly size: number } {
   const tail = formatNumber(format, value, options).unit;
   const fits = (type: number) => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
   const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
   const frame = current().motion, tracks = frame && (frame.tracks ??= new Map());
-  if (frame) key = ownName(frame, key);
   const track = tracks?.get(key) as Steady | undefined, old = frame && track && frame.now < track.until ? track : null;
   const print = (value: number | null, fixed?: number) => {
     const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed, held: old?.unit });
     return { text, edit, unit, size: fitNumber(text, unit, size, room) };
   };
   const natural = print(value);
-  natural.size = Math.min(natural.size, ...peers.map(peer => print(peer).size));
+  for (const peer of peers) natural.size = Math.min(natural.size, print(peer).size);
   if (!frame || !tracks || !isNumber(value)) return natural;
   const need = placesOf(natural.text), same = old?.unit === natural.unit ? old : null, places = Math.max(need, same?.places ?? 0);
   const shown = places > need ? print(value, places) : { ...natural }, until = track?.value === value ? track.until : frame.now + lull;
@@ -224,7 +231,7 @@ function paintNumber({ draw, width, height }: Pick<Tools, "draw" | "width" | "he
     label, unit, digits = 6, peers, clocks } = options;
   const tag = label ? labelWidth(label) + labelGap : 0, room = whole - tag;
   const own = isNumber(value) && clocks && clock(value);
-  const print = own ? { text: own, unit: "", size: fitNumber(own, "", size, room) } : steady(key, value, { format, unit, digits, size, room, peers }), type = print.size;
+  const print = own ? { text: own, unit: "", size: fitNumber(own, "", size, room) } : steady(numberSlot(key), value, { format, unit, digits, size, room, peers }), type = print.size;
   const small = unitShare * type, tail = print.unit ? unitGap + small * instruments.measure(print.unit) : 0;
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);
   const right = x + tag + spare + wide - tail, baseline = y + 0.364 * type;

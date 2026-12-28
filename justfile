@@ -128,6 +128,9 @@ release:
     echo "$commit" > target/shipped/commit
     bun release/sign.js
 
+elsewhere commit="HEAD":
+    @bash release/elsewhere.sh "$1"
+
 installed:
     #!/usr/bin/env bash
     set -euo pipefail

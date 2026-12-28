@@ -89,8 +89,8 @@ const apart = (format: string) => `fn apart(c: vec4f) -> vec4f {
 const bright = vec3f(0.2126, 0.7152, 0.0722);
 fn shown(l: vec3f) -> vec3f { return select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, 12.92 * l, l <= vec3f(0.0031308)); }
 fn paint(p: vec2u) -> vec3f {
-  let c = apart(textureLoad(source, min(p, textureDimensions(source) - 1u), 0));
-  return saturate(c.a) * shown(saturate(c.rgb));
+  let c = textureLoad(source, min(p, textureDimensions(source) - 1u), 0);
+  return shown(saturate(c.rgb));
 }
 `;
 const tools = {
@@ -191,9 +191,9 @@ async function open() {
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
     side = opened.limits.maxTextureDimension2D;
     longest = Math.min(2 ** 40, opened.limits.maxBufferSize, opened.limits.maxStorageBufferBindingSize) / MB;
-    fits = ownTextures(opened);
-    slots = opened.limits.maxStorageBuffersInFragmentStage === 0 ? opened.limits.maxSampledTexturesPerShaderStage : 0;
     model = adapter.info?.device ?? "";
+    fits = ownTextures(opened, model);
+    slots = opened.limits.maxStorageBuffersInFragmentStage === 0 ? opened.limits.maxSampledTexturesPerShaderStage : 0;
     opened.lost.then(() => {
       if (device !== opened) return;
       device = undefined;
@@ -578,7 +578,7 @@ async function shared(batch: Batch, { buffer, size = 4 }: GPUBufferBinding, most
   return shares;
 }
 
-const toolsOf = (device: GPUDevice) => ({ device, flags, smoothly, blank, full, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, cut, back, tight });
+const toolsOf = (device: GPUDevice) => ({ device, model, flags, smoothly, blank, full, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, cut, back, tight });
 
 async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Kept[]> {
   const { pictures } = client, { GPUBufferUsage: usage } = flags, targets: Item<GPUTexture>[] = [];

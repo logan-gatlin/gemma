@@ -283,7 +283,7 @@ mod tests {
             "scan/mats/a.mtl",
             "scan/skins/b c.png",
             "slides/deep/a.png",
-            "why?.txt",
+            "why%.txt",
             "why%3F.txt",
         ] {
             let path = top.join(file);
@@ -309,7 +309,7 @@ mod tests {
             ("caption", json!(far("one/private.txt")), None),
             ("scan", json!(far("scan/a.obj")), Some(FileRole::Model)),
             ("slides", json!(far("slides/")), Some(FileRole::Folder)),
-            ("why", json!(far("why%3F.txt")), Some(FileRole::File)),
+            ("why", json!(far("why%25.txt")), Some(FileRole::File)),
             ("percent", json!(far("why%253F.txt")), Some(FileRole::File)),
             (
                 "target",
@@ -370,7 +370,7 @@ mod tests {
             far("one/private.txt"),
             "files/a.obj",
             "files/slides/",
-            "files/why%3F.txt",
+            "files/why%25.txt",
             "files/why%253F.txt",
             "report%3Fappend",
             "gone.png",
@@ -398,8 +398,8 @@ mod tests {
             "files/mats/a.mtl",
             "files/skins/b c.png",
             "files/slides/deep/a.png",
+            "files/why%.txt",
             "files/why%3F.txt",
-            "files/why?.txt",
             "in.png",
             "nodes/.keep",
             "nodes/a.js",

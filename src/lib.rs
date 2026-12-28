@@ -14,7 +14,7 @@ pub use gemma_shared::profiler;
 pub mod project;
 pub use project::{Project, SHIPPED, libraries};
 mod rate;
-pub use rate::FrameRate;
+pub use rate::{Exposure, FrameRate};
 mod runtime;
 mod scripts;
 mod shapes;
@@ -23,8 +23,8 @@ pub mod words;
 #[cfg(not(target_family = "wasm"))]
 pub use bun::script;
 pub use bun::{
-    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, program,
-    rehearse, stay,
+    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, helper,
+    program, rehearse, stay,
 };
 
 pub fn left() {
@@ -38,9 +38,9 @@ pub use graph::{
     Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
 };
 pub use runtime::{
-    AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory,
-    Kept, LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict,
-    ui_metrics,
+    Aimed, AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds,
+    Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress, Pull,
+    Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

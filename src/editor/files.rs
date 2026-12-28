@@ -52,7 +52,7 @@ impl From<io::Error> for Failure {
 pub(super) enum Ware {
     Project,
     Picture(Arc<Shot<Photo>>),
-    Film(Arc<Shot<Film>>, f64, gemma::FrameRate),
+    Film(Arc<Shot<Film>>, f64, gemma::Exposure),
     Program(Arc<Parcel>, BTreeSet<String>),
     Page(Arc<Web>),
 }
@@ -1621,6 +1621,7 @@ mod tests {
         desk.set(3);
         desk.settle().await;
         write(&aside, 50);
+        protect(&active, false);
         fs::rename(&aside, &active).unwrap();
         desk.until(|desk| desk.worker.clashes()).await;
         desk.rest().await;

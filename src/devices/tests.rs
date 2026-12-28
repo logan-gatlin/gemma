@@ -357,7 +357,8 @@ fn a_serial_line_carries_bytes_both_ways() {
     use std::io::{Read, Write};
     let (mut far, near) = TTYPort::pair().unwrap();
     far.set_timeout(crate::patience::LONG).unwrap();
-    let address = format!("serial:{}?9600", near.name().unwrap());
+    let speed = if cfg!(target_os = "macos") { 0 } else { 9600 };
+    let address = format!("serial:{}?{speed}", near.name().unwrap());
     drop(near);
     let devices = Devices::new(true);
     let hears = |news: &dyn Fn(&News) -> bool| {

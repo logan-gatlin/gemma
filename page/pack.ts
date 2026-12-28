@@ -2,7 +2,7 @@ import { deserialize } from "bun:jsc";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, normalize, parse as parsePath, relative, resolve, sep } from "node:path";
 import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
@@ -52,14 +52,15 @@ const toolkit = new Set<string>(), emitted = new Set<string>();
 const folders: (readonly [name: string, folder: string])[] = [["/gemma/", libraries], ...Array.from(foreign, (folder, i) => [`/project/${i}/`, folder] as const)];
 const placed = (file: string) => folders.flatMap(([name, folder]) => {
   const inner = relative(folder, file);
-  return inner.startsWith("..") ? [] : [name + inner.replaceAll("\\", "/")];
+  return isAbsolute(inner) || inner === ".." || inner.startsWith(".." + sep) ? [] : [name + inner.replaceAll("\\", "/")];
 })[0] ?? "/other/" + hashed(file) + "/" + basename(file);
+const moduleUrl = (file: string) => "file://" + file.split("/").map(encodeURIComponent).join("/");
 const found = (url: string) => {
   const [name, folder] = folders.find(([name]) => url.startsWith(name)) ?? [];
   return name && folder && join(folder, url.slice(name.length));
 };
 
-const partsIn = (path: string) => path.split(sep).filter(Boolean), hidden: string[] = [];
+const partsIn = (path: string) => path.slice(parsePath(path).root.length).split(sep).filter(Boolean), hidden: string[] = [];
 function hides(folder: string) {
   if (!hidden.includes(folder)) hidden.push(folder);
   return `/folder-${hidden.indexOf(folder) + 1}${"/-".repeat(partsIn(folder).length)}`;
@@ -67,12 +68,12 @@ function hides(folder: string) {
 const shownIn = (text: string) => text.replace(/\/folder-(\d+)((?:\/-)*)/g, (_, number: string, ups: string) => {
   const folder = hidden[Number(number) - 1];
   if (!folder) return _;
-  return (folder.startsWith(sep) ? sep : "") + partsIn(folder).slice(0, ups.length / 2).join(sep);
+  return parsePath(folder).root + partsIn(folder).slice(0, ups.length / 2).join(sep);
 });
 function masked(address: string, root: string, folder: boolean) {
   if (!address) return address;
   const path = fileName(address);
-  if (!isAbsolute(path) && !path.startsWith("../")) return address;
+  if (!isAbsolute(path) && !path.startsWith("../") && !path.startsWith(".." + sep)) return address;
   const full = resolve(root, path);
   return folder ? fileAddress(hides(full), path.endsWith("/")) : fileAddress(hides(dirname(full)) + "/" + basename(full));
 }
@@ -92,7 +93,7 @@ const readied = (core?: boolean, flat?: boolean): Bun.BunPlugin => ({
     steer(build, () => ({ libraries, linked: link }));
     build.onLoad({ filter: /./, namespace: "made" }, () => ({ loader: "js", contents: `export { globals, create } from "node:webgpu";` }));
     build.onLoad({ filter: script }, ({ path }) => {
-      if (path === first) return;
+      if (normalize(path) === first) return;
       let text = readFileSync(path, "utf8");
       if (text.includes("gemma.connect")) {
         const urls = text.matchAll(/\bnew\s+URL\s*\(\s*(["'`])(\.[^"'\r\n`]+\.[cm]?[jt]s)\1\s*,\s*import\.meta\.url\s*,?\s*\)/g);
@@ -110,7 +111,7 @@ const readied = (core?: boolean, flat?: boolean): Bun.BunPlugin => ({
       }
       if (!shipped(path) && !core && /\bgp\b|@gemma\/ui|gemma\.ui/.test(text)) toolkit.add(path);
       if (text.includes("meta") || text.includes("__dirname") || text.includes("__filename")) {
-        const file = placed(path), name = quoted(file), dir = quoted(dirname(file)), url = quoted("file://" + file.split("/").map(encodeURIComponent).join("/"));
+        const file = placed(path), name = quoted(file), dir = quoted(dirname(file)), url = quoted(moduleUrl(file));
         const define = { "import.meta.url": url, "import.meta.path": name, "import.meta.filename": name, "import.meta.dir": dir, "import.meta.dirname": dir, __filename: name, __dirname: dir };
         text = new Bun.Transpiler({ loader, target: "browser", define }).transformSync(text);
       }
@@ -156,7 +157,7 @@ function helpersOf(scenes: readonly Task[]) {
   for (const path of active) {
     for (const next of linked(path)) active.add(next);
     if (!emitted.has(path)) continue;
-    for (const file of workers.get(path) ?? []) helpers.set(new URL(file, "file://" + placed(path)).pathname, resolve(dirname(path), file));
+    for (const file of workers.get(path) ?? []) helpers.set(new URL(file, moduleUrl(placed(path))).pathname, resolve(dirname(path), file));
   }
   return helpers;
 }

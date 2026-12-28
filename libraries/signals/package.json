@@ -18,7 +18,7 @@
   "gemma": {
     "name": "Signals",
     "groups": {
-      "Notice": ["changed", "counter", "rising-edge", "switch"],
+      "Notice": ["changed", "counter", "cue-list", "rising-edge", "switch"],
       "Remember": ["delay", "hold", "previous", "sample"],
       "Channels": ["transmitter", "receiver"]
     },
@@ -27,6 +27,7 @@
       "changed": "./changed.ts",
       "rising-edge": "./rising-edge.ts",
       "counter": "./counter.ts",
+      "cue-list": "./cue-list.ts",
       "delay": "./delay.ts",
       "hold": "./hold.ts",
       "previous": "./previous.ts",

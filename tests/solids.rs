@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
     let mut nodes = json!({"n":{"kind":kind,"settings":config}});

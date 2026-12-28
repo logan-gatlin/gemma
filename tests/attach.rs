@@ -4,7 +4,7 @@ use gemma::{Engine, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const ROOT: &str = env!("GEMMA_TEST_ROOT");
 type Vec3 = [f64; 3];
 
 fn vec3(value: &Value) -> Vec3 {

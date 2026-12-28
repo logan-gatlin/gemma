@@ -10,7 +10,7 @@ use std::{
     fs,
     io::Read as _,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         Arc,
         mpsc::{Receiver, TryRecvError, sync_channel},
@@ -213,7 +213,7 @@ pub struct Reel {
 }
 
 fn roll(film: &Path, size: Extent, from: f64, tell: impl Fn((f64, Vec<u8>)) -> bool) -> Option<()> {
-    let mut child = Command::new(gemma::program("gemma-film"))
+    let mut child = gemma::helper("gemma-film")
         .arg("strip")
         .arg(film)
         .args([size.0.to_string(), size.1.to_string(), from.to_string()])

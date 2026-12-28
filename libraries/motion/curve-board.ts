@@ -8,21 +8,22 @@ const place = ([at, value]: Vector2): Vector2 => [left + time * at, zero - unit 
 const lcd = "#c3d1a5", frame = "#303b3d", ink = "#182f2c", soft = "#526656";
 
 export interface Shown {
-  readonly keys: curve.Keys; readonly selected: number; readonly stretch: number;
+  readonly keys: curve.Keys; readonly frames: number; readonly selected: number; readonly stretch: number;
   readonly progress: number | null | undefined; readonly value: number | null | undefined;
 }
 
-function pulled(keys: curve.Keys, index: number): Sets {
+function pulled(keys: curve.Keys, index: number, frames: number): Sets {
   const { at, value } = keys[index];
-  return { keys: ({ dx, dy }) => curve.move(keys, index, [moved(at, dx, 1 / time), moved(value, -dy, 1 / unit, { stops: [0, 1] })]), selected: index };
+  return { keys: ({ dx, dy }) => curve.move(keys, index, [dx ? curve.snap(keys, index, at + dx / time, frames) : at, moved(value, -dy, 1 / unit, { stops: [0, 1] })], frames), selected: index };
 }
 
-function added(keys: curve.Keys): Sets {
-  const start = ({ from }: Pull) => curve.insert(keys, Math.round(1000 * (from.x - left) / time) / 1000);
+function added(keys: curve.Keys, frames: number): Sets {
+  const scale = frames || 1000;
+  const start = ({ from }: Pull) => curve.insert(keys, Math.max(0, Math.min(1, Math.round(scale * (from.x - left) / time) / scale)));
   return {
     keys(pull) {
       const { keys, index } = start(pull);
-      return index === null ? undefined : (pulled(keys, index).keys as (pull: Pull) => unknown)(pull);
+      return index === null ? undefined : (pulled(keys, index, frames).keys as (pull: Pull) => unknown)(pull);
     },
     selected: pull => start(pull).index ?? undefined,
   };
@@ -42,15 +43,16 @@ function arms({ keys, selected, stretch }: Shown) {
     });
 }
 
-function sheet(p: Pen) {
+function sheet(p: Pen, frames: number) {
   p.rect(0, 0, width, height, { fill: frame, radius: 7 });
   p.rect(rim - 1, rim - 1, width - 2 * rim + 2, height - rim - 7, "#1b2525");
   p.rect(rim, rim, width - 2 * rim, top - rim, ["#90a07f", lcd]);
   p.rect(rim, top - 1, width - 2 * rim, bottom - top + 1, lcd);
   p.path([[rim, top], [width - rim, top]], { stroke: ink });
   let grid = "", ticks = "";
-  for (let i = 0; i <= 20; i++) {
-    const x = left + time * i / 20, r = i % 5 ? 2 : 4;
+  const count = frames || 20, step = Math.max(1, Math.ceil(count / 40));
+  for (let i = 0; i <= count; i += step) {
+    const x = left + time * i / count, r = i % (5 * step) ? 2 : 4;
     for (let j = -5; j <= 15; j++) grid += `M${gp.point([x, zero - unit * j / 10])}h0.4`;
     ticks += `M${gp.point([x, zero - r])}v${2 * r}`;
   }
@@ -59,19 +61,23 @@ function sheet(p: Pen) {
   p.path(ticks, { stroke: soft });
   p.path(`M${left} ${top + 2}V${bottom - 1}M${edge} ${zero}H${width - edge}`, { stroke: "#415948", width: 1.2 });
   p.path(`M${left} ${zero - unit}H${width - left}V${zero}`, { stroke: "#60735d88" });
-  for (const [text, x, y] of [["0", 12, zero - 10], ["1", 12, zero - unit - 10], ["1", width - 12, zero + 12]] as const) p.show(text, x, y, undefined, undefined, { size: 11 });
+  for (const [text, x, y] of [["0", 12, zero - 10], ["1", 12, zero - unit - 10], [frames ? "" : "1", width - 12, zero + 12]] as const) p.show(text, x, y, undefined, undefined, { size: 11 });
 }
 
 export function board(p: Pen, shown: Shown) {
   const { keys, selected, stretch, progress, value } = shown, pins = keys.map(({ at, value }) => place([at, value])), handles = arms(shown);
   const figure = { size: 16, align: "end", color: ink } as const, middle = width / 2, tip = middle + 6;
-  sheet(p);
-  p.show(progress, 14, 8, middle - 33, 26, figure);
+  sheet(p, shown.frames);
+  if (shown.frames) {
+    const step = Math.ceil(shown.frames / 6);
+    for (let f = 0; f <= shown.frames; f += step) p.show(String(f), left + f * time / shown.frames, 216, undefined, undefined, { size: 11, color: soft });
+  }
+  p.show(progress != null && shown.frames ? Math.round(progress * shown.frames * 100) / 100 : progress, 14, 8, middle - 33, 26, figure);
   p.path(`M${tip - 12} 21h12m-5 -5l5 5l-5 5`, { stroke: ink, width: 1.5 });
   p.show(value, middle + 19, 8, middle - 33, 26, figure);
 
   for (const { from, to } of handles) p.path([from, to], { stroke: "#53695a", width: 1.4 });
-  const line = (way: string, chosen = false) => p.path(way, { stroke: ink, width: chosen ? 3.8 : 1.6, cursor: "DragCopy", onDrag: added(keys) });
+  const line = (way: string, chosen = false) => p.path(way, { stroke: ink, width: chosen ? 3.8 : 1.6, cursor: "DragCopy", onDrag: added(keys, shown.frames) });
   line(gp.trail([[edge, pins[0][1]], pins[0]]));
   line(gp.trail([pins[pins.length - 1], [width - edge, pins[pins.length - 1][1]]]));
   keys.slice(1).forEach((_, i) => {
@@ -88,7 +94,7 @@ export function board(p: Pen, shown: Shown) {
   pins.forEach(([x, y], i) => {
     if (i === selected) p.circle(x, y, 9, { fill: lcd, stroke: ink, width: 2 });
     p.circle(x, y, 5.7, { fill: ink, stroke: lcd });
-    p.circle(x, y, 11, { cursor: "grab", onDrag: pulled(keys, i), onRightPress: without(keys, i, selected) });
+    p.circle(x, y, 11, { cursor: "grab", onDrag: pulled(keys, i, shown.frames), onRightPress: without(keys, i, selected) });
   });
 
   if (progress == null) return;
@@ -98,10 +104,10 @@ export function board(p: Pen, shown: Shown) {
 }
 
 const cross = 108, arm = 17, ways = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
-export function keypad(p: Pen, { keys, selected, stretch }: Shown) {
+export function keypad(p: Pen, { keys, selected, stretch, frames }: Shown) {
   const high = (cross - 12) / 2, x = width - cross / 2, y = 44 + cross / 2, { at, value } = keys[selected];
   p.show(curve.formOf(keys, stretch), 0, 0, width, 34, { type: choice(...curve.forms), onPress: { keys: ({ value }) => curve.reshape(keys, stretch, value) } });
-  const [a, b] = keys.slice(stretch), next = curve.insert(keys, Math.round((a.at + b.at) * 500) / 1000);
+  const [a, b] = keys.slice(stretch), scale = frames || 1000, next = curve.insert(keys, Math.round((a.at + b.at) * scale / 2) / scale);
   p.show("Add point", 0, 44, width - cross - 12, high, { fill: "key", onPress: next.index !== null && { keys: next.keys, selected: next.index } });
   p.show("Remove point", 0, 44 + high + 12, width - cross - 12, high, { fill: "key", onPress: keys.length > 2 && without(keys, selected, selected) });
   p.circle(x, y, cross / 2, "hole");
@@ -109,8 +115,33 @@ export function keypad(p: Pen, { keys, selected, stretch }: Shown) {
   p.path(gp.trail(ways.flatMap(way => [[arm, -arm], [48, -arm], [48, arm]].map(([along, side]) => turned(way)(along, side))), true), { fill: "handle", lift: 2 });
   p.circle(x, y, 11, ["#1a2023", "#4a555a"]);
   for (const way of ways) {
-    const [dx, dy] = way, point = turned(way), moves = curve.nudge(keys, selected, { dx, dy })[selected], free = moves.at !== at || moves.value !== value;
+    const [dx, dy] = way, point = turned(way), moves = curve.nudge(keys, selected, { dx, dy }, frames)[selected], free = moves.at !== at || moves.value !== value;
     p.path([point(41, 0), point(30, 7), point(30, -7), point(41, 0)], { fill: free ? "#f6eedb" : "#7b868a" });
-    p.path(gp.trail([point(0, 0), point(arm, -arm), point(48, -arm), point(48, arm), point(arm, arm)], true), { fill: "#ffffff00", onPress: free && { keys: ({ shift }) => curve.nudge(keys, selected, { dx, dy }, shift ? 0.001 : 0.01) } });
+    p.path(gp.trail([point(0, 0), point(arm, -arm), point(48, -arm), point(48, arm), point(arm, arm)], true), { fill: "#ffffff00", onPress: free && { keys: ({ shift }) => curve.nudge(keys, selected, { dx, dy }, frames, shift ? 0.001 : 0.01) } });
   }
+}
+
+export function speedometer(p: Pen, { keys, stretch, frames, progress }: Shown) {
+  const color = "#a13d26", mid = 57, factor = frames || 1;
+  const lines = keys.slice(1).map(({ at }, i) => {
+    const start = keys[i].at, length = at - start, steps = Math.ceil(time * length);
+    return Array.from({ length: steps + 1 }, (_, k) => [start + length * k / steps, curve.velocity(keys, i, k / steps) / factor] as const);
+  });
+  let peak = 0;
+  for (const line of lines) for (const [, speed] of line) if (Math.abs(speed) < 1e8) peak = Math.max(peak, Math.abs(speed));
+  peak ||= 1;
+  p.rect(0, 0, width, 114, { fill: frame, radius: 7 });
+  p.rect(rim, rim, width - 2 * rim, 114 - 2 * rim, lcd);
+  p.path(`M${left} 10V104M${left - 8} ${mid}H${width - left + 8}`, { stroke: soft });
+  p.show("0", 16, mid, undefined, undefined, { color: soft, size: 11 });
+  for (const { at } of keys) p.path(`M${left + time * at} 11V103`, { stroke: "#536c5b55" });
+  for (const sign of [-1, 1]) {
+    const y = mid - sign * 43 - 7;
+    p.show(String(Number((sign * peak).toPrecision(3))), 10, y, 54, 14, { color: soft, size: 10, align: "start" });
+  }
+  lines.forEach((line, i) => {
+    const points = line.map(([at, v]): Vector2 => [left + time * at, mid - 43 * Math.max(-1, Math.min(1, v / peak))]);
+    p.path(points, { stroke: color, width: i === stretch ? 2.8 : 1.5 });
+  });
+  if (progress != null && progress >= 0 && progress <= 1) p.path(`M${left + time * progress} 10V104`, { stroke: ink });
 }

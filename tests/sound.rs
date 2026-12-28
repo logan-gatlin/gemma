@@ -241,7 +241,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
     let mut engine = engine(folder.path());
     let source = source.replace(
         "LEVELS",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/sound/analysis.ts"),
+        concat!(env!("GEMMA_TEST_ROOT"), "/libraries/sound/analysis.ts"),
     );
     engine.register_at("levels", &source, None).unwrap();
     let mut live = engine
@@ -304,7 +304,7 @@ fn a_beat_is_found_held_through_a_break_and_not_heard_in_noise() {
     let mut engine = engine(folder.path());
     let source = source.replace(
         "PULSE",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/sound/pulse.ts"),
+        concat!(env!("GEMMA_TEST_ROOT"), "/libraries/sound/pulse.ts"),
     );
     engine.register_at("beat", &source, None).unwrap();
     let project = graph(json!({"beat": {"kind": "beat"}}));
@@ -981,4 +981,35 @@ fn a_waiting_group_publishes_its_samples_only_once_and_keeps_the_next_ones() {
     assert_eq!(audio[0].samples, vec![[2.; 2]; 1920]);
     play(&mut live, 50);
     assert!(live.audio().0.is_empty());
+}
+
+#[test]
+fn standby_checks_the_whole_block_and_starts_on_its_first_sample() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    wave(&folder.path().join("cue.wav"), 48_000, |i| [count(i)]);
+    let mut engine = engine(folder.path());
+    let source = r#"import player from 'NODE';
+        export default {
+            ...player,
+            outputs: { ...player.outputs, first: number(), end: number() },
+            execute(given, last) {
+                const play = performance.now() > 0;
+                const result = player.execute({ ...given, play, time: 1/3 }, { ...last, play: last.playing });
+                const samples = result.sound?.samples;
+                return { ...result, playing: play, first: samples?.[0], end: samples?.at(-1) };
+            }
+        }"#;
+    engine
+        .register_at("player", &source.replace("NODE", &node_path("sound")), None)
+        .unwrap();
+    let g = graph(json!({"cue":{"kind":"player","settings":{"file":"cue.wav"}}}));
+    let mut plan = engine.compile(&g).unwrap();
+    let silent = plan.run_frame(0, g.ticks).unwrap();
+    assert_eq!(silent["cue"]["ready"], true);
+    assert_eq!(silent["cue"]["first"], 0);
+    let play = plan.run_frame(1, g.ticks).unwrap();
+    let heard = &play["cue"];
+    assert_eq!(heard["ready"], true);
+    assert_eq!(heard["first"], count(16_000));
+    assert_eq!(heard["end"], count(16_000 + 48_000 / g.ticks - 1));
 }

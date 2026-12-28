@@ -184,7 +184,7 @@ const NARROW: &str = "
     texture.destroy = function () { large.delete(this); destroy.call(this); };";
 const DOOR: &str = "
     const name = Symbol.for('gemma.connect'), connect = globalThis[name];
-    globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? 'file://DIR/worker.js' : url);";
+    globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? new URL('./worker.js', import.meta.url) : url);";
 const PHOTO: &str = "export default {
     outputs: { image: texture() },
     execute: () => ({ image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }),
@@ -391,7 +391,7 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
         ("crowd", CROWD),
         ("empty", EMPTY),
     ] {
-        let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+        let source = source.replace("ROOT", env!("GEMMA_TEST_ROOT"));
         engine.register(kind, source).await.unwrap();
     }
     for kind in kinds {
@@ -525,7 +525,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = KINDS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = KINDS.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("kinds", source).await.unwrap();
     let nodes = graph(json!({"kinds":{"kind":"kinds"}}));
     let values = engine.compile(&nodes).unwrap().run().unwrap();
@@ -589,7 +589,7 @@ async fn light_comes_off_the_card_and_goes_back_unchanged() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = THERE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = THERE.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("there", source).await.unwrap();
     let nodes = graph(json!({"there": {"kind": "there"}}));
     let results = engine.compile(&nodes).unwrap().run().unwrap();
@@ -604,7 +604,7 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
         return;
     };
     let source = LINE
-        .replace("ROOT", env!("CARGO_MANIFEST_DIR"))
+        .replace("ROOT", env!("GEMMA_TEST_ROOT"))
         .replace("BLUR", &node_path("blur"));
     engine.register("line", source).await.unwrap();
     let nodes = graph(json!({"line":{"kind":"line"}}));
@@ -624,7 +624,7 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = BLURS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = BLURS.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("blurs", source).await.unwrap();
     let nodes = graph(json!({"blurs":{"kind":"blurs"}}));
     let mut live = engine.live(&nodes).unwrap();
@@ -842,9 +842,10 @@ struct Narrow {
 impl Narrow {
     async fn new(turns: &[(&str, &str, u32)]) -> Self {
         let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path().to_str().unwrap().replace('\\', "/");
         let whole = |text: &str| {
-            text.replace("ROOT", env!("CARGO_MANIFEST_DIR"))
-                .replace("DIR", folder.path().to_str().unwrap())
+            text.replace("ROOT", env!("GEMMA_TEST_ROOT"))
+                .replace("DIR", &dir)
         };
         let worker = "import './narrow.js'; import 'ROOT/libraries/graphics/pass-worker.ts';";
         for (name, text) in [("narrow", NARROW), ("door", DOOR), ("worker", worker)] {
@@ -929,7 +930,7 @@ async fn a_picture_of_an_open_kind_is_made_once_and_only_for_a_look() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let open = OPEN.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let open = OPEN.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("open", open).await.unwrap();
     engine.register("tally", TALLY).await.unwrap();
     let kinds = ["rgba8", "r8", "rgba16f", "r32f", "rg32f"];
@@ -956,7 +957,7 @@ async fn a_picture_made_of_one_that_asks_for_the_time_moves() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = MOVING.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = MOVING.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("moving", source).await.unwrap();
     let nodes = graph(json!({"moving":{"kind":"moving"}}));
     let mut plan = engine.compile(&nodes).unwrap();
@@ -972,7 +973,7 @@ async fn the_waiting_count_falls_by_one_live_and_is_zero_in_exports() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let heap = HEAP.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let heap = HEAP.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("heap", heap).await.unwrap();
     let nodes = graph(json!({"heap":{"kind":"heap"}}));
     let export = engine.compile(&nodes).unwrap().run().unwrap();
@@ -996,7 +997,7 @@ async fn a_large_picture_is_on_the_card_once_and_comes_back_when_it_is_needed_ag
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let large = LARGE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let large = LARGE.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("large", large).await.unwrap();
     let nodes = graph(json!({"large":{"kind":"large"}}));
     let made = engine.compile(&nodes).unwrap().run().unwrap();
@@ -1009,7 +1010,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = VIEW.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = VIEW.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("twin", source).await.unwrap();
     let painted = |kind: &str, color: Value, swaps: bool| {
         let nodes = json!({
@@ -1063,7 +1064,7 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
             outputs: { image: texture() },
             execute: () => pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() }),
         };";
-    let drift = drift.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let drift = drift.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("drift", drift).await.unwrap();
     let nodes = graph(json!({"drift":{"kind":"drift"}}));
     let mut live = engine.live(&nodes).unwrap();

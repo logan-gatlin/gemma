@@ -4,6 +4,8 @@ import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
 import { around, clip, fitBoard, glass, gripLook, hairline, picture, plot, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
+import { dash as dashedPath, tapered } from "./stroke.ts";
+import { practice } from "./rail.ts";
 import { ellipse } from "./outlines.ts";
 import { band, grabbed, handlesSetting, ramp, boundedColor, opaque, stopsPort, tint, type Listed } from "./stops.ts";
 
@@ -16,7 +18,7 @@ interface Brush {
   readonly cap: typeof caps[number]; readonly join: typeof joins[number];
 }
 interface Inks {
-  readonly fill: readonly (Color | null | undefined)[]; readonly stroke: Color | null; readonly thickness: number | null; readonly dash: Vector2 | null; readonly dashOffset?: number | null;
+  readonly fill: readonly (Color | null | undefined)[]; readonly stroke: Color | null; readonly thickness: number | null; readonly taper: number | null; readonly dash: Vector2 | null; readonly dashOffset?: number | null;
 }
 const lineOf = ({ gradient }: Pick<Brush, "gradient">) => gradient === "Linear" ? "linear" : "radial";
 
@@ -31,15 +33,20 @@ function rod(config: Pick<Brush, "gradient" | "linear" | "radial">, path: Path) 
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
-function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[], title?: string) {
+function painted(path: Path, config: Brush, { fill, stroke, thickness, taper, dash, dashOffset: offset }: Inks, names: readonly string[], title?: string) {
   const layer: { -readonly [K in keyof Sketch]: Sketch[K] } = { path }, colors = fill.filter(color => color != null).map(boundedColor);
   if (colors.length > 1 && closed(path)) {
     const line = rod(config, path), shade = ramp(fill, names, config.handles, config.stops, { title });
     if (line && shade) layer.fill = { gradient: config.gradient, from: line.from, to: line.to, stops: shade.colors.map((color, i) => [shade.stops[i], ...color]) };
   } else if (colors.length && closed(path)) layer.fill = colors[0];
-  if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) layer.stroke = {
-    paint: boundedColor(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
-  };
+  if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) {
+    const pen = { paint: boundedColor(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join };
+    if (taper && taper > 0 && (pen.dash.length || path.contours.some(c => !c.closed))) {
+      const line = dashedPath(path, pen.dash, offset);
+      return drawings.from([layer.fill ? layer : null, { path: tapered(line, pen, taper), fill: pen.paint }]);
+    }
+    layer.stroke = pen;
+  }
   return drawings.from([layer]);
 }
 
@@ -92,7 +99,7 @@ function shapeOf(path: Path | null) {
 export default node({
   name: "Paint",
   description: "Fill and stroke a path",
-  tags: ["fill", "stroke", "outline", "gradient", "color", "brush", "line", "dash", "dots", "width", "cap", "join", "style", "shape"],
+  tags: ["fill", "stroke", "outline", "taper", "gradient", "color", "brush", "line", "dash", "dots", "width", "cap", "join", "style", "shape"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M15.6 2.4 9.6 8.4" stroke="#ffd27a" stroke-width="2.2"/>
@@ -115,6 +122,7 @@ export default node({
       ...blends && { stops: stopsPort },
       stroke: input(color(), rgba(0, 0, 0), "The color of the outline."),
       thickness: input(number({ min: 0 }), 8, "How thick the outline is."),
+      taper: input(number({ min: 0, max: 0.5, unit: "%" }), 0, "How much of each end of an open line or dash narrows to a point."),
       dash: input(vector(2, { min: 0 }), [0, 0], "How long the dashes and the gaps between them are."),
       ...(typeOf("dash") !== undefined || Array.isArray(dash) && dash[1] > 0) && { dashOffset: input(number({ step: 5 }), 0, "How far the dashes are pushed along the outline.") },
     };
@@ -125,10 +133,10 @@ export default node({
     return path && { drawing: painted(dense(path), given, { ...given, fill: Object.values(fill) }, Object.keys(fill), "Fill") };
   },
   display(given, last) {
-    const { fill, square } = given, preview = !typeOf("path") && given.path === null, path = preview ? example : dense(given.path);
+    const { fill, square } = given, preview = !typeOf("path") && given.path === null, path = preview ? given.taper ? practice : example : dense(given.path);
     const names = Object.keys(fill), values = Object.values(fill), open = !!path && !closed(path);
     const size = fitBoard(sheet, path && boxOf(path), square), at = view(size);
-    const result = preview ? painted(example, given, { ...given, fill: values, dashOffset: given.dashOffset ?? undefined }, names) : dense(last.drawing ?? null);
+    const result = preview && path ? painted(path, given, { ...given, fill: values, dashOffset: given.dashOffset ?? undefined }, names) : dense(last.drawing ?? null);
     const blends = values.length > 1, shade = !open && ramp(values, names, given.handles, given.stops), line = lineOf(given);
     const face = plot({ ...size, sheet: glass, picture: result && picture([result], sheet, at) }, p => {
       if (!path) return void p.show(null, 0, 0, sheet.width, sheet.height, { color: "#ffffff" });
@@ -147,7 +155,8 @@ export default node({
           else p.show(null, 8, 0, sample.width - 16, 28, { align: "end" });
         }).ports({ input: "stops" }),
         field("stroke"),
-        field("thickness", { step: 1 }), field("dash", { names: ["Length", "Gap"], step: 1 }),
+        field("thickness", { step: 1 }), field("taper", { step: 0.01 }),
+        field("dash", { names: ["Length", "Gap"], step: 1 }),
         dashed && field("dashOffset"),
       ),
       column(

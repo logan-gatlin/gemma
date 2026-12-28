@@ -1,7 +1,7 @@
 use super::{
-    play::{pushed, same},
+    grasp::{pushed, same},
     scene::{Facts, changes},
-    step::{Deed, Fact, Menu, Spot, told},
+    step::{Deed, Fact, Menu, Spot, told, whole},
 };
 use crate::editor::{Editor, history::Way, tabs::Tabs};
 use gemma::words;
@@ -21,7 +21,8 @@ const WRITES: Duration = Duration::from_secs(2);
 pub enum Sign {
     Placed(HashSet<String>),
     Joined,
-    Set(Value),
+    Dropped(Option<String>),
+    Set(Value, Value),
     Pushed(String, Vec<(String, Fact)>),
     Chosen(Facts, bool),
     Travelled((u64, &'static str), Facts),
@@ -31,6 +32,7 @@ pub enum Sign {
 pub struct Proof {
     sign: Sign,
     since: Instant,
+    pub interrupted: Option<u64>,
 }
 
 impl Proof {
@@ -38,6 +40,7 @@ impl Proof {
         Self {
             sign,
             since: Instant::now(),
+            interrupted: None,
         }
     }
 }
@@ -65,8 +68,7 @@ impl Editor {
     }
 
     pub(super) fn setting(&self, what: &Spot) -> Option<Value> {
-        let spec = self.worker.snapshot.interfaces.get(&what.end()?.node)?;
-        spec.written(what.key()).cloned()
+        self.value_of(what.card.id.as_deref()?, what.key()).cloned()
     }
 
     fn proven(&self, deed: &Deed, proof: &Proof, plays: bool) -> Verdict {
@@ -79,26 +81,51 @@ impl Editor {
             (Deed::Place { kind, .. }, Sign::Placed(before)) => {
                 let mut nodes = worker.snapshot.graph.nodes.iter();
                 let new = nodes.find(|node| !before.contains(&node.id) && node.kind == *kind)?;
+                if spent < STAYS
+                    && !worker
+                        .previews
+                        .displays
+                        .get(&new.id)
+                        .is_some_and(|display| display.limits.is_some() || display.error.is_some())
+                {
+                    return None;
+                }
                 Shown::Card(new.id.clone())
             }
+            (Deed::Drop { card, into }, Sign::Dropped(home)) => {
+                let here = worker.snapshot.routes.home(card.id.as_deref()?);
+                if here != home.as_deref() {
+                    return (worker.settled() && spent > STAYS)
+                        .then_some(Err("The card did not change groups.".into()));
+                }
+                Shown::Told(match into {
+                    Some(group) => format!("{} is inside {}.", card.name, group.name),
+                    None => format!("{} is outside the group.", card.name),
+                })
+            }
             (Deed::Connect { from, to }, Sign::Joined) => {
+                if !worker.confirmed_setting(to.card.id.as_deref()?) {
+                    return None;
+                }
                 let line = format!("{} -> {}", from.name(), to.name());
                 self.joined(from, to).then_some(Shown::Told(line))?
             }
-            (Deed::Set { what, to }, Sign::Set(old)) => {
-                let new = self.setting(what)?;
-                let landed = worker.shows_edits(what.card.id.as_deref()?);
+            (Deed::Set { what, .. }, Sign::Set(old, to)) => {
+                let Some(new) = self.setting(what) else {
+                    return Some(Err(format!("{} is gone.", what.name())));
+                };
+                let landed = worker.confirmed_setting(what.card.id.as_deref()?);
                 let name = what.name();
                 if new == *old {
                     let stays = landed && spent > STAYS;
                     let why = format!("{name} stayed {}.", told(old));
                     return stays.then_some(Err(why));
                 }
-                let asked = match same(&new, to) {
-                    true => String::new(),
-                    false => format!(" instead of {}", told(to)),
-                };
-                let line = format!("{name} = {}{asked}, it was {}", told(&new), told(old));
+                if !same(&new, to) {
+                    let why = format!("{name} reached {} instead of {}.", told(&new), told(to));
+                    return (landed && spent > STAYS).then_some(Err(why));
+                }
+                let line = format!("{name} = {}, it was {}", whole(&new), told(old));
                 landed.then_some(Shown::Told(line))?
             }
             (Deed::Press { card, .. }, Sign::Pushed(label, old)) => {
@@ -162,6 +189,14 @@ impl Tabs {
                 return (still && !plays).then(|| self.unprove(step))?;
             }
         };
+        if matches!(proof.sign, Sign::Set(..)) {
+            editor.update(cx, |editor, cx| {
+                editor.worker.finish_setting(true);
+                if editor.settle_drags() {
+                    editor.save_as_it_is(cx);
+                }
+            });
+        }
         let told = match (shown, own.deed, proof.sign) {
             (Shown::Card(id), Deed::Place { name, .. }, _) => {
                 format!("Placed {}", self.arrived(guest, &editor, &id, &name, cx))
@@ -233,7 +268,11 @@ impl Tabs {
         }
         if plays {
             if let Some(open) = self.open_things(cx) {
-                told += &format!(" Open now: {open}.");
+                if menu.leave.is_some() {
+                    told += &format!(" Left open for the user: {open}. Your next step closes it.");
+                } else {
+                    told += &format!(" Open now: {open}.");
+                }
             }
             if let Some(slip) = &self.front.read(cx).remark {
                 told += &format!(" A slip says: {}", slip.note.text);

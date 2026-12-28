@@ -11,7 +11,7 @@ use std::{
     net::TcpListener,
     path::PathBuf,
     sync::mpsc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const TICK: (&str, &str) = (
@@ -1538,7 +1538,7 @@ fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
     let mut live = lab.live(&[("node", source)], graph(false));
     live.step();
     live.update(graph(true));
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     let error = live.graph.step().unwrap_err().to_string();
     assert!(start.elapsed() < LONG, "{:?}", start.elapsed());
     assert!(error.contains("crashed"), "{error}");
@@ -1583,6 +1583,7 @@ fn idle_threads_stay_open_however_many_nodes_take_turns() {
     assert_eq!(lab.log(), "+ ".repeat(12));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_ended_thread_leaves_no_file_open() {
     let lab = Lab::new();

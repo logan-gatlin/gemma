@@ -36,6 +36,7 @@ enum Order {
 struct Wish {
     at: f64,
     back: bool,
+    still: bool,
     free: Vec<usize>,
 }
 
@@ -48,6 +49,7 @@ struct Desk {
     ring: File,
     held: Vec<Option<(f64, f64)>>,
     wish: Option<(f64, bool)>,
+    still: bool,
     run: Option<(f64, f64)>,
     bytes: Vec<u8>,
     shown: Instant,
@@ -64,6 +66,7 @@ impl Desk {
             ring,
             held: vec![None; slots],
             wish: None,
+            still: true,
             run: None,
             bytes: vec![],
             shown: Instant::now(),
@@ -100,6 +103,7 @@ impl Desk {
             }
         }
         self.wish = Some((wish.at, wish.back));
+        self.still = wish.still;
         let missing = self.covering(wish.at).is_none();
         if missing && !self.missing {
             self.shown = Instant::now();
@@ -118,7 +122,9 @@ impl Desk {
         if self.held.iter().all(Option::is_some) {
             return None;
         }
-        let most = if back {
+        let most = if self.still {
+            2
+        } else if back {
             slots / 4
         } else {
             AHEAD.min(slots / 2)

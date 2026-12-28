@@ -36,9 +36,9 @@ export default (api: Surroundings) => {
   "use strict";
   const { wall, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 1700, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
-  let performing = false, quiet = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
+  let performing = false, quiet = false, shooting = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
 
   const idle: Saver = Object.freeze({
     selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null,
@@ -177,13 +177,16 @@ export default (api: Surroundings) => {
       begun = !!take.wanted.handle;
       take.wanted = null;
     }
-    if (lasts(take) && !take.wanted && !take.flights.length && passed(take) - take.told > OFTEN) {
+    if (!shooting && lasts(take) && !take.wanted && !take.flights.length && passed(take) - take.told > OFTEN) {
       take.told = passed(take);
       tell(take, { wait: take.told / 1000 });
     }
     if (take.ended === null) return begun;
     const late = fixed === undefined && take.closed !== undefined && wall() - take.closed > (take.shown ? LONG : 10 * LONG);
-    if (late) take.wanted = null;
+    if (late && take.wanted && !take.slots.some(slot => slot.busy)) {
+      take.wanted = null;
+      take.broken = true;
+    }
     if (!take.wanted && (!take.flights.length || take.left && late)) {
       conclude(take);
     }
@@ -341,6 +344,7 @@ export default (api: Surroundings) => {
           const take = now(saver);
           if (!take || take.given === handle) return;
           take.given = handle;
+          if (shooting && chosen) return;
           take.wanted = { handle, time: passed(take) };
         });
       },
@@ -436,18 +440,22 @@ export default (api: Surroundings) => {
     each(take => {
       if (take.finished) return;
       finish(take);
-      for (const flight of take.flights) if (flight.ticket?.done() ?? true) land(take, flight);
+      for (const flight of take.flights) {
+        if (flight.ticket?.done() ?? true) land(take, flight);
+        else take.broken = true;
+      }
+      if (take.wanted) take.broken = true;
       conclude(take);
     });
   }
 
-  async function drain(flush: () => void) {
-    const until = wall() + CLOSING;
+  async function drain(flush: () => void, deadline?: number) {
+    const start = wall(), until = deadline ?? start + CLOSING;
     for (;;) {
       let pending = false, begun = false;
       each(take => {
         begun = tend(take) || begun;
-        pending ||= !take.finished || !take.stage;
+        pending ||= !take.finished || deadline === undefined && !take.stage && wall() - start < OFTEN;
       });
       if (!pending) break;
       if (begun) flush();
@@ -460,13 +468,22 @@ export default (api: Surroundings) => {
 
   async function end(flush: () => void) {
     play(false);
-    await drain(flush);
-    channel.leave();
+    const until = wall() + CLOSING;
+    await drain(flush, until);
+    channel.leave(until - wall());
   }
 
   return {
     here, ran, news, play, reset, move, flush, drain, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
     select(id: string) { selected = id; },
+    expose(id: string, add: (handle: Picture | null) => Picture | null | undefined) {
+      for (const saver of savers.values()) if (saver.id === id) {
+        const take = now(saver);
+        if (!take || take.format !== "nv12") continue;
+        const handle = add(take.given ?? null);
+        if (handle !== undefined) take.wanted = { handle, time: passed(take) };
+      }
+    },
     saved(id: string) {
       for (const saver of savers.values()) if (saver.id === id && saver.film) return saver.film.at;
       return null;
@@ -474,7 +491,8 @@ export default (api: Surroundings) => {
     fault(id: string) {
       for (const saver of savers.values()) if (saver.id === id && (faultOf(saver) || saver.warning)) return faultOf(saver) ?? saver.warning;
     },
-    frame(ms: number, mute: boolean, rate: FrameRate) {
+    frame(ms: number, mute: boolean, rate: FrameRate, shutter = false) {
+      shooting = shutter;
       fixed = ms;
       fps = rate;
       quiet = mute;
@@ -511,7 +529,7 @@ export default (api: Surroundings) => {
       selected = undefined;
       fixed = undefined;
       fps = undefined;
-      performing = quiet = false;
+      performing = quiet = shooting = false;
       savers.clear();
       touched.clear();
       taken.length = 0;

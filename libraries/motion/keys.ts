@@ -91,6 +91,18 @@ export function sample(keys: Keys, time: number) {
   return r * r * r * bend.p + 3 * r * r * s * bend.q + 3 * r * s * s * bend.u + s * s * s * bend.v;
 }
 
+export function velocity(keys: Keys, i: number, part: number) {
+  const a = keys[i], b = keys[i + 1], shape = shapeOf(a);
+  if (shape === "Hold") return 0;
+  if (shape === "Linear") return (b.value - a.value) / (b.at - a.at);
+  const bend = bendsOf(keys)[i], { x1, x2, x3, p, q, u, v, length } = bend;
+  const s = solve(bend, a.at + part * length), r = 1 - s;
+  const dx = length * ((3 * x3 * s + 2 * x2) * s + x1);
+  const dy = 3 * (r * r * (q - p) + 2 * r * s * (u - q) + s * s * (v - u));
+  if (Math.abs(dx) < 1e-12 && (part === 0 || part === 1)) return velocity(keys, i, part === 0 ? 1e-6 : 1 - 1e-6);
+  return dy / Math.max(dx, 1e-12);
+}
+
 const copy = (keys: Keys): Key[] => keys.map(key => ({ ...key }));
 
 export function align(keys: Keys, i: number, side: Side, aspect: number) {
@@ -103,15 +115,23 @@ export function align(keys: Keys, i: number, side: Side, aspect: number) {
   return next;
 }
 
-export function move(keys: Keys, i: number, [at, value]: Vector2) {
+export function move(keys: Keys, i: number, [at, value]: Vector2, frames = 0) {
   const next = copy(keys);
-  Object.assign(next[i], { at: clamp(at, ...span(keys, i)), value: clamp(value, low, high) });
+  Object.assign(next[i], { at: frames ? snap(keys, i, at, frames) : clamp(at, ...span(keys, i)), value: clamp(value, low, high) });
   return next;
 }
 
-export function nudge(keys: Keys, i: number, { dx, dy }: Way, step = 0.01) {
+export function snap(keys: Keys, i: number, at: number, frames: number) {
+  if (!frames) return tidy(at);
+  const from = i ? Math.floor(keys[i - 1].at * frames + 1e-8) + 1 : 0;
+  const to = i === keys.length - 1 ? frames : Math.ceil(keys[i + 1].at * frames - 1e-8) - 1;
+  return from > to ? keys[i].at : clamp(Math.round(at * frames), from, to) / frames;
+}
+
+export function nudge(keys: Keys, i: number, { dx, dy }: Way, frames: number, step = 0.01) {
   const by = (n: number, way: number) => way ? tidy(n + way * step) : n;
-  return move(keys, i, [by(keys[i].at, dx), by(keys[i].value, dy)]);
+  const at = frames ? keys[i].at + dx / frames : by(keys[i].at, dx);
+  return move(keys, i, [at, by(keys[i].value, dy)], frames);
 }
 
 export function span(keys: Keys, i: number): Vector2 {
@@ -131,7 +151,7 @@ export function bend(keys: Keys, i: number, side: Side, [time, value]: Vector2, 
 
 export function insert(keys: Keys, time: number) {
   const next = copy(keys), value = clamp(sample(keys, time), low, high), last = keys.length - 1;
-  if (keys.some(key => Math.abs(key.at - time) < gap)) return { keys, index: null };
+  if (keys.some(key => Math.abs(key.at - time) < gap - 1e-12)) return { keys, index: null };
   const before = keys.findIndex(key => key.at > time), index = before < 0 ? last + 1 : before;
   if (index === 0 || index > last) {
     const end = next[index ? last : 0], shape = shapeOf(keys[index ? last - 1 : 0]), side = index ? "out" : "in";

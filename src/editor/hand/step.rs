@@ -5,8 +5,8 @@ use super::{
         placement,
         view::{Asks, Petal},
     },
+    grasp::pushed,
     names::{ENDS, Names, Side, alike, part, parts, shown},
-    play::pushed,
 };
 use gemma::{Connection, Endpoint, Interface, words};
 use gpui::{App, Pixels};
@@ -26,6 +26,10 @@ enum Wish {
         node: String,
         r#where: Option<Value>,
         r#as: Option<String>,
+    },
+    Drop {
+        what: String,
+        into: Option<String>,
     },
     Connect {
         from: String,
@@ -47,6 +51,7 @@ enum Wish {
         choose: String,
         with: Option<String>,
         say: Option<String>,
+        leave: Option<String>,
         r#as: Option<String>,
     },
     Undo {
@@ -82,6 +87,14 @@ pub fn schema() -> Value {
             ),
             step(
                 json!({
+                    "do": one("drop"),
+                    "what": text("The card to drag."),
+                    "into": text("A group on this canvas. Leave out to drag the card out of the open group.")
+                }),
+                &["do", "what"],
+            ),
+            step(
+                json!({
                     "do": one("connect"),
                     "from": text("An output, e.g. \"Button.Pressed\"."),
                     "to": text("An input, e.g. \"Counter.Trigger\".")
@@ -92,7 +105,7 @@ pub fn schema() -> Value {
                 json!({
                     "do": one("set"),
                     "what": text("A setting, e.g. \"Number.Value\"."),
-                    "to": {"description": "The new value: a number, a text or true/false."}
+                    "to": {"description": "The new value as `look` with `at` tells it: a number, a text, true/false, a file path (absolute or relative to the project), or a list or map for points, RGBA colors and tables. Gemma types it, or presses and drags what is on the card until it is there."}
                 }),
                 &["do", "what", "to"],
             ),
@@ -121,7 +134,8 @@ pub fn schema() -> Value {
                     "choose": text("What to choose there, by its words, e.g. \"Delete\", \"Group\", \"Disconnect\" or \"Settings > Rename\". `look` with `at` tells what a menu has."),
                     "with": text("What it asks for next: a new name, or the node for New node, Replace and Insert node."),
                     "as": text("A short name of your own for the card it makes, for later steps."),
-                    "say": text("Choose nothing: only open the menu, point at it and say this sentence.")
+                    "say": text("Choose nothing: only open the menu, point at it and say this sentence."),
+                    "leave": text("Choose it and leave the page it opens (code, files, channels) on the screen for the user, with this sentence beside your pointer. Without it your next step closes the page.")
                 }),
                 &["do", "choose"],
             ),
@@ -254,11 +268,16 @@ pub struct Menu {
     pub choose: Vec<String>,
     pub with: Option<String>,
     pub say: Option<String>,
+    pub leave: Option<String>,
     pub made: Option<Made>,
     pub renames: bool,
 }
 
 impl Menu {
+    pub fn pastes(&self) -> bool {
+        self.of == Of::Paper && self.say.is_none() && alike(&self.petal(), "Paste")
+    }
+
     pub fn petal(&self) -> String {
         self.choose.join(" > ")
     }
@@ -277,6 +296,10 @@ pub enum Deed {
         name: String,
         alias: Option<String>,
         beside: Option<(Beside, Whom)>,
+    },
+    Drop {
+        card: Whom,
+        into: Option<Whom>,
     },
     Connect {
         from: Spot,
@@ -381,11 +404,19 @@ impl Fact {
 }
 
 impl Deed {
+    pub fn copies(&self) -> bool {
+        matches!(self, Self::Menu(menu) if matches!(menu.of, Of::Cards(_)) && menu.say.is_none() && ["Copy","Cut"].iter().any(|word| alike(&menu.petal(), word)))
+    }
+
     pub fn line(&self) -> String {
         match self {
             Self::Place { name, beside, .. } => match beside {
                 Some((side, card)) => format!("Place {name} {}{}", side.word(), card.name),
                 None => format!("Place {name}"),
+            },
+            Self::Drop { card, into } => match into {
+                Some(group) => format!("Drop {} into {}", card.name, group.name),
+                None => format!("Drop {} outside the group", card.name),
             },
             Self::Connect { from, to } => format!("Connect {} to {}", from.said(), to.said()),
             Self::Set { what, to } => format!("Set {} to {}", what.said(), told(to)),
@@ -396,7 +427,7 @@ impl Deed {
             },
             Self::Menu(menu) => {
                 let (petal, of) = (menu.petal(), menu.of.said());
-                match (&menu.say, &menu.with) {
+                match (&menu.say, menu.leave.as_ref().or(menu.with.as_ref())) {
                     (Some(say), _) => format!("Show {petal} on {of}: “{say}”"),
                     (None, Some(with)) => format!("Choose {petal} on {of}: “{with}”"),
                     (None, None) => format!("Choose {petal} on {of}"),
@@ -412,6 +443,7 @@ impl Deed {
     fn cards(&mut self) -> Vec<&mut Whom> {
         match self {
             Self::Place { beside, .. } => beside.iter_mut().map(|(_, card)| card).collect(),
+            Self::Drop { card, into } => std::iter::once(card).chain(into).collect(),
             Self::Connect { from, to } => vec![&mut from.card, &mut to.card],
             Self::Set { what, .. } => vec![&mut what.card],
             Self::Press { card, .. } => vec![card],
@@ -510,6 +542,7 @@ pub struct Sight<'a> {
     pub names: &'a Names,
     pub given: &'a [(String, String)],
     pub coming: Vec<Coming<'a>>,
+    pub copied: bool,
     pub first: bool,
     pub moves: bool,
     pub cx: &'a App,
@@ -722,7 +755,7 @@ impl<'a> Sight<'a> {
         of: Of,
         choose: &str,
         with: Option<String>,
-        say: Option<String>,
+        [say, leave]: [Option<String>; 2],
         alias: Option<String>,
     ) -> Result<Menu, String> {
         let choose = choose.split(['>', '›']).map(|word| word.trim().to_owned());
@@ -730,7 +763,10 @@ impl<'a> Sight<'a> {
         if choose.is_empty() {
             return Err("Say in `choose` what to choose there.".into());
         }
-        short(say.as_deref())?;
+        if say.is_some() && leave.is_some() {
+            return Err("Give `say` to only point at it, or `leave` to choose it.".into());
+        }
+        short(say.as_deref().or(leave.as_deref()))?;
         let petals = self.editor.petals(&of, self.cx);
         let petal = petals
             .as_ref()
@@ -785,6 +821,7 @@ impl<'a> Sight<'a> {
             choose,
             with,
             say,
+            leave,
             made,
             renames,
         })
@@ -811,6 +848,10 @@ impl<'a> Sight<'a> {
                     beside,
                 })
             }
+            Wish::Drop { what, into } => Ok(Deed::Drop {
+                card: self.whom(&what)?,
+                into: into.as_deref().map(|name| self.whom(name)).transpose()?,
+            }),
             Wish::Connect { from, to } => Ok(Deed::Connect {
                 from: self.port(&from, Side::Output)?,
                 to: self.port(&to, Side::Input)?,
@@ -838,9 +879,10 @@ impl<'a> Sight<'a> {
                 choose,
                 with,
                 say,
+                leave,
                 r#as,
             } => {
-                let menu = self.menu(self.whose(of)?, &choose, with, say, r#as)?;
+                let menu = self.menu(self.whose(of)?, &choose, with, [say, leave], r#as)?;
                 let mut ways = [Way::Undo, Way::Redo].into_iter();
                 let way = ways.find(|way| alike(way.name(), &menu.choose[0]));
                 let own = menu.of == Of::Paper && menu.say.is_none();
@@ -910,6 +952,26 @@ impl<'a> Sight<'a> {
                 let known = known.filter(|node| node.rejected.is_none());
                 known.map(drop).ok_or(format!("{base} can't be placed."))
             }
+            Deed::Drop { card, into } => {
+                if card.id.as_deref().is_some_and(|id| editor.is_end(id)) {
+                    return Err("The end cards stay in the group.".into());
+                }
+                match into {
+                    Some(group) if group == card => Err("A card cannot go inside itself.".into()),
+                    Some(group)
+                        if group
+                            .id
+                            .as_deref()
+                            .is_some_and(|id| editor.worker.snapshot.graph.group(id).is_none()) =>
+                    {
+                        Err(format!("{} is not a group.", group.name))
+                    }
+                    None if editor.open_group().is_none() && !self.moves => {
+                        Err("Open the group first.".into())
+                    }
+                    _ => Ok(()),
+                }
+            }
             Deed::Connect { from, to } => self.fits(from, to),
             Deed::Set { what, to } => {
                 let spec = self.spec(&what.card);
@@ -917,12 +979,30 @@ impl<'a> Sight<'a> {
                 if !there {
                     return Err(format!("{} is gone.", what.name()));
                 }
-                if to.is_object() || to.is_array() || to.is_null() {
-                    return Err("A value is a number, a text or true/false.".into());
-                }
                 match &what.card.id {
-                    Some(id) => editor.way_to_set(id, what.key(), to).map(drop),
-                    None => Ok(()),
+                    Some(id) => {
+                        let goal = editor.goal(id, what.key(), to)?;
+                        editor.way_to_set(id, what.key(), &goal).map(drop)
+                    }
+                    None => {
+                        let old = spec.and_then(|spec| spec.written(what.key()));
+                        let fits = match old {
+                            Some(Value::Number(_)) => to.is_number(),
+                            Some(Value::Bool(_)) => to.is_boolean(),
+                            Some(Value::String(_)) => to.is_string(),
+                            Some(Value::Array(values)) => {
+                                to.is_array()
+                                    || values.len() == 4 && super::grasp::rgba(to).is_some()
+                            }
+                            Some(Value::Object(_)) => to.is_object(),
+                            _ => true,
+                        };
+                        if fits {
+                            Ok(())
+                        } else {
+                            Err(format!("{} cannot take {}.", what.name(), told(to)))
+                        }
+                    }
                 }
             }
             Deed::Press { card, button } => match &card.id {
@@ -938,6 +1018,9 @@ impl<'a> Sight<'a> {
                 }
                 None => Ok(()),
             },
+            Deed::Menu(menu) if menu.pastes() && !self.copied => {
+                Err("Copy or cut cards first. You have your own clipboard.".into())
+            }
             Deed::Menu(menu) => self.offers(menu),
             Deed::Travel { way, .. } => match editor.history.name(*way) {
                 None if self.first => Err(way.nothing()),
@@ -972,6 +1055,9 @@ impl<'a> Sight<'a> {
             (Asks::Nothing, Some(_)) => {
                 Err(format!("“{word}” asks for nothing, leave `with` out."))
             }
+            (Asks::Name | Asks::Node, _) if menu.leave.is_some() => {
+                Err(format!("“{word}” opens no page, leave `leave` out."))
+            }
             (Asks::Name, None) => Err(format!("“{word}” asks for a name, give it as `with`.")),
             (Asks::Node, None) => Err(format!("“{word}” asks for a node, give it as `with`.")),
             (Asks::Node, Some(with)) => self.editor.kind_called(with).map(drop),
@@ -999,9 +1085,9 @@ impl<'a> Sight<'a> {
 
     pub fn fact(&self, id: &str, (side, key, _): &(Side, String, String)) -> Option<Fact> {
         let snapshot = &self.editor.worker.snapshot;
-        let spec = snapshot.interfaces.get(id)?;
+        snapshot.interfaces.get(id)?;
         match side {
-            Side::Setting => spec.written(key).map(Fact::from),
+            Side::Setting => self.editor.value_of(id, key).map(Fact::from),
             Side::Input => {
                 let mut wires = snapshot.graph.connections.iter();
                 let wire = wires.find(|wire| wire.to.node == id && wire.to.port == *key);

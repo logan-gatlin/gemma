@@ -381,7 +381,7 @@ fn a_record_keeps_extra_fields_and_requires_the_named_ones() {
 
 #[test]
 fn types_have_the_name_of_their_function_and_groups_a_name_of_their_own() {
-    let graphics = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics");
+    let graphics = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics");
     let mut engine = engine(&[]);
     for (kind, of) in [
         ("color", "color()"),

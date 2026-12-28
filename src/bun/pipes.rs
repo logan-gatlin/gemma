@@ -1,4 +1,4 @@
-use super::{Interrupt, Response, STAYS, Starved};
+use super::{HALTED, Interrupt, Response, STAYS, Shared};
 use crate::{bun_command, profiler, scripts::Scripts, words};
 use serde_json::json;
 use std::{
@@ -6,17 +6,44 @@ use std::{
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Stdio},
-    sync::{atomic::Ordering, mpsc},
+    sync::{Arc, Mutex, OnceLock, Weak, atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 
 const BLINK: Duration = Duration::from_millis(1);
-const SILENT: Duration = Duration::from_secs(2);
+const CLOSING: Duration = Duration::from_secs(4);
+static EXIT: OnceLock<Instant> = OnceLock::new();
+static ACTIVE: Mutex<Option<Vec<Weak<Shared>>>> = Mutex::new(Some(Vec::new()));
+
+pub(super) fn finish() {
+    let _ = EXIT.set(Instant::now() + CLOSING);
+    let mut running: Vec<_> = ACTIVE
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .into_iter()
+        .filter_map(|engine| engine.upgrade().map(Interrupt))
+        .collect();
+    for engine in &running {
+        engine.end();
+    }
+    let limit = Instant::now() + Duration::from_secs(2);
+    while !running.is_empty() {
+        running.retain(|engine| {
+            if Instant::now() < limit && engine.0.0.lock().unwrap().running {
+                return true;
+            }
+            engine.close(Path::new(""));
+            false
+        });
+        thread::sleep(BLINK);
+    }
+}
 
 pub(super) struct Pipes {
-    input: ChildStdin,
     output: mpsc::Receiver<(u8, Vec<u8>)>,
     ours: Option<NamedTempFile>,
     theirs: Option<File>,
@@ -30,11 +57,14 @@ impl Pipes {
         scripts: &Scripts,
         beat: Option<PathBuf>,
         interrupt: Interrupt,
-    ) -> Result<(Option<Child>, Self), String> {
+    ) -> Result<Self, String> {
+        let program = scripts.program()?;
+        let mut registry = ACTIVE.lock().unwrap();
+        let active = registry.as_mut().ok_or(HALTED)?;
         let mut child = bun_command()
             .current_dir(root)
             .arg("--no-install")
-            .arg(scripts.program()?)
+            .arg(program)
             .args(beat)
             .envs(
                 STAYS
@@ -52,6 +82,11 @@ impl Pipes {
             })?;
         let (send, output) = mpsc::channel();
         let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let owner = Arc::downgrade(&interrupt.0);
+        active.retain(|entry| entry.strong_count() > 0 && !entry.ptr_eq(&owner));
+        active.push(owner);
+        interrupt.0.0.lock().unwrap().child = Some(child);
+        drop(registry);
         thread::spawn(move || {
             let mut kind = [0];
             while reader.read_exact(&mut kind).is_ok() {
@@ -62,58 +97,68 @@ impl Pipes {
                 line.pop();
                 if kind[0] == b'r' {
                     interrupt.ready();
-                } else if send.send((kind[0], line)).is_err() {
-                    break;
+                } else {
+                    let _ = send.send((kind[0], line));
                 }
             }
         });
-        let pipes = Self {
-            input: child.stdin.take().unwrap(),
+        Ok(Self {
             output,
             ours: None,
             theirs: None,
             recording: None,
             waits: None,
-        };
-        Ok((Some(child), pipes))
+        })
     }
 
-    pub fn leave(self, mut child: Child) {
-        let Self { input, output, .. } = self;
-        drop(input);
-        let mut starved = Starved::default();
-        let mut end = Instant::now() + SILENT + starved.since(child.id());
-        while !matches!(child.try_wait(), Ok(Some(_))) {
-            if output.try_iter().count() > 0 {
-                end = Instant::now() + SILENT;
-            } else if Instant::now() > end {
-                let more = starved.since(child.id());
-                if more < 10 * BLINK {
-                    let _ = child.kill();
-                }
-                end += more;
+    pub fn leave(mut child: Child) {
+        let until = EXIT
+            .get()
+            .copied()
+            .unwrap_or_else(|| Instant::now() + CLOSING);
+        if let Some(input) = child.stdin.as_mut() {
+            let _ = input.write_all(b"x\n");
+        } else {
+            let _ = child.kill();
+        }
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= until {
+                let _ = child.kill();
+                thread::spawn(move || child.wait());
+                break;
             }
             thread::sleep(BLINK);
         }
     }
 
-    pub fn send(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
+    pub fn send(
+        &mut self,
+        input: Option<&mut ChildStdin>,
+        bytes: &[u8],
+        blocks: &[&[u8]],
+    ) -> io::Result<Result<Response, String>> {
+        let input = input.ok_or(io::ErrorKind::BrokenPipe)?;
         let recording = profiler::recording();
         if recording != self.recording {
             let command = format!("[\"profile\",{}]\n", recording.is_some());
             self.recording = recording;
-            let _ = self.exchange(command.as_bytes(), &[])?;
+            let _ = self.exchange(input, command.as_bytes(), &[])?;
         }
         let _span = profiler::named_span(|| {
             let name = bytes[2..].split(|b| *b == b'"').next().unwrap_or_default();
             format!("request: {}", String::from_utf8_lossy(name))
         });
-        self.exchange(bytes, blocks)
+        self.exchange(input, bytes, blocks)
     }
 
-    fn exchange(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
-        self.lend(blocks)?;
-        self.input.write_all(bytes)?;
+    fn exchange(
+        &mut self,
+        input: &mut ChildStdin,
+        bytes: &[u8],
+        blocks: &[&[u8]],
+    ) -> io::Result<Result<Response, String>> {
+        self.lend(input, blocks)?;
+        input.write_all(bytes)?;
         let mut blocks = Vec::new();
         let (kind, line) = loop {
             let (kind, line) = self
@@ -152,13 +197,13 @@ impl Pipes {
         }
     }
 
-    fn lend(&mut self, blocks: &[&[u8]]) -> io::Result<()> {
+    fn lend(&mut self, input: &mut ChildStdin, blocks: &[&[u8]]) -> io::Result<()> {
         if blocks.is_empty() {
             return Ok(());
         }
         if self.ours.is_none() {
             let ours = self.ours.insert(gemma_shared::make()?);
-            writeln!(self.input, "s{}", json!(ours.path()))?;
+            writeln!(input, "s{}", json!(ours.path()))?;
         }
         let Some(ours) = &mut self.ours else {
             return Ok(());
@@ -167,7 +212,7 @@ impl Pipes {
         let mut at = 0;
         for block in blocks {
             ours.write_all(block)?;
-            writeln!(self.input, "m[{at},{}]", block.len())?;
+            writeln!(input, "m[{at},{}]", block.len())?;
             at += block.len();
         }
         Ok(())

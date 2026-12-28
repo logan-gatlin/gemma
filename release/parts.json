@@ -23,6 +23,7 @@
     "zlib": { "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz", "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c" },
     "nvidia": { "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.1.15.0/nv-codec-headers-13.1.15.0.tar.gz", "sha256": "52532ceade3d5c1af62624986f13cf01b63c910576b08c0c278756c5e4b41ad0" }
   },
+  "runtime": { "url": "https://download.visualstudio.microsoft.com/download/pr/45d3b8dd-bced-4b37-9974-142f748d710c/4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5/Microsoft.VC.14.44.17.14.CRT.Redist.X64.base.vsix", "sha256": "4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5" },
   "tools": {
     "rustc": { "url": "https://static.rust-lang.org/dist/rustc-1.101.0-x86_64-unknown-linux-gnu.tar.xz", "sha256": "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed" },
     "cargo": { "url": "https://static.rust-lang.org/dist/cargo-1.101.0-x86_64-unknown-linux-gnu.tar.xz", "sha256": "3e345d27736d3fd84da125f6d9023c493bceaa3a8a6d5007cb3988a28fbca20e" },
@@ -38,7 +39,7 @@
     "cargo": { "url": "https://static.rust-lang.org/dist/cargo-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "b0605e3bfa84d23e6566f91c8b7451b75f45ea20bb43ebb86c646c48ddfc6d37" },
     "std": { "url": "https://static.rust-lang.org/dist/rust-std-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "7122678529507c84881fe191fa2be6d28014b9cbf73723853d161680bffe2b0d" },
     "std for WebAssembly": { "url": "https://static.rust-lang.org/dist/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz", "sha256": "1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a" },
-    "meson": { "url": "https://github.com/mesonbuild/meson/releases/download/1.13.1/meson.pyz", "sha256": "732bf2282e1ac61a96ba36e539ea11bb3784b25839490e78741287e931964906" },
+    "meson": { "url": "https://github.com/mesonbuild/meson/releases/download/1.9.1/meson.pyz", "sha256": "a56d7a215af0c94ac4466e16b69a6a910bf9177ed350323ce5b6a394c4704030" },
     "ninja": { "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip", "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b" },
     "pkgconf": { "url": "https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz", "sha256": "d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4" },
     "bun": { "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip", "sha256": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67" }

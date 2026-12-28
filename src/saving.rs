@@ -271,7 +271,7 @@ fn plays(film: &mut File) -> io::Result<bool> {
     film.rewind()?;
     let decode =
         "-v error -f mov -i fd: -map 0:v:0 -frames:v 1 -vf scale=2:2 -c:v png -f image2pipe pipe:1";
-    let picture = Command::new(gemma::program("ffmpeg"))
+    let picture = gemma::helper("ffmpeg")
         .args(decode.split_whitespace())
         .stdin(film.try_clone()?)
         .output()?;
@@ -447,7 +447,35 @@ fn darken(pixels: &mut [u8]) {
 
 pub fn filmed(mut taken: Picture) -> Picture {
     const BRIGHT: [f32; 3] = [0.2126, 0.7152, 0.0722];
-    darken(&mut taken.pixels);
+    static BLACK: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    for pixel in taken.pixels.as_chunks_mut::<4>().0 {
+        if pixel[3] == u8::MAX {
+            continue;
+        }
+        let table = BLACK.get_or_init(|| {
+            (0..65536)
+                .map(|i| {
+                    let shown = (i % 256) as f32 / 255.;
+                    let linear = if shown <= 0.04045 {
+                        shown / 12.92
+                    } else {
+                        ((shown + 0.055) / 1.055).powf(2.4)
+                    } * (i / 256) as f32
+                        / 255.;
+                    let light = if linear <= 0.0031308 {
+                        linear * 12.92
+                    } else {
+                        1.055 * linear.powf(1. / 2.4) - 0.055
+                    };
+                    (255. * light).round() as u8
+                })
+                .collect()
+        });
+        let row = usize::from(pixel[3]) * 256;
+        for channel in &mut pixel[..3] {
+            *channel = table[row + usize::from(*channel)];
+        }
+    }
     let [width, height] = [taken.width, taken.height].map(|side| side.max(2) & !1);
     let (row, tall) = (taken.width as usize, taken.height as usize - 1);
     let pixels = taken.pixels.as_chunks::<4>().0;
@@ -591,7 +619,7 @@ impl Recorder {
             -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f mp4",
         );
         let mut maker = Maker::start(
-            Command::new(gemma::program("ffmpeg"))
+            gemma::helper("ffmpeg")
                 .args(["-v", "error", "-y", "-f", "matroska", "-i", "-"])
                 .args(["-vf", &look])
                 .args(codec.split_whitespace())

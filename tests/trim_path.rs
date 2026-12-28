@@ -29,7 +29,7 @@ async fn library(code: &str) -> Value {
             outputs: {{ result: any() }},
             execute: () => ({{ result: (() => {{ {code} }})() }}),
         }};"#,
-        env!("CARGO_MANIFEST_DIR")
+        env!("GEMMA_TEST_ROOT")
     );
     engine.register("probe", source).await.unwrap();
     let none = Values::new();
@@ -337,7 +337,7 @@ fn point(value: &Value) -> [f64; 2] {
 #[test]
 fn a_node_can_place_beads_at_regular_distances_on_a_path() {
     let mut engine = shipped().engine(&Graph::default()).unwrap();
-    let near = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/beads.js");
+    let near = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/beads.js");
     let source = include_str!("fixtures/beads.js");
     engine
         .register_at("beads", source, Some(near.as_ref()))

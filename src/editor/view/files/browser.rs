@@ -65,10 +65,15 @@ const PICTURES: [&str; 11] = [
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
+enum FilmChoice {
+    Rate,
+    Shutter,
+}
+
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
     Put(Put),
-    Record(f64, Option<gemma::FrameRate>),
+    Record(f64, Option<gemma::Exposure>),
     NewFolder(PathBuf, String, Pos),
     See(String, String),
     Leave,
@@ -129,8 +134,8 @@ impl Wish {
 pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
-    pub(super) fps: Option<gemma::FrameRate>,
-    choosing_rate: bool,
+    pub(super) exposure: Option<gemma::Exposure>,
+    choosing: Option<FilmChoice>,
     vast: bool,
     text: String,
     name: String,
@@ -185,7 +190,7 @@ fn pictured(entry: &folder::Entry) -> bool {
 }
 
 fn film(path: &Path, room: (u32, u32)) -> Option<Picture> {
-    let made = std::process::Command::new(gemma::program("gemma-film"))
+    let made = gemma::helper("gemma-film")
         .arg("still")
         .arg(path)
         .args([2 * room.0, 2 * room.1].map(|side| side.to_string()))
@@ -249,8 +254,8 @@ impl Browser {
         Self {
             input,
             length,
-            fps: None,
-            choosing_rate: false,
+            exposure: None,
+            choosing: None,
             vast: false,
             text: String::new(),
             name: String::new(),
@@ -308,7 +313,7 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history().to_owned();
         self.wish = wish;
-        self.choosing_rate = false;
+        self.choosing = None;
         self.project = project;
         self.write("", window, cx);
         self.vast = false;
@@ -345,13 +350,13 @@ impl Browser {
     pub(super) fn record(
         &mut self,
         seconds: f64,
-        fps: Option<gemma::FrameRate>,
+        exposure: Option<gemma::Exposure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.rest();
-        self.fps = fps;
-        self.choosing_rate = false;
+        self.exposure = exposure;
+        self.choosing = None;
         self.vast = false;
         self.length.update(cx, |field, cx| {
             field.set_value(names::length(seconds), window, cx);
@@ -459,8 +464,10 @@ impl Browser {
             Errand::Target => return Deed::Pick(target),
             Errand::Save => Ware::Project,
             _ => match &self.goods {
-                Some(Ok(Ware::Film(plan, _, fps))) => match self.seconds(cx) {
-                    Some(seconds) => Ware::Film(plan.clone(), seconds, self.fps.unwrap_or(*fps)),
+                Some(Ok(Ware::Film(plan, _, exposure))) => match self.seconds(cx) {
+                    Some(seconds) => {
+                        Ware::Film(plan.clone(), seconds, self.exposure.unwrap_or(*exposure))
+                    }
                     None => return Deed::Length,
                 },
                 Some(Ok(goods)) => goods.clone(),
@@ -926,8 +933,42 @@ impl Browser {
 
     fn submit_take(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(seconds) = self.seconds(cx) {
-            cx.emit(BrowserEvent::Record(seconds, self.fps));
+            cx.emit(BrowserEvent::Record(seconds, self.exposure));
         }
+    }
+
+    pub(in crate::editor) fn ready_for_path(&self, window: &Window, cx: &gpui::App) -> bool {
+        !self.base.as_os_str().is_empty() && self.input.focus_handle(cx).is_focused(window)
+    }
+
+    pub(in crate::editor) fn offers_path(
+        &self,
+        text: &str,
+        wanted: &Path,
+        cx: &gpui::App,
+    ) -> Option<bool> {
+        if self.text != text {
+            return None;
+        }
+        if self.trouble.is_some() {
+            return Some(false);
+        }
+        if !self.arrived() || !self.listing.whole {
+            return None;
+        }
+        let offered = match self.wish.errand {
+            Errand::File => self
+                .at()
+                .and_then(|at| self.entry(at))
+                .filter(|entry| !entry.kind.is_folder())
+                .map(|entry| self.shown_by(entry)),
+            Errand::Folder | Errand::Target if !self.seeks() => match self.deed(cx) {
+                Deed::Pick(path) => Some(path),
+                _ => None,
+            },
+            _ => None,
+        };
+        Some(offered.as_deref() == Some(wanted))
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1448,7 +1489,7 @@ impl Browser {
             "The cable at File names the file.".into()
         };
         let save = button("Save", YELLOW, cx, Self::submit_take).h(px(FIELD));
-        wide_slip(if self.fps.is_some() { 370. } else { 320. })
+        wide_slip(if self.exposure.is_some() { 504. } else { 320. })
             .p(px(12.))
             .child(headline(title.to_owned()).px(px(6.)))
             .child(said(file).px(px(6.)))
@@ -1459,12 +1500,36 @@ impl Browser {
     }
 
     fn duration(&self, live: bool, save: Option<Div>, cx: &Context<Self>) -> Div {
-        if self.choosing_rate {
+        if let Some(FilmChoice::Shutter) = self.choosing {
+            let choices = gemma::Exposure::ANGLES.map(|shutter| {
+                let exposure = gemma::Exposure {
+                    shutter,
+                    ..self.exposure.unwrap_or_default()
+                };
+                let face = if self.exposure == Some(exposure) {
+                    YELLOW
+                } else {
+                    PALE
+                };
+                button(exposure.label(), face, cx, move |this, _, cx| {
+                    this.exposure = Some(exposure);
+                    this.choosing = None;
+                    cx.notify();
+                })
+                .h(px(FIELD))
+            });
+            return row().justify_between().h(px(FIELD)).children(choices);
+        }
+        if let Some(FilmChoice::Rate) = self.choosing {
             let choices = gemma::FrameRate::CHOICES.map(|rate| {
-                let face = if self.fps == Some(rate) { YELLOW } else { PALE };
+                let face = if self.exposure.map(|film| film.fps) == Some(rate) {
+                    YELLOW
+                } else {
+                    PALE
+                };
                 button(rate.label(), face, cx, move |this, _, cx| {
-                    this.fps = Some(rate);
-                    this.choosing_rate = false;
+                    this.exposure.get_or_insert_default().fps = rate;
+                    this.choosing = None;
                     cx.notify();
                 })
                 .px(px(8.))
@@ -1472,11 +1537,28 @@ impl Browser {
             });
             return row().justify_between().h(px(FIELD)).children(choices);
         }
-        let rate = self.fps.map(|fps| {
-            button(format!("{} fps", fps.label()), PALE, cx, |this, _, cx| {
-                this.choosing_rate = true;
-                cx.notify();
-            })
+        let rate = self.exposure.map(|exposure| {
+            button(
+                format!("{} fps", exposure.fps.label()),
+                PALE,
+                cx,
+                |this, _, cx| {
+                    this.choosing = Some(FilmChoice::Rate);
+                    cx.notify();
+                },
+            )
+            .h(px(FIELD))
+        });
+        let shutter = self.exposure.map(|exposure| {
+            button(
+                format!("Shutter {}", exposure.label()),
+                PALE,
+                cx,
+                |this, _, cx| {
+                    this.choosing = Some(FilmChoice::Shutter);
+                    cx.notify();
+                },
+            )
             .h(px(FIELD))
         });
         let step = |text, longer| {
@@ -1498,6 +1580,7 @@ impl Browser {
             .child(step("−", false))
             .child(step("+", true))
             .children(rate)
+            .children(shutter)
             .children(vast)
             .children(save)
     }

@@ -70,6 +70,7 @@ pub struct Field {
     pub path: String,
     pub rules: Option<Value>,
     pub(super) paper: Option<Paper>,
+    pub(super) exact: Option<Box<Value>>,
     unit: Option<String>,
     near: Box<Near>,
     action: Option<String>,
@@ -100,6 +101,7 @@ impl Field {
             path,
             rules,
             paper: None,
+            exact: None,
             unit: None,
             near: Box::default(),
             action: None,
@@ -170,12 +172,113 @@ impl Field {
         fields.get(at?).map(|(field, _)| field.clone())
     }
 
+    fn cell(&self) -> bool {
+        self.action
+            .as_deref()
+            .is_some_and(|name| name.starts_with("$gemma.hand cell "))
+    }
+
+    fn reveal_with(&mut self, fields: &[(Self, String)]) -> bool {
+        if !self.cell() {
+            return self
+                .action
+                .as_deref()
+                .is_some_and(|name| !name.starts_with("$gemma.hand "));
+        }
+        let same = |(other, _): &&(Self, String)| other.target == self.target && other.cell();
+        let Some((shown, _)) = fields.iter().find(same) else {
+            return false;
+        };
+        self.action.clone_from(&shown.action);
+        self.source.clone_from(&shown.source);
+        true
+    }
+
     fn row(&self) -> Option<(usize, &str)> {
         let below = self.near.below.as_ref()?;
         let steps = self.path.split('/').zip(below.split('/'));
         let mut steps = steps.enumerate().filter(|(_, (from, to))| from != to);
         steps.next().map(|(at, (from, _))| (at, from))
     }
+
+    fn follow_cell(&mut self, before: &Value, after: &Value) -> Option<()> {
+        let mut steps: Vec<_> = self.path.split('/').collect();
+        let level = match steps.as_slice() {
+            ["", "names", _] => 2,
+            _ => self.row()?.0,
+        };
+        let parent = steps[..level].join("/");
+        let Some(rows) = before.pointer(&parent).and_then(Value::as_array) else {
+            return Some(());
+        };
+        let next = after.pointer(&parent)?.as_array()?;
+        let index = steps[level].parse::<usize>().ok()?;
+        let mut columns = Vec::new();
+        let moved;
+        if let ["", "rows", _, col] = steps.as_slice()
+            && before["names"] != after["names"]
+        {
+            let col = col.parse::<usize>().ok()?;
+            let names = before["names"].as_array()?;
+            let now = after["names"].as_array()?;
+            let old = named_columns(names);
+            let new = named_columns(now);
+            let name = names.get(col)?.as_str()?;
+            if old.get(name)? != &Some(col) {
+                return None;
+            }
+            moved = new.get(name)?.as_ref()?.to_string();
+            steps[3] = &moved;
+            for (name, from) in old {
+                if let (Some(from), Some(&Some(to))) = (from, new.get(name)) {
+                    columns.push((from, to));
+                }
+            }
+        }
+        let at = if index == rows.len() {
+            next.len()
+        } else if columns.is_empty() && rows == next {
+            index
+        } else {
+            let row = rows.get(index)?;
+            let same = |other: &Value, shifted: bool| {
+                if let Some(id) = row.get("id").filter(|id| id.is_number() || id.is_string()) {
+                    return other.get("id") == Some(id);
+                }
+                if columns.is_empty() {
+                    return row == other;
+                }
+                columns
+                    .iter()
+                    .all(|&(i, j)| row.get(i) == other.get(if shifted { j } else { i }))
+            };
+            unique(rows, |other| same(other, false))?;
+            unique(next, |other| same(other, true))?
+        };
+        let number = at.to_string();
+        steps[level] = &number;
+        self.path = steps.join("/");
+        Some(())
+    }
+}
+
+fn named_columns(names: &[Value]) -> HashMap<&str, Option<usize>> {
+    let mut columns = HashMap::new();
+    for (index, name) in names.iter().enumerate() {
+        if let Some(name) = name.as_str() {
+            columns
+                .entry(name)
+                .and_modify(|at| *at = None)
+                .or_insert(Some(index));
+        }
+    }
+    columns
+}
+
+fn unique(rows: &[Value], matches: impl Fn(&Value) -> bool) -> Option<usize> {
+    let mut found = rows.iter().enumerate().filter(|(_, row)| matches(row));
+    let (index, _) = found.next()?;
+    found.next().is_none().then_some(index)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,7 +343,7 @@ pub struct Entry {
 pub(super) struct Turns {
     wheel: f32,
     pointed: Option<(Pixels, i32)>,
-    before: Option<(Field, String, u64)>,
+    before: Option<(String, u64)>,
 }
 
 pub(super) struct Sweep {
@@ -418,7 +521,9 @@ impl Entry {
             self.turns.pointed = self.turns.pointed.filter(|(_, place)| *place < 2);
         }
         self.target = Input::Field(field);
-        if moves || !digits::same(&self.buffer.text.to_string(), text) {
+        self.seeks = false;
+        self.begun = true;
+        if !self.buffer.dirty() && (moves || !digits::same(&self.buffer.text.to_string(), text)) {
             self.buffer.load(text);
         }
     }
@@ -723,6 +828,9 @@ impl Worker {
         gesture["binding"] = json!(field.target.key);
         gesture["path"] = json!(field.path);
         gesture["rules"] = json!(field.rules);
+        if let Some(exact) = &field.exact {
+            gesture["exact"] = exact.as_ref().clone();
+        }
         let action = field.action.as_deref().unwrap_or(EDIT_ACTION);
         self.act(&field.target.node, action, gesture, &field.source)
     }
@@ -734,6 +842,46 @@ impl Worker {
 }
 
 impl Editor {
+    pub(super) fn follow_entry(&mut self, next: &Snapshot) {
+        let Some(entry) = &mut self.controls.entry else {
+            return;
+        };
+        let Input::Field(field) = &mut entry.target else {
+            return;
+        };
+        if !entry.begun || field.row().is_none() {
+            return;
+        }
+        if let Some((_, step)) = entry.turns.before
+            && self
+                .worker
+                .step_made()
+                .is_some_and(|(made, _)| made == step)
+        {
+            return;
+        }
+        let Target { node, key } = &field.target;
+        let [before, after] = [&*self.worker.snapshot, next]
+            .map(|snapshot| snapshot.interfaces.get(node)?.written(key));
+        let (Some(before), Some(after)) = (before, after) else {
+            return;
+        };
+        if before == after {
+            return;
+        }
+        if field.follow_cell(before, after).is_some() {
+            entry.begun = false;
+            entry.seeks = true;
+            entry.start = None;
+        } else {
+            let dirty = entry.buffer.dirty() || entry.turns.before.is_some();
+            self.controls.entry = None;
+            if dirty {
+                self.refuse("The cell changed. The edit was cancelled.");
+            }
+        }
+    }
+
     pub(super) fn settle_drags(&mut self) -> bool {
         if self.worker.unfinished.is_empty() {
             return false;
@@ -976,10 +1124,8 @@ impl Editor {
         if entry.turns.before.is_none() {
             self.begin_step();
             let step = self.worker.step();
-            if let Some(entry) = &mut self.controls.entry
-                && let Input::Field(field) = &entry.target
-            {
-                entry.turns.before = Some((field.clone(), before, step));
+            if let Some(entry) = &mut self.controls.entry {
+                entry.turns.before = Some((before, step));
             }
         }
         self.show_turned();
@@ -987,7 +1133,7 @@ impl Editor {
 
     fn show_turned(&mut self) {
         if let Some(entry) = &mut self.controls.entry
-            && let Some((_, _, step)) = entry.turns.before
+            && let Some((_, step)) = entry.turns.before
         {
             let text = entry.buffer.text.to_string();
             entry.buffer.start_from(&text);
@@ -1002,7 +1148,8 @@ impl Editor {
 
     pub(super) fn leave_entry(&mut self) {
         if let Some(entry) = self.controls.entry.take()
-            && let Some((field, before, step)) = &entry.turns.before
+            && let Input::Field(field) = &entry.target
+            && let Some((before, step)) = &entry.turns.before
         {
             self.worker
                 .within(*step, |worker| worker.hand_over(field, "type", before));
@@ -1157,13 +1304,17 @@ impl Editor {
                 entry.settle(field, &text);
             }
         } else if self.worker.shows_every_edit() {
-            let seeks = std::mem::take(&mut entry.seeks)
-                && field.action.as_ref().is_some_and(|name| {
-                    !name.starts_with("$gemma.hand ") || name.starts_with("$gemma.hand cell ")
-                });
+            let seeks = std::mem::take(&mut entry.seeks) || entry.begun && field.cell();
             let go = json!({"gesture": GO, "begin": true});
-            if !(seeks && self.worker.edit_value(&field, go)) {
+            if seeks && field.reveal_with(&fields) && self.worker.edit_value(&field, go) {
+                entry.begun = false;
+                entry.target = Input::Field(field);
+            } else {
+                let lost = field.cell() && entry.buffer.dirty();
                 self.controls.entry = None;
+                if lost {
+                    self.refuse("The cell is no longer available. The edit was cancelled.");
+                }
             }
         }
     }
@@ -1353,6 +1504,32 @@ mod tests {
         entry.paste(&"a".repeat(LONGEST_NAME)).unwrap();
         assert_eq!(write(&mut entry, "b"), Err(NO_ROOM));
         assert_eq!(entry.buffer.text.len(), LONGEST_NAME);
+    }
+
+    #[test]
+    fn an_open_cell_follows_its_row_and_never_guesses_between_copies() {
+        let mut field = Field::new(Target::new("n", "table"), "/rows/1/0".into(), None);
+        field.near.below = Some("/rows/2/0".into());
+        let before = json!({"rows":[["A"], ["B"], ["C"]]});
+        let insert = json!({"rows":[["X"], ["A"], ["B"], ["C"]]});
+        let copies = json!({"rows":[["B"], ["A"], ["B"]]});
+        assert!(field.follow_cell(&before, &copies).is_none());
+        assert!(
+            field
+                .follow_cell(&before, &json!({"rows":[["A"], ["C"]]}))
+                .is_none()
+        );
+        field.follow_cell(&before, &insert).unwrap();
+        assert_eq!(field.path, "/rows/2/0");
+        let before = json!({"names":["Name","Price"],"rows":[["Alpha","1"],["Berry","2"]]});
+        let after =
+            json!({"names":["Other","Price","Name"],"rows":[["x","2","Berry"],["y","1","Alpha"]]});
+        let mut cell = field.at("/rows/1/0".into(), Some("/rows/2/0".into()));
+        cell.follow_cell(&before, &after).unwrap();
+        assert_eq!(cell.path, "/rows/0/2");
+        let mut header = field.at("/names/0".into(), Some("/rows/0/0".into()));
+        header.follow_cell(&before, &after).unwrap();
+        assert_eq!(header.path, "/names/2");
     }
 
     #[test]

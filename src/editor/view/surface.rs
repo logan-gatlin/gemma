@@ -85,6 +85,7 @@ pub(super) struct Tree<'a> {
     pub frame: Frame,
     pub near: Option<&'a Socket>,
     pub base: usize,
+    pub aimed: Option<&'a super::Aimed>,
     pub card: Option<(&'a Editor, CardData<'a>)>,
 }
 
@@ -103,6 +104,7 @@ impl<'a> Tree<'a> {
             near: None,
             base: 0,
             card: None,
+            aimed: None,
         }
     }
 
@@ -349,11 +351,15 @@ impl<'a> Tree<'a> {
         if super::print::printing() {
             return el.into_any_element();
         }
-        if let Some((editor, _)) = self.card
-            && editor.aimed.is(self.node)
+        if let Some(aimed) = self
+            .aimed
+            .or_else(|| self.card.map(|(editor, _)| &editor.aimed))
+            && aimed.is(self.node)
         {
-            let grasps = Grasp::of(part);
-            el = el.children(grasps.map(|grasp| editor.aimed.mark(grasp)));
+            el = el.children(Grasp::of(part).map(|grasp| {
+                let area = grasp.hand(part).and_then(|(_, area)| area);
+                aimed.mark(grasp, area)
+            }));
         }
         if self.card.is_some() && part.takes_left() {
             el = Editor::chooses(el, self.node, cx);
@@ -386,7 +392,7 @@ impl<'a> Tree<'a> {
             {
                 return controls::locked(el).into_any_element();
             }
-            if let Some(Press::Hand { name, area }) = action {
+            if let Some(Press::Hand { name, area, .. }) = action {
                 let gesture = Gesture::Hand {
                     target: Target::new(self.node, name),
                     source: self.display.source.clone(),

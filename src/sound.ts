@@ -38,6 +38,7 @@ export default (api: Surroundings) => {
   "use strict";
   const { resolve, wall, place, channel, program, sharing, stamp, source = helper } = api, fail: Fail = api.fail;
   const readers = new Map<string, Reader>();
+  const current = new Map<string, Reader>();
   const played = () => wall() - waited;
   let serial = 0, waited = 0;
   let waiting: (() => boolean) | undefined;
@@ -86,6 +87,7 @@ export default (api: Surroundings) => {
   function close(file: string, reader: Reader) {
     reader.port.shut?.();
     readers.delete(file);
+    for (const key of reader.positions.keys()) current.delete(key);
     for (const window of reader.windows.values()) kept.delete(window);
     reader.error = "The sound file has closed";
   }
@@ -146,7 +148,7 @@ export default (api: Surroundings) => {
     throw { passing: "late", message: "Reading a sound file" };
   }
 
-  function open(path: string) {
+  function open(path: string, probe = false) {
     const spot = place() ?? fail("soundFile", "only execute can read a sound file"), key = JSON.stringify(spot);
     const name = api.name(path), file = resolve(name), version = stamp(file);
     let found = readers.get(file);
@@ -160,19 +162,25 @@ export default (api: Surroundings) => {
       readers.set(file, found);
     }
     const reader = found, position: Position = reader.positions.get(key) ?? { id: spot[0], wants: new Set(), at: 0, named: 0, pause: SOON, due: 0 };
+    const previous = current.get(key);
+    if (previous !== reader) {
+      previous?.positions.delete(key);
+      current.set(key, reader);
+    }
     reader.positions.set(key, position);
     position.at = wall();
     position.wants.clear();
     poll(reader);
     const check = () => { if (reader.error) throw new Error(reader.error + ": " + path); };
     check();
+    if (probe && !api.exact() && !reader.facts) return null;
     const facts = reader.facts ?? hold(reader, () => reader.facts);
     function want(index: number) {
       if (!Number.isSafeInteger(index) || index < 0 || index * facts.chunk >= facts.frames) fail("soundFile", "outside the sound file");
       position.wants.add(index);
       position.named = played();
     }
-    return { ...facts, get trouble() { return position.trouble; }, ahead: want, window(index: number) {
+    return { ...facts, get trouble() { return position.trouble; }, ahead: want, window(index: number, checkOnly = false) {
       const ready = () => reader.windows.has(index) || position.trouble;
       function wish() {
         want(index);
@@ -180,7 +188,7 @@ export default (api: Surroundings) => {
       }
       wish();
       check();
-      if (!ready()) hold(reader, ready, wish);
+      if (!ready() && (api.exact() || !probe && !checkOnly)) hold(reader, ready, wish);
       const window = reader.windows.get(index);
       if (!window) return null;
       kept.delete(window);
@@ -208,7 +216,10 @@ export default (api: Surroundings) => {
         const { id, at, named, wants } = position, ran = ranAt(id) ?? Infinity, stale = played() - named > LATELY;
         if (stale) renew(position);
         if (stale || ran > at) wants.clear();
-        if (ran === Infinity || ran > at && wall() - at > LATELY) reader.positions.delete(key);
+        if (ran === Infinity || ran > at && wall() - at > LATELY) {
+          reader.positions.delete(key);
+          current.delete(key);
+        }
       }
       if (!reader.positions.size) {
         close(file, reader);

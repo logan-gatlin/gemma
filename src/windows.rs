@@ -402,14 +402,22 @@ impl Screens {
             .into();
         window.set_cursor_visible(false);
         window.focus_window();
-        let gpu = match &self.gpu {
-            Some(gpu) => gpu.clone(),
-            None => Arc::new(Gpu::new(events.owned_display_handle(), window.clone())?),
-        };
+        let (gpu, surface) = Gpu::open(
+            self.gpu.as_ref(),
+            events.owned_display_handle(),
+            window.clone(),
+        )?;
         self.gpu = Some(gpu.clone());
         let link = Arc::new(Link::default());
         let proxy = events.create_proxy();
-        paint::start(gpu, window.clone(), link.clone(), monitor.clone(), proxy);
+        paint::start(
+            gpu,
+            surface,
+            window.clone(),
+            link.clone(),
+            monitor.clone(),
+            proxy,
+        );
         #[cfg(target_os = "linux")]
         let awake = desk::keep_awake(&*window)
             .inspect_err(|error| eprintln!("gemma windows: the monitor may go to sleep: {error}"))

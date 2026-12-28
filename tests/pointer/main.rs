@@ -297,7 +297,9 @@ impl Trial {
     fn is_exactly(&mut self, way: i32) {
         let scale = self.with(|_, window, _| window.scale_factor());
         let scale = if cfg!(target_os = "macos") { 1. } else { scale };
-        let off = self.way() * scale - way as f32;
+        let measured = self.way() * scale;
+        println!("The knob moved {measured} px for {way} px.");
+        let off = measured - way as f32;
         assert!(!hand::EXACT || off.abs() < 0.1, "the knob is {off} px off");
     }
 
@@ -324,6 +326,7 @@ impl Trial {
         assert!(whole > way, "the last movement was lost: {way} and {whole}");
         self.is_exactly(6 * STEP);
         self.moves_freely("after the release").await;
+        println!("Held still, kept the last movement, then moved freely.");
     }
 
     async fn lets_go_while_the_editor_hangs(&mut self) {
@@ -351,6 +354,7 @@ impl Trial {
         self.is_exactly(5 * STEP);
         hand::push(-3 * STEP);
         self.wait(HELD).await;
+        println!("Released while the editor was busy.");
     }
 
     async fn goes_on_without_the_hold(&mut self) {
@@ -366,6 +370,7 @@ impl Trial {
             hand::push(STEP);
             self.wait(HELD).await;
             assert!(self.way() - before - shift > jump, "the knob turns no more");
+            println!("Kept turning after losing the hold.");
         }
         hand::button(false);
         self.wait(HELD).await;
@@ -382,6 +387,9 @@ impl Trial {
         let way = self.way() * self.with(|_, window, _| window.scale_factor());
         let right = (30. ..60.).contains(&way);
         assert!(!told || right, "40 px became {way}");
+        if told {
+            println!("Absolute positions moved the knob by {way} px for 40 px.");
+        }
         hand::button(false);
         self.wait(HELD).await;
     }

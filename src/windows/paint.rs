@@ -25,7 +25,14 @@ pub struct Gpu {
 type Trouble = Box<dyn std::error::Error>;
 
 impl Gpu {
-    pub fn new(display: OwnedDisplayHandle, window: Arc<dyn Window>) -> Result<Self, Trouble> {
+    pub fn open(
+        known: Option<&Arc<Self>>,
+        display: OwnedDisplayHandle,
+        window: Arc<dyn Window>,
+    ) -> Result<(Arc<Self>, wgpu::Surface<'static>), Trouble> {
+        if let Some(gpu) = known {
+            return Ok((gpu.clone(), gpu.instance.create_surface(window)?));
+        }
         let display = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
         let instance = wgpu::Instance::new(display);
         let surface = instance.create_surface(window)?;
@@ -43,12 +50,13 @@ impl Gpu {
             None => pollster::block_on(adapter.request_device(&wanted))?,
         };
         device.set_device_lost_callback(|_, _| leave(1));
-        Ok(Self {
+        let gpu = Self {
             instance,
             adapter,
             device,
             queue,
-        })
+        };
+        Ok((Arc::new(gpu), surface))
     }
 }
 
@@ -63,13 +71,14 @@ pub struct Link {
 
 pub fn start(
     gpu: Arc<Gpu>,
+    surface: wgpu::Surface<'static>,
     window: Arc<dyn Window>,
     link: Arc<Link>,
     monitor: String,
     events: EventLoopProxy,
 ) {
     thread::spawn(move || {
-        if let Err(error) = run(&gpu, window, &link, &monitor) {
+        if let Err(error) = run(&gpu, surface, window, &link, &monitor) {
             eprintln!("gemma windows: {error}");
             leave(1);
         }
@@ -79,16 +88,16 @@ pub fn start(
 
 fn run(
     Gpu {
-        instance,
         adapter,
         device,
         queue,
+        ..
     }: &Gpu,
+    surface: wgpu::Surface<'static>,
     window: Arc<dyn Window>,
     link: &Link,
     monitor: &str,
 ) -> Result<(), Trouble> {
-    let surface = instance.create_surface(window.clone())?;
     let mut config = surface
         .get_default_config(adapter, 1, 1)
         .ok_or("the graphics card can't draw on this monitor")?;

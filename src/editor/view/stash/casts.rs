@@ -57,36 +57,44 @@ impl Editor {
 
     pub(in crate::editor::view) fn foresee_ends(&mut self, cx: &mut Context<Self>) {
         let near = self.hovered_port.is_some() || self.hovered_wire.is_some();
-        let idle = !near && self.wire_source.is_none() && self.picker.is_none();
-        if self.stash.seeing.is_some() || idle || self.worker.stopped() {
+        let idle = self.wire_source.is_none() && (!near || self.picker.is_some());
+        if self.hidden || self.worker.retired() || self.worker.stopped() || idle {
+            self.stash.stop_seeing();
+            return;
+        }
+        if self.stash.seen || self.stash.seeing.is_some() {
             return;
         }
         let known = |saved: &Saved| {
             let known = self.stash.ends.get(&saved.path);
             known.is_some_and(|(stamps, _)| *stamps == saved.stamps)
         };
-        let new = self.stash.list.iter();
-        let new = new.filter(|saved| !known(saved));
+        let new = self.stash.list.iter().filter(|saved| !known(saved));
         let new: Vec<_> = new.cloned().collect();
         if new.is_empty() {
+            self.stash.seen = true;
             return;
         }
-        let answer = self.worker.ends(new.clone());
-        let answer = cx.background_spawn(async move { answer.iter().collect::<Vec<_>>() });
+        let mut answer = self.worker.ends(new).chunks(256);
         self.stash.seeing = Some(cx.spawn(async move |this, cx| {
-            let ends = answer.await;
+            while let Some(batch) = answer.next().await {
+                let _ = this.update(cx, |this, _| {
+                    let ends = batch.into_iter().map(|(saved, ends)| {
+                        (
+                            saved.path.clone(),
+                            (saved.stamps.clone(), ends.map(Arc::new)),
+                        )
+                    });
+                    this.stash.ends.extend(ends);
+                });
+            }
             let _ = this.update(cx, |this, cx| {
                 this.stash.seeing = None;
-                if ends.is_empty() {
-                    return;
+                this.stash.seen = true;
+                if this.picker.is_some() && this.laid.is_some() && this.wire_source.is_some() {
+                    this.showroom.sockets_ready();
+                    this.redraw(cx);
                 }
-                let ends = ends.into_iter().map(|ends| ends.map(Arc::new));
-                let told = new.iter().zip(ends);
-                let told =
-                    told.map(|(saved, ends)| (saved.path.clone(), (saved.stamps.clone(), ends)));
-                this.stash.ends.extend(told);
-                this.showroom.restale();
-                this.redraw(cx);
             });
         }));
     }
@@ -106,10 +114,15 @@ impl Editor {
 }
 
 impl Stash {
+    pub(in crate::editor) fn stop_seeing(&mut self) {
+        self.seeing = None;
+    }
+
     pub(in crate::editor) fn melt(&mut self) {
         self.casts.clear();
         self.ends.clear();
-        self.seeing = None;
+        self.seen = false;
+        self.stop_seeing();
     }
 
     pub(in crate::editor::view) fn casts(&mut self) -> impl Iterator<Item = &mut Cast> {

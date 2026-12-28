@@ -4,6 +4,25 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrameRate(pub u32, pub u32);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exposure {
+    pub fps: FrameRate,
+    pub shutter: u16,
+}
+
+impl Exposure {
+    pub const ANGLES: [u16; 5] = [0, 90, 180, 270, 360];
+    pub const LOOKS: u16 = 16;
+
+    pub fn label(self) -> String {
+        if self.shutter == 0 {
+            "Off".into()
+        } else {
+            format!("{}°", self.shutter)
+        }
+    }
+}
+
 impl Default for FrameRate {
     fn default() -> Self {
         Self(60, 1)

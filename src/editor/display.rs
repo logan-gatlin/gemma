@@ -48,6 +48,7 @@ pub struct Display {
     pub popup: Option<Popup>,
     pub lines: Vec<Line>,
     pub driven: Values,
+    pub limits: Option<Values>,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
@@ -114,7 +115,7 @@ impl Display {
         children(next)
             .iter()
             .enumerate()
-            .map(|(i, part)| old.get(i) != Some(part))
+            .map(|(i, part)| old.get(i).is_none_or(|old| !old.same_print(part)))
             .collect()
     }
 
@@ -269,6 +270,19 @@ mod tests {
         ] {
             assert_eq!(old.changed(&next), expected);
         }
+    }
+
+    #[test]
+    fn a_new_handler_keeps_the_print_but_not_a_different_shape() {
+        let key = |ticket: u32, width: u32| -> Display {
+            let area = json!({"size":[100,20],"d":format!("M0 0L{width} 10"),"reach":3});
+            let press = json!({"type":"hand","name":format!("key {ticket}"),"area":area});
+            let face = json!({"children":[{"press":press}]});
+            serde_json::from_value(json!({"card":{"root":{},"face":face}})).unwrap()
+        };
+        let old = key(1, 10);
+        assert_eq!(old.changed(&key(2, 10)), [false]);
+        assert_eq!(old.changed(&key(3, 20)), [true]);
     }
 
     #[test]

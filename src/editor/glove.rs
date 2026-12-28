@@ -1,9 +1,11 @@
-use super::{Drag, Tabs, controls::Gesture, motion, view::frame::on_rim};
+use super::{Drag, Editor, Tabs, controls::Gesture, motion, view::frame::on_rim};
 use gpui::{App, CursorPictures, CursorStyle, MouseButton, WeakEntity};
 use image::ImageFormat;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -247,9 +249,7 @@ impl Glove {
     }
 }
 
-fn held(tabs: &WeakEntity<Tabs>, cx: &App) -> Option<Pose> {
-    let tabs = tabs.upgrade()?;
-    let editor = tabs.read(cx).front.read(cx);
+fn held(editor: &Editor) -> Option<Pose> {
     match &editor.drag {
         Some(Drag::Move(_) | Drag::Create { .. } | Drag::Swap(..) | Drag::Pan { .. }) => {
             Some(Pose::Fist)
@@ -269,6 +269,85 @@ fn held(tabs: &WeakEntity<Tabs>, cx: &App) -> Option<Pose> {
     }
 }
 
+impl Glove {
+    fn choose(&mut self, style: CursorStyle, button: Option<MouseButton>, editor: Option<&Editor>) {
+        self.pressed = button.map(|_| self.pressed.unwrap_or(style));
+        let pose = match (button, self.pressed) {
+            (Some(MouseButton::Left), Some(KNOB)) => Pose::Turn,
+            _ => editor
+                .and_then(held)
+                .unwrap_or(match (button, self.pressed) {
+                    (Some(MouseButton::Left), Some(style)) => Pose::holding(style),
+                    (Some(_), _) => Pose::Press,
+                    _ => Pose::over(style),
+                }),
+        };
+        self.turn(
+            editor
+                .filter(|_| pose == Pose::Turn)
+                .and_then(Editor::turned),
+        );
+        self.go(pose);
+    }
+}
+
+pub(super) struct GuestGlove {
+    hand: Glove,
+    pictures: HashMap<usize, Arc<gpui::RenderImage>>,
+}
+
+impl Default for GuestGlove {
+    fn default() -> Self {
+        Self {
+            hand: Glove::new(),
+            pictures: HashMap::new(),
+        }
+    }
+}
+
+impl GuestGlove {
+    pub fn pose(
+        &mut self,
+        style: CursorStyle,
+        button: Option<MouseButton>,
+        editor: Option<&Editor>,
+    ) -> bool {
+        self.hand.settle();
+        self.hand.choose(style, button, editor);
+        self.hand.moves()
+    }
+
+    pub fn draw(&mut self, color: u32, at: super::Pos) -> gpui::Div {
+        use gpui::{ParentElement, Styled, px};
+        let frame = self.hand.picture();
+        let image = self.pictures.entry(frame).or_insert_with(|| {
+            let pixels = image::load_from_memory_with_format(packed(frame), ImageFormat::WebP);
+            let mut pixels = pixels.expect("a picture of the glove").into_rgba8();
+            image::imageops::flip_horizontal_in_place(&mut pixels);
+            let [_, r, g, b] = color.to_be_bytes();
+            for pixel in pixels.pixels_mut() {
+                let [red, green, blue, alpha] = pixel.0;
+                let light = f32::from(red.min(green).min(blue));
+                let tint = |channel: u8, dye: u8| {
+                    let cover = ((light - 38.) / 114.).clamp(0., 1.);
+                    (f32::from(channel) * (1. - cover + cover * f32::from(dye) / 255.)) as u8
+                };
+                pixel.0 = [tint(blue, b), tint(green, g), tint(red, r), alpha];
+            }
+            Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]))
+        });
+        let [width, height] = ROOM.map(|n| px(n as f32));
+        let [x, y] = POINT.map(|n| px(n as f32));
+        gpui::div()
+            .absolute()
+            .left(at.x + x - width)
+            .top(at.y - y)
+            .w(width)
+            .h(height)
+            .child(gpui::img(image.clone()).size_full())
+    }
+}
+
 pub fn put_on(tabs: WeakEntity<Tabs>, cx: &mut App) {
     cx.set_cursor_pictures(CursorPictures {
         size: ROOM.map(|n| n as f32),
@@ -277,28 +356,19 @@ pub fn put_on(tabs: WeakEntity<Tabs>, cx: &mut App) {
     });
     let glove = Rc::new(RefCell::new(Glove::new()));
     cx.choose_cursor(move |style, window, cx| {
-        let button = window.held_button();
         let mut hand = glove.borrow_mut();
-        hand.pressed = hand.pressed.filter(|_| button.is_some());
-        if hand.pressed.is_none() && on_rim(window.mouse_position(), window) {
+        if window.keeps_input() {
+            hand.pressed = None;
+            return CursorStyle::Picture(Pose::Point as u16);
+        }
+        let button = window.held_button();
+        if button.is_none() && on_rim(window.mouse_position(), window) {
+            hand.pressed = None;
             return style;
         }
-        let pressed = button.map(|_| *hand.pressed.get_or_insert(style));
-        hand.pressed = pressed;
-        let pose = match (button, pressed) {
-            (Some(MouseButton::Left), Some(KNOB)) => Some(Pose::Turn),
-            _ if window.keeps_input() => None,
-            _ => held(&tabs, cx),
-        };
-        let pose = pose.unwrap_or(match (button, pressed) {
-            (Some(MouseButton::Left), Some(style)) => Pose::holding(style),
-            (Some(_), _) => Pose::Press,
-            _ => Pose::over(style),
-        });
-        let knob = (pose == Pose::Turn).then(|| tabs.upgrade());
-        let knob = knob.flatten();
-        hand.turn(knob.and_then(|tabs| tabs.read(cx).front.read(cx).turned()));
-        hand.go(pose);
+        let tabs = tabs.upgrade();
+        let editor = tabs.as_ref().map(|tabs| tabs.read(cx).front.read(cx));
+        hand.choose(style, button, editor);
         let picture = hand.picture();
         if hand.moves() && !hand.moving {
             hand.moving = true;

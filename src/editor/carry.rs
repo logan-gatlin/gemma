@@ -211,6 +211,52 @@ impl Editor {
         true
     }
 
+    fn through_group(&self, carry: &Carry) -> Option<Edit> {
+        let card = carry.grip();
+        if carry.starts.len() != 1 || self.is_end(card) {
+            return None;
+        }
+        let snapshot = &self.worker.snapshot;
+        let on = |id: &str| id != card && self.card_bounds(id).contains(&self.pointer);
+        let inside = self.open_group().and_then(|id| snapshot.graph.group(id));
+        let leaving = inside.filter(|group| on(&group.inlet()) || on(&group.outlet()));
+        let (group, into) = match leaving {
+            Some(group) => (group, false),
+            None => (
+                snapshot
+                    .graph
+                    .group(self.group_cards().find(|id| on(id))?)?,
+                true,
+            ),
+        };
+        let (canvas, aim) = if into {
+            (Some(group.id.as_str()), self.inside(group)?.center())
+        } else {
+            (
+                snapshot.routes.home(&group.id),
+                *self.positions.get(&group.id)?,
+            )
+        };
+        let card_layout = self.layouts.get(card)?;
+        let spot = Spot::of(card_layout, Pos::default());
+        let others = self.others(canvas, |_| false);
+        let fixed: Vec<_> = others
+            .iter()
+            .map(|other| other.room_beside(&[spot]))
+            .collect();
+        let at = free_position(
+            &[spot.footprint],
+            &fixed,
+            snap_to_grid(aim - spot.face.center()),
+        );
+        Some(Edit::MoveCard {
+            card: card.clone(),
+            group: group.id.clone(),
+            into,
+            at,
+        })
+    }
+
     pub(super) fn land(&mut self, carry: &Carry) {
         let new = self.hand.take().is_some();
         let spot = |id: &String| Some(Spot::of(self.layouts.get(id)?, *self.positions.get(id)?));
@@ -220,6 +266,10 @@ impl Editor {
             return;
         };
         if !carry.moved {
+            return;
+        }
+        if !new && let Some(edit) = self.through_group(carry) {
+            self.worker.queue(edit);
             return;
         }
         let others = self.others(self.open_group(), |id| carry.holds(id));

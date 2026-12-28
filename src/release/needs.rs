@@ -1,5 +1,5 @@
 use crate::editor::plain;
-use std::{fmt, fs, io, process::Command};
+use std::{fmt, fs, io};
 use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
 
 #[derive(Clone, Debug)]
@@ -122,9 +122,7 @@ pub fn missing() -> Vec<Note> {
         }
         Driver::Ready => {}
     }
-    let cameras = Command::new(gemma::program("gemma-live"))
-        .arg("cameras")
-        .output();
+    let cameras = gemma::helper("gemma-live").arg("cameras").output();
     if !cameras.is_ok_and(|done| done.status.success()) {
         let trouble = "Cameras and screens will not work. This computer has no PipeWire.";
         missing.push(Note::new("No PipeWire", trouble).cured(["pipewire wireplumber"; 4]));

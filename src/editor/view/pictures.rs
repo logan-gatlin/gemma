@@ -10,7 +10,7 @@ use image::{
     ImageDecoder as _,
     metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH},
 };
-use resvg::{tiny_skia, usvg};
+use resvg::tiny_skia;
 use std::{
     collections::HashMap,
     io::Cursor,
@@ -265,12 +265,7 @@ fn cut(bytes: Vec<u8>, room: Extent, spare: f32) -> Option<Picture> {
 }
 
 pub fn drawing(text: &str, room: Extent) -> Option<Picture> {
-    let fonts = crate::fonts::drawn();
-    let resolvers = usvg::Resolvers {
-        font: &fonts,
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers).ok()?;
+    let tree = crate::vector::read(text).ok()?;
     let own = tree.size();
     let scale = 2. * (room.0 as f32 / own.width()).min(room.1 as f32 / own.height());
     let side = |own: f32| (own * scale).round().max(1.) as u32;

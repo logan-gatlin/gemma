@@ -64,19 +64,27 @@ impl State {
 static LEAVING: Mutex<Vec<(PathBuf, JoinHandle<()>)>> = Mutex::new(Vec::new());
 
 pub fn left() {
-    drain(None);
+    static EXIT: std::sync::Once = std::sync::Once::new();
+    EXIT.call_once(|| {
+        #[cfg(not(target_family = "wasm"))]
+        pipes::finish();
+        drain(None);
+    });
 }
 
 fn drain(root: Option<&Path>) {
-    let leaving: Vec<_> = LEAVING
-        .lock()
-        .unwrap()
-        .extract_if(.., |(path, _)| {
-            root.is_none_or(|root| root == path.as_path())
-        })
-        .collect();
-    for (_, engine) in leaving {
-        let _ = engine.join();
+    loop {
+        {
+            let mut leaving = LEAVING.lock().unwrap();
+            leaving.retain(|(_, engine)| !engine.is_finished());
+            if !leaving
+                .iter()
+                .any(|(path, _)| root.is_none_or(|root| root == path))
+            {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -268,18 +276,14 @@ impl Interrupt {
         });
     }
 
-    #[cfg(target_family = "wasm")]
-    fn close(&self, _: Option<Pipes>, _: &Path) {}
-
     #[cfg(not(target_family = "wasm"))]
-    fn close(&self, pipes: Option<Pipes>, root: &Path) {
-        let child = self.0.0.lock().unwrap().child.take();
-        if let Some((child, pipes)) = child.zip(pipes) {
-            let mut leaving = LEAVING.lock().unwrap();
+    fn close(&self, root: &Path) {
+        let mut leaving = LEAVING.lock().unwrap();
+        if let Some(child) = self.0.0.lock().unwrap().child.take() {
             leaving.retain(|(_, engine)| !engine.is_finished());
             leaving.push((
                 root.to_owned(),
-                std::thread::spawn(move || pipes.leave(child)),
+                std::thread::spawn(move || Pipes::leave(child)),
             ));
         }
     }
@@ -498,7 +502,18 @@ pub fn stay() {
 }
 
 pub fn bun_command() -> Command {
-    Command::new(program("gemma-engine"))
+    helper("gemma-engine")
+}
+
+pub fn helper(name: &str) -> Command {
+    #[cfg(windows)]
+    {
+        let mut command = Command::new(program(name));
+        gemma_shared::system::unseen(&mut command);
+        command
+    }
+    #[cfg(not(windows))]
+    Command::new(program(name))
 }
 
 impl Bun {
@@ -650,10 +665,9 @@ impl Bun {
             let state = self.interrupt.0.0.lock().unwrap();
             state.beat.as_ref().map(|beat| beat.file.path().to_owned())
         };
-        let (child, pipes) = Pipes::open(&self.root, &self.scripts, beat, self.interrupt.clone())?;
+        let pipes = Pipes::open(&self.root, &self.scripts, beat, self.interrupt.clone())?;
         {
             let mut state = self.interrupt.0.0.lock().unwrap();
-            state.child = child;
             state.starting = true;
         }
         self.pipes = Some(pipes);
@@ -683,12 +697,14 @@ impl Bun {
         blocks: &[&[u8]],
     ) -> Result<Response, String> {
         let (lock, wake) = &*interrupt.0;
+        let mut input;
         {
             let mut state = lock.lock().unwrap();
             if state.halted() {
                 return Err(HALTED.into());
             }
             state.running = true;
+            input = state.child.as_mut().and_then(|child| child.stdin.take());
             if budget.is_some() {
                 let start = std::mem::take(&mut state.starting).then_some(START);
                 state.deadline = Some(Instant::now() + state.limit + start.unwrap_or_default());
@@ -699,8 +715,11 @@ impl Bun {
                 }
             }
         }
-        let result = pipes.send(bytes, blocks);
+        let result = pipes.send(input.as_mut(), bytes, blocks);
         let mut state = lock.lock().unwrap();
+        if let Some(child) = &mut state.child {
+            child.stdin = input;
+        }
         state.deadline = None;
         state.running = false;
         state.broken |= result.is_err() || state.expired;
@@ -826,7 +845,9 @@ impl Bun {
     }
 
     fn stop(&mut self) {
-        self.interrupt.close(self.pipes.take(), &self.root);
+        #[cfg(not(target_family = "wasm"))]
+        self.interrupt.close(&self.root);
+        self.pipes = None;
     }
 }
 

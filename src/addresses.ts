@@ -16,9 +16,9 @@ interface Entry extends Source {
 }
 interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
 interface Write {
-  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly since: number; readonly by?: Active["writes"];
+  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Active["writes"];
 }
-interface Goal extends Source { last?: Value | null; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; wrote?: number; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
+interface Goal extends Source { last?: Value | null; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
 interface Loaded { readonly charset?: string; readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
@@ -293,10 +293,7 @@ export default (api: Surroundings) => {
         const [id] = write.spot;
         if (write.exact && !goal.failed!.has(id)) failures.push([id, error]);
         goal.failed!.add(id);
-      } else if (write.size > weigh(null)) {
-        goal.wrote = wall();
-        if (write.by) write.by.at = goal.wrote;
-      }
+      } else if (write.by && write.size > weigh(null)) write.by.at = wall();
     }
     Object.assign(goal, { waits: goal.waits.filter(write => write.order > order), disk: stamp, broken, fault: error });
     if (trouble) goal.last = undefined;
@@ -403,7 +400,7 @@ export default (api: Surroundings) => {
         const files = by.thread.files ??= new Map(), owned = files.get(by.item.key) ?? new Set();
         files.set(by.item.key, owned.add(writes.file));
       }
-      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", since: wall(), by: writes });
+      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", by: writes });
       post("write", key, orders, value, more, kind === "kept");
     } else if (socket) {
       if (!tuned.has(name)) tune();
@@ -831,7 +828,7 @@ export default (api: Surroundings) => {
       const { piles, loading, asked } = entry;
       for (const [own, { spot }] of piles) if (spot && !reads.get(spot[0])?.has(key)) piles.delete(own);
       if (refs.has(key)) entry.asked = wall();
-      else if (!loading && (entry.socket || wall() - asked >= HELD)) entries.delete(key);
+      else if (!loading && (entry.socket || entry.kind === "list" && key.startsWith("lights:") || wall() - asked >= HELD)) entries.delete(key);
     }
     for (const goal of changes) resend(goal, false);
     changes.clear();
@@ -999,6 +996,7 @@ export default (api: Surroundings) => {
       const entry = entries.get(key);
       return radio.is(key) ? !radio.fits(key, stamp) : samples.is(key) || !!entry && !local(entry);
     }) ?? false,
+    lightLevels: (protocol: string, universe: number) => open({ name: `lights:${protocol}:${universe}`, kind: "list" }),
     connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
@@ -1098,14 +1096,8 @@ export default (api: Surroundings) => {
       const names = (uses: Map<string, Set<string>>) => [...new Set(uses.values().flatMap(names => names))];
       return { kept: [...files.values()], read: [...read.values()], captures: names(captures), displays: names(displays), presents: presents() };
     },
-    async settled(grace = Infinity, start = wall()) {
-      for (gather(); pending(); gather()) {
-        for (const goal of goals.values()) if (goal.waits.length && wall() - Math.max(start, goal.waits[0].since, goal.wrote ?? 0) >= grace) {
-          console.error(`Gemma stopped waiting for ${goal.label ?? goal.name} after ten seconds without a write.`);
-          goal.waits = [];
-        }
-        await Bun.sleep(1);
-      }
+    async settled(until = Infinity) {
+      for (gather(); pending() && wall() < until; gather()) await Bun.sleep(1);
     },
     close() {
       drain();

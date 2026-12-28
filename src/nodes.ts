@@ -186,7 +186,7 @@ export default (given: Given) => {
   }
 
   const Simulation = make.simulation({
-    failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
+    isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
     live: () => graph.live.plan, loading: () => film.loading() || sound.loading(), reading: () => sound.loading() ? sound.reading() : film.reading(),
     detached(id, maker, message) {
       if (graph.compiled?.required?.has(id) ?? true) return false;
@@ -195,7 +195,7 @@ export default (given: Given) => {
     },
     begin(clock, scope, ...seen) {
       watch.moment = clock;
-      if (graph.compiled) savers.frame(clock.ms, mute, filmRate);
+      if (graph.compiled) savers.frame(clock.ms, mute, filmRate, !!graph.compiled.shutter);
       if (mode !== "live") addresses.refresh();
       else if (scope === undefined && seen.length) wake(addresses.turn(clock.tick), ...seen);
     },
@@ -271,9 +271,13 @@ export default (given: Given) => {
   }
 
   async function shutdown() {
+    const until = clocks.wall() + 3500;
     sound.reset();
-    const closed = await Promise.allSettled([background.shutdown(), savers.end(pictures.flush)]);
-    for (const result of closed) if (result.status === "rejected") throw result.reason;
+    try {
+      await savers.end(pictures.flush);
+    } finally {
+      await background.shutdown(until);
+    }
   }
 
   let saved: { id: string; file: string | null } | undefined;
@@ -282,6 +286,35 @@ export default (given: Given) => {
     await closeFilm(whole);
     if (selected) saved = { id: selected, file: savers.saved(selected) };
     return JSON.stringify(warned.splice(0));
+  }
+
+  function exposure(sim: Compiled, state: State, source: Source, center: Picture, steps: Step[]) {
+    const { width, height } = center;
+    let sum: Float32Array | undefined, count = 0;
+    for (const clock of sim.shutter!(state.clock)) {
+      if (watch.ending?.()) throw new Retold("This was stopped.");
+      const handle = clock === state.clock ? center : sim.photograph(steps, state, clock, source);
+      if (!isPicture(handle) || width !== handle.width || height !== handle.height) return center;
+      if (!sum && handle === center) {
+        count++;
+        continue;
+      }
+      if (!sum) {
+        sum = new Float32Array(4 * width * height);
+        if (count) {
+          const still = pictures.read(center, "rgba16f");
+          for (let i = 0; i < sum.length; i++) sum[i] = still[i] * count;
+        }
+      }
+      const pixels = pictures.read(handle, "rgba16f");
+      for (let i = 0; i < sum.length; i++) sum[i] += pixels[i];
+      count++;
+      tidy(sim, state, true);
+    }
+    if (!sum) return center;
+    const data = new Float16Array(sum.length);
+    for (let i = 0; i < sum.length; i++) data[i] = sum[i] / count;
+    return media.resource({ texture: { width, height, format: "rgba16f" } }, data);
   }
 
   function compile(order: readonly string[], entries: readonly Entry[], rate: FrameRate) {
@@ -294,11 +327,13 @@ export default (given: Given) => {
     pictures.patient("export");
     film.patient(true);
     sound.reset();
+    let copies: Step[] | undefined, subject: Source | undefined;
+    let picture: Picture | null | undefined;
     return (time: number | null) => finish(frames(time));
     function* frames(time: number | null) {
       exposed.clear();
       const sim = exported(), { wanted } = sim;
-      const rewound = time !== null && Simulation.tickAt(time, hz, rate) < sim.state.clock.tick;
+      const rewound = time !== null && sim.target(time, "exact") < sim.state.clock.tick;
       if (rewound) {
         yield closeFilm();
         savers.clear();
@@ -331,11 +366,31 @@ export default (given: Given) => {
           sound.flush(ran);
         }
         const { state, progress } = batch;
+        if (sim.shutter && progress.steps && wanted && (sim.selected || progress.reached)) {
+          const source = sim.selected ? sim.plan.get(sim.selected)?.entry.sources.image : wanted;
+          const photograph = (center: Picture | null) => {
+            if (!center || !source || source.late) return center;
+            const timed = (id: string) => state.samples.get(id)?.timed && !sim.plan.get(id)?.media.holds;
+            if (!copies || source !== subject) {
+              const needed = upstream(sim.plan, [source.node]);
+              if (!needed.values().some(timed)) return center;
+              copies = [...buildPlan(order, entries).values()].filter(step => step.calm && !step.def.ahead && needed.has(step.id));
+              subject = source;
+            }
+            if (!copies.some(({ id }) => timed(id))) return center;
+            return exposure(sim, state, source, center, copies);
+          };
+          if (sim.selected) savers.expose(sim.selected, photograph);
+          else {
+            const value = state.samples.get(wanted.node)?.value[wanted.port];
+            picture = isPicture(value) ? photograph(value) : undefined;
+          }
+        }
         if (progress.reached) {
           const values: Record<string, unknown> = Object.create(null);
           for (const [id, { value }] of state.observed ?? state.samples)
             if (!wanted) values[id] = briefly(expose(id, value));
-            else if (wanted.node === id) values[id] = briefly(expose(id, { [wanted.port]: value[wanted.port] ?? null }));
+            else if (wanted.node === id) values[id] = briefly(expose(id, { [wanted.port]: picture ?? value[wanted.port] ?? null }));
           sim.state = state;
           return JSON.stringify({ values, warned: warned.splice(0) });
         }
@@ -804,7 +859,7 @@ export default (given: Given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation, groups, radio });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, paintSnapshot, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -821,10 +876,19 @@ export default (given: Given) => {
         const { boxOf, lightness, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
         return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], lightness: () => lightness(drawing), markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
+      lightLevels(protocol: string, universe: number) {
+        clocks.available();
+        given.addressed?.(watch.node?.id ?? "", "lights:");
+        return addresses.lightLevels(protocol, universe);
+      },
       read: ((address: string) => {
         clocks.available();
+        steps.hold();
         return outside.read(address);
-      }) as Outside["read"], get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
+      }) as Outside["read"],
+      get write() { steps.hold(); return outside.write; },
+      get keep() { steps.hold(); return outside.keep; },
+      get download() { steps.hold(); return outside.download; },
       typeOf, plugged, kindOf, equalValues: sameValue, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
       get card() { return pictures.card; },
     }),
@@ -840,6 +904,7 @@ export default (given: Given) => {
         if (values?.gesture === "press" && Object.keys(updates).length) action = arg;
         return JSON.stringify({ values: updates, free: Object.keys(updates).filter(key => updates[key] === undefined) });
       }
+      case "aim": return JSON.stringify(aim(stepOf(arg, "action"), config, values, extra));
       case "letGo": return letGo();
       case "disable": {
         const step = graph.live.plan.get(arg);
@@ -1002,6 +1067,7 @@ export default (given: Given) => {
         return turn(arg, { limit: 1, awake: values, seek, mode: exact ? "rehearsal" : "live" }, slice);
       }
       case "export": return exportOnly(arg, config);
+      case "shutter": exported().shutter = clocks.shutter(exported().rate!, arg, config, values); return;
       case "save":
         if (exported().plan.get(arg)?.spread.length) throw strictly({ id: arg }, "A list cannot be saved as one file.");
         exported().selected = arg;

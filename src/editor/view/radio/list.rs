@@ -601,7 +601,9 @@ impl Editor {
             let right = right.map(|right| right.flex_1().min_w_0().h_full());
             page.child(left).child(line).children(right)
         } else {
-            let middle = page.flex_col().items_center().justify_center().gap(px(16.));
+            let middle = page.track_focus(&list.search.focus_handle(cx));
+            let middle = middle.flex_col().items_center().justify_center();
+            let middle = middle.gap(px(16.));
             middle.child(said(ABOUT)).child(new)
         };
         let wide = f32::from(view.width - px(80.)).min(WIDE);

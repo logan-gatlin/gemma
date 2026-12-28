@@ -3,7 +3,7 @@ use crate::{scripts::Scripts, words};
 use std::{
     io,
     path::{Path, PathBuf},
-    process::Child,
+    process::ChildStdin,
 };
 
 #[link(wasm_import_module = "page")]
@@ -25,12 +25,17 @@ impl Pipes {
         scripts: &Scripts,
         _: Option<PathBuf>,
         _: super::Interrupt,
-    ) -> Result<(Option<Child>, Self), String> {
+    ) -> Result<Self, String> {
         scripts.program()?;
-        Ok((None, Self(unsafe { open() })))
+        Ok(Self(unsafe { open() }))
     }
 
-    pub fn send(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
+    pub fn send(
+        &mut self,
+        _: Option<&mut ChildStdin>,
+        bytes: &[u8],
+        blocks: &[&[u8]],
+    ) -> io::Result<Result<Response, String>> {
         let places = blocks.iter();
         let places = places.flat_map(|block| [block.as_ptr() as u32, block.len() as u32]);
         let places: Vec<_> = places.collect();

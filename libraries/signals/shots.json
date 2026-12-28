@@ -74,6 +74,18 @@
       }
     }
   },
+  "cue-list": {
+    "show": {
+      "after": 1.5,
+      "inputs": { "names": "names.parts", "go": "go.result" },
+      "nodes": {
+        "names": { "kind": "@gemma/basics#split-text", "inputs": { "text": "bill.text" } },
+        "bill": { "kind": "@gemma/basics#text", "settings": { "text": "Overture Dawn Interlude Dusk Encore" } },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "go": { "kind": "@gemma/math#compare", "settings": { "b": 0.8 }, "inputs": { "a": "clock.elapsed" } }
+      }
+    }
+  },
   "counter": {
     "counted": {
       "inputs": { "trigger": "compare.result" },

@@ -484,7 +484,7 @@ fn a_film_has_the_colors_of_its_pictures() {
     if !graphics() {
         return;
     }
-    let drawn = DRAWN.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let drawn = DRAWN.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     let mut desk = Desk::with(&[("drawn", &drawn), ("laid", LAID)]);
     desk.live.perform(true).unwrap();
     desk.name("take.mp4");
@@ -496,7 +496,7 @@ fn a_film_has_the_colors_of_its_pictures() {
     desk.arrives("take.mp4");
     let pixels = desk.shows("take.mp4");
     for frame in [&pixels[..16 * 16], &pixels[pixels.len() - 16 * 16..]] {
-        for (at, color) in [(2, [128, 0, 0]), (13, BLUE)] {
+        for (at, color) in [(2, [188, 0, 0]), (13, BLUE)] {
             let shown = frame[8 * 16 + at];
             assert!(close(shown, color), "{shown:?} instead of {color:?}");
         }

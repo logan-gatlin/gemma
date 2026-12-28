@@ -221,6 +221,13 @@ impl Queue {
         self.sweep();
     }
 
+    pub fn reject(&mut self, step: &str, why: &str) {
+        if let Some((at, _)) = self.seat(step) {
+            let batch = self.batches.remove(at);
+            self.end(&batch, Err(format!("{why}\n{}", batch.landed())));
+        }
+    }
+
     pub fn fail(&mut self, step: &str, why: &str) {
         let Some((at, _)) = self.seat(step) else {
             return;

@@ -31,6 +31,7 @@ pub(in crate::editor) struct Stash {
     casts: HashMap<PathBuf, Known>,
     ends: HashMap<PathBuf, (Stamps, Option<Arc<Interface>>)>,
     seeing: Option<Task<()>>,
+    seen: bool,
 }
 
 #[derive(Clone)]
@@ -64,6 +65,8 @@ impl Editor {
                 let mut pairs = found.iter().zip(&stash.list);
                 let same = found.len() == stash.list.len() && pairs.all(|(a, b)| Arc::ptr_eq(a, b));
                 if !same {
+                    stash.stop_seeing();
+                    stash.seen = false;
                     stash.list = found;
                     this.showroom.outdate();
                     this.foresee(true, cx);

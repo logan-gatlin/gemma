@@ -92,15 +92,18 @@ impl Setup {
     }
 
     pub fn read(folder: &Path) -> Result<Self, String> {
-        Self::load(folder, maker(folder).as_deref())
+        Self::from_bytes(&Self::bytes(folder)?, maker(folder).as_deref())
     }
 
-    fn load(folder: &Path, package: Option<&str>) -> Result<Self, String> {
-        let text = fs::read(folder.join(FILE)).map_err(|e| match e.kind() {
+    fn bytes(folder: &Path) -> Result<Vec<u8>, String> {
+        fs::read(folder.join(FILE)).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => GONE.to_owned(),
             _ => e.to_string(),
-        })?;
-        let mut setup = Self::parse(&text)?;
+        })
+    }
+
+    pub(super) fn from_bytes(text: &[u8], package: Option<&str>) -> Result<Self, String> {
+        let mut setup = Self::parse(text)?;
         if let Some(package) = package {
             setup.workspace.graph.belong(package);
         }
@@ -151,6 +154,17 @@ fn cards(graph: &Graph, main: &str, workspace: &Workspace) -> (Vec<Card>, usize)
 }
 
 impl Saved {
+    pub(super) fn check(&self) -> Result<(), String> {
+        let Some(expected) = &self.stamps[0] else {
+            return Ok(());
+        };
+        match Stamp::of(&self.path.join(FILE)) {
+            Some(now) if *expected == now => Ok(()),
+            Some(_) => Err("It changed. Open the library again.".into()),
+            None => Err(GONE.into()),
+        }
+    }
+
     fn read(folder: &Path, group: bool, stamps: [Option<Stamp>; 2]) -> Self {
         let named = |path: Option<&Path>| {
             let name = path.and_then(Path::file_name).unwrap_or_default();
@@ -170,10 +184,15 @@ impl Saved {
             package: maker(folder),
             channel: None,
             config: None,
+            setup: vec![],
             damage: None,
             stamps,
         };
-        let setup = Setup::load(folder, saved.package.as_deref());
+        let setup = Setup::bytes(folder).and_then(|bytes| {
+            let setup = Setup::from_bytes(&bytes, saved.package.as_deref())?;
+            saved.setup = bytes;
+            Ok(setup)
+        });
         let setup = setup.and_then(|setup| match setup.kind().is_none() == group {
             true => Ok(setup),
             false => Err("It lies in the wrong folder of the library.".into()),
@@ -1084,10 +1103,9 @@ pub(in crate::editor) mod tests {
         let files = || fs::read_dir(&assets).map_or(0, Iterator::count);
         for saved in desk.list() {
             let known = (desk.doc.graph.clone(), files());
-            let mut cue = None;
-            let mut next = || Cue::next(&mut cue, &saved, &mut desk.doc, &desk.catalog).unwrap();
-            let ready = std::iter::repeat_with(&mut next).find_map(|cue| cue);
-            let cast = ready.unwrap().cast(&mut desk.doc, &desk.catalog).unwrap();
+            let kinds = Kinds::of(&desk.catalog.entries);
+            let cue = Cue::prepare(&saved, &mut desk.doc, &desk.catalog, &kinds).unwrap();
+            let cast = cue.cast(&mut desk.doc, &desk.catalog).unwrap();
             assert_eq!((desk.doc.graph.clone(), files()), known);
             let goal = Goal::Add {
                 canvas: None,

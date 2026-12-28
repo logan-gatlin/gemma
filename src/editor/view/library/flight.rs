@@ -118,7 +118,7 @@ impl Editor {
             .is_some_and(|f| f.released && f.kind == kind && f.goal == position)
     }
 
-    pub(super) fn advance_flight(&mut self) -> bool {
+    pub(super) fn advance_flight(&mut self, window: &Window) -> bool {
         let now = self.pace.time;
         let held = match &self.drag {
             Some(Drag::Create {
@@ -127,10 +127,15 @@ impl Editor {
                 initial,
                 press,
                 ..
-            }) => Some((
-                self.pointer - *press,
-                self.drop_position(kind, saved.as_deref(), *initial, *press),
-            )),
+            }) => {
+                let at = if window.keeps_input() && self.laid.is_none() {
+                    let (header, _) = self.shape_of(kind, saved.as_deref());
+                    self.camera.unproject(self.pointer) - header.center()
+                } else {
+                    self.drop_position(kind, saved.as_deref(), *initial, *press)
+                };
+                Some((self.pointer - *press, at))
+            }
             Some(Drag::Swap(swap, press)) => {
                 let (header, _) = self.shape_of(&swap.kind, None);
                 let at = self.camera.unproject(self.pointer) - header.center();

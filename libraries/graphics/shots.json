@@ -1,4 +1,7 @@
 {
+  "vector-file": {
+    "pinwheel": { "settings": { "file": "libraries/graphics/demos/pinwheel.svg", "selected": 1 } }
+  },
   "color": {
     "alpha": { "settings": { "hue": 23, "saturation": 0.9, "alpha": true, "opacity": 0.6 } },
     "alpha-off": { "settings": { "hue": 23, "saturation": 0.9, "opacity": 0.6 } },
@@ -734,6 +737,11 @@
     }
   },
   "paint": {
+    "taper": {
+      "inputs": { "path": "path.path" },
+      "settings": { "stroke": [1, 0.337, 0.22, 1], "thickness": 42, "taper": 0.16 },
+      "nodes": { "path": { "kind": "path", "settings": { "points": [[-450,-160], [-110,155], [450,35]], "ends": "Open", "bend": "Sharp" } } }
+    },
     "outline": {
       "inputs": { "path": "shape.path" },
       "nodes": { "shape": { "kind": "shape", "settings": { "cornerRadius": 40 } } }

@@ -3,7 +3,7 @@ import { loose, shades } from "@gemma/core/internal.ts";
 import { traced } from "./board.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 
-const { split, join, read } = shades;
+const { split, join, read, picked } = shades;
 const side = 188, half = side / 2, reach = 78, top = half - reach, strip = 214, bar = 26;
 
 const share = number({ min: 0, max: 1, unit: "%" });
@@ -34,8 +34,9 @@ export default node({
       return settings({ hue: (Math.atan2(up, across) / (2 * Math.PI) + 1) % 1, saturation: Math.min(1, Math.hypot(across, up)), value: 1 });
     };
     const near = (pull: Pull) => pull.dx || pull.dy ? under({ ...pull, from: { x: spot[0], y: spot[1] } }) : { hue: hue ?? undefined, saturation: saturation ?? undefined };
-    const typed = (part: keyof ReturnType<typeof settings> | "opacity") => ({ value }: Pull) => {
-      const ink = read(value, color?.[3]), shade = settings(split(ink));
+    const typed = (part: keyof ReturnType<typeof settings> | "opacity") => (pull: Pull) => {
+      const exact = picked(pull), ink = exact ?? read(pull.value, color?.[3]), channels = split(ink);
+      const shade = exact ? { hue: 360 * channels.hue, saturation: channels.saturation, brightness: channels.value } : settings(channels);
       return part === "opacity" ? ink[3] : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
     };
     const hex = color && gp.hex(color).toUpperCase();
@@ -59,7 +60,7 @@ export default node({
           p.rect(0, 0, 79, bar, "glass");
           p.show(hex, 0, 0, 79, bar, { color: "cable", size: 12 });
         }) : gp.text(hex).center().size(79, bar).rounded(5).bg("#fffdf3")
-          .edit("color").onPress({ hue: typed("hue"), saturation: typed("saturation"), brightness: typed("brightness"), alpha: ({ value }) => alpha || [4, 8].includes(value.trim().replace(/^#/, "").length), ...alpha ? { opacity: typed("opacity") } : { color: ({ value }) => read(value) } }),
+          .edit("color").onPress({ hue: typed("hue"), saturation: typed("saturation"), brightness: typed("brightness"), alpha: ({ value }) => alpha || [4, 8].includes(value.trim().replace(/^#/, "").length), color: pull => picked(pull) ?? (alpha ? undefined : read(pull.value)), ...alpha && { opacity: typed("opacity") } }),
       ).ports({ output: "color" }),
       field("alpha", { label: "", names: ["Opaque", "Alpha"] }), alpha && fader("opacity"),
     );

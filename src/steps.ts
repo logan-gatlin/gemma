@@ -120,6 +120,27 @@ export default (api: Shared & Values & Kinds & Media) => {
     (media.looks ??= {})[name] = { basis, made, fault: tries ? null : fault, at, took, cost, drawn: effects?.drawn, late: waits || !!effects?.passing, waits, moment: timed ? clock?.tick : undefined, tries, wait: !stops ? 0 : again ? 2 * again.wait : watch.budget };
   }
 
+  const stationary = Symbol();
+  function hold() {
+    if (!graph.compiled?.shutter || !watch.node) return;
+    if (watch.node.clock?.look !== undefined) throw stationary;
+    watch.node.step.media.holds = true;
+  }
+  const outsideMemory = new WeakMap<object, boolean>();
+  function retained(value: unknown): boolean {
+    if (value === null || typeof value !== "object") return false;
+    const known = outsideMemory.get(value);
+    if (known !== undefined) return known;
+    const found = ArrayBuffer.isView(value) || !!api.mediaIn(value, false) || !lists.isPacked(value) && Object.values(value).some(retained);
+    if (Object.isFrozen(value)) outsideMemory.set(value, found);
+    return found;
+  }
+  const random = Math.random;
+  Math.random = () => {
+    hold();
+    return random();
+  };
+
   function note(act: () => void) {
     const notes = watch.node?.draft?.notes;
     if (notes) notes.push(act);
@@ -139,6 +160,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   function need(act: () => void) {
+    hold();
     if (graph.compiled) act();
     else note(act);
   }
@@ -146,10 +168,12 @@ export default (api: Shared & Values & Kinds & Media) => {
   const warned: (readonly [id: string | undefined, words: string])[] = [];
   const devices = { listens: false };
   function useDevice() {
+    hold();
     note(() => { devices.listens = true; });
   }
 
   function place(): Spot | undefined {
+    hold();
     const frame = watch.node;
     if (frame?.raw && frame.draft?.runner && !frame.step.def.background) return [frame.id, ...frame.draft.trail ?? []];
   }
@@ -158,19 +182,21 @@ export default (api: Shared & Values & Kinds & Media) => {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } });
-  const reels = { fail, freezeTree, graphics, resolve, useDevice, note, need, wall: clocks.wall, place, makeReaders };
+  function stamp(file: string) {
+    const version = disk.stamp(file);
+    (effectsOf(own("stamp")).files ??= new Map()).set(file, version);
+    return version;
+  }
+  const reels = { stamp, fail, freezeTree, graphics, resolve, useDevice, note, need, wall: clocks.wall, place, makeReaders };
   const viewer = {
     name: "live", program: programs.live,
     missing: "PipeWire was not found on this computer",
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film, first: () => !!watch.node?.draft?.ticking && !!watch.node.clock?.elapsed && !watch.node.clock.tick }), eyes = make.live({ ...reels, viewer });
-  const sound = make.sound({ ...reels, name: fileName, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking, stamp(file) {
-    const version = disk.stamp(file);
-    (effectsOf(own("soundFile")).files ??= new Map()).set(file, version);
-    return version;
-  } });
+  const sound = make.sound({ ...reels, name: fileName, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking });
   function span(rate: number, shifted = false) {
+    hold();
     clocks.note();
     return clocks.span(rate, undefined, shifted);
   }
@@ -217,7 +243,10 @@ export default (api: Shared & Values & Kinds & Media) => {
       const draft = items.selected(watch.node?.draft);
       if (draft && !graph.compiled) return draft.curve ??= { picks: items.picks };
     },
-    forward: (input: string) => brought("forward", input),
+    forward(input: string) {
+      if (watch.node?.draft) watch.node.draft.route = input;
+      return brought("forward", input);
+    },
     received(output: string, value: unknown) {
       return api.received(own("received").runner!.outputs[output], value, output);
     },
@@ -245,7 +274,13 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     soundSpan: (rate: number) => span(rate, true),
     soundFile: sound.open, openFilm: film.open,
-    elapsed: clocks.elapsed,
+    async vectorFile(bytes: Uint8Array, signal: AbortSignal) {
+      const reader = Bun.spawn([programs.save, "vector-file"], { stdin: bytes, stdout: "pipe", stderr: "pipe", windowsHide: true, signal });
+      const [code, data, error] = await Promise.all([reader.exited, new Response(reader.stdout).text(), new Response(reader.stderr).text()]);
+      if (code) throw Error(error.trim() || "Could not read the SVG.");
+      return JSON.parse(data);
+    },
+    elapsed: clocks.elapsed, timeline: clocks.timeline,
     deliver(batch: string, rows: readonly Results[]) {
       own("deliver").events = { batch, rows };
     },
@@ -343,6 +378,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const recalled = new Recalled(outputs, (name, { memory, brought }) => {
       if (!media.remembers) media.reads.heard?.("");
       media.remembers = true;
+      if (graph.compiled?.shutter && retained(recalled.find({ memory, brought }, name))) hold();
       if (Object.hasOwn(brought, name)) echo(name, bunch(memory.inputs)[name], brought);
     }, open, bunch);
     const past = { memory: none, brought: none.inputs };
@@ -590,7 +626,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       media.stores = true;
     }
     const now = state && !draft.outer ? Object.freeze(state) : state ?? old;
-    if (state && grows) pictures.remember(id, now, old);
+    if (state && grows && watch.moment?.look === undefined) pictures.remember(id, now, old);
     if (!draft.outer) draft.error = (now?.error ?? undefined) as string | undefined;
     return now;
   }
@@ -796,16 +832,18 @@ export default (api: Shared & Values & Kinds & Media) => {
         if (strict && warning && warning !== old?.error) notes.push(() => { warned.push([step.id, warning]); });
         if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
         if (draft.audio) notes.push(...draft.audio);
-        const trouble = carry(notes.splice(0));
-        if (trouble) throw trouble.error;
-        outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
+        if (clock.look === undefined) {
+          const trouble = carry(notes.splice(0));
+          if (trouble) throw trouble.error;
+          outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
+        }
         [media.proofs, media.checked] = [frame.proofs, undefined];
         const { passing: reported, drawn } = draft.effects ?? {};
         const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
         const taken = spread && draft.inputs || inputs;
         const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
           raw, inputs: taken, value, offered: draft.offered, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-          events: draft.events, ordered: draft.ordered,
+          events: draft.events, ordered: draft.ordered, route: draft.route,
           tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, drawn,
           previous: { inputs: taken, outputs: value, state: draft.state ?? null },
         };
@@ -813,6 +851,10 @@ export default (api: Shared & Values & Kinds & Media) => {
         return sample;
       } catch (error) {
         const timed = clocks.leave();
+        if (clock.look !== undefined) {
+          if (error === stationary) return;
+          throw strictly(step, error);
+        }
         if (isLate(error)) {
           if (draft.resume && (state.exact || film.loading() || sound.loading())) {
             state.resume = finish;
@@ -841,7 +883,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   return {
-    TRIES, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, endTurns, runNode, localValues, tools,
+    TRIES, hold, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, endTurns, runNode, localValues, tools,
     resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };

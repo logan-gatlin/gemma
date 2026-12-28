@@ -9,7 +9,9 @@ use super::{
 };
 use gemma::Graph;
 use gpui::{ClipboardItem, Keystroke};
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
+
+pub(super) type Clipboard = Rc<RefCell<Option<String>>>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Transfer {
@@ -192,14 +194,21 @@ impl Editor {
         let Some(clip) = self.parcel() else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(clip.text()));
+        if let Some(clipboard) = &self.aimed.clipboard {
+            *clipboard.borrow_mut() = Some(clip.text());
+        } else {
+            cx.write_to_clipboard(ClipboardItem::new_string(clip.text()));
+        }
         if transfer == Transfer::Cut {
             self.delete();
         }
     }
 
     pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Clip> {
-        let text = cx.read_from_clipboard()?.text()?;
+        let text = match &self.aimed.clipboard {
+            Some(clipboard) => clipboard.borrow().clone()?,
+            None => cx.read_from_clipboard()?.text()?,
+        };
         match Workspace::parse(text.as_bytes()) {
             Ok(clip) if !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty() => {
                 Some(Clip::Cards(clip.into()))

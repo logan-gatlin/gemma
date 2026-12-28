@@ -1,7 +1,7 @@
 use super::{
     super::{Editor, Pos, placement, projects},
+    grasp::{Grasp, limits, texts},
     names::{Names, Side, parts, shown},
-    play::{Grasp, texts},
     step::{Fact, Of, Sight, menu, told, whole},
 };
 use gemma::{Endpoint, words};
@@ -88,9 +88,27 @@ impl Editor {
         let grasps = self.grasps(id);
         let pushes = self.buttons(id).is_some_and(|all| !all.is_empty());
         let mut lines = vec![];
+        let display = self.worker.previews.displays.get(id);
         for key in parts(spec, Side::Setting) {
-            let own = grasps.iter().flatten().filter(|grasp| grasp.sets(key));
+            let switch = spec.written(key).is_some_and(Value::is_boolean);
+            let own = grasps.iter().flatten().filter(|grasp| {
+                grasp.sets(key) && !(switch && matches!(grasp, Grasp::Knob { .. }))
+            });
             let own: Vec<_> = own.collect();
+            let rules = display.and_then(|display| display.limits.as_ref()?.get(key));
+            let details = limits(&own, rules);
+            let wired = display.is_some_and(|display| display.driven.contains_key(key))
+                || rules.is_some_and(|data| data["driven"] == true);
+            if wired && let Some(driven) = self.value_of(id, key) {
+                let name = shown(spec, Side::Setting, key);
+                let value = if driven.is_null() {
+                    String::new()
+                } else {
+                    format!(" = {}", told(driven))
+                };
+                lines.push(format!("{name}{value}{details}, set by cable"));
+                continue;
+            }
             if own.is_empty() && grasps.is_some() {
                 if let Some(value) = spec.written(key).filter(|value| plain(value) && pushes) {
                     let name = shown(spec, Side::Setting, key);
@@ -99,13 +117,13 @@ impl Editor {
                 continue;
             }
             let nothing = (!own.is_empty()).then_some(&Value::Null);
-            if let Some(value) = spec.written(key).or(nothing) {
+            if let Some(value) = self.value_of(id, key).or(nothing) {
                 let name = shown(spec, Side::Setting, key);
                 let choices = own.iter().filter_map(|grasp| grasp.choice());
                 let choices = words::list(choices.map(told).filter(|_| closely), 12);
                 let choices = choices.map_or(String::new(), |all| format!(", can be {all}"));
                 let value = if closely { whole(value) } else { told(value) };
-                lines.push(format!("set {name} = {value}{choices}"));
+                lines.push(format!("set {name} = {value}{details}{choices}"));
             }
         }
         if closely && pushes {
@@ -153,6 +171,7 @@ impl Editor {
             editor: self,
             names,
             given: &[],
+            copied: false,
             coming: vec![],
             first: true,
             moves: false,

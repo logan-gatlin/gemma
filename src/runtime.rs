@@ -82,6 +82,32 @@ pub struct Deed {
     pub free: Vec<String>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct Aimed {
+    pub refused: Option<String>,
+    #[serde(default)]
+    pub goal: serde_json::Value,
+    #[serde(default)]
+    pub was: f64,
+    pub best: Option<Pull>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Pull {
+    pub at: usize,
+    pub press: [f64; 2],
+    pub way: [f64; 2],
+    pub fine: [f64; 2],
+    pub off: f64,
+    pub spill: f64,
+}
+
+impl Pull {
+    pub fn reaches(&self, was: f64) -> bool {
+        self.off == 0. || self.off < was.clamp(1., 100.) * 0.0001 && self.off < was
+    }
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     pub name: String,
@@ -1401,6 +1427,19 @@ impl LiveGraph {
         decode(self.engine.request(request).map_err(Error::Execution)?)
     }
 
+    pub fn aim(
+        &mut self,
+        id: &str,
+        key: &str,
+        aim: &serde_json::Value,
+        hand: Option<&str>,
+    ) -> Result<Aimed, Error> {
+        let offered = hand.and_then(|hand| self.engine.runtime.offered(hand));
+        let facts = offered.map(|(_, facts)| facts);
+        let request = json!(["aim", id, key, aim, facts]);
+        decode(self.engine.request(request).map_err(Error::Execution)?)
+    }
+
     pub fn let_go(&mut self) {
         let _ = self.engine.request(json!(["letGo"]));
     }
@@ -2106,6 +2145,30 @@ impl CompiledGraph<'_> {
             .request(json!(["save", id, fps]))
             .map(drop)
             .map_err(Error::Execution)
+    }
+
+    pub fn shutter(
+        &mut self,
+        degrees: u16,
+        looks: u16,
+        end: Option<Duration>,
+    ) -> Result<(), Error> {
+        if degrees > 360 || !(1..=256).contains(&looks) {
+            return Err(Error::Runtime(
+                "Choose a shutter from 0 to 360 degrees and 1 to 256 looks".into(),
+            ));
+        }
+        if degrees > 0 && looks > 1 {
+            self.engine
+                .request(json!([
+                    "shutter",
+                    degrees,
+                    looks,
+                    end.map(|time| time.as_secs_f64())
+                ]))
+                .map_err(Error::Execution)?;
+        }
+        Ok(())
     }
 
     pub fn saved_file(&mut self, id: &str) -> Result<Option<String>, Error> {

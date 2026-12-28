@@ -382,7 +382,7 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
                 }}) }};
             }},
         }};"#,
-        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/scene/surface.ts")
+        concat!(env!("GEMMA_TEST_ROOT"), "/libraries/scene/surface.ts")
     );
     engine.register("probe", source).await.unwrap();
     let mut probe = |settings: Value, spots: Vec<[f64; 3]>| -> Vec<Vec<Vec3>> {

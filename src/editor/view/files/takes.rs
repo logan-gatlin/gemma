@@ -221,7 +221,7 @@ impl Editor {
                 from,
                 work: film.clone(),
             };
-            let ware = Ware::Film(Arc::new(shot), self.film_length(), self.film_rate());
+            let ware = Ware::Film(Arc::new(shot), self.film_length(), self.exposure());
             self.browser
                 .update(cx, |browser, _| browser.goods = Some(Ok(ware)));
             return (title, Some(film));
@@ -264,8 +264,10 @@ impl Editor {
             .map_or(crate::editor::shoot::USUAL, |(seconds, _)| seconds)
     }
 
-    pub(in crate::editor) fn film_rate(&self) -> gemma::FrameRate {
-        self.lasting.map(|(_, fps)| fps).unwrap_or_default()
+    pub(in crate::editor) fn exposure(&self) -> gemma::Exposure {
+        self.lasting
+            .map(|(_, exposure)| exposure)
+            .unwrap_or_default()
     }
 }
 

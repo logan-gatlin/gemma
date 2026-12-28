@@ -233,7 +233,7 @@ struct State {
     positions: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
-    film: Option<(f64, gemma::FrameRate)>,
+    film: Option<(f64, gemma::Exposure)>,
 }
 
 impl State {
@@ -298,14 +298,14 @@ struct View<'a> {
     positions: &'a HashMap<String, Pos>,
     order: &'a [String],
     closed: &'a Vec<Socket>,
-    film: Option<(f64, gemma::FrameRate)>,
+    film: Option<(f64, gemma::Exposure)>,
 }
 
 struct Cards<'a> {
     positions: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
-    film: &'a mut Option<(f64, gemma::FrameRate)>,
+    film: &'a mut Option<(f64, gemma::Exposure)>,
 }
 
 struct Step {

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import parts from "./parts.json";
+import { install } from "./program.js";
 import { deb, untar } from "./unpack.js";
 
 const [, , date, system = "linux"] = process.argv;
@@ -147,11 +148,10 @@ async function prepare() {
 
 if (!readdirSync("bundle").includes(`bun-${Bun.version}.sha256`)) throw new Error(`Bun ${Bun.version} is not the one that Gemma ships`);
 if (!existsSync(`${root}/${mark}`)) await (mac ? prepareMac : prepare)();
-for (const [folder, more] of [["modules", ["--production"]], ["typing", []]]) {
-  const modules = `${place}/${folder}`;
-  rmSync(modules, { recursive: true, force: true });
-  for (const file of ["package.json", "bun.lock", ...new Bun.Glob("libraries/*/package.json").scanSync()]) cpSync(file, `${modules}/${file}`);
-  run([process.execPath, "install", ...more, "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--linker=hoisted", `--cache-dir=${resolve(place)}/npm`], { cwd: modules });
+install(place);
+if (system === "windows") {
+  const { url, sha256 } = parts.runtime;
+  await Bun.write(`${place}/tools/${basename(url)}`, await get(url, sha256));
 }
 const targets = mac ? { macos: "aarch64-apple-darwin" } : { linux: "x86_64-unknown-linux-gnu", windows: "x86_64-pc-windows-gnullvm" };
 within(root, true, "cargo", "fetch", "--locked", "--target", "wasm32-unknown-unknown", ...Object.values(targets).flatMap(target => ["--target", target]));

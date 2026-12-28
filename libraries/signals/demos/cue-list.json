@@ -1,0 +1,26 @@
+{
+  "main": "stage",
+  "film": { "from": 4, "seconds": 4, "opens": 1.8 },
+  "nodes": {
+    "stage": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "live": "cues.live", "armed": "cues.next" },
+      "settings": {
+        "source": "name Stage;\ninput live: f32 = 0;\ninput armed: f32 = 1;\n\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst gold = vec3f(1, 0.765, 0.29);\nfn coat(c: vec3f, ink: vec3f, d: f32) -> vec3f {\n  return mix(c, ink, saturate(0.5 - d));\n}\nfn box(p: vec2f, r: vec2f) -> f32 {\n  let q = abs(p) - r + 8;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - 8;\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = at * vec2f(1020, 680) / size;\n  var c = coat(navy, deep, 475 - p.y);\n  c = coat(c, cream, abs(p.y - 70) - 6);\n  for (var i = 0; i < 5; i++) {\n    let on = i == i32(live);\n    let waiting = i == i32(armed);\n    let x = p.x - (150 + f32(i) * 180);\n    let y = p.y;\n    let glow = length(vec2f(x, (y - 535) * 3)) - 83;\n    let light = max(abs(x) - mix(34, 83, (y - 174) / 361), max(174 - y, y - 535));\n    if (on) {\n      c = coat(c, mix(gold, coral, (y - 174) / 361), min(light, glow));\n    }\n    c = coat(c, select(navy, cream, on), glow);\n    c = coat(c, cream, box(vec2f(x, y - 86), vec2f(10, 32)));\n    c = coat(c, select(deep, coral, on), box(vec2f(x, y - 133), vec2f(48, 41)));\n    c = coat(c, select(navy, cream, on), box(vec2f(x, y - 174), vec2f(37, 9)));\n    c = coat(c, select(deep, navy, on), length(vec2f(x, y - 451)) - 55);\n    if (waiting) {\n      c = coat(c, gold, abs(length(vec2f(x, y - 451)) - 40) - 5);\n    }\n    if (on) {\n      c = coat(c, cream, max(-x - 12, abs(y - 451) + 0.65 * (x - 22)));\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "cues": {
+      "kind": "cue-list",
+      "inputs": { "names": "names.parts", "select": "row.result", "go": "go.pulse" }
+    },
+    "names": { "kind": "@gemma/basics#split-text", "inputs": { "text": "bill.text" } },
+    "bill": { "kind": "@gemma/basics#text", "settings": { "text": "Overture Dawn Interlude Dusk Encore" } },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "speed": { "kind": "@gemma/math#math", "inputs": { "a": "clock.elapsed" }, "settings": { "op": "Multiply", "b": 1.25 } },
+    "step": { "kind": "@gemma/math#math", "inputs": { "a": "speed.result" }, "settings": { "op": "Floor" } },
+    "row": { "kind": "@gemma/math#math", "inputs": { "a": "step.result" }, "settings": { "op": "Mod", "b": 5 } },
+    "go": { "kind": "changed", "inputs": { "value": "row.result" } }
+  }
+}

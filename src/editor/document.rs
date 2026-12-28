@@ -787,6 +787,21 @@ impl Document {
         self.change(id, gemma::Deed { values, free }, None)
     }
 
+    pub(super) fn revert(&mut self, start: &Starting) -> Result<Vec<String>, Refusal> {
+        let mut graph = self.graph.clone();
+        let mut changed = vec![];
+        for node in &mut graph.nodes {
+            if start.0.contains_key(&node.id) {
+                start.restore(node);
+                changed.push(node.id.clone());
+            }
+        }
+        if !changed.is_empty() {
+            self.commit_with(graph, &changed, None)?;
+        }
+        Ok(changed)
+    }
+
     pub(super) fn change(
         &mut self,
         id: &str,

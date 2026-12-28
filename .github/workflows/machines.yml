@@ -1,0 +1,142 @@
+name: Machines
+on:
+  push:
+    branches: [machines]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/machines'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 105
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      PYTHONUTF8: "1"
+      GEMMA_SITE: http://127.0.0.1:9
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bun
+        id: bun
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then python release/runner.py
+          else test "$(uname -m)" = arm64 && python3 release/runner.py; fi
+      - name: WebGPU
+        id: gpu
+        timeout-minutes: 2
+        run: bun release/adapter.js 2>&1 | tee target/report/adapter.log
+      - name: Windows display and film libraries
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1600 -Height 1200 -Force
+          $file = "ffmpeg-9.1-full_build-shared"
+          curl.exe -fsSL --retry 3 "https://github.com/GyanD/codexffmpeg/releases/download/9.1/$file.7z" -o target/ffmpeg.7z
+          if ((Get-FileHash target/ffmpeg.7z).Hash -ne "6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7") { throw "Wrong FFmpeg checksum" }
+          7z x target/ffmpeg.7z -otarget -bso0
+          $dir = (Resolve-Path "target/$file").Path
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "RUSTFLAGS=-Clink-arg=/STACK:16777216" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - name: Pointer
+        if: steps.bun.outcome == 'success' && !cancelled()
+        timeout-minutes: 30
+        run: |
+          cargo test --release --locked -p gemma-pointer 2>&1 | tee target/report/pointer.log
+          grep -Fq 'The pointer is held and let go.' target/report/pointer.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: "!cancelled()"
+        with:
+          name: pointer-${{ matrix.os }}
+          retention-days: 1
+          path: target/report/pointer.log
+      - name: Windows build
+        if: runner.os == 'Windows' && steps.bun.outcome == 'success' && !cancelled()
+        run: |
+          cargo build --release --locked --features gemma/shipped -p gemma -p gemma-film -p gemma-live -p gemma-start 2>&1 | tee target/report/build.log
+          bun release/windows.js 2>&1 | tee -a target/report/build.log
+          echo "GEMMA=$(cygpath -m "$PWD/target/shipping/Gemma/program/gemma.exe")" >> "$GITHUB_ENV"
+      - name: Mac build
+        if: runner.os == 'macOS' && steps.bun.outcome == 'success' && !cancelled()
+        run: |
+          bun release/build.js "$(git log -1 --format=%ct)" macos 2>&1 | tee target/report/build.log
+          ditto -x -k target/shipped/Gemma-*.zip target/away
+          codesign --verify --deep --strict target/away/Gemma.app
+          echo "GEMMA=$PWD/target/away/Gemma.app/Contents/MacOS/gemma" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure() && env.GEMMA == ''
+        with:
+          name: build-${{ matrix.os }}
+          retention-days: 1
+          path: target/report/build.log
+      - name: Mac film tools and mouse
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          brew install ffmpeg-full
+          prefix=$(brew --prefix ffmpeg-full)
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          echo "FFMPEG_DIR=$prefix" >> "$GITHUB_ENV"
+          swiftc release/mouse.swift -o target/mouse
+      - name: Development editor if packaging failed
+        if: env.GEMMA == '' && steps.bun.outcome == 'success' && !cancelled()
+        run: |
+          cargo build --release --locked -p gemma -p gemma-live -p gemma-start
+          bun release/types.js . target/types
+          if [[ $RUNNER_OS == Windows ]]; then
+            echo "GEMMA=$(cygpath -m "$PWD/target/release/gemma.exe")" >> "$GITHUB_ENV"
+          else
+            echo "GEMMA=$PWD/target/release/gemma" >> "$GITHUB_ENV"
+          fi
+          cargo build --release --locked -p gemma-film
+      - name: Start
+        if: env.GEMMA != '' && !cancelled()
+        run: |
+          "$GEMMA" version
+          "$GEMMA" kinds
+      - name: Node pictures
+        if: env.GEMMA != '' && !env.GEMMA_NO_GRAPHICS && !cancelled()
+        timeout-minutes: 8
+        run: '"$GEMMA" shot number button color shape --state default --out target/report/cards'
+      - name: Installed editor
+        if: env.GEMMA != '' && !env.GEMMA_NO_GRAPHICS && !cancelled()
+        timeout-minutes: 17
+        run: |
+          python=python3
+          if [[ $RUNNER_OS == Windows ]]; then python=python; fi
+          failed=0
+          for check in shipped knob own export program; do
+            "$python" -u release/desktop.py "$check" 2>&1 | tee "target/report/$check.log" || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: "!cancelled()"
+        with:
+          name: ${{ matrix.os }}
+          retention-days: 1
+          path: |
+            target/report/**/*.png
+            target/report/*.log
+      - name: Tests
+        if: steps.bun.outcome == 'success' && !cancelled()
+        timeout-minutes: 45
+        run: cargo test --release --locked --all-targets --no-fail-fast 2>&1 | tee target/report/tests.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: "!cancelled()"
+        with:
+          name: tests-${{ matrix.os }}
+          retention-days: 1
+          path: target/report/tests.log

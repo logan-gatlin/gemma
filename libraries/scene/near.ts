@@ -85,10 +85,10 @@ const laying = `${settings(["count"])}
 @group(0) @binding(2) var<storage, read> keys: array<u32>;
 @group(0) @binding(3) var<storage, read> order: array<u32>;
 @group(0) @binding(4) var<storage, read_write> rows: array<vec4f>;
-@group(0) @binding(5) var<storage, read_write> spans: array<vec2u>;
+@group(0) @binding(5) var<storage, read_write> spans: array<u32>;
 ${each(`  rows[i] = vec4f(${threeOf("position", "3u * order[i]")}, bitcast<f32>(order[i]));
-  if (i == 0u || keys[i - 1u] != keys[i]) { spans[keys[i]].x = i; }
-  if (i + 1u == u32(settings.count) || keys[i + 1u] != keys[i]) { spans[keys[i]].y = i + 1u; }`)}`;
+  if (i == 0u || keys[i - 1u] != keys[i]) { spans[2u * keys[i]] = i; }
+  if (i + 1u == u32(settings.count) || keys[i + 1u] != keys[i]) { spans[2u * keys[i] + 1u] = i + 1u; }`)}`;
 
 export const sortings = [keying, tallying, summing, joining, running, sorting, laying];
 export function sorted(position: Data, wide: number) {

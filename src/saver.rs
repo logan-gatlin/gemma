@@ -83,6 +83,7 @@ fn stands(file: &Path) -> bool {
 struct Note {
     goal: PathBuf,
     folder: PathBuf,
+    saved: Option<(PathBuf, String)>,
     whole: u64,
     end: Vec<u8>,
     file: Option<Stamp>,
@@ -323,7 +324,12 @@ impl Recording {
         })
     }
 
-    fn deliver(&self, mut file: File, error: Option<String>) -> Result<Option<Kept>, String> {
+    fn deliver(
+        &self,
+        mut file: File,
+        error: Option<String>,
+        announce: bool,
+    ) -> Result<Option<Kept>, String> {
         let part = error.is_some();
         let mut said = error.unwrap_or_default();
         let note = self.look(|state| state.note.clone());
@@ -377,7 +383,6 @@ impl Recording {
                 (kept, self.look(|state| state.moves))
             }
         };
-        self.forget();
         if let Some(warning) = self.look(|state| state.warning.clone()) {
             said = format!("{warning} {said}");
         }
@@ -391,6 +396,13 @@ impl Recording {
             let words = format!("The {what}{part} is saved as {}. {said}", location(&kept));
             words.trim_end().to_owned()
         });
+        if announce && let Some(message) = &words {
+            self.change(|state| state.note.saved = Some((kept.clone(), message.clone())))
+                .and_then(|()| self.paper.sync_all())
+                .map_err(|error| format!("{message} {error}"))?;
+        } else {
+            self.forget();
+        }
         Ok(Some((kept, words, moves)))
     }
 
@@ -526,12 +538,18 @@ fn rescue(stage: &Path, goal: Option<&Path>) -> Result<Option<Kept>, String> {
             ));
         }
     };
+    if let Some((file, message)) = left.look(|state| state.note.saved.clone()) {
+        if goal.is_none() {
+            left.forget();
+        }
+        return Ok(Some((file, Some(message), 0)));
+    }
     let made = left.resume(goal)?;
     let left = Arc::new(left);
     if goal.is_some() {
         attend(&left);
     }
-    left.deliver(made, Some(String::new()))
+    left.deliver(made, Some(String::new()), goal.is_some())
 }
 
 fn save(
@@ -567,16 +585,9 @@ fn save(
                 .unwrap()
                 .publish
         });
-        match publish {
-            None => {
-                discard(&made, &recording.made());
-                recording.forget();
-                return Ok(None);
-            }
-            Some(whole) => complete &= whole,
-        }
+        complete &= publish == Some(true);
     }
-    recording.deliver(made, error.or_else(|| (!complete).then(String::new)))
+    recording.deliver(made, error.or_else(|| (!complete).then(String::new)), true)
 }
 
 fn placed(file: &Path, home: &Path) -> PathBuf {
@@ -802,7 +813,7 @@ mod tests {
         drop(begun);
         let left = Recording::left(&stage, Duration::ZERO).unwrap();
         let file = left.resume(None)?;
-        left.deliver(file, Some(String::new()))
+        left.deliver(file, Some(String::new()), false)
     }
 
     fn files(folder: &Path) -> Vec<String> {
@@ -827,6 +838,23 @@ mod tests {
         assert_eq!(files(folder.path()), ["tape unfinished.json"]);
         let tape = fs::read_to_string(folder.path().join("tape unfinished.json")).unwrap();
         assert_eq!(tape, "[1,2]");
+    }
+
+    #[test]
+    fn a_rescued_recording_is_reported_once_on_reopening() {
+        let folder = tempfile::tempdir().unwrap();
+        let (begun, mut made) = begun(folder.path(), "take.json");
+        let stage = begun.stage.clone();
+        made.write_all(b"[1]").unwrap();
+        begun.change(|state| state.note.whole = 3).unwrap();
+        let kept = begun
+            .deliver(made, Some(String::new()), true)
+            .unwrap()
+            .unwrap();
+        drop(begun);
+        assert_eq!(fs::read(&kept.0).unwrap(), b"[1]");
+        assert_eq!(rescue(&stage, None).unwrap().unwrap(), kept);
+        assert!(rescue(&stage, None).unwrap().is_none());
     }
 
     #[test]

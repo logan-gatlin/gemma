@@ -42,7 +42,7 @@ export function fileFault(error: unknown, path: string, what = "file") {
 }
 
 const places: Table<() => string> = {
-  darwin: () => join(homedir(), "Library", "Caches"),
+  darwin: () => join(process.env.HOME || homedir(), "Library", "Caches"),
   win32: () => process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
 }, caches = places[process.platform] ?? (() => {
   const { XDG_CACHE_HOME: own = "" } = process.env;
@@ -117,7 +117,7 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
 }
 
 export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly shape: readonly number[] }
-export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
+export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null; ready(seconds: number): boolean }
 
 export interface Saver {
   readonly selected: boolean;
@@ -145,16 +145,19 @@ interface Tools {
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
   raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
+  lightLevels(protocol: string, universe: number): { readonly levels: readonly number[]; readonly live: boolean; readonly error: string | null } | null;
   nodeId(): string;
   cabled(output: string): boolean;
   plugged(input: string): boolean;
   sourceTitle(input: string): string | undefined;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
-  soundFile(path: string): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number): Float32Array | null }) | null;
+  soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
   openFilm(path: string): Film | null;
+  vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
   connection(address: string): number;
   elapsed(): number;
+  timeline(numerator: number, denominator: number, stop: number): number;
   deliver(batch: string, rows: readonly Table<unknown>[]): void;
   period(): number;
   simulated(): number;
@@ -181,6 +184,7 @@ export const forward = tool("forward");
 export const received = tool("received");
 export const column = tool("column");
 export const raw = tool("raw");
+export const lightLevels = tool("lightLevels");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
 export const plugged = tool("plugged");
@@ -189,8 +193,10 @@ export const soundKey = tool("soundKey");
 export const soundSpan = tool("soundSpan");
 export const soundFile = tool("soundFile");
 export const openFilm = tool("openFilm");
+export const vectorFile = tool("vectorFile");
 export const connection = tool("connection");
 export const elapsed = tool("elapsed");
+export const timeline = tool("timeline");
 export const deliver = tool("deliver");
 export const period = tool("period");
 export const simulated = tool("simulated");
@@ -503,7 +509,8 @@ export const shades = (() => {
     const size = digits.length < 6 ? 1 : 2, [r, g, b, a] = Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
     return [r, g, b, a ?? alpha];
   }
-  return { from, split, join, read };
+  const picked = (pull: Pull) => from(Reflect.get(pull, Symbol.for("gemma.picked")));
+  return { from, split, join, read, picked };
 })();
 
 export const keyboard = (() => {

@@ -10,7 +10,7 @@ export interface Progress {
   readonly reached: boolean; readonly held: string | null; readonly tick: number | null; readonly time: number; next: number | null; readonly steps: number;
   io_changed?: boolean; running?: number; look?: number;
 }
-interface Surroundings extends Pick<Pictures, "failedIn">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
+interface Surroundings extends Pick<Pictures, "failedIn" | "isPicture">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
   arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean;
   detached(id: string, maker: string, message: string): boolean; live(): Plan; loading(): boolean; reading(): () => boolean; begin(clock: Clock, scope: string | undefined, ...seen: readonly (Samples | undefined)[]): void; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
 }
@@ -254,6 +254,7 @@ export default (api: Surroundings) => {
   return class Simulation {
     static tickAt = tickAt;
     static checked = checked;
+    shutter?: ReturnType<typeof clocks.shutter>;
     hz: number;
     plan: Plan;
     began?: number;
@@ -370,6 +371,32 @@ export default (api: Surroundings) => {
       if (mode === "live" || clock.elapsed)
         return clock.tick < 0 || seconds > clocks.position(clock) + 5e-10 ? next : clock.tick;
       return tickAt(seconds, this.hz, this.rate);
+    }
+
+    photograph(steps: Step[], state: State, clock: Clock, source: Source) {
+      const samples = new Map(state.samples);
+      const previous = this.state.clock.tick < clock.tick ? this.state.samples : undefined;
+      let cut = false;
+      watch.moment = clock;
+      try {
+        run(steps, samples, true, step => {
+          const { id } = step, real = state.samples.get(id), { media } = this.plan.get(id)!;
+          if (cut || !real || media.holds || media.makes || real.events || real.ordered || real.files?.size || real.fault) return;
+          const raw = read(step, samples, state.late);
+          if (!real.timed && raw.every((value, i) => sameValue(value, real.raw?.[i]))) return;
+          const sample = evaluate(step, raw, previous?.get(id), clock, true, { exact: true, ticking: true });
+          if (!sample || typeof sample === "function") return;
+          if (sample.route !== real.route) cut = true;
+          for (const [port, value] of Object.entries(real.value)) {
+            const shot = sample.value[port];
+            if (api.isPicture(value) && (!api.isPicture(shot) || shot.width !== value.width || shot.height !== value.height)) cut = true;
+          }
+          samples.set(id, sample);
+        });
+        return valueOf(source, cut ? state.samples : samples, state.late);
+      } finally {
+        watch.moment = state.clock;
+      }
     }
 
     *advance(seconds: number | null | undefined, { admitted, requested, strict = false, limit = Infinity,

@@ -105,6 +105,14 @@ impl Sight<'_> {
         };
         match deed {
             Deed::Place { .. } => meant.place = place(),
+            Deed::Drop { card, into } => {
+                meant.place = place();
+                meant.whole = true;
+                self.note_whole(&mut meant, card);
+                if let Some(group) = into {
+                    self.note(&mut meant, group, |_, _| false);
+                }
+            }
             Deed::Connect { from, to } => {
                 self.note(&mut meant, &from.card, |_, _| false);
                 self.note_part(&mut meant, to);

@@ -1,6 +1,6 @@
 import { address, boolean, input, node, number, optional, output, sound } from "@gemma/core";
 import { kernel, standard, stereo } from "@gemma/core/blocks.ts";
-import { asClock, clamp, memo, momentOf, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
+import { asClock, clamp, memo, momentOf, period, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
@@ -14,21 +14,22 @@ const outline = memo((shape: readonly number[]) => {
   return "M" + peaks.map((peak, k) => place(k, -peak)).join("L") + "L" + peaks.map((peak, k) => place(k, peak)).reverse().join("L") + "Z";
 });
 
-function tape(file: Track | null, position: number | null, loop: boolean | null) {
+function tape(file: Track | null, position: number | null, loop: boolean | null, ready: boolean) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     if (!file) return void p.show(null, 0, 0, width, height);
     const at = wrapped(position, file.seconds, loop);
     if (file.shape.length) p.path(outline(file.shape), "#4f9c89");
     else p.path([[rim, middle], [width - rim, middle]], { stroke: "#4f9c89", width: 1.2 });
-    if (loop) p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V23m-3.4-4.4L${rim} 23l3.4-4.4`, { stroke: "hand", width: 1.6 });
+    if (loop) p.path(`M${width - 28} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V23m-3.4-4.4L${rim} 23l3.4-4.4`, { stroke: "hand", width: 1.6 });
+    p.circle(width - 14, 14, 5, { fill: ready ? "cable" : "faint", stroke: "#172126" });
     p.show(file.seconds, width / 2, height - 26, width / 2 - rim, 22, { ...file.seconds < 1 ? { unit: "s" } : asClock({}), size: 13, align: "end", color: "quiet" });
     if (at === null || !(file.seconds > 0)) return;
     const part = at / file.seconds, x = rim + (width - 2 * rim) * clamp(part);
-    if (part < 1) p.rect(x, 4, width - 4 - x, height - foot - 12, "#14252899");
+    if (part < 1) p.rect(x, 22, width - 4 - x, height - foot - 30, "#14252899");
     p.path([[x, 22], [x, height - foot - 12]], { stroke: part < 0 || part >= 1 ? "quiet" : "bright", width: 1.6 });
     p.show(clamp(at, 0, file.seconds), rim, height - 26, width / 2 - rim, 22, asClock({ size: 13, align: "start" }));
-  }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
+  }).ports({ input: "play", output: "ready", at: 14 / height }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
 }
 
 const fade = 240, tolerance = 0.002 * standard;
@@ -38,11 +39,12 @@ interface Head { position: number; speed: number }
 interface Cursor extends Head {
   clock: number;
   request: number;
+  shift: number;
   leaving: (Head & { left: number }) | null;
 }
 
-function render(file: Reader, loop: boolean, { position, speed }: Head, count: number) {
-  const samples = stereo(count), { frames, rate, chunk, guard } = file;
+function render(file: Reader, loop: boolean, { position, speed }: Head, count: number, probe = false) {
+  const samples = stereo(probe ? 0 : count), { frames, rate, chunk, guard } = file;
   if (!frames || !speed || !count) return samples;
   const ratio = speed * rate / standard, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / standard);
   const filter = exact ? null : kernel(ratio), taps = filter?.reach ?? 0;
@@ -50,7 +52,7 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
   function index(frame: number) {
     if (frame < offset || frame >= offset + chunk) {
       const k = Math.floor(frame / chunk);
-      data = file.window(k);
+      data = file.window(k, probe);
       offset = k * chunk;
     }
     return frame - offset + guard;
@@ -62,10 +64,11 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
     const local = index(at);
     if (!data) return null;
     if (!filter) {
+      if (probe) continue;
       samples[i * 2] = data[2 * local];
       samples[i * 2 + 1] = data[2 * local + 1];
     } else if (local >= taps - 1 && local + taps < chunk + 2 * guard && (!loop || at >= taps - 1 && at + taps < frames)) {
-      filter.sample(data, local, samples, 2 * i);
+      if (!probe) filter.sample(data, local, samples, 2 * i);
     } else {
       edge ??= stereo(2 * taps);
       const first = Math.floor(at) - taps + 1;
@@ -79,7 +82,7 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
           edge[j * 2 + 1] = data[2 * k + 1];
         }
       }
-      filter.sample(edge, at - first, samples, 2 * i);
+      if (!probe) filter.sample(edge, at - first, samples, 2 * i);
     }
   }
   return samples;
@@ -95,8 +98,10 @@ function ahead({ frames, rate, chunk, ahead }: Reader, loop: boolean, { position
   }
 }
 
-function follow(file: Reader, loop: boolean, time: number, span: ReturnType<typeof soundSpan>, silent: boolean, last?: Cursor) {
-  const { first, count, live } = span, clock = performance.now() * standard / 1000;
+function follow(file: Reader, loop: boolean, time: number, span: ReturnType<typeof soundSpan>, silent: boolean, last?: Cursor, startHere = false) {
+  const { first, live } = span, clock = performance.now() * standard / 1000;
+  const before = startHere && span.playing ? Math.max(0, span.count - Math.round(standard * period())) : 0;
+  const count = span.count - before;
   const request = time * standard, length = file.frames * standard / file.rate;
   if (!Number.isFinite(request)) throw "Time is too far from the start.";
   const distance = (d: number) => loop && length ? d - Math.round(d / length) * length : d;
@@ -110,7 +115,8 @@ function follow(file: Reader, loop: boolean, time: number, span: ReturnType<type
     if (Math.abs(speed + 1) < 1e-8) speed = -1;
     if (Math.abs(speed) > 8 + 1e-8) speed = !live && !request && last.request > 0 ? 1 : 0;
   }
-  const start = request + (first - clock) * speed, gap = last ? distance(start - last.position) : 0;
+  const shift = startHere ? first + before - clock : last?.shift ?? 0;
+  const start = startHere ? request : request + (first - clock - shift) * speed, gap = last ? distance(start - last.position) : 0;
   let leaving = last?.leaving ?? null, position = start, step = speed;
   if (!speed) leaving = null;
   else if (last && last.speed) {
@@ -121,14 +127,19 @@ function follow(file: Reader, loop: boolean, time: number, span: ReturnType<type
     }
   }
   if (Math.abs(position - Math.round(position)) < 1e-6) position = Math.round(position);
-  const samples = render(file, loop, { position, speed: step }, count);
+  let samples = render(file, loop, { position, speed: step }, count);
+  if (before && samples) {
+    const block = stereo(span.count);
+    block.set(samples, 2 * before);
+    samples = block;
+  }
   if (silent) leaving = null;
   if (leaving) {
     const n = Math.min(count, leaving.left), old = render(file, loop, leaving, n);
     if (samples) for (let i = 0; i < 2 * n; i++) samples[i] += ((old?.[i] ?? 0) - samples[i]) * (leaving.left - 1 - (i >> 1)) / fade;
     leaving = n === leaving.left ? null : { ...leaving, position: leaving.position + n * leaving.speed, left: leaving.left - n };
   }
-  return { samples, cursor: { clock, request, position: position + count * step, speed, leaving } };
+  return { samples, cursor: { clock, request, shift, position: position + count * step, speed, leaving } };
 }
 
 export default node({
@@ -141,27 +152,43 @@ export default node({
   inputs: {
     file: input(address("audio/*"), "", "The path of the sound file."),
     time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
+    play: input(optional(boolean()), null, "Off prepares Time in silence, turning on plays from that exact sample."),
     loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
   },
   outputs: {
     sound: output(sound(), "The sound of the file."),
+    ready: output(boolean(), "On when all samples needed to play from this time are buffered."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  execute({ file: path, time, loop }, last: { track?: Track; cursor?: Cursor; left?: number }) {
-    const file = path?.trim() ? soundFile(path) : null;
-    if (!file) return { sound: null, duration: null, track: null, cursor: null, left: 0, error: null };
+  execute({ file: path, time, loop, play }, last: { track?: Track; cursor?: Cursor; left?: number; play?: boolean | null }) {
+    const empty = { sound: null, ready: false, cursor: null, left: 0 };
+    const closed = { ...empty, duration: null, track: null, error: null };
+    if (!path?.trim()) return closed;
+    const waiting = play === false, start = play === true && last.play === false;
+    const span = soundSpan(standard), { first, count } = span;
+    const file = soundFile(path, waiting || start);
+    if (!file) return closed;
     const { rate, frames, seconds, shape, stamp } = file, track = { rate, frames, seconds, shape, stamp }, error = file.warning ?? null;
-    if (time === null || loop === null) return { sound: null, duration: seconds, track, cursor: null, left: 0, error };
-    const span = soundSpan(standard), { first, count } = span, { cursor: previous, left = 0 } = stamp === last.track?.stamp ? last : {};
+    const facts = { duration: seconds, track, error };
+    if (time === null || loop === null || play === null) return { ...empty, ...facts };
+    const at = time === undefined ? first : time * standard;
+    const inside = !!frames && (loop || at >= 0 && at < frames * standard / rate);
+    const buffered = () => {
+      const frames = waiting && time !== undefined && span.playing ? 0 : count;
+      return inside && !!render(file, loop, { position: at, speed: 1 }, Math.max(frames, Math.ceil(standard * period())), true);
+    };
+    if (waiting) return { ...empty, ...facts, ready: buffered(), sound: { samples: stereo(count), rate: standard } };
+    const { cursor: previous, left = 0 } = stamp === last.track?.stamp && !start ? last : {};
     const { samples, cursor } = time === undefined
       ? { samples: render(file, loop, { position: first, speed: 1 }, count), cursor: null }
-      : follow(file, loop, time, span, left === fade, previous);
+      : follow(file, loop, time, span, left === fade, previous, start);
     ahead(file, loop, cursor ?? { position: first + count, speed: 1 });
-    if (!samples) return { sound: null, duration: seconds, track, cursor, left: fade, error: file.trouble };
+    if (!samples) return { ...empty, ...facts, cursor, left: fade, error: file.trouble };
+    const ready = count && cursor?.speed !== 0 ? inside : buffered();
     for (let i = 0; i < 2 * Math.min(count, left); i++) samples[i] *= (fade - left + (i >> 1)) / fade;
-    return { sound: { samples, rate: standard }, duration: seconds, track, cursor, left: Math.max(0, left - count), error };
+    return { ...facts, ready, sound: { samples, rate: standard }, cursor, left: Math.max(0, left - count) };
   },
-  display({ file, time, loop }, { track = null, duration }) {
-    return plate(tape(file && duration != null ? track : null, file && track ? momentOf({ time }) : null, loop), field("file"), field("loop"));
+  display({ file, time, loop }, { track = null, duration, ready }) {
+    return plate(tape(file && duration != null ? track : null, file && track ? momentOf({ time }) : null, loop, !!ready), field("file"), field("loop"));
   },
 });

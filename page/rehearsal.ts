@@ -57,7 +57,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
       }
       await world.advance((tick + 0.5) / world.hz, true);
       if (!draws) draws = world.draws ?? draws;
-      if (!whole) world.hang(onto);
+      if (!whole) await world.rehearse(onto);
       else {
         if (tick % 12 < 2) for (const picture of pictures) {
           world.dim();

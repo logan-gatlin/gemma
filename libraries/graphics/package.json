@@ -34,7 +34,7 @@
   "gemma": {
     "name": "Graphics",
     "groups": {
-      "Draw": ["path", "shape", "trace", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
+      "Draw": ["path", "shape", "trace", "vector-file", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
       "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],
       "Distort": ["shader", "warp", "mesh-warp", "time-map", "fluid"],
       "Color": ["color", "mix", "levels", "curves", "color-wheels", "recolor"],
@@ -47,6 +47,7 @@
       "color": "./color.ts",
       "mix": "./mix.ts",
       "image": "./image.ts",
+      "vector-file": "./vector-file.ts",
       "screen": "./screen.ts",
       "video": "./video.ts",
       "video-input": "./video-input.ts",

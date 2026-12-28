@@ -6,7 +6,7 @@ use std::{f64::consts::PI, fs, time::Duration};
 
 async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics");
+    let folder = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics");
     let source = format!(
         r#"
         import * as index from "{folder}/index.ts";
@@ -78,7 +78,7 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
     assert_eq!(result["turned"], json!([10, 120, -100, 0, -7, 7]));
 
     let mut engine = Engine::new().unwrap();
-    let index = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/index.ts");
+    let index = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/index.ts");
     for (i, (contours, valid)) in [
         ("[]", true),
         ("[{ closed: true, knots: [] }]", true),
@@ -820,7 +820,7 @@ fn bytes(live: &mut LiveGraph, node: &str, port: &str) -> Vec<u8> {
 async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     let mut engine = Engine::new().unwrap();
     engine.register("cel", library_node("cel")).await.unwrap();
-    let index = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/index.ts");
+    let index = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/index.ts");
     for (kind, shape, color) in [
         (
             "back",

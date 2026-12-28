@@ -1,6 +1,7 @@
 import { $ } from "bun";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
+import { stage } from "./program.js";
 import { archive, folder, name, place, source, version } from "./version.js";
 
 const [, , date, system, work, target] = process.argv;
@@ -12,7 +13,7 @@ const read = path => readFileSync(path, "utf8").trim();
 
 rmSync(whole, { recursive: true, force: true });
 rmSync(out, { recursive: true, force: true });
-cpSync(`${work}/modules`, program, { recursive: true, verbatimSymlinks: true });
+const { modules, types, graphics, names } = await stage(work, program, system);
 mkdirSync(licenses);
 mkdirSync(out, { recursive: true });
 mkdirSync(programs, { recursive: true });
@@ -35,21 +36,6 @@ else if (mac) {
   await $`ln -s program/gemma ${`${whole}/Install Gemma`}`;
 }
 
-cpSync("libraries", `${program}/libraries`, { recursive: true, filter: path => !["node_modules", "shots.json", "tsconfig.json"].includes(basename(path)) });
-for (const file of ["package.json", "bun.lock"]) rmSync(`${program}/${file}`);
-const modules = `${program}/node_modules`, graphics = { linux: "linux-x64", macos: "darwin-universal", windows: "win32-x64" }[system];
-rmSync(`${modules}/@gemma`, { recursive: true });
-const unused = /\.(d\.[cm]?ts|map|md|markdown)$|^(\.bin|\.cache|@types|@webgpu)$/;
-for (const path of readdirSync(modules, { recursive: true })) {
-  if (unused.test(basename(path))) rmSync(`${modules}/${path}`, { recursive: true, force: true });
-}
-for (const other of readdirSync(`${modules}/webgpu/dist`)) {
-  if (other !== graphics) rmSync(`${modules}/webgpu/dist/${other}`, { recursive: true });
-}
-const typing = `${work}/typing`, types = `${program}/types`;
-cpSync("libraries", `${typing}/libraries`, { recursive: true, filter: path => basename(path) !== "node_modules" });
-await $`${process.execPath} release/types.js ${typing} ${types}`;
-
 const shelf = (title, text) => writeFileSync(`${licenses}/${title}.txt`, `${text}\n`);
 const texts = place => readdirSync(place)
   .filter(file => /^(licen[sc]e|copying|notice|copyright|unlicense)/i.test(file) && !/\.(rs|js|json|toml)$/.test(file))
@@ -61,6 +47,7 @@ shelf("Gemma", read("LICENSE"));
 shelf("Bun", read("bundle/BUN-LICENSE.txt"));
 for (const file of ["assets/fonts/AdwaitaSans", "assets/fonts/CascadiaMono", "assets/fonts/Besley", "libraries/graphics/fonts/NotoSans"]) shelf(basename(file), read(`${file}-LICENSE.txt`));
 shelf("Cable sounds", read("assets/cables/LICENSE.txt"));
+shelf("Art-Net", "Art-Net™ Designed by and Copyright Artistic Licence Engineering Ltd");
 shelf("Remove Background", read("libraries/graphics/matte-LICENSE.txt"));
 
 const part = name => `${work}/${system}/media-work/${readdirSync(`${work}/${system}/media-work`).find(file => new RegExp(`^${name}-[0-9a-f]`).test(file))}`;
@@ -102,7 +89,10 @@ const rust = `${mac ? `${work}/root` : ""}/rust/share/doc/rust`;
 cpSync(`${rust}/COPYRIGHT-library.html`, `${licenses}/Rust.html`);
 shelf("Rust", ["Rust.html lists the parts of the standard library of Rust. These are the licenses it names.", ...["Apache-2.0", "MIT", "Unicode-3.0", "BSD-2-Clause", "LLVM-exception"].map(name => read(`${rust}/licenses/${name}.txt`))].join(rule));
 
-if (windows) shelf("Windows runtime", ["LLVM", read("/mingw/LICENSE.TXT")].join(rule));
+if (windows) {
+  shelf("Windows runtime", ["LLVM", read("/mingw/LICENSE.TXT"), "Microsoft Visual C++ 2022 Redistributable (x64)", names.join("\n"),
+    "Copyright Microsoft Corporation. All rights reserved.\nhttps://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution"].join(rule));
+}
 
 if (mac) {
   const stamp = new Date(date * 1000).toISOString().replace(/[-T]|:(?=..:)/g, "").replace(":", ".").slice(0, 15), zip = `${process.cwd()}/${out}/${archive.replace(".tar.xz", ".zip")}`;

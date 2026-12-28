@@ -29,7 +29,7 @@ mod words;
 use bun::*;
 use graph::*;
 use measure::*;
-use rate::FrameRate;
+use rate::{Exposure, FrameRate};
 use runtime::*;
 use scripts::*;
 use shapes::*;

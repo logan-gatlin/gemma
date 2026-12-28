@@ -11,6 +11,9 @@ use std::{
     thread,
 };
 
+#[cfg(windows)]
+mod input;
+
 pub const END: f64 = 1e300;
 const STRANGE: &str = "This file is not a film that Gemma can read";
 const EMPTY: &str = "This file has no picture";
@@ -193,6 +196,8 @@ struct Source {
     format: *mut AVFormatContext,
     stream: *mut AVStream,
     packet: Packet,
+    #[cfg(windows)]
+    input: input::Input,
 }
 
 impl Drop for Source {
@@ -333,8 +338,18 @@ impl Source {
             format: null_mut(),
             stream: null_mut(),
             packet: Packet::new(),
+            #[cfg(windows)]
+            input: input::Input::open(path).ok_or(STRANGE)?,
         };
         unsafe {
+            #[cfg(windows)]
+            {
+                source.format = avformat_alloc_context();
+                if source.format.is_null() {
+                    return Err(STRANGE.into());
+                }
+                (*source.format).pb = source.input.0;
+            }
             if avformat_open_input(&mut source.format, name.as_ptr(), null(), null_mut()) < 0
                 || !source.told() && avformat_find_stream_info(source.format, null_mut()) < 0
             {

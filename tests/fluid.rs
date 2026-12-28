@@ -25,7 +25,7 @@ async fn flows(fluid: Value, x: usize, frames: &[u32]) -> Option<Vec<Vec<f32>>> 
         return None;
     }
     let mut engine = Engine::new().unwrap();
-    let push = PUSH.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let push = PUSH.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("push", push).await.unwrap();
     engine
         .register("fluid", library_node("fluid"))

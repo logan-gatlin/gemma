@@ -34,7 +34,7 @@ pub(super) struct Cursor {
 
 impl Cursor {
     pub fn hold(&mut self, start: Pos, window: &Window, cx: &App) -> Option<Travel> {
-        if self.touched {
+        if self.touched || window.keeps_input() {
             return None;
         }
         let x11 = cx.compositor_name() == "X11";
@@ -76,7 +76,7 @@ impl Cursor {
     }
 
     pub fn begin(&mut self, window: &Window, cx: &App) -> Travel {
-        if self.touched {
+        if self.touched || window.keeps_input() {
             return Travel::default();
         }
         #[cfg(target_os = "linux")]

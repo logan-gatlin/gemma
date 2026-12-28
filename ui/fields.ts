@@ -29,7 +29,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     return fit.length ? fit : kinds;
   }
   function spotOf(name: string) {
-    const card = currentCard(), place = placeOf(name), { key, path, output } = place, at = path ? writePath(path) : "", value = valueAt(card.value(key, output), at), kinds = fitting(inside(members(card.kind(key, output)), path ?? []), value);
+    const card = currentCard(), place = placeOf(name), { key, path, output } = place, at = path ? writePath(path) : "", value = valueAt(card.value(key, output, true), at), kinds = fitting(inside(members(card.kind(key, output)), path ?? []), value);
     return { ...place, name, at, kinds, value, sort: sortOf(kinds, value), driven: output || card.wired(key) || !card.held(key), port: output || Object.hasOwn(card.inputs, key) };
   }
   const onlyNamed = (name: string) => {
@@ -53,12 +53,18 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   const held = ({ key, at, path, output, driven }: Spot, more: object = {}): Edited | null | undefined => output ? undefined : driven ? null : given({ binding: key, path: at, below: pairs(belowOf({ key, path, output }), writePath), ...more });
   const pairs = <T, U>(value: T | undefined, use: (value: T) => U) => value === undefined ? undefined : use(value);
   const box = (width: number, height: number, root: Data): Made => ({ width, height, root });
-  function number(spot: Spot, label: string, width: number, height: number, own: Writing, dress: Dress, peers?: Numbers): Data {
+  function number(spot: Spot, label: string, width: number, height: number, own: Writing, dress: Dress, peers?: Numbers, bind?: (paint: Repaint) => void): Data {
     const { value, kinds, name } = spot, kind = kinds.find(({ type }) => type === "number"), rules = ruled(kind, own), { span = kind?.span } = own;
-    return pane(typeof value === "boolean" ? Number(value) : value ?? null, held(spot, { rules }), { ...dress, key: name, label, width, height, span, peers, unit: rules.unit, format: rules.profile }).root;
+    return pane(typeof value === "boolean" ? Number(value) : value ?? null, held(spot, { rules }), { ...dress, key: name, label, width, height, span, peers, unit: rules.unit, format: rules.profile }, bind).root;
   }
   const makings: Record<Sort, Making> = {
-    number: (spot, label, width, height = line, own, dress) => box(width, height, number(spot, label, width, height, own, dress)),
+    number(spot, label, width, height = line, own, dress) {
+      const { key, output, driven, path, value } = spot;
+      let gauge: Gauge | undefined;
+      const bind = driven && !path && isNumber(value) ? (paint: Repaint) => { gauge = { key, output, paint }; } : undefined;
+      const root = number(spot, label, width, height, own, dress, undefined, bind);
+      return { width, height, root, gauge };
+    },
     vector({ kinds: [kind], ...spot }, label, width, height = line, own, dress) {
       const { length: count = 0, names = [] } = { ...kind, ...given(own) } as Shape, wide = (width - (count - 1) * spacing.joined) / count, values = Array.isArray(spot.value) ? spot.value as Numbers : [], part = { ...kind, type: "number", span: undefined } as Kind;
       return titled(label, width, laid(Array.from({ length: count }, (_, i) => {
@@ -177,9 +183,15 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   const knobFor = (name: string): Element => {
     const place = numberAt(name), { low, high, value, rules, driven, pull, key } = place;
     return elastic(knobSize, (width, height = width) => {
-      const side = Math.min(width, height), face = instruments.swapped(name, driven, () => knobFace(value, [low, high], side).cursor("ns-resize"), () => meterFace(value, [low, high], side));
+      const side = Math.min(width, height);
+      let gauge: Gauge | undefined;
+      const face = instruments.swapped(name, driven, () => knobFace(value, [low, high], side).cursor("ns-resize"), () => {
+        const { root, paint } = meterFace(value, [low, high], side);
+        if (driven && !place.path && isNumber(value)) gauge = { key, output: place.output, paint };
+        return root;
+      });
       const root = pulled(face, pull(press("scrub", { binding: key, rules })));
-      if (width === height) return { width, height, root };
+      if (width === height) return { width, height, root, gauge };
       return laid([lay(root.sizeFull(), (width - side) / 2, (height - side) / 2, side, side)], width, height);
     }, { least: knobSize, part: partOf(place) });
   };

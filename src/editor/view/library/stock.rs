@@ -376,6 +376,26 @@ fn told_by<'a>(saved: &'a Saved, by: &'a str) -> Told<'a> {
     }
 }
 
+pub fn signs(library: &Library, labels: &Labels, rack: &Rack) -> Vec<Sign> {
+    let kinds = Kinds::of(library);
+    let nodes = library
+        .iter()
+        .filter(|(key, _)| listed(library, &kinds, key));
+    let homes = nodes.map(|(_, node)| split(&node.stem).0);
+    let groups = rack
+        .groups
+        .iter()
+        .map(|ware| ware.saved.package.as_deref().unwrap_or(SHELF));
+    let packages: std::collections::BTreeSet<_> = homes.chain(groups).collect();
+    let mut signs: Vec<_> = packages
+        .into_iter()
+        .map(|home| Sign::new(home, labels))
+        .collect();
+    signs.sort_by_cached_key(Sign::place);
+    mark_twins(signs.iter_mut());
+    signs
+}
+
 pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query: &str) -> Found {
     let query = Search::new(query);
     let kinds = Kinds::of(library);

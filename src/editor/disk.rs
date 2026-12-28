@@ -3,7 +3,7 @@ use futures::channel::oneshot;
 pub(super) use gemma_shared::Stamp;
 use gemma_shared::{Real as _, system};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs, io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
@@ -395,6 +395,35 @@ pub(super) async fn single<T: Send + 'static>(
     .await
 }
 
+pub(super) fn available(
+    paths: Vec<PathBuf>,
+    patience: Duration,
+    check: impl Fn(&Path) -> bool + Send + Sync + 'static,
+) -> HashSet<PathBuf> {
+    let check = Arc::new(check);
+    let (tell, told) = mpsc::channel();
+    let start = Instant::now();
+    for path in paths {
+        let Some(permit) = Permit::take() else {
+            break;
+        };
+        let Some(held) = reserve(&path, false) else {
+            continue;
+        };
+        let (tell, check) = (tell.clone(), check.clone());
+        let thread = thread::Builder::new().name("gemma-place".into());
+        drop(thread.spawn(move || {
+            let _keep = (permit, held);
+            if check(&path) {
+                let _ = tell.send(path);
+            }
+        }));
+    }
+    drop(tell);
+    let left = || patience.saturating_sub(start.elapsed());
+    std::iter::from_fn(|| told.recv_timeout(left()).ok()).collect()
+}
+
 pub(super) fn each<R: Send + 'static>(
     items: Vec<PathBuf>,
     patience: Duration,
@@ -554,7 +583,12 @@ mod tests {
 
     fn age(path: &Path) {
         let time = SystemTime::now() - Duration::from_secs(60);
-        fs::File::open(path).unwrap().set_modified(time).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
     }
 
     #[test]

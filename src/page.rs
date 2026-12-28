@@ -550,7 +550,7 @@ fn make(
     let out = folder.join(READY);
     let order = Order {
         program: std::env::current_exe()?,
-        sources: folder.join("src"),
+        sources: folder.real()?.join("src"),
         libraries: libraries().ok_or("The libraries of Gemma are missing.")?,
         linked,
         out: out.clone(),

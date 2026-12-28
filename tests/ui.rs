@@ -33,6 +33,24 @@ fn arrived(
 }
 
 #[tokio::test]
+async fn a_preview_without_a_guest_omits_hand_details() {
+    let mut engine = editor();
+    engine
+        .register("button", common::library_node("button"))
+        .await
+        .unwrap();
+    let mut live = engine.live(&single("button")).unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let frame = look(&mut live, &["n".into()], None);
+    let text = frame.displays["n"].to_string();
+    assert!(text.contains("press"), "{text}");
+    assert!(
+        !text.contains("\"limits\"") && !text.contains("\"sets\""),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn nested_elements_share_the_validation_of_ports_and_actions() {
     let mut engine = editor();
     engine.register("bad",r#"
@@ -1025,7 +1043,7 @@ async fn a_face_takes_places_that_are_still_on_the_graphics_card() {
             execute: () => ({ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }),
             display: (_, outputs) => gp.text(withoutGaps(outputs.places).length + ' places'),
         };";
-    let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = source.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.register("n", source).await.unwrap();
     let mut live = engine.live(&single("n")).unwrap();
     live.step().unwrap();
@@ -2016,6 +2034,106 @@ async fn a_dragged_number_lands_on_round_values() {
             Some(expected),
             "{edit}"
         );
+    }
+}
+
+#[test]
+fn moving_fields_do_not_take_over_another_animation() {
+    let mut engine = editor();
+    engine
+        .register_at(
+            "meter",
+            r#"import { field, plate, travel } from "@gemma/ui";
+            export default {
+              settings: { alpha: setting(number(), 1) },
+              outputs: { value: number() },
+              execute: () => ({ value: performance.now() }),
+              display: ({ alpha }) => plate(field("value").opacity(travel("value", alpha)))
+            }"#,
+            None,
+        )
+        .unwrap();
+    let mut graph = single("meter");
+    let mut live = engine.live(&graph).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    presenter.motion = true;
+    for time in [0, 25, 50, 75, 100] {
+        if time == 50 {
+            graph.nodes[0].config.insert("alpha".into(), json!(0.5));
+            live.update(&graph).unwrap();
+        }
+        live.advance_to(Duration::from_millis(time), 32).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+        let face = common::face(&frame, "n");
+        assert!(face["error"].is_null(), "{time} ms {face}");
+        let body = &face["card"]["face"];
+        let text = body[1]
+            .as_str()
+            .unwrap_or_else(|| figure(&body["children"][0])[0]);
+        assert_eq!(text, time.to_string());
+    }
+}
+
+#[test]
+fn moving_fields_follow_the_names_in_memory() {
+    let mut engine = editor();
+    engine
+        .register_at(
+            "meter",
+            r##"import { field, plate } from "@gemma/ui";
+            export default {
+              outputs: { value: number() },
+              execute() {
+                const value = performance.now();
+                return { value: Math.min(value, 125), ...(value >= 25 && { marked: true }),
+                  ...(value >= 150 && { items: value >= 200 ? [1, 2] : [1] }) };
+              },
+              display(_, current) {
+                const keys = Reflect.ownKeys(current);
+                const red = keys.includes("items") ? current.items.length === 2 : keys.includes("marked");
+                return plate(field("value").color(red ? "#ff0000" : "#00ff00"));
+              }
+            }"##,
+            None,
+        )
+        .unwrap();
+    let mut live = engine.live(&single("meter")).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for time in (0..=200).step_by(25) {
+        live.advance_to(Duration::from_millis(time), 32).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let field = &frame.displays["n"]["card"]["face"]["children"][0];
+        let color = if matches!(time, 0 | 150 | 175) {
+            "#00ff00"
+        } else {
+            "#ff0000"
+        };
+        assert_eq!(field["style"]["text"]["color"], color, "{time} ms {field}");
+    }
+}
+
+#[tokio::test]
+async fn moving_fields_keep_their_units_and_follow_the_display() {
+    let mut engine = editor();
+    engine
+        .register(
+            "meter",
+            r#"import { field, plate } from "@gemma/ui";
+            export default {
+              outputs: { time: number({ unit: "ms" }) },
+              execute: () => ({ time: performance.now() }),
+              display: () => plate(field("time", { label: "" }))
+            }"#,
+        )
+        .await
+        .unwrap();
+    let mut live = engine.live(&single("meter")).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for time in [0, 25, 50] {
+        live.advance_to(Duration::from_millis(time), 32).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let field = &frame.displays["n"]["card"]["face"]["children"][0];
+        assert_eq!(figure(field), [time.to_string().as_str(), "ms", ""]);
     }
 }
 
