@@ -1,7 +1,7 @@
 import { choice, color, gp, input, node, number, output, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
 import { dense, filled, keysOf } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
-import { fitBoard, hairline, handle, paper, picture, pitch, plot, slide, squareRule, view } from "./board.ts";
+import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareRule, toneFor, view } from "./board.ts";
 import { boxOf, drawing, drawings } from "./drawing.ts";
 import { weights } from "./font.ts";
 import { rgba } from "./stops.ts";
@@ -21,8 +21,8 @@ function corner({ rows: [first], cap }: Layout, align: Align, [x, y]: Vector2): 
 
 const holding = ([left, bottom, right, top]: Vector4, [x, y]: Vector2): Vector4 => [min(left, x), min(bottom, y), max(right, x), max(top, y)];
 
-const ruled = (layout: Layout | null, by: Unit, at: View) => (p: Parameters<typeof paper>[0], size: Size) => {
-  paper(p, size);
+const ruled = (layout: Layout | null, by: Unit, at: View, tone: number) => (p: Parameters<typeof paper>[0], size: Size) => {
+  paper(p, size, tone);
   if (!layout) return;
   const { rows, letters, small, cap } = layout, inside = (y: number) => y > 1 && y < size.height, n = (value: number) => value.toFixed(2);
   const rule = (shift: number) => rows.map(({ y }) => at.at([0, y + shift])[1]).filter(inside).map(y => `M1 ${n(y)}H${size.width - 1}`).join("");
@@ -31,9 +31,9 @@ const ruled = (layout: Layout | null, by: Unit, at: View) => (p: Parameters<type
     const left = max(1, x0 + 0.7), right = min(size.width - 1, x1 - 0.7);
     return right > left && inside(y) ? `M${n(left)} ${n(y)}H${n(right)}v2.4H${n(left)}Z` : "";
   }).join("");
-  const fine = rule(small) + rule(cap), base = rule(0);
-  if (fine) p.draw.path(fine, { stroke: "#3c8fb570", strokeWidth: 0.7 });
-  if (base) p.draw.path(base, { stroke: "#3c8fb5d0", strokeWidth: 1 });
+  const blue = gp.blend("#3c8fb5", "#a9dcf0", tone), fine = rule(small) + rule(cap), base = rule(0);
+  if (fine) p.draw.path(fine, { stroke: gp.fade(blue, 0.44), strokeWidth: 0.7 });
+  if (base) p.draw.path(base, { stroke: gp.fade(blue, 0.82), strokeWidth: 1 });
   if (bars) p.draw.path(bars, { fill: "#6cc9a7" });
 };
 
@@ -76,15 +76,15 @@ export default node({
     const layout = filled(given, ...measures) ? typeset({ ...given, text }) : null;
     const sample = preview && layout && color ? cut(layout, unit, rgba(color)) : null;
     const result = sample ? assemble(sample) : dense(last.drawing ?? null), lines = sample ? silhouette(sample) : dense(last.path ?? null);
-    const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), square), at = view(scaled);
+    const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), square), at = view(scaled), tone = toneFor(result);
     const face = plot({
-      ...scaled, sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at),
+      ...scaled, sheet: ruled(layout, unit, at, tone), picture: result && picture([result], sheet, at),
       lines(p) { if (result && lines) hairline(p, lines, at, sheet); },
     }, p => {
       if (!layout || size === null) return void p.show(null, 0, 0, sheet.width, sheet.height);
-      if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.55 });
+      if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: sheen(tone), opacity: 0.55 });
       if (layout.missing.length) p.show("No shape for " + layout.missing.join(" "), 4, sheet.height - 19, sheet.width - 8, 16,
-        { radius: 2, fill: "#f7f3e4e8", color: "#77796f", size: 12 });
+        { radius: 2, fill: gp.fade(sheen(tone), 0.91), color: gp.blend("#77796f", "#f1ecdb", tone), size: 12 });
       const pin = (point: Vector2, onDrag: Sets, cross = false) => {
         const here = gp.within(at.at(point), sheet, 8);
         handle(p, here, { cross, onDrag });

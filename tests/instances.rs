@@ -44,7 +44,7 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
         import {{ spaces }} from "@gemma/core/internal.ts";
         import {{ columnOf }} from "{ROOT}/libraries/graphics/internal.ts";
-        import {{ about, computeColumns, fromRecord }} from "{ROOT}/libraries/graphics/pass.ts";
+        import {{ about, compute, computeColumns, fromRecord }} from "{ROOT}/libraries/graphics/pass.ts";
         const {{ seatsOf, withoutGaps }} = settling;
         const {{ transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = ports => Object.fromEntries(Object.entries(ports).map(([key, {{ input, value }}]) => [key, value ?? (input?.optional ? undefined : null)]));
@@ -420,6 +420,30 @@ async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
         });
         expect(met > 50000, met);
         "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_particle_takes_on_the_speed_of_a_motion_map_and_none_outside_of_it() {
+    let setup = include_str!("../libraries/scene/variants/force/Carry by Motion Map/setup.json");
+    let setup: Value = serde_json::from_str(setup).unwrap();
+    let source = &setup["nodes"]["force"]["settings"]["source"];
+    probe(
+        "", &format!("const push = {source};{}", r#"
+        const code = `@group(0) @binding(0) var map: texture_storage_2d<rg32float, write>;
+        @compute @workgroup_size(8, 8)
+        fn main(@builtin(global_invocation_id) id: vec3u) { textureStore(map, id.xy, vec4f(-2, 1, 0, 0)); }`;
+        const { map } = compute({ width: 64, height: 32, code, targets: { map: "rg32f" } });
+        const carried = picture => {
+            let motion = Float32Array.of(5, 6, 7, 0, 0, 5, 6, 7, 0, 0);
+            for (let i = 0; i < 100; i++) motion = pushed(Float32Array.of(20, -10, 0, 20, -20, 0), motion, [{ push, numbers: [3, 0, 0, 0, 2.99, 0, 0, 0, 10, 0, 0, 0], images: [{ picture }], lists: [] }], 2, 0.01);
+            return [0, 1].map(i => row(motion.read(), i, 5).slice(0, 3));
+        };
+        const [inside, outside] = carried(map);
+        expect(near(inside, [200, 100, 0], 0.05) && near(outside, [5, 6, 7], 1e-3), inside, outside);
+        expect(carried(null).every(speed => near(speed, [5, 6, 7], 1e-3)), carried(null));
+        "#),
     )
     .await;
 }
@@ -959,6 +983,61 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
     close(&each(places, "color"), &tints, 1e-3);
     let opacity = json!([1, 0.5, null, 0.2, 1, 0]);
     close(&each(places, "opacity"), &opacity, 1e-3);
+}
+
+#[tokio::test]
+async fn a_picture_shines_on_the_colors_that_places_have() {
+    if !graphics() {
+        return;
+    }
+    let source = r#"
+        import { fromRecord } from "@gemma/graphics/pass.ts";
+        const spot = struct({ position: vector(2), color: optional(vector(4)), opacity: optional(number()) }, "place");
+        const colors = [[0.5, 0.5, 0.5, 1], [1, 0, 0, 1], undefined, [1, 0, 0, 0.5], [0, 0, 0, 0]];
+        export default {
+            outputs: { image: texture(), places: array(spot) },
+            execute: () => ({
+                image: fromRecord(texture(), { width: 8, height: 8, data: Uint8Array.from({ length: 256 }, (_, i) => [255, 255, 0, 255][i % 4]) }),
+                places: colors.map((color, i) => ({ position: [i - 2, 0], opacity: 0.5, ...color && { color } })),
+            }),
+        };"#;
+    let taker = "export default { inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value }) };";
+    let mut engine = library("color-from-picture").await;
+    for (kind, source) in [("source", source), ("taker", taker)] {
+        engine.register(kind, source.to_owned()).await.unwrap();
+    }
+    let mut live = engine
+        .live(&graph(json!({
+            "source":{"kind":"source"},
+            "sample":{"kind":"color-from-picture","inputs":{"image":"source.image","places":"source.places"}},
+            "places":{"kind":"taker","inputs":{"value":"sample.places"}},
+            "colors":{"kind":"taker","inputs":{"value":"sample.colors"}},
+        })))
+        .unwrap();
+    live.refresh(&["sample", "places", "colors"].map(String::from))
+        .unwrap();
+    assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
+    let results = live.results();
+    let places = &results["places"]["value"];
+    let yellow = [1, 1, 0, 1];
+    let shone = json!([
+        [0.5, 0.5, 0, 1],
+        [1, 0, 0, 1],
+        yellow,
+        [1, 0.5, 0, 1],
+        yellow
+    ]);
+    close(&each(places, "color"), &shone, 1e-3);
+    close(
+        &each(places, "opacity"),
+        &json!([0.5, 0.5, 0.5, 0.5, 0.5]),
+        1e-3,
+    );
+    close(
+        &results["colors"]["value"],
+        &json!([yellow, yellow, yellow, yellow, yellow]),
+        1e-3,
+    );
 }
 
 #[tokio::test]

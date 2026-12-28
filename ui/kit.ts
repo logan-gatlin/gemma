@@ -198,3 +198,20 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
   const { width, height, root } = (button ?? (seat?.lines ? seat : lineOf(port))).make(fieldSize.width, fieldSize.height, "none");
   return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
 }
+function showing(value: unknown): Surface | null {
+  const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);
+  if (!sort || sort === "sound" || fault) return null;
+  const drawing = sort === "drawing" ? media().sketch(value) : null, picture = sort === "mesh" ? media().model(value as Mesh) : value as Picture;
+  if (drawing && !(drawing.width > 0 || drawing.height > 0)) return null;
+  const [width, height] = (drawing || !picture ? [sheet.width, sheet.height] : gp.fit(picture, sheet).box.slice(2)).map(Math.ceil), rim = drawing ? 12 : 0;
+  const tone = drawing && instruments.travel("tone", stays("tone", drawing.lightness(), 0.64, 0.72) ? 1 : 0);
+  const face = painted(width, height, p => {
+    if (tone !== null) p.rect(0, 0, width, height, gp.blend("#f3eddb", "#53696f", tone));
+    p.show(value, rim, rim, width - 2 * rim, height - 2 * rim);
+  });
+  if (sort !== "mesh") face.style({ box_shadow: [{ color: "#030a14a0", offset: { x: 0, y: 4 }, blur_radius: 12, spread_radius: 0, inset: false }] });
+  return { width, height, root: face.build(undefined, undefined, 1, ">") };
+}
+function wish(width: number, height: number, face: () => Box, waits: boolean) {
+  currentCard().wish = { port: waits ? "?" : "~", make: () => ({ width, height, root: (face() as Element).build(width, height, 1, "?") }) };
+}

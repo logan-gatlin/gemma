@@ -36,8 +36,11 @@ const TOOLKIT: &str = "
     runKey,
     sendLamp,
     settingActions,
+    showing,
     standard,
+    stays,
     whole,
+    wish,
     windows: () => currentCard().context.windows,
 ";
 

@@ -4706,6 +4706,24 @@
         "source": "name Turbulence;\ninput strength: f32 = 200, 0 to 2000, \"How strongly they are pushed about.\";\ninput scale: f32 = 100, 10 to 1000, \"How large the eddies are.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\n\nfn slant(cell: vec3i, seed: u32) -> vec3f {\n  let n = vec3u(cell) * vec3u(0x9e3779b1u, 0x85ebca6bu, 0xc2b2ae35u);\n  var mixed = n.x ^ n.y ^ n.z ^ seed;\n  mixed = (mixed ^ (mixed >> 15u)) * 0x2c1b3c6du;\n  mixed = (mixed ^ (mixed >> 12u)) * 0x297a2d39u;\n  return vec3f((vec3u(mixed) >> vec3u(2u, 12u, 22u)) & vec3u(1023u)) / 511.5 - 1;\n}\nfn slope(at: vec3f, seed: u32) -> vec3f {\n  let f = fract(at);\n  let u = f * f * f * (f * (f * 6 - 15) + 10);\n  let rise = 30 * f * f * (f * (f - 2) + 1);\n  var sum = vec3f();\n  for (var k = 0u; k < 8; k++) {\n    let corner = (vec3u(k) >> vec3u(0u, 1u, 2u)) & vec3u(1u);\n    let share = select(1 - u, u, corner == vec3u(1u));\n    let way = slant(vec3i(floor(at)) + vec3i(corner), seed);\n    sum += way * share.x * share.y * share.z;\n    sum += dot(way, f - vec3f(corner)) * select(-rise, rise, corner == vec3u(1u)) * share.yzx * share.zxy;\n  }\n  return sum;\n}\n\nfn push(p: Particle) -> vec3f {\n  let at = p.position / max(scale, 0.001) + vec3f(0, 0, time);\n  return strength * 2 * cross(slope(at, 11u), slope(at, 47u));\n}"
       }
     },
+    "carry": {
+      "after": 0.5,
+      "inputs": { "map": "whirl.way", "time": "clock.elapsed", "before": "previous.previous" },
+      "nodes": {
+        "whirl": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Whirl;\noutput way: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at - size / 2;\n  way = vec2f(p.y, -p.x) / 60;\n  return vec4f(0);\n}",
+            "size": [1280, 720]
+          }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "clock.elapsed" } }
+      },
+      "settings": {
+        "source": "name Carry by Motion Map;\ninput map: texture, \"How far each pixel moved, from Fluid or Find Motion.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput grip: f32 = 4, 0 to 20, \"How quickly they take on the speed of the picture.\";\n\nfn push(p: Particle) -> vec3f {\n  let whole = vec2f(textureDimensions(map));\n  let seconds = time - before;\n  if (seconds <= 0 || whole.x < 2 || any(abs(p.position.xy) > whole / 2)) { return vec3f(); }\n  let way = look(map, vec2f(0.5) + p.position.xy / whole).xy / seconds;\n  return grip * (vec3f(-way.x, way.y, 0) - p.velocity);\n}"
+      }
+    },
     "broken": {
       "settings": { "source": "fn push(p: Particle) -> vec3f {\n  return amount;\n}" },
       "error": "unresolved value"
@@ -5605,6 +5623,33 @@
         "distribute": {
           "kind": "distribute",
           "settings": { "layout": "Ring", "count": 48, "radius": 210 }
+        }
+      }
+    },
+    "tinted": {
+      "inputs": { "image": "picture.image", "places": "painted.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "stripes": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Stripes;\n\nfn draw(at: vec2f) -> vec4f {\n  let tones = array(vec3f(1), vec3f(0.5), vec3f(1, 0, 0), vec3f(0, 1, 0), vec3f(0));\n  return toLight(vec4f(tones[u32(5 * at.x / size.x)], 1));\n}",
+            "size": [960, 540]
+          }
+        },
+        "painted": {
+          "kind": "color-from-picture",
+          "inputs": { "image": "stripes.image", "places": "distribute.places" }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 24, "rows": 13, "spacing": [38, 38] }
         }
       }
     },

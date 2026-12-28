@@ -812,8 +812,8 @@ export default (given: Given) => {
         return view;
       },
       sketch(drawing: Drawing) {
-        const { boxOf, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
-        return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
+        const { boxOf, lightness, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
+        return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], lightness: () => lightness(drawing), markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
       read: ((address: string) => {
         clocks.available();

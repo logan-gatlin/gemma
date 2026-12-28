@@ -5,7 +5,7 @@ import { rgba } from "@gemma/graphics/stops.ts";
 import { fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
-import { around, blank, hairline, handle, picture, plot } from "@gemma/graphics/board.ts";
+import { around, blank, hairline, handle, picture, plot, sheen, toneFor } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { preview } from "./copies-screen.ts";
 import { copied, formsOf, isDrawn, piece, reachOf } from "./copies.ts";
@@ -120,9 +120,9 @@ function strip(values: readonly (Color | number | null)[]) {
 }
 
 function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean, initial: Look["move"] | null) {
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.[from.length - 1];
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.[from.length - 1], tone = toneFor(drawing);
   const base = (p: { draw: Draw }, size: Size) => {
-    blank(p, size);
+    blank(p, size, tone);
     if (from) hairline(p, outlineOf(from), at, sheet);
     if (!from || strength === null || typeof strength === "number") return;
     const rows = new Map(boxes.map(({ y }) => [y, Infinity]));
@@ -137,7 +137,7 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
     if (last && by) hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
   } }, p => {
     if (!last || !by) return void p.show(fault ?? null, 10, 0, width - 20, height, { color: "fault" });
-    if (veiled) p.rect(0, 0, width, height, "#f4efdc99");
+    if (veiled) p.rect(0, 0, width, height, gp.fade(sheen(tone), 0.6));
     p.path([[width - 26, height - 14], [width - 11, height - 14]], { stroke: "x", width: 2 });
     p.path([[width - 26, height - 14], [width - 26, height - 29]], { stroke: "y", width: 2 });
     const [a, b] = [last.position, vectors.plus(last.position, by.position)].map(([x, y]) => at.at([x, y]));

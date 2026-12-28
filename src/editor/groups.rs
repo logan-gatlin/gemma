@@ -1,6 +1,6 @@
 use super::{
     controls::{Entry, Input, Target},
-    display::Display,
+    display::{Display, Surface},
     layout::Door,
     motion::{self, Chase, Slide},
     placement::{Spot, free_position},
@@ -481,11 +481,43 @@ impl Editor {
         Some(door)
     }
 
+    fn wishing<'a>(&'a self, group: &NodeGroup) -> impl Iterator<Item = &'a str> + use<'a> {
+        let Worker {
+            snapshot, library, ..
+        } = &self.worker;
+        let nodes = snapshot.insides[&group.id].nodes.iter();
+        let nodes = nodes.map(|&number| &snapshot.graph.nodes[number]);
+        let nodes = nodes.filter(|node| {
+            let kind = library.get(&node.kind);
+            kind.is_some_and(|kind| kind.metadata.downloads)
+        });
+        nodes.map(|node| &*node.id)
+    }
+
+    pub(super) fn sources<'a>(&'a self, group: &'a NodeGroup) -> impl Iterator<Item = &'a str> {
+        let made = self.worker.snapshot.routes.made(group);
+        made.map(|end| &*end.node).chain(self.wishing(group))
+    }
+
+    pub(super) fn window_shows<'a>(
+        &'a self,
+        group: &'a NodeGroup,
+    ) -> Option<(&'a str, &'a Surface)> {
+        let displays = &self.worker.previews.displays;
+        let shown = |id: &'a str, port: &str| Some((id, displays.get(id)?.line(port)?));
+        let wish = |port| self.wishing(group).find_map(|id| shown(id, port));
+        let mut made = self.worker.snapshot.routes.made(group);
+        let made = || made.find_map(|end| shown(&end.node, &format!(">{}", end.port)));
+        wish("?").or_else(made).or_else(|| wish("~"))
+    }
+
     pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {
         let shows = |id: &&str| {
             let doors = self.layouts.get(*id).map(|card| card.doors.iter());
             let mut doors = doors.into_iter().flatten();
-            doors.any(|end| ids.contains(&end.node))
+            let group = self.worker.snapshot.graph.group(id);
+            let mut sources = group.into_iter().flat_map(|group| self.sources(group));
+            doors.any(|end| ids.contains(&end.node)) || sources.any(|id| ids.contains(id))
         };
         let groups = self.group_cards().filter(shows);
         groups.map(str::to_owned).collect()
@@ -500,7 +532,9 @@ impl Editor {
             };
             let doors = doors(graph, specs, displays, group);
             let ends = doors.iter().map(|door| &door.end);
-            !ends.eq(&card.doors) || doors.iter().any(|door| changed.contains(&door.end.node))
+            !ends.eq(&card.doors)
+                || doors.iter().any(|door| changed.contains(&door.end.node))
+                || self.sources(group).any(|id| changed.contains(id))
         });
         groups.map(|group| group.id.clone()).collect()
     }

@@ -1,5 +1,5 @@
 import { array, choice, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
-import { clamp, memo } from "@gemma/core/internal.ts";
+import { clamp, light, memo } from "@gemma/core/internal.ts";
 import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
 import { finer, rgba, type Stop } from "./stops.ts";
 import { dash, outline, penOf } from "./stroke.ts";
@@ -141,6 +141,26 @@ export function bounds(value: Path | Drawing) {
 }
 
 export const boxOf = memo((value: Path | Drawing): Vector4 => bounds(value) ?? [0, 0, 0, 0]);
+
+export const lightness = memo(({ layers }: Drawing) => {
+  const levels = new Float64Array(101);
+  let rest = 0;
+  const add = ([r, g, b, a]: Numbers, weight: number) => {
+    const { linear, brightness } = light, seen = clamp(1.16 * Math.cbrt(brightness(linear(r), linear(g), linear(b))) - 0.16);
+    levels[round(100 * seen)] += weight * a, rest += weight * a / 8;
+  };
+  for (const layer of layers.filter(Boolean)) {
+    const { fill, stroke } = lookOf(layer), many = isPath(layer.path) ? 1 : layer.path.length;
+    for (const paint of [fill, stroke && stroke.width > 0 ? stroke.paint : undefined]) {
+      if (!paint) continue;
+      if (isColor(paint)) add(paint, many);
+      else for (const [, ...color] of paint.stops) add(color, many / paint.stops.length);
+    }
+  }
+  let level = rest > 0 ? 100 : 0;
+  while (level && (rest -= levels[level]) > 0) level--;
+  return level / 100;
+});
 
 const texts = once((): string[] => []);
 export const data = ({ contours }: Path, digits = 2) => contours.filter(Boolean).map(contour => texts(contour)[digits] ??= written(contour, digits)).join("");

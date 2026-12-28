@@ -1,0 +1,97 @@
+{
+  "main": "over",
+  "film": { "from": 4, "seconds": 2, "opens": 0.7 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "waving-hand.image" },
+      "settings": {
+        "source": "name Behind;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let back = look(under, at);\n  let c = look(image, at) * smoothstep(0.1, 0.05, distance(back.rgb, toLight(vec4f(deep, 1)).rgb));\n  return c + (1 - c.a) * back;\n}\n\nconst deep = vec3f(0.11, 0.294, 0.49);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "waving-hand": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "time": "clock.elapsed" },
+      "settings": {
+        "source": "name Waving Hand;\ninput time: f32;\n\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / dot(way, way))) - r;\n}\nfn over(c: vec3f, tone: vec3f, far: f32) -> vec3f { return mix(c, tone, saturate(0.5 - far)); }\nfn draw(at: vec2f) -> vec4f {\n  let turn = 0.55 * sin(3.1415927 * time);\n  let q = at - vec2f(510, 820);\n  let p = vec2f(q.x * cos(turn) + q.y * sin(turn), q.y * cos(turn) - q.x * sin(turn));\n  var c = deep;\n  c = over(c, coral, pill(p, vec2f(0, 0), vec2f(0, -190), 72));\n  var far = pill(p, vec2f(0, -190), vec2f(0, -300), 46);\n  far = min(far, pill(p, vec2f(-22, -345), vec2f(22, -345), 58));\n  far = min(far, pill(p, vec2f(-54, -340), vec2f(-112, -418), 21));\n  far = min(far, pill(p, vec2f(-50, -370), vec2f(-66, -520), 21));\n  far = min(far, pill(p, vec2f(-14, -370), vec2f(-14, -545), 21));\n  far = min(far, pill(p, vec2f(22, -370), vec2f(38, -528), 21));\n  far = min(far, pill(p, vec2f(54, -360), vec2f(88, -478), 20));\n  c = over(c, yellow, far);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);",
+        "size": [1020, 680]
+      }
+    },
+    "find-motion": {
+      "kind": "@gemma/graphics#find-motion",
+      "inputs": { "image": "waving-hand.image" }
+    },
+    "fluid": {
+      "kind": "@gemma/graphics#fluid",
+      "inputs": { "push": "find-motion.motionMap" },
+      "settings": { "swirl": 0.15, "fade": 0.6 }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "clock.elapsed" } },
+    "carry": {
+      "kind": "force",
+      "inputs": {
+        "map": "fluid.motionMap",
+        "time": "clock.elapsed",
+        "before": "previous.previous"
+      },
+      "settings": {
+        "source": "name Carry by Motion Map;\ninput map: texture, \"How far each pixel moved, from Fluid or Find Motion.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput grip: f32 = 4, 0 to 20, \"How quickly they take on the speed of the picture.\";\n\nfn push(p: Particle) -> vec3f {\n  let whole = vec2f(textureDimensions(map));\n  let seconds = time - before;\n  if (seconds <= 0 || whole.x < 2 || any(abs(p.position.xy) > whole / 2)) { return vec3f(); }\n  let way = look(map, vec2f(0.5) + p.position.xy / whole).xy / seconds;\n  return grip * (vec3f(-way.x, way.y, 0) - p.velocity);\n}",
+        "grip": 6
+      }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": { "count": 40, "rows": 26, "spacing": [27, 27] }
+    },
+    "particles": {
+      "kind": "particles",
+      "inputs": { "force0": "carry.force", "places": "distribute.places" },
+      "settings": {
+        "rate": 1000,
+        "life": 2.2,
+        "velocity": [0, 0, 0],
+        "spread": 0,
+        "variation": 0.4,
+        "seed": 1
+      }
+    },
+    "trail": {
+      "kind": "trail",
+      "inputs": { "points": "particles.places" },
+      "settings": { "life": 0.3, "thickness": 5 }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "trail.lines", "material": "material.material" }
+    },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "camera.camera",
+        "object0": "object.object",
+        "light0": "light.light",
+        "surfaceShader": "surface-shader.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "light": { "kind": "ambient-light", "settings": { "intensity": 1 } }
+  }
+}

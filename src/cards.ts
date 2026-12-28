@@ -823,7 +823,7 @@ export default (api: Surroundings) => {
         return;
       }
       const start = probe.on ? probe.now() : 0;
-      const frame: Motion = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, views: old.views && [...old.views], lines: step.doors.length ? old.lines : undefined } };
+      const frame: Motion = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, views: old.views && [...old.views], lines: old.lines } };
       const lacking = pictures.missing.length;
       pictures.asked.clear();
       unmet.clear();
@@ -1124,12 +1124,16 @@ export default (api: Surroundings) => {
           if (element.edit) toolkit.openEdit(element, config, refusedBy(step));
           element.children?.forEach(openEdits);
         };
-        const lines = editorUi && step.doors.length ? apart(frame, () => step.doors.flatMap((port, i) => {
-          if (!Object.hasOwn(shapes, port)) return [];
-          const copy = snapshot(toolkit.lineIn(made, port), "display", false, was?.lines?.[i]?.surface);
+        const { wish } = cardNow as { readonly wish?: { readonly port: string; make(): Card } };
+        const lines = editorUi && (step.doors.length || wish) ? apart(frame, () => step.doors.flatMap((port, i) => {
+          const output = port.startsWith(">"), key = output ? port.slice(1) : port;
+          if (!Object.hasOwn(output ? outputs : shapes, key)) return [];
+          const line = output ? toolkit.showing(one(key)) : toolkit.lineIn(made, key);
+          if (!line) return [];
+          const copy = snapshot(line, "display", false, was?.lines?.[i]?.surface);
           openEdits(copy.root);
           return [{ port, surface: copy }];
-        })) : undefined;
+        }).concat(wish ? [{ port: wish.port, surface: snapshot(wish.make(), "display", false, was?.lines?.[step.doors.length]?.surface) }] : [])) : undefined;
         if (surface) collectElement(surface.root);
         step.layout = { serial: stamp, hands, card, surface, asked, lines, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, reads: [...reads], results: [...results], recalls: [...recalls], wholes };
       } else if (frame) frame.until = step.layout.until;

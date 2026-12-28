@@ -348,7 +348,7 @@ export interface Drawing {
 export interface Toolkit {
   readonly gp: unknown; readonly settingActions: Table<(event: object) => unknown>;
   press(type: string, more: object): object; portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(element: Body, config: Config, refused: Table<Refused>): void;
-  standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string): Card;
+  standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string): Card; showing(value: unknown): Card | null;
 }
 export interface Makes {
   readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;

@@ -178,6 +178,16 @@ function ownName(frame: Motion, key: string) {
   return times ? key + " " + times : key;
 }
 
+function stays(key: string, value: number, low: number, high: number, lull = 4000) {
+  const frame = current().motion;
+  if (!frame) return value >= high;
+  const tracks = frame.tracks ??= new Map(), name = ownName(frame, "stays:" + key), old = tracks.get(name) as Stay | undefined;
+  const until = value < low ? old?.until ?? frame.now + lull : undefined, over = value >= high || !!old?.over && (until === undefined || frame.now < until);
+  tracks.set(name, { over, until });
+  if (over && until !== undefined) frame.until = Math.min(frame.until ?? Infinity, until);
+  return over;
+}
+
 const lull = 500, placesOf = (text: string) => text.includes("e") ? 0 : (text.split(".")[1] ?? "").length;
 interface Fitting { readonly format?: string; readonly size?: number; readonly room?: number; readonly least?: number; readonly peers?: Numbers }
 function steady(key: string, value: number | null, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, peers = [], ...options }: Digits & Fitting = {}): Printed & { readonly size: number } {

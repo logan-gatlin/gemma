@@ -146,6 +146,11 @@ impl Editor {
         let opening = data.layout.window();
         let glimpse = self.look_into(group, troubles);
         let shift = opening.origin * scale;
+        let faint = if self.window_shows(group).is_some() {
+            0.3
+        } else {
+            1.
+        };
         let quiet = self.drag.is_none() && self.wire_source.is_none() && self.popup.is_none();
         cards::place(div(), scaled(opening, scale))
             .rounded(u(CONTROL_RADIUS))
@@ -158,14 +163,16 @@ impl Editor {
                     .overflow_hidden()
                     .bg(rgb(INSIDE))
                     .child(
-                        drawing(scale, move |bounds, scale, pen| {
-                            let origin = bounds.origin - shift - point(u(1.), u(1.));
-                            if let Some(glimpse) = &glimpse {
-                                glimpse.paint(origin, scale, glimpse::LEAST_BADGE, pen);
-                            }
-                        })
-                        .absolute()
-                        .size_full(),
+                        div().absolute().size_full().opacity(faint).child(
+                            drawing(scale, move |bounds, scale, pen| {
+                                let origin = bounds.origin - shift - point(u(1.), u(1.));
+                                if let Some(glimpse) = &glimpse {
+                                    glimpse.paint(origin, scale, glimpse::LEAST_BADGE, pen);
+                                }
+                            })
+                            .absolute()
+                            .size_full(),
+                        ),
                     ),
             )
             .children(lip(scale))
@@ -273,7 +280,16 @@ impl Editor {
                 touched || popup.is_some_and(|popup| popup.node == end.node) || arrives(end)
             })
         });
-        doors.map(|end| end.node.clone()).collect()
+        let groups = shown.iter().filter_map(|card| {
+            let groups = &snapshot.graph;
+            groups.group(&self.order[card.card])
+        });
+        let sources = groups.flat_map(|group| self.sources(group));
+        doors
+            .map(|end| &*end.node)
+            .chain(sources)
+            .map(str::to_owned)
+            .collect()
     }
 
     pub(super) fn door_lines(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
@@ -292,7 +308,26 @@ impl Editor {
             ))
         });
         let lines = div().absolute().inset_0().children(lines);
+        let lines = lines.children(self.print(data, cx));
         written(lines, data.scale)
+    }
+
+    fn print(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Option<Div> {
+        let group = self.worker.snapshot.graph.group(data.id)?;
+        let (node, surface) = self.window_shows(group)?;
+        let room = data.layout.window().inset(px(6.));
+        let sides = size(px(surface.width), px(surface.height));
+        let share = (room.size.width / sides.width).min(room.size.height / sides.height);
+        let share = share.min(1.);
+        let bounds = Bounds::centered_at(room.center(), sides.map(|side| side * share));
+        let whole = Bounds::new(bounds.origin.map(|at| at / share), sides);
+        let own = CardData {
+            sign: data.sign,
+            scale: data.scale * share,
+            ..self.card_data(node)
+        };
+        let path = format!("{}.window", self.spot(data.id));
+        Some(self.surface_part(own, surface, &whole, &path, cx))
     }
 
     pub(super) fn end_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {

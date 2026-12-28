@@ -8,7 +8,7 @@ const own = { ...eye, missing: () => [], module: "data:text/javascript," + encod
 export default node({
   name: "Depth",
   inputs: { image: input(optional(texture()), null) },
-  outputs: { depthMap: output(texture()) },
+  outputs: { image: output(texture()), depthMap: output(texture()) },
   async execute({ image }, last) {
     return depth({ image: image ?? null }, last, own);
   },

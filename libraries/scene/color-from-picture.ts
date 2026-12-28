@@ -15,30 +15,38 @@ import { cameras, viewOf } from "./view.ts";
 
 const { ceil, min, sqrt } = Math, width = 266, height = 154, edge = 5, late = 2, mostListed = 100_000, mostSeen = 20_000, none = new Float32Array(1);
 const painted = "paintedOf(c)", empty = "const nothing = 0x7fc00000u;\nfn empty(x: f32) -> bool { return (bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u; }";
-const reading = (tone: string) => `${light.wgsl}
-${settings(["count", "all", "size", "fading"])}
+const reading = (tone: string, names: Parameters<typeof settings>[0]) => `${light.wgsl}
+${settings(names)}
 @group(0) @binding(1) var smoothly: sampler;
 @group(0) @binding(2) var picture: texture_2d<f32>;
 @group(0) @binding(3) var<storage, read> position: array<f32>;
+@group(0) @binding(4) var<storage, read> tints: array<f32>;
 ${empty}
 fn colorAt(at: vec2f) -> vec4f {
   let uv = vec2f(0.5) + vec2f(at.x, -at.y) / vec2f(textureDimensions(picture));
   if (!all(uv >= vec2f(0)) || !all(uv <= vec2f(1))) { return vec4f(0); }
   let c = textureSampleLevel(picture, smoothly, uv, 0.0);
   ${tone === painted ? "return vec4f(select(vec3f(0), saturate(displayRGB(c.rgb / max(c.a, 1e-5))), c.a > 0), saturate(c.a));" : `return vec4f(vec3f(saturate(${tone})), 1);`}
+}
+fn shone(c: vec3f, i: u32) -> vec3f {
+  if (settings.tinted == 0) { return c; }
+  let share = tints[4u * i + 3u];
+  if (empty(share) || share <= 0 || empty(tints[4u * i])) { return c; }
+  let own = mix(vec3f(1), ${threeOf("tints", "4u * i")}, min(1.0, share));
+  return displayRGB(linearRGB(c) * linearRGB(max(vec3f(0), own)));
 }`;
-const coloring = (tone: string) => `${reading(tone)}
-@group(0) @binding(4) var<storage, read> fades: array<f32>;
-@group(0) @binding(5) var<storage, read_write> found: array<u32>;
-@group(0) @binding(6) var<storage, read_write> color: array<u32>;
-@group(0) @binding(7) var<storage, read_write> opacity: array<u32>;
+const coloring = (tone: string) => `${reading(tone, ["count", "fading", "tinted", "rest"])}
+@group(0) @binding(5) var<storage, read> fades: array<f32>;
+@group(0) @binding(6) var<storage, read_write> found: array<u32>;
+@group(0) @binding(7) var<storage, read_write> color: array<u32>;
+@group(0) @binding(8) var<storage, read_write> opacity: array<u32>;
 ${each(`  let at = ${threeOf("position", "3u * i")};
   let c = colorAt(at.xy);
   var share = c.a;
   if (settings.fading > 0 && fades[i] < 1) { share *= max(0.0, fades[i]); }
   let gap = empty(at.x);
   let read = select(bitcast<vec4u>(c), vec4u(nothing), gap);
-  let tint = select(bitcast<vec4u>(vec4f(c.rgb, ceil(c.a))), vec4u(nothing), gap);
+  let tint = select(bitcast<vec4u>(vec4f(shone(c.rgb, i), ceil(c.a))), vec4u(nothing), gap);
   for (var k = 0u; k < 4u; k++) {
     found[4u * i + k] = read[k];
     color[4u * i + k] = tint[k];
@@ -52,19 +60,20 @@ ${empty}
 ${each(`  let c = ${threeOf("color", "4u * i")};
   let lit = saturate(displayRGB(vec3f(brightnessOf(vec4f(linearRGB(c), 1)))).r * color[4u * i + 3u]);
   brightness[i] = select(bitcast<u32>(lit), nothing, empty(c.x));`)}`;
-const showing = (tone: string) => `${reading(tone)}
-@group(0) @binding(4) var<storage, read_write> places: array<f32>;
-@group(0) @binding(5) var<storage, read_write> scale: array<f32>;
-@group(0) @binding(6) var<storage, read_write> color: array<f32>;
+const showing = (tone: string) => `${reading(tone, ["count", "all", "size", "tinted"])}
+@group(0) @binding(5) var<storage, read_write> places: array<f32>;
+@group(0) @binding(6) var<storage, read_write> scale: array<f32>;
+@group(0) @binding(7) var<storage, read_write> color: array<f32>;
 ${each(`  let share = f32((i * 2654435769u) >> 8u) / 16777216.0;
   let own = select(i, min(u32(share * settings.all), u32(settings.all) - 1u), settings.all > settings.count);
   let at = vec2f(position[3u * own], position[3u * own + 1u]);
   let there = all(abs(at) <= 0.5 * vec2f(textureDimensions(picture)));
   let c = colorAt(at);
+  let lit = shone(c.rgb, own);
   scale[i] = select(0.0, settings.size, there);
   for (var k = 0u; k < 3u; k++) {
     places[3u * i + k] = 0.0;
-    color[4u * i + k] = c[k] * c.a;
+    color[4u * i + k] = lit[k] * c.a;
   }
   if (there) {
     places[3u * i] = at.x;
@@ -90,12 +99,17 @@ const run = <C extends string>(code: string, count: number, more: readonly [numb
   computeColumns({ code, groups: ceil(count / group), numbers: Float32Array.of(count, ...more), images: [image], smooth: true, tables, columns });
 const positionOf = (places: Places) => floats(columnIn(places, "position")!);
 
+function tintsOf(places: Places) {
+  const color = places.length ? columnIn(places, "color") : null;
+  return { tints: color ? floats(color) : none, tinted: Number(!!color) };
+}
+
 const isHoled = memo((position: Held) => !isColumn(position) && position.includes(NaN));
 
 function recolored(image: Picture, places: Places) {
   const table: Listed = isTable(places) ? places : placesOf(places), { points: kinds, columns, length } = about(table);
-  const fades = length ? columnIn(places, "opacity") : null;
-  const made = length ? run(coloring(toneOf(image, painted)), length, [0, 0, Number(!!fades)], image, [positionOf(places), fades ? floats(fades) : none], { found: 4 * length, color: 4 * length, opacity: length }) : null;
+  const fades = length ? columnIn(places, "opacity") : null, { tints, tinted } = tintsOf(table);
+  const made = length ? run(coloring(toneOf(image, painted)), length, [Number(!!fades), tinted, 0], image, [positionOf(places), tints, fades ? floats(fades) : none], { found: 4 * length, color: 4 * length, opacity: length }) : null;
   const holed = made && isHoled(columnIn(places, "position")!), kept = (column?: Column) => !column ? [] : holed ? Float64Array.from(column.read()) : column;
   return {
     read: made?.found ?? null,
@@ -121,9 +135,9 @@ function roomOf({ width: w, height: h }: Size) {
 }
 function dotted(image: Picture, places: Places) {
   if (!places.length) return null;
-  const all = places.length, count = min(all, mostSeen), { width, height } = image, { w, h, scale } = roomOf(image);
+  const all = places.length, count = min(all, mostSeen), { width, height } = image, { w, h, scale } = roomOf(image), { tints, tinted } = tintsOf(places);
   const across = min(8, 0.8 + 0.65 * sqrt(w * h / count)) / scale / breadth;
-  const { places: position, scale: sizes, color } = run(showing(toneOf(image, painted)), count, [all, across, 0], image, [positionOf(places)], { places: 3 * count, scale: count, color: 4 * count });
+  const { places: position, scale: sizes, color } = run(showing(toneOf(image, painted)), count, [all, across, tinted], image, [positionOf(places), tints], { places: 3 * count, scale: count, color: 4 * count });
   told(position, { box: [[-width / 2, width / 2], [-height / 2, height / 2], [0, 0]] });
   told(sizes, { least: across, widest: across });
   const camera = viewOf(cameras.from({ position: [0, 0, 100], lens: "Orthographic", height, frame: [w, h], clip: [1, 200] }));
@@ -133,7 +147,7 @@ function dotted(image: Picture, places: Places) {
 export default node({
   name: "Color from Picture",
   description: "Read the colors of a picture at many places, for lamps, dots and particles",
-  tags: ["pixel mapping", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points"],
+  tags: ["pixel mapping", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points", "projector", "slide", "multiply", "tint"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <rect x="2" y="3" width="14" height="12" rx="1.5"/><g fill="currentColor" stroke="none"><circle cx="5.6" cy="6.7" r="1.1"/><circle cx="9" cy="6.7" r="1.7"/><circle cx="12.4" cy="6.7" r="1.1"/><circle cx="5.6" cy="11.3" r="1.7"/><circle cx="9" cy="11.3" r="1.1"/><circle cx="12.4" cy="11.3" r="1.7"/></g>
@@ -143,7 +157,7 @@ export default node({
     places: input(spotsShape, null, "Where to read, in pixels from the middle of the picture."),
   },
   outputs: () => ({
-    places: output(colored(typeOf("places") as Kind | undefined), "The same places, each in the color it lies on.", { label: "Colored places" }),
+    places: output(colored(typeOf("places") as Kind | undefined), "The same places, each in the color it lies on, which tints the color it had.", { label: "Colored places" }),
     colors: output(array(rgbaColor), "The color at each place, clear black outside the picture."),
     brightness: output(array(number()), "How bright the picture is at each place, from 0 to 1."),
   }),

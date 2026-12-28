@@ -62,6 +62,14 @@ impl Routes {
         Some(from)
     }
 
+    pub fn made<'a>(&'a self, group: &'a NodeGroup) -> impl Iterator<Item = &'a Endpoint> {
+        group.outputs.iter().filter_map(|output| {
+            let (node, port) = (group.id.clone(), output.clone());
+            let feed = self.feeds.get(&Endpoint { node, port })?;
+            self.source(feed.from.as_ref()?)
+        })
+    }
+
     pub fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
         self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
     }

@@ -407,6 +407,11 @@ impl Graph {
             }
         }
 
+        for made in self.groups.iter().flat_map(|group| routes.made(group)) {
+            if let Some(&maker) = index.get(made.node.as_str()) {
+                steps[maker].doors.insert(format!(">{}", made.port));
+            }
+        }
         for source in held {
             let step = &mut steps[index[source.node.as_str()]];
             step.held.insert(source.port.clone());

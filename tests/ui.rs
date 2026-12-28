@@ -1699,6 +1699,48 @@ fn only_a_key_that_a_card_draws_is_a_key_in_the_row_of_a_group() {
     }
 }
 
+#[test]
+fn a_node_hands_its_group_the_picture_it_makes_and_the_key_it_waits_for() {
+    let mut engine = editor();
+    let source = r#"import { wish } from "@gemma/core/internal.ts"; import { canvas, plate } from "@gemma/ui"; export default {
+        outputs: { count: number(), image: texture() },
+        execute: () => ({ count: 1, image: { width: 2, height: 1, data: new Uint8Array(8) } }),
+        display() {
+            const key = () => canvas(80, 30, p => p.show("Get", 0, 0, 80, 30, { fill: "key", onPress: {} }));
+            wish(80, 30, key, true);
+            return plate(key());
+        },
+    }"#;
+    engine.register_at("maker", source, None).unwrap();
+    let mut graph = single("maker");
+    let end = |node: &str, port: &str| gemma::Endpoint {
+        node: node.into(),
+        port: port.into(),
+    };
+    let outputs = ["count", "image"];
+    let wires = outputs.map(|port| gemma::Connection::new(end("n", port), end("g/out", port)));
+    graph.connections.extend(wires);
+    graph.groups.push(gemma::NodeGroup {
+        independent: false,
+        id: "g".into(),
+        name: "g".into(),
+        members: vec!["n".into()],
+        inputs: vec![],
+        outputs: outputs.map(String::from).into(),
+    });
+    let mut live = engine.live(&graph).unwrap();
+    let ids = ["n".to_string()];
+    live.refresh(&ids).unwrap();
+    let display = &look(&mut live, &ids, None).displays["n"];
+    let ports = [0, 1, 2].map(|i| &display["lines"][i]["port"]);
+    assert_eq!(ports, [&json!(">image"), &json!("?"), &json!(null)]);
+    assert!(
+        display["lines"][1]
+            .to_string()
+            .contains("$gemma.hand press ?")
+    );
+}
+
 #[tokio::test]
 async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     let mut engine = editor();

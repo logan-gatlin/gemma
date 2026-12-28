@@ -1,7 +1,7 @@
 import { gp, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { clamp, rangeOf } from "@gemma/core/internal.ts";
+import { clamp, rangeOf, stays } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
-import { data, markup, once, type Drawing, type Sheet } from "./drawing.ts";
+import { data, lightness, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
 
 export const pitch = 22;
@@ -46,14 +46,16 @@ export function slide(position: Vector2, size: Ruled): Sets {
 }
 
 interface Surface { readonly draw: Draw }
-export const blank = ({ draw }: Surface, { width, height }: Size) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
-export function paper(p: Surface, { width, height }: Size) {
-  blank(p, { width, height });
+export const toneFor = (drawing: Drawing | null | undefined) => travel("tone", stays("tone", drawing ? lightness(drawing) : 0, 0.64, 0.72) ? 1 : 0);
+export const sheen = (tone: number) => gp.blend("#f7f3e4", "#5b7278", tone);
+export const blank = ({ draw }: Surface, { width, height }: Size, tone = 0) => draw.rect(0, 0, width, height, { fill: gp.linear(sheen(tone), gp.blend("#ebe6d2", "#4a6067", tone)) });
+export function paper(p: Surface, { width, height }: Size, tone = 0) {
+  blank(p, { width, height }, tone);
   let grid = "";
   for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height}`;
   for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
-  p.draw.path(grid, { stroke: "#5f97a83d", strokeWidth: 0.8, round: true });
-  p.draw.path(`M${width / 2} 1V${height}M1 ${height / 2}H${width - 1}`, { stroke: "#5c6f7680", strokeWidth: 1, round: true });
+  p.draw.path(grid, { stroke: gp.fade(gp.blend("#5f97a8", "#cfe8ee", tone), 0.24), strokeWidth: 0.8, round: true });
+  p.draw.path(`M${width / 2} 1V${height}M1 ${height / 2}H${width - 1}`, { stroke: gp.fade(gp.blend("#5c6f76", "#dcebee", tone), 0.5), strokeWidth: 1, round: true });
 }
 
 export const glass = ({ draw }: Surface, { width, height }: Size) => draw.checks(0, 0, width, height, pitch);

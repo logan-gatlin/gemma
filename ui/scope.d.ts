@@ -61,7 +61,7 @@ declare global {
     nodeError(): string | null;
     nodeWaits(): string | null;
     kindOf(key: string): Kind | undefined;
-    sketch(drawing: unknown): Size & { readonly middle: Vector2; markup(sheet: Size & { readonly scale: number; readonly center: Vector2; readonly id: string }): string };
+    sketch(drawing: unknown): Size & { readonly middle: Vector2; lightness(): number; markup(sheet: Size & { readonly scale: number; readonly center: Vector2; readonly id: string }): string };
     plural: typeof internal.plural;
     readonly picker: engine.Schemes["picker"];
     readonly entered: engine.Schemes["entered"];
@@ -72,13 +72,14 @@ declare global {
 
   interface Travel { from: number; to: number; readonly state: unknown; readonly start: number; ms: number }
   interface Steady { readonly value: number; readonly places: number; readonly until: number; readonly unit: string; readonly size: number }
+  interface Stay { readonly over: boolean; readonly until?: number }
   interface Motion {
     readonly now: number;
     readonly still?: boolean;
     moving?: boolean;
     until?: number;
     asked?: Map<string, number>;
-    tracks?: Map<string, Travel | Steady>;
+    tracks?: Map<string, Travel | Steady | Stay>;
   }
   interface Card {
     readonly inputs: Table<"required" | "override" | "optional">;
@@ -100,6 +101,7 @@ declare global {
     };
     readonly serial: number;
     readonly hands: Map<string, Sets>;
+    wish?: { readonly port: string; make(): object };
     wired(name: string): boolean;
     held(name: string): boolean;
     known(name: string): boolean;

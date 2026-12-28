@@ -416,8 +416,16 @@ export function filePicker({ endings, refresh, ...options }: Writing & { readonl
   return { ...options, [Symbol.for("gemma.picker")]: { endings, refresh } };
 }
 
+export function wish(width: number, height: number, face: () => Box, waits: boolean) {
+  toolkit().wish(width, height, face, waits);
+}
+
 export function busy(): boolean {
   return toolkit().busy();
+}
+
+export function stays(key: string, value: number, low: number, high: number): boolean {
+  return toolkit().stays(key, value, low, high);
 }
 
 export function grid(p: object, left: number, top: number, right: number, bottom: number, columns?: number, rows?: number) {

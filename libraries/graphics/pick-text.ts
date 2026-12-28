@@ -1,7 +1,7 @@
 import { type Gappy, choice, input, node, number, output, type Pull, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { dense, filled, keysOf, memo } from "@gemma/core/internal.ts";
-import { around, blank, hairline, picture, plot } from "./board.ts";
+import { around, blank, hairline, picture, plot, sheen, toneFor } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { assemble, pieces, silhouette, specimen, type Piece } from "./pieces.ts";
 
@@ -31,8 +31,8 @@ function boxes(elements: readonly Piece[]) {
 const frame = (places: Boxed) => around(places.length ? places.reduce<Vector4>(([l, b, r, t], { left, bottom, right, top }) =>
   [min(l, left), min(b, bottom), max(r, right), max(t, top)], [Infinity, Infinity, -Infinity, -Infinity]) : null, sheet, 26);
 const still = memo((elements: readonly Piece[]) => {
-  const places = boxes(elements), at = frame(places);
-  return { places, at, outline: silhouette(elements), picture: picture([assemble(elements)], sheet, at) };
+  const places = boxes(elements), at = frame(places), drawing = assemble(elements);
+  return { places, at, drawing, outline: silhouette(elements), picture: picture([drawing], sheet, at) };
 });
 
 function nearest(all: Boxed, [x, y]: Vector2) {
@@ -75,18 +75,18 @@ export default node({
   display({ by, textPieces, first, count }) {
     const preview = !typeOf("textPieces"), driven = !!typeOf("first"), fixed = driven && !!typeOf("count");
     const elements = preview ? specimen() : there(textPieces ?? []), range = { first, count };
-    const { places, at, outline, picture } = still(elements), known = filled(range) && !!elements.length;
+    const { places, at, drawing, outline, picture } = still(elements), tone = toneFor(drawing), known = filled(range) && !!elements.length;
     const picked = new Set(filled(range) ? split(elements, range, by).picked : []);
     const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
     const face = plot({
       ...sheet, picture, lines: p => hairline(p, outline, at, sheet),
       sheet(p, size) {
-        blank(p, size);
+        blank(p, size, tone);
         if (marked) p.draw.path(marked, { fill: fixed ? "#78eacd90" : "#ffd84ac0" });
       },
     }, p => {
       if (!elements.length) p.show(null, 0, 0, sheet.width, sheet.height);
-      if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.56 });
+      if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: sheen(tone), opacity: 0.56 });
     });
     if (known && !fixed) {
       const spanAt = (x: number, y: number) => elements[nearest(places, at.from([x, y]))][kinds[by]];

@@ -2001,7 +2001,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn set_down(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn set_down(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Drag::Wire { again }) = self.drag else {
             return;
         };
@@ -2010,16 +2010,22 @@ impl Editor {
             let root = self.anchor(wire.anchor(), wire.from_input())?;
             Some((self.camera.project(root.at) - e.position).magnitude() < SLACK)
         };
-        if self.node_at(e.position).is_some() || !again && near() == Some(true) {
+        let near = near() == Some(true);
+        if self.node_at(e.position).is_some() || !again && near {
             return;
         }
         self.pointer = e.position;
-        if let Some(WireSource::Move(wire)) = &self.wire_source {
-            let from = wire.from.clone();
-            self.unplug_held();
-            self.wire_source = Some(WireSource::Output(from));
+        self.drag = None;
+        match &self.wire_source {
+            Some(WireSource::Move(wire)) => {
+                let from = wire.from.clone();
+                self.unplug_held();
+                self.wire_source = Some(WireSource::Output(from));
+                self.cancel_wire();
+            }
+            Some(_) if !near => self.lay_wire(e.position, window, cx),
+            _ => self.cancel_wire(),
         }
-        self.cancel_wire();
         cx.notify();
     }
 

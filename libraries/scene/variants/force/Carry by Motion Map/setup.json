@@ -1,0 +1,32 @@
+{
+  "main": "force",
+  "description": "Let what moves in a picture take particles along. Wire Fluid or Find Motion to Map",
+  "tags": [
+    "optical flow",
+    "motion",
+    "movement",
+    "camera",
+    "visitor",
+    "wave",
+    "advect",
+    "flow",
+    "velocity",
+    "interactive"
+  ],
+  "nodes": {
+    "force": {
+      "kind": "force",
+      "at": [0, 0],
+      "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
+      "settings": {
+        "source": "name Carry by Motion Map;\ninput map: texture, \"How far each pixel moved, from Fluid or Find Motion.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput grip: f32 = 4, 0 to 20, \"How quickly they take on the speed of the picture.\";\n\nfn push(p: Particle) -> vec3f {\n  let whole = vec2f(textureDimensions(map));\n  let seconds = time - before;\n  if (seconds <= 0 || whole.x < 2 || any(abs(p.position.xy) > whole / 2)) { return vec3f(); }\n  let way = look(map, vec2f(0.5) + p.position.xy / whole).xy / seconds;\n  return grip * (vec3f(-way.x, way.y, 0) - p.velocity);\n}"
+      }
+    },
+    "clock": { "kind": "@gemma/motion#clock", "at": [-528, 0] },
+    "previous": {
+      "kind": "@gemma/signals#previous",
+      "at": [-528, 440],
+      "inputs": { "value": "clock.elapsed" }
+    }
+  }
+}

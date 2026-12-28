@@ -30,8 +30,8 @@ function listen(name) {
 }
 
 function shows(parts, part) {
-  const { image, children = [] } = parts.get(part) ?? {};
-  return parts.get(image)?.pixels != null || children.some(child => shows(parts, child));
+  const read = part => typeof part === "number" ? parts.get(part) : part, { image, children = [] } = read(part) ?? {};
+  return read(image)?.pixels != null || children.some(child => shows(parts, child));
 }
 
 function troubles() {
