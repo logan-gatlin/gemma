@@ -33,8 +33,7 @@ struct Turn {
 }
 
 fn interval(t: f32, a: f32, b: f32) -> f32 {
-    let u = ((t - a) / (b - a)).clamp(0., 1.);
-    u * u * (3. - 2. * u)
+    motion::ease((t - a) / (b - a))
 }
 
 fn shadow(bounds: Bounds<Pixels>, blur: f32, drop: f32, alpha: f32, window: &mut Window) {

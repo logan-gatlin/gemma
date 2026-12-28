@@ -185,7 +185,9 @@ impl Sieve {
         if self.seeks() && entry.key == self.query {
             return true;
         }
-        self.suits(entry) && (self.all || !entry.hidden()) && entry.key.contains(&self.query)
+        self.suits(entry)
+            && (self.all || !entry.hidden())
+            && projects::has_words(&self.query, std::slice::from_ref(&entry.key))
     }
 
     fn suits(&self, entry: &Entry) -> bool {
@@ -566,6 +568,8 @@ mod tests {
         let (hidden, barred) = (2, 1);
         assert_eq!(listing.left_out(&sieve), Left { hidden, barred });
 
+        sieve.seek("10 ALB", false);
+        assert_eq!(names(&listing, &sieve), ["album 10"]);
         sieve.seek("a1", false);
         assert_eq!(names(&listing, &sieve), ["a10.png"]);
         sieve.seek("notes.txt", false);

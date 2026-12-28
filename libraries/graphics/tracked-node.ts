@@ -1,6 +1,6 @@
-import { array, choice, input, number, output, setting, texture, vector, type Box, type Numbers, type Output, type Picture, type Remembered, type Table, type Vector2 } from "@gemma/core";
+import { dense, array, choice, input, number, output, setting, texture, vector, type Box, type Numbers, type Output, type Picture, type Remembered, type Table, type Vector2 } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { dense, node } from "@gemma/core/internal.ts";
+import { node } from "@gemma/core/internal.ts";
 import { board, glass, picture, strip, type Doll, type Figure, type Joints } from "./tracked-card.ts";
 import { tracked, type Model, type Tracking } from "./tracked.ts";
 import type { Visible } from "./tracked-follow.ts";

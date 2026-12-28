@@ -1,5 +1,5 @@
 import { array, color, number, optional, points, struct, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
-import { atMost, clamp, keysOf, kindsOf, memo, spaces, type Rows } from "@gemma/core/internal.ts";
+import { clamp, keysOf, kindsOf, memo, spaces, type Rows } from "@gemma/core/internal.ts";
 import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
 import { about, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -7,7 +7,7 @@ import { positionOf } from "@gemma/motion/elements.ts";
 import { numbersOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { upright } from "./on-card.ts";
-import { rgba, rgbaColor, type Stop } from "@gemma/graphics/stops.ts";
+import { rgba, type Stop } from "@gemma/graphics/stops.ts";
 
 export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
@@ -29,7 +29,7 @@ export const named = { ...place, id: optional(number()) };
 export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot)), placesShape = union(spots, array(struct(place, "place")));
 const axis = union(vector(3), vector(2)), axes = { x: axis, y: axis, z: optional(vector(3)), origin: axis };
 export const framesShape = points(axes, "transform");
-export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: rgbaColor, opacity: number() }, settled = points(whole);
+export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(), opacity: number() }, settled = points(whole);
 
 const cells = {
   position: positionOf,
@@ -270,8 +270,6 @@ export const acting = (by: Colored): Record<Name, boolean> => ({
 });
 const none = new Float64Array();
 export function moved(places: Settled, by: Colored, shares: Shares) {
-  atMost(places.length, most, "places");
-  usable(places);
   const active = acting(by), columns: Partial<Record<Name, Float64Array>> = {}, turns = active.position ? numbersOf(places, "rotation") : none;
   for (const name of names) if (active[name]) changes[name](columns[name] = new Float64Array(numbersOf(places, name)), by, shares, turns);
   bounded(columns);

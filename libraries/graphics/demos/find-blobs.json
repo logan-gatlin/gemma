@@ -36,7 +36,7 @@
     "paint": {
       "kind": "paint",
       "inputs": { "path": "path.path" },
-      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round" }
+      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22, 1], "cap": "Round", "join": "Round" }
     },
     "path": {
       "kind": "path",
@@ -54,7 +54,7 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "path-2.path" },
-      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round" }
+      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22, 1], "cap": "Round", "join": "Round" }
     },
     "path-2": {
       "kind": "path",
@@ -67,7 +67,7 @@
     "paint-3": {
       "kind": "paint",
       "inputs": { "path": "path-3.path" },
-      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round" }
+      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22, 1], "cap": "Round", "join": "Round" }
     },
     "path-3": {
       "kind": "path",
@@ -80,7 +80,7 @@
     "paint-4": {
       "kind": "paint",
       "inputs": { "path": "path-4.path" },
-      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round" }
+      "settings": { "thickness": 13, "stroke": [1, 0.337, 0.22, 1], "cap": "Round", "join": "Round" }
     },
     "path-4": {
       "kind": "path",

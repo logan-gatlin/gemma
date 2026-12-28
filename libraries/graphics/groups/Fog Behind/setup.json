@@ -1,6 +1,6 @@
 {
   "main": "fog-behind",
-  "description": "Put fog into any picture or live camera that hides what is far away",
+  "description": "Put fog into any picture or live camera that hides what is far away. The nearest part is at 500 and the farthest at 5000",
   "tags": [
     "fog",
     "mist",
@@ -64,7 +64,9 @@
             "fog": "in.Fog"
           },
           "settings": {
-            "source": "name Fog Behind;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map which says how far away each pixel is.\";\ninput start: f32 = 1000, 0 to 5000 px, \"How far from the camera the fog begins. The nearest part is at 500 and the farthest at 5000.\";\ninput end: f32 = 4000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
+            "source": "name Fog;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}",
+            "start": 1000,
+            "end": 4000
           }
         }
       }

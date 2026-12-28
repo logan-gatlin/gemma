@@ -4,7 +4,7 @@ use crate::editor::{
     view::{
         palette::GROUND,
         pictures::{self, Likeness, Pictures},
-        sketch,
+        wall,
     },
 };
 use std::path::Path;
@@ -43,25 +43,12 @@ impl Editor {
             Some(Likeness::Picture(picture)) => picture.mat.unwrap_or(DARK),
             _ => GROUND,
         };
-        let print = likeness.map(|likeness| match likeness {
-            Likeness::Drawn(plan) => sketch::show(plan).size_full().into_any_element(),
-            Likeness::Picture(picture) => {
-                let (width, height) = (picture.extent.0 as f32, picture.extent.1 as f32);
-                let scale = (f32::from(room.width) / width).min(f32::from(room.height) / height);
-                image(&picture.image)
-                    .w(px(width * scale))
-                    .h(px(height * scale))
-                    .rounded(px(3.))
-                    .into_any_element()
-            }
-        });
-        row()
+        div()
             .flex_none()
-            .justify_center()
             .overflow_hidden()
             .w(room.width)
             .h(room.height)
             .bg(rgb(mat))
-            .children(print)
+            .child(wall::likeness(print, look::Fit::Center, Instant::now()))
     }
 }

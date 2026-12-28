@@ -1,5 +1,5 @@
-import { any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
-import { dense, memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
+import { dense, any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { column, field, moved, plate, readout, row } from "@gemma/ui";
 import { fitBoard, handle, outline, pitch, plot, scaleFor, scaleHeight, squareRule, view } from "@gemma/graphics/board.ts";

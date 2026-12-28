@@ -14,7 +14,7 @@
         "paint": {
           "kind": "paint",
           "at": [560, 0],
-          "settings": { "stroke": [1, 0.773, 0.18], "thickness": 16, "cap": "Round", "join": "Round" },
+          "settings": { "stroke": [1, 0.773, 0.18, 1], "thickness": 16, "cap": "Round", "join": "Round" },
           "inputs": { "path": "track.bones" }
         },
         "size": { "kind": "image-size", "at": [560, 560], "inputs": { "image": "in.Image" } },

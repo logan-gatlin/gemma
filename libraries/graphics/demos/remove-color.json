@@ -43,7 +43,7 @@
     "remove-color": {
       "kind": "remove-color",
       "inputs": { "image": "cat.image" },
-      "settings": { "color": [0.22, 0.78, 0.36], "tolerance": 0.25, "softness": 0.2 }
+      "settings": { "color": [0.22, 0.78, 0.36, 1], "tolerance": 0.25, "softness": 0.2 }
     }
   }
 }

@@ -36,7 +36,7 @@ export default {
 };";
 
 fn runs(live: &mut LiveGraph) -> u64 {
-    let (_, face) = live.template("work", &[]).unwrap();
+    let (_, face) = until(|| live.template("work", &[]));
     face["card"]["root"]["text"]
         .as_str()
         .unwrap()

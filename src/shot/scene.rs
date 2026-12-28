@@ -415,14 +415,17 @@ fn seat(sheet: &mut Sheet, id: &str) {
 }
 
 pub fn given(state: &mut Item, port: String, value: Value) -> Result<(), String> {
-    let color = |value: &Value| -> Option<[f64; 3]> { serde_json::from_value(value.clone()).ok() };
     let (kind, output, settings) = match &value {
         Value::Bool(_) => ("@gemma/basics#toggle", "on", None),
         Value::Number(_) => ("@gemma/basics#number", "value", None),
         Value::String(_) => ("@gemma/basics#text", "text", None),
         _ => {
-            let color = color(&value).map(paint);
-            let color = color.ok_or("--input takes true, a number, a text or [r,g,b]")?;
+            let color = serde_json::from_value::<[f64; 4]>(value.clone())
+                .or_else(|_| {
+                    serde_json::from_value::<[f64; 3]>(value.clone()).map(|[r, g, b]| [r, g, b, 1.])
+                })
+                .map_err(|_| "--input takes true, a number, a text, [r,g,b] or [r,g,b,a]")?;
+            let color = paint(color);
             ("@gemma/graphics#color", "color", Some(color))
         }
     };
@@ -439,7 +442,7 @@ pub fn given(state: &mut Item, port: String, value: Value) -> Result<(), String>
     Ok(())
 }
 
-fn paint([r, g, b]: [f64; 3]) -> Values {
+fn paint([r, g, b, a]: [f64; 4]) -> Values {
     let value = r.max(g).max(b);
     let range = value - r.min(g).min(b);
     let sector = match value {
@@ -453,9 +456,12 @@ fn paint([r, g, b]: [f64; 3]) -> Values {
         ("hue", 60. * sector),
         ("saturation", saturation),
         ("brightness", value),
+        ("opacity", a),
     ]
     .map(|(key, n)| (key.into(), json!(n)))
-    .into()
+    .into_iter()
+    .chain([("alpha".into(), json!(a < 1.))])
+    .collect()
 }
 
 #[cfg(test)]

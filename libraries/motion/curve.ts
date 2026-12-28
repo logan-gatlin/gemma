@@ -1,5 +1,4 @@
-import { input, node, number, output, setting } from "@gemma/core";
-import { dense } from "@gemma/core/internal.ts";
+import { dense, input, node, number, output, setting } from "@gemma/core";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { board, height, keypad, width } from "./curve-board.ts";
 import * as curve from "./keys.ts";

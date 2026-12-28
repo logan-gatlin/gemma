@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { any, boolean, input, number, output, type Table, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
-import { clamp, mediaIn, period, saver as openSaver, wrapped, node, type Saver } from "@gemma/core/internal.ts";
+import { clamp, mediaIn, period, received, saver as openSaver, wrapped, node, type Saver } from "@gemma/core/internal.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { between, media } from "./past.ts";
 import { blank, drawn, open, step, type Kept, type Strip, type Take } from "./take.ts";
@@ -139,7 +139,7 @@ export default node({
     const position = led ? progress === null ? null : clamp(progress) * length : time !== undefined ? time : now - state.began;
     const moment = wrapped(position, length, loop), result = moment === null || position === null ? null : played(take, cut, state.position, position, loop === true);
     return {
-      value: result, duration: length, tape: { ...state, position },
+      value: received("value", result), duration: length, tape: { ...state, position },
       shown: { strip: take.strip, seconds: take.seconds, of: take.count, cut, full, at: moment && clamp(moment, 0, length) },
     };
   },

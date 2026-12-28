@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { setImmediate as rest } from "node:timers/promises";
+import type { Fetched } from "./model-card.ts";
 import { folder, make, megabytes, turn, unpack, type Part, type Report, type Source } from "./onnx-files.ts";
 
 type Values = Float32Array | Uint16Array;
@@ -35,31 +36,32 @@ export function missing(files: readonly Source[]) {
   return existsSync(library) ? absent : [runtime, ...absent];
 }
 
-export async function install(files: readonly Source[], report: Report) {
-  if (!machines.includes(machine)) throw `This node does not work on this kind of computer (${machine})`;
-  const absent = missing(files), total = megabytes(absent);
-  let before = 0;
-  for (const file of absent) {
-    report("Downloading", before, total);
-    await transfer(file, have => report("Downloading", before + have / 1e6, total));
-    before += megabytes([file]);
-  }
-  if (!existsSync(library)) {
-    const place = `package/bin/napi-v6/${platform}/${arch}/`;
-    unpack(runtime.file, name => name.startsWith(place), library);
-  }
-  rmSync(runtime.file, { force: true });
-}
-
 export async function obtain(files: readonly Source[], report: Report) {
   if (!missing(files).length) return;
+  if (!machines.includes(machine)) throw `This node does not work on this kind of computer (${machine})`;
   const release = await turn(() => report("Waiting its turn"));
   try {
-    await install(files, report);
+    const absent = missing(files), total = megabytes(absent);
+    let before = 0;
+    for (const file of absent) {
+      report("Downloading", before, total);
+      await transfer(file, have => report("Downloading", before + have / 1e6, total));
+      before += megabytes([file]);
+    }
+    if (!existsSync(library)) {
+      const place = `package/bin/napi-v6/${platform}/${arch}/`;
+      unpack(runtime.file, name => name.startsWith(place), library);
+    }
+    rmSync(runtime.file, { force: true });
   } finally {
     release();
   }
 }
+
+export const fetched = (name: string, files: readonly Source[]): Fetched => ({ name, missing: () => missing(files), async open(report) {
+  await obtain(files, report);
+  return true;
+} });
 
 export function sweep() {
   for (const name of readdirSync(make(folder("models")))) if (name.endsWith(".graph")) rmSync(folder("models", name), { force: true });

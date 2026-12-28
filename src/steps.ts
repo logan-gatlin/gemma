@@ -217,6 +217,9 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (draft && !graph.compiled) return draft.curve ??= { picks: items.picks };
     },
     forward: (input: string) => brought("forward", input),
+    received(output: string, value: unknown) {
+      return api.received(own("received").runner!.outputs[output], value, output);
+    },
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     raw: (input: string, field?: string) => lists.raw(brought("raw", input), field),
     nodeId: () => watch.node?.id ?? "",

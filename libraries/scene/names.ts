@@ -5,7 +5,7 @@ import { isTable } from "./places.ts";
 import type { Seats } from "./laid.ts";
 
 type Ids = ArrayLike<number>;
-export function climbs(ids: Ids, count = ids.length) {
+function climbs(ids: Ids, count = ids.length) {
   for (let i = 1; i < count; i++) if (!(ids[i] > ids[i - 1])) return false;
   return true;
 }

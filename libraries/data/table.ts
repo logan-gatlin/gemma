@@ -1,5 +1,5 @@
-import { any, array, gp, node, output, struct, type Pull, type Color, setting, string, number } from "@gemma/core";
-import { cellEdit, clamp, dense, memo, palette, readHex } from "@gemma/core/internal.ts";
+import { dense, any, array, gp, node, output, struct, type Pull, type Color, setting, string, number } from "@gemma/core";
+import { cellEdit, clamp, memo, palette, readHex } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf, type Cell } from "./formats.ts";
@@ -142,7 +142,7 @@ export default node({
           else p.rect(1, 1, w - 2, h - 2, { radius: 3, stroke: "#b5b199" });
         });
         const mix = (color: Color) => {
-          const [r, g, b, alpha = 1] = color, row = [...lines[i] ?? []], result = [...lines];
+          const [r, g, b, alpha] = color, row = [...lines[i] ?? []], result = [...lines];
           while (row.length < k) row.push("");
           row[k] = gp.hex(Math.round(255 * alpha) < 255 ? color : [r, g, b]).toUpperCase();
           result[i] = row;

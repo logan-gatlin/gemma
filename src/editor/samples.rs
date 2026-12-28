@@ -32,17 +32,17 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Color",
     settings: { alpha: setting(boolean(), false) },
     inputs: { hue: input(number(), 30), saturation: input(number(), 1), brightness: input(number(), 1) },
-    outputs: ({ alpha }) => ({ color: color(alpha ? 4 : 3) }),
-    execute({ hue, saturation, brightness, alpha }) {
+    outputs: { color: color() },
+    execute({ hue, saturation, brightness }) {
         if ([hue, saturation, brightness].includes(null)) return null;
         const color = [5, 3, 1].map(n => {
             const k = (n + hue / 60) % 6;
             return brightness * (1 - saturation * Math.max(0, Math.min(k, 4 - k, 1)));
         });
-        return { color: alpha ? [...color, 1] : color };
+        return { color: [...color, 1] };
     },
     display(_, outputs) {
-        const code = outputs.color ? gp.hex(outputs.color).toUpperCase() : "";
+        const code = outputs.color ? gp.hex(outputs.color.slice(0, 3)).toUpperCase() : "";
         return gp.text(code).edit("hue", { text: code });
     },
     description: "A color that you pick",
@@ -144,7 +144,7 @@ export default {
     outputs: { mixed: color() },
     execute({ color, weights: known }) {
         const weights = Object.entries(color).map(([name, color]) => color ? known[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
-        return total ? { mixed: [0, 1, 2].map(i => Object.values(color).reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
+        return total ? { mixed: [0, 1, 2, 3].map(i => Object.values(color).reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
     },
     display(_, { mixed }) {
         return gp.canvas(({ draw }) => {

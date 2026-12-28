@@ -2,20 +2,18 @@ use super::{
     controls::{Entry, Input, Target},
     display::{Display, Surface},
     layout::Door,
-    motion::{self, Chase, Slide},
+    motion::Glide,
     placement::{Spot, free_position},
     workspace::Viewport,
     *,
 };
 use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes};
-use std::time::Instant;
 
 const SMALLEST: f32 = 0.001;
 const FARTHEST: f32 = 2.;
 const LARGEST_GLIMPSE: f32 = 0.3;
 const GLIMPSE_MARGIN: f32 = 9.;
 const AISLE: f32 = 4. * GRID;
-const HASTE: f32 = 50.;
 
 struct Level {
     group: String,
@@ -26,14 +24,14 @@ struct Level {
 struct Dive {
     from: Camera,
     to: Camera,
-    slide: Slide,
+    share: Glide,
 }
 
 #[derive(Default)]
 pub(super) struct Levels {
     open: Vec<Level>,
     dive: Option<Dive>,
-    glide: Option<Chase>,
+    glide: Option<Glide>,
     left: Option<Camera>,
 }
 
@@ -626,7 +624,7 @@ impl Editor {
             return;
         }
         let notch = matches!(scroll, ScrollDelta::Lines(_)) && goal.log_zoom != was.log_zoom;
-        if !notch || !motion::enabled() {
+        if !notch {
             self.settle_view();
             self.camera = goal;
             return;
@@ -634,16 +632,22 @@ impl Editor {
         if self.levels.dive.is_some() {
             self.settle_view();
         }
-        let (now, from) = (Instant::now(), self.camera.log_zoom);
-        let glide = &mut self.levels.glide;
-        let glide = glide.get_or_insert_with(|| Chase::new(from, HASTE, now));
-        glide.go(goal.log_zoom, now);
+        let now = self.pace.now();
+        let glide = self
+            .levels
+            .glide
+            .get_or_insert_with(|| Glide::rest(self.camera.log_zoom));
+        glide.go(goal.log_zoom, motion::NOTCH, now);
+        if !glide.moving(now) {
+            self.settle_view();
+        }
     }
 
     pub(super) fn dive(&mut self, from: Option<Camera>, to: Camera) {
-        let span = motion::span(motion::TRAVEL);
+        let now = self.pace.now();
+        let share = Glide::travel(now);
         self.camera = to;
-        let Some(mut from) = from.filter(|_| !span.is_zero()) else {
+        let Some(mut from) = from.filter(|_| share.moving(now)) else {
             return;
         };
         let zoom = (to.log_zoom - from.log_zoom).abs();
@@ -651,25 +655,22 @@ impl Editor {
             from = from.towards(to, 1. - FARTHEST / zoom);
         }
         self.camera = from;
-        self.levels.dive = Some(Dive {
-            from,
-            to,
-            slide: Slide::new(0., 1., span, Instant::now()),
-        });
+        self.levels.dive = Some(Dive { from, to, share });
     }
 
-    pub(super) fn advance_view(&mut self, view: gpui::Size<Pixels>, now: Instant) -> bool {
+    pub(super) fn advance_view(&mut self, view: gpui::Size<Pixels>) -> bool {
+        let now = self.pace.time;
         let Levels { dive, glide, .. } = &self.levels;
         if dive.is_none() && glide.is_none() {
             return false;
         }
         if self.viewport.has(view) {
-            if let Some(log_zoom) = glide.as_ref().and_then(|glide| glide.at(now)) {
-                self.camera.zoom_to(self.pointer, log_zoom);
+            if let Some(glide) = glide.as_ref().filter(|glide| glide.moving(now)) {
+                self.camera.zoom_to(self.pointer, glide.at(now));
                 return true;
             }
-            if let Some(dive) = dive.as_ref().filter(|dive| dive.slide.moving(now)) {
-                self.camera = dive.from.towards(dive.to, dive.slide.at(now));
+            if let Some(dive) = dive.as_ref().filter(|dive| dive.share.moving(now)) {
+                self.camera = dive.from.towards(dive.to, dive.share.at(now));
                 return true;
             }
         }

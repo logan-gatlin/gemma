@@ -36,14 +36,12 @@ impl Sights {
         if let Some(id) = due
             && !self.shown.iter().any(|(shown, _)| shown == id)
         {
-            self.shown.push((id.clone(), Slide::rest(0.)));
+            self.shown.push((id.clone(), Slide::rest(false)));
         }
         for (id, slide) in &mut self.shown {
-            let goal = f32::from(due == Some(id));
-            slide.go(goal, motion::span(motion::QUICK), now);
+            slide.show(due == Some(id), motion::QUICK, now);
         }
-        self.shown
-            .retain(|(_, slide)| slide.end() > 0. || slide.moving(now));
+        self.shown.retain(|(_, slide)| slide.visible(now));
     }
 
     pub fn due(&self, now: Instant) -> Option<&String> {

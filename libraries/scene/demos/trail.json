@@ -120,7 +120,7 @@
     "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 0.0 } },
     "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
     "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -140,7 +140,7 @@
       "settings": { "kind": "Vector" }
     },
     "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": { "geometry": "trail-2.lines", "material": "material-3.material" }
@@ -191,7 +191,7 @@
     "b-9": { "kind": "@gemma/basics#number", "settings": { "value": 204.0 } },
     "b-10": { "kind": "@gemma/basics#number", "settings": { "value": 230 } },
     "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -257,7 +257,7 @@
     "b-13": { "kind": "@gemma/basics#number", "settings": { "value": 425.0 } },
     "b-14": { "kind": "@gemma/basics#number", "settings": { "value": 250 } },
     "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material-4": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "material-4": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
     "object-6": {
       "kind": "object",
       "inputs": {
@@ -284,12 +284,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",

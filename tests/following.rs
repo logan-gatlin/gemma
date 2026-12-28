@@ -124,7 +124,7 @@ async fn a_vector_and_a_color_glide_part_by_part_and_a_color_like_paint() {
         );
     };
     let (even, uneven) = (json!({"rise":0.5,"fall":0.5}), json!({"rise":0.5,"fall":1}));
-    let glide = "color(4) = t < 1 ? [1,0,0,1] : [0,0,1,0.5]";
+    let glide = "color() = t < 1 ? [1,0,0,1] : [0,0,1,0.5]";
     let glass = run(even, glide).await;
     close(&glass[60], &[1., 0., 0., 1.]);
     close(&glass[75], &[0.1 / 0.55, 0., 0.45 / 0.55, 0.55]);
@@ -165,13 +165,15 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
             );
         }
     }
-    for (kind, highest) in [("vector", 1.6), ("color", 1.)] {
-        let value = format!("{kind}(3) = t < 1 ? [0,0,0] : [1,1,1]");
+    for (value, highest) in [
+        ("vector(3) = t < 1 ? [0,0,0] : [1,1,1]", 1.6),
+        ("color() = t < 1 ? [0,0,0,1] : [1,1,1,1]", 1.),
+    ] {
         let config = json!({"settle":0.5,"bounce":0.6});
-        let run = track(&mut engine, "spring", 500, config, &value, "value").await;
+        let run = track(&mut engine, "spring", 500, config, value, "value").await;
         let top = run.iter().map(|out| out["result"][0].as_f64().unwrap());
         let top = top.fold(0., f64::max);
-        assert!(top <= highest && top > highest - 0.01, "{kind}: {top}");
+        assert!(top <= highest && top > highest - 0.01, "{value}: {top}");
     }
 }
 

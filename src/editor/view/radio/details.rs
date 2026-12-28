@@ -158,8 +158,8 @@ impl Editor {
         let Some(known) = self.channels().map(|list| self.known_channels(list, cx)) else {
             return;
         };
-        if let Some((list, known)) = self.channels_mut().zip(known) {
-            list.known = known;
+        if let Some(list) = self.channels_mut() {
+            list.turn(known, window, cx);
         }
         if new.is_some() {
             self.open_channel(new.as_deref(), cx);

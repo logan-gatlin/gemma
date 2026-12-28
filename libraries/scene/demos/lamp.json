@@ -39,7 +39,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -61,7 +61,7 @@
       "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [-210, 150, -60] } },
-    "material-2": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material-2": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -96,7 +96,7 @@
       "settings": { "shape": "Sphere", "width": 190, "height": 190, "depth": 190, "divisions": 32 }
     },
     "transform-3d-4": { "kind": "transform-3d", "settings": { "position": [150, 95, 60] } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-5": {
       "kind": "object",
       "inputs": {
@@ -169,7 +169,7 @@
     "material-4": {
       "kind": "material",
       "inputs": { "surfaceShader": "surface-shader.surfaceShader" },
-      "settings": { "tint": [1, 0.773, 0.18] }
+      "settings": { "tint": [1, 0.773, 0.18, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
@@ -184,7 +184,7 @@
     "lamp": {
       "kind": "lamp",
       "inputs": { "position": "place.value" },
-      "settings": { "cone": 360, "color": [1, 0.86, 0.6], "intensity": 1.6, "shadows": true }
+      "settings": { "cone": 360, "color": [1, 0.86, 0.6, 1], "intensity": 1.6, "shadows": true }
     },
     "place": {
       "kind": "@gemma/basics#list",
@@ -194,7 +194,7 @@
     "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 310 } },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.6, 0.75, 1] }
+      "settings": { "intensity": 0.35, "color": [0.6, 0.75, 1, 1] }
     }
   }
 }

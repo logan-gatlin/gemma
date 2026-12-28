@@ -21,6 +21,9 @@
     "@gemma/sound": "workspace:*",
     "@gemma/ui": "workspace:*"
   },
+  "optionalDependencies": {
+    "acorn": "8.19.2"
+  },
   "devDependencies": {
     "@types/bun": "1.5.0",
     "@types/draco3dgltf": "1.4.3",

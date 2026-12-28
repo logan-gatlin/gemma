@@ -1,6 +1,5 @@
-import { input, node, number, output, typeOf, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { dense, input, node, number, output, typeOf, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { field, moved, plate, steady, travel, type Pen } from "@gemma/ui";
-import { dense } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
 import { viewSetting } from "./orbit.ts";
 import { path, polygon } from "@gemma/graphics";

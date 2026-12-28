@@ -1,7 +1,7 @@
-import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Numbers, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
 import { column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
 import { clamp, lengthOf, memo, mustMatch, plural, rangeOf, raw, spaces, vectors } from "@gemma/core/internal.ts";
-import { fromRecord, type Column } from "@gemma/graphics/pass.ts";
+import { fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, hairline, handle, picture, plot, sheen, toneFor } from "@gemma/graphics/board.ts";
@@ -9,11 +9,12 @@ import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/dr
 import { preview } from "./copies-screen.ts";
 import { copied, formsOf, isDrawn, piece, reachOf } from "./copies.ts";
 import { markerFor, markerIn } from "./marker.ts";
+import { spread } from "./moved.ts";
 import { viewSetting } from "./orbit.ts";
 import { middlesOf } from "./dots.ts";
-import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
-import { height, portrait, width } from "./portrait.ts";
-import { isShare, picked, posedOnCard } from "./posed.ts";
+import { bounded, drawnAt, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
+import { height, onlyAsDots, portrait, width } from "./portrait.ts";
+import { picked, posed as posedAt, sharesOf, type Strength } from "./posed.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
 import { bars, barsOf, strip } from "./strip.ts";
 
@@ -21,12 +22,12 @@ type Piece = ValueOf<typeof piece>;
 type Item = Drawing | Piece;
 type Items = Gappy<Drawing | readonly Item[]>;
 type Tints = readonly (Color | null)[];
-type Strength = number | readonly (number | null)[];
 type Turned = Change & { readonly transform: Transform<3> };
 interface Look { readonly move: Vector2 | Vector3; readonly rotation: number | Vector3; readonly scale: number | Vector2 | Vector3; readonly color?: Color | Tints | null; readonly opacity: number }
-interface Setting extends Look { readonly strength: Strength; readonly items: Items | Places }
+type Listed = Exclude<Strength, Column>;
+interface Setting<T, S = Listed> extends Look { readonly strength: S; readonly items: T }
 type Moved = Settled | readonly (Item | null)[];
-interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
+interface Arranged { readonly items: Moved; readonly drawing: Drawing; readonly from: readonly Piece[]; readonly by: Colored }
 interface Known { key: string | null; drawing: Drawing | null; piece: Piece | null; made: Piece | null }
 const { ceil, log2, max, min } = Math;
 const wide = 254, brief = 10_000, sheet = { width, height };
@@ -59,12 +60,14 @@ function poseOf(piece: Piece, change: Turned & { readonly key: string }): Piece 
   return made;
 }
 
-const sharesOf = (strength: Strength, { length }: { readonly length: number }): Numbers | Float64Array => typeof strength === "number" ? new Array(length).fill(strength) : Float64Array.from(strength, n => n ?? 0);
-function arrange({ items, strength, ...change }: Setting, drawn: boolean): Arranged {
-  const list = drawn ? drawingsOf(items as Items) : placesOf(items as Places), by = bounded(changeOf(change)), shares = sharesOf(strength, list);
-  mustMatch(["Strength", "Items"], shares, list);
+function changing({ strength, ...change }: Look & { readonly strength: Strength }, list: { readonly length: number }) {
+  const by = bounded(changeOf(change));
+  if (typeof strength !== "number") mustMatch(["Strength", "Items"], strength, list);
   if (by.colors) mustMatch(["Color", "Items"], by.colors, list);
-  if (isTable(list)) return { items: moved(list, by, shares) };
+  return by;
+}
+function arrange({ items, strength, ...change }: Setting<Items>): Arranged {
+  const list = drawingsOf(items), by = changing({ ...change, strength }, list), shares = typeof strength === "number" ? list.map(() => strength) : strength;
   const parts = new Map<string | number, Turned & { readonly key: string }>(), { colors, ...rest } = by, all = JSON.stringify(rest);
   const partAt = (share: number, color = by.color) => {
     const key = colors ? `${share} ${color}` : share;
@@ -72,19 +75,12 @@ function arrange({ items, strength, ...change }: Setting, drawn: boolean): Arran
     if (!made) parts.set(key, made = { ...turned(part({ ...rest, color }, share)), key: all + key });
     return made;
   };
-  const from = piecesOf(items as Items), to = from.map((piece, i) => piece && shares[i] ? poseOf(piece, partAt(shares[i], colors?.[i])) : piece);
+  const from = piecesOf(items), to = from.map((piece, i, _, share = shares[i]) => piece && share ? poseOf(piece, partAt(share, colors?.[i])) : piece);
   const changed = to.map((piece, i) => {
     const item = list[i];
     return !item || "drawing" in item || !piece ? piece : { ...item, ...assemble([piece]) };
   });
   return { by, from: stacked([from]), drawing: assemble(stacked([to])), items: changed };
-}
-
-function arrangeOnCard(given: Setting, strength: Column) {
-  const list = placesOf(given.items as Places);
-  if (several(given.color)) return null;
-  mustMatch(["Strength", "Items"], strength, list);
-  return posedOnCard(list, bounded(changeOf(given)), strength);
 }
 
 const boxAround = (points: readonly Vector2[]) => [0, 1].map(axis => rangeOf(points.map(p => p[axis])));
@@ -104,7 +100,7 @@ function stage(from: readonly Piece[], by: Change) {
   return { boxes, at: gp.view(sheet, at.scale / travel("back", steady(back, old => old >= back)), at.center) };
 }
 
-function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean, initial: Look["move"] | null) {
+function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Listed | null, veiled: boolean, initial: Look["move"] | null) {
   const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.[from.length - 1], tone = toneFor(drawing);
   const base = (p: { draw: Draw }, size: Size) => {
     blank(p, size, tone);
@@ -139,16 +135,15 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
   });
 }
 
-const crowd = 100_000;
-const solidOnCard = (places: Settled, items: Places, view: Vector2) => portrait([places.length > crowd ? places : copied(markerIn(middlesOf(items), items.length), places, "Origin").copies], view);
-function solid(places: Settled, { items, strength, ...change }: Setting & { readonly items: Places }, view: Vector2) {
-  if (places.length > crowd) return portrait([places], view);
-  const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), thing = markerFor(own);
-  const far = (n: number) => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
+function solid(places: Settled, { items, strength, ...change }: Setting<Places, Strength>, view: Vector2) {
+  if (onlyAsDots(places)) return portrait([places], view);
+  const own = placesOf(items), onCard = isColumn(strength) || isColumn(columnOf(own, "position")), thing = onCard ? markerIn(middlesOf(own), own.length) : markerFor(own), { copies } = copied(thing, places, "Origin");
+  if (onCard) return portrait([copies], view);
+  const by = bounded(changeOf(change)), far = (n: number) => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = spread(sharesOf(strength)), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));
   const ways = fromRecord(points({ position: vector(3), rotation: vector(3) }), { length: own.length, position: columnOf(own, "position"), rotation: columnOf(own, "rotation") });
   const reach = [steps, ways].reduce<Bounds | null>((box, list) => spanOf(box, rowsOf(placesOf(list), [0, 0, 0])), reachOf([thing]));
-  return portrait([copied(thing, places, "Origin").copies], view, { box: reach });
+  return portrait([copies], view, { box: reach });
 }
 
 export default node({
@@ -184,17 +179,19 @@ export default node({
     };
   },
   execute(given) {
-    const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf("items"), nothing = kind && !isDrawn(kind) ? { items: null, strip: false, picture: null } : null;
-    if (!items || !kind) return nothing;
-    const weights = !isDrawn(kind) && raw<Column>("strength")?.data, look = { ...change, strength: 1 };
-    const posed = isShare(weights) && ready(look, settings) && arrangeOnCard({ ...look, items }, weights);
-    if (posed) return { items: posed, strip: () => ({ values: picked(weights, bars), top: 1 }), picture: ({ view }) => solidOnCard(posed, items as Places, view) };
-    const values = { ...change, strength: given.strength };
-    if (!ready(values, settings)) return nothing;
-    const drawn = isDrawn(kind), made = arrange({ ...values, items }, drawn), { strength } = values;
+    const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf("items");
+    if (!kind || isDrawn(kind)) {
+      const values = { ...change, strength: given.strength };
+      if (!items || !ready(values, settings)) return null;
+      const { drawing, items: made } = arrange({ ...values, items: items as Items });
+      return { drawing, ...!("layers" in items) && { items: made }, strip: false, picture: null };
+    }
+    const weights = typeOf("strength")?.items && raw<Column>("strength")?.data, values = { ...change, strength: isColumn(weights) ? weights : given.strength };
+    if (!items || !ready(values, settings)) return { items: null, strip: false, picture: null };
+    const setting = { ...values, items: items as Places }, { strength } = values, list = placesOf(setting.items), made = posedAt(list, changing(values, list), strength);
     return {
-      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items }, strip: !drawn && typeof strength !== "number" && (() => barsOf(strength)),
-      picture: drawn ? null : ({ view }) => solid(made.items as Settled, { ...values, items: items as Places }, view),
+      items: made, strip: typeof strength !== "number" && (() => barsOf(isColumn(strength) ? picked(strength, bars) : strength)),
+      picture: ({ view }) => solid(made, setting, view),
     };
   },
   display(given, { picture, strip: shown, error }) {
@@ -206,7 +203,7 @@ export default node({
       : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(input as Places).length, "place");
     let made: Partial<Arranged> & { fault?: string } = {};
     if (drawn && input && ready(given, settings.filter(key => typeOf(key)))) {
-      try { made = arrange({ ...given, items: input }, true); } catch (e) { made = { fault: String(e) }; }
+      try { made = arrange({ ...given, items: input as Items }); } catch (e) { made = { fault: String(e) }; }
     }
     const view = drawn ? flat(made, strength, !kind, given.move) : preview(picture, false, error);
     if (drawn) view.ports({ output: "drawing", at: single ? 0.5 : 0.4 });

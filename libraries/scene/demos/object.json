@@ -68,7 +68,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -82,7 +82,7 @@
       "settings": { "shape": "Box", "width": 150, "height": 250, "depth": 150, "divisions": 1 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [0, 125, 0] } },
-    "material-2": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material-2": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -104,7 +104,7 @@
       "settings": { "shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 64 }
     },
     "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [0, 352, 0] } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -118,7 +118,7 @@
       "settings": { "shape": "Box", "width": 230, "height": 130, "depth": 120, "divisions": 1 }
     },
     "transform-3d-4": { "kind": "transform-3d", "settings": { "position": [-190, 65, 0] } },
-    "material-4": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-4": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-5": {
       "kind": "object",
       "inputs": {
@@ -149,7 +149,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-320, 105, 0], "rotation": [90, 0, 0] }
     },
-    "material-5": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material-5": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "object-7": {
       "kind": "object",
       "inputs": {
@@ -216,12 +216,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

@@ -38,15 +38,15 @@
       "inputs": { "path": "shape.path" },
       "settings": {
         "gradient": "Radial",
-        "fill0": [0.067, 0.161, 0.282],
-        "fill1": [0.067, 0.161, 0.282],
-        "fill2": [0.247, 0.447, 0.706],
-        "fill3": [0.247, 0.447, 0.706],
-        "fill4": [1, 1, 1],
-        "fill5": [1, 1, 1],
+        "fill0": [0.067, 0.161, 0.282, 1],
+        "fill1": [0.067, 0.161, 0.282, 1],
+        "fill2": [0.247, 0.447, 0.706, 1],
+        "fill3": [0.247, 0.447, 0.706, 1],
+        "fill4": [1, 1, 1, 1],
+        "fill5": [1, 1, 1, 1],
         "radial": [0.42, 0, 1.42, 0],
         "handles": { "fill1": 0.28, "fill2": 0.3, "fill3": 0.5, "fill4": 0.52 },
-        "stroke": [0.067, 0.161, 0.282],
+        "stroke": [0.067, 0.161, 0.282, 1],
         "thickness": 5
       }
     },
@@ -74,8 +74,8 @@
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "cursor-path.path" },
       "settings": {
-        "fill0": [1, 0.337, 0.22],
-        "stroke": [1, 1, 1],
+        "fill0": [1, 0.337, 0.22, 1],
+        "stroke": [1, 1, 1, 1],
         "thickness": 7,
         "join": "Round"
       }

@@ -1,6 +1,6 @@
 use super::{super::kit::answered, names};
 pub(super) use crate::editor::files::{Failure, Put, Ware};
-use crate::editor::{worker::FOREIGN, workspace::UNLOADED};
+use crate::editor::{Pos, worker::FOREIGN, workspace::UNLOADED};
 use gpui::{App, EntityId, Keystroke};
 use std::{
     path::{Path, PathBuf},
@@ -245,6 +245,7 @@ pub enum Step {
     Browsing,
     Making(u64),
     Choosing,
+    Recording(String, Pos),
     Asking(Question, Way),
     Running(Request),
 }
@@ -420,12 +421,15 @@ impl Flow {
         self.start(command)
     }
 
-    pub fn choose(&mut self, errand: Errand) -> bool {
+    pub fn choose(&mut self, errand: Errand, take: Option<(String, Pos)>) -> bool {
         if !matches!(self.step, Step::Rest | Step::Browsing) {
             return false;
         }
         self.errand = Some(errand);
-        self.step = Step::Choosing;
+        self.step = match take {
+            Some((id, at)) => Step::Recording(id, at),
+            None => Step::Choosing,
+        };
         true
     }
 
@@ -489,7 +493,7 @@ impl Flow {
                 self.closing = None;
                 return Next::Nothing;
             }
-            Step::Choosing => {
+            Step::Choosing | Step::Recording(..) => {
                 self.errand = None;
                 Next::Nothing
             }
@@ -783,9 +787,9 @@ mod tests {
     #[test]
     fn one_command_runs_at_a_time_and_a_cancelled_browser_asks_for_nothing() {
         let mut flow = Flow::default();
-        flow.choose(Errand::File);
+        flow.choose(Errand::File, None);
         assert_eq!(flow.begin(Command::SaveAs), Next::Choose(Errand::Save));
-        assert!(flow.choose(Errand::Save));
+        assert!(flow.choose(Errand::Save, None));
         assert_eq!(flow.step, Step::Choosing);
         assert_eq!(flow.cancel(), Next::Nothing);
         assert_eq!(flow.errand(), None);
@@ -793,7 +797,7 @@ mod tests {
 
         assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
         assert_eq!(flow.begin(Command::SaveAs), Next::Nothing);
-        assert!(!flow.choose(Errand::Package));
+        assert!(!flow.choose(Errand::Package, None));
         assert_eq!(flow.cancel(), Next::Nothing);
         assert_eq!(flow.step, Step::Running(Request::Save));
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
@@ -820,7 +824,7 @@ mod tests {
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
         assert_eq!(flow.step, Step::Browsing);
         assert_eq!(flow.begin(Command::Open), Next::Choose(Errand::Open));
-        assert!(flow.choose(Errand::Open));
+        assert!(flow.choose(Errand::Open, None));
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
         assert!(flow.opening());
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
@@ -911,7 +915,7 @@ mod tests {
     #[test]
     fn closing_during_a_collision_check_keeps_the_film_and_its_length() {
         let mut flow = Flow::default();
-        flow.choose(Errand::Film);
+        flow.choose(Errand::Film, None);
         let path = "/w/film.mp4";
         let mut put = Put::new(film(19.), path.into());
         flow.put(put.clone());
@@ -933,7 +937,7 @@ mod tests {
     fn nothing_is_replaced_before_someone_agrees() {
         let exists = || Err(Failure::Exists(there("/w/beat.json")));
         let mut flow = Flow::default();
-        assert!(flow.choose(Errand::Save));
+        assert!(flow.choose(Errand::Save, None));
         let sent = flow.put(project("/w/beat.json", false));
         assert_eq!(sent, save_as("/w/beat.json", false));
         assert_eq!(answer(&mut flow, exists()), Next::Nothing);
@@ -961,7 +965,7 @@ mod tests {
             };
             Next::Send(Request::Put(put))
         };
-        flow.choose(Errand::Film);
+        flow.choose(Errand::Film, None);
         assert_eq!(
             flow.put(Put::new(plan.clone(), "/w/beat.mp4".into())),
             film(false)
@@ -1037,7 +1041,7 @@ mod tests {
                 | Next::Shell(_)
                 | Next::Send(_)
                 | Next::Written => {}
-                Next::Choose(errand) => assert!(self.flow.choose(errand)),
+                Next::Choose(errand) => assert!(self.flow.choose(errand, None)),
             }
             let asks = matches!(self.flow.step, Step::Asking(..));
             if asks {
@@ -1433,7 +1437,7 @@ mod tests {
     #[test]
     fn a_copy_of_a_safe_workspace_that_fails_says_so_and_asks_nothing() {
         let mut desk = Desk::new(0, false, None);
-        assert!(desk.flow.choose(Errand::Save));
+        assert!(desk.flow.choose(Errand::Save, None));
         desk.flow.put(project(COPY, false));
         desk.press_close();
         desk.answer(failed("Read-only folder"));
@@ -1448,7 +1452,7 @@ mod tests {
     #[test]
     fn an_unanswered_dialog_cannot_block_close_or_act_afterwards() {
         let mut desk = Desk::new(0, true, full());
-        assert!(desk.flow.choose(Errand::Save));
+        assert!(desk.flow.choose(Errand::Save, None));
         desk.press_close();
         assert_eq!((desk.closed, desk.asked, desk.saves), (false, 1, 1));
         let question = desk.flow.step.clone();
@@ -1457,7 +1461,7 @@ mod tests {
         desk.decide(Way::Cancel);
         assert!(desk.stays());
         desk.risk.unsaved = false;
-        assert!(desk.flow.choose(Errand::Save));
+        assert!(desk.flow.choose(Errand::Save, None));
         desk.press_close();
         assert!(desk.closed);
     }
@@ -1465,7 +1469,7 @@ mod tests {
     #[test]
     fn a_cancelled_picker_cannot_redirect_the_next_command() {
         let mut flow = Flow::default();
-        assert!(flow.choose(Errand::Save));
+        assert!(flow.choose(Errand::Save, None));
         flow.cancel();
         assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
         assert_eq!(flow.put(project(COPY, false)), Next::Nothing);
@@ -1493,7 +1497,7 @@ mod tests {
                 flow.begin(command);
             }
             if command == Command::SaveAs {
-                assert!(flow.choose(Errand::Save));
+                assert!(flow.choose(Errand::Save, None));
                 flow.put(project(path, false));
             }
             let failed = Err(Failure::Other("No such file".into()));

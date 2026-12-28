@@ -2,10 +2,11 @@ mod grid;
 
 use super::*;
 use crate::editor::{
-    motion::{self, MOVE, QUICK, Slide},
+    motion::{Glide, MOVE, Slide},
     view::{
+        look::{Face, Fit},
         palette::{INK, SKY, blend},
-        pictures::{Likeness, Picture},
+        pictures::Likeness,
     },
 };
 use gpui::{App, Entity};
@@ -19,7 +20,7 @@ use std::{cell::Cell, ops::Range};
 
 const BAR_INSET: f32 = 4.;
 const LINE: f32 = 36.;
-const RADIUS: f32 = 6.;
+pub(super) const RADIUS: f32 = 6.;
 
 #[derive(Clone, Default)]
 struct Reel(Rc<Cell<Turn>>);
@@ -53,17 +54,17 @@ impl ScrollbarHandle for Reel {
     }
 }
 
-const LEAP: u64 = 460;
+const LEAP: Duration = Duration::from_millis(460);
 const STRIDE: f32 = 110.;
 
 struct Leap {
-    left: Slide,
+    left: Glide,
     since: Slide,
     from: f32,
 }
 
 pub struct Scroll {
-    travel: Slide,
+    travel: Glide,
     leap: Option<Leap>,
     reel: Reel,
 }
@@ -71,7 +72,7 @@ pub struct Scroll {
 impl Scroll {
     pub fn new() -> Self {
         Self {
-            travel: Slide::rest(0.),
+            travel: Glide::rest(0.),
             leap: None,
             reel: Reel::default(),
         }
@@ -90,21 +91,20 @@ impl Scroll {
     }
 
     pub fn rest(&mut self, offset: f32) {
-        self.travel = Slide::rest(offset);
+        self.travel = Glide::rest(offset);
     }
 
     pub fn leap(&mut self, offset: f32, most: f32, room: f32) {
         let now = Instant::now();
         let (goal, at) = (offset.clamp(0., most), self.at(now));
-        let span = motion::span(LEAP);
-        if (goal - at).abs() < room * 0.7 || span.is_zero() {
-            self.travel = Slide::new(at, goal, span, now);
+        let since = Slide::appear(LEAP, now);
+        if (goal - at).abs() < room * 0.7 || !since.moving(now) {
+            self.travel = Glide::coast(at, goal, LEAP, now);
             return;
         }
         let stride = STRIDE.copysign(goal - at);
         let from = self.shown(now);
-        self.travel = Slide::new(goal - stride, goal, span, now);
-        let since = Slide::new(0., 1., span, now);
+        self.travel = Glide::coast(goal - stride, goal, LEAP, now);
         self.leap = Some(match self.leap.take() {
             Some(leap) if from < 0.3 => Leap {
                 from: leap.leaving(now),
@@ -112,7 +112,7 @@ impl Scroll {
                 since,
             },
             _ => Leap {
-                left: Slide::new(at, at + stride, span, now),
+                left: Glide::coast(at, at + stride, LEAP, now),
                 since,
                 from,
             },
@@ -135,8 +135,8 @@ impl Scroll {
     }
 
     pub fn go(&mut self, offset: f32, most: f32) {
-        let span = motion::span(MOVE);
-        self.travel.go(offset.clamp(0., most), span, Instant::now());
+        self.travel
+            .coast_to(offset.clamp(0., most), MOVE, Instant::now());
     }
 
     pub fn wheel(&mut self, e: &ScrollEvent, most: f32) {
@@ -277,8 +277,21 @@ impl Wall {
     }
 }
 
-pub fn arriving(since: Instant, now: Instant) -> bool {
-    now < since + motion::span(QUICK)
+pub fn likeness(
+    known: Option<(Option<&Likeness>, Instant)>,
+    fit: Fit,
+    now: Instant,
+) -> impl IntoElement {
+    let (face, slide) = Face::of(known);
+    let paint = move |bounds, _, window: &mut Window, cx: &mut App| {
+        if slide.moving(now) {
+            window.request_animation_frame();
+        }
+        window.with_element_opacity(Some(slide.at(now)), |window| {
+            face.draw(bounds, fit, window, cx);
+        });
+    };
+    canvas(|_, _, _| (), paint).absolute().inset_0()
 }
 
 pub fn print(
@@ -288,34 +301,7 @@ pub fn print(
     empty: impl FnOnce() -> gpui::AnyElement,
     now: Instant,
 ) -> Div {
-    let likeness = known.and_then(|(likeness, since)| Some((likeness?, since)));
-    let print = |picture: &Picture| {
-        let extent = |v: u32| px(v as f32 * scale);
-        let high = extent(picture.extent.1);
-        let low = f32::from(bounds.size.height - high) / scale;
-        image(&picture.image)
-            .absolute()
-            .left_0()
-            .top(px(low.round().max(0.) * scale))
-            .w(extent(picture.extent.0))
-            .h(high)
-            .rounded(px(RADIUS))
-            .when_some(picture.mat, |s, mat| s.bg(rgb(mat)))
-    };
-    let shown = |(likeness, since): (&Likeness, Instant)| {
-        let shown = match likeness {
-            Likeness::Picture(picture) => print(picture).into_any_element(),
-            Likeness::Drawn(plan) => sketch::show(plan).size_full().into_any_element(),
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .overflow_hidden()
-            .rounded(px(RADIUS))
-            .opacity(Slide::new(0., 1., motion::span(QUICK), since).at(now))
-            .child(shown)
-    };
-    let drawn = matches!(likeness, Some((Likeness::Picture(_), _)));
+    let drawn = matches!(known, Some((Some(Likeness::Picture(_)), _)));
     div()
         .absolute()
         .left(bounds.left())
@@ -323,9 +309,10 @@ pub fn print(
         .w(bounds.size.width)
         .h(bounds.size.height)
         .rounded(px(RADIUS))
+        .overflow_hidden()
         .when(!drawn, |s| s.bg(rgb(blend(SKY, INK, 0.1))))
         .when(known.is_some() && !drawn, |s| s.child(empty()))
-        .children(likeness.map(shown))
+        .child(likeness(known, Fit::File(scale), now))
 }
 
 pub fn keys<T: 'static>(

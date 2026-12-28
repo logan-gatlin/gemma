@@ -14,11 +14,6 @@ pub(in crate::editor) fn magnification(lift: f32) -> f32 {
 
 pub(in crate::editor) const DRAWN_LENGTH: f32 = 8.;
 
-pub(in crate::editor) fn ease(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 pub(in crate::editor) fn tilt(delta: Pos) -> f32 {
     let limit = (PORT_INSET / TAIL).acos();
     let slope = f32::from(delta.y).atan2(f32::from(delta.x).max(2. * TAIL));

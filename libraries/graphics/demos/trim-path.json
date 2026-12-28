@@ -38,7 +38,7 @@
       "inputs": { "path": "knot.path" },
       "settings": {
         "thickness": 26,
-        "stroke": [0.11, 0.294, 0.49],
+        "stroke": [0.11, 0.294, 0.49, 1],
         "cap": "Round",
         "join": "Round"
       }
@@ -62,7 +62,7 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "trim-path.path" },
-      "settings": { "thickness": 54, "stroke": [1, 0.773, 0.18], "cap": "Round", "join": "Round" }
+      "settings": { "thickness": 54, "stroke": [1, 0.773, 0.18, 1], "cap": "Round", "join": "Round" }
     },
     "trim-path": {
       "kind": "trim-path",

@@ -1,5 +1,5 @@
 import { any, boolean, color, number, string, union, type Kind, type Table } from "@gemma/core";
-import { literal } from "@gemma/core/internal.ts";
+import { literal, shades } from "@gemma/core/internal.ts";
 
 export const forms = ["JSON", "CSV", "XML"] as const;
 export type Form = typeof forms[number];
@@ -110,16 +110,12 @@ function json(text: string) {
   }
 }
 
-const channels = (words: string) => {
-  const [r, g, b, a = 1] = (words.match(words.length < 6 ? /[\da-f]/gi : /[\da-f]{2}/gi) ?? []).map(part => parseInt(part.padEnd(2, part), 16) / 255);
-  return [r, g, b, a];
-};
 const readers = {
   number: Number,
   comma: words => Number(words.replace(",", ".")),
   truth: words => words.length === 4,
-  color: channels,
-  glass: channels,
+  color: shades.read,
+  glass: shades.read,
   text: words => words,
 } satisfies Table<(words: string) => unknown>;
 export type Cell = keyof typeof readers;

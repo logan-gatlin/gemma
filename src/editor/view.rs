@@ -59,6 +59,7 @@ use super::{
 };
 use crate::{export, fonts};
 pub(super) use authoring::{Authoring, Leaf};
+pub(super) use backdrop::Cable;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
@@ -75,7 +76,6 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
 use kit::*;
-pub(super) use kit::{line_input, probed};
 pub(super) use library::{Showroom, facts};
 pub(super) use marks::Pen;
 pub(super) use menu::Tab as AskedTab;
@@ -1255,7 +1255,7 @@ impl Render for Editor {
         let raised = self.raised(cx);
         self.ask_faces();
         let hidden = self.at_home() || self.library_travel(now) >= 1.;
-        let travels = self.advance_view(view, now);
+        let travels = self.advance_view(view);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
             self.canvas_bounds()
@@ -1273,7 +1273,7 @@ impl Render for Editor {
         if let Some(roof) = self.browser.read(cx).roof(view) {
             viewport.size.height = viewport.size.height.min(px(roof));
         }
-        let flies = self.fly() | self.advance_shifts(now);
+        let flies = self.fly() | self.advance_shifts();
         self.update_hover(cx);
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
@@ -1422,9 +1422,9 @@ impl Render for Editor {
             let ends = ends.flat_map(|wire| [wire.from.node.clone(), wire.to.node.clone()]);
             tied.extend(ends);
         }
-        self.canvas
-            .routes()
-            .forget(snapshot.graph.connections.len().max(wires.len()));
+        if shifts.idle() {
+            self.canvas.routes().retain(&self.worker);
+        }
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         let loose = self.loose_plugs(plugs);
@@ -1488,13 +1488,13 @@ impl Render for Editor {
         let player = player.map(|view| ("player", view.into_any_element()));
         let player = self.passages.player.show(player, now, window, cx);
         let leaves = self.player_leaves(now, cx);
-        let flying = self.flying(now, cx);
+        let flying = self.flying(cx);
         let draft = self.draft_view().filter(|_| !files);
         let draft = draft.map(|view| (format!("{}", view.entity_id()), view.into_any_element()));
         let draft = self.passages.draft.show(draft, now, window, cx);
         let covered = self.library_travel(now).max(self.passages.draft.at(now));
         let shut = 1. - covered.max(raised);
-        let file_slip = self.file_bar.update(cx, |bar, cx| bar.slip(cx));
+        let file_slip = self.file_slip(window, cx);
         let file_slip = file_slip.map(|slip| ("file", slip.into_any_element()));
         let file_slip = self.passages.file.show(file_slip, now, window, cx);
         let loads = (!self.authoring.editing() && raised <= 0.).then(|| self.load_slips(view, cx));

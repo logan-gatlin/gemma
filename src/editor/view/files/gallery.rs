@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    motion::{self, QUICK, Slide},
+    motion::{self, Glide, Slide},
     project_preview::extent,
     projects::{
         self, Project,
@@ -26,7 +26,6 @@ use std::cell::RefCell;
 
 const LINGER: Duration = Duration::from_millis(900);
 const MANY: usize = 15;
-const STIR: u64 = 300;
 const SLACK: f32 = 12.;
 const USUAL: f32 = 1.5;
 const AHEAD: f32 = 500.;
@@ -60,12 +59,12 @@ enum Mark {
     Folder(usize),
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::editor::view) struct NameSeat {
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::editor) struct NameSeat {
     pub bounds: Bounds<Pixels>,
     pub inset: Pixels,
     pub size: f32,
-    pub tint: Tint,
+    pub background: u32,
 }
 
 #[derive(Default)]
@@ -79,7 +78,7 @@ pub(in crate::editor) struct Scene {
 
 struct Stir {
     from: HashMap<PathBuf, Bounds<Pixels>>,
-    slide: Slide,
+    share: Glide,
 }
 
 struct Stand {
@@ -383,7 +382,7 @@ impl Gallery {
         }
     }
 
-    pub(in crate::editor::view) fn forget_name(&mut self, field: EntityId, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn forget_name(&mut self, field: EntityId, cx: &mut Context<Self>) {
         let own = self.trusted.take_if(|(_, _, own)| *own == field);
         if own.is_some() {
             self.sort(cx);
@@ -617,7 +616,7 @@ impl Gallery {
             let stirs = same && self.scene.rests && !from.is_empty();
             self.stir = stirs.then(|| Stir {
                 from,
-                slide: Slide::new(0., 1., motion::span(STIR), now),
+                share: Glide::travel(now),
             });
             self.laid = Some(laid);
             let paths = &self.paths;
@@ -638,8 +637,8 @@ impl Gallery {
     }
 
     fn stirred(&self, path: &Path, spot: &Spot, now: Instant) -> Bounds<Pixels> {
-        let stir = self.stir.as_ref().filter(|stir| stir.slide.moving(now));
-        let from = stir.and_then(|stir| Some((stir.from.get(path)?, stir.slide.at(now))));
+        let stir = self.stir.as_ref().filter(|stir| stir.share.moving(now));
+        let from = stir.and_then(|stir| Some((stir.from.get(path)?, stir.share.at(now))));
         from.map_or(spot.cell, |(from, t)| {
             let from = *from + pos(0., self.scroll.at(now));
             motion::between(from, spot.cell, t)
@@ -761,7 +760,7 @@ impl Gallery {
 
     pub(in crate::editor) fn face(&self, path: &Path) -> Face {
         let path = self.own(path).map_or(path, |own| own);
-        let face = self.loaded(path);
+        let (face, _) = Face::of(self.pictures.get(path));
         if !matches!(face, Face::Coming) {
             return face;
         }
@@ -769,24 +768,20 @@ impl Gallery {
         faces.get(path).map_or(face, |own| own.face.clone())
     }
 
-    fn loaded(&self, path: &Path) -> Face {
-        let known = self.pictures.get(path);
-        known.map_or(Face::Coming, |(likeness, _)| Face::of(likeness))
-    }
-
     fn shown_face(&self, path: &Path, now: Instant) -> (Face, Face, f32) {
-        let face = self.loaded(path);
+        let (face, arrival) = Face::of(self.pictures.get(path));
         let mut faces = self.shown_faces.borrow_mut();
         let own = faces.entry(path.to_owned()).or_insert_with(|| Shown {
             face: Face::Coming,
             under: Face::Coming,
-            slide: Slide::new(1., 1., Duration::ZERO, now),
+            slide: Slide::rest(true),
         });
         if !matches!(face, Face::Coming) && !face.same(&own.face) {
             own.under = std::mem::replace(&mut own.face, face);
-            own.slide = Slide::new(0., 1., motion::span(QUICK), now);
-        } else if !own.slide.moving(now) {
-            own.under = Face::Coming;
+            own.slide = match own.under {
+                Face::Coming => arrival,
+                _ => Face::arrival(now),
+            };
         }
         (own.face.clone(), own.under.clone(), own.slide.at(now))
     }
@@ -994,7 +989,7 @@ impl Gallery {
             bounds: Bounds::new(corner, size(wide, px(spot.step + 2. * spare))),
             inset: line.left() - left,
             size: spot.size,
-            tint: self.tint(project),
+            background: self.tint(project).face,
         })
     }
 
@@ -1066,7 +1061,7 @@ impl Gallery {
     }
 
     pub(in crate::editor::view) fn moving(&self, now: Instant) -> bool {
-        let stirs = |stir: &Stir| stir.slide.moving(now);
+        let stirs = |stir: &Stir| stir.share.moving(now);
         let faces = self.shown_faces.borrow();
         faces.values().any(|own| own.slide.moving(now))
             || self.scroll.moving(now)
@@ -1076,7 +1071,7 @@ impl Gallery {
     fn drawn(&self, now: Instant, renamed: Option<&Path>) -> Vec<Drawn> {
         let scene = &self.scene;
         let lit = self.lit();
-        let stir = self.stir.as_ref().filter(|stir| stir.slide.moving(now));
+        let stir = self.stir.as_ref().filter(|stir| stir.share.moving(now));
         let mut drawn = vec![];
         for (path, spot, stand) in self.stands(now).rev() {
             let marked = lit == Some(Mark::Project(path.clone()));
@@ -1094,7 +1089,7 @@ impl Gallery {
                 card: self.tint(path),
                 lit: marked,
                 round: if spot.level == 2 { 7. } else { 10. },
-                fade: fresh.map_or(1., |stir| stir.slide.at(now)),
+                fade: fresh.map_or(1., |stir| stir.share.at(now)),
                 clear,
                 under,
                 ring: marked && self.chosen,

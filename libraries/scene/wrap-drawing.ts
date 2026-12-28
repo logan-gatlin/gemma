@@ -1,6 +1,6 @@
-import { array, choice, input, node, number, output, setting, optional, typeOf } from "@gemma/core";
+import { dense, array, choice, input, node, number, output, setting, optional, typeOf } from "@gemma/core";
 import { column, field, plate, readout, row, words } from "@gemma/ui";
-import { dense, plural } from "@gemma/core/internal.ts";
+import { plural } from "@gemma/core/internal.ts";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { locate, Pieces, pieces, spread, type Faces } from "./attachment.ts";

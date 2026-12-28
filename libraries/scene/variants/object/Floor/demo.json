@@ -62,7 +62,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -200, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object": {
       "kind": "object",
       "inputs": {
@@ -76,7 +76,7 @@
       "settings": { "shape": "Sphere", "width": 800, "height": 800, "depth": 800, "divisions": 32 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [-620, 200, 240] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -93,7 +93,7 @@
       "kind": "transform-3d",
       "settings": { "position": [520, 350, -420], "rotation": [0, 24, 0] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -105,12 +105,12 @@
         "rotation": -58,
         "tilt": 38,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.5, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.5, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

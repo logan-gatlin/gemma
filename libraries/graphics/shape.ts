@@ -1,5 +1,5 @@
-import { choice, gp, input, node, number, output, vector, type Sets, type Vector2, setting, typeOf } from "@gemma/core";
-import { dense, filled, keysOf } from "@gemma/core/internal.ts";
+import { dense, choice, gp, input, node, number, output, vector, type Sets, type Vector2, setting, typeOf } from "@gemma/core";
+import { filled, keysOf } from "@gemma/core/internal.ts";
 import { field, moved, plate } from "@gemma/ui";
 import { clip, fitBoard, handle, kept, limits, outline, pitch, plot, slide, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";

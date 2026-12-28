@@ -57,7 +57,7 @@
           "kind": "paint",
           "settings": {
             "thickness": 10,
-            "stroke": [0.067, 0.161, 0.282],
+            "stroke": [0.067, 0.161, 0.282, 1],
             "cap": "Round",
             "join": "Round"
           },

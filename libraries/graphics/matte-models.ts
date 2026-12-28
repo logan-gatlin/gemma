@@ -2,15 +2,14 @@ import { readFileSync } from "node:fs";
 import { birefnet } from "./matte-birefnet.ts";
 import { print, recall, remember } from "./matte-files.ts";
 import { Blend, crop, drawn, flatten, matte, overview, tiles, trimap, type Image, type Tile } from "./matte-pixels.ts";
-import { files, listed } from "./matte-sources.ts";
+import { files } from "./matte-sources.ts";
 import { vitmatte } from "./matte-vitmatte.ts";
 import { turn, type Report } from "./onnx-files.ts";
 import { Graph, readHeader } from "./onnx-graph.ts";
-import { Model, install, portable, start, sweep, tensor } from "./onnx-runtime.ts";
+import { Model, portable, start, sweep, tensor } from "./onnx-runtime.ts";
 import { basename } from "node:path";
 
 export interface Job { readonly picture: Image; readonly rough: Uint8Array | null; readonly edge: number; readonly gpu: boolean }
-type Named = Parameters<typeof listed>[0];
 
 const { platform } = process;
 const gigabyte = 2 ** 30;
@@ -22,13 +21,7 @@ function roomFor(bytes: number) {
   if (free < bytes) throw `This needs ${bytes / gigabyte} GB of free memory, and ${(free / gigabyte).toFixed(1)} GB are left. Close other programs and try again.`;
 }
 
-async function prepare(needed: Named, report: Report) {
-  sweep();
-  await install(listed(needed), report);
-  start();
-}
-
-async function open(name: Named[number], build: (graph: Graph, size: number) => void, size: number, limit: number, gpu: boolean) {
+async function open(name: keyof typeof files, build: (graph: Graph, size: number) => void, size: number, limit: number, gpu: boolean) {
   const { file } = files[name], header = readHeader(new Uint8Array(await Bun.file(file).slice(0, 1 << 20).arrayBuffer()));
   const graph = new Graph({ ...header, file: basename(file), half: gpu, limit });
   build(graph, size);
@@ -77,16 +70,17 @@ async function refine(picture: Image, level: Uint8Array, edge: number, gpu: bool
 export async function separate({ picture, rough, edge, gpu }: Job, report: Report) {
   const { width, height } = picture, area = width * height, image = { width, height, data: flatten(picture) };
   let release = null as (() => void) | null;
-  const ready = async (needed: Named, bytes: number) => {
+  const ready = async (bytes: number) => {
     if (!gpu) roomFor(bytes);
     release ??= await turn(() => report("Waiting its turn"));
-    await prepare(needed, report);
+    sweep();
+    start();
     if (gpu && portable) throw { retry: true, reason: "There is no graphics card" };
   };
   const seen = `${maker()}-${print(picture.data, width)}`;
   let level = rough ?? recall(seen, area);
   if (!level) {
-    await ready(edge ? ["subject", "edges"] : ["subject"], 6.5 * gigabyte);
+    await ready(6.5 * gigabyte);
     level = await find(image, gpu, report);
     remember(seen, level);
   }
@@ -94,7 +88,7 @@ export async function separate({ picture, rough, edge, gpu }: Job, report: Repor
     const name = [seen, print(level, width), edge].join("-");
     let fine = recall(name, area);
     if (!fine) {
-      await ready(["edges"], 3 * gigabyte);
+      await ready(3 * gigabyte);
       fine = await refine(image, level, edge, gpu, report);
       remember(name, fine);
     }

@@ -1,19 +1,18 @@
-import { array, gp, input, node, number, output, points, texture, typeOf, vector, type Kind, type Picture, type Points, type Size, type Table, type ValueOf, type Vector4 } from "@gemma/core";
+import { array, color, gp, input, node, number, output, points, texture, typeOf, vector, type Kind, type Picture, type Points, type Size, type Table, type ValueOf, type Vector4 } from "@gemma/core";
 import { cabled, exporting, keysOf, kindsOf, light, memo } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { about, computeColumns, fromRecord, isColumn, toneOf, tonesOf, type Column, type Data } from "@gemma/graphics/pass.ts";
-import { rgbaColor } from "@gemma/graphics/stops.ts";
+import { about, fromRecord, isColumn, toneOf, tonesOf, type Column } from "@gemma/graphics/pass.ts";
 import { canvas, plate } from "@gemma/ui";
 import { breadth, columnIn, enough, floats, told, type Held } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { each, group, settings, threeOf } from "./on-card.ts";
+import { each, run, settings, threeOf } from "./on-card.ts";
 import { foreseePaint, paint } from "./painting.ts";
 import { isTable, place, placesOf, spotsShape, type Listed, type Places } from "./places.ts";
 import { sized } from "./portrait.ts";
 import { lights, standard } from "./shapes.ts";
 import { cameras, viewOf } from "./view.ts";
 
-const { ceil, min, sqrt } = Math, width = 266, height = 154, edge = 5, late = 2, mostListed = 100_000, mostSeen = 20_000, none = new Float32Array(1);
+const { min, sqrt } = Math, width = 266, height = 154, edge = 5, late = 2, mostListed = 100_000, mostSeen = 20_000;
 const painted = "paintedOf(c)", empty = "const nothing = 0x7fc00000u;\nfn empty(x: f32) -> bool { return (bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u; }";
 const reading = (tone: string, names: Parameters<typeof settings>[0]) => `${light.wgsl}
 ${settings(names)}
@@ -83,10 +82,10 @@ ${each(`  let share = f32((i * 2654435769u) >> 8u) / 16777216.0;
 
 const colored = (type?: Kind) => {
   const [own, ...others] = kindsOf(type), kinds = !own || others.length ? null : own.type === "points" ? own.fields : own.items?.fields;
-  return points({ ...place, ...kinds as Partial<typeof place>, color: rgbaColor, opacity: number() }, "place");
+  return points({ ...place, ...kinds as Partial<typeof place>, color: color(), opacity: number() }, "place");
 };
 type Colored = ValueOf<ReturnType<typeof colored>>;
-const sheet = { colors: rgbaColor, brightness: number() };
+const sheet = { colors: color(), brightness: number() };
 type Name = keyof typeof sheet;
 interface Look { readonly table: Points; readonly left: number }
 interface Given { readonly image: Picture | null; readonly places: Places | null }
@@ -95,13 +94,11 @@ interface State {
   readonly places: Colored | null; readonly colors: readonly (Vector4 | null)[] | null; readonly brightness: readonly (number | null)[] | null;
 }
 
-const run = <C extends string>(code: string, count: number, more: readonly [number, number, number], image: Picture, tables: readonly Data[], columns: Readonly<Record<C, number>>) =>
-  computeColumns({ code, groups: ceil(count / group), numbers: Float32Array.of(count, ...more), images: [image], smooth: true, tables, columns });
 const positionOf = (places: Places) => floats(columnIn(places, "position")!);
 
 function tintsOf(places: Places) {
   const color = places.length ? columnIn(places, "color") : null;
-  return { tints: color ? floats(color) : none, tinted: Number(!!color) };
+  return { tints: color && floats(color), tinted: Number(!!color) };
 }
 
 const isHoled = memo((position: Held) => !isColumn(position) && position.includes(NaN));
@@ -109,17 +106,15 @@ const isHoled = memo((position: Held) => !isColumn(position) && position.include
 function recolored(image: Picture, places: Places) {
   const table: Listed = isTable(places) ? places : placesOf(places), { points: kinds, columns, length } = about(table);
   const fades = length ? columnIn(places, "opacity") : null, { tints, tinted } = tintsOf(table);
-  const made = length ? run(coloring(toneOf(image, painted)), length, [Number(!!fades), tinted, 0], image, [positionOf(places), tints, fades ? floats(fades) : none], { found: 4 * length, color: 4 * length, opacity: length }) : null;
+  const made = length ? run(coloring(toneOf(image, painted)), length, [Number(!!fades), tinted, 0], [positionOf(places), tints, fades && floats(fades)], { found: 4 * length, color: 4 * length, opacity: length }, image) : null;
   const holed = made && isHoled(columnIn(places, "position")!), kept = (column?: Column) => !column ? [] : holed ? Float64Array.from(column.read()) : column;
   return {
     read: made?.found ?? null,
-    table: fromRecord(points({ ...kinds as Table<Kind>, color: rgbaColor, opacity: number() }), { length, ...columns, color: kept(made?.color), opacity: kept(made?.opacity) }) as unknown as Colored,
+    table: fromRecord(points({ ...kinds as Table<Kind>, color: color(), opacity: number() }), { length, ...columns, color: kept(made?.color), opacity: kept(made?.opacity) }) as unknown as Colored,
   };
 }
 function look(colors: Column, count: number, asked: readonly Name[]): Look {
-  const columns = Object.fromEntries(asked.map(name => [name, name === "colors" ? colors : computeColumns({
-    code: measuring, groups: ceil(count / group), numbers: Float32Array.of(count, 0, 0, 0), tables: [colors], columns: { brightness: count },
-  }).brightness]));
+  const columns = Object.fromEntries(asked.map(name => [name, name === "colors" ? colors : run(measuring, count, [0, 0, 0], [colors], { brightness: count }).brightness]));
   for (const column of Object.values(columns)) column.order();
   return { table: fromRecord(points(Object.fromEntries(asked.map(name => [name, sheet[name]])) as Table<Kind>), { length: count, ...columns }), left: late };
 }
@@ -137,7 +132,7 @@ function dotted(image: Picture, places: Places) {
   if (!places.length) return null;
   const all = places.length, count = min(all, mostSeen), { width, height } = image, { w, h, scale } = roomOf(image), { tints, tinted } = tintsOf(places);
   const across = min(8, 0.8 + 0.65 * sqrt(w * h / count)) / scale / breadth;
-  const { places: position, scale: sizes, color } = run(showing(toneOf(image, painted)), count, [all, across, tinted], image, [positionOf(places), tints], { places: 3 * count, scale: count, color: 4 * count });
+  const { places: position, scale: sizes, color } = run(showing(toneOf(image, painted)), count, [all, across, tinted], [positionOf(places), tints], { places: 3 * count, scale: count, color: 4 * count }, image);
   told(position, { box: [[-width / 2, width / 2], [-height / 2, height / 2], [0, 0]] });
   told(sizes, { least: across, widest: across });
   const camera = viewOf(cameras.from({ position: [0, 0, 100], lens: "Orthographic", height, frame: [w, h], clip: [1, 200] }));
@@ -158,7 +153,7 @@ export default node({
   },
   outputs: () => ({
     places: output(colored(typeOf("places") as Kind | undefined), "The same places, each in the color it lies on, which tints the color it had.", { label: "Colored places" }),
-    colors: output(array(rgbaColor), "The color at each place, clear black outside the picture."),
+    colors: output(array(color()), "The color at each place, clear black outside the picture."),
     brightness: output(array(number()), "How bright the picture is at each place, from 0 to 1."),
   }),
   execute({ image, places }, last: Partial<State>) {

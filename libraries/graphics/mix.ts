@@ -1,7 +1,7 @@
 import { any, array, color, input, node, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
 import { mustMatch } from "@gemma/core/internal.ts";
 import { canvas, column, moved, plate, screen } from "@gemma/ui";
-import { rgba, rgbaColor, tint } from "./stops.ts";
+import { rgba, tint } from "./stops.ts";
 
 const { max, min } = Math;
 const width = 292, left = 76, span = 132, percent = number({ min: 0, max: 1, unit: "%" });
@@ -23,7 +23,7 @@ export default node({
     color: () => input(optional(color()), null, "A color to mix in."),
     weights: input(optional(array(number())), null, "How much of each color goes in, instead of the faders."),
   },
-  outputs: { mixed: output(rgbaColor, "The mixed color.") },
+  outputs: { mixed: output(color(), "The mixed color.") },
   execute({ color, weights, faders }) {
     const colors = Object.values(color);
     if (weights === null) return null;

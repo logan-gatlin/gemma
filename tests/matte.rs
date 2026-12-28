@@ -127,3 +127,30 @@ fn the_cache_stays_small_and_clean() {
         })
     );
 }
+
+#[test]
+fn a_film_without_the_models_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let photo = "export default {
+        outputs: { image: texture() },
+        execute: () => ({ image: { width: 1, height: 1, data: new Uint8Array(4) } }),
+    };";
+    let cut = format!(
+        "for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {};
+        export default (await import({:?})).default;",
+        json!(folder.path()),
+        node_file("remove-background")
+    );
+    let graph: Graph = serde_json::from_value(json!({"ticks":1000,"nodes":{
+        "photo":{"kind":"photo"},
+        "cut":{"kind":"cut","inputs":{"image":"photo.image"}}
+    }}))
+    .unwrap();
+    let empty = serde_json::from_value(json!({"nodes":{}})).unwrap();
+    let mut engine = Project::open(ROOT).unwrap().engine(&empty).unwrap();
+    engine.register_at("photo", photo, None).unwrap();
+    engine.register_at("cut", &cut, None).unwrap();
+    let mut film = engine.compile(&graph).unwrap();
+    let error = film.run_at(Duration::ZERO).unwrap_err().to_string();
+    assert!(error.contains("Press Download on its card"), "{error}");
+}

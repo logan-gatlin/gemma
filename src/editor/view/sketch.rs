@@ -7,7 +7,7 @@ use super::{
 use crate::editor::{
     catalog::Kinds, ports::Berth, project_preview::Feeds, stash::Cast, workspace::Workspace,
 };
-use gpui::{App, ContentMask, Entity, StyleRefinement};
+use gpui::{App, ContentMask, Entity};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
@@ -116,6 +116,15 @@ pub(in crate::editor) struct Sketch {
     frame: Bounds<Pixels>,
     cards: Vec<(Rc<Print>, Pos)>,
     cables: Print,
+    replay: RefCell<Option<(Place, gpui::FrozenPaint)>>,
+}
+
+#[derive(PartialEq)]
+struct Place {
+    window: gpui::WindowId,
+    scale: f32,
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
 }
 
 struct Making {
@@ -143,37 +152,18 @@ struct Sketches {
 struct Drawn {
     plan: Weak<Plan>,
     sketch: Rc<Sketch>,
-    hung: Entity<Hung>,
-}
-
-struct Hung(Rc<Sketch>);
-
-impl Render for Hung {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let sketch = self.0.clone();
-        let paint = move |bounds, _, window: &mut Window, cx: &mut App| {
-            sketch.paint(bounds, window, cx);
-        };
-        canvas(|_, _, _| (), paint).size_full()
-    }
+    since: Instant,
 }
 
 thread_local! {
     static SKETCHES: RefCell<Sketches> = RefCell::default();
 }
 
-fn known<T>(plan: &Plan, part: impl FnOnce(&Drawn) -> T) -> Option<T> {
-    SKETCHES.with_borrow(|all| all.drawn.get(&plan.mark).map(part))
-}
-
-pub(super) fn drawn(plan: &Plan) -> Option<Rc<Sketch>> {
-    known(plan, |drawn| drawn.sketch.clone())
-}
-
-pub(super) fn show(plan: &Plan) -> Div {
-    let whole = StyleRefinement::default().size_full();
-    let hung = known(plan, |drawn| drawn.hung.clone());
-    div().children(hung.map(|hung| hung.cached(whole)))
+pub(super) fn drawn(plan: &Plan) -> Option<(Rc<Sketch>, Instant)> {
+    SKETCHES.with_borrow(|all| {
+        let drawn = all.drawn.get(&plan.mark)?;
+        Some((drawn.sketch.clone(), drawn.since))
+    })
 }
 
 pub(in crate::editor) fn wanted() -> bool {
@@ -196,17 +186,16 @@ pub(in crate::editor) fn draw_some(home: &Entity<Editor>, window: &mut Window, c
         };
         let made =
             window.with_text_style(Some(text.clone()), |window| making.go_on(home, window, cx));
-        let made = made.map(|sketch| {
-            let sketch = Rc::new(sketch);
-            let hung = cx.new(|_| Hung(sketch.clone()));
-            (sketch, hung)
-        });
         SKETCHES.with_borrow_mut(|all| match made {
             None => all.making = Some(making),
-            Some((sketch, hung)) => {
+            Some(sketch) => {
                 all.drawn.retain(|_, drawn| drawn.plan.strong_count() > 0);
-                let plan = making.plan;
-                all.drawn.insert(making.mark, Drawn { plan, sketch, hung });
+                let drawn = Drawn {
+                    plan: making.plan,
+                    sketch: Rc::new(sketch),
+                    since: Instant::now(),
+                };
+                all.drawn.insert(making.mark, drawn);
             }
         });
     }
@@ -364,6 +353,7 @@ impl Making {
             frame,
             cards: std::mem::take(&mut self.prints),
             cables: Print::of(Sheet::drawn(window, |pen| strung(&cables, by, pen))),
+            replay: RefCell::default(),
         }
     }
 }
@@ -374,6 +364,24 @@ fn around(frame: Bounds<Pixels>) -> Bounds<Pixels> {
 
 impl Sketch {
     pub(super) fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        if window.element_opacity() != 1. {
+            return self.draw(bounds, window, cx);
+        }
+        let place = Place {
+            window: window.window_handle().window_id(),
+            scale: window.scale_factor(),
+            bounds,
+            clip: window.content_mask().bounds.intersect(&bounds),
+        };
+        let mut replay = self.replay.borrow_mut();
+        let paint = match replay.as_mut() {
+            Some((previous, paint)) if *previous == place => paint,
+            _ => &mut replay.insert((place, gpui::FrozenPaint::default())).1,
+        };
+        window.paint_frozen(paint, |window| self.draw(bounds, window, cx));
+    }
+
+    fn draw(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let share = |own: Pixels, frame: Pixels| own / frame;
         let scale = share(bounds.size.width, self.frame.size.width)
             .min(share(bounds.size.height, self.frame.size.height));

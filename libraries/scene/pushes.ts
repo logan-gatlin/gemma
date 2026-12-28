@@ -1,5 +1,5 @@
-import type { Bounds, Numbers } from "@gemma/core";
-import { dense, light, memo } from "@gemma/core/internal.ts";
+import { dense, type Bounds, type Numbers } from "@gemma/core";
+import { light, memo } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { language, packed, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";

@@ -58,7 +58,7 @@ export function vector<N extends number>(length: N, options: Range & Pick<Shape,
   return kindOf<Vector<N>>({ type: "vector", items: number(), length, ...options });
 }
 export function color() {
-  return kindOf<Color>({ type: "color", union: [3, 4].map(length => kindOf<Color>({ ...vector(length, { min: 0, max: 1 }), name: "color" })) });
+  return kindOf<Color>({ ...vector(4, { min: 0, max: 1 }), type: "color", name: "color" });
 }
 export function struct<F extends Table<Kind>>(fields: F, name?: string) {
   return kindOf<Fields<F>>({ type: "struct", fields, ...name !== undefined && { name } });
@@ -103,6 +103,17 @@ function toolkit<T extends object>(name: string): T {
 export const gp = toolkit<Surfaces>("gp");
 
 export { transforms };
+
+type Dense<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly Dense<Exclude<Item, null>>[] : T : T extends Table<unknown> ? { [K in keyof T]: Dense<T[K]> } : T;
+const complete = new WeakSet<object>();
+export function dense<T>(value: T): Dense<T> {
+  if (value && typeof value === "object" && !complete.has(value) && !ArrayBuffer.isView(value)) {
+    if (Array.isArray(value) && value.includes(null)) throw "This list needs a value in every place";
+    for (const item of Array.isArray(value) ? value : Object.values(value)) dense(item);
+    if (Object.isFrozen(value)) complete.add(value);
+  }
+  return value as Dense<T>;
+}
 
 const media = <K extends keyof Media>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Media[K];
 

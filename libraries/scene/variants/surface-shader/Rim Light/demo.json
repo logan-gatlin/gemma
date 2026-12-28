@@ -59,7 +59,7 @@
       "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 48 }
     },
     "transform-3d": { "kind": "transform-3d", "settings": { "position": [-190, 0, 0] } },
-    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -92,18 +92,18 @@
         "rotation": -30,
         "tilt": 45,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.1, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.1, "color": [0.8, 0.88, 1, 1] }
     },
     "rim-light": {
       "kind": "surface-shader",
       "settings": {
         "source": "name Rim Light;\ninput glow: color = #7fd0ff, \"The color of the light at the edges.\";\ninput strength: f32 = 1.5, 0 to 4, \"How bright that light is.\";\ninput spread: f32 = 0.4, 0 to 1 %, \"How far that light comes in from the edges, from 0 to 1.\";\n\nfn shade(s: Surface) -> vec3f {\n  let edge = 1 - saturate(dot(s.normal, s.toEye));\n  return s.lit + strength * glow.rgb * pow(edge, exp2(mix(4, -1, spread)));\n}",
-        "glow": [1, 0.773, 0.18],
+        "glow": [1, 0.773, 0.18, 1],
         "strength": 2,
         "spread": 0.45
       }

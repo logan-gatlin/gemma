@@ -1,5 +1,5 @@
-import { any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
-import { dense, clamp, grid, memo, kindsOf, oneOf, traceOf, traced } from "@gemma/core/internal.ts";
+import { dense, any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
+import { clamp, grid, memo, kindsOf, oneOf, shades, traceOf, traced } from "@gemma/core/internal.ts";
 import { canvas, moved, travel } from "@gemma/ui";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
@@ -11,7 +11,8 @@ export interface State { readonly result?: number | readonly (number | null)[] |
 
 export function followedOf() {
   const given = typeOf("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
-  const unlike = [...new Map(kinds.map(kind => [JSON.stringify(kind), kind])).values()];
+  const outputs = given && colored(given) ? kinds.filter(kind => kind.type !== "vector" || kind.length !== 3) : kinds;
+  const unlike = [...new Map(outputs.map(kind => [JSON.stringify(kind), kind])).values()];
   const result = kinds.some(({ type }) => type === "any") ? any() : oneOf(unlike) ?? number();
   return { result: output(result as Kind<number | Numbers>, "The value on its way to the one it follows.") };
 }
@@ -19,7 +20,7 @@ export function followedOf() {
 const colored = memo((type: Kind) => kindsOf(type).some(({ name }) => name === "color"));
 
 const still = { gap: 0, speed: 0 };
-const thick = ([r, g, b, alpha = 1]: Numbers) => [r * alpha, g * alpha, b * alpha, alpha];
+const thick = ([r, g, b, alpha]: Numbers) => [r * alpha, g * alpha, b * alpha, alpha];
 const between = (n: number, to: number) => Math.max(Math.min(0, to), Math.min(Math.max(1, to), n));
 
 function chased(last: Step | null, shift: number, target: number, move: Move) {
@@ -39,7 +40,7 @@ function chasedAll(last: { readonly gap: Numbers; readonly speed: Numbers } | nu
     over &&= !next.gap && !next.speed;
   }
   if (over || !isColor) return { gap, speed, value: over ? target : value };
-  const alpha = between(value[3], target[3] ?? 1);
+  const alpha = between(value[3], target[3]);
   return { gap, speed, value: target.map((n, k) => k > 2 ? alpha : between(alpha ? value[k] / alpha : n, n)) };
 }
 
@@ -49,16 +50,16 @@ export function follow(given: { readonly value: Followed | null } & Table<unknow
   const { value: aim } = given, { gap: gaps, speed: speeds, result: previous = null, target: prior } = last, held = dense(previous);
   if (aim === null) return { result: null, target: null };
   if (Object.values(given).includes(null)) return null;
-  const listed = Array.isArray(aim), type = listed && typeOf("value"), isColor = !!type && colored(type);
-  const target = isColor && listed && aim.length === 3 ? [...aim, 1] : parts(aim);
+  const listed = Array.isArray(aim), type = listed && typeOf("value"), color = type && colored(type) ? shades.from(aim) : null;
+  const target = color ?? parts(aim);
   const known = prior != null && gaps && speeds && Array.isArray(prior) === listed ? { gap: gaps, speed: speeds } : null, before = known ? parts(prior!) : target;
-  const { gap, speed, value } = chasedAll(known, before, target, isColor, move), result = listed ? value : value[0];
+  const { gap, speed, value } = chasedAll(known, before, target, !!color, move), result = listed ? value : value[0];
   const was = held !== null && Array.isArray(held) === listed ? parts(held) : null;
   const same = was !== null && value.length === was.length && value.every((n, k) => n === was[k]);
   const moving = !same || !known || target.some((n, k) => n !== before[k]);
   if (moving || value !== target) delta();
-  if (moving !== last.moving) traced(aim, result);
-  else if (moving) traced(aim, result, rate);
+  if (moving !== last.moving) traced(color ?? aim, result);
+  else if (moving) traced(color ?? aim, result, rate);
   else traced();
   return { result: same ? held : result, gap, speed, moving, target: listed ? target : aim };
 }
@@ -91,8 +92,9 @@ function ribbon(rows: readonly Row[]) {
 
 export function chase(target: Followed | null, last: Remembered) {
   const { now: time, span, points } = traceOf(last), type = typeOf("value");
-  const end: Row | null = target === null || last.result == null ? null : [now, parts(target), parts(last.result)];
-  const colors = end && type && colored(type) && Array.isArray(target), x = (at: number) => gp.round(Math.max(edge, now - (time - at) * (now - edge) / span));
+  const colors = type && last.result != null && colored(type) ? shades.from(target) : null;
+  const end: Row | null = target === null || last.result == null ? null : [now, colors ?? parts(target), parts(last.result)];
+  const x = (at: number) => gp.round(Math.max(edge, now - (time - at) * (now - edge) / span));
   const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span));
   const rows: Row[] = points.slice(first).map(([at, a, b]): Row => [x(at), parts(a as Followed), parts(b as Followed)]).filter(row => row[2].length === end?.[2].length);
   if (end) rows.push(end);

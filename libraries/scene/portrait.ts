@@ -42,6 +42,8 @@ function seen(thing: Solid, scale: number): Solid {
   return { ...rest, geometry: specks(recipe, box, least / scale) };
 }
 
+const solids = 100_000;
+export const onlyAsDots = ({ length }: { readonly length: number }) => length > solids;
 const thicknessOf = (thing: Solid) => "links" in thing ? linesOf(thing).thickness : "length" in thing && thing.length ? dotsOf(thing).thickness : 0;
 const closestTo = (things: readonly Solid[]) => calm * min(breadth, ...things.map(thicknessOf));
 

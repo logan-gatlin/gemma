@@ -39,7 +39,7 @@ export type Same<V> = { readonly [K in keyof V]: number };
 export type Vector2 = readonly [number, number];
 export type Vector3 = readonly [number, number, number];
 export type Vector4 = readonly [number, number, number, number];
-export type Color = readonly [number, number, number, number?];
+export type Color = readonly [number, number, number, number];
 type Row<N extends number, T extends readonly number[] = []> = T["length"] extends N ? T : Row<N, readonly [...T, number]>;
 export type Vector<N extends number> = number extends N ? readonly number[] : N extends N ? Row<N> : never;
 

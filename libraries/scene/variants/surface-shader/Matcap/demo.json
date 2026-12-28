@@ -59,7 +59,7 @@
       "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 48 }
     },
     "transform-3d": { "kind": "transform-3d", "settings": { "position": [-200, 0, 0] } },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -94,12 +94,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "matcap": {
       "kind": "surface-shader",

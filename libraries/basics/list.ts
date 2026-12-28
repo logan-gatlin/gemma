@@ -1,5 +1,5 @@
 import { any, array, choice, node, number, output, vector, type Kind, setting, input, optional, union, typeOf } from "@gemma/core";
-import { inWords } from "@gemma/core/internal.ts";
+import { inWords, received } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chip, common, jackets } from "./lists.ts";
 
@@ -43,7 +43,9 @@ export default node({
     return { value: output(value, "All items as one list, from top to bottom.", { label: kind }) };
   },
   execute({ in: wires, kind }) {
-    return kind === "Vector" && Object.values(wires).includes(null) ? null : { value: Object.values(wires).map(item => item ?? null) };
+    const value = Object.values(wires).map(item => item ?? null);
+    if (kind === "Vector") return value.includes(null) ? null : { value };
+    return { value: received("value", value) };
   },
   display({ in: wires, kind }) {
     const choice = field("kind", { label: "" });

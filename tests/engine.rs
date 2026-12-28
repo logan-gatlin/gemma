@@ -17,15 +17,15 @@ fn single(kind: &str) -> Graph {
 const BLEND: &str = "export default {
     inputs: { color: () => input(optional(color()), null), weights: array(number()) }, outputs: { mixed: color() },
     execute({ color: all }) {
-        return { mixed: [0, 1, 2].map(i => Object.values(all).reduce((sum, color) => sum + color[i], 0) / Object.values(all).length) };
+        return { mixed: [0, 1, 2, 3].map(i => Object.values(all).reduce((sum, color) => sum + color[i], 0) / Object.values(all).length) };
     },
 }";
 
 fn mixer() -> (Engine, Graph) {
     let graph = graph(json!({"nodes":{
         "blend":{"kind":"blend","inputs":{"color0":"warm.color","color1":"cool.color"}},
-        "warm":{"kind":"tint","settings":{"color":[1,0,0]}},
-        "cool":{"kind":"tint","settings":{"color":[0,0,1]}}
+        "warm":{"kind":"tint","settings":{"color":[1,0,0,1]}},
+        "cool":{"kind":"tint","settings":{"color":[0,0,1,1]}}
     }}));
     let mut engine = Engine::new().unwrap();
     engine.register_at("blend", BLEND, None).unwrap();
@@ -85,7 +85,7 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
     for (left, right, expected) in [
         (
             json!([1, 0, 0, 0]),
-            json!([0, 0, 1]),
+            json!([0, 0, 1, 1]),
             json!([0, 0, 1, 0.25]),
         ),
         (
@@ -99,8 +99,8 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
             json!([0.75, 0, 0.25, 0.5]),
         ),
         (
-            json!([1, 0, 0]),
-            json!([0, 0, 1]),
+            json!([1, 0, 0, 1]),
+            json!([0, 0, 1, 1]),
             json!([0.75, 0, 0.25, 1]),
         ),
     ] {
@@ -522,13 +522,13 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
     let config = Values::new();
     let mut inputs = Values::from([
         ("color0".into(), json!([0, 1, 0])),
-        ("color1".into(), json!([1, 1, 0])),
+        ("color1".into(), json!([1, 1, 0, 1])),
     ]);
     assert_eq!(
         engine.execute("blend", &config, &inputs).unwrap()["mixed"],
-        json!([0.5, 1, 0])
+        json!([0.5, 1, 0, 1])
     );
-    inputs.insert("color1".into(), json!([0, "wrong", 0]));
+    inputs.insert("color1".into(), json!([0, "wrong", 0, 1]));
     let error = engine
         .execute("blend", &config, &inputs)
         .unwrap_err()
@@ -574,10 +574,10 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
         .register(
             "ordered",
             r#"
-        const color = vector(3);
+        const ink = color();
         export default {
           settings: { z: setting(string(), "z"), a: setting(string(), "a") },
-          inputs: () => ({ second:color, first:color }),
+          inputs: () => ({ second:ink, first:ink }),
           outputs: () => ({order:string()}),
           execute:(given)=>({order:Object.keys(given).join(",")})
         }"#,
@@ -736,7 +736,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         "end":{"kind":"sink"},
         "r":{"kind":"repeat","inputs":{"list":"p.y"}},
         "p":{"kind":"pass"},
-        "c":{"kind":"tint","settings":{"color":[1,0,0]}}
+        "c":{"kind":"tint","settings":{"color":[1,0,0,1]}}
     }}));
     let open = engine.check(&g).unwrap();
     assert_eq!(open["p"].outputs["y"], Shape::Any);
@@ -751,7 +751,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         assert_eq!(plan.interfaces(), &checked);
         assert_eq!(
             plan.run().unwrap()["r"]["repeated"],
-            json!([[1, 0, 0], [1, 0, 0]])
+            json!([[1, 0, 0, 1], [1, 0, 0, 1]])
         );
     }
     g.nodes[1].config.insert("count".into(), json!(3));
@@ -1759,7 +1759,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
                 mixed: union(number(), string()), unknown: any(), small: struct({ n: number(), x: number() }),
                 large: struct({ n: union(number(), literal(null)), x: string(), size: number() }),
                 part: struct({ n: number(), x: number() }, "thing"), thing: struct({ n: union(string(), number()) }, "thing") },
-              execute: () => ({ n: 2, none: null, text: "hi", pick: "b", color: [1, 0, 0.5],
+              execute: () => ({ n: 2, none: null, text: "hi", pick: "b", color: [1, 0, 0.5, 1],
                 pair: [3, 4], maybe: "yes", mixed: 1, unknown: null,
                 small: { n: 1, x: 2 }, large: { n: null, x: "a", size: 3 }, part: { n: 1, x: 2 }, thing: { n: "a" } }),
             }"#
@@ -1798,19 +1798,17 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         wired(json!({"s":{"kind":"s"},"l":{"kind":"list"}}), wires)
     };
     let mut plan = engine.live(&Graph::default()).unwrap();
-    let colors = [3, 4].map(
-        |length| json!({"type":"vector","items":{"type":"number"},"length":length,"name":"color"}),
-    );
+    let color = json!({"type":"vector","items":{"type":"number"},"length":4,"name":"color"});
     for (ports, items, value) in [
         (
             &["color", "color"][..],
-            json!({"type":"union","union":colors}),
-            json!([[1, 0, 0.5], [1, 0, 0.5]]),
+            color.clone(),
+            json!([[1, 0, 0.5, 1], [1, 0, 0.5, 1]]),
         ),
         (
             &["color", "pair"],
-            json!({"type":"union","union":[colors[0], colors[1], {"type":"vector","items":{"type":"number"},"length":2}]}),
-            json!([[1, 0, 0.5], [3, 4]]),
+            json!({"type":"union","union":[color, {"type":"vector","items":{"type":"number"},"length":2}]}),
+            json!([[1, 0, 0.5, 1], [3, 4]]),
         ),
         (
             &["text", "pick", "maybe"],

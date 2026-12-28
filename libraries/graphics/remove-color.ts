@@ -105,7 +105,7 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to take the color out of."),
-    color: input(color(), [0, 0.7, 0.25], "The color that becomes clear."),
+    color: input(color(), [0, 0.7, 0.25, 1], "The color that becomes clear."),
     tolerance: input(number({ min: 0, max: 1, unit: "%" }), 0.25, "How different a color may be and still vanish, from 0 to 1."),
     softness: input(number({ min: 0, unit: "%" }), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
   },
@@ -135,7 +135,7 @@ export default node({
           for (let i = 0; i < 3; i++) sum[i] += data[at + i] * alpha;
           sum[3] += alpha;
         }
-        if (sum[3]) return [...sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000), ...(color?.slice(3) ?? [])];
+        if (sum[3]) return [...sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000), color ? color[3] : 1];
       } } });
     }).ports({ input: "image", output: "image" });
     const scope = canvas(chart.width, chart.height, p => {

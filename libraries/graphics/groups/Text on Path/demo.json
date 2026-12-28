@@ -100,12 +100,12 @@
     "ground": {
       "kind": "paint",
       "inputs": { "path": "round.path" },
-      "settings": { "fill0": [0.11, 0.294, 0.49], "thickness": 0 }
+      "settings": { "fill0": [0.11, 0.294, 0.49, 1], "thickness": 0 }
     },
     "tinted": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "text-on-path.Drawing" },
-      "settings": { "color": [1, 0.337, 0.22] }
+      "settings": { "color": [1, 0.337, 0.22, 1] }
     },
     "clock": { "kind": "@gemma/motion#clock" },
     "part": {

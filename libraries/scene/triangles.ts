@@ -82,7 +82,12 @@ export function triangles(count: number, given: { readonly [name in string]?: Li
     for (const column of Object.values(columns)) swap(column, column.length / count, i);
     for (let k = 3 * i; k < 3 * i + 9; k++) sides[k] = -sides[k];
   }
-  if (color?.length === 4 * count && color.every((n, i) => i % 4 < 3 || n >= 1)) columns.color = color.filter((_, i) => i % 4 < 3);
+  if (color?.length === 3 * count) {
+    const rgba = columns.color = new Float32Array(4 * count);
+    for (let i = 0, j = 0; i < color.length; i += 3, j += 4) {
+      rgba[j] = color[i], rgba[j + 1] = color[i + 1], rgba[j + 2] = color[i + 2], rgba[j + 3] = 1;
+    }
+  }
   columns.normal = finish(normal ?? (smooth && given.position.index ? smoothed(sides, given.position.index, groups) : sides.slice()), sides);
   const attributes = Object.fromEntries(Object.keys(columns).map(name => [name, types[name] ?? vector(columns[name].length / count)]));
   return fromRecord(mesh(attributes), { ...columns, box: boundsOf(position), closed: sealed(position) });

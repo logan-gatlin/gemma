@@ -26,7 +26,7 @@
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "position": "list.value", "text": "words.value" },
-      "settings": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95] }
+      "settings": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95, 1] }
     },
     "words": {
       "kind": "list",
@@ -67,7 +67,7 @@
         "size": 118,
         "weight": "Bold",
         "align": "Center",
-        "color": [1, 0.98, 0.95],
+        "color": [1, 0.98, 0.95, 1],
         "position": [0, -150]
       }
     },

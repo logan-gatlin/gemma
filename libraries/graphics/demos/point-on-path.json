@@ -47,7 +47,7 @@
       "inputs": { "path": "road.path" },
       "settings": {
         "thickness": 74,
-        "stroke": [0.067, 0.161, 0.282],
+        "stroke": [0.067, 0.161, 0.282, 1],
         "cap": "Round",
         "join": "Round"
       }
@@ -62,7 +62,7 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "road.path" },
-      "settings": { "thickness": 8, "stroke": [0.976, 0.925, 0.851], "dash": [36, 34] }
+      "settings": { "thickness": 8, "stroke": [0.976, 0.925, 0.851, 1], "dash": [36, 34] }
     },
     "point-on-path": {
       "kind": "point-on-path",

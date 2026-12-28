@@ -32,7 +32,7 @@
     "paint": {
       "kind": "paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+      "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "shape",
@@ -46,7 +46,7 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "shape-2.path" },
-      "settings": { "fill0": [1, 0.45, 0.35], "thickness": 0 }
+      "settings": { "fill0": [1, 0.45, 0.35, 1], "thickness": 0 }
     },
     "shape-2": {
       "kind": "shape",
@@ -60,7 +60,7 @@
     "paint-3": {
       "kind": "paint",
       "inputs": { "path": "shape-3.path" },
-      "settings": { "fill0": [0.45, 0.68, 0.95], "thickness": 0 }
+      "settings": { "fill0": [0.45, 0.68, 0.95, 1], "thickness": 0 }
     },
     "shape-3": {
       "kind": "shape",

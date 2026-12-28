@@ -73,7 +73,7 @@ const aimed = {
   rotation: input(number({ unit: "°" }), -20, "The compass direction the light comes from, in degrees."),
   tilt: input(number({ unit: "°" }), 50, "How high the light stands, in degrees; 90 is straight above."),
   intensity: input(number({ min: 0, unit: "%" }), 1, "How bright the light is, where 1 is normal."),
-  color: input(color(), [1, 1, 1], "The color of the light."),
+  color: input(color(), [1, 1, 1, 1], "The color of the light."),
   shadows: input(boolean({ names: ["No shadows", "Shadows"] }), true, "Whether things cast shadows in this light."),
   shadowDetail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the shadows are drawn; less is coarser and faster."),
 };

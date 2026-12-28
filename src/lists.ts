@@ -494,6 +494,21 @@ export default (weaver: Weaver) => {
     for (let i = 0; i < length; i++) for (let part = 0; part < size; part++) to[size * i + part] = from[(size + 1) * i + part];
     return new Packed([to], bareOf(size), length, list.holed);
   }
+  function opaque(list: Packed, sample: unknown) {
+    const { layout, length, holed } = list;
+    if (layout.cols || layout.loose || !sample || typeof sample !== "object") return;
+    const held = list.held.slice(), fields = layout.fields.map(([name, width], f): Field => {
+      const part = name === null ? sample : Reflect.get(sample, name);
+      if (width !== 3 || !Array.isArray(part) || part.length !== 4) return [name, width];
+      const from = numbersOf(held[f], 3), to = room(length, 4);
+      for (let i = 0, j = 0; i < length * 3; i += 3, j += 4) {
+        to[j] = from[i], to[j + 1] = from[i + 1], to[j + 2] = from[i + 2], to[j + 3] = none(from[i]) ? NaN : 1;
+      }
+      held[f] = to;
+      return [name, 4];
+    });
+    if (held.some((column, f) => column !== list.held[f])) return named(new Packed(held, layoutOf(fields), length, holed), extraOf(list));
+  }
   const blanks = new Map<number, readonly null[]>();
   function nulls(length: number) {
     let known = blanks.get(length);
@@ -535,7 +550,7 @@ export default (weaver: Weaver) => {
   }
 
   return {
-    LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
+    LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, opaque, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
     plain(data: Far) {
       token(data, 0);
       return new Packed([data], bareOf(0), data.length);

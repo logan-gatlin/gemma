@@ -1,6 +1,6 @@
-import { type Gappy, choice, input, node, number, output, type Pull, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
+import { dense, type Gappy, choice, input, node, number, output, type Pull, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { dense, filled, keysOf, memo } from "@gemma/core/internal.ts";
+import { filled, keysOf, memo } from "@gemma/core/internal.ts";
 import { around, blank, hairline, picture, plot, sheen, toneFor } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { assemble, pieces, silhouette, specimen, type Piece } from "./pieces.ts";

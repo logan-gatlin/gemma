@@ -1,22 +1,25 @@
 use super::details::Open;
 use super::*;
 use crate::editor::{stash::Saved, view::popup::Face};
-use gpui::{Entity, Focusable, ScrollHandle};
+use gpui::{Entity, Focusable};
 use gpui_component::input::InputState;
-use std::ops::Range;
 
 const WIDE: f32 = 1000.;
 const TALL: f32 = 640.;
 const LIST: f32 = 384.;
 const LINE: f32 = 46.;
 const HEAD: f32 = 30.;
+const PAD: f32 = 16.;
+const GAP: f32 = 10.;
 const LOOSE: &str = "Without category";
 const ABOUT: &str = "A channel carries a value to any number of receivers, without cables.";
 
 pub(in crate::editor::view) struct Channels {
     pub(super) target: Option<Target>,
     pub(super) search: Entity<InputState>,
-    scroll: ScrollHandle,
+    scroll: wall::Scroll,
+    room: f32,
+    offset: f32,
     pub(super) open: Open,
     pub(super) known: Known,
     press: Option<(String, Pos)>,
@@ -27,6 +30,7 @@ pub(super) struct Known {
     seen: (String, u64, usize),
     any: bool,
     rows: Vec<Row>,
+    tops: Vec<f32>,
     categories: Vec<String>,
 }
 
@@ -40,32 +44,60 @@ impl Channels {
         Some(&line.name)
     }
 
-    fn near(&self) -> (Range<usize>, f32, f32) {
-        let from = -f32::from(self.scroll.offset().y) - TALL / 2.;
-        let (mut near, mut top) = (0..0, 0.);
-        let (mut above, mut below) = (0., 0.);
-        for (at, row) in self.known.rows.iter().enumerate() {
-            let end = top + row.tall();
-            if end < from {
-                (near, above) = (at + 1..at + 1, end);
-            } else if top < from + 2. * TALL {
-                near.end = at + 1;
-            } else {
-                below += row.tall();
-            }
-            top = end;
-        }
-        (near, above, below)
+    fn height(view: gpui::Size<Pixels>) -> f32 {
+        f32::from(view.height - px(120.)).min(TALL)
     }
 
-    fn show(&self, row: usize) {
-        let rows = &self.known.rows;
-        let top: f32 = rows[..row].iter().map(Row::tall).sum();
-        let room = f32::from(self.scroll.bounds().size.height);
-        let offset = self.scroll.offset();
-        let least = top + rows[row].tall() - room;
-        let goal = (-f32::from(offset.y)).max(least).min(top);
-        self.scroll.set_offset(pos(f32::from(offset.x), -goal));
+    fn most(&self) -> f32 {
+        (self.known.tops.last().copied().unwrap_or_default() - self.room).max(0.)
+    }
+
+    fn offset_for(&self, row: usize) -> f32 {
+        let tops = &self.known.tops;
+        self.scroll
+            .end()
+            .max(tops[row + 1] - self.room)
+            .min(tops[row])
+    }
+
+    pub(super) fn turn(
+        &mut self,
+        known: Option<Known>,
+        window: &mut Window,
+        cx: &mut Context<Editor>,
+    ) {
+        let tall = Self::height(window.viewport_size());
+        self.room = (tall - 2. * PAD - GAP - palette::FIELD).max(0.);
+        if let Some(known) = known {
+            let searched = known.seen.0 != self.known.seen.0;
+            self.known = known;
+            if searched {
+                let selected = self.open.draft.name().and_then(|name| {
+                    self.known
+                        .rows
+                        .iter()
+                        .position(|row| row.channel().is_some_and(|line| line.name == name))
+                });
+                self.scroll
+                    .rest(selected.map_or(0., |row| self.offset_for(row)));
+            }
+        }
+        let now = Instant::now();
+        self.scroll.turn(self.most(), self.room, now);
+        self.offset = self.scroll.at(now);
+        if self.scroll.moving(now) {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+    }
+
+    fn visible(&self) -> (f32, &[Row]) {
+        let Known { rows, tops, .. } = &self.known;
+        if rows.is_empty() {
+            return (0., &[]);
+        }
+        let first = tops[1..].partition_point(|&end| end <= self.offset);
+        let last = tops[..rows.len()].partition_point(|&top| top < self.offset + self.room);
+        (tops[first] - self.offset, &rows[first..last])
     }
 
     fn now<'a>(&'a self, id: &'a str) -> &'a str {
@@ -133,7 +165,9 @@ impl Editor {
         let list = Channels {
             target,
             search,
-            scroll: ScrollHandle::new(),
+            scroll: wall::Scroll::new(),
+            room: 0.,
+            offset: 0.,
             open: Open::new(window, cx),
             known: Known::default(),
             press: None,
@@ -206,9 +240,8 @@ impl Editor {
         categories.dedup();
         let found = lines.into_iter().filter(|line| {
             let from = line.from.as_deref().unwrap_or_default();
-            let text = [&line.name, &line.about, &line.category, &line.word, from].join("\n");
-            let text = text.to_lowercase();
-            query.split_whitespace().all(|word| text.contains(word))
+            let names = [&line.name, &line.about, &line.category, &line.word, from];
+            crate::editor::projects::has_words(query, &names.map(str::to_lowercase))
         });
         let mut found: Vec<_> = found.collect();
         found.sort_by_cached_key(|line| {
@@ -225,7 +258,12 @@ impl Editor {
             }
             rows.push(Row::Channel(line));
         }
+        let mut tops = vec![0.];
+        for row in &rows {
+            tops.push(tops[tops.len() - 1] + row.tall());
+        }
         Some(Known {
+            tops,
             seen,
             any,
             rows,
@@ -237,8 +275,6 @@ impl Editor {
         let Some(list) = self.channels() else {
             return vec![];
         };
-        let from = -f32::from(list.scroll.offset().y);
-        let mut top = 0.;
         let mut seen: Vec<_> = list
             .open
             .draft
@@ -246,16 +282,12 @@ impl Editor {
             .map(str::to_owned)
             .into_iter()
             .collect();
-        for row in &list.known.rows {
-            let end = top + row.tall();
+        for row in list.visible().1 {
             if let Row::Channel(line) = row
-                && end > from
-                && top < from + TALL
                 && !seen.contains(&line.name)
             {
                 seen.push(line.name.clone());
             }
-            top = end;
         }
         seen
     }
@@ -353,7 +385,8 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(list) = self.channels() else {
+        let first = !self.held_key.repeats;
+        let Some(list) = self.channels_mut() else {
             return false;
         };
         if key == "escape" {
@@ -368,12 +401,12 @@ impl Editor {
         }
         let rows = list.known.rows.iter().enumerate();
         let lines: Vec<_> = rows
-            .filter_map(|(item, row)| Some((item, row.channel()?.name.clone())))
+            .filter_map(|(item, row)| Some((item, row.channel()?.name.as_str())))
             .collect();
         let open = list.open.draft.name();
-        let at = open.and_then(|open| lines.iter().position(|(_, name)| name == open));
+        let at = open.and_then(|open| lines.iter().position(|(_, name)| *name == open));
         match key {
-            "enter" | "return" if !self.held_key.repeats => {
+            "enter" | "return" if first => {
                 if let Some((_, name)) = lines.get(at.unwrap_or(0)) {
                     let name = list.now(name).to_owned();
                     self.take_channel(&name, window, cx);
@@ -386,9 +419,10 @@ impl Editor {
                     (Some(at), "down") => (at + 1) % lines.len(),
                     (Some(at), _) => (at + lines.len() - 1) % lines.len(),
                 };
-                let (item, name) = &lines[next];
-                list.show(*item);
-                self.open_channel(Some(name), cx);
+                let (item, name) = lines[next];
+                let name = name.to_owned();
+                list.scroll.go(list.offset_for(item), list.most());
+                self.open_channel(Some(&name), cx);
             }
             "enter" | "return" | "up" | "down" => {}
             _ => return false,
@@ -508,9 +542,8 @@ impl Editor {
         view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let (near, above, below) = list.near();
-        let blank = |tall: f32| div().flex_none().h(px(tall));
-        let rows = list.known.rows[near].iter().map(|line| match line {
+        let (top, rows) = list.visible();
+        let rows = rows.iter().map(|line| match line {
             Row::Channel(line) => self.line_row(line, list, cx),
             Row::Head(category) => {
                 let name = match category.is_empty() {
@@ -543,8 +576,8 @@ impl Editor {
                 .flex_none()
                 .w(px(LIST))
                 .h_full()
-                .p(px(16.))
-                .gap(px(10.))
+                .p(px(PAD))
+                .gap(px(GAP))
                 .child(row().flex_none().gap(px(8.)).child(field).child(new))
                 .children(none)
                 .child(
@@ -552,11 +585,16 @@ impl Editor {
                         .id("channels")
                         .flex_1()
                         .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&list.scroll)
-                        .child(blank(above))
-                        .children(rows)
-                        .child(blank(below)),
+                        .overflow_hidden()
+                        .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(list) = this.channels_mut() {
+                                list.scroll.wheel(e, list.most());
+                                cx.notify();
+                            }
+                        }))
+                        .child(column().absolute().top(px(top)).w_full().children(rows))
+                        .children(list.scroll.bar(list.most())),
                 );
             let line = div().flex_none().w(px(2.)).h_full().bg(rgb(CREASE));
             let right = self.channel_details(&list.open, &list.known.categories, cx);
@@ -567,7 +605,7 @@ impl Editor {
             middle.child(said(ABOUT)).child(new)
         };
         let wide = f32::from(view.width - px(80.)).min(WIDE);
-        let tall = f32::from(view.height - px(120.)).min(TALL);
+        let tall = Channels::height(view);
         slip()
             .w(px(wide))
             .h(px(tall))

@@ -75,17 +75,6 @@ export function wrapped(position: number | null, length: number | null, loop: bo
 
 export const keysOf = <T extends object>(table: T) => Object.keys(table) as (keyof T & string)[];
 
-type Dense<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly Dense<Exclude<Item, null>>[] : T : T extends Table<unknown> ? { [K in keyof T]: Dense<T[K]> } : T;
-const complete = new WeakSet<object>();
-export function dense<T>(value: T): Dense<T> {
-  if (value && typeof value === "object" && !complete.has(value) && !ArrayBuffer.isView(value)) {
-    if (Array.isArray(value) && value.includes(null)) throw "This list needs a value in every place";
-    for (const item of Array.isArray(value) ? value : Object.values(value)) dense(item);
-    if (Object.isFrozen(value)) complete.add(value);
-  }
-  return value as Dense<T>;
-}
-
 export function filled<T extends object, K extends keyof T = keyof T>(values: T, ...names: readonly K[]): values is Filled<T, K> {
   return !(names.length ? names.map(name => values[name]) : Object.values(values)).some(value => value === null);
 }
@@ -149,6 +138,7 @@ interface Tools {
   mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
   plot(): Curve | undefined;
   forward<T = unknown>(input: string): T;
+  received<T>(output: string, value: T): T;
   column(input: string, field: string, type: "number"): readonly (number | null)[] | null;
   column(input: string, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
@@ -182,6 +172,7 @@ const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Refle
 export const mediaIn = tool("mediaIn");
 const plot = tool("plot");
 export const forward = tool("forward");
+export const received = tool("received");
 export const column = tool("column");
 export const raw = tool("raw");
 export const nodeId = tool("nodeId");
@@ -469,6 +460,12 @@ export function readHex(text: string): Color {
 }
 
 export const shades = (() => {
+  function from(value: unknown): Color | null {
+    if (!Array.isArray(value) || value.length !== 3 && value.length !== 4) return null;
+    for (let i = 0; i < value.length; i++) if (!Number.isFinite(value[i])) return null;
+    return value.length === 3 ? [value[0], value[1], value[2], 1] : value as unknown as Color;
+  }
+
   function split([r, g, b]: Color): Shade {
     const value = Math.max(r, g, b), range = value - Math.min(r, g, b);
     if (!range) return { hue: 0, saturation: 0, value };
@@ -476,22 +473,22 @@ export const shades = (() => {
     return { hue: (sector + 6) % 6 / 6, saturation: range / value, value };
   }
 
-  function join({ hue, saturation, value }: Shade): [number, number, number] {
+  function join({ hue, saturation, value }: Shade, alpha = 1): Color {
     const turn = hue - Math.floor(hue);
     const channel = (offset: number) => {
       const k = (turn * 6 + offset) % 6;
       return value * (1 - saturation * Math.max(0, Math.min(1, k, 4 - k)));
     };
-    return [channel(5), channel(3), channel(1)];
+    return [channel(5), channel(3), channel(1), alpha];
   }
 
-  function read(text: string): Color {
+  function read(text: string, alpha = 1): Color {
     const digits = text.trim().replace(/^#/, "");
     if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(digits)) throw "Enter a color such as #F80 or #FF8800.";
     const size = digits.length < 6 ? 1 : 2, [r, g, b, a] = Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
-    return a === undefined ? [r, g, b] : [r, g, b, a];
+    return [r, g, b, a ?? alpha];
   }
-  return { split, join, read };
+  return { from, split, join, read };
 })();
 
 export const keyboard = (() => {

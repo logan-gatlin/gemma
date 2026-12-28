@@ -304,6 +304,10 @@ impl<'a> Step<'a> {
             }
             if declared[port].fits(&shapes[port]) {
                 unsure.push(port.clone());
+                declared[port].fill_colors(&mut shapes[port]);
+                if declared[port].sure_of(&shapes[port]) {
+                    continue;
+                }
             } else if !inferring {
                 return Err(GraphError::Mismatch {
                     from: from.clone(),

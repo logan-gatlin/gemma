@@ -1229,7 +1229,7 @@ mod tests {
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
-            json!([0.25, 0.0875, 0.0625])
+            json!([0.25, 0.0875, 0.0625, 1])
         );
 
         doc.connect(port("color-2", "color"), port("mix-3", "color"))
@@ -1369,7 +1369,7 @@ mod tests {
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()[&repeat]["repeated"],
-            json!([[1, 0.5, 0], [1, 0.5, 0]])
+            json!([[1, 0.5, 0, 1], [1, 0.5, 0, 1]])
         );
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
@@ -1607,7 +1607,7 @@ mod tests {
         doc.connect(port(&color, "color"), port(&mix, "color"))
             .unwrap();
         refresh(&mut doc);
-        assert_eq!(doc.live.results()[&mix]["mixed"], json!([1, 0.5, 0]));
+        assert_eq!(doc.live.results()[&mix]["mixed"], json!([1, 0.5, 0, 1]));
         doc.disconnect(&port(&mix, "color0"), true).unwrap();
         refresh(&mut doc);
         assert!(doc.live.results()[&mix]["mixed"].is_null());

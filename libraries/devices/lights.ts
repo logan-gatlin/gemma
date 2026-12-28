@@ -13,8 +13,9 @@ const isColored = () => {
 };
 const channelsOf = (levels: Levels, colored: boolean) => !colored ? levels.flat() : levels.flatMap(level => {
   if (typeof level === "number") return level;
-  const [red = 0, green = 0, blue = 0, opacity = 1] = level ?? [];
-  return [red, green, blue].map(light => (light ?? 0) * (opacity ?? 1));
+  if (!level) return [0, 0, 0];
+  const [red, green, blue, opacity] = level as Color;
+  return [red * opacity, green * opacity, blue * opacity];
 });
 
 function packets(levels: readonly number[], room: number, universe: number, sequence: number) {

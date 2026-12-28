@@ -1,6 +1,6 @@
-import { array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3 } from "@gemma/core";
+import { dense, array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { dense, memo, plural } from "@gemma/core/internal.ts";
+import { memo, plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { assemble, drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, dealt, drawingsIn, formsOf, geometryOf, holds, isDrawn, isMesh, piece, type Drawn, type Geometry, type Solid } from "./copies.ts";

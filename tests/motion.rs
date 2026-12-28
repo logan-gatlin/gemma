@@ -362,82 +362,38 @@ async fn a_falloff_without_a_needed_value_is_silent() {
 }
 
 #[tokio::test]
-async fn a_falloff_weighs_places_on_the_graphics_card_as_it_does_elsewhere() {
+async fn a_falloff_weighs_places_that_are_on_the_graphics_card() {
     if !graphics() {
         return;
     }
     let mut engine = library(&["falloff"]).await;
     let source = format!(
         r#"import {{ computeColumns, fromRecord }} from "{}/libraries/graphics/pass.ts";
-        const spread = (i, k) => 900 * ((i * [0.618034, 0.754878, 0.569840][k] + k / 3) % 1 - 0.5);
-        const copy = `@group(0) @binding(0) var<uniform> count: vec4f; @group(0) @binding(1) var<storage, read> given: array<f32>;
-            @group(0) @binding(2) var<storage, read_write> copied: array<f32>;
-            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{ if (id.x < u32(count.x)) {{ copied[id.x] = given[id.x]; }} }}`;
+        const code = `@group(0) @binding(1) var<storage, read_write> position: array<f32>;
+            @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) {{ position[id.x] = f32(id.x * 32u); }}`;
+        const kind = points({{ position: vector(3) }}, "place");
         export default {{
-            settings: {{ wide: setting(number(), 3) }},
-            outputs: ({{ wide }}) => ({{ ...Object.fromEntries(["near", "far"].map(name => [name, points({{ position: vector(wide) }}, "place")])), angles: array(number()) }}),
-            execute({{ wide }}) {{
-                const kind = points({{ position: vector(wide) }}, "place"), all = wide * 300;
-                const near = Float32Array.from({{ length: all }}, (_, i) => spread(Math.floor(i / wide), i % wide));
-                const {{ copied }} = computeColumns({{ code: copy, groups: Math.ceil(all / 64), numbers: Float32Array.of(all, 0, 0, 0), tables: [near], columns: {{ copied: all }} }});
-                return {{ near: fromRecord(kind, {{ length: 300, position: near }}), far: fromRecord(kind, {{ length: 300, position: copied }}), angles: Array.from({{ length: 300 }}, (_, i) => i) }};
-            }},
+            outputs: {{ places: kind, angles: array(number()) }},
+            execute: () => ({{ places: fromRecord(kind, {{ length: 3, ...computeColumns({{ code, groups: 1, columns: {{ position: 9 }} }}) }}), angles: [0, 0, 90] }}),
         }};"#,
         env!("CARGO_MANIFEST_DIR")
     );
     engine.register("places", source).await.unwrap();
     let limited = "export default { inputs: { list: input(array(number({ min: 0.125, max: 0.25 })), null) }, outputs: { list: array(number()) }, execute: ({ list }) => ({ list }) };";
     engine.register("limited", limited).await.unwrap();
-    let mut nodes =
-        json!({"places-2":{"kind":"places","settings":{"wide":2}},"places-3":{"kind":"places"}});
-    let mut names = vec![];
-    for wide in [2, 3] {
-        for shape in ["Line", "Circle"] {
-            for mode in ["Fill", "Edge"] {
-                for soft in [0, 130] {
-                    let mut settings = json!({"shape":shape,"mode":mode,"position":[20, -60, 35],"reach":170,"fadeWidth":soft});
-                    if shape == "Line" {
-                        settings["rotation"] = json!(35);
-                        settings["tilt"] = json!(20);
-                    }
-                    let name = format!("{shape} {mode} {soft} {wide}");
-                    for side in ["near", "far"] {
-                        nodes[format!("{side} {name}")] = json!({"kind":"falloff","settings":settings,"inputs":{"place":format!("places-{wide}.{side}")}});
-                    }
-                    names.push(name);
-                }
-            }
-        }
-    }
-    for side in ["near", "far"] {
-        nodes[format!("{side} many")] = json!({"kind":"falloff","settings":{"shape":"Line","fadeWidth":130},"inputs":{"place":format!("places-3.{side}"),"rotation":"places-3.angles"}});
-    }
-    names.push("many".into());
-    nodes["limited"] = json!({"kind":"limited","inputs":{"list":"far Circle Fill 130 3.weight"}});
-    let mut film = engine.compile(&graph(nodes)).unwrap();
-    let results = film.run().unwrap_or_else(|error| needs_graphics(error));
-    let held: Vec<f64> = serde_json::from_value(results["limited"]["list"].clone()).unwrap();
-    let given = results["far Circle Fill 130 3"]["weight"]
-        .as_array()
+    let mut film = engine
+        .compile(&graph(json!({
+            "places":{"kind":"places"},
+            "one":{"kind":"falloff","settings":{"shape":"Line","reach":0,"fadeWidth":192},"inputs":{"place":"places.places"}},
+            "many":{"kind":"falloff","settings":{"shape":"Line","reach":0,"fadeWidth":192},"inputs":{"place":"places.places","rotation":"places.angles"}},
+            "limited":{"kind":"limited","inputs":{"list":"one.weight"}}
+        })))
         .unwrap();
-    for (held, given) in held.iter().zip(given) {
-        assert_eq!(*held, given.as_f64().unwrap().clamp(0.125, 0.25));
-    }
-    let mut between = 0;
-    for name in names {
-        let weights = |side: &str| -> Vec<f64> {
-            serde_json::from_value(results[&format!("{side} {name}")]["weight"].clone()).unwrap()
-        };
-        let (near, far) = (weights("near"), weights("far"));
-        assert_eq!((near.len(), far.len()), (300, 300));
-        for (a, b) in near.iter().zip(&far) {
-            assert!((a - b).abs() < 2e-6, "{name}: {a} {b}");
-            assert!(name == "many" || *b == f64::from(*b as f32), "{name}");
-        }
-        assert!(near.contains(&1.) == (!name.contains("Edge")), "{name}");
-        between += near.iter().filter(|n| **n > 0. && **n < 1.).count();
-    }
-    assert!(between > 400);
+    let results = film.run().unwrap_or_else(|error| needs_graphics(error));
+    let gives = |node: &str, port: &str| json!(results[node][port]);
+    assert_eq!(gives("one", "weight"), json!([1, 0.5, 0]));
+    assert_eq!(gives("many", "weight"), json!([1, 0.5, 0]));
+    assert_eq!(gives("limited", "list"), json!([0.25, 0.25, 0.125]));
 }
 
 #[tokio::test]

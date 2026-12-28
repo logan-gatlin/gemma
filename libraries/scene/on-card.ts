@@ -1,4 +1,4 @@
-import type { Numbers, Vector3 } from "@gemma/core";
+import type { Numbers, Picture, Vector3 } from "@gemma/core";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 
 type Names = readonly string[];
@@ -37,8 +37,8 @@ export const steps = (names: Names, tables: Names, columns: Names, body: string,
 ${bindings(tables, columns)}
 ${also}
 ${each(body)}`;
-export const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>) => computeColumns({
-  code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns,
+export const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>, picture?: Picture) => computeColumns({
+  code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns, ...picture && { images: [picture], smooth: true },
 });
 
 const sizing = steps(["a", "b", "c"], ["scale"], ["sizes"], "  sizes[i] = sqrt(abs(scale[3u * i] * scale[3u * i + 1u]));");

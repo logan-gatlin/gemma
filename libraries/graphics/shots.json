@@ -136,7 +136,7 @@
       "paint": {
         "kind": "paint",
         "inputs": { "path": "shape.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape": {
         "kind": "shape",
@@ -156,7 +156,7 @@
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+        "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
       },
       "shape-2": { "kind": "shape", "settings": { "width": 1920, "height": 1080 } },
       "cel-3": {
@@ -167,7 +167,7 @@
       "paint-3": {
         "kind": "paint",
         "inputs": { "path": "shape-3.path" },
-        "settings": { "fill0": [0.9, 0.3, 0.3], "thickness": 0 }
+        "settings": { "fill0": [0.9, 0.3, 0.3, 1], "thickness": 0 }
       },
       "shape-3": {
         "kind": "shape",
@@ -181,7 +181,7 @@
       "paint-4": {
         "kind": "paint",
         "inputs": { "path": "shape-4.path" },
-        "settings": { "fill0": [0.2, 0.8, 0.5], "thickness": 0 }
+        "settings": { "fill0": [0.2, 0.8, 0.5, 1], "thickness": 0 }
       },
       "shape-4": {
         "kind": "shape",
@@ -195,7 +195,7 @@
       "paint-5": {
         "kind": "paint",
         "inputs": { "path": "shape-5.path" },
-        "settings": { "fill0": [0.4, 0.6, 1], "thickness": 0 }
+        "settings": { "fill0": [0.4, 0.6, 1, 1], "thickness": 0 }
       },
       "shape-5": {
         "kind": "shape",
@@ -356,7 +356,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1920, "height": 1080 } },
         "cel-2": {
@@ -367,7 +367,7 @@
         "paint-2": {
           "kind": "paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [1, 1, 1], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "shape",
@@ -740,7 +740,7 @@
     },
     "flat": {
       "inputs": { "path": "shape.path", "stroke": "stroke.color", "thickness": "thickness.value" },
-      "settings": { "fill0": [0.2, 0.55, 1] },
+      "settings": { "fill0": [0.2, 0.55, 1, 1] },
       "nodes": {
         "shape": { "kind": "shape", "settings": { "cornerRadius": 40 } },
         "stroke": {
@@ -782,9 +782,9 @@
     "wired": {
       "inputs": { "path": "shape.path", "linear": "line.value", "stops": "stops.value" },
       "settings": {
-        "fill0": [0.1, 0.05, 0.3],
-        "fill1": [0.85, 0.2, 0.35],
-        "fill2": [1, 0.6, 0.2]
+        "fill0": [0.1, 0.05, 0.3, 1],
+        "fill1": [0.85, 0.2, 0.35, 1],
+        "fill2": [1, 0.6, 0.2, 1]
       },
       "nodes": {
         "shape": { "kind": "shape", "settings": { "cornerRadius": 40 } },
@@ -800,7 +800,7 @@
     },
     "radial": {
       "inputs": { "path": "shape.path", "fill1": "color.color", "thickness": "thickness.value" },
-      "settings": { "fill0": [1, 1, 1], "gradient": "Radial", "radial": [-0.3, 0.35, 0.8, -0.5] },
+      "settings": { "fill0": [1, 1, 1, 1], "gradient": "Radial", "radial": [-0.3, 0.35, 0.8, -0.5] },
       "nodes": {
         "shape": {
           "kind": "shape",
@@ -827,7 +827,7 @@
         "dash": "list.value",
         "dashOffset": "dashOffset.value"
       },
-      "settings": { "fill0": [1, 0.4, 0.2], "cap": "Round", "square": 50 },
+      "settings": { "fill0": [1, 0.4, 0.2, 1], "cap": "Round", "square": 50 },
       "nodes": {
         "path": { "kind": "path" },
         "stroke": {
@@ -877,7 +877,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path", "thickness": "thickness.value" },
-          "settings": { "fill0": [0.1, 0.25, 0.45] }
+          "settings": { "fill0": [0.1, 0.25, 0.45, 1] }
         },
         "shape": {
           "kind": "shape",
@@ -887,7 +887,7 @@
         "paint-2": {
           "kind": "paint",
           "inputs": { "path": "shape-2.path", "thickness": "thickness-2.value" },
-          "settings": { "fill0": [1, 0.8, 0.3], "fill1": [1, 0.35, 0.3] }
+          "settings": { "fill0": [1, 0.8, 0.3, 1], "fill1": [1, 0.35, 0.3, 1] }
         },
         "shape-2": {
           "kind": "shape",
@@ -915,7 +915,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path", "thickness": "thickness.value" },
-          "settings": { "fill0": [0.3, 0.8, 0.5] }
+          "settings": { "fill0": [0.3, 0.8, 0.5, 1] }
         },
         "shape": {
           "kind": "shape",
@@ -940,13 +940,13 @@
         "paint-2": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+          "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "shape",
@@ -961,7 +961,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.2, 0.5, 0.75], "thickness": 0 }
+          "settings": { "fill0": [0.2, 0.5, 0.75, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "shape",
@@ -970,7 +970,7 @@
         "paint-2": {
           "kind": "paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.95, 0.45, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.45, 0.3, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "shape",
@@ -1121,7 +1121,7 @@
   "text-layout": {
     "title": {
       "inputs": { "text": "text.text" },
-      "settings": { "color": [0.1, 0.35, 0.85] },
+      "settings": { "color": [0.1, 0.35, 0.85, 1] },
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
@@ -1382,9 +1382,9 @@
         "kind": "paint",
         "inputs": { "path": "shape.path" },
         "settings": {
-          "fill0": [1, 0.85, 0.2],
-          "fill1": [0.9, 0.2, 0.45],
-          "fill2": [0.12, 0.2, 0.6],
+          "fill0": [1, 0.85, 0.2, 1],
+          "fill1": [0.9, 0.2, 0.45, 1],
+          "fill2": [0.12, 0.2, 0.6, 1],
           "thickness": 0
         }
       },
@@ -1454,9 +1454,9 @@
           "kind": "paint",
           "inputs": { "path": "shape-2.path" },
           "settings": {
-            "fill0": [1, 0.85, 0.2],
-            "fill1": [0.9, 0.2, 0.45],
-            "fill2": [0.12, 0.2, 0.6],
+            "fill0": [1, 0.85, 0.2, 1],
+            "fill1": [0.9, 0.2, 0.45, 1],
+            "fill2": [0.12, 0.2, 0.6, 1],
             "thickness": 0
           }
         },
@@ -1539,9 +1539,9 @@
         "kind": "paint",
         "inputs": { "path": "shape.path" },
         "settings": {
-          "fill0": [1, 0.85, 0.2],
-          "fill1": [0.9, 0.2, 0.45],
-          "fill2": [0.12, 0.2, 0.6],
+          "fill0": [1, 0.85, 0.2, 1],
+          "fill1": [0.9, 0.2, 0.45, 1],
+          "fill2": [0.12, 0.2, 0.6, 1],
           "thickness": 0
         }
       },
@@ -1999,9 +1999,9 @@
         "kind": "paint",
         "inputs": { "path": "shape.path" },
         "settings": {
-          "fill0": [1, 0.85, 0.2],
-          "fill1": [0.9, 0.2, 0.45],
-          "fill2": [0.12, 0.2, 0.6],
+          "fill0": [1, 0.85, 0.2, 1],
+          "fill1": [0.9, 0.2, 0.45, 1],
+          "fill2": [0.12, 0.2, 0.6, 1],
           "thickness": 0
         }
       },
@@ -2291,11 +2291,11 @@
     "teal": {
       "inputs": { "image": "hills.image" },
       "settings": {
-        "shadows": [0.35, 0.85, 1],
+        "shadows": [0.35, 0.85, 1, 1],
         "shadowsLevel": -0.24,
-        "middle": [1, 0.92, 0.8],
+        "middle": [1, 0.92, 0.8, 1],
         "middleLevel": 0.04,
-        "highlights": [1, 0.72, 0.4],
+        "highlights": [1, 0.72, 0.4, 1],
         "highlightsLevel": 0.06
       }
     },
@@ -2319,15 +2319,15 @@
         "middleLevel": { "kind": "@gemma/basics#number", "settings": { "value": -0.35 } }
       }
     },
-    "silent": { "settings": { "highlights": [1, 0.7, 0.5] } },
+    "silent": { "settings": { "highlights": [1, 0.7, 0.5, 1] } },
     "long": {
       "inputs": { "image": "hills.image" },
       "settings": {
         "shadowsLevel": -1,
         "middleLevel": 0.123456,
         "highlightsLevel": 1,
-        "shadows": [1, 0, 0],
-        "highlights": [0, 0, 1]
+        "shadows": [1, 0, 0, 1],
+        "highlights": [0, 0, 1, 1]
       }
     }
   },
@@ -2342,9 +2342,9 @@
         "kind": "paint",
         "inputs": { "path": "shape.path" },
         "settings": {
-          "fill0": [1, 0.85, 0.2],
-          "fill1": [0.9, 0.2, 0.45],
-          "fill2": [0.12, 0.2, 0.6],
+          "fill0": [1, 0.85, 0.2, 1],
+          "fill1": [0.9, 0.2, 0.45, 1],
+          "fill2": [0.12, 0.2, 0.6, 1],
           "thickness": 0
         }
       },
@@ -2374,10 +2374,10 @@
     "render": {
       "inputs": { "value": "ball.image" },
       "settings": {
-        "color0": [0.1, 0.05, 0.3],
-        "color1": [0.85, 0.2, 0.35],
-        "color2": [1, 0.6, 0.2],
-        "color3": [1, 0.97, 0.8],
+        "color0": [0.1, 0.05, 0.3, 1],
+        "color1": [0.85, 0.2, 0.35, 1],
+        "color2": [1, 0.6, 0.2, 1],
+        "color3": [1, 0.97, 0.8, 1],
         "handles": { "color1": 0.45, "color2": 0.75 }
       }
     },
@@ -2397,7 +2397,7 @@
     },
     "clear": {
       "inputs": { "value": "ball.image", "color0": "color.color" },
-      "settings": { "color1": [0.3, 0.8, 1] },
+      "settings": { "color1": [0.3, 0.8, 1, 1] },
       "nodes": {
         "color": {
           "kind": "color",
@@ -2411,13 +2411,13 @@
         }
       }
     },
-    "tint": { "inputs": { "value": "pentagon.image" }, "settings": { "color0": [0.3, 0.7, 0.6] } },
+    "tint": { "inputs": { "value": "pentagon.image" }, "settings": { "color0": [0.3, 0.7, 0.6, 1] } },
     "stops": {
       "inputs": { "value": "pentagon.image", "stops": "stops.value" },
       "settings": {
-        "color0": [0.1, 0.05, 0.3],
-        "color1": [0.85, 0.2, 0.35],
-        "color2": [1, 0.6, 0.2]
+        "color0": [0.1, 0.05, 0.3, 1],
+        "color1": [0.85, 0.2, 0.35, 1],
+        "color2": [1, 0.6, 0.2, 1]
       },
       "nodes": {
         "stops": {
@@ -2429,10 +2429,10 @@
     "number": {
       "inputs": { "value": "place.value" },
       "settings": {
-        "color0": [0.1, 0.05, 0.3],
-        "color1": [0.85, 0.2, 0.35],
-        "color2": [1, 0.6, 0.2],
-        "color3": [1, 0.97, 0.8],
+        "color0": [0.1, 0.05, 0.3, 1],
+        "color1": [0.85, 0.2, 0.35, 1],
+        "color2": [1, 0.6, 0.2, 1],
+        "color3": [1, 0.97, 0.8, 1],
         "handles": { "color1": 0.45, "color2": 0.75 }
       },
       "nodes": { "place": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } } }
@@ -2455,13 +2455,13 @@
       "paint": {
         "kind": "paint",
         "inputs": { "path": "shape.path" },
-        "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+        "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
       },
       "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -2520,13 +2520,13 @@
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape-3": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "paint-4": {
           "kind": "paint",
           "inputs": { "path": "shape-4.path" },
-          "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+          "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
         },
         "shape-4": {
           "kind": "shape",
@@ -2546,13 +2546,13 @@
       "paint": {
         "kind": "paint",
         "inputs": { "path": "shape.path" },
-        "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+        "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
       },
       "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -2573,7 +2573,7 @@
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -2591,7 +2591,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2608,7 +2608,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2625,7 +2625,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 900, "height": 1600 } }
       }
@@ -2637,13 +2637,13 @@
       "paint": {
         "kind": "paint",
         "inputs": { "path": "shape.path" },
-        "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+        "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
       },
       "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -2680,7 +2680,7 @@
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -2698,7 +2698,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2717,7 +2717,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2737,7 +2737,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2757,7 +2757,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2778,9 +2778,9 @@
           "kind": "paint",
           "inputs": { "path": "shape.path" },
           "settings": {
-            "fill0": [1, 0.85, 0.2],
-            "fill1": [0.9, 0.2, 0.45],
-            "fill2": [0.12, 0.2, 0.6],
+            "fill0": [1, 0.85, 0.2, 1],
+            "fill1": [0.9, 0.2, 0.45, 1],
+            "fill2": [0.12, 0.2, 0.6, 1],
             "thickness": 0
           }
         },
@@ -2814,7 +2814,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2833,7 +2833,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -2849,7 +2849,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "transform": {
@@ -2869,7 +2869,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "transform": { "kind": "@gemma/scene#transform", "inputs": { "rotation": "math.result" } },
@@ -2894,7 +2894,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3118,19 +3118,19 @@
   "gradient": {
     "sky": {
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
-        "color3": [1, 0.95, 0.75],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
+        "color3": [1, 0.95, 0.75, 1],
         "rotation": -90,
         "handles": { "color1": 0.4, "color2": 0.75 }
       }
     },
     "slanted": {
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
         "rotation": 30,
         "scale": 0.5,
         "position": [-200, 120]
@@ -3138,10 +3138,10 @@
     },
     "radial": {
       "settings": {
-        "color0": [1, 0.95, 0.75],
-        "color1": [1, 0.65, 0.3],
-        "color2": [0.75, 0.2, 0.45],
-        "color3": [0.07, 0.05, 0.25],
+        "color0": [1, 0.95, 0.75, 1],
+        "color1": [1, 0.65, 0.3, 1],
+        "color2": [0.75, 0.2, 0.45, 1],
+        "color3": [0.07, 0.05, 0.25, 1],
         "shape": "Radial",
         "position": [300, 100],
         "scale": 1.2
@@ -3149,10 +3149,10 @@
     },
     "angular": {
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
-        "color3": [1, 0.95, 0.75],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
+        "color3": [1, 0.95, 0.75, 1],
         "shape": "Angular",
         "rotation": 45,
         "handles": { "color1": 0.2 }
@@ -3160,24 +3160,24 @@
     },
     "corners": {
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
-        "color3": [1, 0.95, 0.75],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
+        "color3": [1, 0.95, 0.75, 1],
         "shape": "Corners"
       }
     },
     "two": {
-      "settings": { "color0": [0.75, 0.2, 0.45], "color1": [1, 0.65, 0.3], "shape": "Corners" }
+      "settings": { "color0": [0.75, 0.2, 0.45, 1], "color1": [1, 0.65, 0.3, 1], "shape": "Corners" }
     },
     "stripes": {
       "settings": {
-        "color0": [1, 1, 1],
-        "color1": [1, 1, 1],
-        "color2": [0.1, 0.3, 0.8],
-        "color3": [0.1, 0.3, 0.8],
-        "color4": [1, 0.8, 0.2],
-        "color5": [1, 0.8, 0.2],
+        "color0": [1, 1, 1, 1],
+        "color1": [1, 1, 1, 1],
+        "color2": [0.1, 0.3, 0.8, 1],
+        "color3": [0.1, 0.3, 0.8, 1],
+        "color4": [1, 0.8, 0.2, 1],
+        "color5": [1, 0.8, 0.2, 1],
         "rotation": 20,
         "handles": { "color1": 0.3, "color2": 0.3, "color3": 0.6, "color4": 0.6 }
       }
@@ -3187,7 +3187,7 @@
     },
     "wired": {
       "inputs": { "rotation": "rotation.value", "scale": "scale.value" },
-      "settings": { "color0": [0.07, 0.05, 0.25], "color1": [0.75, 0.2, 0.45] },
+      "settings": { "color0": [0.07, 0.05, 0.25, 1], "color1": [0.75, 0.2, 0.45, 1] },
       "nodes": {
         "rotation": { "kind": "@gemma/basics#number", "settings": { "value": 35 } },
         "scale": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } }
@@ -3196,9 +3196,9 @@
     "stops": {
       "inputs": { "stops": "stops.value" },
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
         "rotation": 30,
         "scale": 0.6
       },
@@ -3211,10 +3211,10 @@
     },
     "tall": {
       "settings": {
-        "color0": [0.07, 0.05, 0.25],
-        "color1": [0.75, 0.2, 0.45],
-        "color2": [1, 0.65, 0.3],
-        "color3": [1, 0.95, 0.75],
+        "color0": [0.07, 0.05, 0.25, 1],
+        "color1": [0.75, 0.2, 0.45, 1],
+        "color2": [1, 0.65, 0.3, 1],
+        "color3": [1, 0.95, 0.75, 1],
         "size": [600, 1600],
         "rotation": -90
       }
@@ -3229,7 +3229,7 @@
       "paint-2": {
         "kind": "paint",
         "inputs": { "path": "shape-2.path" },
-        "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+        "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
       },
       "shape-2": {
         "kind": "shape",
@@ -3254,7 +3254,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3271,7 +3271,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "shader": {
@@ -3295,7 +3295,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "cel": {
@@ -3306,7 +3306,7 @@
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [1, 1, 1], "fill1": [0, 0, 0], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "fill1": [0, 0, 0, 1], "thickness": 0 }
         },
         "shape-3": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3323,7 +3323,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "cel": {
@@ -3334,7 +3334,7 @@
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [1, 1, 1], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "shape",
@@ -3354,7 +3354,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "cel": {
@@ -3365,7 +3365,7 @@
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [1, 1, 1], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "thickness": 0 }
         },
         "shape-3": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3382,7 +3382,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "cel": {
@@ -3393,7 +3393,7 @@
         "paint-3": {
           "kind": "paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [1, 1, 1], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "thickness": 0 }
         },
         "shape-3": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3410,7 +3410,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3427,7 +3427,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "shader": {
@@ -3451,7 +3451,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3467,7 +3467,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "amount": { "kind": "@gemma/basics#number", "settings": { "value": 150 } }
@@ -3484,7 +3484,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [1, 0.3, 0.2], "thickness": 0 }
+          "settings": { "fill0": [1, 0.3, 0.2, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "shape",
@@ -3503,7 +3503,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3520,7 +3520,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } }
       }
@@ -3538,7 +3538,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "find-motion": { "kind": "find-motion", "inputs": { "image": "clouds.image" } },
@@ -3654,7 +3654,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0, 0, 0], "thickness": 0 }
+          "settings": { "fill0": [0, 0, 0, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 960, "height": 540 } }
       }
@@ -3680,7 +3680,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [1, 1, 1], "thickness": 0 }
+          "settings": { "fill0": [1, 1, 1, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 960, "height": 540 } }
       }
@@ -3697,7 +3697,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.2, 0.6, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.2, 0.6, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 960, "height": 540 } }
       }
@@ -3760,7 +3760,7 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.2, 0.6, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.2, 0.6, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 960, "height": 540 } }
       }
@@ -3795,7 +3795,7 @@
     },
     "screen": {
       "inputs": { "image": "actor.image" },
-      "settings": { "color": [0.12, 0.66, 0.25] },
+      "settings": { "color": [0.12, 0.66, 0.25, 1] },
       "nodes": {
         "actor": {
           "kind": "shader",
@@ -3808,7 +3808,7 @@
     },
     "loose": {
       "inputs": { "image": "actor.image" },
-      "settings": { "color": [0.12, 0.66, 0.25], "tolerance": 0.02, "softness": 0.9 },
+      "settings": { "color": [0.12, 0.66, 0.25, 1], "tolerance": 0.02, "softness": 0.9 },
       "nodes": {
         "actor": {
           "kind": "shader",
@@ -3821,7 +3821,7 @@
     },
     "blue": {
       "inputs": { "image": "shader.image" },
-      "settings": { "color": [0.15, 0.3, 0.75] },
+      "settings": { "color": [0.15, 0.3, 0.75, 1] },
       "nodes": {
         "shader": {
           "kind": "shader",
@@ -3834,7 +3834,7 @@
     },
     "white": {
       "inputs": { "image": "shader.image" },
-      "settings": { "color": [1, 1, 1], "tolerance": 0.12, "softness": 0.3 },
+      "settings": { "color": [1, 1, 1, 1], "tolerance": 0.12, "softness": 0.3 },
       "nodes": {
         "shader": {
           "kind": "shader",
@@ -3847,7 +3847,7 @@
     },
     "other": {
       "inputs": { "image": "actor.image" },
-      "settings": { "color": [0.75, 0.27, 0.24] },
+      "settings": { "color": [0.75, 0.27, 0.24, 1] },
       "nodes": {
         "actor": {
           "kind": "shader",
@@ -3860,7 +3860,7 @@
     },
     "hard": {
       "inputs": { "image": "sunset.image" },
-      "settings": { "color": [1, 0.8, 0.2], "tolerance": 0.1, "softness": 0 },
+      "settings": { "color": [1, 0.8, 0.2, 1], "tolerance": 0.1, "softness": 0 },
       "nodes": {
         "sunset": {
           "kind": "cel",
@@ -3870,13 +3870,13 @@
         "paint": {
           "kind": "paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "settings": { "width": 1600, "height": 900 } },
         "paint-2": {
           "kind": "paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [1, 0.8, 0.2], "thickness": 0 }
+          "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "shape",
@@ -3905,7 +3905,7 @@
     },
     "tall": {
       "inputs": { "image": "actor.image" },
-      "settings": { "color": [0.12, 0.66, 0.25] },
+      "settings": { "color": [0.12, 0.66, 0.25, 1] },
       "nodes": {
         "actor": {
           "kind": "shader",

@@ -49,12 +49,12 @@
         "rotation": -20,
         "tilt": 45,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

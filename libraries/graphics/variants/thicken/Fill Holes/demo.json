@@ -14,8 +14,8 @@
       "kind": "recolor",
       "inputs": { "value": "spots.image" },
       "settings": {
-        "color0": [0.067, 0.161, 0.282],
-        "color1": [1, 0.337, 0.22],
+        "color0": [0.067, 0.161, 0.282, 1],
+        "color1": [1, 0.337, 0.22, 1],
         "handles": { "color0": 0, "color1": 1 }
       }
     },
@@ -31,8 +31,8 @@
       "kind": "recolor",
       "inputs": { "value": "fill-holes.image" },
       "settings": {
-        "color0": [0.067, 0.161, 0.282],
-        "color1": [1, 0.337, 0.22],
+        "color0": [0.067, 0.161, 0.282, 1],
+        "color1": [1, 0.337, 0.22, 1],
         "handles": { "color0": 0, "color1": 1 }
       }
     },

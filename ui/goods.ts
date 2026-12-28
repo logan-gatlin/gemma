@@ -81,10 +81,10 @@ function goods() {
     };
 
     const swatch: Tools["swatch"] = (color, x, y, width, height, { opacity = 1, shadow } = {}) => {
-      const alpha = Math.max(0, Math.min(1, color[3] ?? 1));
+      const alpha = Math.max(0, Math.min(1, color[3]));
       if (shadow) draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(card, opacity), shadow });
       if (alpha < 1 && opacity === 1) draw.checks(x + 0.5, y + 0.5, width - 1, height - 1, 6);
-      draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(gp.hex(color.slice(0, 3) as Numbers), alpha * opacity) });
+      draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(gp.hex(color.slice(0, 3)), alpha * opacity) });
       draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: gp.fade("#ffffff", 0.45 * opacity), strokeWidth: 1 });
     };
 

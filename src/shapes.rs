@@ -29,6 +29,7 @@ pub enum Shape {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         length: Length,
     },
+    #[serde(alias = "color")]
     Vector {
         items: Box<Shape>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,7 +56,7 @@ pub enum Shape {
     Literal {
         literal: Literal,
     },
-    #[serde(alias = "color", alias = "choice")]
+    #[serde(alias = "choice")]
     Union {
         union: Vec<Shape>,
     },
@@ -141,6 +142,46 @@ impl Shape {
         self.matches(output, true, false)
     }
 
+    pub(crate) fn fill_colors(&self, given: &mut Shape) {
+        use Shape::*;
+        match (self, given) {
+            (_, Union { union }) => {
+                for part in union {
+                    self.fill_colors(part);
+                }
+            }
+            (Union { union }, actual) => {
+                if !self.sure_of(actual)
+                    && let Some(kind) = union.iter().find(|kind| kind.accepts(actual))
+                {
+                    kind.fill_colors(actual);
+                }
+            }
+            (Optional { optional }, Optional { optional: part }) => optional.fill_colors(part),
+            (Optional { optional }, part) => optional.fill_colors(part),
+            (Record { fields, .. }, Record { fields: parts, .. }) => {
+                for (key, want) in fields {
+                    if let Some(part) = parts.get_mut(key) {
+                        want.fill_colors(part);
+                    }
+                }
+            }
+            (
+                Array { items, .. } | Points { items, .. },
+                Array { items: part, .. } | Points { items: part, .. },
+            ) => items.fill_colors(part),
+            (
+                Vector {
+                    name: Some(name), ..
+                },
+                actual,
+            ) if name == "color" && matches!(actual.list(), Some((Some(3), _))) => {
+                *actual = self.clone();
+            }
+            _ => {}
+        }
+    }
+
     fn matches(&self, output: &Shape, port: bool, open: bool) -> bool {
         use Shape::*;
         match (self, output) {
@@ -200,7 +241,10 @@ impl Shape {
                 }),
             _ => match (self.list(), output.list()) {
                 (Some((length, items)), Some((produced, given))) => {
-                    holds(length, produced) && items.matches(given, port, open)
+                    let rgb = open
+                        && produced == Some(3)
+                        && matches!(self, Vector { name: Some(name), .. } if name == "color");
+                    (rgb || holds(length, produced)) && items.matches(given, port, open)
                 }
                 _ => self == output,
             },

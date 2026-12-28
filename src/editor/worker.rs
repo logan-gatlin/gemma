@@ -1897,6 +1897,7 @@ pub struct Worker {
     idle_frame: Option<FrameRequest>,
     pub library: Library,
     pub snapshot: Tracked<Snapshot>,
+    pub connection_edits: u64,
     pub previews: Previews,
     pub asked: Vec<gemma::Load>,
     lead: ahead::Lead,
@@ -2074,12 +2075,20 @@ impl Worker {
                 idle_frame: None,
                 library: Library::new(),
                 snapshot: Default::default(),
+                connection_edits: 0,
                 previews: Previews::default(),
                 asked: vec![],
                 lead: ahead::Lead::default(),
             },
             turn,
         )
+    }
+
+    fn replace_snapshot(&mut self, snapshot: Snapshot) -> bool {
+        let rewired = self.snapshot.graph.connections != snapshot.graph.connections;
+        self.connection_edits += u64::from(rewired);
+        *self.snapshot = snapshot;
+        rewired
     }
 
     pub fn sketch(&mut self, mut kinds: Kinds) -> Option<Layout> {
@@ -2090,7 +2099,7 @@ impl Worker {
             kinds.meet(&graph);
             let snapshot = Snapshot::sketch(graph, &kinds)?;
             self.previews.displays = kinds.faces(&snapshot.graph);
-            *self.snapshot = snapshot;
+            self.replace_snapshot(snapshot);
             Some(layout)
         });
         self.snapshot.project = kinds.project;
@@ -3066,7 +3075,7 @@ impl Worker {
                 ..
             } => {
                 self.sketched = false;
-                *self.snapshot = snapshot;
+                self.replace_snapshot(snapshot);
                 self.listen(interrupt);
                 let cards = self.cards.take();
                 if let Some(controls) = controls {
@@ -3135,10 +3144,6 @@ impl Worker {
                 } else if library.is_some() && self.workspace_error.is_some() {
                     self.restore = true;
                 }
-                let touched = (setting
-                    && !checked.is_empty()
-                    && snapshot.graph.connections == self.snapshot.graph.connections)
-                    .then(|| checked.into_iter().collect());
                 let replaced = replacement.is_some();
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
@@ -3176,7 +3181,9 @@ impl Worker {
                         .iter()
                         .map(|n| &n.kind)
                         .eq(snapshot.graph.nodes.iter().map(|n| &n.kind));
-                *self.snapshot = snapshot;
+                let rewired = self.replace_snapshot(snapshot);
+                let touched = (setting && !checked.is_empty() && !rewired)
+                    .then(|| checked.into_iter().collect());
                 self.reconcile_config();
                 self.idle_frame = None;
                 if restored {
@@ -3257,7 +3264,7 @@ impl Worker {
             }
             Reply::Failed(error) => {
                 if std::mem::take(&mut self.sketched) {
-                    *self.snapshot = Snapshot::default();
+                    self.replace_snapshot(Snapshot::default());
                     self.previews = Previews::default();
                 }
                 self.state = State::Stopped;
@@ -4671,8 +4678,8 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let wires = worker.snapshot.graph.connections.clone();
         for (wire, value) in [
-            (Some(wires[0].clone()), Some("1, 0.35, 0.25")),
-            (Some(wires[1].clone()), Some("0.2, 0.6, 1")),
+            (Some(wires[0].clone()), Some("1, 0.35, 0.25, 1")),
+            (Some(wires[1].clone()), Some("0.2, 0.6, 1, 1")),
             (None, None),
         ] {
             loop {
@@ -4875,7 +4882,7 @@ mod tests {
         let source = fs::read_to_string(&color).unwrap();
         let lit = source.replace(
             r##"accent: "#ff927d","##,
-            "execute: () => ({color:[globalThis.patched ? 1 : 0,1,1]}),",
+            "execute: () => ({color:[globalThis.patched ? 1 : 0,1,1,1]}),",
         );
         fs::write(&color, lit).unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
@@ -4902,7 +4909,7 @@ mod tests {
         let source = fs::read_to_string(&color).unwrap();
         let green = source.replace(
             r##"accent: "#ff927d","##,
-            "execute: () => ({color:[0,1,0]}),",
+            "execute: () => ({color:[0,1,0,1]}),",
         );
         assert_ne!(green, source);
         let new = library.join("new.js");
@@ -4959,7 +4966,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let added = worker.snapshot.graph.nodes.last().unwrap().id.clone();
 
-        fs::write(&color, green.replace("[0,1,0]", "[0,0,1]")).unwrap();
+        fs::write(&color, green.replace("[0,1,0,1]", "[0,0,1,1]")).unwrap();
         fs::write(&new, "export default {name:'Renamed'}").unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             named(worker, "Renamed") && mixed(worker).unwrap()[2] == 255

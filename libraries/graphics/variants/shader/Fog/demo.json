@@ -31,10 +31,10 @@
       "kind": "shader",
       "inputs": { "depthMap": "scene.depthMap", "image": "scene.image" },
       "settings": {
-        "source": "name Fog;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map from Render, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}",
+        "source": "name Fog;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}",
         "start": 700,
         "end": 2600,
-        "fog": [0.976, 0.925, 0.851]
+        "fog": [0.976, 0.925, 0.851, 1]
       }
     },
     "scene": {
@@ -95,7 +95,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -126,7 +126,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [222.3799241076859, 150, 420] }
     },
-    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -157,7 +157,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [-228.59667249628924, 150, 315] }
     },
-    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -188,7 +188,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [488.190921738209, 150, 210] }
     },
-    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-5": {
       "kind": "@gemma/scene#object",
       "inputs": {

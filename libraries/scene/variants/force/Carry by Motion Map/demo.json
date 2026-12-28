@@ -67,7 +67,7 @@
       "kind": "object",
       "inputs": { "geometry": "trail.lines", "material": "material.material" }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "surface-shader": {
       "kind": "surface-shader",
       "settings": {

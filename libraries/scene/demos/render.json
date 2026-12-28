@@ -76,7 +76,7 @@
       "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 64 }
     },
     "transform-3d": { "kind": "transform-3d", "settings": { "position": [-290, 165, -60] } },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -90,7 +90,7 @@
       "settings": { "shape": "Sphere", "width": 250, "height": 250, "depth": 250, "divisions": 48 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [30, 125, 60] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -107,7 +107,7 @@
       "kind": "transform-3d",
       "settings": { "position": [310, 95, -40], "rotation": [0, 35, 0] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -124,7 +124,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material-4": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material-4": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -136,12 +136,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

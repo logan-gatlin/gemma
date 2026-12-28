@@ -3,6 +3,7 @@ import { light } from "@gemma/core/internal.ts";
 import { columnOf } from "./internal.ts";
 import { corner } from "./corner.ts";
 import { foresee } from "./foresee.ts";
+import { meshJob } from "./mesh-job.ts";
 import type { Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
@@ -140,6 +141,9 @@ export function fits(...lengths: readonly number[]) {
   if (!kind) throw card.trouble("late");
   return kind > 0 && Math.max(...sizes) <= Atomics.load(signals, LONGEST) * MB && sizes.reduce((sum, size) => sum + size) <= capacity();
 }
+const crowd = 10_000;
+export const suits = (count: number, given: readonly (Float64Array | Column)[], ...made: readonly number[]) =>
+  (count >= crowd || given.some(isColumn)) && fits(count, ...given.map(({ length }) => length), ...made);
 export const widest = () => opened(SIDE) || most;
 export const ownTextures = () => ({ most: opened(OWN) || Infinity, shared: Atomics.load(signals, SHARED) > 0 });
 export async function awake() {
@@ -694,7 +698,7 @@ function programOf(job: Plan, images: number) {
   return program;
 }
 
-const idOf = (data: Data) => columnFor(data).id, idFor = (data: Data | null | undefined) => data ? idOf(data) : null;
+const idOf = (data: Data) => columnFor(data).id;
 type Bare<J> = J extends { readonly program: number } ? Omit<J, "program"> : never;
 function recipeOf(job: Bare<Task>, images: Recipe["images"], tables: readonly Data[]): Recipe {
   const program = programOf(job, images.length), slots = Atomics.load(signals, SHARED), many = images.length + tables.length + ("buffers" in job ? job.buffers?.length ?? 0 : 0);
@@ -750,12 +754,9 @@ export function compute<const T extends Table<Stored>>({ width, height, code, bu
 interface Drawing<T> extends Size, Omit<Meshing<Data>, "own"> {
   readonly targets: T; readonly images?: readonly (Picture | Inner | null)[]; readonly own?: Meshing<Data>["own"]; readonly past?: Inner;
 }
-export function draw<const T extends Table<Stored>>({ width, height, targets, images = [], tables, parts, own = [], past, ...job }: Drawing<T>) {
-  const columns = [...parts.flatMap(part => [...part.columns, ...part.levels?.map(({ index }) => index) ?? [], part.spots, part.args, ...part.wires ?? []]).filter(data => !!data), ...own.flatMap(({ lists }) => lists)];
-  const made = outputs(width, height, {
-    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idFor), levels: part.levels?.map(({ index, count }) => ({ index: idOf(index), count })), spots: idFor(part.spots), args: idFor(part.args), wires: part.wires?.map(idFor) })),
-    own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
-  }, images, [...new Set([...tables, ...columns])], targets);
+export function draw<const T extends Table<Stored>>({ width, height, targets, images = [], own = [], past, ...drawing }: Drawing<T>) {
+  const { job, inputs } = meshJob({ ...drawing, own }, idOf);
+  const made = outputs(width, height, job, images, inputs, targets);
   const old = past && pictureOf(past).recipe, [now] = Object.values<Picture | Inner>(made).map(handle => pictureOf(handle).recipe);
   if (old) old.past = null;
   if (past && now) now.past = past;

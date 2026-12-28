@@ -35,7 +35,7 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "at": [-1220, 120],
-      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 },
+      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 },
       "inputs": { "path": "disc.path" }
     },
     "disc": { "kind": "@gemma/graphics#shape", "at": [-1720, 120], "settings": { "shape": "Ellipse", "width": 500, "height": 500 } }

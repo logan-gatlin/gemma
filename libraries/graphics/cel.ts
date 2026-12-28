@@ -1,5 +1,5 @@
-import { array, gp, input, node, optional, output, texture } from "@gemma/core";
-import { dense, plural } from "@gemma/core/internal.ts";
+import { dense, array, gp, input, node, optional, output, texture } from "@gemma/core";
+import { plural } from "@gemma/core/internal.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { picture, plot } from "./board.ts";
 import { drawing, stacked } from "./drawing.ts";

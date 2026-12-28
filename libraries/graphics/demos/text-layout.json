@@ -26,22 +26,22 @@
     "pose": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pose-2.items", "strength": "list-5.value" },
-      "settings": { "color": [1, 0.773, 0.18] }
+      "settings": { "color": [1, 0.773, 0.18, 1] }
     },
     "pose-2": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pose-3.items", "strength": "list-4.value" },
-      "settings": { "color": [0.247, 0.447, 0.706] }
+      "settings": { "color": [0.247, 0.447, 0.706, 1] }
     },
     "pose-3": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pose-4.items", "strength": "list-3.value" },
-      "settings": { "color": [1, 0.337, 0.22] }
+      "settings": { "color": [1, 0.337, 0.22, 1] }
     },
     "pose-4": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pose-5.items", "strength": "list-2.value" },
-      "settings": { "color": [0.067, 0.161, 0.282] }
+      "settings": { "color": [0.067, 0.161, 0.282, 1] }
     },
     "pose-5": {
       "kind": "@gemma/scene#pose",
@@ -51,7 +51,7 @@
     "text-layout": {
       "kind": "text-layout",
       "inputs": { "text": "text.text" },
-      "settings": { "size": 330, "weight": "Bold", "color": [0.976, 0.925, 0.851] }
+      "settings": { "size": 330, "weight": "Bold", "color": [0.976, 0.925, 0.851, 1] }
     },
     "text": { "kind": "@gemma/basics#text", "settings": { "text": "Hello" } },
     "list": {

@@ -1,5 +1,5 @@
-import { choice, color, gp, input, node, number, output, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { dense, filled, keysOf } from "@gemma/core/internal.ts";
+import { dense, choice, color, gp, input, node, number, output, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
+import { filled, keysOf } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
 import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareRule, toneFor, view } from "./board.ts";
 import { boxOf, drawing, drawings } from "./drawing.ts";
@@ -57,7 +57,7 @@ export default node({
     size: input(number({ min: 0, step: 10 }), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
     tracking: input(number({ step: 10 }), 0, "How much room is added between letters, in thousandths of their size."),
-    color: input(color(), [0, 0, 0], "The color of the letters."),
+    color: input(color(), [0, 0, 0, 1], "The color of the letters."),
   },
   outputs: {
     drawing: output(drawing(), "The finished text."),

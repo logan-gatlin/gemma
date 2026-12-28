@@ -1,4 +1,4 @@
-import { any, array, color, input, number, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { any, array, color, input, number, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, mustMatch } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 
@@ -8,13 +8,12 @@ const { abs, hypot, max } = Math;
 
 type Colors = readonly (Color | null | undefined)[];
 
-export const rgbaColor = color().union?.[1] as Kind<Vector4>;
+export const rgba = (color: Color): Color => color[3] < 0 || color[3] > 1 ? [color[0], color[1], color[2], clamp(color[3])] : color;
+export const opaque = ([r, g, b]: Color): Color => [r, g, b, 1];
 
-export const rgba = ([r, g, b, a = 1]: Color): Vector4 => [r, g, b, clamp(a)];
-
-const tints: readonly Vector3[] = [[1, 0.62, 0.42], [0.42, 1, 0.62], [0.62, 0.42, 1]];
+const tints: readonly Color[] = [[1, 0.62, 0.42, 1], [0.42, 1, 0.62, 1], [0.62, 0.42, 1, 1]];
 export const tint = (i: number) => tints[i % 3];
-export const fresh = (i: number): Vector3 => i > 1 ? tint(i) : [i, i, i];
+export const fresh = (i: number): Color => i > 1 ? tint(i) : [i, i, i, 1];
 
 export function places(stops: Held, names: readonly string[], { ends = false }: { readonly ends?: boolean } = {}) {
   const last = names.length - 1;
@@ -78,7 +77,7 @@ export const finer = (stops: readonly Stop[]): Stop[] => stops.flatMap((stop, i)
 });
 
 export function band(p: Pen, { colors, stops }: NonNullable<ReturnType<typeof ramp>>, left: number, top: number, width: number, height: number) {
-  p.show([0, 0, 0, 0], left - 1, top - 1, width + 2, height + 2, { type: rgbaColor });
+  p.show([0, 0, 0, 0], left - 1, top - 1, width + 2, height + 2, { type: color() });
   const steps = finer([[0, ...colors[0]], ...colors.map((color, i): Stop => [stops[i], ...color]), [1, ...colors[colors.length - 1]]]);
   steps.slice(1).forEach(([to, ...next], i) => {
     const [from, ...last] = steps[i];

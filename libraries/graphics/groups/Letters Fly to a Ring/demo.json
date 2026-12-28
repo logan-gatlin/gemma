@@ -88,7 +88,7 @@
     "tinted": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "letters-fly-to-a-ring.Drawing" },
-      "settings": { "color": [0.976, 0.925, 0.851] }
+      "settings": { "color": [0.976, 0.925, 0.851, 1] }
     }
   }
 }

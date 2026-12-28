@@ -14,8 +14,8 @@
       "kind": "recolor",
       "inputs": { "value": "spots.image" },
       "settings": {
-        "color0": [0.11, 0.294, 0.49],
-        "color1": [0.976, 0.925, 0.851],
+        "color0": [0.11, 0.294, 0.49, 1],
+        "color1": [0.976, 0.925, 0.851, 1],
         "handles": { "color0": 0, "color1": 1 }
       }
     },
@@ -31,8 +31,8 @@
       "kind": "recolor",
       "inputs": { "value": "remove-specks.image" },
       "settings": {
-        "color0": [0.11, 0.294, 0.49],
-        "color1": [0.976, 0.925, 0.851],
+        "color0": [0.11, 0.294, 0.49, 1],
+        "color1": [0.976, 0.925, 0.851, 1],
         "handles": { "color0": 0, "color1": 1 }
       }
     },

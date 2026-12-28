@@ -1,4 +1,5 @@
 import { any, array, input, node, number, output, read, setting, string, typeOf, union } from "@gemma/core";
+import { received } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { script, valueOf } from "./spoken.ts";
 
@@ -12,7 +13,7 @@ export default node({
   settings: { name: setting(string(), "value") },
   inputs: { otherwise: input(union(any(), array(any())), 0, "What comes out until the page sets a value of the same kind.") },
   outputs: () => ({ value: output(typeOf("otherwise") ?? number(), "The value that the page set last.") }),
-  execute: ({ otherwise, name }) => ({ value: name && name.trim() ? read(valueOf(name)) ?? otherwise : otherwise }),
+  execute: ({ otherwise, name }) => ({ value: name && name.trim() ? received("value", read(valueOf(name))) ?? otherwise : otherwise }),
   display({ name }, { value }) {
     return plate(script(value, name, "in"), field("name"), field("otherwise"));
   },

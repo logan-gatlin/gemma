@@ -164,18 +164,11 @@ impl Editor {
         let Some((laid, Some(card))) = self.unshot.take_if(|(_, card)| card.is_some()) else {
             return;
         };
-        let begun = match laid {
-            Laid::Picture(errand) => {
-                self.begin_order(errand, sheet(&card), window, cx);
-                self.file_bar.read(cx).flow.errand() == Some(errand)
-            }
-            Laid::Sound => {
-                let at = self.place.unwrap_or(self.pointer);
-                self.name_length(card, at, window, cx);
-                self.names_length()
-            }
-        };
-        if begun {
+        match laid {
+            Laid::Picture(errand) => self.begin_order(errand, sheet(&card), window, cx),
+            Laid::Sound => self.begin_take(card, self.place.unwrap_or(self.pointer), window, cx),
+        }
+        if self.file_bar.read(cx).filing() {
             self.wanted = Some(Inserted {
                 laid: self.history.last(),
             });
@@ -183,7 +176,7 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn take_back_card(&mut self, cx: &mut Context<Self>) {
-        if self.file_bar.read(cx).flow.errand().is_some() || self.names_length() {
+        if self.file_bar.read(cx).filing() {
             return;
         }
         let laid = self.wanted.take().and_then(|order| order.laid);

@@ -1,5 +1,5 @@
 import { any, array, node, output, type Kind, input, optional, typeOf } from "@gemma/core";
-import { inWords, isList, itemOf, lengthOf } from "@gemma/core/internal.ts";
+import { inWords, isList, itemOf, lengthOf, received } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { chip, chipWidth, common, jackets } from "./lists.ts";
 
@@ -46,7 +46,7 @@ export default node({
   },
   execute(given) {
     const types = rows(), lists = Object.values(given.list).map((list, i) => laid(list, types[i])).filter(list => list !== null);
-    return lists.length ? { chain: lists.flat() } : null;
+    return lists.length ? { chain: received("chain", lists.flat()) } : null;
   },
   display({ list }) {
     const types = rows(), inputs = Object.entries(list).map(([input, items], i) => {

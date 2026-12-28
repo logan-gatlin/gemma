@@ -43,7 +43,7 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.992, 0.957], "thickness": 0 }
+      "settings": { "fill0": [1, 0.992, 0.957, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
@@ -52,7 +52,7 @@
     "paint-2": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-2.path" },
-      "settings": { "fill0": [0.565, 0.718, 0.878], "thickness": 0 }
+      "settings": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
     },
     "shape-2": {
       "kind": "@gemma/graphics#shape",
@@ -61,7 +61,7 @@
     "paint-3": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-3.path" },
-      "settings": { "fill0": [0.565, 0.718, 0.878], "thickness": 0 }
+      "settings": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
     },
     "shape-3": {
       "kind": "@gemma/graphics#shape",
@@ -70,7 +70,7 @@
     "paint-4": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-4.path" },
-      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-4": {
       "kind": "@gemma/graphics#shape",
@@ -85,7 +85,7 @@
     "paint-5": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-5.path" },
-      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+      "settings": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
     },
     "shape-5": {
       "kind": "@gemma/graphics#shape",
@@ -100,7 +100,7 @@
     "paint-6": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-6.path" },
-      "settings": { "fill0": [0.067, 0.161, 0.282], "thickness": 0 }
+      "settings": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
     },
     "shape-6": {
       "kind": "@gemma/graphics#shape",
@@ -117,7 +117,7 @@
     "paint-7": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape-7.path" },
-      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-7": {
       "kind": "@gemma/graphics#shape",

@@ -1,5 +1,5 @@
 import type { Mesh, Points, Table } from "@gemma/core";
-import { atMost, memo } from "@gemma/core/internal.ts";
+import { atMost, memo, rangeOf } from "@gemma/core/internal.ts";
 import { about, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { lookup, sorted, sortings } from "./near.ts";
@@ -67,6 +67,7 @@ function boxed(column: Column, wide: number, code: string) {
   return points;
 }
 export const boxAround = memo((position: Column) => boxed(position, 3, fromPoints)), rangeIn = memo((sizes: Column) => boxed(sizes, 1, fromSizes)), boxOver = (boxes: Column) => boxed(boxes, 6, fromBoxes);
+export const spread = (shares: number | Float64Array | Column) => rangeOf(typeof shares === "number" ? [shares] : isColumn(shares) ? shares.range ?? rangeIn(shares).read() : shares);
 
 const sharing = `${settings(["count", "cells"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;

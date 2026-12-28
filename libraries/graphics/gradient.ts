@@ -6,7 +6,7 @@ import { grip, guide } from "./ring.ts";
 import { isPicture } from "./pass.ts";
 import { foreseePass, pass, type Inputs } from "./shading.ts";
 import { extent, pixels, sizePort } from "./size.ts";
-import { fresh, grabbed, handlesSetting, ink, inked, ramp, ramped, stopsPort } from "./stops.ts";
+import { fresh, grabbed, handlesSetting, ink, inked, ramp, ramped, opaque, stopsPort } from "./stops.ts";
 
 type Shape = typeof shapes[number];
 const { abs, atan2, cos, max, min, PI, round, sin } = Math, { minus, plus, times } = vectors, degrees = 180 / PI;
@@ -124,9 +124,9 @@ export default node({
           ...(inner || stops.slice(1, last).some(at => at === stops[i] || angular && at === 1)) && { handles: pull => change(pull).handles },
         };
         p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag, id: used[i] }));
-        if (!given.stops) p.circle(...place, inner ? 4.5 : 5.5, { fill: colors[i].slice(0, 3), stroke: "bright", width: 0.8 });
+        if (!given.stops) p.circle(...place, inner ? 4.5 : 5.5, { fill: opaque(colors[i]), stroke: "bright", width: 0.8 });
       }
-      if (given.stops) shade.stops.forEach((t, i) => p.circle(...gp.within(spotAt(t), face, 12), 5, { fill: colors[i].slice(0, 3), stroke: "cable", width: 2 }));
+      if (given.stops) shade.stops.forEach((t, i) => p.circle(...gp.within(spotAt(t), face, 12), 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));
     });
     return plate(panel.ports({ input: plain ? undefined : "stops", output: "image" }), field("color"), field("shape", { label: "" }),
       !plain && field("position", { step: 1 }), !plain && !radial && field("rotation", { step: 1 }), !plain && !angular && field("scale"),

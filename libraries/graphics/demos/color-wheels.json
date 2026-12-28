@@ -14,8 +14,8 @@
       "kind": "color-wheels",
       "inputs": { "image": "landscape.image" },
       "settings": {
-        "shadows": [0.25, 0.45, 1],
-        "highlights": [1, 0.7, 0.3],
+        "shadows": [0.25, 0.45, 1, 1],
+        "highlights": [1, 0.7, 0.3, 1],
         "highlightsLevel": 0.1
       }
     },

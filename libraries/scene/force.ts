@@ -1,6 +1,5 @@
-import { number, node, output, type Vector2, setting } from "@gemma/core";
+import { dense, number, node, output, type Vector2, setting } from "@gemma/core";
 import { field, plate, type Pen } from "@gemma/ui";
-import { dense } from "@gemma/core/internal.ts";
 import { plot, squareRule, view } from "@gemma/graphics/board.ts";
 import { isColumn, type Data } from "@gemma/graphics/pass.ts";
 import { arrived, controls, feed } from "@gemma/graphics/program.ts";

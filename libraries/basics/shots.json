@@ -439,7 +439,7 @@
         "paint": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "@gemma/graphics#shape",
@@ -453,7 +453,7 @@
         "paint-2": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "@gemma/graphics#shape",
@@ -467,7 +467,7 @@
         "paint-3": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "@gemma/graphics#shape",
@@ -823,7 +823,7 @@
         "paint": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "@gemma/graphics#shape",
@@ -837,7 +837,7 @@
         "paint-2": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "@gemma/graphics#shape",
@@ -851,7 +851,7 @@
         "paint-3": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "@gemma/graphics#shape",
@@ -1039,7 +1039,7 @@
         "paint": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "@gemma/graphics#shape",
@@ -1053,7 +1053,7 @@
         "paint-2": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "@gemma/graphics#shape",
@@ -1067,7 +1067,7 @@
         "paint-3": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "@gemma/graphics#shape",
@@ -1296,7 +1296,7 @@
         "paint": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "@gemma/graphics#shape",
@@ -1310,7 +1310,7 @@
         "paint-2": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "@gemma/graphics#shape",
@@ -1324,7 +1324,7 @@
         "paint-3": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "@gemma/graphics#shape",
@@ -1786,7 +1786,7 @@
         "paint": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape": {
           "kind": "@gemma/graphics#shape",
@@ -1800,7 +1800,7 @@
         "paint-2": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-2.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-2": {
           "kind": "@gemma/graphics#shape",
@@ -1814,7 +1814,7 @@
         "paint-3": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-3.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-3": {
           "kind": "@gemma/graphics#shape",
@@ -1832,7 +1832,7 @@
         "paint-4": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-4.path" },
-          "settings": { "fill0": [0.9, 0.35, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.9, 0.35, 0.3, 1], "thickness": 0 }
         },
         "shape-4": {
           "kind": "@gemma/graphics#shape",
@@ -1846,7 +1846,7 @@
         "paint-5": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-5.path" },
-          "settings": { "fill0": [0.3, 0.75, 0.5], "thickness": 0 }
+          "settings": { "fill0": [0.3, 0.75, 0.5, 1], "thickness": 0 }
         },
         "shape-5": {
           "kind": "@gemma/graphics#shape",
@@ -1860,7 +1860,7 @@
         "paint-6": {
           "kind": "@gemma/graphics#paint",
           "inputs": { "path": "shape-6.path" },
-          "settings": { "fill0": [0.95, 0.8, 0.3], "thickness": 0 }
+          "settings": { "fill0": [0.95, 0.8, 0.3, 1], "thickness": 0 }
         },
         "shape-6": {
           "kind": "@gemma/graphics#shape",

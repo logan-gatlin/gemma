@@ -430,7 +430,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const scalars = ["number", "boolean", "string"], options = {
     number: ["min", "max", "step", "unit", "span"], string: ["rows", "language", "hint", "help"], address: ["address", "save"], boolean: ["names"], vector: ["items", "length", "name", "names", "min", "max", "step", "unit"],
-    array: ["items", "length"], points: ["items", "length"], struct: ["fields", "name"], transform: ["fields", "name"], path: ["fields", "name"], drawing: ["fields", "name"], mesh: ["mesh"], optional: ["optional"], union: ["union"], color: ["union"], choice: ["union"], literal: ["literal"], any: [], texture: [], sound: [],
+    array: ["items", "length"], points: ["items", "length"], struct: ["fields", "name"], transform: ["fields", "name"], path: ["fields", "name"], drawing: ["fields", "name"], mesh: ["mesh"], optional: ["optional"], union: ["union"], color: ["items", "length", "name", "min", "max"], choice: ["union"], literal: ["literal"], any: [], texture: [], sound: [],
   } satisfies Record<Shape["type"], readonly string[]>;
 
   function shape(value: unknown, path: string, free = false, ancestors: ReadonlySet<object> = new Set()): Kind {
@@ -447,12 +447,15 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (parts.name !== undefined && (typeof parts.name !== "string" || !parts.name.trim())) fail(path + ".name", "expected a name");
     for (const key of ["min", "max", "step"] as const) if (parts[key] !== undefined && !Number.isFinite(parts[key])) fail(path + "." + key, "expected a number");
     const made: Shape = { ...parts };
+    if (type === "color") return { ...core.vector(4, { min: parts.min, max: parts.max }), name: "color" };
+    if (type === "vector" && parts.name === "color" && parts.length !== 4) fail(path, "expected four numbers for a color");
     if (type === "vector" && items?.type !== "number") fail(path, "expected numbers in a vector");
     if (type === "array" || type === "points") Object.assign(made, { items: within(items, ".items") });
     if (type === "points" && !Object.values(made.items?.fields ?? {}).every(column)) fail(path, "expected columns of numbers, vectors, strings or booleans");
     if (options[type].some(key => key === "fields")) Object.assign(made, { type: "struct", ...type !== "struct" && { word: type }, fields: many(record(fields, path + ".fields"), true) });
     if (type === "mesh") {
       Object.assign(made, { mesh: many(record(mesh, path)) });
+      if (made.mesh?.color && made.mesh.color.length !== 4) fail(path + ".color", "expected four numbers per vertex, red, green, blue and alpha");
       if (!Object.keys(made.mesh ?? {}).length) fail(path, "expected mesh attributes");
       for (const [key, { type, length }] of Object.entries(made.mesh ?? {})) if (type !== "number" && !(type === "vector" && length)) fail(path + "." + key, "expected a number or a fixed nonempty vector");
     }

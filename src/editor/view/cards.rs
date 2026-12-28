@@ -1,5 +1,5 @@
 use super::{
-    backdrop::{Backdrop, Cable},
+    backdrop::Backdrop,
     cables::{Jack, Ports},
     marks::Pose,
     print::{Keep, Placed, Print},
@@ -576,7 +576,6 @@ pub(in crate::editor) struct Canvas {
     pub(super) backdrop: Slot<Backdrop>,
     pub(super) sights: Sights,
     pub(super) beams: Beams,
-    pub(super) cables: HashMap<Endpoint, Cable>,
 }
 
 impl Canvas {
@@ -625,7 +624,6 @@ impl Canvas {
             dark: None,
             routes: Routes::default(),
             plan: Default::default(),
-            cables: HashMap::new(),
             sights: Sights::default(),
             beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),

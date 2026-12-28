@@ -1,5 +1,5 @@
 use crate::editor::{
-    motion::{self, MOVE, Slide},
+    motion::{Glide, MOVE, Slide},
     sources::split,
 };
 use gpui::{App, Pixels, RenderImage, Size, Window};
@@ -25,7 +25,7 @@ const BEHIND: u64 = 8;
 const WAIT: Duration = Duration::from_millis(8);
 const LEAST: Duration = Duration::from_millis(2);
 const SLOW: Duration = Duration::from_millis(60);
-const REST: u64 = 700;
+const REST: Duration = Duration::from_millis(700);
 
 pub type Extent = (u32, u32);
 
@@ -203,7 +203,7 @@ pub struct Reel {
     pub size: Extent,
     from: f64,
     frames: Option<Receiver<(f64, Vec<u8>)>>,
-    speed: Slide,
+    speed: Glide,
     turned: Instant,
     at: f64,
     since: Option<Instant>,
@@ -249,7 +249,7 @@ impl Reel {
             size,
             from,
             frames: Some(frames),
-            speed: Slide::rest(1.),
+            speed: Glide::rest(1.),
             turned: Instant::now(),
             at: 0.,
             since: None,
@@ -263,8 +263,8 @@ impl Reel {
         if on && !self.moving(now) {
             self.turned = now;
         }
-        let span = motion::span(if on { MOVE } else { REST });
-        self.speed.go(f32::from(on), span, now);
+        let span = if on { MOVE } else { REST };
+        self.speed.coast_to(f32::from(on), span, now);
     }
 
     pub fn turn(&mut self, now: Instant, window: &mut Window, cx: &mut App) {
@@ -347,7 +347,7 @@ impl Reel {
     }
 
     pub fn shown(&self, now: Instant) -> Option<(&Arc<RenderImage>, f32)> {
-        let shown = Slide::new(0., 1., motion::span(MOVE), self.since?);
+        let shown = Slide::appear(MOVE, self.since?);
         Some((self.shown.as_ref()?, shown.linear(now)))
     }
 

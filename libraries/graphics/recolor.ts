@@ -2,7 +2,7 @@ import { any, color, input, node, number, optional, output, texture, typeOf, uni
 import { clamp, kindsOf, oneOf } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row, screen } from "@gemma/ui";
 import { gripLook } from "./board.ts";
-import { band, colorAt, fresh, handlesSetting, inked, ramp, ramped, rgbaColor, stopsPort, type Listed, type Stop } from "./stops.ts";
+import { band, colorAt, fresh, handlesSetting, inked, ramp, ramped, opaque, stopsPort, type Listed, type Stop } from "./stops.ts";
 import { isPicture, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
@@ -20,10 +20,10 @@ const stopped = ({ stops, colors }: Pick<NonNullable<ReturnType<typeof ramp>>, "
 
 function resultOf() {
   const kinds = kindsOf(typeOf("value"));
-  if (!kinds.length) return oneOf<Picture | Vector4>([texture(), rgbaColor]);
+  if (!kinds.length) return oneOf<Picture | Vector4>([texture(), color()]);
   if (kinds.some(({ type }) => type === "any")) return any() as Kind<Picture | Vector4>;
   const pictured = new Set(kinds.map(({ type }) => type === "texture"));
-  return oneOf<Picture | Vector4>([...pictured].map(picture => picture ? texture() : rgbaColor));
+  return oneOf<Picture | Vector4>([...pictured].map(picture => picture ? texture() : color()));
 }
 
 export default node({
@@ -57,7 +57,7 @@ export default node({
       if (!shade) return p.show(null, 0, 0, width, height);
       const points = stopped(shade), { colors, used, stops: positions } = shade;
       counts?.forEach((level, i) => {
-        if (level) p.rect(x(i / bars), bar - 4 - level * 43, span / bars + 0.3, level * 43, colorAt(points, (i + 0.5) / bars).slice(0, 3));
+        if (level) p.rect(x(i / bars), bar - 4 - level * 43, span / bars + 0.3, level * 43, opaque(colorAt(points, (i + 0.5) / bars)));
       });
       band(p, shade, rim, bar, span, 20);
       if (typeof value === "number") {
@@ -69,8 +69,8 @@ export default node({
         p.rect(0, 0, width, bar - 4, { cursor: "ew-resize", onDrag: { value: ({ from, dx }) => moved(0, from.x - rim + dx, 1 / span, limits) } });
         p.rect(at - 11, 0, 22, bar + 3, { cursor: "ew-resize", onDrag });
       }
-      if (stops) return positions.forEach((at, i) => p.circle(x(at), bar + 10, 5, { fill: colors[i].slice(0, 3), stroke: "cable", width: 2 }));
-      positions.forEach((at, i) => p.circle(x(at), bar + 10, 9, gripLook(14, { color: colors[i].slice(0, 3), cursor: "ew-resize", onDrag: { handles: ({ dx }) => {
+      if (stops) return positions.forEach((at, i) => p.circle(x(at), bar + 10, 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));
+      positions.forEach((at, i) => p.circle(x(at), bar + 10, 9, gripLook(14, { color: opaque(colors[i]), cursor: "ew-resize", onDrag: { handles: ({ dx }) => {
         if (!dx) return handles;
         const held = dx > 0 ? positions.lastIndexOf(at) : positions.indexOf(at);
         const next = moved(at, dx, 1 / span, { min: positions[held - 1] ?? 0, max: positions[held + 1] ?? 1 });

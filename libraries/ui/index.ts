@@ -1,6 +1,6 @@
-import type { Box, Color, Kind, Numbers, Off, Sets, Toward, Vector2, Vector4, Writing as TextOptions } from "@gemma/core";
+import type { Box, Color, Kind, Off, Sets, Toward, Vector2, Vector4, Writing as TextOptions } from "@gemma/core";
 
-export type Tint = string | Numbers | readonly [from: string | Numbers, to: string | Numbers, angle?: number];
+export type Tint = string | Color | readonly [from: string | Color, to: string | Color, angle?: number];
 export interface Writing extends TextOptions {
   readonly label?: string; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly span?: Vector2;
   readonly names?: readonly string[];

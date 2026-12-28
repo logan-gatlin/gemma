@@ -89,7 +89,7 @@ function layersOf(thing: GPUTexture) {
   return view;
 }
 
-export function tilesOf(width: number, height: number, most: number) {
+function tilesOf(width: number, height: number, most: number) {
   const counts = [1, 1], step = (whole: number, count: number) => count === 1 ? whole : 8 * ceil(whole / count / 8), side = (whole: number, count: number) => count === 1 ? whole : min(whole, step(whole, count) + 2 * rim);
   const sides = () => [side(width, counts[0]), side(height, counts[1])];
   for (let [wide, high] = sides(); wide * high > most; [wide, high] = sides()) counts[Number(high > wide)]++;

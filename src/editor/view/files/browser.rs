@@ -6,14 +6,14 @@ mod sleeve;
 use super::{
     cover::{Sleeve, WORDS},
     palette::{FIELD, INK, ORANGE, SAYING, SKY, YELLOW},
-    wall::{self, Escape, Shape, Wall, Way, arriving},
+    wall::{self, Escape, Shape, Wall, Way},
     *,
 };
 use crate::{
     editor::{
         disk::{SILENT, apart, ask, guard, read},
         files::{Put, Ware},
-        motion::{self, Clock, Glide, QUICK, Slide},
+        motion::{Clock, Glide, QUICK, Slide},
         project_preview::bounded,
         projects,
         view::pictures::{self, Likeness, Picture, Pictures, developed, drawing, picture},
@@ -65,20 +65,10 @@ const PICTURES: [&str; 11] = [
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
-pub(in crate::editor::view) fn stretch(
-    field: &mut InputState,
-    longer: bool,
-    window: &mut Window,
-    cx: &mut Context<InputState>,
-) {
-    if let Some(next) = names::next_length(&field.value(), longer) {
-        field.set_value(next, window, cx);
-    }
-}
-
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
     Put(Put),
+    Record(f64),
     NewFolder(PathBuf, String, Pos),
     See(String, String),
     Leave,
@@ -122,7 +112,7 @@ impl Wish {
         }
     }
 
-    fn history(&self) -> &'static str {
+    fn history(&self) -> &str {
         use Errand::*;
         match (self.errand, self.filter.as_deref()) {
             (Open | Save, _) => projects::KIND,
@@ -131,12 +121,7 @@ impl Wish {
             (Picture | Film | Target, _) => "Saved",
             (Package, _) => "Packages",
             (Folder, _) => "Folders",
-            (File, Some("Images")) => "Images",
-            (File, Some("Films")) => "Films",
-            (File, Some("Sounds")) => "Sounds",
-            (File, Some("Models")) => "Models",
-            (File, Some("Texts")) => "Texts",
-            (File, _) => "Files",
+            (File, filter) => filter.unwrap_or("Files"),
         }
     }
 }
@@ -317,7 +302,7 @@ impl Browser {
         self.leave(PathBuf::new());
         self.places.clear();
         self.base = PathBuf::new();
-        let kind = wish.history();
+        let kind = wish.history().to_owned();
         self.wish = wish;
         self.project = project;
         self.write("", window, cx);
@@ -330,7 +315,7 @@ impl Browser {
         let drives = read(cx.background_executor(), places::drives);
         self.laid = None;
         let start = read(cx.background_executor(), move || {
-            start(kind, projects::folders(kind))
+            start(&kind, projects::folders(&kind))
         });
         self.starting = Some(cx.spawn_in(window, async move |this, cx| {
             let start = start.await;
@@ -350,6 +335,16 @@ impl Browser {
             }
         }));
         cx.notify();
+    }
+
+    pub(super) fn record(&mut self, seconds: f64, window: &mut Window, cx: &mut Context<Self>) {
+        self.rest();
+        self.vast = false;
+        self.length.update(cx, |field, cx| {
+            field.set_value(names::length(seconds), window, cx);
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
     }
 
     pub(super) fn unload(&mut self) {
@@ -480,8 +475,11 @@ impl Browser {
     }
 
     fn stretch(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.length
-            .update(cx, |field, cx| stretch(field, longer, window, cx));
+        self.length.update(cx, |field, cx| {
+            if let Some(next) = names::next_length(&field.value(), longer) {
+                field.set_value(next, window, cx);
+            }
+        });
     }
 
     fn change_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -675,8 +673,7 @@ impl Browser {
             }
         }
         let now = Instant::now();
-        self.arrived
-            .get_or_insert(Slide::new(0., 1., motion::span(QUICK), now));
+        self.arrived.get_or_insert(Slide::appear(QUICK, now));
         if self.listing.whole && std::mem::take(&mut self.waiting) {
             self.submit(window, cx);
         }
@@ -740,7 +737,7 @@ impl Browser {
         self.base = folder.clone();
         self.visit(folder, window, cx);
         self.marked = mark;
-        self.focus(window, cx);
+        self.focus(false, window, cx);
     }
 
     fn up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -750,8 +747,14 @@ impl Browser {
         }
     }
 
-    pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
-        window.focus(&self.input.focus_handle(cx), cx);
+    pub(in crate::editor::view) fn focus(
+        &self,
+        recording: bool,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        let field = if recording { &self.length } else { &self.input };
+        window.focus(&field.focus_handle(cx), cx);
     }
 
     fn at(&self) -> Option<usize> {
@@ -867,12 +870,12 @@ impl Browser {
     fn remember(&self, path: &Path) {
         if !matches!(self.wish.errand, Errand::Open | Errand::Save) {
             let folder = path.parent().unwrap_or(path).to_owned();
-            let (kind, project) = (self.wish.history(), self.project.clone());
+            let (kind, project) = (self.wish.history().to_owned(), self.project.clone());
             drop(apart(move || {
                 let real = project.real().ok();
                 let mut roots = [Some(project), real].into_iter().flatten();
                 let inner = roots.find_map(|root| folder.strip_prefix(root).ok());
-                projects::use_folder(kind, inner.unwrap_or(&folder));
+                projects::use_folder(&kind, inner.unwrap_or(&folder));
             }));
         }
     }
@@ -906,6 +909,12 @@ impl Browser {
         }
         self.remember(&path);
         cx.emit(BrowserEvent::Pick(path));
+    }
+
+    fn submit_take(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(seconds) = self.seconds(cx) {
+            cx.emit(BrowserEvent::Record(seconds));
+        }
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -954,6 +963,7 @@ impl Browser {
         &mut self,
         stroke: &gpui::Keystroke,
         held: bool,
+        recording: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -961,7 +971,10 @@ impl Browser {
         let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
             "enter" | "return" if held => {}
+            "enter" | "return" if recording => self.submit_take(window, cx),
             "enter" | "return" => self.submit(window, cx),
+            "up" | "down" if length => self.stretch(stroke.key == "up", window, cx),
+            _ if recording => return false,
             "escape" if !self.saves() => match Escape::of(&self.input, held, cx) {
                 Escape::Stay => {}
                 Escape::Clear => self.clear(window, cx),
@@ -1028,20 +1041,16 @@ impl Browser {
         let lifts = self.lifts.iter().any(|(_, lift)| lift.moving(time));
         let slides = lifts || self.slides();
         self.clock.tick(now, slides || self.edge.moving(time));
-        self.lay(
-            &plan,
-            self.berth.is_none() || !same || !motion::enabled(),
-            window,
-        );
+        self.lay(&plan, self.berth.is_none() || !same, window);
         let slides = self.lift() || self.slides();
         if self.berth.is_none() {
             self.edge = Glide::rest(berth.edge);
         }
         let goal = if stage.live { plan.edge } else { berth.edge };
-        if berth.tab.is_some() || self.berth.is_some() && !same || !motion::enabled() {
+        if berth.tab.is_some() || self.berth.is_some() && !same {
             self.edge = Glide::rest(goal);
         } else if (self.edge.end() - goal).abs() > 0.5 {
-            self.edge.go(goal, SPAN, 0., self.clock.time);
+            self.edge.go(goal, SPAN, self.clock.time);
         }
         let far = (berth.edge - plan.edge).max(1.);
         let edge = self.edge.at(self.clock.time);
@@ -1061,13 +1070,8 @@ impl Browser {
         }
         let count = self.shown.len();
         self.wall.turn(count, now);
-        let arrives = self.wall.near(count, now).any(|at| {
-            let shown = self.entry(at).map(|entry| self.shown_by(entry));
-            let known = shown.and_then(|path| self.pictures.get(&path));
-            known.is_some_and(|(_, since)| arriving(since, now))
-        });
         let comes = self.arrived.is_some_and(|slide| slide.moving(now));
-        arrives || comes || rises || slides || self.wall.moving(now)
+        comes || rises || slides || self.wall.moving(now)
     }
 
     pub(in crate::editor::view) fn layer(
@@ -1424,7 +1428,24 @@ impl Browser {
             .children(folder)
     }
 
-    fn duration(&self, live: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn recording(&self, title: &str, path: &Path, cx: &Context<Self>) -> Div {
+        let file = if path.is_absolute() {
+            names::full(path, user_folder().as_deref())
+        } else {
+            "The cable at File names the file.".into()
+        };
+        let save = button("Save", YELLOW, cx, Self::submit_take).h(px(FIELD));
+        wide_slip(320.)
+            .p(px(12.))
+            .child(headline(title.to_owned()).px(px(6.)))
+            .child(said(file).px(px(6.)))
+            .child(self.duration(true, Some(save), cx))
+            .when(self.seconds(cx).is_none(), |s| {
+                s.child(warning("Give a length, such as 10 s or 1:30."))
+            })
+    }
+
+    fn duration(&self, live: bool, save: Option<Div>, cx: &Context<Self>) -> Div {
         let step = |text, longer| {
             button(text, PALE, cx, move |this: &mut Self, window, cx| {
                 this.stretch(longer, window, cx);
@@ -1439,11 +1460,12 @@ impl Browser {
         row()
             .h(px(FIELD))
             .gap(px(8.))
-            .child(said("Length"))
-            .child(field.flex_none().w(px(96.)))
+            .when(save.is_none(), |s| s.child(said("Length")))
+            .child(field.when(save.is_none(), |s| s.flex_none().w(px(96.))))
             .child(step("−", false))
             .child(step("+", true))
             .children(vast)
+            .children(save)
     }
 
     fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
@@ -1484,7 +1506,7 @@ impl Browser {
         let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
         let length = self
             .films()
-            .then(|| self.duration(live, cx).mt(px(MORE - FIELD)));
+            .then(|| self.duration(live, None, cx).mt(px(MORE - FIELD)));
         let first = row()
             .w_full()
             .h(px(FIELD))
@@ -1514,11 +1536,7 @@ impl Browser {
             Errand::Picture => "Pictures",
             Errand::Film => "Films",
             Errand::Target => "Files",
-            _ => self
-                .wish
-                .filter
-                .as_deref()
-                .unwrap_or_else(|| self.wish.history()),
+            _ => self.wish.history(),
         }
         .to_lowercase();
         match self.wish.errand {

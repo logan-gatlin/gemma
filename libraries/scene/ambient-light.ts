@@ -33,7 +33,7 @@ export default node({
   </svg>`,
   inputs: {
     intensity: input(number({ min: 0, unit: "%" }), 0.3, "How bright the light is, where 1 is normal."),
-    color: input(color(), [1, 1, 1], "The color of the light."),
+    color: input(color(), [1, 1, 1, 1], "The color of the light."),
     image: input(optional(texture()), null, "The surroundings that shine and are mirrored, as a picture all around.", { label: "Sky image" }),
     corners: input(boolean({ names: ["Even", "Dark corners"] }), true, "Whether less of this light gets into corners and gaps."),
   },

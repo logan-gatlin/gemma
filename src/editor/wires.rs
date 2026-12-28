@@ -1,7 +1,7 @@
 use super::{gather::End, view::Pen, *};
 use lyon_geom::LineSegment;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     rc::Rc,
 };
@@ -228,6 +228,7 @@ fn level(to: &Endpoint, scale: f32) -> f32 {
 
 #[derive(Clone)]
 pub(super) struct Course {
+    pub print: Rc<RefCell<Option<view::Cable>>>,
     pub first: Rc<WirePath>,
     pub path: Rc<WirePath>,
     pub legs: [Option<Rc<WirePath>>; 2],
@@ -257,11 +258,14 @@ impl Course {
 }
 
 #[derive(Default)]
-pub(super) struct Routes(RefCell<HashMap<Endpoint, (Route, Course)>>);
+pub(super) struct Routes {
+    known: RefCell<HashMap<Endpoint, (Route, Course)>>,
+    source: Cell<u64>,
+}
 
 impl Routes {
     fn course(&self, to: &Endpoint, route: Route) -> Course {
-        let mut known = self.0.borrow_mut();
+        let mut known = self.known.borrow_mut();
         let old = known.get(to);
         if let Some((old, course)) = old
             && *old == route
@@ -276,17 +280,18 @@ impl Routes {
             };
             still == route && course.first.scale == level
         });
-        let (first, legs) = first.map_or_else(
+        let (first, legs, print) = first.map_or_else(
             || {
                 let first = route.path(level);
                 let legs = route.legs(&first);
-                (Rc::new(first), legs)
+                (Rc::new(first), legs, Rc::default())
             },
-            |(_, old)| (old.first.clone(), old.legs.clone()),
+            |(_, old)| (old.first.clone(), old.legs.clone(), old.print.clone()),
         );
         let path = Rc::new(first.grown(route.scale));
         let reach = path.bounds();
         let course = Course {
+            print,
             first,
             path,
             legs,
@@ -296,11 +301,13 @@ impl Routes {
         course
     }
 
-    pub fn forget(&self, wires: usize) {
-        let mut known = self.0.borrow_mut();
-        if known.len() > 2 * wires {
-            known.clear();
+    pub fn retain(&self, worker: &worker::Worker) {
+        if self.source.replace(worker.connection_edits) == worker.connection_edits {
+            return;
         }
+        let wires = &worker.snapshot.graph.connections;
+        let ends: HashSet<_> = wires.iter().map(|wire| &wire.to).collect();
+        self.known.borrow_mut().retain(|to, _| ends.contains(to));
     }
 }
 
@@ -482,8 +489,7 @@ impl Flow {
 
     fn shape(place: f32) -> f32 {
         let extent = if place < 0. { Self::TAIL } else { Self::NOSE };
-        let t = (1. - place.abs() / extent).max(0.);
-        t * t * (3. - 2. * t)
+        motion::ease(1. - place.abs() / extent)
     }
 }
 

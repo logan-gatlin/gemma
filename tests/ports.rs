@@ -214,6 +214,7 @@ fn a_union_takes_what_one_of_its_types_takes() {
         ),
         ("words", "string()"),
         ("tinted", "color()"),
+        ("colors", "array(color())"),
         ("four", "vector(4)"),
         ("three", "vector(3)"),
     ];
@@ -229,8 +230,16 @@ fn a_union_takes_what_one_of_its_types_takes() {
         "pairs",
         "inputs: { x: union(any(), number()), y: number() }, outputs: { z: any() }, execute: ({ x, y }) => ({ z: [x, y] })",
     );
+    let places = (
+        "places",
+        "inputs: { x: union(number(), points({ position: vector(3), ink: optional(color()) })) },
+        outputs: { x: any() }, execute({ x }) {
+            const { ink, speed } = typeOf('x').items.fields;
+            return { x: [ink.type, speed.type, x.position.length, x.ink.length, x.ink[399], x.speed[99]] };
+        }",
+    );
     let mut all: Vec<_> = bodies.iter().map(|(kind, body)| (*kind, &**body)).collect();
-    all.extend([GIVES, pairs]);
+    all.extend([GIVES, pairs, places]);
     let mut engine = engine(&all);
     let number = json!({"type": "number"});
     let list = |items: &Value| json!({"type": "array", "items": items});
@@ -262,6 +271,30 @@ fn a_union_takes_what_one_of_its_types_takes() {
             number.clone(),
             "words",
             json!("1.0000000000000002"),
+        ),
+        (
+            json!([1, 0.5, 0]),
+            vector(3),
+            "tinted",
+            json!([1, 0.5, 0, 1]),
+        ),
+        (
+            json!([1, 0.5, 0]),
+            any.clone(),
+            "tinted",
+            json!([1, 0.5, 0, 1]),
+        ),
+        (
+            json!([[0, 1, 0], null, [1, 0, 0]]),
+            list(&vector(3)),
+            "colors",
+            json!([[0, 1, 0, 1], null, [1, 0, 0, 1]]),
+        ),
+        (
+            json!({"length":100,"position":vec![2;300],"ink":vec![0.5;300],"speed":vec![7;100]}),
+            json!({"type":"points","items":{"type":"struct","fields":{"position":vector(3),"ink":vector(3),"speed":number}}}),
+            "places",
+            json!(["color", "number", 300, 400, 1, 7]),
         ),
         (
             json!([2, -3, 0, 1.4]),

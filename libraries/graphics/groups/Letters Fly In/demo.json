@@ -96,7 +96,7 @@
     "tinted": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "letters-fly-in.Drawing" },
-      "settings": { "color": [1, 0.773, 0.18] }
+      "settings": { "color": [1, 0.773, 0.18, 1] }
     }
   }
 }

@@ -872,7 +872,7 @@ mod tests {
     #[test]
     fn a_cable_prefers_the_port_that_is_made_for_it() {
         let color =
-            json!({ "type": "vector", "length": 3, "items": {"type": "number"}, "name": "color" });
+            json!({ "type": "vector", "length": 4, "items": {"type": "number"}, "name": "color" });
         let place = json!({ "type": "vector", "length": 3, "items": {"type": "number"} });
         let node = node(
             json!({ "all": {"type": "any"}, "size": {"type": "number"}, "at": place, "tint": color, "many": { "type": "array", "items": color } }),

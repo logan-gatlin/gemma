@@ -298,6 +298,12 @@ impl Editor {
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
                 }
+                BrowserEvent::Record(seconds) => {
+                    if let Some(id) = bar.read(cx).recording().map(str::to_owned) {
+                        bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                        this.save_take(id, *seconds, cx);
+                    }
+                }
                 BrowserEvent::Put(put) => {
                     bar.update(cx, |bar, cx| bar.put(put.clone(), window, cx));
                 }
@@ -324,13 +330,14 @@ impl Editor {
     fn choosing_files(
         &mut self,
         errand: Errand,
+        take: Option<(String, Pos)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if (errand == Errand::Film && self.saving_film().is_some())
             || (errand == Errand::Show && self.shipping().is_some())
             || !self.file_bar.update(cx, |bar, cx| {
-                if !bar.flow.choose(errand) {
+                if !bar.flow.choose(errand, take) {
                     return false;
                 }
                 bar.follow(Next::Nothing, window, cx);
@@ -349,6 +356,39 @@ impl Editor {
         true
     }
 
+    pub(in crate::editor::view) fn begin_take(
+        &mut self,
+        id: String,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.choosing_files(Errand::Film, Some((id, at)), window, cx) {
+            let seconds = self.film_length();
+            self.browser
+                .update(cx, |browser, cx| browser.record(seconds, window, cx));
+        }
+    }
+
+    pub(in crate::editor::view) fn file_slip(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        self.file_bar
+            .update(cx, |bar, cx| bar.slip(self, window, cx))
+    }
+
+    pub(in crate::editor::view) fn focus_browser(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let recording = self.file_bar.read(cx).recording().is_some();
+        self.browser
+            .update(cx, |browser, cx| browser.focus(recording, window, cx));
+    }
+
     pub(super) fn browse_files(
         &mut self,
         wish: Wish,
@@ -358,7 +398,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> bool {
         let errand = wish.errand;
-        if !self.choosing_files(errand, window, cx) {
+        if !self.choosing_files(errand, None, window, cx) {
             return false;
         }
         let file = self.file().map(Path::to_owned);
@@ -433,6 +473,9 @@ impl Editor {
             self.browser.update(cx, |browser, _| browser.rest());
             return None;
         }
+        if bar.recording().is_some() {
+            return None;
+        }
         let gallery = self.gallery.as_ref().map(|gallery| gallery.read(cx));
         let berth = gallery.and_then(Gallery::berth);
         let berth = berth.unwrap_or(Berth::below(view));
@@ -461,7 +504,10 @@ impl Editor {
         if !self.file_bar.read(cx).choosing() {
             return true;
         }
-        let taken = browser.update(cx, |browser, cx| browser.key(stroke, held, window, cx));
+        let recording = self.file_bar.read(cx).recording().is_some();
+        let taken = browser.update(cx, |browser, cx| {
+            browser.key(stroke, held, recording, window, cx)
+        });
         if !taken && stroke.key == "escape" {
             self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
             return true;
@@ -631,7 +677,10 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn retire(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn retire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.renames_in_place().is_some() {
+            self.leave_name(window, cx);
+        }
         self.drop_all();
         self.held_key = Default::default();
         self.hands_off(cx);
@@ -1013,7 +1062,7 @@ mod tests {
         fn save_as(&mut self, path: &Path) {
             let next = self.bar.flow.decide(Way::Keep(Rescue::SaveAs));
             assert_eq!(next, Next::Choose(Errand::Save));
-            assert!(self.bar.flow.choose(Errand::Save));
+            assert!(self.bar.flow.choose(Errand::Save, None));
             let next = self.bar.flow.put(Put::new(Ware::Project, path.into()));
             self.follow(next);
         }
@@ -1119,7 +1168,7 @@ mod tests {
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
             if command == Command::SaveAs {
-                assert!(desk.bar.flow.choose(Errand::Save));
+                assert!(desk.bar.flow.choose(Errand::Save, None));
                 next = desk
                     .bar
                     .flow

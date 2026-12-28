@@ -50,11 +50,7 @@ impl Freight {
             Self::Number => Shape::Number,
             Self::Text => Shape::String,
             Self::Boolean => Shape::Boolean,
-            Self::Color => Shape::Union {
-                union: [3, 4]
-                    .map(|length| Shape::vector(Some(length), Some("color".into())))
-                    .into(),
-            },
+            Self::Color => Shape::vector(Some(4), Some("color".into())),
             Self::Image => Shape::Texture,
             Self::Sound => Shape::Sound,
         }

@@ -178,17 +178,17 @@
     "columns": {
       "kind": "paint",
       "inputs": { "path": "chart.Bars" },
-      "settings": { "fill0": [0.26, 0.76, 0.8], "thickness": 0 }
+      "settings": { "fill0": [0.26, 0.76, 0.8, 1], "thickness": 0 }
     },
     "stroke": {
       "kind": "paint",
       "inputs": { "path": "chart.Line" },
-      "settings": { "stroke": [1, 0.77, 0.13], "thickness": 15, "join": "Round" }
+      "settings": { "stroke": [1, 0.77, 0.13, 1], "thickness": 15, "join": "Round" }
     },
     "dots": {
       "kind": "paint",
       "inputs": { "path": "marks.path" },
-      "settings": { "fill0": [1, 0.77, 0.13], "stroke": [0.067, 0.161, 0.282], "thickness": 8 }
+      "settings": { "fill0": [1, 0.77, 0.13, 1], "stroke": [0.067, 0.161, 0.282, 1], "thickness": 8 }
     },
     "marks": {
       "kind": "shape",

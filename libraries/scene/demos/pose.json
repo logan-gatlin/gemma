@@ -62,7 +62,7 @@
       "kind": "pose",
       "inputs": { "items": "pose-2.items", "strength": "list-2.value" },
       "settings": {
-        "color": [1, 0.337, 0.22],
+        "color": [1, 0.337, 0.22, 1],
         "move": [0, 340, 0],
         "rotation": [0, 0, 45],
         "scale": [1.5, 1.5, 1]
@@ -71,7 +71,7 @@
     "pose-2": {
       "kind": "pose",
       "inputs": { "items": "distribute.places" },
-      "settings": { "color": [0.247, 0.447, 0.706] }
+      "settings": { "color": [0.247, 0.447, 0.706, 1] }
     },
     "distribute": {
       "kind": "distribute",
@@ -100,7 +100,7 @@
     "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
     "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 0.08 } },
     "number-9": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
     "list-3": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -112,12 +112,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",

@@ -1,5 +1,5 @@
 use super::{
-    motion::Slide,
+    motion::Glide,
     placement::{Spot, free_position, window},
     *,
 };
@@ -31,8 +31,8 @@ impl Carry {
 pub(super) struct Flight {
     at: Pos,
     from: Pos,
-    way: Option<(Pos, Slide)>,
-    height: Slide,
+    way: Option<(Pos, Glide)>,
+    height: Glide,
 }
 
 impl Flight {
@@ -41,7 +41,7 @@ impl Flight {
             at,
             from: at,
             way: None,
-            height: Slide::rest(0.),
+            height: Glide::rest(0.),
         }
     }
 
@@ -50,8 +50,8 @@ impl Flight {
     }
 
     fn wait(&mut self, time: Duration) {
-        if let Some((_, slide)) = &mut self.way {
-            slide.wait(time);
+        if let Some((_, glide)) = &mut self.way {
+            glide.wait(time);
         }
         self.height.wait(time);
     }
@@ -59,22 +59,21 @@ impl Flight {
     fn hold(&mut self, at: Pos, time: Instant) {
         self.at = at;
         self.way = None;
-        self.height.go(1., motion::span(motion::QUICK), time);
+        self.height.coast_to(1., motion::QUICK, time);
     }
 
     fn fall(&mut self, home: Pos, time: Instant) -> bool {
-        let span = motion::span(motion::TRAVEL);
-        let slide = match self.way {
-            Some((to, slide)) if to == home => slide,
+        let glide = match self.way {
+            Some((to, glide)) if to == home => glide,
             _ => {
-                let slide = Slide::new(0., 1., span, time);
-                (self.from, self.way) = (self.at, Some((home, slide)));
-                slide
+                let glide = Glide::travel(time);
+                (self.from, self.way) = (self.at, Some((home, glide)));
+                glide
             }
         };
-        self.height.go(0., span, time);
-        self.at = self.from + (home - self.from) * slide.at(time);
-        slide.moving(time)
+        self.height.coast_to(0., motion::TRAVEL, time);
+        self.at = self.from + (home - self.from) * glide.at(time);
+        glide.moving(time)
     }
 }
 

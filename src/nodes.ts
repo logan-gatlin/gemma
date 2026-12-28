@@ -28,7 +28,7 @@ export default (given: Given) => {
   const kinds = make.kinds({ ...shared, ...values, picker: schemes.picker, onAir: name => radio.type(name) });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
-  const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, Reading } = values, fail: Fail = values.fail;
+  const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, supplied, kept, sameValue, Reading } = values, fail: Fail = values.fail;
   const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, plugged, kindOf, doubtful, judged } = kinds;
   const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, opening, unpack, briefly, pictures } = media, { isPicture } = pictures;
   const {
@@ -411,7 +411,7 @@ export default (given: Given) => {
     let now = declared(def, config, cables);
     for (let turn = 0; turn < 2; turn++) now = declared(def, config, cables, typesOf(now.wants));
     const { values: settings, slots, order, unused, locals, wants, facts: { types, def: { names } } } = now, connected = Object.freeze(cables.filter(name => Object.hasOwn(types, name)));
-    const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? limited(slots[name].kind, given[name]) : locals[name] ?? (slots[name].free ? undefined : null)]));
+    const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? supplied(slots[name].kind, given[name], name) : locals[name] ?? (slots[name].free ? undefined : null)]));
     const instance = { ...def, names, connected }, facts = { types, def: instance }, { outputs } = resolveOutputs(def, settings, types, names);
     const media: Step["media"] = { reads: new Reading([...order, ...Object.keys(settings)]), remembers: true, last: null }, own = Object.freeze(Object.fromEntries(Object.entries(settings).filter(([name]) => !Object.hasOwn(wants, name))));
     if (def.background && spawn) {

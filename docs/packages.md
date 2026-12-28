@@ -17,14 +17,14 @@ export default {
   name: "Warmer",
   description: "Shift a color toward orange.",
   inputs: {
-    ink: input(color(), [1, 1, 1]),
+    ink: input(color(), [1, 1, 1, 1]),
     amount: input(number({ min: 0, max: 1, unit: "%" }), 0.5),
   },
   outputs: { result: color() },
   execute({ ink, amount }) {
     if (ink === null || amount === null) return null;
-    const warm = [1, 0.5, 0];
-    const result = ink.map((n, i) => n + ((warm[i] ?? n) - n) * amount);
+    const warm = [1, 0.5, 0, ink[3]];
+    const result = ink.map((n, i) => n + (warm[i] - n) * amount);
     return { result };
   },
 };

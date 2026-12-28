@@ -555,6 +555,38 @@ fn every_port_says_in_one_sentence_what_it_does() {
 }
 
 #[test]
+fn every_cable_of_a_shipped_setup_ends_at_a_port() {
+    let project = shipped();
+    let mut engine = open(&project.root);
+    for key in project.nodes.keys() {
+        project.register(&mut engine, key).unwrap();
+    }
+    let inside = |path: &Path| {
+        let entries = fs::read_dir(path).into_iter().flatten();
+        entries
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>()
+    };
+    let mut wrong = Vec::new();
+    for (name, package) in &project.packages {
+        let mut folders = inside(&package.dir.join("groups"));
+        for node in inside(&package.dir.join("variants")) {
+            folders.extend(inside(&node));
+        }
+        for folder in folders {
+            let setup = fs::read_to_string(folder.join("setup.json")).unwrap();
+            let mut graph = Sheet::read(&setup, Form::Setup).unwrap().graph;
+            graph.belong(name);
+            for (id, interface) in engine.check(&graph).unwrap() {
+                let stray = interface.stray.iter();
+                wrong.extend(stray.map(|port| format!("{}: {id}.{port}", folder.display())));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn every_shipped_node_stands_in_one_group_of_its_package() {
     let project = shipped();
     for (name, package) in &project.packages {

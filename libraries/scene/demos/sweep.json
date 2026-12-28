@@ -58,7 +58,7 @@
       "settings": { "shape": "Ellipse", "width": 100, "height": 100 }
     },
     "transform-3d": { "kind": "transform-3d", "settings": { "rotation": [8, -14, 0] } },
-    "material": { "kind": "material", "settings": { "roughness": 0.35, "tint": [1, 0.337, 0.22] } },
+    "material": { "kind": "material", "settings": { "roughness": 0.35, "tint": [1, 0.337, 0.22, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -70,12 +70,12 @@
         "rotation": -30,
         "tilt": 55,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

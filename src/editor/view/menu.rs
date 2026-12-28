@@ -1109,7 +1109,7 @@ impl Editor {
                 }
             }
             Item::Lay(laid, from) => self.lay(laid, from, view),
-            Item::Record(id, _) => self.name_length(id, at, window, cx),
+            Item::Record(id, _) => self.begin_take(id, at, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),

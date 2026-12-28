@@ -46,7 +46,7 @@ export default node({
     ...alpha !== "Shadow" && {
       roughness: input(union(number({ span: [0, 1], unit: "%" }), texture()), base.roughness, "How dull the surface is, from 0 for a mirror to 1, or a picture where white is dull."),
       metalness: input(union(number({ span: [0, 1], unit: "%" }), texture()), base.metal, "How much it shines like metal, from 0 to 1, or a picture where white is metal."),
-      tint: input(color(), [1, 1, 1], "The color of the surface."),
+      tint: input(color(), [1, 1, 1, 1], "The color of the surface."),
       image: input(optional(texture()), null, "The picture to wrap around the object."),
       normalMap: input(optional(texture()), null, "A purple picture that says which way each spot faces, for fine bumps in the light."),
       heightMap: input(optional(texture()), null, "A gray picture of bumps in the light, where white stands out and black lies deep."),

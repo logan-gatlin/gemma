@@ -20,17 +20,34 @@
         "weight": { "kind": "@gemma/motion#spring", "at": [560, 420], "settings": { "settle": 0.6, "bounce": 0.8 }, "inputs": { "value": "track.Upper lip" } },
         "roll": { "kind": "@gemma/scene#look-at", "at": [1100, 0], "inputs": { "places": "pupils.value", "target": "weight.result" } },
         "far": {
-          "kind": "@gemma/motion#falloff",
-          "settings": { "shape": "Circle", "reach": 0, "fadeWidth": 4000 },
+          "name": "Distance",
           "at": [560, 960],
-          "inputs": { "place": "track.Between the eyes", "position": "track.Upper lip" }
+          "inputs": { "A": "track.Between the eyes", "B": "track.Upper lip" },
+          "outputs": { "Distance": "root.result" },
+          "ends": [[-480, 220], [1760, 120]],
+          "nodes": {
+            "back": { "kind": "@gemma/math#math", "at": [0, 480], "settings": { "op": "Negate" }, "inputs": { "a": "in.B" } },
+            "apart": { "kind": "@gemma/math#math", "at": [440, 0], "settings": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
+            "square": {
+              "name": "Dot Product",
+              "at": [880, 0],
+              "inputs": { "A": "apart.result", "B": "apart.result" },
+              "outputs": { "Product": "sum.result" },
+              "ends": [[-480, 220], [2200, 120]],
+              "nodes": {
+                "second": { "kind": "@gemma/math#math", "at": [0, 480], "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
+                "product": { "kind": "@gemma/math#math", "at": [440, 0], "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
+                "others": { "kind": "@gemma/basics#number-series", "at": [440, 480], "settings": { "from": 1, "to": 2, "count": 2 } },
+                "first": { "kind": "@gemma/basics#item", "at": [880, 0], "inputs": { "list": "product.result" } },
+                "rest": { "kind": "@gemma/basics#item", "at": [880, 480], "inputs": { "list": "product.result", "index": "others.numbers" } },
+                "total": { "kind": "@gemma/basics#total", "at": [1320, 480], "settings": { "way": "Sum" }, "inputs": { "list": "rest.item" } },
+                "sum": { "kind": "@gemma/math#math", "at": [1760, 0], "settings": { "op": "Add" }, "inputs": { "a": "first.item", "b": "total.value" } }
+              }
+            },
+            "root": { "kind": "@gemma/math#math", "at": [1320, 0], "settings": { "op": "Root" }, "inputs": { "a": "square.Product" } }
+          }
         },
-        "scale": {
-          "kind": "@gemma/math#linear-interpolate",
-          "at": [1200, 960],
-          "settings": { "toLow": 2800, "toHigh": 0 },
-          "inputs": { "progress": "far.weight" }
-        },
+        "scale": { "kind": "@gemma/math#math", "at": [1200, 960], "settings": { "op": "Multiply", "b": 0.7 }, "inputs": { "a": "far.Distance" } },
         "ball": { "kind": "shape", "at": [1700, 960], "settings": { "shape": "Ellipse" }, "inputs": { "width": "scale.result", "height": "scale.result" } },
         "paint": {
           "kind": "paint",
@@ -38,20 +55,20 @@
           "inputs": { "path": "ball.path" },
           "settings": {
             "gradient": "Radial",
-            "fill0": [0.04, 0.04, 0.05],
-            "fill1": [0.04, 0.04, 0.05],
-            "fill2": [1, 1, 1],
-            "fill3": [1, 1, 1],
+            "fill0": [0.04, 0.04, 0.05, 1],
+            "fill1": [0.04, 0.04, 0.05, 1],
+            "fill2": [1, 1, 1, 1],
+            "fill3": [1, 1, 1, 1],
             "radial": [0.36, 0, 1.36, 0],
             "handles": { "fill1": 0.55, "fill2": 0.57 },
-            "stroke": [0.04, 0.04, 0.05],
+            "stroke": [0.04, 0.04, 0.05, 1],
             "thickness": 4
           }
         },
         "both": { "kind": "@gemma/scene#instance", "at": [2740, 0], "inputs": { "original": "paint.drawing", "places": "roll.transforms" } },
         "size": { "kind": "image-size", "at": [2740, 700], "inputs": { "image": "in.Image" } },
         "sheet": { "kind": "cel", "at": [3260, 0], "inputs": { "drawing0": "both.copies", "size": "size.size" } },
-        "over": { "kind": "composite", "at": [3800, 0], "inputs": { "foreground": "sheet.image", "background": "in.Image" } }
+        "over": { "kind": "composite", "at": [3800, 0], "inputs": { "background": "in.Image", "layer0": "sheet.image" } }
       }
     }
   }

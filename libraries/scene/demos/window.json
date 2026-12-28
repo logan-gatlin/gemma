@@ -27,7 +27,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -400.0, -450.0], "rotation": [-90, 0, 0] }
     },
-    "floor-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "floor-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "floor": {
       "kind": "object",
       "inputs": {
@@ -44,7 +44,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 400.0, -450.0], "rotation": [90, 0, 0] }
     },
-    "ceiling-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "ceiling-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "ceiling": {
       "kind": "object",
       "inputs": {
@@ -58,7 +58,7 @@
       "settings": { "shape": "Plane", "width": 1200, "height": 800, "divisions": 1 }
     },
     "back-place": { "kind": "transform-3d", "settings": { "position": [0, 0, -900] } },
-    "back-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "back-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
     "back": {
       "kind": "object",
       "inputs": {
@@ -75,7 +75,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-600.0, 0, -450.0], "rotation": [0, 90, 0] }
     },
-    "left-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "left-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "left": {
       "kind": "object",
       "inputs": {
@@ -92,7 +92,7 @@
       "kind": "transform-3d",
       "settings": { "position": [600.0, 0, -450.0], "rotation": [0, -90, 0] }
     },
-    "right-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "right-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "right": {
       "kind": "object",
       "inputs": {
@@ -109,7 +109,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-230, -270.0, -560], "rotation": [0, 28, 0] }
     },
-    "crate-look": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "crate-look": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "crate": {
       "kind": "object",
       "inputs": {
@@ -126,7 +126,7 @@
       "kind": "transform-3d",
       "settings": { "position": [290, -140.0, -700], "rotation": [0, -18, 0] }
     },
-    "post-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "post-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
     "post": {
       "kind": "object",
       "inputs": {
@@ -140,7 +140,7 @@
       "settings": { "shape": "Sphere", "width": 190, "height": 190, "depth": 190, "divisions": 64 }
     },
     "ball-place": { "kind": "transform-3d", "settings": { "position": [130, -60, -60] } },
-    "ball-look": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "ball-look": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "ball": {
       "kind": "object",
       "inputs": {
@@ -169,10 +169,10 @@
         "tilt": 42,
         "intensity": 1,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
-    "sky": { "kind": "ambient-light", "settings": { "intensity": 0.45, "color": [0.86, 0.92, 1] } },
+    "sky": { "kind": "ambient-light", "settings": { "intensity": 0.45, "color": [0.86, 0.92, 1, 1] } },
     "lights": { "kind": "@gemma/basics#list", "inputs": { "in0": "sun.light", "in1": "sky.light" } },
     "clock": { "kind": "@gemma/motion#clock" },
     "turn": {
@@ -227,7 +227,7 @@
     "screen-look": {
       "kind": "material",
       "inputs": { "image": "render.image", "shader": "unlit.shader" },
-      "settings": { "tint": [1, 1, 1] }
+      "settings": { "tint": [1, 1, 1, 1] }
     },
     "screen": {
       "kind": "object",
@@ -242,7 +242,7 @@
       "settings": { "shape": "Box", "width": 1280, "height": 40, "depth": 50, "divisions": 1 }
     },
     "top-place": { "kind": "transform-3d", "settings": { "position": [0, 420, 5] } },
-    "top-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "top-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
     "top": {
       "kind": "object",
       "inputs": {
@@ -256,7 +256,7 @@
       "settings": { "shape": "Box", "width": 1280, "height": 40, "depth": 50, "divisions": 1 }
     },
     "bottom-place": { "kind": "transform-3d", "settings": { "position": [0, -420, 5] } },
-    "bottom-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "bottom-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
     "bottom": {
       "kind": "object",
       "inputs": {
@@ -270,7 +270,7 @@
       "settings": { "shape": "Box", "width": 40, "height": 800, "depth": 50, "divisions": 1 }
     },
     "start-place": { "kind": "transform-3d", "settings": { "position": [-620, 0, 5] } },
-    "start-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "start-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
     "start": {
       "kind": "object",
       "inputs": {
@@ -284,7 +284,7 @@
       "settings": { "shape": "Box", "width": 40, "height": 800, "depth": 50, "divisions": 1 }
     },
     "end-place": { "kind": "transform-3d", "settings": { "position": [620, 0, 5] } },
-    "end-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "end-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
     "end": {
       "kind": "object",
       "inputs": {
@@ -298,7 +298,7 @@
       "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "wall-place": { "kind": "transform-3d", "settings": { "position": [0, 0, -10] } },
-    "wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "wall": {
       "kind": "object",
       "inputs": {

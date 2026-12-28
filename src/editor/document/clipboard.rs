@@ -197,7 +197,10 @@ mod tests {
         assert_eq!(ids["mix-3"], "mix-5");
         assert_eq!(doc.graph.nodes[..3], before.nodes);
         assert_eq!(doc.graph.connections[..2], before.connections);
-        assert_eq!(sampled(&mut doc, "mix-5", "mixed"), json!([1, 0.35, 0.25]));
+        assert_eq!(
+            sampled(&mut doc, "mix-5", "mixed"),
+            json!([1, 0.35, 0.25, 1])
+        );
 
         let (clip, feeds) = cut(&doc, &["mix-3"], true);
         assert!(clip.connections.is_empty());

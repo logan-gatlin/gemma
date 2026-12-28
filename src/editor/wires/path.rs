@@ -32,12 +32,12 @@ impl Lane {
         });
         let (source, target) = (ahead(from.at), ahead(to.at));
         let back = f32::from(source.x - target.x) + cable::BEZEL_EDGE + cable::TAIL;
-        let share = cable::ease((back - Self::CLOSE) / Self::TURN);
+        let share = motion::ease((back - Self::CLOSE) / Self::TURN);
         let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
         let beside = (bottom - top) / (a.size.height.min(b.size.height) * 0.5);
         let (middle, above) = ((top + bottom) * 0.5, a.top().min(b.top()) - px(Self::LOFT));
         (share > 0.).then(|| Self {
-            y: middle + (above - middle) * cable::ease(beside),
+            y: middle + (above - middle) * motion::ease(beside),
             share,
         })
     }
@@ -76,7 +76,7 @@ fn rounded(
     let [first, last] = reach.map(|reach| reach.min(length * 0.25));
     let most = first.max(last);
     let half = |along: f32| {
-        let reach = first + (last - first) * cable::ease(along / length);
+        let reach = first + (last - first) * motion::ease(along / length);
         let edge = along.min(length - along).min(2. * reach);
         edge - edge * edge / (4. * reach)
     };
@@ -165,8 +165,8 @@ impl WirePath {
                 let chord = Vector::from(lyon_geom::Point::from(far - end).to_vector());
                 let away_to = lyon_geom::vector(away.x.into(), away.y.into());
                 let ahead = away_to.dot(chord) / chord.length().max(f32::EPSILON);
-                let aside = bent * cable::ease((0.35 - ahead) / 0.7);
-                let behind = bent * cable::ease((-0.6 - ahead) / 0.35);
+                let aside = bent * motion::ease((0.35 - ahead) / 0.7);
+                let behind = bent * motion::ease((-0.6 - ahead) / 0.35);
                 let near = near + (LOOP * scale - near).max(0.) * aside;
                 let across = point(-away.y, away.x) * away_to.cross(chord).signum();
                 let around = across * (WIDE * scale * behind);
@@ -346,7 +346,7 @@ impl WirePath {
             return;
         }
         let travel = self.length() - cable::DRAWN_LENGTH;
-        let bend = cable::ease(remaining * (travel / cable::TAIL).max(1.));
+        let bend = motion::ease(remaining * (travel / cable::TAIL).max(1.));
         let mut distance = (cable::DRAWN_LENGTH + travel * remaining) * self.scale;
         let mut start = self.points[0];
         let source = Pos::from(start) - cable::axis(self.outlet) * (cable::BEZEL_EDGE * self.scale);

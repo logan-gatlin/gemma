@@ -572,16 +572,16 @@ mod tests {
         assert_eq!(wires(&doc), kept);
         set(&mut doc, "color-1", "hue", json!(0));
         set(&mut doc, "color-1", "saturation", json!(1));
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0.5, 0, 0.5]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0.5, 0, 0.5, 1]));
 
         let list = doc.swap("color-1", "color").unwrap();
         doc.delete(&[list].into()).unwrap();
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0, 1]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0, 1, 1]));
         let green = doc.add("color").unwrap();
         set(&mut doc, &green, "hue", json!(120));
         doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0.5, 0.5]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0.5, 0.5, 1]));
 
         let before = wires(&doc);
         assert!(

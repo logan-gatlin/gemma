@@ -1,5 +1,5 @@
 import { any, array, boolean, color, number, string, type Color, type Kind, type Table } from "@gemma/core";
-import { plural, kindsOf, mediaIn } from "@gemma/core/internal.ts";
+import { plural, kindsOf, mediaIn, shades } from "@gemma/core/internal.ts";
 import { words } from "@gemma/ui";
 
 const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
@@ -13,8 +13,7 @@ type Found = Omit<Picked, "port">;
 
 const labels: Table<string> = { number: "a number", string: "a text", boolean: "true or false", color: "a color", object: "a record" };
 const own = Object.hasOwn, known = (value: unknown) => value !== null && value !== undefined;
-export const isColor = (value: unknown): value is Color => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite);
-const fits = (value: unknown, type: Type) => type === "any" || (type === "color" ? isColor(value) : typeof value === type);
+export const isColor = (value: unknown): value is Color => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
 
 export const isType = (name: unknown): name is Type => typeof name === "string" && own(types, name);
 const isObject = (value: unknown): value is Record<string, unknown> => known(value) && typeof value === "object" && !Array.isArray(value);
@@ -33,8 +32,8 @@ const part = (value: unknown, step: string | number): unknown => typeof step ===
 
 function fit(value: unknown, type: Type, lists: number): unknown {
   if (lists && Array.isArray(value)) return value.map(item => fit(item, type, lists - 1));
-  if (lists || !known(value) || !fits(value, type)) return null;
-  return type === "color" && Array.isArray(value) && value.length === 3 ? [...value, 1] : value;
+  if (lists || !known(value)) return null;
+  return type === "color" ? shades.from(value) : type === "any" || typeof value === type ? value : null;
 }
 
 function take(value: unknown, path: Path, type: Type, lists: number, i = 0): unknown {
@@ -86,18 +85,18 @@ export function typeAt(data: unknown, path: Path, tint?: Tint) {
 }
 
 function shapeAt(shape: Kind | undefined, path: Path): Kind | undefined {
-  const kinds = kindsOf(shape?.optional ?? shape), shade = kinds.length > 1 && isTint(kinds), [step, ...rest] = path;
-  if (kinds.length !== 1 && !shade) return;
+  const kinds = kindsOf(shape?.optional ?? shape), [step, ...rest] = path;
+  if (kinds.length !== 1) return;
   const [{ type, items, fields }] = kinds;
-  if (!path.length) return JSON.stringify(shape).includes('"any"') ? undefined : shade ? color() : kinds[0];
+  if (!path.length) return JSON.stringify(shape).includes('"any"') ? undefined : kinds[0];
   if (typeof step === "string") return fields && own(fields, step) ? shapeAt(fields[step], rest) : undefined;
-  if (!items || step === true && type === "vector") return;
+  if (!items || step === true && (type === "vector" || type === "color")) return;
   const inner = shapeAt(items, rest);
   return step === true && inner ? array(inner) : inner;
 }
 
 const isTint = (kinds: readonly Kind[]) => kinds.every(({ name }) => name === "color");
-const isShade = (value: unknown) => isColor(value) && value.every((part = 0) => part >= 0 && part <= 1);
+const isShade = (value: unknown) => isColor(value) && value.every(part => part >= 0 && part <= 1);
 
 export function tintAt(shape: Kind | undefined, path: Path, data: unknown): Tint | undefined {
   const at = shapeAt(shape, path);
@@ -111,17 +110,18 @@ export function tintAt(shape: Kind | undefined, path: Path, data: unknown): Tint
 
 function tintOf(at: Kind, path: Path): Tint | undefined {
   let lists = -path.filter(step => step === true).length;
-  while (at.items && at.type !== "vector") [at, lists] = [at.items, lists + 1];
+  while (at.items && at.type !== "vector" && at.type !== "color") [at, lists] = [at.items, lists + 1];
   return isTint(kindsOf(at)) ? { type: "color", lists } : undefined;
 }
 
 export function given(shape: Kind | undefined, pick: Picked): Picked {
+  if (pick.type === "color") return pick;
   const at = shapeAt(shape, pick.path);
   return at ? { ...pick, ...(tintOf(at, pick.path) ?? { type: "any", lists: 0 }) } : pick;
 }
 
 export function shapeOf(shape: Kind | undefined, pick: Picked) {
-  const known = shapeAt(shape, pick.path);
+  const known = pick.type === "color" ? undefined : shapeAt(shape, pick.path);
   if (known) return known;
   let out: Kind = types[pick.type];
   for (let i = depth(pick); i > 0; i--) out = array(out);
@@ -138,7 +138,7 @@ function odd(value: unknown, type: Type, lists: number): string | null {
     }
     return null;
   }
-  return fits(value, type) ? null : `${Array.isArray(value) ? "a list" : labels[typeof value]}, not ${labels[type]}`;
+  return known(fit(value, type, 0)) ? null : `${Array.isArray(value) ? "a list" : labels[typeof value]}, not ${labels[type]}`;
 }
 
 export function trouble(data: unknown, { path, type, lists }: Found) {

@@ -52,7 +52,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-2": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -69,7 +69,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [-250, 105, -40] }
     },
-    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -86,7 +86,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [-20, 65, 90] }
     },
-    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -103,7 +103,7 @@
       "kind": "@gemma/scene#transform-3d",
       "settings": { "position": [190, 100, -60], "rotation": [0, 30, 0] }
     },
-    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -111,7 +111,7 @@
     "sun": {
       "kind": "@gemma/scene#sun",
       "inputs": { "shadows": "compare.result" },
-      "settings": { "intensity": 2.4, "rotation": -68, "tilt": 24, "color": [1, 0.86, 0.66] }
+      "settings": { "intensity": 2.4, "rotation": -68, "tilt": 24, "color": [1, 0.86, 0.66, 1] }
     },
     "compare": {
       "kind": "@gemma/math#compare",
@@ -190,7 +190,7 @@
     "b-8": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
     "ambient-light": {
       "kind": "@gemma/scene#ambient-light",
-      "settings": { "intensity": 0.55, "color": [0.55, 0.65, 1] }
+      "settings": { "intensity": 0.55, "color": [0.55, 0.65, 1, 1] }
     },
     "history": {
       "kind": "history",

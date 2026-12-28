@@ -1,6 +1,6 @@
-import { array, boolean, input, node, number, optional, output, string, struct, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { dense, array, boolean, input, node, number, optional, output, string, struct, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { dense, clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
+import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
 import { preview } from "./copies-screen.ts";
 import { reachOf } from "./copies.ts";
 import { viewSetting } from "./orbit.ts";

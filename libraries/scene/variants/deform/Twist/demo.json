@@ -55,7 +55,7 @@
       "settings": { "shape": "Box", "width": 230, "height": 540, "depth": 230, "divisions": 64 }
     },
     "transform-3d": { "kind": "transform-3d" },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -67,12 +67,12 @@
         "rotation": -40,
         "tilt": 35,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

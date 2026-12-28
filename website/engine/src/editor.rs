@@ -12,6 +12,8 @@ mod cable;
 mod colors;
 #[path = "../../../src/editor/layout/mod.rs"]
 mod layout;
+#[path = "../../../src/editor/motion/ease.rs"]
+mod motion;
 #[path = "../../../src/editor/wires/path.rs"]
 mod path;
 #[path = "../../../src/editor/ports.rs"]

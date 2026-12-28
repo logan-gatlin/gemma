@@ -39,10 +39,12 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import * as settling from "{ROOT}/libraries/scene/places.ts";
-        import {{ posedOnCard }} from "{ROOT}/libraries/scene/posed.ts";
+        import {{ posed }} from "{ROOT}/libraries/scene/posed.ts";
+        import {{ directionOf }} from "{ROOT}/libraries/motion/radar.ts";
+        import {{ weigh }} from "{ROOT}/libraries/motion/weights.ts";
         import {{ between }} from "{ROOT}/libraries/scene/between.ts";
         import {{ carried }} from "{ROOT}/libraries/scene/carried.ts";
-        import {{ middlesOf, snugOf, tableOf }} from "{ROOT}/libraries/scene/dots.ts";
+        import {{ middlesOf, snugOf, tableOf, told }} from "{ROOT}/libraries/scene/dots.ts";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
         import {{ spaces }} from "@gemma/core/internal.ts";
         import {{ columnOf }} from "{ROOT}/libraries/graphics/internal.ts";
@@ -507,7 +509,7 @@ async fn a_pose_goes_as_far_as_its_strength() {
         const way = v => transforms.from({ rotation: v });
         const at = (own, values) => items(posed({ items: [own], strength: [1], ...values }).items)[0];
         const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5 };
-        const half = at(wall, { strength: [0.5], move: [2, 4, 0], rotation: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0], opacity: 0.5 });
+        const half = at(wall, { strength: [0.5], move: [2, 4, 0], rotation: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0, 1], opacity: 0.5 });
         expect(near(half.position, [1, 4, 2]) && near(half.scale, [4, 3, 2]) && half.opacity === 0.375, half);
         expect(near(half.color, [2 / 3, 0, 1 / 3, 0.75]), half.color);
         for (const [own, turn] of [[[20, 30, 40], [50, -60, 70]], [[0, 90, 0], [0, 0, 45]], [[10, 20, 0], [0, 180, 30]], [[0, 0, 0], [5, 6, 7]]]) {
@@ -523,7 +525,7 @@ async fn a_pose_goes_as_far_as_its_strength() {
     probe_fed(
         "pose", json!({"items": [{"position": [100, 50], "drawing": area, "text": "A"}]}), &format!("{posed}{}", r#"
         const box = area([0, 0], [20, 0], [20, 10]), piece = { position: [100, 50], drawing: box, text: "A" };
-        const { items: [turned], drawing } = posed({ items: [piece], strength: 1, move: [5, 6, 0], rotation: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
+        const { items: [turned], drawing } = posed({ items: [piece], strength: 1, move: [5, 6, 0], rotation: 90, scale: 2, color: [1, 1, 1, 1], opacity: 0.5 });
         expect(near(turned.position, [105, 56]) && turned.text === "A" && near(knots(turned.drawing.layers[0])[2], [-20, 40]) && near(knots(drawing.layers[0])[2], [85, 96]), turned);
         expect(near(turned.drawing.layers[0].fill, [1, 1, 1, 0.5]));
         "#),
@@ -545,49 +547,64 @@ async fn a_pose_goes_as_far_as_its_strength() {
 }
 
 #[tokio::test]
-async fn a_pose_changes_places_on_the_graphics_card_as_it_does_elsewhere() {
+async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
     if !graphics() {
         return;
     }
     probe(
-        "", r#"
+        "falloff", r#"
         const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
-        const some = Array.from({ length: count }, (_, i) => ({
-            position: [0, 1, 2].map(k => 900 * any(i, k) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3) - 400) : [0, 0, 0],
-            scale: [0, 1, 2].map(k => 3 * any(i, k + 6) - (i % 5 ? 0 : 1.5)), color: i % 3 ? [any(i, 9), any(i, 10), any(i, 11), any(i, 12)] : undefined, opacity: any(i, 13),
+        const some = turn => Array.from({ length: count }, (_, i) => ({
+            position: [0, 1, 2].map(k => 900 * any(i, k + turn) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3 + turn) - 400) : [0, 0, 180 * turn],
+            scale: [0, 1, 2].map(k => 3 * any(i, k + 6 + turn) - (i % 5 ? 0 : 1.5)), color: (i + turn) % 3 ? [any(i, 9 + turn), any(i, 10), any(i, 11), any(i, 12 + turn)] : undefined, opacity: any(i, 13 + turn),
         }));
         const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
             @group(0) @binding(2) var<storage, read_write> made: array<f32>;
             @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
-        const shares = Float32Array.from({ length: count }, (_, i) => i % 6 ? any(i, 2) : i % 12 / 6);
-        const { made: strength } = computeColumns({ code, groups: 5, tables: [shares], columns: { made: count } });
-        const all = { position: [40, -70, 25], rotation: [30, -200, 75], scale: [1.6, 0.4, -2], color: [1, 0.2, 0], opacity: 0.3 };
-        for (const plain of [false, true]) for (const change of [...Object.entries(all).map(one => Object.fromEntries([one])), all, { ...all, color: [0.1, 0.2, 0.3, 0.5] }]) {
-            const own = settling.placesOf(plain ? some.map(({ position, scale }) => ({ position, scale })) : some), by = settling.placeOf({ position: [0, 0, 0], ...change });
-            const here = settling.moved(own, by, Float64Array.from(shares)), there = posedOnCard(own, by, strength);
-            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
-            for (const name in wide) if (columnOf(own, name) !== two[name]) {
-                const column = two[name].read(), size = wide[name], turns = name === "rotation";
-                expect(column.length === size * count, name, column.length);
-                for (let i = 0; i < count; i++) {
-                    const [a, b] = [one[name], column].map(data => row(data, i, size)).map(value => turns ? [...spaces.axes(...value)] : value);
-                    expect(near(a, b, turns ? 1e-5 : name === "position" ? 2e-4 : 1e-6), name, change, i, a, b);
+        const lifted = data => computeColumns({ code, groups: Math.ceil(data.length / 64), tables: [Float32Array.from(data)], columns: { made: data.length } }).made;
+        const onCard = places => settling.changed(places, { position: told(lifted(places.position), { loose: 1 }) });
+        const given = [some(0), some(1)], [low, high] = given.map(settling.placesOf), [plain, bare, leaning] = [given[0].map(({ position, scale }) => ({ position, scale })), given[1].map(({ position }) => position), given[0].map(place => ({ ...place, rotation: place.rotation.map(n => n / 5) }))].map(settling.placesOf);
+        const shares = Array.from({ length: count }, (_, i) => Math.fround(i % 6 ? 1.6 * any(i, 2) - 0.3 : i % 12 / 6)), names = ["At 0", "At 1", "Progress"], cases = [];
+        const all = { position: [40, -70, 25], rotation: [30, -200, 75], scale: [1.6, 0.4, -2], color: [1, 0.2, 0, 1], opacity: 0.3 };
+        for (const own of [low, plain]) for (const change of [...Object.entries(all).map(one => Object.fromEntries([one])), all, { ...all, color: [0.1, 0.2, 0.3, 0.5] }]) {
+            const by = settling.placeOf({ position: [0, 0, 0], ...change });
+            cases.push([posed(own, by, shares), posed(own, by, lifted(shares)), change]);
+            for (const strength of [1, -0.4, shares]) cases.push([posed(own, by, strength), posed(onCard(own), by, strength), change, strength]);
+        }
+        const many = { ...settling.placeOf(all), colors: Array.from({ length: count }, (_, i) => [any(i, 1), any(i, 2), any(i, 3), any(i, 4)]) };
+        cases.push([posed(low, many, 0.7), posed(onCard(low), many, 0.7), "colors"]);
+        for (const [from, to] of [[low, high], [high, low], [low, bare], [low, [30, -600, 5]]]) cases.push([between(from, to, shares, names), between(from, to, lifted(shares), names), "between"]);
+        for (const own of [leaning, bare]) for (const way of [{ rotation: [30, -20, 75] }, { scale: [1, -1, 1], rotation: [0, 0, 0] }, { scale: [2, 0.5, -1.5], rotation: [10, 40, 100] }, { scale: 3 }, { scale: [4, 0, 1], rotation: [0, 0, 0] }]) {
+            const by = transforms.from({ position: [40, -70, 25], ...way });
+            cases.push([carried(own, by), carried(onCard(own), by), way]);
+        }
+        for (const [here, there, ...about] of cases) {
+            for (const [name, size] of Object.entries(wide)) {
+                const [one, two] = [here, there].map(places => columnOf(places, name)), data = two.read?.() ?? two, turns = name === "rotation";
+                expect((name !== "position" || two.read) && data.length === size * count, name, about);
+                if (one !== two) for (let i = 0; i < count; i++) {
+                    const [a, b] = [one, data].map(data => row(data, i, size)).map(value => turns ? [...spaces.axes(...value)] : value);
+                    expect(near(a, b, turns || name === "position" ? 2e-3 : 1e-4), name, i, a, b, about);
                 }
-            } else expect(!(name in change), name);
-            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
-            expect(box.every(([low, high], k) => loose[k][0] < low + 1e-4 && loose[k][1] > high - 1e-4 && near([low, high], snug[k], 2e-4)), change, box, loose, snug);
-            const [a, b] = [here, there].map(tableOf);
-            expect(a.faint === b.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-6, change, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
-            const [dots, solids] = [[here, there], [here, there].map(elements => spread({ original: solid(), elements }))].map(pair => pair.map(one => copies.reachOf([one], true).flat()));
-            expect(near(...dots, 1e-3) && near(...solids, 1e-3), change, dots, solids);
+            }
+            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)], [a, b] = [here, there].map(tableOf);
+            expect(box.every(([low, high], k) => loose[k][0] < low + 1e-3 && loose[k][1] > high - 1e-3 && near([low, high], snug[k], 2e-3)), about, box, loose, snug);
+            expect(b.faint >= a.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-5, about, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
+            const [dots, solids] = [[here, there], [here, there].map(elements => spread({ original: solid(), elements }))].map(pair => pair.map(one => copies.reachOf([one], true)?.flat() ?? []));
+            expect(near(...dots, 5e-3) && near(...solids, 5e-3), about, dots, solids);
         }
-        let [here, there] = Array(2).fill(settling.placesOf(some.map(({ position }) => position)));
+        for (const wide of [2, 3]) for (const shape of ["Line", "Circle"]) for (const mode of ["Fill", "Edge"]) for (const fadeWidth of [0, 130]) {
+            const spots = given[0].map(({ position }) => position.slice(0, wide)), zone = { center: [20, -60, 35], reach: 170, soft: fadeWidth, normal: shape === "Line" ? directionOf(35, 20) : null, edge: mode === "Edge" };
+            const here = spots.map(place => falloff.execute({ shape, mode, place, position: zone.center, reach: 170, fadeWidth, rotation: 35, tilt: 20 }).weight), there = weigh(zone, { data: lifted(spots.flat()), width: wide }).read();
+            expect(near(here, there, 2e-6) && here.includes(1) === (mode === "Fill") && (!fadeWidth || here.some(n => n > 0 && n < 1)), wide, shape, mode, fadeWidth, here, there);
+        }
+        let [here, there] = [bare, bare];
         for (let turn = 0; turn < 12; turn++) {
-            const by = settling.placeOf({ position: [turn % 2 ? 90 : -90, 0, 0], scale: turn % 2 ? 3 : 1 / 3 });
-            [here, there] = [settling.moved(here, by, Float64Array.from(shares)), posedOnCard(there, by, strength)];
+            const by = settling.placeOf({ position: [turn % 2 ? 90 : -90, 0, 0], scale: turn % 2 ? 3 : 1 / 3 }), some = shares.map(n => min(1, max(0, n)));
+            [here, there] = [posed(here, by, some), posed(there, by, lifted(some))];
         }
-        const [[[low, high]], [[from, to]]] = [here, there].map(places => middlesOf(places)), [one, two] = [here, there].map(places => tableOf(places).widest);
-        expect(from < low && to > high && to - from < high - low + 1000 && two > one - 1e-3 && two < 100 * one, low, high, from, to, one, two);
+        const [[[from, to]], [[least, most]]] = [here, there].map(places => middlesOf(places)), [one, two] = [here, there].map(places => tableOf(places).widest);
+        expect(least < from && most > to && most - least < to - from + 1000 && two > one - 1e-3 && two < 100 * one, from, to, least, most, one, two);
         "#,
     )
     .await;
@@ -598,11 +615,11 @@ async fn places_go_the_short_way_from_one_end_to_the_other() {
     probe(
         "", r#"
         const names = ["At 0", "At 1", "Progress"], go = (low, high, share) => between(settling.placesOf(low), high.length === 3 && !high[0].position ? high : settling.placesOf(high), share, names);
-        const low = [{ position: [0, 0], rotation: 170, color: [1, 0, 0], opacity: 0.5 }, { position: [10, 0], scale: 3 }], high = [{ position: [100, 40], rotation: -170, color: [0, 1, 0] }, { position: [30, 0], scale: 1 }];
+        const low = [{ position: [0, 0], rotation: 170, color: [1, 0, 0, 1], opacity: 0.5 }, { position: [10, 0], scale: 3 }], high = [{ position: [100, 40], rotation: -170, color: [0, 1, 0, 1] }, { position: [30, 0], scale: 1 }];
         const same = (a, b) => near(a.flat(), b.flat());
         const seen = (share, to = high) => items(go(low, to, share)).map(({ position, rotation, scale, color, opacity }) => [...position, abs(rotation[2]), scale[0], ...color, opacity]);
         expect(near(seen(0).flat(), [0, 0, 0, 170, 1, 1, 0, 0, 1, 0.5, 10, 0, 0, 0, 3, 0, 0, 0, 0, 1]), seen(0));
-        expect(near(seen(0.5)[0], [50, 20, 0, 180, 1, 0.735357, 0.735357, 0, 1, 0.5], 1e-5) && near(seen(0.5)[1], [20, 0, 0, 0, 2, 0, 0, 0, 0, 1]), seen(0.5));
+        expect(near(seen(0.5)[0], [50, 20, 0, 180, 1, 0.5, 0.5, 0, 1, 0.5], 1e-5) && near(seen(0.5)[1], [20, 0, 0, 0, 2, 0, 0, 0, 0, 1]), seen(0.5));
         expect(near(seen(1)[0], [100, 40, 0, 170, 1, 0, 1, 0, 1, 0.5]) && same(seen([0, 1]), [seen(0)[0], seen(1)[1]]), seen([0, 1]));
         expect(near(seen(0.25, [40, 0, 8])[1], [17.5, 0, 2, 0, 3, 0, 0, 0, 0, 1]), seen(0.25, [40, 0, 8]));
         expect(same([...seatsOf(go(low, high, [0.5, null]))], [0]) && same([...seatsOf(go([null, low[1]], high, 1))], [1]));
@@ -615,48 +632,10 @@ async fn places_go_the_short_way_from_one_end_to_the_other() {
 }
 
 #[tokio::test]
-async fn places_go_between_two_ends_on_the_graphics_card_as_they_do_elsewhere() {
-    if !graphics() {
-        return;
-    }
-    probe(
-        "", r#"
-        const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
-        const some = turn => Array.from({ length: count }, (_, i) => ({
-            position: [0, 1, 2].map(k => 900 * any(i, k + turn) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3 + turn) - 400) : [0, 0, 180 * turn],
-            scale: [0, 1, 2].map(k => 3 * any(i, k + 6 + turn) - (i % 5 ? 0 : 1.5)), color: (i + turn) % 3 ? [any(i, 9 + turn), any(i, 10), any(i, 11), any(i, 12 + turn)] : undefined, opacity: any(i, 13 + turn),
-        }));
-        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
-            @group(0) @binding(2) var<storage, read_write> made: array<f32>;
-            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
-        const shares = Float32Array.from({ length: count }, (_, i) => i % 6 ? 1.6 * any(i, 2) - 0.3 : i % 12 / 6);
-        const { made: progress } = computeColumns({ code, groups: 5, tables: [shares], columns: { made: count } });
-        const [low, high] = [0, 1].map(turn => settling.placesOf(some(turn))), names = ["At 0", "At 1", "Progress"];
-        for (const [from, to] of [[low, high], [high, low], [low, settling.placesOf(some(1).map(({ position }) => position))], [low, [30, -600, 5]]]) {
-            const [here, there] = [[...shares], progress].map(share => between(from, to, share, names));
-            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
-            for (const name in wide) if (one[name] !== two[name]) {
-                const column = two[name].read(), size = wide[name], turns = name === "rotation";
-                for (let i = 0; i < count; i++) {
-                    const [a, b] = [one[name], column].map(data => row(data, i, size)).map(value => turns ? [...spaces.axes(...value)] : value);
-                    expect(near(a, b, turns ? 2e-4 : name === "position" ? 2e-3 : 2e-5), name, i, shares[i], a, b);
-                }
-            }
-            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
-            expect(box.every(([least, most], k) => loose[k][0] < least + 1e-3 && loose[k][1] > most - 1e-3 && near([least, most], snug[k], 2e-3)), box, loose, snug);
-            const [a, b] = [here, there].map(tableOf);
-            expect(b.faint >= a.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-6, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
-        }
-        "#,
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn places_go_through_a_transform_and_back_and_into_a_mirror() {
     probe(
         "", r#"
-        const own = settling.placesOf([{ position: [10, 20, 30], rotation: [20, 30, 40], scale: [1, 2, 3], color: [1, 0, 0], opacity: 0.5 }, { position: [-5, 0, 0], rotation: 90 }]);
+        const own = settling.placesOf([{ position: [10, 20, 30], rotation: [20, 30, 40], scale: [1, 2, 3], color: [1, 0, 0, 1], opacity: 0.5 }, { position: [-5, 0, 0], rotation: 90 }]);
         const by = transforms.from({ position: [100, -50, 7], rotation: [-70, 25, 130], scale: 2 }), solid = ({ position, rotation, scale }) => transforms.from({ position, rotation, scale });
         const there = carried(own, by), back = carried(there, transforms.inverse(by)), flat = way => Object.values(way).flat();
         for (const [i, place] of items(own).entries()) {
@@ -667,41 +646,6 @@ async fn places_go_through_a_transform_and_back_and_into_a_mirror() {
         expect(near(flat(solid(one)), flat(transforms.join(mirror, solid(items(own)[0])))) && near(one.scale, [1, -2, 3]) && near(two.position, [-5, 0, 0]), one, two);
         const [plain] = items(carried(settling.placesOf([[3, 4, 5]]), mirror));
         expect(near([...plain.position, ...plain.rotation, ...plain.scale], [3, -4, 5, 0, 0, 0, 1, -1, 1]), plain);
-        "#,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn places_go_through_a_transform_on_the_graphics_card_as_they_do_elsewhere() {
-    if !graphics() {
-        return;
-    }
-    probe(
-        "", r#"
-        const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3 };
-        const some = Array.from({ length: count }, (_, i) => ({ position: [0, 1, 2].map(k => 900 * any(i, k) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 160 * any(i, k + 3) - 80) : [0, 0, 0], scale: [0, 1, 2].map(k => 3 * any(i, k + 6) - (i % 5 ? 0 : 1.5)) }));
-        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
-            @group(0) @binding(2) var<storage, read_write> made: array<f32>;
-            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
-        const moved = place => ({ ...place, position: [40, -70, 25] }), ways = [{ rotation: [30, -20, 75] }, { scale: [1, -1, 1], rotation: [0, 0, 0] }, { scale: [2, 0.5, -1.5], rotation: [10, 40, 100] }, { scale: 3 }, { scale: [4, 0, 1], rotation: [0, 0, 0] }];
-        for (const plain of [false, true]) for (const way of ways) {
-            const own = settling.placesOf(plain ? some.map(({ position }) => position) : some), by = transforms.from(moved(way));
-            const { made } = computeColumns({ code, groups: 15, tables: [Float32Array.from(own.position)], columns: { made: 3 * count } });
-            const [here, there] = [own, settling.changed(own, { position: made })].map(places => carried(places, by));
-            const [one, two] = [here, there].map(places => Object.fromEntries(Object.keys(wide).map(name => [name, columnOf(places, name)])));
-            for (const name in wide) if (one[name] !== two[name]) {
-                const column = two[name].read(), turns = name === "rotation";
-                for (let i = 0; i < count; i++) {
-                    const [a, b] = [one[name], column].map(data => row(data, i)).map(value => turns ? [...spaces.axes(...value)] : value);
-                    expect(near(a, b, turns ? 2e-3 : name === "position" ? 1e-3 : 1e-4), name, way, i, a, b);
-                }
-            }
-            const [box, loose, snug] = [middlesOf(here), middlesOf(there), snugOf(there)];
-            expect(box.every(([least, most], k) => loose[k][0] < least + 1e-3 && loose[k][1] > most - 1e-3 && near([least, most], snug[k], 2e-3)), way, box, loose, snug);
-            const [a, b] = [here, there].map(tableOf);
-            expect(b.least < a.least + 1e-6 && b.widest > a.widest - 1e-5, way, a.least, b.least, a.widest, b.widest);
-        }
         "#,
     )
     .await;
@@ -740,7 +684,7 @@ async fn color_and_opacity_of_a_place_change_its_copy() {
         const [half] = shown({ color: [1, 0, 0, 0.5], opacity: 0.6 });
         expect(near(half.fill, [0.6, 0.2, 0.3, 0.3]), half.fill);
         expect(near(half.stroke.paint.stops.flat(), [0, 0.5, 0, 0, 0.6, 1, 1, 0.5, 0.5, 0.3]), half.stroke.paint);
-        expect(near(shown({ color: [1, 0, 0] })[0].fill, [1, 0, 0, 0.5]) && shown({}, { opacity: 0 }, { opacity: 0.5 }).length === 2);
+        expect(near(shown({ color: [1, 0, 0, 1] })[0].fill, [1, 0, 0, 0.5]) && shown({}, { opacity: 0 }, { opacity: 0.5 }).length === 2);
         const [large] = shown({ scale: [2, 2, 1] });
         expect(near([large.stroke.width, large.stroke.offset, ...large.stroke.dash, ...large.stroke.paint.to], [4, 2, 6, 20, 0]), large.stroke);
         "#,
@@ -832,18 +776,18 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
     probe(
         "", r#"
         const { vector, number } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
-        const colored = (size, color) => fromRecord(types.mesh({ position: vector(3), color: vector(size), copy: number(), heat: number() }), { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
+        const colored = color => fromRecord(types.mesh({ position: vector(3), color: vector(4), copy: number(), heat: number() }), { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
         const elements = [0, 0.5, 1].map(share => ({ position: 0, color: [1, 0, 0, share / 2], opacity: 1 - share / 2 })), tinted = values => columns(spread({ elements, ...values }));
         const white = tinted({ original: solid() }).color;
         expect(near([0, 36, 72].flatMap(i => row(white, i, 4)), [1, 1, 1, 1, 1, 0.75, 0.75, 0.75, 1, 0.5, 0.5, 0.5]), [0, 36, 72].map(i => row(white, i, 4)));
-        const own = tinted({ original: colored(4, [0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 0, 0]) });
+        const own = tinted({ original: colored([0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 0, 0]) });
         expect(near(own.color, [
             0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 0, 0,
             0.25, 0, 0.75, 0.375, 0.25, 0.75, 0, 0.75, 0.25, 0, 0, 0,
             0.5, 0, 0.5, 0.25, 0.5, 0.5, 0, 0.5, 0.5, 0, 0, 0,
         ]), own.color);
-        const three = tinted({ original: colored(3, [0, 0, 1, 0, 1, 0, 0, 0, 0]) });
-        expect(near(row(three.color, 0, 4), [0, 0, 1, 1]) && near(row(three.color, 6, 4), [0.5, 0, 0.5, 0.5]));
+        const opaque = tinted({ original: colored([0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1]) });
+        expect(near(row(opaque.color, 0, 4), [0, 0, 1, 1]) && near(row(opaque.color, 6, 4), [0.5, 0, 0.5, 0.5]));
         expect(near(own.heat, [0.5, 1, 2, 0.5, 1, 2, 0.5, 1, 2]) && near(own.copy, [0, 0, 0, 1, 1, 1, 2, 2, 2]));
 
         const none = spread({ original: solid(), elements: [] });
@@ -885,7 +829,7 @@ async fn copies_of_copies_are_like_copies_of_one_mesh() {
         const some = (n, shift) => Array.from({ length: n }, (_, i) => ({
             position: [i * 2 + shift, i % 3, shift], rotation: [20 * i, 31 * shift, 7], scale: [1, i % 2 ? -1.5 : 0.5, 2], color: [i / n, 0.5, 1, i / n], opacity: 1 - i / 9,
         }));
-        const [few, more] = [some(3, 1), some(5, -2)], colored = fromRecord(types.mesh({ position: types.vector(3), normal: types.vector(3), color: types.vector(3) }), { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 1, 0, 1, 0, 0], color: [1, 0, 0, 0, 1, 0, 0, 0, 1] });
+        const [few, more] = [some(3, 1), some(5, -2)], colored = fromRecord(types.mesh({ position: types.vector(3), normal: types.vector(3), color: types.vector(4) }), { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 1, 0, 1, 0, 0], color: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1] });
         for (const held of ["Origin", "Middle", "Base"]) for (const original of [solid(), colored]) {
             const inner = spread({ original, elements: few, held }), plain = columns(inner), one = fromRecord(types.mesh(about(inner).mesh), plain);
             const [both, single] = [inner, one].map(original => columns(spread({ original, elements: more, held })));

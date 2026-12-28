@@ -4,7 +4,7 @@ use crate::editor::view::{
     lettering::{FALL, RISE, Word},
     palette::blend,
 };
-use crate::editor::ways::SHORT;
+use crate::editor::ways::{LIFT, SHORT};
 use gpui::ContentMask;
 
 pub(super) const PALE: u32 = 0xc4eaf8;
@@ -267,7 +267,7 @@ impl Browser {
                 [0, 1].map(|end| mix(pulled.begin[end], flap.place[end], t))
             });
             let mut along = Glide::rest(0.);
-            along.go(1., SHORT, 0., time);
+            along.go(1., SHORT, time);
             Pulled {
                 begin,
                 along,
@@ -295,9 +295,7 @@ impl Browser {
             } else {
                 0.
             };
-            if lift.end() != to {
-                lift.go(to, 200., 0., time);
-            }
+            lift.go(to, LIFT, time);
         }
         self.lifts
             .retain(|(_, lift)| lift.end() > 0. || lift.moving(time));

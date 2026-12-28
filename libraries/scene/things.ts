@@ -28,7 +28,7 @@ export interface Part extends Body {
 export type Objects = readonly (Solid | null)[];
 export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
-const clay = materials.from({ tint: [0.84, 0.84, 0.82] }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
+const clay = materials.from({ tint: [0.84, 0.84, 0.82, 1] }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
 export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
 
 export const lit = (n: number) => light.linear(max(0, n));

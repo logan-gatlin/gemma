@@ -1340,7 +1340,7 @@ mod tests {
             r#"input(number(), 30, "", { check(hue) { if (hue === 8) throw "too red"; } })"#;
         let changed = original.replace("input(number(), 30)", checked).replace(
             r##"accent: "#ff927d","##,
-            "execute: () => ({color:[0,1,0]}),",
+            "execute: () => ({color:[0,1,0,1]}),",
         );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
@@ -1351,7 +1351,7 @@ mod tests {
         for id in &ids {
             assert_eq!(
                 doc.live.results()[id]["color"],
-                serde_json::json!([0, 1, 0])
+                serde_json::json!([0, 1, 0, 1])
             );
         }
         assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
@@ -1582,7 +1582,7 @@ mod tests {
         let links = doc.graph.connections.clone();
         let updated = original.replace(r#""Color""#, r#""Shared""#).replace(
             r##"accent: "#ff927d","##,
-            "execute: () => ({ color: [0, 1, 0] }),",
+            "execute: () => ({ color: [0, 1, 0, 1] }),",
         );
         catalog
             .apply(&mut doc, file(&catalog, "color"), updated.clone())
@@ -1599,11 +1599,11 @@ mod tests {
         doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
-            serde_json::json!([0, 1, 0])
+            serde_json::json!([0, 1, 0, 1])
         );
         assert_eq!(
             doc.live.results()[&third]["color"],
-            serde_json::json!([0, 1, 0])
+            serde_json::json!([0, 1, 0, 1])
         );
 
         for bad in [

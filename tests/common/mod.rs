@@ -4,7 +4,7 @@ use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
     ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ value }) => ({ value })"),
-    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color() }, execute: ({ color }) => ({ color })"),
+    ("tint", "inputs: { color: input(color(), [0, 0, 0, 1]) }, outputs: { color: color() }, execute: ({ color }) => ({ color })"),
     ("fixed", "settings: { value: setting(any(), 0), shape: setting(any(), 0) },
         outputs: ({ value, shape }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
         execute: ({ value }) => ({ value: value })"),

@@ -2,7 +2,7 @@ import { typeOf, type Picture } from "@gemma/core";
 import { busy, clamp } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
-import { absent, widest } from "./matte.ts";
+import { widest } from "./matte.ts";
 import { work, type Working } from "./model-card.ts";
 import type { Models } from "./matte-sources.ts";
 
@@ -28,7 +28,7 @@ const band = (edge: number | null) => canvas(138, 58, p => {
 
 export function face({ image, mask, edgeWidth }: { image: Picture | null; mask?: Picture | null; edgeWidth: number | null }, last: Working, models: Models) {
   const ready = image && mask !== null && edgeWidth !== null;
-  const result = ready && (!last.image || busy()) ? work(large.width, large.height, about, absent(models, !!mask, edgeWidth), last) : screen(last.image, large);
+  const result = ready && (!last.image || busy()) ? work(large.width, large.height, about, models.needed(!!mask, edgeWidth).missing(), last) : screen(last.image, large);
   return plate(
     row(column(screen(image, small).ports({ input: "image" }), screen(mask, small).ports({ input: "mask" })), result.ports({ output: "image" })),
     row(band(edgeWidth), field("edgeWidth").size(77, 42).fontSize(17), screen(last.mask, { ...small, height: 58 }).ports({ output: "mask" })),

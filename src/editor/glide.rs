@@ -1,21 +1,21 @@
-use super::{motion::Slide, *};
+use super::{motion::Glide, *};
 use std::time::Instant;
 
 const CLOSE: f32 = 24.;
 
-struct Glide {
+struct Resize {
     from: CardLayout,
     to: CardLayout,
     shown: CardLayout,
-    slide: Slide,
+    share: Glide,
     adds: bool,
 }
 
-impl Glide {
+impl Resize {
     fn new(from: CardLayout, to: CardLayout, time: Instant) -> Self {
         Self {
             shown: from.toward(&to, 0.),
-            slide: Slide::new(0., 1., motion::span(motion::TRAVEL), time),
+            share: Glide::travel(time),
             adds: to.adds_sockets(&from),
             from,
             to,
@@ -23,14 +23,14 @@ impl Glide {
     }
 
     fn go(&mut self, time: Instant) {
-        self.shown = self.from.toward(&self.to, self.slide.at(time));
+        self.shown = self.from.toward(&self.to, self.share.at(time));
     }
 }
 
 #[derive(Default)]
 pub(super) struct Glides {
     stood: HashMap<String, CardLayout>,
-    under: HashMap<String, Glide>,
+    under: HashMap<String, Resize>,
     fresh: bool,
     pub edits: u64,
 }
@@ -72,13 +72,13 @@ impl Glides {
                 glide
             }
             _ if grabbed || from.sits_like(to) => return,
-            _ => Glide::new(from, to.clone(), time),
+            _ => Resize::new(from, to.clone(), time),
         };
         self.under.insert(id.to_owned(), glide);
     }
 
     pub fn at(&self, id: &str, time: Instant) -> f32 {
-        self.under.get(id).map_or(1., |glide| glide.slide.at(time))
+        self.under.get(id).map_or(1., |glide| glide.share.at(time))
     }
 }
 
@@ -107,7 +107,7 @@ impl Editor {
             return false;
         }
         let kept = |id: &String| self.layouts.get(id).is_some_and(CardLayout::slides);
-        let waits = |id: &String, glide: &Glide| {
+        let waits = |id: &String, glide: &Resize| {
             let start = self.seen_at(id).map(|at| glide.from.bounds + at);
             let under = |start| !glide.adds && self.under_cable(id, start);
             self.grabbed(id) || start.is_some_and(under)
@@ -123,12 +123,12 @@ impl Editor {
                 return false;
             };
             if *waits {
-                glide.slide.wait(step);
+                glide.share.wait(step);
                 return true;
             }
             moves = true;
             glide.go(time);
-            glide.slide.moving(time)
+            glide.share.moving(time)
         });
         self.glides.edits += u64::from(moves);
         moves

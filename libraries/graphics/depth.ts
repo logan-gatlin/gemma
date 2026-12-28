@@ -4,11 +4,11 @@ import { columnOf } from "./internal.ts";
 import { flatten, type Image } from "./matte-pixels.ts";
 import { ready, told, type About, type Fetched } from "./model-card.ts";
 import { faultOf, helper } from "./onnx-helper.ts";
-import { missing, obtain, parts } from "./onnx-runtime.ts";
+import { fetched, parts } from "./onnx-runtime.ts";
 import { fromRecord, order, software } from "./pass.ts";
 import { resample, resampling } from "./resample.ts";
 import { foreseePass, shaded } from "./shading.ts";
-import type { Part } from "./onnx-files.ts";
+import type { Part, Source } from "./onnx-files.ts";
 import type { Reply } from "./onnx-job.ts";
 
 export interface Order extends Image { readonly module: string; readonly gpu: boolean }
@@ -93,11 +93,8 @@ function askOf(module: string, waiting: Waiting) {
   (hired?.module === module ? hired : hire(module)).ask(waiting);
 }
 
-export function eyeOf({ file, ...about }: About & { readonly name: string; readonly file: Parameters<typeof missing>[0][number]; readonly module: string }): Eye {
-  return { ...about, missing: () => missing([file]), parts: () => parts([file]), async open(report) {
-    await obtain([file], report);
-    return true;
-  } };
+export function eyeOf({ file, ...about }: About & { readonly name: string; readonly file: Source; readonly module: string }): Eye {
+  return { ...about, ...fetched(about.name, [file]), parts: () => parts([file]) };
 }
 
 const answers = new Map<string, { readonly found?: Float32Array; readonly error?: unknown }>();
@@ -109,7 +106,7 @@ function ask(module: string, picture: Image) {
   return { turn, done: promise.then(found => { answers.set(turn, { found }); }, error => { answers.set(turn, { error }); }) };
 }
 
-export function sizeFor({ width, height }: Size): Vector2 {
+function sizeFor({ width, height }: Size): Vector2 {
   const share = sqrt(area / width / height), side = (n: number) => patch * max(1, min(longest, round(n * share / patch)));
   return [side(width), side(height)];
 }

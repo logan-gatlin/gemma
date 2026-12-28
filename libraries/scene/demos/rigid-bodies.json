@@ -87,7 +87,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-380, 470, -25], "rotation": [0, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -104,7 +104,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-109, 575, 12], "rotation": [20, 0, 31] }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -117,7 +117,7 @@
       "kind": "transform-3d",
       "settings": { "position": [162, 680, -1], "rotation": [40, 0, 62] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "material-3": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -130,7 +130,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-187, 785, -14], "rotation": [60, 0, 93] }
     },
-    "material-4": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material-4": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-5": {
       "kind": "object",
       "inputs": {
@@ -267,7 +267,7 @@
       "kind": "transform-3d",
       "settings": { "position": [-230, 90, 0], "rotation": [0, 0, -20] }
     },
-    "material-5": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material-5": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "object-16": {
       "kind": "object",
       "inputs": {
@@ -308,12 +308,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

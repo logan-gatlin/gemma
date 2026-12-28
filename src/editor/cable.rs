@@ -1,5 +1,6 @@
 mod plug;
 mod sound;
+use super::motion::ease;
 use super::plugs::Want;
 use super::stash::Saved;
 use super::*;

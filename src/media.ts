@@ -145,7 +145,7 @@ export default (api: Shared & Values & Kinds) => {
       throw error;
     }
   }
-  const widths: Table<readonly number[]> = { normal: [3], uv: [2], color: [3, 4], face: [1] };
+  const widths: Table<readonly number[]> = { normal: [3], uv: [2], color: [4], face: [1] };
   const trim = struct({
     box: optional(array(vector(2), 3)), closed: optional(boolean()),
     faces: optional(array(struct({

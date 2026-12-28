@@ -70,7 +70,7 @@ function alike(a: Kind, b: Kind): Kind | undefined {
   }
   const both = union(a, b), lists = kindsOf(both), length = lengthOf(both), all = (type: string) => lists.every(list => list.type === type);
   if (!lists.every(({ items }) => items)) return;
-  if (all("vector")) return length ? vector(length) : itemOf(array(both));
+  if (lists.every(list => list.type === "vector" || list.type === "color")) return length ? vector(length) : itemOf(array(both));
   const items = covering([itemOf(a), itemOf(b)]);
   return items && (all("points") && equalValues(a.items, b.items) ? { ...a, length } : array(items, length));
 }

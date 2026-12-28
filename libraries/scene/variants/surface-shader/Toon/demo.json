@@ -67,7 +67,7 @@
       "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 64 }
     },
     "transform-3d": { "kind": "transform-3d", "settings": { "position": [-290, 165, -30] } },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -81,7 +81,7 @@
       "settings": { "shape": "Sphere", "width": 270, "height": 270, "depth": 270, "divisions": 48 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [20, 135, 40] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -98,7 +98,7 @@
       "kind": "transform-3d",
       "settings": { "position": [310, 95, 0], "rotation": [0, 35, 0] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -110,12 +110,12 @@
         "rotation": -50,
         "tilt": 40,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.2, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.2, "color": [0.8, 0.88, 1, 1] }
     },
     "toon": {
       "kind": "surface-shader",
@@ -123,7 +123,7 @@
         "source": "name Toon;\ninput shades: i32 = 3, 2 to 8, \"How many steps there are from dark to bright.\";\ninput outline: f32 = 0.3, 0 to 1 %, \"How thick the outline is, from 0 to 1.\";\ninput ink: color = #14181d, \"The color of the outline.\";\n\nfn shade(s: Surface) -> vec3f {\n  let light = brightnessOf(vec4f(s.lit, 1)) / max(brightnessOf(vec4f(s.color, 1)), 0.001);\n  let level = saturate(light) * f32(shades);\n  let soft = smoothstep(1 - fwidth(level), 1, fract(level));\n  let flat = (min(floor(level) + soft, f32(shades - 1)) + 0.5) / (f32(shades) - 0.5);\n  let edge = dot(s.normal, s.toEye);\n  let line = ink.a * saturate((outline - edge) / max(fwidth(edge), 0.0001));\n  return mix(s.color * linearRGB(vec3f(flat)), ink.rgb / max(ink.a, 0.001), line);\n}",
         "shades": 3,
         "outline": 0.28,
-        "ink": [0.067, 0.161, 0.282]
+        "ink": [0.067, 0.161, 0.282, 1]
       }
     }
   }

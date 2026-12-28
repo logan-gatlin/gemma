@@ -47,13 +47,13 @@
       "settings": { "shape": "Box", "width": 240, "height": 360, "depth": 240, "divisions": 24 }
     },
     "transform-3d": { "kind": "transform-3d" },
-    "material": { "kind": "material", "settings": {"tint": [1, 0.773, 0.18], "roughness": 0.52} },
+    "material": { "kind": "material", "settings": {"tint": [1, 0.773, 0.18, 1], "roughness": 0.52} },
     "list-2": { "kind": "@gemma/basics#list", "inputs": {"in0": "sun.light", "in1": "ambient-light.light"} },
     "sun": {
       "kind": "sun",
-      "settings": { "intensity": 1.1, "rotation": -35, "tilt": 45, "shadows": false, "color": [1, 1, 1] }
+      "settings": { "intensity": 1.1, "rotation": -35, "tilt": 45, "shadows": false, "color": [1, 1, 1, 1] }
     },
-    "ambient-light": { "kind": "ambient-light", "settings": {"intensity": 0.54, "color": [0.8, 0.88, 1]} },
+    "ambient-light": { "kind": "ambient-light", "settings": {"intensity": 0.54, "color": [0.8, 0.88, 1, 1]} },
     "taper": {
       "kind": "deform",
       "inputs": { "mesh": "mesh.mesh" },

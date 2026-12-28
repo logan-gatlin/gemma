@@ -105,11 +105,6 @@ fn act(line: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) 
 }
 
 impl Editor {
-    pub(in crate::editor) fn writes_in(&self, line: &Entity<InputState>) -> bool {
-        let whose = self.choices().map(|choices| &choices.whose);
-        matches!(whose, Some(Whose::Text(Writing::Line(at))) if at == line)
-    }
-
     pub(in crate::editor) fn asked_to_write(
         &mut self,
         ask: &AskWriting,

@@ -26,10 +26,10 @@
         "tilt": 42,
         "intensity": 1,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
-    "sky": { "kind": "ambient-light", "settings": { "intensity": 0.45, "color": [0.86, 0.92, 1] } },
+    "sky": { "kind": "ambient-light", "settings": { "intensity": 0.45, "color": [0.86, 0.92, 1, 1] } },
     "lights": { "kind": "@gemma/basics#list", "inputs": { "in0": "sun.light", "in1": "sky.light" } },
     "clock": { "kind": "@gemma/motion#clock" },
     "turn": {
@@ -77,7 +77,7 @@
       "inputs": { "original": "pillar.mesh", "places": "grid.places" }
     },
     "down": { "kind": "transform-3d", "settings": { "position": [340, -160, -340] } },
-    "paint": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "paint": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "forest": {
       "kind": "object",
       "inputs": {
@@ -94,7 +94,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -350, 0], "rotation": [-90, 0, 0] }
     },
-    "ground-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "ground-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "ground": {
       "kind": "object",
       "inputs": {
@@ -108,7 +108,7 @@
       "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
     },
     "ball-place": { "kind": "transform-3d", "settings": { "position": [200, 150, -200] } },
-    "ball-look": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "ball-look": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "ball": {
       "kind": "object",
       "inputs": {
@@ -222,7 +222,7 @@
     "left-heaven-look": {
       "kind": "material",
       "inputs": { "shader": "unlit.shader" },
-      "settings": { "tint": [0.565, 0.718, 0.878] }
+      "settings": { "tint": [0.565, 0.718, 0.878, 1] }
     },
     "left-heaven": {
       "kind": "object",
@@ -243,7 +243,7 @@
     "left-look": {
       "kind": "material",
       "inputs": { "image": "two-walls-of-a-corner.Left", "shader": "unlit.shader" },
-      "settings": { "tint": [1, 1, 1] }
+      "settings": { "tint": [1, 1, 1, 1] }
     },
     "left": {
       "kind": "object",
@@ -264,7 +264,7 @@
     "right-heaven-look": {
       "kind": "material",
       "inputs": { "shader": "unlit.shader" },
-      "settings": { "tint": [0.565, 0.718, 0.878] }
+      "settings": { "tint": [0.565, 0.718, 0.878, 1] }
     },
     "right-heaven": {
       "kind": "object",
@@ -285,7 +285,7 @@
     "right-look": {
       "kind": "material",
       "inputs": { "image": "two-walls-of-a-corner.Right", "shader": "unlit.shader" },
-      "settings": { "tint": [1, 1, 1] }
+      "settings": { "tint": [1, 1, 1, 1] }
     },
     "right": {
       "kind": "object",
@@ -300,7 +300,7 @@
       "settings": { "shape": "Plane", "width": 6000, "height": 1500, "divisions": 1 }
     },
     "left-wall-place": { "kind": "transform-3d", "settings": { "position": [-3000, 0, -8] } },
-    "left-wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "left-wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "left-wall": {
       "kind": "object",
       "inputs": {
@@ -317,7 +317,7 @@
       "kind": "transform-3d",
       "settings": { "position": [8, 0, 3000], "rotation": [0, -90, 0] }
     },
-    "right-wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "right-wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "right-wall": {
       "kind": "object",
       "inputs": {

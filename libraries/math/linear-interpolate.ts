@@ -11,7 +11,7 @@ import { columnOf } from "@gemma/scene/internal.ts";
 import { markerBy, spaceIn, spaceOf } from "@gemma/scene/marker.ts";
 import { viewSetting } from "@gemma/scene/orbit.ts";
 import { changed, isPlaced, isTable, likeThese, place, placesOf, placesShape, spots, kindsWithin, withoutGaps, type Places, type Settled } from "@gemma/scene/places.ts";
-import { portrait, width } from "@gemma/scene/portrait.ts";
+import { onlyAsDots, portrait, width } from "@gemma/scene/portrait.ts";
 import { picked } from "@gemma/scene/posed.ts";
 import { scope, shifted, width as across, type Point } from "@gemma/scene/scope.ts";
 import { bars, barsOf, strip } from "@gemma/scene/strip.ts";
@@ -21,7 +21,7 @@ import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
 
 type Progress = number | readonly (number | null)[];
 type Value = Either | Vector2 | Vector3 | Places;
-const ends = { toLow: "At 0", toHigh: "At 1" }, names = keysOf(ends), flat = vector(2), solid = vector(3), crowd = 100_000, ghosts = 1000;
+const ends = { toLow: "At 0", toHigh: "At 1" }, names = keysOf(ends), flat = vector(2), solid = vector(3), ghosts = 1000;
 const one = union(either, flat, solid, placesShape) as Kind<Value>, many = union(number(), flat, solid, spots, array(union(flat, solid, struct(place, "place")))) as Kind<Value>;
 
 const placed = () => names.some(name => isPlaced(typeOf(name)));
@@ -63,7 +63,7 @@ function course(points: readonly (Vector3 | null)[], at: Vector3 | null, deep: b
 const faint = memo((places: Settled) => changed(places, { color: Float64Array.from({ length: 4 * places.length }, (_, i) => i % 4 === 3 ? 1 : 0.6), opacity: new Float64Array(places.length).fill(0.16) }));
 function journey(made: Settled, rests: readonly End[], view: Vector2) {
   const tables = rests.map(end => isTable(end) ? end : placesOf([end])), { length } = made;
-  if (length > crowd) return portrait([made], view, { box: reachOf(tables) });
+  if (onlyAsDots(made)) return portrait([made], view, { box: reachOf(tables) });
   const thing = markerBy(...tables.map(end => isColumn(columnOf(end, "position")) ? spaceIn(middlesOf(end), length) : spaceOf(end))), copies = (places: Settled) => copied(thing, places, "Origin").copies;
   const still = tables.map(table => copies(faint(table)));
   return portrait([...length > ghosts ? [] : still, copies(made)], view, { box: reachOf(still) });

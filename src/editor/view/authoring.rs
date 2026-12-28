@@ -220,8 +220,7 @@ impl Editor {
         if std::mem::take(&mut self.authoring.restore) {
             let bar = self.file_bar.read(cx);
             if bar.choosing() {
-                self.browser
-                    .update(cx, |browser, cx| browser.focus(window, cx));
+                self.focus_browser(window, cx);
                 return;
             }
             if bar.browsing() {

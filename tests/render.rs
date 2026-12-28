@@ -93,11 +93,11 @@ fn sun(rotation: f64, tilt: f64) -> Vec3 {
 }
 
 fn around(intensity: f64) -> Value {
-    json!({"color": [1, 1, 1], "intensity": intensity, "corners": false})
+    json!({"color": [1, 1, 1, 1], "intensity": intensity, "corners": false})
 }
 
 fn lit(toward: Vec3, fill: f64) -> Value {
-    json!([{"color": [1, 1, 1], "intensity": 1. - fill, "toward": toward}, around(fill)])
+    json!([{"color": [1, 1, 1, 1], "intensity": 1. - fill, "toward": toward}, around(fill)])
 }
 
 #[derive(Clone, Default)]
@@ -177,7 +177,7 @@ impl Mesh {
         mesh
     }
 
-    fn record(&self, color: &[f64]) -> Value {
+    fn record(&self, color: [f64; 4]) -> Value {
         json!({
             "position": self.position.concat(), "normal": self.normal.concat(), "face": self.face,
             "color": vec![color; self.face.len()].concat(),
@@ -216,7 +216,7 @@ impl Thing {
     fn record(&self) -> Value {
         let [x, y, z, origin] = self.axes;
         let placement = json!({"x": x, "y": y, "z": z, "origin": origin});
-        json!({"geometry": self.mesh.record(&self.color), "placement": placement})
+        json!({"geometry": self.mesh.record([self.color[0], self.color[1], self.color[2], 1.]), "placement": placement})
     }
 }
 
@@ -421,7 +421,7 @@ async fn light_from_all_around_fills_an_open_face_and_less_of_it_gets_into_a_cor
     let color = [1., 0.5, 0.];
     let plate = Thing::new(Mesh::plate(900., 900.), STILL, color);
     for level in [4., 0.15] {
-        let light = json!([{"color": [1, 1, 1], "intensity": level}]);
+        let light = json!([{"color": [1, 1, 1, 1], "intensity": level}]);
         let graph = render(
             &above(400., [4, 4]),
             &records(std::slice::from_ref(&plate)),
@@ -447,7 +447,7 @@ async fn light_from_all_around_fills_an_open_face_and_less_of_it_gets_into_a_cor
         Thing::new(Mesh::plate(400., 400.), place, [0.3; 3])
     });
     let mut row = |corners: bool| {
-        let light = json!([{"color": [1, 1, 1], "intensity": 1, "corners": corners}]);
+        let light = json!([{"color": [1, 1, 1, 1], "intensity": 1, "corners": corners}]);
         let graph = render(&above(128., [128, 128]), &records(&walls), &light);
         let shot = shoot(&mut engine, &graph);
         let level = |x: usize| shot.level(128 * 64 + x) / linear(0.3);
@@ -487,7 +487,7 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
     let turns = format!(
         "[[-45, {white}, metal: 1, roughness: 0 }}], [0, {white}, roughness: 1 }}], [45, {white}, metal: 1, roughness: 0 }}]]"
     );
-    let sky = "[{ color: [1, 1, 1], intensity: 0.5, image: { width: 16, height: 8,
+    let sky = "[{ color: [1, 1, 1, 1], intensity: 0.5, image: { width: 16, height: 8,
         data: Float16Array.from(Array.from({ length: 128 }, (_, i) => i % 16 < 8 ? [0, 0.5, 0, 1] : [4, 0, 0, 1]).flat()) } }]";
     let Some(shot) = pictured(&turns, sky, above(100., [12, 4])).await else {
         return;
@@ -525,7 +525,7 @@ async fn pictures_of_a_material_act_like_the_numbers_and_slopes_they_show() {
         (0., "metal: plain(255, 255, 255)".into()),
     ];
     let looks = looks.map(|(turn, look)| format!("[{turn}, {{ {look} }}]"));
-    let sun = "[{ color: [1, 1, 1], intensity: 1, toward: [0.36, 0.48, 0.8] }]";
+    let sun = "[{ color: [1, 1, 1, 1], intensity: 1, toward: [0.36, 0.48, 0.8] }]";
     let wide = 32 * looks.len();
     let camera = above(100., [wide, 32]);
     let Some(shot) = pictured(&format!("[{}]", looks.join(", ")), sun, camera).await else {
@@ -625,7 +625,7 @@ async fn a_scene_looks_the_same_whatever_was_drawn_before() {
         let camera = camera(json!({"position":[310. + x, 260., 530.],"frame":[96, 54]}));
         let lamp = |place: Value, intensity: f64| {
             let mut lamp = json!({
-                "color": [1, 1, 1], "intensity": intensity, "toward": sun(-20., 50.), "size": 3, "shadows": true, "detail": detail,
+                "color": [1, 1, 1, 1], "intensity": intensity, "toward": sun(-20., 50.), "size": 3, "shadows": true, "detail": detail,
             });
             if !place.is_null() {
                 lamp["position"] = place;
@@ -763,7 +763,8 @@ async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through(
     .iter()
     .map(|&(at, degrees, amount): &(Vec3, f64, f64)| {
         let part = |n: f64| 1. + (n - 1.) * amount;
-        let [scale, color] = [[-0.5, 1.6, 1.2], [1., 0.6, 0.2]].map(|whole| whole.map(part));
+        let scale = [-0.5, 1.6, 1.2].map(part);
+        let color = [1., 0.6, 0.2, 1.].map(part);
         json!({"position": at, "rotation": [0., degrees, 0.], "scale": scale, "color": color})
     })
     .collect();
@@ -784,7 +785,7 @@ async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through(
     }
 
     let mut center = |count: usize, opacity: f64| {
-        let place = |z: usize| json!({"position":[0, 0, z],"color":[1, 1, 1],"opacity":opacity});
+        let place = |z: usize| json!({"position":[0, 0, z],"color":[1, 1, 1, 1],"opacity":opacity});
         let places: Vec<_> = (0..count).map(place).collect();
         let shot = shown(
             &above(100., [9, 9]),
@@ -839,7 +840,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray() {
 }
 
 #[tokio::test]
-async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
+async fn a_mesh_brings_a_color_for_each_corner_and_zero_alpha_hides_the_face() {
     let Some(mut engine) = library("render").await else {
         return;
     };
@@ -852,7 +853,7 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
         ([[2., -1., 0.4, 1.]; 3], [255, 0, 102]),
         ([[1., 1., 1., 0.]; 3], [0, 0, 255]),
     ];
-    let mut look = |size: usize, tint: Vec3| -> Vec<([u8; 3], f32)> {
+    let mut look = |tint: Vec3| -> Vec<([u8; 3], f32)> {
         let mut mesh = Mesh::default();
         let mut colors = Vec::new();
         let wall = [[0., 0., 1., 1.]; 3];
@@ -864,11 +865,11 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
                     ([[0., 0.], [1., 1.], [0., 1.]], [0, 1, 2]),
                 ] {
                     mesh.put(half.map(at), [[0., 0., 1.]; 3], 0);
-                    colors.extend(order.iter().flat_map(|&k| corners[k][..size].to_vec()));
+                    colors.extend(order.iter().flat_map(|&k| corners[k]));
                 }
             }
         }
-        let mut geometry = mesh.record(&[]);
+        let mut geometry = mesh.record([1.; 4]);
         geometry["color"] = json!(colors);
         let material = json!({"tint": [tint[0], tint[1], tint[2], 1.]});
         let camera = camera(json!({
@@ -889,15 +890,12 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
             .collect()
     };
     let expected = squares.map(|square| square.1);
-    let shown = look(4, [1.; 3]);
+    let shown = look([1.; 3]);
     let depths = [400., 400., 400., 500.];
     assert!(shown.iter().copied().eq(expected.into_iter().zip(depths)));
-    let less = look(4, [0.5, 1., 1.])[1].0;
+    let less = look([0.5, 1., 1.])[1].0;
     let near = |(a, b): (&u8, u8)| a.abs_diff(b) <= 1;
     assert!(less.iter().zip([87, 89, 179]).all(near), "{less:?}");
-    let plain = look(3, [1.; 3]);
-    assert_eq!(plain[..3], shown[..3]);
-    assert_eq!(plain[3], ([255; 3], 400.));
 }
 
 #[tokio::test]
@@ -905,7 +903,7 @@ async fn a_missing_input_gives_no_picture_and_a_fault_names_its_row() {
     let Some(mut engine) = library("render").await else {
         return;
     };
-    let cube = Mesh::cube([100.; 3]).record(&[1.; 3]);
+    let cube = Mesh::cube([100.; 3]).record([1.; 4]);
     let whole = json!({
         "camera": {"position": [500, 400, 700], "target": [0, 0, 0], "frame": [64, 36]},
         "object0": [{"geometry": cube}, null], "light0": lit(sun(-20., 50.), 0.15),

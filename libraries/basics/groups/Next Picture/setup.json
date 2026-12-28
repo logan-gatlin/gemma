@@ -1,0 +1,37 @@
+{
+  "main": "next",
+  "description": "Show the next of several pictures each time a signal turns on. After the last comes the first",
+  "tags": ["switch", "advance", "step", "cycle", "playlist", "slideshow", "gallery", "presentation", "slides", "click", "cut", "flip through"],
+  "nodes": {
+    "next": {
+      "name": "Next Picture",
+      "inputs": { "Pictures": "pictures.value", "Trigger": "button.pressed" },
+      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "ends": [[-480, 300], [1560, 120]],
+      "nodes": {
+        "count": { "kind": "@gemma/signals#counter", "at": [0, 0], "inputs": { "trigger": "in.Trigger" } },
+        "many": { "kind": "@gemma/basics#total", "at": [0, 480], "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+        "round": { "kind": "@gemma/math#math", "at": [520, 0], "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
+        "pick": { "kind": "@gemma/basics#item", "at": [1040, 0], "inputs": { "list": "in.Pictures", "index": "round.result" } }
+      },
+      "at": [0, 0]
+    },
+    "button": { "kind": "button", "at": [-480, 480] },
+    "pictures": { "kind": "list", "at": [-480, 120], "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" } },
+    "picture-1": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, -580],
+      "settings": { "color0": [1, 0.337, 0.22, 1], "color1": [1, 0.773, 0.18, 1], "rotation": 90 }
+    },
+    "picture-2": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, 120],
+      "settings": { "color0": [0.067, 0.161, 0.282, 1], "color1": [0.247, 0.447, 0.706, 1], "rotation": 90 }
+    },
+    "picture-3": {
+      "kind": "@gemma/graphics#gradient",
+      "at": [-1000, 820],
+      "settings": { "color0": [0.976, 0.925, 0.851, 1], "color1": [0.984, 0.6, 0.5, 1], "rotation": 90 }
+    }
+  }
+}

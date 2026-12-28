@@ -1,5 +1,5 @@
-import { array, mesh, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { dense, atMost, keysOf, memo, type Rows } from "@gemma/core/internal.ts";
+import { dense, array, mesh, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { atMost, keysOf, memo, type Rows } from "@gemma/core/internal.ts";
 import { about, awaited, computeColumns, fromRecord, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { floats } from "./dots.ts";
@@ -11,7 +11,7 @@ import { three } from "@gemma/graphics/matrices.ts";
 export type Rig = Gappy<ValueOf<typeof rigShape>>;
 export type Pose = ReturnType<typeof pose>;
 export type Bare = Omit<Rig, "animations">;
-export interface Rigged<R extends Bare = Bare> { readonly geometry: Mesh; readonly rig: R }
+interface Rigged<R extends Bare = Bare> { readonly geometry: Mesh; readonly rig: R }
 type Bodied = Bare & { readonly points: Points };
 type Skinned = Bodied & { readonly skin: Points };
 type File = Pick<Rig, "nodes" | "tracks" | "numbers">;

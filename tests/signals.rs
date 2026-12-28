@@ -159,7 +159,7 @@ async fn a_gray_typed_into_a_color_keeps_its_hue() {
 async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
     let mut engine = library(&["color"]).await;
     for (color, opacity) in [
-        (json!([0, 1, 0]), json!(1)),
+        (json!([0, 1, 0, 1]), json!(1)),
         (json!([0, 1, 0, 0.5]), json!(0.5)),
     ] {
         let g = graph(json!({"c":{"kind":"color","settings":{"color":color}}}));

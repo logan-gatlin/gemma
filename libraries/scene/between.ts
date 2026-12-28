@@ -1,13 +1,12 @@
 import { points, type Kind, type Table, type Vector2, type Vector3 } from "@gemma/core";
-import { atMost, clamp, keysOf, light, mustMatch, rangeOf, type Rows } from "@gemma/core/internal.ts";
+import { atMost, clamp, keysOf, mustMatch, rangeOf, type Rows } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { about, fits, floats, fromRecord, isColumn, ranged, type Column } from "@gemma/graphics/pass.ts";
-import { least as crowd } from "@gemma/motion/weights.ts";
+import { about, floats, fromRecord, isColumn, ranged, suits, type Column } from "@gemma/graphics/pass.ts";
 import { fading, told, type Held } from "./dots.ts";
 import { columnOf } from "./internal.ts";
 import { boxIn, loosened, sizeIn, spanned } from "./laid.ts";
-import { numbersOf, rangeIn } from "./moved.ts";
+import { numbersOf, spread } from "./moved.ts";
 import { angles, run, steps, threeOf } from "./on-card.ts";
 import { anglesOf, axesOf, emptied, has, isTable, most, plain, reach, seatsOf, usable, whole, type Name, type Settled } from "./places.ts";
 import { turned } from "./rig.ts";
@@ -19,7 +18,7 @@ type Mix = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, k: number, sh
 interface Side { readonly table: Settled | null; readonly data: Held; readonly many: 0 | 1 }
 type Pair = readonly [low: Side, high: Side];
 type Pairs = readonly (readonly [Name, Pair])[];
-const { abs, cos, max, PI, sin } = Math, { linear, display } = light, widths: Readonly<Record<Name, number>> = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
+const { abs, cos, max, PI, sin } = Math, widths: Readonly<Record<Name, number>> = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
 
 const toward = (from: number, to: number, share: number) => from + (to - from) * share;
 const from = new Float64Array(4), to = new Float64Array(4), now = new Float64Array(4), way = new Float64Array(9);
@@ -44,7 +43,7 @@ const mixes: Readonly<Record<Name, Mix>> = {
   },
   color(a, i, b, k, share, out, at) {
     const part = clamp(share), before = a[i + 3] * (1 - part), after = b[k + 3] * part, all = before + after;
-    for (let n = 0; n < 3; n++) out[at + n] = all ? display((linear(a[i + n]) * before + linear(b[k + n]) * after) / all) : a[i + n];
+    for (let n = 0; n < 3; n++) out[at + n] = all ? (a[i + n] * before + b[k + n] * after) / all : a[i + n];
     out[at + 3] = all;
   },
   opacity(a, i, b, k, share, out, at) {
@@ -89,9 +88,9 @@ fn turned(a: vec4f, b: vec4f, share: f32) -> vec3f {
   color: mixing(4, `  let part = saturate(share);
   let before = low[a + 3u] * (1 - part);
   let after = high[b + 3u] * part;
-  let made = displayRGB((linearRGB(${threeOf("low", "a")}) * before + linearRGB(${threeOf("high", "b")}) * after) / max(before + after, 1e-9));
+  let made = (${threeOf("low", "a")} * before + ${threeOf("high", "b")} * after) / max(before + after, 1e-9);
   for (var k = 0u; k < 3u; k++) { out[4u * i + k] = select(low[a + k], made[k], before + after > 0); }
-  out[4u * i + 3u] = before + after;`, light.wgsl),
+  out[4u * i + 3u] = before + after;`),
   opacity: mixing(1, "  out[i] = saturate(low[a] + (high[b] - low[a]) * share);"),
 };
 foresee(() => Object.values(mixings));
@@ -103,7 +102,7 @@ const spansBetween = (from: readonly Vector2[], to: readonly Vector2[], shares: 
 
 function mixedOnCard(pairs: Pairs, progress: Shares, length: number) {
   const list = typeof progress === "number" ? null : progress;
-  const shares: Vector2 = typeof progress === "number" ? [progress, progress] : rangeOf(isColumn(progress) ? progress.range ?? rangeIn(progress).read() : progress);
+  const shares = spread(progress);
   if (max(...shares.map(abs)) >= reach.scale) return null;
   const made: Partial<Record<Name, Column>> = {};
   for (const [name, [low, high]] of pairs) {
@@ -158,7 +157,7 @@ export function between(low: End, high: End, given: Progress, names: readonly [l
     else if (progress === 1) kept[name] = there;
   }
   const columns = pairs.flatMap(([, pair]) => pair.map(({ data }) => data));
-  const onCard = pairs.length > 0 && !holed && (length >= crowd || isColumn(progress) || columns.some(isColumn)) && fits(length, ...columns.map(({ length }) => length), ...pairs.map(([name]) => widths[name] * length));
+  const onCard = pairs.length > 0 && !holed && suits(length, typeof progress === "number" ? columns : [...columns, progress], ...pairs.map(([name]) => widths[name] * length));
   const made = onCard && mixedOnCard(pairs, progress, length) || mixedHere(pairs, isColumn(progress) ? progress.read() : progress, length);
   const result = fromRecord(points({ ...own[1]?.points, ...own[0].points, ...whole }), { length, ...own[1]?.columns, ...own[0].columns, ...kept, ...made }) as unknown as Settled;
   return usable(holed ? emptied(result) : result);

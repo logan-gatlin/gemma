@@ -35,7 +35,7 @@ const { painted, inWords } = (() => {
       ? colors.dial({ hue: hue / 360, saturation, value: 1 }, { hue: wired(angle), saturation: wired(strength) }, wheel.size, false)
       : wheel.bare;
   }
-  const isColored = (value: unknown, kind?: Kind): value is Color => Array.isArray(value) && (value.length === 3 || value.length === 4)
+  const isColored = (value: unknown, kind?: Kind): value is Color => Array.isArray(value) && value.length === 4
     && (kind ? members(kind).some(({ name }) => name === "color") : value.every(part => typeof part === "number" && part >= 0 && part <= 1));
 
   function penOf(p: Tools): Pen & { finish(): void } {
@@ -43,7 +43,7 @@ const { painted, inWords } = (() => {
     let hits: Element[] = [];
     const laid: { readonly box: Vector4; readonly tone: Ground }[] = [];
     const over = (x: number, y: number) => laid.findLast(({ box: [left, top, width, height] }) => x >= left && x <= left + width && y >= top && y <= top + height)?.tone;
-    function ink(tint: string | Numbers, x: number, y: number): string;
+    function ink(tint: string | Color, x: number, y: number): string;
     function ink(tint: Tint, x: number, y: number): string | Exclude<Paint, string>;
     function ink(tint: Tint, x: number, y: number) {
       if (typeof tint === "string") {
@@ -51,7 +51,7 @@ const { painted, inWords } = (() => {
         const tone = tones[over(x, y) ?? under];
         return Object.hasOwn(tone, tint) ? tone[tint] : misfit(tint);
       }
-      if (typeof tint[0] === "number") return gp.hex(tint as Numbers);
+      if (typeof tint[0] === "number") return gp.hex(tint as Color);
       const [from, to, angle] = tint as readonly [string, string, number?];
       return linear(ink(from, x, y), ink(to, x, y), angle);
     }
@@ -241,6 +241,7 @@ const { painted, inWords } = (() => {
     function show(value: unknown, x: number, y: number, width?: number, height?: number, look: PenLook = {}): Laid {
       const { type, id, size: large = typeof value === "number" ? 15 : 14, align, color, ...own } = look;
       const name = typeof type === "string" ? type : undefined, kind = name === undefined ? type as Kind | undefined ?? currentCard().kindOf(value) : undefined;
+      if (kind && Array.isArray(value) && value.length === 3 && members(kind).some(({ name }) => name === "color")) value = current().shades.from(value) ?? value;
       const { unit, step } = { ...members(kind).find(({ type }) => type === "number"), ...given({ unit: look.unit, step: look.step }) };
       if (width === undefined) {
         width = Math.ceil(large * instruments.measure(inWords(value, unit, kind))) + 2;

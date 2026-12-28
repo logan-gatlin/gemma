@@ -10,7 +10,7 @@ mod stock;
 use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
     catalog::Library,
-    motion::{self, Glide, QUICK, Slide},
+    motion::{self, Glide, QUICK},
     plugs::Want,
     stash::{Card, Cast, Saved},
 };
@@ -44,7 +44,7 @@ const RESTED: Duration = Duration::from_millis(900);
 const AT_ONCE: usize = 4;
 const FAR: f32 = 5.;
 const STANDS: usize = 160;
-const OPEN: u64 = 320;
+const OPEN: Duration = Duration::from_millis(320);
 const PARKED: usize = 4;
 const RESTING: usize = 32;
 
@@ -152,7 +152,7 @@ pub(in crate::editor) struct Showroom {
     due: bool,
     clicked: Option<(String, Pos)>,
     before: Option<(Page, Option<Hold>)>,
-    turned: Slide,
+    turned: Glide,
     leaf: ScrollHandle,
     travel: Scroll,
     leafed: f32,
@@ -218,7 +218,7 @@ impl Showroom {
             due: false,
             clicked: None,
             before: None,
-            turned: Slide::rest(1.),
+            turned: Glide::rest(1.),
             leaf: ScrollHandle::new(),
             travel: Scroll::new(),
             leafed: 0.,
@@ -428,7 +428,7 @@ impl Showroom {
             let stays = self.speaks() && matches!(page, Page::Package(_) | Page::Packages);
             self.show(page);
             let from = if stays { 0. } else { 1. };
-            self.turned = Slide::new(from, 1., motion::span(QUICK), Instant::now());
+            self.turned = Glide::coast(from, 1., QUICK, Instant::now());
         }
     }
 
@@ -599,7 +599,6 @@ impl Showroom {
     }
 
     fn slide(&mut self, now: Instant, library: &mut Passage, window: &Window) -> bool {
-        let goal = f32::from(self.speaks());
         if !self.turned.moving(now) {
             self.previous = None;
         }
@@ -612,10 +611,11 @@ impl Showroom {
                 self.travel.rest(0.);
                 self.drawn.borrow_mut().clear();
                 self.previous = None;
-                if matches!(self.page, Page::Node(_)) && self.open.end() == 1. && motion::enabled()
-                {
-                    self.previous = library.take_last(window);
-                    self.turned = Slide::new(0., 1., motion::span(OPEN), now);
+                if matches!(self.page, Page::Node(_)) && self.open.end() == 1. {
+                    self.turned = Glide::coast(0., 1., OPEN, now);
+                    if self.turned.moving(now) {
+                        self.previous = library.take_last(window);
+                    }
                     self.open = Glide::rest(1.);
                 }
             }
@@ -624,15 +624,7 @@ impl Showroom {
             self.read = Page::Cover;
             self.gone = None;
         }
-        let due = std::mem::take(&mut self.due);
-        if self.open.end() != goal {
-            if goal > 0. && !due && !self.open.moving(now) && motion::enabled() {
-                self.due = true;
-            } else {
-                let span = motion::span(OPEN).as_secs_f32() * 1000.;
-                self.open.go(goal, span, 0., now);
-            }
-        }
+        self.due = self.open.reveal(self.speaks(), OPEN, now, !self.due);
         self.pages = Pages::at(
             self.space.width,
             self.open.at(now),
@@ -1074,7 +1066,7 @@ impl Editor {
         let moving = self
             .showroom
             .advance(now, &mut self.passages.library, window);
-        if self.advance_flight(now) || moving {
+        if self.advance_flight() || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
     }

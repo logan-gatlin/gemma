@@ -119,7 +119,12 @@ impl Editor {
                     Whose::Canvas => self.laid = None,
                     _ => {}
                 },
-                Face::Naming(naming) => self.trust(&naming, cx),
+                Face::Naming(naming) => {
+                    if naming.in_place() {
+                        self.drop_remark();
+                    }
+                    self.trust(&naming, cx);
+                }
                 _ => {}
             }
         }
@@ -128,8 +133,7 @@ impl Editor {
         } else if self.authoring.editing() {
             self.authoring.refocus();
         } else if self.file_bar.read(cx).choosing() {
-            self.browser
-                .update(cx, |browser, cx| browser.focus(window, cx));
+            self.focus_browser(window, cx);
         } else if self.file_bar.read(cx).browsing() {
             self.focus_gallery(window, cx);
         } else if self.picker.is_some() {
@@ -368,9 +372,13 @@ impl Editor {
             None => (None, None),
         };
         let shown = self.passages.popup.show(plain, now, window, cx);
-        let layers = at_once.map(IntoElement::into_any_element).into_iter();
-        layers
-            .chain(shown.into_iter().map(IntoElement::into_any_element))
+        if let Some(layer) = at_once {
+            let layer = layer.children(shown).children(flower);
+            return vec![gpui::deferred(layer).into_any_element()];
+        }
+        shown
+            .into_iter()
+            .map(IntoElement::into_any_element)
             .chain(flower.map(IntoElement::into_any_element))
             .collect()
     }
@@ -424,6 +432,9 @@ impl Editor {
         let beside = div()
             .absolute()
             .inset_0()
+            .when(!self.at_home() && self.renames_in_place().is_some(), |s| {
+                s.top(px(BAR))
+            })
             .occlude()
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())

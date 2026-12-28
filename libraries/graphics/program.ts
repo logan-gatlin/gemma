@@ -1,5 +1,5 @@
 import { array, boolean, color, gp, input, number, string, texture, vector, type Color, type Input, type Kind, type Limits, type Numbers, type Picture, type Table, type Vector2, optional } from "@gemma/core";
-import { light } from "@gemma/core/internal.ts";
+import { light, shades } from "@gemma/core/internal.ts";
 import { rgba } from "./stops.ts";
 import { field } from "@gemma/ui";
 import type { Stored } from "./pass-worker.ts";
@@ -31,12 +31,11 @@ fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size
 const levels = new Map([["gray", levelsOf], ["map", (picture: Picture | null) => picture && kindOf(picture) === "rg32f" ? picture : paintedOf(picture)]]);
 const first = (one: string) => new RegExp(`^=${gap}(${one})`);
 const range = (one: string) => new RegExp(`^(?:${gap},${gap}(?<least>${one})[ \\t]+to[ \\t]+(?<highest>${one}))?(?:${gap}(?<unit>%|°|[A-Za-z]{1,4}))?$`);
-const inks = (hex: string) => (hex.match(/[0-9A-Fa-f]{2}/g) ?? []).map(pair => parseInt(pair, 16) / 255);
 const rowOf = (...counts: readonly number[]) => (value: unknown) => {
   const row = value as Numbers | null;
   return counts.includes(row?.length ?? 0) && Array.from(row ?? []).every(Number.isFinite) ? row : null;
 };
-const one = (value: unknown) => rowOf(1)([value]), inkOf = rowOf(3, 4);
+const one = (value: unknown) => rowOf(1)([value]), inkOf = rowOf(4);
 function lit(value: unknown) {
   const ink = inkOf(value);
   if (!ink) return null;
@@ -59,7 +58,7 @@ const singles: Table<Sort> = {
     give: value => typeof value === "boolean" ? [Number(value)] : null,
   },
   vec2f: vec(2), vec3f: vec(3), vec4f: vec(4),
-  color: { start: first("#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?"), example: "color = #ff8800", holds: "vec4f", port: color(), means: "a color", read: inks, none: [1, 1, 1], give: lit },
+  color: { start: first("#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?"), example: "color = #ff8800", holds: "vec4f", port: color(), means: "a color", read: shades.read, none: [1, 1, 1, 1], give: lit },
   texture: { example: "texture", holds: "texture_2d<f32>", port: texture(), means: "a texture" },
   ...Object.fromEntries([...levels.keys()].map((type): [string, Sort] => [type, { start: first(numeral), example: type + " = 1", holds: "texture_2d<f32>", port: texture(), means: "a texture", read: Number }])),
 };

@@ -7,11 +7,11 @@ import { color, input, texture } from "@gemma/core";
 
 export default {
   name: "Swatch",
-  inputs: { ink: input(color(), [1, 0.5, 0]) },
+  inputs: { ink: input(color(), [1, 0.5, 0, 1]) },
   outputs: { image: texture() },
   execute({ ink }) {
     if (ink === null) return null;
-    const [r, g, b, a = 1] = ink;
+    const [r, g, b, a] = ink;
     const width = 240, height = 150;
     function data() {
       const pixel = [r, g, b, a].map(n => Math.round(255 * n));

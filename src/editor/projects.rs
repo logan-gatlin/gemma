@@ -441,8 +441,11 @@ pub(super) fn matches(project: &Project, home: Option<&Path>, query: &str) -> bo
     names.extend(file.map(|name| name.to_string_lossy().to_lowercase()));
     names.push(project.title.to_lowercase());
     names.extend(project.origin.as_ref().map(|name| name.to_lowercase()));
+    has_words(&query.to_lowercase(), &names)
+}
+
+pub(super) fn has_words(query: &str, names: &[String]) -> bool {
     query
-        .to_lowercase()
         .split_whitespace()
         .all(|word| names.iter().any(|name| name.contains(word)))
 }

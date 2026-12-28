@@ -46,7 +46,7 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.565, 0.718, 0.878], "thickness": 0 }
+      "settings": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
@@ -64,7 +64,7 @@
     "paint-2": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.247, 0.447, 0.706], "thickness": 0 }
+      "settings": { "fill0": [0.247, 0.447, 0.706, 1], "thickness": 0 }
     },
     "list-2": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-2.transform" } },
     "transform-2": {
@@ -78,7 +78,7 @@
     "paint-3": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.11, 0.294, 0.49], "thickness": 0 }
+      "settings": { "fill0": [0.11, 0.294, 0.49, 1], "thickness": 0 }
     },
     "list-3": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-3.transform" } },
     "transform-3": {
@@ -92,7 +92,7 @@
     "paint-4": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+      "settings": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
     },
     "list-4": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-4.transform" } },
     "transform-4": {
@@ -106,7 +106,7 @@
     "paint-5": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.984, 0.863, 0.769], "thickness": 0 }
+      "settings": { "fill0": [0.984, 0.863, 0.769, 1], "thickness": 0 }
     },
     "list-5": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-5.transform" } },
     "transform-5": {
@@ -120,7 +120,7 @@
     "paint-6": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "list-6": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-6.transform" } },
     "transform-6": {

@@ -44,7 +44,7 @@
         "size": 400,
         "weight": "Bold",
         "align": "Center",
-        "color": [0.067, 0.161, 0.282],
+        "color": [0.067, 0.161, 0.282, 1],
         "position": [0, -40]
       }
     },
@@ -52,7 +52,7 @@
     "pose": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pick-text.pickedPieces" },
-      "settings": { "color": [1, 0.337, 0.22], "move": [0, 130, 0], "rotation": [0, 0, 12] }
+      "settings": { "color": [1, 0.337, 0.22, 1], "move": [0, 130, 0], "rotation": [0, 0, 12] }
     }
   }
 }

@@ -74,7 +74,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -10, 0], "rotation": [14, 34, -6] }
     },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -86,12 +86,12 @@
         "rotation": -30,
         "tilt": 40,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

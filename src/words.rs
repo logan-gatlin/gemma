@@ -596,7 +596,7 @@ mod tests {
             json!({"type": "mesh", "mesh": parts.collect::<serde_json::Map<_, _>>()})
         };
         let (number, text) = (json!({"type": "number"}), json!({"type": "string"}));
-        let paint = any(&[color(3), color(4)]);
+        let paint = color(4);
         let several = any(&[
             number.clone(),
             numbers(2),
@@ -712,13 +712,9 @@ mod tests {
                 "list of sets of 2 numbers",
                 "a list of sets of 2 numbers",
             ),
+            (color(4), "color", "a color"),
             (
-                json!({"type": "union", "union": [color(3), color(4)]}),
-                "color",
-                "a color",
-            ),
-            (
-                json!({"type": "union", "union": [color(3), color(4), list(json!({"type": "union", "union": [color(3), color(4), {"type": "literal", "literal": null}]}))]}),
+                json!({"type": "union", "union": [color(4), list(json!({"type": "union", "union": [color(4), {"type": "literal", "literal": null}]}))]}),
                 "one or more colors",
                 "one or more colors",
             ),

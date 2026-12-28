@@ -48,7 +48,7 @@
     "recolor": {
       "kind": "recolor",
       "inputs": { "value": "thicken.image" },
-      "settings": { "color0": [1, 0.773, 0.18], "color1": [1, 0.773, 0.18] }
+      "settings": { "color0": [1, 0.773, 0.18, 1], "color1": [1, 0.773, 0.18, 1] }
     },
     "thicken": {
       "kind": "thicken",
@@ -68,7 +68,7 @@
     "recolor-2": {
       "kind": "recolor",
       "inputs": { "value": "thicken-2.image" },
-      "settings": { "color0": [1, 0.98, 0.95], "color1": [1, 0.98, 0.95] }
+      "settings": { "color0": [1, 0.98, 0.95, 1], "color1": [1, 0.98, 0.95, 1] }
     },
     "thicken-2": {
       "kind": "thicken",

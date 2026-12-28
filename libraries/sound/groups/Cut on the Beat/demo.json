@@ -14,7 +14,7 @@
     "cut": {
       "name": "Cut on the Beat",
       "inputs": { "Sound": "sound.sound", "Pictures": "list.value", "Beats": null },
-      "outputs": { "Picture": "cut-pick.item", "Index": "cut-round.result" },
+      "outputs": { "Picture": "next.Picture", "Index": "next.Index" },
       "nodes": {
         "cut-hear": { "kind": "find-tempo", "inputs": { "sound": "in.Sound" } },
         "cut-beats": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "cut-hear.beat" } },
@@ -24,9 +24,18 @@
           "inputs": { "a": "cut-beats.total", "b": "in.Beats" }
         },
         "cut-whole": { "kind": "@gemma/math#math", "settings": { "op": "Floor" }, "inputs": { "a": "cut-bars.result" } },
-        "cut-many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
-        "cut-round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "cut-whole.result", "b": "cut-many.value" } },
-        "cut-pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "cut-round.result" } }
+        "cut-turn": { "kind": "@gemma/signals#changed", "inputs": { "value": "cut-whole.result" } },
+        "next": {
+          "name": "Next Picture",
+          "inputs": { "Pictures": "in.Pictures", "Trigger": "cut-turn.pulse" },
+          "outputs": { "Picture": "pick.item", "Index": "round.result" },
+          "nodes": {
+            "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "in.Trigger" } },
+            "many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+            "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
+            "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "round.result" } }
+          }
+        }
       }
     },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "image-1.image", "in1": "image-2.image", "in2": "image-3.image" } },

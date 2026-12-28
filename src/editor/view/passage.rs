@@ -1,11 +1,11 @@
 use super::*;
-use crate::editor::motion::{self, Glide};
+use crate::editor::motion::Glide;
 use gpui::{
     App, Element, ElementId, FrozenPaint, GlobalElementId, InspectorElementId, LayoutId, PaintMark,
     SharedString, Style,
 };
 
-const SPAN: u64 = 260;
+const SPAN: Duration = Duration::from_millis(260);
 const RISE: f32 = 10.;
 
 pub(in crate::editor) trait Redraws: Sized + 'static {
@@ -15,6 +15,12 @@ pub(in crate::editor) trait Redraws: Sized + 'static {
 impl Redraws for Editor {
     fn draw_again(&mut self, cx: &mut Context<Self>) {
         self.redraw(cx);
+    }
+}
+
+impl Redraws for Tabs {
+    fn draw_again(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
     }
 }
 
@@ -36,23 +42,36 @@ impl Stay {
     }
 }
 
+enum Kind {
+    Slip,
+    Cover,
+    Peek,
+}
+
 pub(in crate::editor) struct Passage {
     stays: Vec<Stay>,
-    rise: f32,
+    kind: Kind,
 }
 
 impl Passage {
     pub fn slips() -> Self {
         Self {
             stays: vec![],
-            rise: RISE,
+            kind: Kind::Slip,
         }
     }
 
     pub fn covers() -> Self {
         Self {
-            rise: 0.,
-            ..Self::slips()
+            stays: vec![],
+            kind: Kind::Cover,
+        }
+    }
+
+    pub(super) fn peek() -> Self {
+        Self {
+            stays: vec![],
+            kind: Kind::Peek,
         }
     }
 
@@ -76,7 +95,6 @@ impl Passage {
     ) -> Vec<Passing> {
         let views = views.into_iter().map(|(key, view)| (key.into(), view));
         let views: Vec<(SharedString, _)> = views.collect();
-        let span = motion::span(SPAN).as_secs_f32() * 1000.;
         for (key, _) in &views {
             if self.stays.iter().all(|stay| stay.key != *key) {
                 self.stays.push(Stay {
@@ -84,24 +102,25 @@ impl Passage {
                     shown: Glide::rest(0.),
                     last: Last::default(),
                     kept: None,
-                    fresh: span > 0.,
+                    fresh: !matches!(self.kind, Kind::Peek),
                 });
             }
         }
         let mut moving = false;
         self.stays.retain_mut(|stay| {
             let here = views.iter().any(|(key, _)| *key == stay.key);
-            let goal = f32::from(here);
             let fresh = std::mem::take(&mut stay.fresh);
-            if !fresh && stay.shown.end() != goal {
-                stay.shown.go(goal, span, 0., now);
-            }
+            let span = match self.kind {
+                Kind::Peek => Duration::from_millis(if here { 130 } else { 90 }),
+                Kind::Slip | Kind::Cover => SPAN,
+            };
+            let preparing = stay.shown.reveal(here, span, now, fresh);
             if here {
                 stay.kept = None;
             } else {
                 stay.freeze(window);
             }
-            let moves = fresh || stay.shown.moving(now);
+            let moves = preparing || stay.shown.moving(now);
             moving |= moves;
             here || moves
         });
@@ -111,7 +130,11 @@ impl Passage {
         let passing = |stay: &Stay, seen| Passing {
             seen,
             shown: stay.shown.at(now).clamp(0., 1.),
-            rise: self.rise,
+            rise: if matches!(self.kind, Kind::Slip) {
+                RISE
+            } else {
+                0.
+            },
             heard: true,
         };
         let here = |stay: &Stay| views.iter().any(|(key, _)| *key == stay.key);

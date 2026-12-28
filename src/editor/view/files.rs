@@ -15,21 +15,20 @@ use super::{
     *,
 };
 pub(in crate::editor) use browser::Browser;
+pub(super) use browser::folder;
 pub(crate) use browser::inspect;
 use browser::{Berth, BrowserEvent, Ground, Start, Wish};
-pub(super) use browser::{folder, stretch};
 pub(in crate::editor) use cover::Fold;
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
 pub(super) use field::UNREADABLE;
 pub(in crate::editor) use flow::{Command, Errand, Rescue, Stakes};
 use flow::{Exit, Failure, Put, Recovery, Request, Risk, Trouble, Ware};
 use flow::{Next, Question, Step, Way};
-pub(super) use gallery::NameSeat;
+pub(in crate::editor) use gallery::NameSeat;
 pub(in crate::editor) use gallery::{Gallery, Scene};
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
-pub(super) use names::{full, length, seconds};
 pub(in crate::editor) use poster::margin;
 use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::{Laid, SAVE};
@@ -103,7 +102,14 @@ impl FileBar {
     }
 
     pub(in crate::editor) fn choosing(&self) -> bool {
-        matches!(self.flow.step, Step::Choosing)
+        matches!(self.flow.step, Step::Choosing | Step::Recording(..))
+    }
+
+    fn recording(&self) -> Option<&str> {
+        match &self.flow.step {
+            Step::Recording(id, _) => Some(id),
+            _ => None,
+        }
     }
 
     pub(super) fn choosing_package(&self) -> bool {
@@ -389,7 +395,7 @@ impl FileBar {
         }
         let key = e.keystroke.key.as_str();
         match &self.flow.step {
-            Step::Choosing => return false,
+            Step::Choosing | Step::Recording(..) => return false,
             _ if key == "escape" && (self.waiting() || self.making()) => self.cancel(window, cx),
             Step::Asking(..) => {
                 if let Some(way) = self.flow.press(key).filter(|_| !e.is_held) {
@@ -430,8 +436,24 @@ impl FileBar {
         Some(state.children(cancel))
     }
 
-    pub(super) fn slip(&self, cx: &Context<Self>) -> Option<Div> {
+    fn slip(
+        &mut self,
+        editor: &Editor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let mut at = None;
         let slip = match &self.flow.step {
+            Step::Recording(id, position) => {
+                let Some((title, path)) = editor.take_for(id) else {
+                    self.cancel(window, cx);
+                    return None;
+                };
+                at = Some(*position);
+                editor
+                    .browser
+                    .update(cx, |browser, cx| browser.recording(title, &path, cx))
+            }
             Step::Asking(question, at) => self.question(question, *at, cx),
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
@@ -459,11 +481,12 @@ impl FileBar {
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
         let layer = div().absolute().inset_0().child(beside);
-        Some(if covering {
-            layer.child(row().absolute().inset_0().justify_center().child(slip))
-        } else {
-            let place = gpui::anchored().position(point(self.gap.get().left(), px(BAR + APART)));
+        let at = at.or_else(|| (!covering).then(|| point(self.gap.get().left(), px(BAR + APART))));
+        Some(if let Some(at) = at {
+            let place = gpui::anchored().position(at);
             layer.child(place.snap_to_window_with_margin(px(APART)).child(slip))
+        } else {
+            layer.child(row().absolute().inset_0().justify_center().child(slip))
         })
     }
 

@@ -368,7 +368,7 @@ export function opened(walls: Picture, grid: Grid) {
 export const gathered = (push: Picture, { width, height }: Size) => compute({ width, height, code: gathering, images: [push], targets: { push: "rg32f" } }).push;
 
 export interface Stir { readonly from: Vector2; readonly to: Vector2 }
-export interface Urge { readonly seconds: number; readonly fade: number; readonly swirl: number; readonly push: Picture | null; readonly rate: number; readonly stir: Stir | null; readonly during: number }
+interface Urge { readonly seconds: number; readonly fade: number; readonly swirl: number; readonly push: Picture | null; readonly rate: number; readonly stir: Stir | null; readonly during: number }
 
 export function advanced(flow: Picture | null, grid: Grid, open: Picture | null, { seconds, fade, swirl, push, rate, stir, during }: Urge) {
   const { width, height, levels, atlas } = grid, large = max(width, height), walled = Number(!!open);

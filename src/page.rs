@@ -508,6 +508,11 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
         fs::write(place, &kit.engine[name])?;
     }
     fs::write(folder.join("src/ui.ts"), toolkit())?;
+    fs::write(
+        folder.join("src/marks.ts"),
+        include_str!("../ui/marks.ts").to_owned()
+            + "\nexport default () => ({ gp: marks, kit: { roundUp } });",
+    )?;
     let keys = include_str!("../page/keys.json");
     fs::write(folder.join("page/keys.json"), keys)?;
     let decoders: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/decoders.rs"));
@@ -1359,6 +1364,53 @@ mod tests {
             .collect();
         cards.sort_unstable();
         assert_eq!(cards, ["boom", "counted", "scrolled", "torn", "waited"]);
+    }
+
+    #[test]
+    fn a_page_keeps_the_step_of_a_shader_input_without_its_card() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("Tint.json");
+        let shader = "input gain: f32 = 0.25, 0 to 1;\nfn draw(at: vec2f) -> vec4f { return vec4f(gain, 0, 0, 1); }";
+        let cards = json!({"nodes": {
+            "tint": { "kind": "@gemma/graphics#shader", "settings": { "source": shader, "resize": true, "size": [2, 2] } }
+        }});
+        fs::write(&project, cards.to_string()).unwrap();
+        let subject = subject(project.to_str().unwrap(), Duration::ZERO).unwrap();
+        let (_, scenes) = make(vec![subject], home.path(), &Interrupt::default()).unwrap();
+        if let Some(note) = scenes[0].notes.first() {
+            panic!("{}", note.text);
+        }
+        let ready = home.path().join(READY);
+        let plan: serde_json::Value =
+            serde_json::from_slice(&fs::read(ready.join("Tint.json")).unwrap()).unwrap();
+        let nodes = fs::read_to_string(ready.join(plan["nodes"].as_str().unwrap())).unwrap();
+        assert!(!nodes.contains("Its input lines become ports"));
+        assert!(!nodes.contains("<svg"));
+    }
+
+    #[test]
+    fn a_project_can_read_a_library_card_and_import_a_shader_as_text() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("Own");
+        fs::create_dir_all(project.join("nodes")).unwrap();
+        fs::write(project.join("nodes/look.shader"), "fn draw() {}").unwrap();
+        fs::write(
+            project.join("nodes/own.ts"),
+            "import code from './look.shader' with { type: 'text' };
+            import shape from '@gemma/graphics/shape.ts';
+            export default { name: 'Own', outputs: { image: texture() }, execute() {
+                if (!code.startsWith('fn draw') || !shape.icon || !shape.display) throw Error('Incomplete import');
+                return { image: { width: 1, height: 1, data: new Uint8Array(4) } };
+            } }",
+        )
+        .unwrap();
+        let cards = json!({"nodes": {"a": {"kind": "own"}}});
+        fs::write(project.join("workspace.json"), cards.to_string()).unwrap();
+        let subject = subject(project.to_str().unwrap(), Duration::ZERO).unwrap();
+        let (_, scenes) = make(vec![subject], home.path(), &Interrupt::default()).unwrap();
+        if let Some(note) = scenes[0].notes.first() {
+            panic!("{}", note.text);
+        }
     }
 
     #[test]

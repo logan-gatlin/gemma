@@ -1,0 +1,23 @@
+{
+  "main": "dot-product",
+  "description": "How far two vectors point the same way: their numbers multiplied in pairs and added up",
+  "tags": ["scalar product", "projection", "inner product", "vector", "angle", "between directions", "cosine", "similarity", "facing"],
+  "nodes": {
+    "dot-product": {
+      "name": "Dot Product",
+      "at": [0, 0],
+      "inputs": { "A": null, "B": null },
+      "outputs": { "Product": "sum.result" },
+      "ends": [[-480, 220], [2200, 120]],
+      "nodes": {
+        "second": { "kind": "math", "at": [0, 480], "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
+        "product": { "kind": "math", "at": [440, 0], "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
+        "others": { "kind": "@gemma/basics#number-series", "at": [440, 480], "settings": { "from": 1, "to": 2, "count": 2 } },
+        "first": { "kind": "@gemma/basics#item", "at": [880, 0], "inputs": { "list": "product.result" } },
+        "rest": { "kind": "@gemma/basics#item", "at": [880, 480], "inputs": { "list": "product.result", "index": "others.numbers" } },
+        "total": { "kind": "@gemma/basics#total", "at": [1320, 480], "settings": { "way": "Sum" }, "inputs": { "list": "rest.item" } },
+        "sum": { "kind": "math", "at": [1760, 0], "settings": { "op": "Add" }, "inputs": { "a": "first.item", "b": "total.value" } }
+      }
+    }
+  }
+}

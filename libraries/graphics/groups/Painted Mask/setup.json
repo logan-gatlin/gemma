@@ -37,7 +37,7 @@
           "inputs": { "lens": "lens.lens" }
         },
         "render": { "kind": "@gemma/scene#render", "at": [2640, 0], "inputs": { "camera": "camera.camera", "object0": "object.object" } },
-        "over": { "kind": "composite", "at": [3240, 0], "inputs": { "foreground": "render.image", "background": "in.Image" } }
+        "over": { "kind": "composite", "at": [3240, 0], "inputs": { "background": "in.Image", "layer0": "render.image" } }
       }
     }
   }

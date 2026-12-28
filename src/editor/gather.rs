@@ -1,10 +1,9 @@
 use super::{
-    motion::{self, Clock, Glide},
+    motion::{self, Glide},
     wires::Look,
     worker::Reply,
     *,
 };
-use std::time::Instant;
 
 pub(super) type End = (Berth, Bounds<Pixels>);
 
@@ -72,8 +71,7 @@ impl Gather {
     }
 
     fn hands_over(&self) -> f32 {
-        let share = part(self.at, 0.6, 1.);
-        share * share * (3. - 2. * share)
+        motion::ease(part(self.at, 0.6, 1.))
     }
 
     fn meet(&mut self, places: &HashMap<String, Pos>, first: impl Fn(&str) -> bool) -> bool {
@@ -107,7 +105,6 @@ pub(super) struct Strand {
 
 #[derive(Default)]
 pub(super) struct Shifts {
-    clock: Clock,
     pub gathers: Vec<Gather>,
     tethers: Vec<Tether>,
     pub fades: HashMap<String, Fade>,
@@ -484,14 +481,14 @@ impl Editor {
     ) {
         let graph = &self.worker.snapshot.graph;
         let shifts = &mut self.shifts;
-        let (now, span) = (shifts.clock.time, motion::TRAVEL as f32);
+        let now = self.pace.now();
         let mut running = std::mem::take(&mut shifts.gathers);
         for mut gather in gathers {
             if let Some(old) = running.iter().find(|old| old.group == gather.group) {
                 (gather.share, gather.at) = (old.share, old.at);
             }
             let goal = if gather.inward { 1. } else { 0. };
-            gather.share.go(goal, span, 0., now);
+            gather.share.go(goal, motion::TRAVEL, now);
             running.retain(|old| {
                 let shares = old
                     .cards()
@@ -518,7 +515,7 @@ impl Editor {
                 share: Glide::rest(from),
             });
             fade.leaves = leaves;
-            fade.share.go(goal, span, 0., now);
+            fade.share.go(goal, motion::TRAVEL, now);
         }
         shifts
             .fades
@@ -548,17 +545,15 @@ impl Editor {
         shifts.strands.clear();
     }
 
-    pub(super) fn advance_shifts(&mut self, now: Instant) -> bool {
+    pub(super) fn advance_shifts(&mut self) -> bool {
         self.shifts.waits = std::mem::take(&mut self.canvas.blank);
         self.shifts.missed = false;
         if self.shifts.idle() {
             self.shifts.tethers.clear();
             self.shifts.strands.clear();
-            self.shifts.clock.stop();
             return false;
         }
-        self.shifts.clock.tick(now, true);
-        let time = self.shifts.clock.time;
+        let time = self.pace.time;
         let graph = &self.worker.snapshot.graph;
         let live = self.shifts.gathers.iter().map(|gather| {
             let group = graph.group(&gather.group).filter(|_| gather.inward);

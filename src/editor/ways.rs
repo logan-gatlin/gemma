@@ -16,9 +16,9 @@ use std::{
 
 pub(super) const FRAME: Duration = Duration::from_millis(16);
 const LONGEST: Duration = Duration::from_secs(1);
-pub(super) const LONG: f32 = 480.;
-pub(super) const SHORT: f32 = 260.;
-const LIFT: f32 = 200.;
+pub(super) const LONG: Duration = Duration::from_millis(480);
+pub(super) const SHORT: Duration = Duration::from_millis(260);
+pub(super) const LIFT: Duration = Duration::from_millis(200);
 
 struct Lead(Option<Instant>);
 
@@ -63,7 +63,7 @@ pub(super) struct Pose {
 pub(super) struct Ways {
     sheet: Glide,
     headed: bool,
-    travel: motion::Slide,
+    travel: Glide,
     pub fold: Option<Rc<Fold>>,
     pub browser: bool,
     folders: [Glide; 3],
@@ -79,14 +79,6 @@ pub(super) struct Ways {
     clock: Clock,
 }
 
-fn send(glide: &mut Glide, to: f32, span: f32, wait: f32, now: Instant) {
-    if !motion::enabled() {
-        *glide = Glide::rest(to);
-    } else if glide.end() != to || glide.moving(now) {
-        glide.go(to, span, wait, now);
-    }
-}
-
 impl Ways {
     pub fn new(front: &Entity<Editor>, cx: &App) -> Self {
         let home = front.read(cx).at_home();
@@ -94,7 +86,7 @@ impl Ways {
         let mut ways = Self {
             sheet: rest(0.),
             headed: false,
-            travel: motion::Slide::rest(if home { 0. } else { 1. }),
+            travel: Glide::rest(if home { 0. } else { 1. }),
             fold: None,
             browser: false,
             folders: [rest(0.); 3],
@@ -185,7 +177,7 @@ impl Ways {
         }
         for (glide, to) in seat.iter_mut().zip(goal) {
             if (glide.end() - to).abs() > 0.01 {
-                send(glide, to, SHORT, 0., self.clock.time);
+                glide.go(to, SHORT, self.clock.time);
             }
         }
     }
@@ -198,16 +190,14 @@ impl Ways {
 
     pub fn narrow(&mut self, tab: usize) {
         if let Some([_, wide]) = self.seats.get_mut(&tab) {
-            send(wide, 0., SHORT, 0., self.clock.time);
+            wide.go(0., SHORT, self.clock.time);
         }
         self.raise(tab, -1., SHORT);
     }
 
-    pub fn raise(&mut self, tab: usize, to: f32, span: f32) {
+    pub fn raise(&mut self, tab: usize, to: f32, span: Duration) {
         let rise = self.rises.entry(tab).or_insert(Glide::rest(to));
-        if rise.end() != to {
-            send(rise, to, span, 0., self.clock.time);
-        }
+        rise.go(to, span, self.clock.time);
     }
 
     pub fn risen(&self, tab: usize) -> f32 {
@@ -248,7 +238,7 @@ impl Ways {
         self.turning = false;
         self.fold = Some(Rc::new(fold));
         self.browser = false;
-        self.travel = motion::Slide::rest(if self.home { 0. } else { 1. });
+        self.travel = Glide::rest(if self.home { 0. } else { 1. });
     }
 
     pub fn go(&mut self, home: bool, cx: &mut App) {
@@ -271,8 +261,8 @@ impl Ways {
     fn open_to(&mut self, show: bool, cx: &mut App) {
         let from = self.part();
         let to = if show { 1. } else { 0. };
-        let span = motion::span((500. * (to - from).abs()).round() as u64);
-        self.travel = motion::Slide::new(from, to, span, self.clock.time);
+        let span = Duration::from_millis((500. * (to - from).abs()).round() as u64);
+        self.travel = Glide::coast(from, to, span, self.clock.time);
         self.set_out(cx);
     }
 
@@ -285,7 +275,7 @@ impl Ways {
         self.home = false;
         self.turning = true;
         self.way = Some(tab);
-        self.travel = motion::Slide::rest(1.);
+        self.travel = Glide::rest(1.);
         self.fold = None;
         let outer = self.desks.iter().map(|desk| desk.x);
         let outer = outer.max_by(|a, b| (a.end() * side).total_cmp(&(b.end() * side)));
@@ -298,7 +288,7 @@ impl Ways {
         let far = own.x.end();
         for desk in &mut self.desks {
             let to = desk.x.end() - far;
-            send(&mut desk.x, to, SHORT + 40., 0., now);
+            desk.x.go(to, motion::TRAVEL, now);
         }
         self.set_out(cx);
     }
@@ -322,9 +312,7 @@ impl Ways {
         let rise = self.plan.map_or(0., |plan| plan.rise());
         for (at, lift) in self.lifts.iter_mut().enumerate() {
             let to = if over == Some(at) { rise } else { 0. };
-            if lift.end() != to {
-                send(lift, to, LIFT, 0., self.clock.time);
-            }
+            lift.go(to, LIFT, self.clock.time);
         }
     }
 
@@ -339,12 +327,10 @@ impl Ways {
         }
         let now = self.clock.time;
         for (folder, to) in self.folders.iter_mut().zip(ground.seats) {
-            if folder.end() != to {
-                send(folder, to, LONG, 0., now);
-            }
+            folder.go(to, LONG, now);
         }
-        if self.way.is_none() && self.sheet.end() != sheet {
-            send(&mut self.sheet, sheet, LONG, 0., now);
+        if self.way.is_none() {
+            self.sheet.go(sheet, LONG, now);
         }
     }
 
@@ -362,7 +348,7 @@ impl Ways {
 
     pub fn settle(&mut self, front: Option<&Entity<Editor>>, cx: &mut App) {
         self.clock.time += LONGEST * 2;
-        self.travel = motion::Slide::rest(if front.is_some() || self.browser {
+        self.travel = Glide::rest(if front.is_some() || self.browser {
             1.
         } else {
             0.

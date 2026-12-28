@@ -36,7 +36,7 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "path.path" },
-      "settings": { "fill0": [0.976, 0.925, 0.851], "thickness": 0 }
+      "settings": { "fill0": [0.976, 0.925, 0.851, 1], "thickness": 0 }
     },
     "path": {
       "kind": "@gemma/graphics#path",
@@ -62,7 +62,7 @@
     "paint-2": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",

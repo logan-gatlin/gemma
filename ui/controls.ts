@@ -172,7 +172,7 @@ function editSetting(event: Changed & { readonly kind?: Kind }) {
   if (prefix !== undefined && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
   const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
   const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
-  const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.typed(text, held as Color | null);
+  const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.read(text, Array.isArray(held) ? held[3] : undefined);
   return { [binding]: replaceAt(config[binding], path, next) };
 }
 const settingActions = { "$gemma.color": colors.turn };

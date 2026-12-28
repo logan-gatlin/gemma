@@ -5,9 +5,9 @@
       "kind": "recolor",
       "inputs": { "value": "numbers-to-picture.image" },
       "settings": {
-        "color0": [0.067, 0.161, 0.282],
-        "color1": [1, 0.337, 0.22],
-        "color2": [1, 0.773, 0.18],
+        "color0": [0.067, 0.161, 0.282, 1],
+        "color1": [1, 0.337, 0.22, 1],
+        "color2": [1, 0.773, 0.18, 1],
         "handles": { "color0": 0, "color1": 0.6, "color2": 1 }
       }
     },

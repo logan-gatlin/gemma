@@ -40,7 +40,7 @@
           "at": [1120, 0],
           "settings": {
             "thickness": 10,
-            "stroke": [1, 0.773, 0.18],
+            "stroke": [1, 0.773, 0.18, 1],
             "cap": "Round",
             "join": "Round"
           },

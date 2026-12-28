@@ -33,7 +33,7 @@
         "size": 150,
         "weight": "Bold",
         "align": "Center",
-        "color": [0.976, 0.925, 0.851],
+        "color": [0.976, 0.925, 0.851, 1],
         "position": [0, 225]
       }
     },

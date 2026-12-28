@@ -1,6 +1,6 @@
-import { choice, input, node, number, output, setting, typeOf, type Pull } from "@gemma/core";
+import { dense, choice, input, node, number, output, setting, typeOf, type Pull } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { dense, clamp, filled } from "@gemma/core/internal.ts";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { fitBoard, outline, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";

@@ -54,7 +54,7 @@
       "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 12 }
     },
     "transform-3d": { "kind": "transform-3d" },
-    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
     "instance": {
       "kind": "instance",
       "inputs": { "original": "object-2.object", "places": "attach-to-surface.transform" }
@@ -83,7 +83,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 0, 48], "rotation": [90, 0, 0] }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "attach-to-surface": {
       "kind": "attach-to-surface",
       "inputs": {
@@ -167,12 +167,12 @@
         "rotation": -30,
         "tilt": 45,
         "shadows": false,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.45, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.45, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

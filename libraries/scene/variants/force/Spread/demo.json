@@ -85,7 +85,7 @@
         "strength": 1500
       }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "material": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": { "geometry": "instance.copies", "material": "material-2.material" }
@@ -103,7 +103,7 @@
       "inputs": { "items": "bits.places" },
       "settings": { "move": [0, 0, 60] }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -115,12 +115,12 @@
         "rotation": -35,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",

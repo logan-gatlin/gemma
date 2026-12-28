@@ -11,7 +11,7 @@ use crate::editor::stash::{
 };
 use crate::editor::tabs::TabEvent;
 use crate::editor::view::{
-    files::{self, NameSeat, UNREADABLE},
+    files::{NameSeat, UNREADABLE},
     popup::Face,
 };
 use gpui::{Entity, EntityId};
@@ -31,7 +31,6 @@ enum Goal {
     Rename(Thing),
     Folder(PathBuf),
     Package(Want, String, Option<String>),
-    Take(String),
 }
 
 enum Made {
@@ -63,7 +62,6 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
-            Goal::Take(id) => snapshot.interfaces.contains_key(id),
             _ => true,
         }
     }
@@ -151,10 +149,20 @@ impl Editor {
             }
             _ => None,
         };
-        let at = over.map_or(at, |over| over.bounds.origin);
         self.open_naming(Goal::Rename(thing), name, at, window, cx);
-        if let Some(naming) = self.naming() {
-            naming.over = over;
+        if let Some(seat) = over {
+            self.seat_name(seat, cx);
+        }
+    }
+
+    pub(in crate::editor) fn seat_name(&mut self, seat: NameSeat, cx: &mut Context<Self>) {
+        if let Some(popup) = self.plain_popup_mut()
+            && let Face::Naming(naming) = &mut popup.face
+            && naming.over != Some(seat)
+        {
+            popup.at = seat.bounds.origin;
+            naming.over = Some(seat);
+            cx.notify();
         }
     }
 
@@ -205,31 +213,6 @@ impl Editor {
         self.open_naming(Goal::Package(want, owner, card), name, at, window, cx);
     }
 
-    pub(in crate::editor::view) fn name_length(
-        &mut self,
-        id: String,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let length = files::length(self.film_length());
-        self.open_naming(Goal::Take(id), length, at, window, cx);
-    }
-
-    pub(in crate::editor::view) fn names_length(&self) -> bool {
-        self.plain_popup().is_some_and(
-            |popup| matches!(&popup.face, Face::Naming(naming) if matches!(naming.goal, Goal::Take(_))),
-        )
-    }
-
-    fn stretch_take(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(naming) = self.naming() {
-            naming
-                .field
-                .update(cx, |field, cx| files::stretch(field, longer, window, cx));
-        }
-    }
-
     fn open_naming(
         &mut self,
         goal: Goal,
@@ -240,7 +223,6 @@ impl Editor {
     ) {
         let hint = match &goal {
             Goal::Package(want, ..) => want.hint(),
-            Goal::Take(_) => "10 s",
             _ => "Name",
         };
         let field = cx.new(|cx| line_input(window, cx).default_value(name.clone()));
@@ -343,8 +325,8 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor::view) fn renames_in_place(&self) -> Option<&Path> {
-        let Face::Naming(naming) = &self.popup.as_ref()?.face else {
+    pub(in crate::editor) fn renames_in_place(&self) -> Option<&Path> {
+        let Face::Naming(naming) = &self.plain_popup()?.face else {
             return None;
         };
         match &naming.goal {
@@ -379,9 +361,7 @@ impl Editor {
                 let Some(naming) = self.naming() else {
                     return false;
                 };
-                if let Goal::Take(_) = naming.goal {
-                    self.stretch_take(key == "up", window, cx);
-                } else if let Goal::Save { mains, at, .. } = &mut naming.goal {
+                if let Goal::Save { mains, at, .. } = &mut naming.goal {
                     let n = mains.len();
                     *at = (*at + if key == "up" { n - 1 } else { 1 }) % n;
                     naming.hover = None;
@@ -459,10 +439,7 @@ impl Editor {
         let naming = self.naming();
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
-            let foreign = matches!(
-                naming.goal,
-                Goal::Package(Want::Dependency, ..) | Goal::Take(_)
-            );
+            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
             let new = naming.old.is_none() && !foreign;
             let new = new && !naming.waits;
             new && !name.trim().is_empty() && *name != *naming.tried
@@ -489,14 +466,6 @@ impl Editor {
                 if !text.is_empty() {
                     self.package_named(want, owner, card, text, window, cx);
                 }
-                return Ok(None);
-            }
-            Goal::Take(id) => {
-                let id = id.clone();
-                let seconds = files::seconds(&text);
-                let seconds = seconds.ok_or("Give a length, such as 10 s or 1:30.")?;
-                self.shut_popup(window, cx);
-                self.save_take(id, seconds, cx);
                 return Ok(None);
             }
             Goal::Rename(thing) => {
@@ -628,9 +597,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if let Some(gallery) = &self.gallery {
-            gallery.update(cx, |gallery, cx| gallery.forget_name(field, cx));
-        }
         let here = self.names_in(field);
         if here {
             let done = result
@@ -756,7 +722,7 @@ impl Editor {
                 .w(over.bounds.size.width)
                 .h(high)
                 .rounded(px((f32::from(high) / 5.).clamp(4., 10.)))
-                .bg(rgb(over.tint.face))
+                .bg(rgb(over.background))
                 .text_color(rgb(INK))
                 .font_family(fonts::SLAB)
                 .font_weight(fonts::NAME)
@@ -768,12 +734,7 @@ impl Editor {
             let kind = self.definition(id);
             kind.map_or(String::new(), |kind| kind.metadata.name.clone())
         };
-        let take = match &naming.goal {
-            Goal::Take(id) => self.take_for(id),
-            _ => None,
-        };
         let (heading, choice) = match &naming.goal {
-            Goal::Take(_) => (take.as_ref().map(|(title, _)| (*title).to_owned()), None),
             Goal::Rename(_) => (None, None),
             Goal::Folder(_) => (Some("New folder".into()), None),
             Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
@@ -826,7 +787,6 @@ impl Editor {
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
-            Goal::Take(_) => "Save",
             Goal::Folder(_) => "Make",
             Goal::Package(want, ..) => want.verb(),
             Goal::Save { .. } if naming.old.is_some() => "Replace",
@@ -848,23 +808,11 @@ impl Editor {
             icon_button("folder.svg", 14., INK, cx, browse).mr(px(-7.))
         }));
         let submit = submit.h(px(FIELD));
-        let steps = [("−", false), ("+", true)].map(|(text, longer)| {
-            let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                this.stretch_take(longer, window, cx);
-            };
-            button(text, CREASE, cx, press).size(px(FIELD)).px_0()
-        });
-        let steps = take.is_some().then_some(steps).into_iter().flatten();
-        let file = take.map(|(_, file)| match file.is_absolute() {
-            true => files::full(&file, files::user_folder().as_deref()),
-            false => "The cable at File names the file.".into(),
-        });
         wide_slip(320.)
             .p(px(12.))
             .children(heading.map(|heading: String| headline(heading).px(px(6.))))
             .children(choice)
-            .children(file.map(|file| said(file).px(px(6.))))
-            .child(row().gap(px(8.)).child(field).children(steps).child(submit))
+            .child(row().gap(px(8.)).child(field).child(submit))
             .children(naming.notes.iter().map(|text| said(text).px(px(6.))))
             .children(taken.map(|text| warning(text).px(px(6.))))
             .id("naming")

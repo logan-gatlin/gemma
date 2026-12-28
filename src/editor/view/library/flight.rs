@@ -7,7 +7,7 @@ pub(super) struct Flight {
     saved: Option<Arc<Saved>>,
     from: Bounds<Pixels>,
     carried: Pos,
-    slide: Slide,
+    share: Glide,
     goal: Pos,
     alone: bool,
     whole: bool,
@@ -41,7 +41,7 @@ impl Editor {
             saved,
             from,
             carried: Pos::default(),
-            slide: Slide::rest(0.),
+            share: Glide::rest(0.),
             goal: goal.unwrap_or_default(),
             alone,
             whole: false,
@@ -49,9 +49,7 @@ impl Editor {
             node: None,
         };
         if flight.released {
-            flight
-                .slide
-                .go(1., motion::span(motion::TRAVEL), Instant::now());
+            flight.share.coast_to(1., motion::TRAVEL, self.pace.now());
         }
         self.showroom.flight = Some(flight);
     }
@@ -60,28 +58,25 @@ impl Editor {
         if let Some(flight) = &mut self.showroom.flight {
             flight.goal = position;
             flight.released = true;
-            flight
-                .slide
-                .go(1., motion::span(motion::TRAVEL), Instant::now());
+            flight.share.coast_to(1., motion::TRAVEL, self.pace.now());
         }
     }
 
     pub(in crate::editor) fn settle_on(&mut self, position: Pos) {
-        let now = Instant::now();
         let held = self.showroom.flight.as_ref();
-        let Some((_, from)) = held.map(|flight| self.flown(flight, now)) else {
+        let Some((_, from)) = held.map(|flight| self.flown(flight)) else {
             return;
         };
         if let Some(flight) = &mut self.showroom.flight {
             flight.from = from;
             flight.carried = Pos::default();
-            flight.slide = Slide::rest(0.);
+            flight.share = Glide::rest(0.);
             flight.whole = true;
         }
         self.let_go(position);
     }
 
-    fn flown(&self, flight: &Flight, now: Instant) -> (f32, Bounds<Pixels>) {
+    fn flown(&self, flight: &Flight) -> (f32, Bounds<Pixels>) {
         let layout = self.held_layout(&flight.kind, flight.saved.as_deref(), flight.alone);
         let (natural, goal) = match layout {
             Some(layout) => {
@@ -96,7 +91,7 @@ impl Editor {
                 (extent.width, goal)
             }
         };
-        let t = flight.slide.at(now);
+        let t = flight.share.at(self.pace.time);
         (
             f32::from(natural),
             motion::between(flight.from + flight.carried, goal, t),
@@ -123,7 +118,8 @@ impl Editor {
             .is_some_and(|f| f.released && f.kind == kind && f.goal == position)
     }
 
-    pub(super) fn advance_flight(&mut self, now: Instant) -> bool {
+    pub(super) fn advance_flight(&mut self) -> bool {
+        let now = self.pace.time;
         let held = match &self.drag {
             Some(Drag::Create {
                 kind,
@@ -148,7 +144,7 @@ impl Editor {
             return false;
         };
         if flight.released {
-            if !flight.slide.moving(now) {
+            if !flight.share.moving(now) {
                 self.showroom.flight = None;
                 return false;
             }
@@ -156,7 +152,7 @@ impl Editor {
             flight.carried = carried;
             flight.goal = goal;
             if ready && carried.x.abs().max(carried.y.abs()) > px(SLOP) {
-                flight.slide.go(1., motion::span(motion::TRAVEL), now);
+                flight.share.coast_to(1., motion::TRAVEL, now);
             }
         } else {
             self.showroom.flight = None;
@@ -165,19 +161,15 @@ impl Editor {
         self.showroom
             .flight
             .as_ref()
-            .is_some_and(|flight| flight.slide.moving(now))
+            .is_some_and(|flight| flight.share.moving(now))
     }
 
-    pub(in crate::editor::view) fn flying(
-        &mut self,
-        now: Instant,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    pub(in crate::editor::view) fn flying(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let flight = self.showroom.flight.as_ref()?;
         let layout = self.held_layout(&flight.kind, flight.saved.as_deref(), flight.alone);
         let bare = layout.is_none();
-        let (natural, bounds) = self.flown(flight, now);
-        let t = flight.slide.at(now);
+        let (natural, bounds) = self.flown(flight);
+        let t = flight.share.at(self.pace.time);
         let scale = if t < 1. {
             f32::from(bounds.size.width) / natural
         } else {

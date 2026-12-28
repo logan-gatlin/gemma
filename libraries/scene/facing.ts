@@ -14,7 +14,7 @@ interface Asked { readonly targets: Float64Array; readonly deep: boolean; readon
 type Several = Places | Frames;
 type Point = Vector2 | Vector3 | { readonly position: Vector2 | Vector3 };
 export type Targets = Point | Listed | readonly (Point | null)[];
-const { atan2, cos, hypot, max, sin } = Math, { cross, dot, plus, unit } = vectors, crowd = 1000;
+const { atan2, cos, hypot, max, sin } = Math, { cross, dot, plus, unit } = vectors, mostTargets = 1000;
 
 export function depthsOf(kind?: Kind): (2 | 3)[] {
   return [...new Set(kindsOf(kind).flatMap((one): (2 | 3)[] => {
@@ -92,7 +92,7 @@ export function pointsOf(given: Targets) {
     for (let i = 0; i < position.length; i += wide) add(positionOf(Array.from(position.subarray(i, i + wide))));
   } else if (!Array.isArray(given) || typeof given[0] === "number") add(positionOf(given));
   else for (const one of given) add(positionOf(one));
-  atMost(found.length / 3, crowd, "targets");
+  atMost(found.length / 3, mostTargets, "targets");
   return bounded({ position: Float64Array.from(found) }).position;
 }
 

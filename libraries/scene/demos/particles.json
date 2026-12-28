@@ -60,12 +60,12 @@
     "pose": {
       "kind": "pose",
       "inputs": { "items": "pose-2.items", "strength": "noise.value" },
-      "settings": { "color": [1, 0.337, 0.22] }
+      "settings": { "color": [1, 0.337, 0.22, 1] }
     },
     "pose-2": {
       "kind": "pose",
       "inputs": { "items": "distribute.places" },
-      "settings": { "scale": [6, 6, 6], "color": [1, 0.773, 0.18] }
+      "settings": { "scale": [6, 6, 6], "color": [1, 0.773, 0.18, 1] }
     },
     "distribute": {
       "kind": "distribute",

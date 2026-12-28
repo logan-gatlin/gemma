@@ -37,7 +37,7 @@ const reading = (tone: string) => read(`  var four = vec4f(0);
 @group(0) @binding(3) var<storage, read_write> levels: array<u32>;`);
 export const foreseen = () => foresee(() => [looking, ...tonesOf().map(reading)]);
 
-const jobs = new Map<string, Job>(), waiting = new Map<number, Job>();
+const jobs = new Map<string, Job>(), waiting = new Map<number, Job>(), pending = new WeakMap<Picture, Job>();
 let port: ReturnType<typeof open> | undefined, serial = 0;
 
 function open() {
@@ -90,7 +90,11 @@ export function traced(image: Picture, threshold: number, state: State | null | 
   const known = state ?? { image: null, threshold, waits: [], shown: null, solid: true }, fresh = image !== known.image || threshold !== known.threshold;
   if (exporting() || !ticking() || !state && image.width * image.height <= quick) {
     if (!fresh && !known.waits.length) return;
-    const job = begin(image, threshold), { path, ...seen } = finished(job, image, trace(levelsOf(job)));
+    let job = pending.get(image);
+    if (!job) pending.set(image, job = begin(image, threshold));
+    const levels = levelsOf(job);
+    pending.delete(image);
+    const { path, ...seen } = finished(job, image, trace({ ...levels, threshold }));
     return { path, state: { image, threshold, waits: [], ...seen } };
   }
   let waits = known.waits.filter(({ turn }) => jobs.has(turn)), made: ReturnType<typeof finished> | undefined, { image: asked, threshold: cut } = known;

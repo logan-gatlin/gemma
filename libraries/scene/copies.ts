@@ -1,5 +1,5 @@
-import { struct, union, vector, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
-import { atMost, dense, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
+import { dense, struct, union, vector, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
+import { atMost, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
 import { breadth, copiedDots, dotsOf, enough, snugDots } from "./dots.ts";

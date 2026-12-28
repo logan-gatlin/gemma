@@ -410,10 +410,10 @@ async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
     let (wheel, [x, y]) = &hand.grips("drag")[0];
     hand.drag(wheel, [x + 47., *y], &[]);
-    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0]));
+    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0, 1]));
     let wheel = &hand.grips("drag")[0].0;
     hand.drag(wheel, [x + 2., *y], &[]);
-    assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
+    assert_eq!(*hand.setting("shadows"), json!([1, 1, 1, 1]));
     for fine in [1., 0.1] {
         let (grip, [x, y]) = &hand.grips("drag")[1];
         for dx in [0., 2.] {

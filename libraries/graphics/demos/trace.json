@@ -33,7 +33,7 @@
       },
       "settings": {
         "thickness": 13,
-        "stroke": [0.067, 0.161, 0.282],
+        "stroke": [0.067, 0.161, 0.282, 1],
         "join": "Round"
       }
     },

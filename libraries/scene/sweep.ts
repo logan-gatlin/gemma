@@ -1,5 +1,5 @@
-import { choice, input, node, number, output, setting, typeOf, type Pull, type Sets, type Vector2 } from "@gemma/core";
-import { clamp, dense, filled, memo, vectors } from "@gemma/core/internal.ts";
+import { dense, choice, input, node, number, output, setting, typeOf, type Pull, type Sets, type Vector2 } from "@gemma/core";
+import { clamp, filled, memo, vectors } from "@gemma/core/internal.ts";
 import { field, moved, plate, row } from "@gemma/ui";
 import { stepsOf, Surface } from "./surface.ts";
 import { viewSetting } from "./orbit.ts";

@@ -538,24 +538,12 @@ function shrink(image: Picture, columns: number, rows: number) {
   return small;
 }
 
-const byte = (n: number) => Math.round(255 * Math.max(0, Math.min(1, n))).toString(16).padStart(2, "0");
-const channel = (color: string, i: number) => parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16);
-
 const gp = Object.freeze({
   linear(from, to, angle = 180) {
     if (!Number.isFinite(angle)) throw TypeError("Expected a finite gradient angle");
     return { from, to, angle: angle % 360 };
   },
-  round: (n): number => Math.round(n * 100) / 100,
-  point: ([x, y]): string => gp.round(x) + " " + gp.round(y),
-  trail: (points, closed?): string => "M" + points.map(gp.point).join("L") + (closed === true ? "Z" : ""),
-  oval([x, y], across, up = across): string {
-    const half = (way: number) => `a${gp.point([across, up])} 0 0 1 ${gp.round(way * across)} 0`;
-    return `M${gp.point([x - across, y])}${half(2)}${half(-2)}Z`;
-  },
-  hex: (channels): string => "#" + (channels as Numbers).map(byte).join(""),
-  fade: (color, share): string => color + byte(share),
-  blend: (from, to, share): string => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
+  ...marks,
   view({ x = 0, y = 0, width, height }, scale, center = [0, 0]): View {
     const left = x + width / 2 - center[0] * scale, top = y + height / 2 + center[1] * scale;
     return {
@@ -572,10 +560,6 @@ const gp = Object.freeze({
   },
   within: ([across, down], { x = 0, y = 0, width, height }, rim = 0) =>
     [Math.max(x + rim, Math.min(x + width - rim, across)), Math.max(y + rim, Math.min(y + height - rim, down))],
-  roundUp(n, steps = [1, 2, 5]) {
-    const power = 10 ** Math.floor(Math.log10(n) + 1e-9), digit = n / power;
-    return Number((power * (steps.find(step => digit <= step * (1 + 1e-9)) ?? 10)).toPrecision(2));
-  },
   div: () => new Element().style({ display: "Flex", flex_direction: "Column" }),
   row: () => new Element().flex().itemsCenter(),
   text: (text): Element => new Element({ text: String(text ?? "—") }),

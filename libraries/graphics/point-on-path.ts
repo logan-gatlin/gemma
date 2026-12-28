@@ -1,6 +1,6 @@
-import { all, gp, input, node, number, output, transform, vector, type Transform, type Vector2, type View, setting, typeOf } from "@gemma/core";
+import { dense, all, gp, input, node, number, output, transform, vector, type Transform, type Vector2, type View, setting, typeOf } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
-import { dense, vectors } from "@gemma/core/internal.ts";
+import { vectors } from "@gemma/core/internal.ts";
 import { apart, fitBoard, outline, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";

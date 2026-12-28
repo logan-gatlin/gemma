@@ -5,17 +5,10 @@ use super::{
     palette::INK,
     *,
 };
-use crate::editor::{
-    Tabs,
-    motion::{self, Glide},
-    projects,
-    ways::Stage,
-};
+use crate::editor::{Tabs, projects, ways::Stage};
 use gpui::{App, BoxShadow, Task};
 
 const REST: Duration = Duration::from_millis(450);
-const COMES: f32 = 130.;
-const GOES: f32 = 90.;
 const HIGH: f32 = 184.;
 const WIDE: [f32; 2] = [170., 276.];
 const BELOW: f32 = 7.;
@@ -25,37 +18,27 @@ const PAD: f32 = 11.;
 const LINES: usize = 6;
 
 pub(in crate::editor) struct Peek {
-    tab: usize,
-    front: bool,
+    target: Option<(usize, bool)>,
     over: Option<usize>,
-    shows: Glide,
+    passage: Passage,
     wait: Option<Task<()>>,
 }
 
 impl Default for Peek {
     fn default() -> Self {
         Self {
-            tab: usize::MAX,
-            front: false,
+            target: None,
             over: None,
-            shows: Glide::rest(0.),
+            passage: Passage::peek(),
             wait: None,
         }
     }
 }
 
 impl Peek {
-    fn go(&mut self, to: f32) {
-        let span = if to > 0. { COMES } else { GOES };
-        let span = motion::span(span as u64).as_secs_f32() * 1000.;
-        if self.shows.end() != to {
-            self.shows.go(to, span, 0., Instant::now());
-        }
-    }
-
     pub fn leave(&mut self) {
         self.wait = None;
-        self.go(0.);
+        self.target = None;
     }
 }
 
@@ -81,15 +64,14 @@ impl Tabs {
         if let Some(gallery) = self.gallery(cx).filter(|_| !front) {
             gallery.update(cx, |gallery, cx| gallery.want(&path, cx));
         }
-        if self.peek.shows.at(Instant::now()) > 0.4 {
-            (self.peek.tab, self.peek.front) = (id, front);
-            return self.peek.go(1.);
+        if self.peek.passage.at(Instant::now()) > 0.4 {
+            self.peek.target = Some((id, front));
+            return;
         }
         self.peek.wait = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(REST).await;
             let _ = this.update(cx, |this, cx| {
-                (this.peek.tab, this.peek.front) = (id, front);
-                this.peek.go(1.);
+                this.peek.target = Some((id, front));
                 cx.notify();
             });
         }));
@@ -98,7 +80,7 @@ impl Tabs {
     fn may_peek(&self, cx: &App) -> bool {
         let front = self.front.read(cx);
         self.ways.stage() == Stage::Work
-            && self.naming.is_none()
+            && front.renames_in_place().is_none()
             && !self.pulls()
             && !front.shows_choices()
             && !front.carries()
@@ -108,21 +90,24 @@ impl Tabs {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<gpui::Canvas<()>> {
+    ) -> Vec<passage::Passing> {
         if !self.may_peek(cx) {
             self.peek.leave();
         }
-        let now = Instant::now();
-        if self.peek.shows.moving(now) {
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        let clear = self.peek.shows.at(now);
-        let tab = self.open.iter().find(|tab| tab.id == self.peek.tab)?;
-        let [left, seat] = self.ways.seat(tab.id).filter(|_| clear > 0.01)?;
+        let card = self
+            .peek_card(window, cx)
+            .map(|card| ("peek", card.into_any_element()));
+        self.peek.passage.show(card, Instant::now(), window, cx)
+    }
+
+    fn peek_card(&self, window: &Window, cx: &App) -> Option<gpui::Canvas<()>> {
+        let (id, front) = self.peek.target?;
+        let tab = self.open.iter().find(|tab| tab.id == id)?;
+        let [left, seat] = self.ways.seat(tab.id)?;
         let closes = Self::crossed(seat).then_some(false);
         let mut flap = self.flap(tab, [left, seat], closes, window, cx);
         flap.short |= self.hides(tab.id, &flap, window, cx);
-        let photo = (!self.peek.front).then_some(&tab.path);
+        let photo = (!front).then_some(&tab.path);
         let photo = photo.map(|path| self.photo(path, cx));
         let (face, ratio) = photo.unwrap_or((Face::Blank, 1.));
         if matches!(face, Face::Blank) && !flap.short {
@@ -147,26 +132,24 @@ impl Tabs {
         let card = Bounds::new(corner, size(px(wide), px(high + foot)));
         let tint = flap.tint;
         let paint = move |_, (), window: &mut Window, cx: &mut App| {
-            window.with_element_opacity(Some(clear), |window| {
-                let ink = gpui::Hsla::from(rgb(INK));
-                let near = BoxShadow::new(px(0.), px(2.), ink.opacity(0.3)).blur_radius(px(5.));
-                let far = BoxShadow::new(px(0.), px(9.), ink.opacity(0.3)).blur_radius(px(26.));
-                window.paint_drop_shadows(card, px(4.).into(), &[far, near]);
-                let rim = fill(card.dilate(px(1.)), rgb(tint.rim));
-                window.paint_quad(rim.corner_radii(px(5.)));
-                window.paint_quad(fill(card, rgb(tint.face)).corner_radii(px(4.)));
-                if !blank {
-                    face.paint(picture.inset(px(5.)), window, cx);
+            let ink = gpui::Hsla::from(rgb(INK));
+            let near = BoxShadow::new(px(0.), px(2.), ink.opacity(0.3)).blur_radius(px(5.));
+            let far = BoxShadow::new(px(0.), px(9.), ink.opacity(0.3)).blur_radius(px(26.));
+            window.paint_drop_shadows(card, px(4.).into(), &[far, near]);
+            let rim = fill(card.dilate(px(1.)), rgb(tint.rim));
+            window.paint_quad(rim.corner_radii(px(5.)));
+            window.paint_quad(fill(card, rgb(tint.face)).corner_radii(px(4.)));
+            if !blank {
+                face.paint(picture.inset(px(5.)), window, cx);
+            }
+            let first = f32::from(card.bottom()) - foot + if blank { PAD - 2. } else { -1. };
+            for (at, row) in rows.iter().enumerate() {
+                let base = first + LINE * at as f32 + SAID * (RISE - 0.25);
+                for (word, x) in row {
+                    let at = pos(f32::from(card.left()) + PAD + x * SAID, base);
+                    word.paint(at, SAID, rgb(INK).into(), window, cx);
                 }
-                let first = f32::from(card.bottom()) - foot + if blank { PAD - 2. } else { -1. };
-                for (at, row) in rows.iter().enumerate() {
-                    let base = first + LINE * at as f32 + SAID * (RISE - 0.25);
-                    for (word, x) in row {
-                        let at = pos(f32::from(card.left()) + PAD + x * SAID, base);
-                        word.paint(at, SAID, rgb(INK).into(), window, cx);
-                    }
-                }
-            });
+            }
         };
         Some(canvas(|_, _, _| (), paint).absolute().inset_0())
     }

@@ -28,7 +28,7 @@
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "position": "list.value", "text": "split-text.parts" },
-      "settings": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95] }
+      "settings": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95, 1] }
     },
     "split-text": {
       "kind": "split-text",
@@ -68,7 +68,7 @@
         "size": 140,
         "weight": "Bold",
         "align": "Center",
-        "color": [1, 0.98, 0.95],
+        "color": [1, 0.98, 0.95, 1],
         "position": [0, 150]
       }
     },

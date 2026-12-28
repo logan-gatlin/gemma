@@ -2,8 +2,7 @@ import type { Transform, Vector2, Vector3 } from "@gemma/core";
 import { atMost, rangeOf, spaces, transforms, vectors } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { fits, floats, isColumn, type Column } from "@gemma/graphics/pass.ts";
-import { least as crowd } from "@gemma/motion/weights.ts";
+import { floats, suits, type Column } from "@gemma/graphics/pass.ts";
 import { told } from "./dots.ts";
 import { columnOf } from "./internal.ts";
 import { boxIn, loosened, sizeIn, spanned } from "./laid.ts";
@@ -106,6 +105,6 @@ export function carried(places: Settled, by: Transform) {
   usable(places);
   const { length } = places, columns = [columnOf(places, "position"), columnOf(places, "rotation"), columnOf(places, "scale")], carry = carryOf(by, !has(places, "rotation"));
   if (!length) return places;
-  const onCard = !seatsOf(places) && (length >= crowd || columns.some(isColumn)) && fits(length, ...[...columns, ...columns].map(({ length }) => length));
+  const onCard = !seatsOf(places) && suits(length, columns, ...columns.map(({ length }) => length));
   return usable(changed(places, onCard && carriedOnCard(places, by, carry) || carriedHere(places, carry)));
 }

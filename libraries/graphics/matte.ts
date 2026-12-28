@@ -1,6 +1,5 @@
 import { signal, type Picture } from "@gemma/core";
-import { again } from "@gemma/core/internal.ts";
-import { told } from "./model-card.ts";
+import { ready, told } from "./model-card.ts";
 import { faultOf, helper } from "./onnx-helper.ts";
 import { pixelsAs } from "./pass.ts";
 import { coverage, stencil } from "./pixels.ts";
@@ -36,10 +35,9 @@ async function separate(job: Omit<Order, "gpu">, signal: AbortSignal, tell: Tell
 }
 
 export const widest = 0.06;
-export const absent = (models: Models, masked: boolean, edge: number) => models.missing([...masked ? [] : ["subject"] as const, ...edge > 0 ? ["edges"] as const : []]);
 
 export async function cutOut({ image, mask, edgeWidth: edge }: Cutting, models: Models) {
-  if (!image || mask === null || edge === null || !again() && absent(models, !!mask, edge).length) return null;
+  if (!image || mask === null || edge === null || !await ready(models.needed(!!mask, edge))) return null;
   const { width, height } = image, size = { width, height };
   const rough = mask ? coverage(stencil(mask, opaque(pixelsAs(mask, "rgba8")) ? "Luminance" : "Alpha"), size) : null;
   const { data, mask: level } = await separate({

@@ -62,7 +62,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -84,7 +84,7 @@
       "settings": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 64 }
     },
     "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [-250, 130, -40] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -98,7 +98,7 @@
       "settings": { "shape": "Sphere", "width": 150, "height": 150, "depth": 150, "divisions": 48 }
     },
     "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [-20, 75, 90] } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -115,7 +115,7 @@
       "kind": "transform-3d",
       "settings": { "position": [190, 110, -60], "rotation": [0, 30, 0] }
     },
-    "material-4": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "material-4": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
@@ -127,12 +127,12 @@
         "rotation": -68,
         "tilt": 20,
         "shadows": true,
-        "color": [1, 0.86, 0.66]
+        "color": [1, 0.86, 0.66, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.55, "color": [0.55, 0.65, 1] }
+      "settings": { "intensity": 0.55, "color": [0.55, 0.65, 1, 1] }
     }
   }
 }

@@ -65,7 +65,7 @@
     "material-10": {
       "kind": "@gemma/scene#material",
       "at": [484, 22],
-      "settings": { "tint": [1.0, 0.7725, 0.1804], "roughness": 0.35 }
+      "settings": { "tint": [1.0, 0.7725, 0.1804, 1], "roughness": 0.35 }
     },
     "pose-11": {
       "kind": "@gemma/scene#pose",
@@ -102,7 +102,7 @@
     "material-17": {
       "kind": "@gemma/scene#material",
       "at": [484, 638],
-      "settings": { "tint": [1.0, 0.3373, 0.2196], "roughness": 0.35 }
+      "settings": { "tint": [1.0, 0.3373, 0.2196, 1], "roughness": 0.35 }
     },
     "pose-18": {
       "kind": "@gemma/scene#pose",
@@ -134,7 +134,7 @@
     "material-23": {
       "kind": "@gemma/scene#material",
       "at": [484, 1254],
-      "settings": { "tint": [1.0, 0.5765, 0.1804], "roughness": 0.35 }
+      "settings": { "tint": [1.0, 0.5765, 0.1804, 1], "roughness": 0.35 }
     },
     "pose-24": {
       "kind": "@gemma/scene#pose",
@@ -166,7 +166,7 @@
     "material-29": {
       "kind": "@gemma/scene#material",
       "at": [484, 1870],
-      "settings": { "tint": [0.5451, 0.8431, 0.9529], "roughness": 0.35 }
+      "settings": { "tint": [0.5451, 0.8431, 0.9529, 1], "roughness": 0.35 }
     },
     "pose-30": {
       "kind": "@gemma/scene#pose",
@@ -198,7 +198,7 @@
     "material-35": {
       "kind": "@gemma/scene#material",
       "at": [484, 2508],
-      "settings": { "tint": [0.0706, 0.6275, 0.4196], "roughness": 0.35 }
+      "settings": { "tint": [0.0706, 0.6275, 0.4196, 1], "roughness": 0.35 }
     },
     "pose-36": {
       "kind": "@gemma/scene#pose",
@@ -230,7 +230,7 @@
     "material-41": {
       "kind": "@gemma/scene#material",
       "at": [484, 3124],
-      "settings": { "tint": [1.0, 0.6902, 0.7765], "roughness": 0.35 }
+      "settings": { "tint": [1.0, 0.6902, 0.7765, 1], "roughness": 0.35 }
     },
     "pose-42": {
       "kind": "@gemma/scene#pose",
@@ -274,7 +274,7 @@
     "material-49": {
       "kind": "@gemma/scene#material",
       "at": [4070, 2530],
-      "settings": { "tint": [0.9686, 0.9294, 0.8471], "roughness": 0.45 }
+      "settings": { "tint": [0.9686, 0.9294, 0.8471, 1], "roughness": 0.45 }
     },
     "transform-3d-50": {
       "kind": "@gemma/scene#transform-3d",
@@ -303,7 +303,7 @@
     "material-54": {
       "kind": "@gemma/scene#material",
       "at": [5346, 2178],
-      "settings": { "tint": [0.0824, 0.251, 0.4353], "roughness": 0.85 }
+      "settings": { "tint": [0.0824, 0.251, 0.4353, 1], "roughness": 0.85 }
     },
     "transform-3d-55": {
       "kind": "@gemma/scene#transform-3d",

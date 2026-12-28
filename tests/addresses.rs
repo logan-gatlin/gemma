@@ -1245,7 +1245,7 @@ fn a_note_ends_when_its_last_player_goes() {
 fn a_lamp_gets_three_channels_for_a_color_and_each_number_of_a_plain_list() {
     let place = Place::new();
     let source = "outputs: { colors: array(color()), numbers: array(vector(4)) }, execute: () => ({
-        colors: [[1, 0.2, 0, 0.5], [0, 0.4, 1]], numbers: [[1, 0.2, 0, 0.6]] })";
+        colors: [[1, 0.2, 0, 0.5], [0, 0.4, 1, 1]], numbers: [[1, 0.2, 0, 0.6]] })";
     for (port, channels) in [
         ("colors", vec![128, 26, 0, 0, 102, 255]),
         ("numbers", vec![255, 51, 0, 153]),
@@ -1269,7 +1269,7 @@ fn a_lamp_gets_three_channels_for_a_color_and_each_number_of_a_plain_list() {
 fn a_color_never_lies_across_two_groups_of_channels() {
     let place = Place::new();
     let source = "outputs: { colors: array(color()), numbers: array(number()) }, execute: () => ({
-        colors: Array(171).fill([1, 0.2, 0]), numbers: Array(513).fill(1) })";
+        colors: Array(171).fill([1, 0.2, 0, 1]), numbers: Array(513).fill(1) })";
     for (port, sizes) in [("colors", [510, 4]), ("numbers", [512, 2])] {
         let mut engine = place.engine(&[("source", source)]);
         let lights = library_node("lights");

@@ -7,7 +7,7 @@ import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
 import { refusal } from "../src/reach.ts";
-import { CORE, steer } from "../src/resolution.ts";
+import { CORE, found as resolveLibrary, steer } from "../src/resolution.ts";
 import type { Answer } from "../src/sound.ts";
 import type { Entry as Step } from "../src/types.ts";
 import { decoder, type Index, type Track } from "./decoder.ts";
@@ -15,6 +15,7 @@ import type { Playback } from "./playback.ts";
 import { reader, type File, type Library } from "./reader.ts";
 import { bare, type Told } from "./gpu.ts";
 import { hushed, type Shader } from "./hushed.ts";
+import { lean } from "./lean.ts";
 import type { rehearsal } from "./rehearsal.ts";
 import { hash, serialize, stored, type Asset, type Entry } from "./shims.ts";
 import type { Decode, Scene } from "./world.ts";
@@ -26,6 +27,7 @@ interface Plan extends Scene { readonly audio?: Playback; readonly sounds?: Libr
 type Options = Partial<Omit<Bun.BuildConfig, "entrypoints">>;
 
 const { program, sources: home, libraries, linked: link, out, prelude, files, scenes: allScenes }: Order = JSON.parse(await Bun.stdin.text());
+const { parse }: typeof import("acorn") = await import(Bun.resolveSync("acorn", libraries));
 const here = import.meta.dirname, words = prelude.slice(prelude.indexOf("{") + 1, prelude.indexOf("}")).match(/\w+/g) ?? [];
 const given = ["globalThis", "self", "SharedArrayBuffer", "Bun", "process", "Buffer", "Atomics", "require"];
 const blobs = new Map<string, Buffer>();
@@ -38,7 +40,15 @@ const script = /\.[cm]?([jt]sx?)$/, loaders = ["js", "jsx", "ts", "tsx"] as cons
 
 const privateFolders = new Set([homedir(), ...allScenes.map(scene => scene.root)].filter(folder => dirname(folder) !== folder));
 const exposed = new Set<string>();
-const foreign = new Set(files.filter(file => relative(libraries, file).startsWith("..")).map(file => dirname(file)));
+const shipped = (path: string) => path.startsWith(libraries + sep) && !path.includes(sep + "node_modules" + sep);
+const project = new Set(files.filter(file => !shipped(file)));
+const foreign = new Set([...project].map(file => dirname(file)));
+let scanning = project.size > 0;
+const trimmable = (path: string) => !scanning && shipped(path) && !project.has(path);
+const portsOf = new Map(files.map(path => [path, new Set<string>()]));
+for (const { kinds, live: [, entries] } of allScenes) for (const { kind, interface: spec } of entries)
+  for (const port of Object.keys(spec.outputs)) portsOf.get(files[kinds[kind]])!.add(port);
+const toolkit = new Set<string>(), emitted = new Set<string>();
 const folders: (readonly [name: string, folder: string])[] = [["/gemma/", libraries], ...Array.from(foreign, (folder, i) => [`/project/${i}/`, folder] as const)];
 const placed = (file: string) => folders.flatMap(([name, folder]) => {
   const inner = relative(folder, file);
@@ -67,12 +77,18 @@ function masked(address: string, root: string, folder: boolean) {
   return folder ? fileAddress(hides(full), path.endsWith("/")) : fileAddress(hides(dirname(full)) + "/" + basename(full));
 }
 
-const readied = (core?: boolean): Bun.BunPlugin => ({
+const readied = (core?: boolean, flat?: boolean): Bun.BunPlugin => ({
   name: "gemma",
   setup(build) {
     build.onResolve({ filter: /^(node:|bun$|bun:)/ }, ({ path }) => ({ path, external: true }));
     build.onResolve({ filter: /^webgpu$/ }, () => ({ path: "webgpu", namespace: "made" }));
     if (!core) build.onResolve({ filter: CORE }, ({ path }) => ({ path, external: true }));
+    if (core) build.onResolve({ filter: /^\.\/cards\.ts$/ }, ({ importer }) => importer === join(home, "factories.ts") ? { path: join(here, "cards.ts") } : undefined);
+    build.onResolve({ filter: /^(?:@gemma\/|\.{1,2}\/)/ }, ({ path, importer }) => {
+      if (!trimmable(importer)) return;
+      const file = resolveLibrary(path, dirname(importer), { libraries, linked: link });
+      return { path: file, sideEffects: !trimmable(file) };
+    });
     steer(build, () => ({ libraries, linked: link }));
     build.onLoad({ filter: /./, namespace: "made" }, () => ({ loader: "js", contents: `export { globals, create } from "node:webgpu";` }));
     build.onLoad({ filter: script }, ({ path }) => {
@@ -84,6 +100,15 @@ const readied = (core?: boolean): Bun.BunPlugin => ({
       }
       if (foreign.has(dirname(path))) text = hushed(text);
       const loader = loaderOf(path);
+      if (trimmable(path)) {
+        if (flat && path === source("mesh-worker"))
+          text = new Bun.Transpiler({ loader, target: "browser", exports: { eliminate: ["drawMeshes"] } }).transformSync(text) + "\nexport const drawMeshes = undefined;";
+        if (/\bnode\s*\(/.test(text)) {
+          const js = new Bun.Transpiler({ loader, target: "browser" }).transformSync(text);
+          text = lean(js, parse, portsOf.get(path));
+        }
+      }
+      if (!shipped(path) && !core && /\bgp\b|@gemma\/ui|gemma\.ui/.test(text)) toolkit.add(path);
       if (text.includes("meta") || text.includes("__dirname") || text.includes("__filename")) {
         const file = placed(path), name = quoted(file), dir = quoted(dirname(file)), url = quoted("file://" + file.split("/").map(encodeURIComponent).join("/"));
         const define = { "import.meta.url": url, "import.meta.path": name, "import.meta.filename": name, "import.meta.dir": dir, "import.meta.dirname": dir, __filename: name, __dirname: dir };
@@ -103,38 +128,55 @@ const readied = (core?: boolean): Bun.BunPlugin => ({
 
 async function bundled(entry: string, plugins: Bun.BunPlugin[], options: Options) {
   const { outputs, metafile } = await Bun.build({ entrypoints: [first], files: { [first]: entry }, plugins, target: "browser", minify: true, ...options });
-  if (metafile) for (const [file, { imports }] of Object.entries(metafile.inputs))
-    links.set(resolve(file), imports.filter(item => !item.external && script.test(item.path)).map(item => resolve(item.path)));
+  if (metafile) {
+    emitted.clear();
+    for (const output of Object.values(metafile.outputs)) for (const [file, part] of Object.entries(output.inputs))
+      if (part.bytesInOutput) emitted.add(resolve(file));
+    for (const [file, { imports }] of Object.entries(metafile.inputs))
+      links.set(resolve(file), imports.filter(item => !item.external && script.test(item.path)).map(item => resolve(item.path)));
+  }
   return outputs[0].text();
 }
 
 const own = (text: string, more: readonly string[] = []) => `function (${[...given, ...more].join(", ")}) { const { performance, Date } = globalThis, module = { exports: {} }, exports = module.exports;\n(() => {\n${text}\n})();\nreturn module.exports; }`;
-const factory = async (entry: string, { core, more, metafile }: { readonly metafile?: boolean; readonly core?: boolean; readonly more?: readonly string[] } = {}) => own(await bundled(entry, [readied(core)], { format: "cjs", metafile }), more);
+const factory = async (entry: string, { core, flat, more, metafile }: { readonly metafile?: boolean; readonly core?: boolean; readonly flat?: boolean; readonly more?: readonly string[] } = {}) => own(await bundled(entry, [readied(core, flat)], { format: "cjs", metafile }), more);
 const from = (name: string, file: string) => `export { default as ${name} } from ${quoted(join(home, file))};\n`;
 
 const core = {
   shared: await factory(from("clock", "clock.ts") + from("telling", "telling.ts")),
-  engine: await factory(["factories", "nodes", "lists"].map(name => from(name, name + ".ts")).join("") + from("ui", "ui.ts") + `export * as core from "@gemma/core";`, { core: true }),
+  engine: "",
 };
-const graphics = ["pass", "resize", "develop"], source = (name: string) => join(libraries, "graphics", name + ".ts");
+const graphics = ["pass", "resize"], source = (name: string) => join(libraries, "graphics", name + ".ts");
+let installed: string | undefined;
 const seen = new Map<bigint, readonly [names: readonly string[], text: string]>(), made = () => `export const ${Object.entries(core).map(([name, text]) => `${name} = ${text}`).join(",\n")};
 export const words = ${quoted(words)};`;
-async function partsOf(scenes: readonly Task[]) {
-  const chosen = new Set(scenes.flatMap(scene => Object.values(scene.kinds)));
-  const nodes = await factory(graphics.map(name => `import * as ${name} from ${quoted(source(name))};\n`).join("") +
-    files.map((file, i) => !chosen.has(i) ? "" : `import kind${i} from ${quoted(file)};\n`).join("") +
-    `export const graphics = { ${graphics.map(name => `"${name}.ts": ${name}`)} }, kinds = [${files.map((_, i) => chosen.has(i) ? "kind" + i : "undefined")}];`, { more: words, metafile: true });
+function helpersOf(scenes: readonly Task[]) {
   const used = scenes.flatMap(({ kinds, live: [, entries], recorded }) => entries.filter(({ id }) => !recorded[id]).map(({ kind }) => files[kinds[kind]]));
   const active = new Set([...used, ...graphics.map(source)]), helpers = new Map<string, string>();
   for (const path of active) {
     for (const next of linked(path)) active.add(next);
+    if (!emitted.has(path)) continue;
     for (const file of workers.get(path) ?? []) helpers.set(new URL(file, "file://" + placed(path)).pathname, resolve(dirname(path), file));
   }
+  return helpers;
+}
+async function partsOf(scenes: readonly Task[]) {
+  const chosen = new Set(scenes.flatMap(scene => Object.values(scene.kinds)));
+  const nodes = await factory(graphics.map(name => `import * as ${name} from ${quoted(source(name))};\n`).join("") +
+    files.map((file, i) => !chosen.has(i) ? "" : `import kind${i} from ${quoted(file)};\n`).join("") +
+    `export const graphics = { "pass.ts": { awake: pass.awake, building: pass.building, hang: pass.hang, pictureOf: pass.pictureOf, rest: pass.rest, budget: pass.budget }, "resize.ts": { whole: resize.whole } }, kinds = [${files.map((_, i) => chosen.has(i) ? "kind" + i : "undefined")}];`, { more: words, metafile: true });
+  const ui = [...toolkit].some(path => emitted.has(path)) || /\.gp\b(?!\.(?:roundUp|blend|trail|point|round|oval|hex|fade)\b)|gemma\.ui/.test(nodes) ? "ui.ts" : "marks.ts";
+  if (installed !== ui && installed !== "ui.ts") {
+    core.engine = await factory(["factories", "nodes", "lists"].map(name => from(name, name + ".ts")).join("") + from("ui", ui) + `export * as core from "@gemma/core";`, { core: true });
+    installed = ui;
+  }
   const threads: string[] = [];
-  for (const [place, file] of helpers) {
-    const text = await factory(`import ${quoted(file)};`);
+  for (const [place, file] of helpersOf(scenes)) {
+    const flat = file === source("pass-worker") && !emitted.has(source("mesh-job"));
+    const text = await factory(`import ${quoted(file)};`, { flat });
     threads.push(`${quoted(place)}: ["${hashed(text)}", ${text}]`);
   }
+  for (const path of blobs.keys()) if (!nodes.includes(path) && !threads.some(text => text.includes(path))) blobs.delete(path);
 
   return () => `export const nodes = ${nodes};
   export const helpers = { ${threads.join(",\n")} };
@@ -174,7 +216,7 @@ export const rehearse = rehearsal({ nodes, helpers });`, [local, packed], { form
   return rehearse;
 }
 
-const written = new Map<string, string | Uint8Array>(), faults: Record<string, readonly (readonly [node: string, said: string])[]> = {}, lacks: typeof faults = {}, plains: Record<string, Told> = {}, broken: Record<string, string> = {}, unfit: string[] = [], plans: (readonly [name: string, plan: Plan])[] = [], tooMany = "This graphics card takes only";
+const written = new Map<string, string | Uint8Array>(), faults: Record<string, readonly (readonly [node: string, said: string])[]> = {}, lacks: typeof faults = {}, plains: Record<string, Told> = {}, broken: Record<string, string> = {}, unfit: string[] = [], tooMany = "This graphics card takes only";
 const under = (path: string, folder: string) => path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 const kept = (name: string, bytes: string | Uint8Array) => {
   const end = extname(name), file = `${basename(name, end)}-${hashed(bytes)}${end}`;
@@ -294,6 +336,8 @@ function isOpen(kind: number, seen: string) {
 const told = (from: Table<string>, wanted: (said: string) => boolean = () => true) => Object.entries(from).filter(([, said]) => wanted(said)).map(([node, said]) => [node, shownIn(said.split("\n    at ")[0])] as const);
 const list = new Intl.ListFormat("en");
 const scenes: (Task & { readonly cache: Map<string, Uint8Array> })[] = [], follow = await prepare(await partsOf(allScenes));
+for (const file of project) for (const dependency of linked(file)) project.add(dependency);
+scanning = false;
 for (const { kept: chosen, ...task } of allScenes) {
   const { root, kinds, recorded, shown, live: [ids, entries, hz] } = task;
   const cache = new Map<string, Uint8Array>();
@@ -324,10 +368,8 @@ for (const { kept: chosen, ...task } of allScenes) {
   const used = all.filter(({ id }) => roots.has(id));
   scenes.push({ ...task, cache, kinds: Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]])), live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });
 }
-seen.clear();
-blobs.clear();
-const needed = await partsOf(scenes), rehearse = await prepare(needed);
-for (const { name, root, recorded, still, cache, ...scene } of scenes) {
+
+async function planned({ name, root, recorded, still, cache, ...scene }: typeof scenes[number], rehearse: typeof follow): Promise<Plan> {
   const assets: Record<string, string> = {}, folders: Record<string, readonly Entry[]> = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))]));
   for (const [path, bytes] of cache) assets[path] = kept("kept.bin", bytes);
   const look = (path: string, whole?: boolean): ReturnType<Asset> => {
@@ -381,11 +423,24 @@ for (const { name, root, recorded, still, cache, ...scene } of scenes) {
   for (const path of blobs.keys()) look(path);
   const recordings = Object.fromEntries(Object.entries(takes).map(([id, bytes]) => [id, kept("recorded.bin", deflateRawSync(bytes, { level: 9 }))]));
   if (still) written.set(name + ".svg", drawn(still));
-  plans.push([name, { ...scene, audio, sounds: library, live: [ids, steps.map(nameless), hz], folders, assets, recorded: recordings, shaders }]);
+  return { ...scene, audio, sounds: library, live: [ids, steps.map(nameless), hz], folders, assets, recorded: recordings, shaders };
 }
-const engine = kept("engine.js", await bundle(`import ${quoted(join(here, "worker.ts"))};`, [packed])), kinds = kept("nodes.js", await bundle(needed(), [packed]));
+
 const gl = { engine: kept("webgl.js", await bundle(`export * from ${quoted(join(here, "webgl.ts"))};`, [])), words: "$words" };
-for (const [name, plan] of plans) written.set(name + ".json", quoted({ engine, nodes: kinds, gl, ...plan }));
+const plans = new Map<string, Plan & { nodes: string }>();
+const groups = Map.groupBy(scenes, scene => quoted([...helpersOf([scene]).keys()].sort()));
+if (installed === "ui.ts") installed = undefined;
+for (const group of groups.values()) {
+  seen.clear();
+  blobs.clear();
+  const needed = await partsOf(group), rehearse = await prepare(needed);
+  const ready = new Map<string, Plan>();
+  for (const scene of group) ready.set(scene.name, await planned(scene, rehearse));
+  const nodes = kept("nodes.js", await bundle(needed(), [packed]));
+  for (const [name, plan] of ready) plans.set(name, { ...plan, nodes });
+}
+const engine = kept("engine.js", await bundle(`import ${quoted(join(here, "worker.ts"))};`, [packed]));
+for (const [name, plan] of plans) written.set(name + ".json", quoted({ engine, gl, ...plan }));
 const guide = await bundle(`import ${quoted(join(here, "gemma.ts"))};`, []);
 written.set("gemma.js", `"Gemma ${hashed(guide)}";\n${guide}`);
 

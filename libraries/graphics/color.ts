@@ -1,7 +1,6 @@
-import { boolean, color, gp, input, node, number, output, setting, typeOf, type Pull, type Shade, type Vector2, type Vector4 } from "@gemma/core";
+import { boolean, color, gp, input, node, number, output, setting, typeOf, type Pull, type Shade, type Vector2 } from "@gemma/core";
 import { shades } from "@gemma/core/internal.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
-import { rgbaColor } from "./stops.ts";
 
 const { split, join, read } = shades;
 const side = 188, half = side / 2, reach = 78, top = half - reach, strip = 214, bar = 26;
@@ -12,21 +11,20 @@ const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue,
 
 export default node({
   name: "Color",
-  settings: ({ color: first = [] }) => ({ color: setting(color(), [1, 0.5, 0]), alpha: setting(boolean(), first.length > 3) }),
-  inputs({ color: [r, g, b, opacity = 1], alpha }) {
-    const first = settings(split([r, g, b]));
+  settings: ({ color: first }) => ({ color: setting(color(), [1, 0.5, 0, 1]), alpha: setting(boolean(), !!first && first[3] < 1) }),
+  inputs({ color, alpha }) {
+    const first = settings(split(color));
     return {
       hue: input(number({ unit: "°" }), first.hue, "Which color of the rainbow it is, in degrees around the wheel."),
       saturation: input(share, first.saturation, "How strong the color is, from 0 for gray to 1."),
       brightness: input(share, first.brightness, "How bright the color is, from 0 for black to 1."),
-      ...alpha && { opacity: input(share, opacity, "How solid the color is, from 0 for clear to 1.") },
+      ...alpha && { opacity: input(share, color[3], "How solid the color is, from 0 for clear to 1.") },
     };
   },
-  outputs: { color: output(rgbaColor, "The color.") },
+  outputs: { color: output(color(), "The color.") },
   execute({ hue, saturation, brightness, opacity, alpha }) {
     if (hue === null || saturation === null || brightness === null || alpha && opacity === null) return null;
-    const solid = join({ hue: hue / 360, saturation, value: brightness }), color: Vector4 = [...solid, alpha ? opacity ?? 1 : 1];
-    return { color };
+    return { color: join({ hue: hue / 360, saturation, value: brightness }, alpha ? opacity! : 1) };
   },
   display({ alpha, hue, saturation, brightness }, { color }) {
     const turn = (hue ?? 0) * Math.PI / 180, spot: Vector2 = [half + reach * (saturation ?? 0) * Math.cos(turn), half - reach * (saturation ?? 0) * Math.sin(turn)];
@@ -35,9 +33,10 @@ export default node({
       return settings({ hue: (Math.atan2(up, across) / (2 * Math.PI) + 1) % 1, saturation: Math.min(1, Math.hypot(across, up)), value: 1 });
     };
     const typed = (part: keyof ReturnType<typeof settings> | "opacity") => ({ value }: Pull) => {
-      const [r, g, b, opacity] = read(value), shade = settings(split([r, g, b]));
-      return part === "opacity" ? opacity : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
+      const ink = read(value, color?.[3]), shade = settings(split(ink));
+      return part === "opacity" ? ink[3] : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
     };
+    const hex = color && gp.hex(color).toUpperCase();
     const wired = (["hue", "saturation", "brightness", ...alpha ? ["opacity"] : []]).every(key => typeOf(key));
     return plate(
       canvas(252, side, p => {
@@ -54,9 +53,9 @@ export default node({
         canvas(166, bar, p => p.show(color, 0, 0, 166, bar, "glass")),
         wired ? canvas(79, bar, p => {
           p.rect(0, 0, 79, bar, "glass");
-          p.show(color && gp.hex(color).toUpperCase(), 0, 0, 79, bar, { color: "cable", size: 12 });
-        }) : gp.text(color && gp.hex(color).toUpperCase()).center().size(79, bar).rounded(5).bg("#fffdf3")
-          .edit("color").onPress({ hue: typed("hue"), saturation: typed("saturation"), brightness: typed("brightness"), alpha: ({ value }) => alpha || read(value).length > 3, ...alpha ? { opacity: typed("opacity") } : { color: ({ value }) => read(value) } }),
+          p.show(hex, 0, 0, 79, bar, { color: "cable", size: 12 });
+        }) : gp.text(hex).center().size(79, bar).rounded(5).bg("#fffdf3")
+          .edit("color").onPress({ hue: typed("hue"), saturation: typed("saturation"), brightness: typed("brightness"), alpha: ({ value }) => alpha || [4, 8].includes(value.trim().replace(/^#/, "").length), ...alpha ? { opacity: typed("opacity") } : { color: ({ value }) => read(value) } }),
       ).ports({ output: "color" }),
       field("alpha", { label: "", names: ["Opaque", "Alpha"] }), alpha && fader("opacity"),
     );

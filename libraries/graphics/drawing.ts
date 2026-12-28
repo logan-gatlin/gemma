@@ -1,4 +1,4 @@
-import { array, choice, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { array, choice, color, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Color, type Vector4 } from "@gemma/core";
 import { clamp, light, memo } from "@gemma/core/internal.ts";
 import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
 import { finer, rgba, type Stop } from "./stops.ts";
@@ -6,8 +6,8 @@ import { dash, outline, penOf } from "./stroke.ts";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
 export const caps = ["Flat", "Round", "Square"] as const, joins = ["Sharp", "Round", "Cut"] as const;
-const paint = union(vector(4), vector(3), struct({
-  gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(union(vector(5), vector(4))),
+const paint = union(color(), struct({
+  gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
 }, "gradient"));
 const type = { ...struct({
   layers: array(struct({
@@ -25,7 +25,6 @@ export type Layer = Drawing["layers"][number];
 export type Paint = ValueOf<typeof paint>;
 export type Gradient = Exclude<Paint, Numbers>;
 export type Part = { readonly path: Path; readonly at: Matrix };
-type Inked = Vector4 | Omit<Gradient, "stops"> & { readonly stops: readonly Stop[] };
 export type Look = ReturnType<typeof lookOf>;
 
 const { isFrozen } = Object, sure = new WeakSet(), spots = [0, 1, 2, 3, 4, 5];
@@ -38,9 +37,9 @@ export const once = <T>(build: (contour: Contour) => T) => {
   return (contour: Contour) => lasting(contour) ? known(contour) : build(contour);
 };
 
-const isColor = (paint: Paint | Inked): paint is Vector3 | Vector4 => Array.isArray(paint);
-const inked = (paint: Paint): Inked => isColor(paint) ? rgba(paint)
-  : { ...paint, stops: paint.stops.map(([at, r, g, b, a]): Stop => [at, ...rgba([r, g, b, a])]) };
+const isColor = (paint: Paint): paint is Color => Array.isArray(paint);
+const inked = (paint: Paint): Paint => isColor(paint) ? rgba(paint)
+  : { ...paint, stops: paint.stops.map(([at, ...color]): Stop => [at, ...rgba(color)]) };
 export const lookOf = ({ fill, stroke }: Omit<Layer, "path">) => ({
   ...(fill && { fill: inked(fill) }), ...(stroke && { stroke: { ...stroke, paint: inked(stroke.paint) } }),
 });
@@ -55,7 +54,7 @@ export const drawings = {
   },
 };
 
-export function repaint<P extends Paint | Inked>(paint: P, matrix: Matrix): P {
+export function repaint<P extends Paint>(paint: P, matrix: Matrix): P {
   if (isColor(paint)) return paint;
   const [a, b, c, d, e, f] = matrix;
   const at = ([x, y]: Vector2): Vector2 => [a * x + c * y + e, b * x + d * y + f];
@@ -234,7 +233,7 @@ function trim() {
   known.length = count;
 }
 
-export type Recall = <T>(key: string, make: (path: Path) => T) => T;
+type Recall = <T>(key: string, make: (path: Path) => T) => T;
 export function recall(given: Path): Recall {
   const path = unbroken(given);
   let numbers: Float64Array | null | undefined = fixed.get(path);
@@ -259,15 +258,15 @@ export function recall(given: Path): Recall {
 
 const svg = { Flat: "butt", Round: "round", Square: "square", Sharp: "miter", Cut: "bevel" };
 export const channel = (n: number) => round(255 * clamp(n));
-const color = (paint: Numbers) => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
+const rgb = (paint: Numbers) => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
 
 export interface Sheet { readonly width: number; readonly height: number; readonly scale?: number; readonly center?: Vector2; readonly id?: string }
 export function markup({ layers }: Drawing, { width, height, scale = 1, center = [0, 0], id = "g" }: Sheet) {
   const digits = max(0, min(6, Math.ceil(Math.log10(scale)) + 2)), defs: string[] = [];
-  const use = (paint: Inked, name: string) => {
-    if (isColor(paint)) return `${name}="${color(paint)}" ${name}-opacity="${paint[3]}"`;
+  const use = (paint: Paint, name: string) => {
+    if (isColor(paint)) return `${name}="${rgb(paint)}" ${name}-opacity="${paint[3]}"`;
     const key = `${id}${defs.length}`, [x1, y1] = paint.from, [x2, y2] = paint.to;
-    const stops = finer(paint.stops).map(([at, ...c]) => `<stop offset="${at}" stop-color="${color(c)}" stop-opacity="${c[3]}"/>`).join("");
+    const stops = finer(paint.stops).map(([at, ...c]) => `<stop offset="${at}" stop-color="${rgb(c)}" stop-opacity="${c[3]}"/>`).join("");
     const kind = paint.gradient.toLowerCase(), r = hypot(x2 - x1, y2 - y1);
     defs.push(`<${kind}Gradient id="${key}" gradientUnits="userSpaceOnUse" ${kind === "radial"
       ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);

@@ -121,7 +121,7 @@ const TYPES: &[(&str, &str)] = &[
         "array(struct({ id: number(), at: union(vector(2), literal(null)), more: optional(struct({ name: string(), tags: array(string()) })) }))",
     ),
     ("word", "string()"),
-    ("tint", "color(3)"),
+    ("tint", "color()"),
     ("mixed", "union(number(), array(number()))"),
 ];
 
@@ -357,7 +357,7 @@ fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
         "points": {"kind": "points", "settings": {"ticks": [[[1, 2, 3], [4, 5, 6]]]}},
         "many": {"kind": "points", "settings": {"ticks": [many]}},
         "any": {"kind": "rows", "settings": {"ticks": [[1, 2, 3]]}},
-        "color": {"kind": "tint", "settings": {"ticks": [[1, 0, 0]]}},
+        "color": {"kind": "tint", "settings": {"ticks": [[1, 0, 0, 1]]}},
         "one": {"kind": "place", "inputs": {"at": "three.out"}},
         "each": {"kind": "place", "inputs": {"at": "points.out"}},
         "long": {"kind": "place", "inputs": {"at": "many.out"}},

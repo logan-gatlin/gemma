@@ -262,6 +262,7 @@ async fn a_copy_of_a_texture_is_that_texture_until_it_has_its_own_numbers() {
 async fn a_plain_record_that_fits_nothing_says_what_is_missing() {
     let mut e = Engine::new().unwrap();
     for (i, (kind, value, words)) in [
+        ("color()", "[1, 0.5, 0]", "a color needs four numbers, red, green, blue and alpha. Use 1 for opaque."),
         (
             "texture()",
             "{ width: 2, height: 1, data: [1, 2] }",
@@ -271,7 +272,7 @@ async fn a_plain_record_that_fits_nothing_says_what_is_missing() {
         ("mesh({ position: vector(3) })", "{ position: [], bad() {} }", "v.bad: unexpected function"),
         ("points({ position: vector(3) })", "{ length: 0, position: [], bad() {} }", "v.bad: unexpected function"),
         ("struct({ n: number() })", "{ n: 0, bad() {} }", "v.bad: unexpected function"),
-        ("drawing()", "{ layers: [{ path: { contours: [] }, stroke: { paint: [1, 0, 0], width: 3 } }] }", "missing dash. Use drawings.from()"),
+        ("drawing()", "{ layers: [{ path: { contours: [] }, stroke: { paint: [1, 0, 0, 1], width: 3 } }] }", "missing dash. Use drawings.from()"),
         ("camera()", "{ position: [1, 2, 3], target: [0, 0, 0] }", "missing up. Use cameras.from()"),
         ("material()", "{ tint: [1, 1, 1, 1] }", "missing alpha. Use materials.from()"),
         ("light()", "{ color: [1, 1, 1, 1], intensity: 1 }", "missing cone. Use lights.from()"),
@@ -282,7 +283,7 @@ async fn a_plain_record_that_fits_nothing_says_what_is_missing() {
         (
             "mesh({ position: vector(3) })",
             "{ position: Array(9).fill(0), color: [0, 0, 1] }",
-            "v.color: expected 9 or 12 numbers, 3 or 4 for each corner, but there are 3",
+            "v.color: expected 12 numbers, 4 for each corner, but there are 3",
         ),
         ("points({ position: vector(3) })", "{ length: 2, position: [0, 0, 0] }", "v.position: expected one flat list"),
         ("points({ position: vector(3) })", "{ length: 1 }", "missing position"),

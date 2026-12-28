@@ -5,20 +5,18 @@ use super::{
             self,
             tints::{self, Tint},
         },
-        tabs::{Naming, Tab},
+        tabs::{self, Tab},
         ways::{Stage, bar_name},
     },
     ear::{self, CROSS, EDGE, Ear, LEAN, MIDDLE},
-    files::margin,
+    files::{NameSeat, margin},
     frame::{grip, keys_width, window_keys},
-    kit::written_line,
     lettering::Name,
     look::{Face, Said},
     palette::{CREAM, INK, blend},
     *,
 };
 use gpui::{App, Entity, Stateful};
-use gpui_component::input::Input;
 use std::path::Path;
 
 pub(super) const DROP: f32 = 7.;
@@ -120,7 +118,7 @@ impl Tabs {
     }
 
     fn named(&self) -> Option<usize> {
-        self.naming.as_ref().map(|naming| naming.id)
+        self.shown[1]
     }
 
     fn row(&self, [from, till]: [f32; 2]) -> Row {
@@ -450,48 +448,37 @@ impl Tabs {
         canvas(|_, _, _| (), paint).absolute().inset_0()
     }
 
-    fn naming(naming: &Naming) -> Div {
-        let high = px(25.);
-        let look = |line: Input| {
-            let line = line.p_0().text_size(px(LABEL)).text_color(rgb(INK));
-            line.line_height(high).min_h(high)
-        };
-        let line = written_line(&naming.field, look);
-        let trouble = naming.trouble.clone().map(|text| {
-            let place = div().absolute().left_0().top(px(BAR - 7.));
-            place.child(tip().whitespace_nowrap().child(text))
-        });
-        row()
-            .absolute()
-            .left(px(PAD - 5.))
-            .right(px(PAD - 5.))
-            .top(px(MIDDLE - 12.5))
-            .h(high)
-            .px(px(5.))
-            .rounded(px(3.))
-            .bg(rgb(CREAM))
-            .text_color(rgb(INK))
-            .font_family(fonts::SLAB)
-            .font_weight(fonts::NAME)
-            .child(line.flex_1().min_w_0())
-            .children(trouble)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+    pub(in crate::editor) fn name_seat(&self, id: usize) -> Option<NameSeat> {
+        let seat = self.ways.seat(id)?;
+        let sunk = Ear::seated(seat, self.ways.risen(id)).up - Ear::seated(seat, 1.).up;
+        let [left, wide] = seat;
+        let corner = pos(left + PAD - 5., sunk + MIDDLE - 12.5);
+        Some(NameSeat {
+            bounds: Bounds::new(corner, size(px(wide - 2. * (PAD - 5.)), px(25.))),
+            inset: px(5.),
+            size: LABEL,
+            background: CREAM,
+        })
     }
 
-    fn named_field(&self) -> Option<Div> {
-        let naming = self.naming.as_ref()?;
-        let tab = self.open.iter().find(|tab| tab.id == naming.id)?;
-        let seat = self.ways.seat(tab.id)?;
-        let sunk = Ear::seated(seat, self.ways.risen(tab.id)).up - Ear::seated(seat, 1.).up;
-        let [left, wide] = seat;
-        let place = div()
-            .absolute()
-            .top(px(sunk))
-            .left(px(left))
-            .w(px(wide))
-            .h(px(BAR));
-        Some(place.child(Self::naming(naming)))
+    pub(in crate::editor) fn rename_tab(
+        &self,
+        id: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = self
+            .open
+            .iter()
+            .find(|tab| tab.id == id && tabs::may_rename(&tab.path, cx));
+        let Some((tab, seat)) = tab.zip(self.name_seat(id)) else {
+            return;
+        };
+        self.front.update(cx, |front, cx| {
+            let project = stash::Thing::Project(tab.path.clone());
+            front.rename_thing(project, seat.bounds.origin, window, cx);
+            front.seat_name(seat, cx);
+        });
     }
 
     fn home_key(
@@ -599,7 +586,6 @@ impl Tabs {
             let tabs = self.tabs(window, cx);
             let flat = self.ways.stage() != Stage::Sheet;
             let cards = flat.then(|| self.cards(window, cx));
-            let named = flat.then(|| self.named_field()).flatten();
             let opening = self.ways.stage() == Stage::Sheet && !self.at_home();
             let notes = (!opening).then(|| state(self, self.paper(), cx).flex_none());
             let offer = (self.ways.stage() != Stage::Sheet).then(|| {
@@ -621,7 +607,6 @@ impl Tabs {
                 .child(tabs)
                 .children(cards)
                 .child(self.grasp(window, cx))
-                .children(named)
                 .child(end)
         });
         let keys = window_keys(INK, window, cx, Self::quit);

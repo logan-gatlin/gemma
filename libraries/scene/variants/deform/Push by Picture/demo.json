@@ -82,16 +82,16 @@
       "kind": "@gemma/graphics#recolor",
       "inputs": { "value": "fractal-noise.image" },
       "settings": {
-        "color0": [0.247, 0.447, 0.706],
-        "color1": [0.247, 0.447, 0.706],
-        "color2": [0.976, 0.925, 0.851],
-        "color3": [0.976, 0.925, 0.851],
-        "color4": [1, 0.773, 0.18],
-        "color5": [1, 0.773, 0.18],
-        "color6": [1, 0.337, 0.22],
-        "color7": [1, 0.337, 0.22],
-        "color8": [1, 0.98, 0.95],
-        "color9": [1, 0.98, 0.95],
+        "color0": [0.247, 0.447, 0.706, 1],
+        "color1": [0.247, 0.447, 0.706, 1],
+        "color2": [0.976, 0.925, 0.851, 1],
+        "color3": [0.976, 0.925, 0.851, 1],
+        "color4": [1, 0.773, 0.18, 1],
+        "color5": [1, 0.773, 0.18, 1],
+        "color6": [1, 0.337, 0.22, 1],
+        "color7": [1, 0.337, 0.22, 1],
+        "color8": [1, 0.98, 0.95, 1],
+        "color9": [1, 0.98, 0.95, 1],
         "handles": {
           "color0": 0,
           "color1": 0.4,
@@ -117,12 +117,12 @@
         "rotation": -60,
         "tilt": 35,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

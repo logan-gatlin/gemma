@@ -25,7 +25,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     return screenOf(value) ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
   }
   function fitting(kinds: readonly Kind[], value: unknown) {
-    const fit = kinds.filter(({ type, length, name }) => Array.isArray(value) ? type === "vector" && (name === "color" || length === value.length) : type === typeof value);
+    const fit = kinds.filter(({ type, length }) => Array.isArray(value) ? type === "vector" && length === value.length : type === typeof value);
     return fit.length ? fit : kinds;
   }
   function spotOf(name: string) {
@@ -94,7 +94,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     },
     color(spot, label, width, height = line) {
       const { context } = currentCard();
-      return titled(label, width, { width, height, root: colors.box(context, spot.key, { width, height, path: spot.path, color: spot.value as Color | null ?? null, alpha: spot.kinds.some(({ length }) => length === 4), opens: true, connected: spot.driven }) });
+      return titled(label, width, { width, height, root: colors.box(context, spot.key, { width, height, path: spot.path, color: spot.value as Color | null ?? null, opens: true, connected: spot.driven }) });
     },
     screen(spot, label, width, height) {
       if (!spot.output) return laid(label ? [lay(gp.row().sizeFull().child(gp.text(label).fontSize(13).color(instruments.legend)), 0, 0, width, height ?? line)] : [], width, height ?? line);

@@ -1,5 +1,5 @@
-import { array, choice, gp, input, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
-import { dense, memo, literal } from "@gemma/core/internal.ts";
+import { dense, array, choice, gp, input, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
+import { memo, literal } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
@@ -112,7 +112,7 @@ function pulling(config: Written, known: ReturnType<typeof present>, selected: n
     const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
     if (!on) {
       const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
-      return insert(first ? 0 : n, free, start.bends[end] === "Sharp" ? "Sharp" : "Auto");
+      return insert(first ? 0 : n, free, (start.bends[end] ?? config.bend) === "Sharp" ? "Sharp" : "Auto");
     }
     const a = on.side, b = (a + 1) % n, side = segments(contour)[a], [left, right] = split(side, on.t);
     const fixed = (i: number) => start.bends[i] === "Sharp" || manual(start, i);

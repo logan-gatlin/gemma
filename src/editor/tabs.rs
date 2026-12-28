@@ -11,21 +11,19 @@ use super::{
         ear::Ear,
         files::{Fold, Scene},
         frame::{on_rim, rims},
-        line_input,
         offer::{Offer, Restart},
         peek::Peek,
         pictures::Picture,
-        probed, sketch,
+        sketch,
     },
     ways::{self, Pose, Stage, Stood, Ways},
 };
 use crate::release;
 use gpui::{
-    AnyElement, App, AsyncWindowContext, Bounds, Context, Entity, EntityId, EventEmitter,
-    Focusable, Global, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, Render, ScrollEvent, Task, WeakEntity, Window, canvas, div, prelude::*, px,
+    AnyElement, App, AsyncWindowContext, Bounds, Context, Entity, EntityId, EventEmitter, Global,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render,
+    ScrollEvent, Task, WeakEntity, Window, canvas, div, prelude::*, px,
 };
-use gpui_component::input::{InputEvent, InputState};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -138,13 +136,6 @@ pub(super) struct Pull {
     held: bool,
 }
 
-pub(super) struct Naming {
-    pub id: usize,
-    pub field: Entity<InputState>,
-    pub trouble: Option<String>,
-    busy: bool,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Aim {
     Close,
@@ -182,7 +173,7 @@ pub struct Tabs {
     pub(super) end: Gap,
     pub(super) rolled: f32,
     pub(super) swift: bool,
-    shown: [Option<usize>; 2],
+    pub(super) shown: [Option<usize>; 2],
     settled: bool,
     pub(super) pointed: bool,
     pub(super) under: Option<(usize, bool)>,
@@ -193,7 +184,6 @@ pub struct Tabs {
     pub(super) offer: Entity<Offer>,
     renews: bool,
     pub(super) finger: Finger,
-    pub(super) naming: Option<Naming>,
     moving: Vec<PathBuf>,
     waits: Option<Task<()>>,
 }
@@ -302,7 +292,6 @@ impl Tabs {
             offer,
             renews: false,
             finger: Finger::default(),
-            naming: None,
             moving: vec![],
             waits: None,
         };
@@ -438,7 +427,7 @@ impl Tabs {
                 TabEvent::Names => {
                     let front = this.open.iter().find(|tab| this.shows(tab));
                     if let Some(id) = front.map(|tab| tab.id) {
-                        this.begin_name(id, window, cx);
+                        this.rename_tab(id, window, cx);
                     }
                 }
                 TabEvent::About(at) => this.ask_about(*at, window, cx),
@@ -779,12 +768,7 @@ impl Tabs {
             return;
         }
         let before = self.front.clone();
-        let naming = self.naming.as_ref().map(|naming| &naming.field);
-        let named = naming.is_some_and(|field| before.read(cx).writes_in(field));
-        before.update(cx, |before, cx| before.retire(cx));
-        if named {
-            self.give_name(window, cx);
-        }
+        before.update(cx, |before, cx| before.retire(window, cx));
         let left = self.place(&before);
         let left = left.map(|at| (self.open[at].id, self.open[at].path.clone()));
         if left.is_some() {
@@ -895,7 +879,7 @@ impl Tabs {
             let new = swept || home::unnamed(path, home::known().as_deref());
             Fold::stack(origin.unwrap_or(usize::from(new)))
         };
-        self.ways.raise(tab, 1., 0.);
+        self.ways.raise(tab, 1., Duration::ZERO);
         let dock = slot.and_then(|slot| {
             let seat = self.ways.seat(tab)?;
             let closes = Self::crossed(seat[1]).then_some(false);
@@ -949,10 +933,12 @@ impl Tabs {
 
     fn sit(&mut self, at_once: bool, window: &Window, cx: &App) {
         let front = self.open.iter().find(|tab| self.shows(tab));
-        let shown = [
-            front.map(|tab| tab.id),
-            self.naming.as_ref().map(|naming| naming.id),
-        ];
+        let path = self.front.read(cx).renames_in_place();
+        let named = self
+            .open
+            .iter()
+            .find(|tab| Some(tab.path.as_path()) == path);
+        let shown = [front.map(|tab| tab.id), named.map(|tab| tab.id)];
         let before = std::mem::replace(&mut self.shown, shown);
         for (tab, before) in shown.into_iter().zip(before) {
             if let Some(tab) = tab.filter(|_| tab != before) {
@@ -973,8 +959,8 @@ impl Tabs {
         for tab in &self.open {
             let (to, span) = match () {
                 () if self.on_paper(tab) => (1., ways::SHORT),
-                () if self.takes(tab.id) => (1., LINGER.as_millis() as f32),
-                () if under == Some(tab.id) => (0.45, 120.),
+                () if self.takes(tab.id) => (1., LINGER),
+                () if under == Some(tab.id) => (0.45, Duration::from_millis(120)),
                 () => (0., ways::SHORT),
             };
             self.ways.raise(tab.id, to, span);
@@ -1040,6 +1026,9 @@ impl Tabs {
                 self.tow(window, cx);
             }
             self.sit(anew, window, cx);
+            if let Some(seat) = self.shown[1].and_then(|id| self.name_seat(id)) {
+                self.front.update(cx, |front, cx| front.seat_name(seat, cx));
+            }
             if !self.ways.moving() {
                 self.point(window, cx);
             }
@@ -1645,7 +1634,6 @@ impl Tabs {
         let Some(asked) = self.asked(id, cx) else {
             return;
         };
-        self.end_name(window, cx);
         front.update(cx, |front, cx| front.open_tab_menu(asked, at, window, cx));
     }
 
@@ -1654,7 +1642,6 @@ impl Tabs {
         if front.read(cx).shows_choices() {
             return front.update(cx, |front, cx| front.shut_choices(window, cx));
         }
-        self.end_name(window, cx);
         let newer = self.offer.update(cx, |offer, cx| {
             offer.look(false, cx);
             offer.newer()
@@ -1695,76 +1682,12 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         match deed {
-            Deed::Rename => self.begin_name(id, window, cx),
+            Deed::Rename => self.rename_tab(id, window, cx),
             Deed::SaveAs | Deed::Export => {
                 if let Some(tab) = self.open.iter().position(|tab| tab.id == id) {
                     self.reach(tab, Some((deed, at)), window, cx);
                 }
             }
-        }
-    }
-
-    fn begin_name(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let mut tabs = self.open.iter();
-        let tab = tabs.find(|tab| tab.id == id && may_rename(&tab.path, cx));
-        let Some(name) = tab.map(|tab| projects::title(&tab.path)) else {
-            return;
-        };
-        let field = cx.new(|cx| line_input(window, cx).default_value(name));
-        field.update(cx, |field, cx| {
-            field.focus(window, cx);
-            field.select_all(window, cx);
-        });
-        cx.subscribe_in(&field, window, |this, field, event, window, cx| {
-            let naming = this.naming.as_mut();
-            let Some(naming) = naming.filter(|naming| naming.field == *field) else {
-                return;
-            };
-            match event {
-                InputEvent::Change if probed(field, cx) => {}
-                InputEvent::Change => naming.trouble = None,
-                InputEvent::Blur if this.front.read(cx).writes_in(field) => {}
-                InputEvent::PressEnter { .. } | InputEvent::Blur => this.give_name(window, cx),
-                InputEvent::Focus => {}
-            }
-            cx.notify();
-        })
-        .detach();
-        self.naming = Some(Naming {
-            id,
-            field,
-            trouble: None,
-            busy: false,
-        });
-        cx.notify();
-    }
-
-    fn end_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(naming) = self.naming.take() {
-            if naming.field.focus_handle(cx).is_focused(window) {
-                self.front
-                    .update(cx, |front, cx| front.come_back(false, cx));
-            }
-            cx.notify();
-        }
-    }
-
-    fn give_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(naming) = self.naming.as_mut().filter(|naming| !naming.busy) else {
-            return;
-        };
-        let name = naming.field.read(cx).value().trim().to_owned();
-        let tab = self.open.iter().find(|tab| tab.id == naming.id);
-        let path = tab.map(|tab| tab.path.clone());
-        let path = path.filter(|path| !name.is_empty() && name != projects::title(path));
-        let stays = naming.field.focus_handle(cx).is_focused(window);
-        match path {
-            Some(path) if stays || naming.trouble.is_none() => {
-                naming.busy = true;
-                let field = naming.field.entity_id();
-                self.rename(&path, name, field, window, cx);
-            }
-            _ => self.end_name(window, cx),
         }
     }
 
@@ -1775,23 +1698,11 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let own = self.naming.as_mut();
-        if let Some(naming) = own.filter(|naming| naming.field.entity_id() == field) {
-            match &result {
-                Ok(_) => self.end_name(window, cx),
-                Err(refusal) => {
-                    naming.trouble = Some(refusal.clone().text());
-                    naming.busy = false;
-                    let field = naming.field.clone();
-                    field.update(cx, |field, cx| field.focus(window, cx));
-                }
-            }
-            return cx.notify();
+        if let Some(gallery) = self.gallery(cx) {
+            gallery.update(cx, |gallery, cx| gallery.forget_name(field, cx));
         }
-        let taken = self.home.clone().is_some_and(|home| {
-            home.update(cx, |home, cx| {
-                home.project_named(&result, field, window, cx)
-            })
+        let taken = self.front.update(cx, |front, cx| {
+            front.project_named(&result, field, window, cx)
         });
         if let Err(refusal) = result
             && !taken
@@ -1936,11 +1847,6 @@ impl Tabs {
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let asks = self.front.read(cx).shows_choices();
-        if e.keystroke.key == "escape" && self.naming.is_some() && !asks {
-            cx.stop_propagation();
-            window.prevent_default();
-            return self.end_name(window, cx);
-        }
         let goes = self.ways.open() && !self.ways.turns() && !self.at_home();
         if e.keystroke.key == "escape" && goes && !asks {
             cx.stop_propagation();

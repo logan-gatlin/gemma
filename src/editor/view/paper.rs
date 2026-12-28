@@ -39,8 +39,7 @@ fn hash(x: u32, y: u32) -> f32 {
 
 fn noise([x, y]: [f32; 2], cells: [u32; 2], seed: u32) -> f32 {
     let (x, y) = (x * cells[0] as f32, y * cells[1] as f32);
-    let ease = |t: f32| t * t * (3. - 2. * t);
-    let (right, down) = (ease(x.fract()), ease(y.fract()));
+    let (right, down) = (motion::ease(x.fract()), motion::ease(y.fract()));
     let at = |i, j| {
         let (x, y) = ((x as u32 + i) % cells[0], (y as u32 + j) % cells[1]);
         hash(x + seed, y)
@@ -138,8 +137,7 @@ pub(super) fn hair(window: &Window) -> Pixels {
 }
 
 fn rise(from: f32, to: f32, at: f32) -> f32 {
-    let t = ((at - from) / (to - from)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
+    motion::ease((at - from) / (to - from))
 }
 
 fn strength(space: f32, fine: bool) -> f32 {

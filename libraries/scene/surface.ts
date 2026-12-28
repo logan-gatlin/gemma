@@ -15,7 +15,7 @@ export const createSurface = (columns: Columns, faces: Built["faces"]) => fromRe
 
 export function colorWidth(mesh: Mesh) {
   const width = about(mesh).mesh.color?.length;
-  return width === 3 || width === 4 ? width : 0;
+  return width === 4 ? width : 0;
 }
 
 function flatNormals(position: Float32Array) {

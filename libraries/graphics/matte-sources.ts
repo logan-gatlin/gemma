@@ -1,8 +1,8 @@
+import type { Fetched } from "./model-card.ts";
 import { folder, type Part } from "./onnx-files.ts";
-import { missing, parts } from "./onnx-runtime.ts";
+import { fetched, parts } from "./onnx-runtime.ts";
 
-type Name = keyof typeof files;
-export interface Models { missing(names: readonly Name[]): readonly Part[]; parts(): readonly Part[]; readonly module: string }
+export interface Models { needed(masked: boolean, edge: number): Fetched; parts(): readonly Part[]; readonly module: string }
 
 const hub = (repository: string, revision: string) => `https://huggingface.co/${repository}/resolve/${revision}/model.safetensors`;
 export const files = {
@@ -18,5 +18,7 @@ export const files = {
   },
 };
 
-export const listed = (names: readonly Name[]) => names.map(name => files[name]);
-export const models: Models = { missing: names => missing(listed(names)), parts: () => parts(Object.values(files)), module: new URL("./matte-models.ts", import.meta.url).href };
+const { subject, edges } = files, needs = [[], [edges], [subject], [subject, edges]].map(files => fetched("Remove Background", files));
+export const models: Models = {
+  needed: (masked, edge) => needs[2 * Number(!masked) + Number(edge > 0)], parts: () => parts(Object.values(files)), module: new URL("./matte-models.ts", import.meta.url).href,
+};

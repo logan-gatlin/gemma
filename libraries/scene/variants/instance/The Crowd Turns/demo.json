@@ -83,7 +83,7 @@
         "divisions": 32
       }
     },
-    "ball-material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "ball-material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "parent": {
       "kind": "parent",
       "inputs": { "child": "ball-raised.transform", "parent": "ball-place.transform" }
@@ -124,12 +124,12 @@
         "rotation": -30,
         "tilt": 48,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.55, "color": [0.8, 0.88, 1] }
+      "settings": { "intensity": 0.55, "color": [0.8, 0.88, 1, 1] }
     },
     "floor": {
       "kind": "object",
@@ -144,6 +144,6 @@
       "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "floor-transform": { "kind": "transform-3d", "settings": { "rotation": [-90, 0, 0] } },
-    "floor-material": { "kind": "material", "settings": { "tint": [0.176, 0.408, 0.647] } }
+    "floor-material": { "kind": "material", "settings": { "tint": [0.176, 0.408, 0.647, 1] } }
   }
 }

@@ -18,10 +18,10 @@
         "tilt": 42,
         "intensity": 1,
         "shadows": true,
-        "color": [1, 1, 1]
+        "color": [1, 1, 1, 1]
       }
     },
-    "sky": { "kind": "ambient-light", "settings": { "intensity": 1.1, "color": [0.86, 0.92, 1] } },
+    "sky": { "kind": "ambient-light", "settings": { "intensity": 1.1, "color": [0.86, 0.92, 1, 1] } },
     "lights": { "kind": "@gemma/basics#list", "inputs": { "in0": "sun.light", "in1": "sky.light" } },
     "clock": { "kind": "@gemma/motion#clock" },
     "spin": {
@@ -47,7 +47,7 @@
       "kind": "instance",
       "inputs": { "original": "tower.mesh", "places": "ring.places" }
     },
-    "paint": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "paint": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
     "city": {
       "kind": "object",
       "inputs": { "geometry": "towers.copies", "material": "paint.material" }
@@ -65,7 +65,7 @@
       "inputs": { "original": "bead.mesh", "places": "ring-2.places" }
     },
     "lifted": { "kind": "transform-3d", "settings": { "position": [0, 560, 0] } },
-    "paint-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "paint-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
     "necklace": {
       "kind": "object",
       "inputs": {
@@ -82,7 +82,7 @@
       "kind": "transform-3d",
       "settings": { "position": [0, -250, 0], "rotation": [-90, 0, 0] }
     },
-    "ground-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "ground-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
     "ground": {
       "kind": "object",
       "inputs": {
@@ -102,7 +102,7 @@
       }
     },
     "sky-shell-place": { "kind": "transform-3d", "settings": { "position": [0, 0, 0] } },
-    "sky-shell-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "sky-shell-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
     "sky-shell": {
       "kind": "object",
       "inputs": {
@@ -116,7 +116,7 @@
       "settings": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 64 }
     },
     "moon-place": { "kind": "transform-3d", "settings": { "position": [0, 900, 0] } },
-    "moon-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "moon-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
     "moon": {
       "kind": "object",
       "inputs": {

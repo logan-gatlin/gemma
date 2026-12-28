@@ -885,10 +885,10 @@ async fn what_a_layer_leaves_out_has_its_usual_value() {
         r#"
         const size = { width: 40, height: 40 }, turn = { x: [0, 2], y: [-2, 0], origin: [3, 4] };
         const line = d.polyline([[-10, -10], [10, 10], [10, 0]]), spot = d.ellipse({ width: 9, height: 9 });
-        const fade = { gradient: "Linear", from: [-10, 0], to: [10, 0], stops: [[0, 1, 0, 0], [1, 0, 0, 1]] };
-        const short = d.drawings.from([{ path: line, stroke: { paint: [1, 0, 0], width: 4 } }, { path: spot, fill: fade }]);
+        const fade = { gradient: "Linear", from: [-10, 0], to: [10, 0], stops: [[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]] };
+        const short = d.drawings.from([{ path: line, stroke: { paint: [1, 0, 0, 1], width: 4 } }, { path: spot, fill: fade }]);
         const long = { layers: [{ path: line, stroke: { ...plain, paint: [1, 0, 0, 1], width: 4 } },
-            { path: spot, fill: { ...fade, stops: fade.stops.map(stop => [...stop, 1]) } }] };
+            { path: spot, fill: fade }] };
         return [short, long].map(drawing =>
             [d.markup(drawing, size), Array.from(d.pixels([drawing], size)), d.bounds(drawing), d.layersOf(d.transformed(drawing, turn))]);"#,
     )
@@ -1181,7 +1181,7 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
     let square = "import { path, polyline } from '@gemma/graphics';
         export default { outputs: { path: path() }, execute: () => ({ path: polyline([[0, 0], [9, 0], [9, 9]], true) }) };";
     engine.register("square", square).await.unwrap();
-    let fills = json!({"fill0":[1, 0, 0],"fill16":[0, 0, 1]});
+    let fills = json!({"fill0":[1, 0, 0, 1],"fill16":[0, 0, 1, 1]});
     let graph = json!({"nodes":{
         "n":{"kind":"paint","inputs":{"path":"square.path"},"settings":fills},
         "square":{"kind":"square"},
@@ -1198,7 +1198,7 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
     let graph = json!({"nodes":{"n":{"kind":"paint","settings":{
-        "fill0":[1, 0, 0],"fill1":[0, 1, 0],"fill2":[0, 0, 1]
+        "fill0":[1, 0, 0, 1],"fill1":[0, 1, 0, 1],"fill2":[0, 0, 1, 1]
     }}}});
     let kinds = ["paint"];
     let sheet = [132., 77.];
@@ -1237,7 +1237,7 @@ async fn a_gradient_is_set_on_the_picture() {
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
-    flat["nodes"]["n"]["settings"] = json!({"fill0":[1, 0, 0]});
+    flat["nodes"]["n"]["settings"] = json!({"fill0":[1, 0, 0, 1]});
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
     assert!(hand.grips("drag").is_empty());

@@ -102,9 +102,9 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
             "pad",
             r#"
         export default { settings: { count: setting(number(), 0) },
-          inputs: { level:input(number(),0.1), tint:input(vector(3),[0,0.2,0]) },
+          inputs: { level:input(number(),0.1), tint:input(color(),[0,0.2,0,1]) },
           display: ({count, tint}) => gp.text("Move").onDrag({
-              level: ({x})=>x, tint: ({x,y})=>[x,y,1], count(event) {
+              level: ({x})=>x, tint: ({x,y})=>[x,y,1,1], count(event) {
                 if (!Object.isFrozen(event) || !Object.isFrozen(tint)) throw Error("mutable input");
                 return count+1;
               },
@@ -125,7 +125,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
     let patch = live.ui_action("pad", drag, &event).unwrap().values;
     assert_eq!(
         serde_json::to_value(&patch).unwrap(),
-        json!({"tint":[0.4,0.7,1],"count":1})
+        json!({"tint":[0.4,0.7,1,1],"count":1})
     );
     assert_eq!(live.interfaces()["pad"].config["count"], 0);
 }
@@ -186,12 +186,12 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
     let typed = |binding: &str, path: &str, rules: Value, text: &str| json!({"gesture":"type","begin":true,"binding":binding,"path":path,"rules":rules,"text":text});
     for (path, rules, text, patch) in [
         ("tint", Value::Null, "", json!({})),
-        ("tint", Value::Null, "#F00", json!({"tint":[1,0,0]})),
+        ("tint", Value::Null, "#F00", json!({"tint":[1,0,0,1]})),
         (
             "tints/1",
             Value::Null,
             "#0F0",
-            json!({"tints":[null,[0,1,0]]}),
+            json!({"tints":[null,[0,1,0,1]]}),
         ),
         ("tints/0", Value::Null, "", json!({"tints":[null]})),
         ("size", json!({}), "", json!({})),

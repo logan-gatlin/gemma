@@ -15,17 +15,24 @@
     "cut": {
       "name": "Cut to a Pattern",
       "inputs": { "Position": "tempo.barPosition", "Pictures": "list.value" },
-      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "outputs": { "Picture": "next.Picture", "Index": "next.Index" },
       "nodes": {
         "hits": {
           "kind": "steps",
           "settings": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
-        "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "hits.on" } },
-        "many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
-        "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
-        "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "round.result" } }
+        "next": {
+          "name": "Next Picture",
+          "inputs": { "Pictures": "in.Pictures", "Trigger": "hits.on" },
+          "outputs": { "Picture": "pick.item", "Index": "round.result" },
+          "nodes": {
+            "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "in.Trigger" } },
+            "many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+            "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
+            "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "round.result" } }
+          }
+        }
       }
     },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "image-1.image", "in1": "image-2.image", "in2": "image-3.image" } },

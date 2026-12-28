@@ -49,8 +49,6 @@ impl Render for Backdrop {
     }
 }
 
-const AWAY: usize = 4096;
-
 pub(in crate::editor) struct Cable {
     path: Rc<WirePath>,
     look: Look,
@@ -80,19 +78,17 @@ impl Editor {
             same
         });
         let paper = backdrop.show(same, false);
-        let cables = &mut self.canvas.cables;
         let mut decks = [vec![], vec![], vec![]];
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
         for wire in wires.iter().filter(|wire| wire.seen) {
-            let Wire {
-                to, course, look, ..
-            } = wire;
+            let Wire { course, look, .. } = wire;
             let plain = !look.selected && !look.hovered;
             let path = if plain { &course.first } else { &course.path };
             let finest = course.path.scale / path.scale;
             let inner = wire.gathers && wire.sway.is_some();
             let same = |cable: &&Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
-            let print = match cables.get(to).filter(same) {
+            let mut kept = course.print.borrow_mut();
+            let print = match kept.as_ref().filter(same) {
                 Some(cable) => cable.print.clone(),
                 None if inner && spent >= most => {
                     blank = true;
@@ -108,12 +104,11 @@ impl Editor {
                         spent += start.elapsed();
                     }
                     let print = Rc::new(print);
-                    let cable = Cable {
+                    *kept = Some(Cable {
                         path: path.clone(),
                         look: *look,
                         print: print.clone(),
-                    };
-                    cables.insert(to.clone(), cable);
+                    });
                     print
                 }
             };
@@ -128,10 +123,6 @@ impl Editor {
         }
         self.canvas.blank |= blank;
         self.canvas.spent = spent;
-        if cables.len() > AWAY {
-            let shown: HashSet<_> = wires.iter().map(|wire| &wire.to).collect();
-            cables.retain(|to, _| shown.contains(to));
-        }
         let [resting, floating, inner] = decks.map(|prints| {
             let cables = canvas(
                 |_, _, _| (),
