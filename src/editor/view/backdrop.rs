@@ -49,7 +49,7 @@ impl Render for Backdrop {
     }
 }
 
-const AWAY: usize = 1024;
+const AWAY: usize = 4096;
 
 pub(in crate::editor) struct Cable {
     path: Rc<WirePath>,
@@ -80,7 +80,7 @@ impl Editor {
             same
         });
         let paper = backdrop.show(same, false);
-        let mut old = std::mem::take(&mut self.canvas.cables);
+        let cables = &mut self.canvas.cables;
         let mut decks = [vec![], vec![], vec![]];
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
         for wire in wires.iter().filter(|wire| wire.seen) {
@@ -91,15 +91,14 @@ impl Editor {
             let path = if plain { &course.first } else { &course.path };
             let finest = course.path.scale / path.scale;
             let inner = wire.gathers && wire.sway.is_some();
-            let kept = old.remove(to);
-            let same = |cable: &Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
-            let cable = match kept {
-                Some(cable) if same(&cable) => cable,
-                _ if inner && spent >= most => {
+            let same = |cable: &&Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
+            let print = match cables.get(to).filter(same) {
+                Some(cable) => cable.print.clone(),
+                None if inner && spent >= most => {
                     blank = true;
                     continue;
                 }
-                _ => {
+                None => {
                     let start = Instant::now();
                     let print = Print::of(Sheet::drawn(window, |pen| {
                         path.paint(*look, Pos::default(), pen);
@@ -108,11 +107,14 @@ impl Editor {
                         print.cut(finest, window);
                         spent += start.elapsed();
                     }
-                    Cable {
+                    let print = Rc::new(print);
+                    let cable = Cable {
                         path: path.clone(),
                         look: *look,
-                        print: Rc::new(print),
-                    }
+                        print: print.clone(),
+                    };
+                    cables.insert(to.clone(), cable);
+                    print
                 }
             };
             let sway = wire.sway.unwrap_or(Sway::STILL);
@@ -121,15 +123,14 @@ impl Editor {
                 finest,
                 ..Pose::STILL
             };
-            let print = (cable.print.clone(), pan + sway.view.pan, pose, sway.fade);
+            let print = (print, pan + sway.view.pan, pose, sway.fade);
             decks[wire.deck()].push(print);
-            self.canvas.cables.insert(to.clone(), cable);
         }
         self.canvas.blank |= blank;
         self.canvas.spent = spent;
-        if old.len() <= AWAY {
-            old.retain(|to, _| self.layouts.contains_key(&to.node) && !self.here(&to.node));
-            self.canvas.cables.extend(old);
+        if cables.len() > AWAY {
+            let shown: HashSet<_> = wires.iter().map(|wire| &wire.to).collect();
+            cables.retain(|to, _| shown.contains(to));
         }
         let [resting, floating, inner] = decks.map(|prints| {
             let cables = canvas(

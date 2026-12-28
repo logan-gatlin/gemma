@@ -90,14 +90,7 @@ impl WirePath {
         lyon_geom::Box2D::from_points(self.points.iter().copied())
     }
 
-    pub fn visible_in(&self, viewport: Bounds<Pixels>) -> bool {
-        let bounds = self.bounds();
-        Bounds::from_corners(bounds.min.into(), bounds.max.into())
-            .dilate(px(7. * self.scale + 3.))
-            .intersects(&viewport)
-    }
-
-    pub fn crosses(&self, area: Bounds<Pixels>) -> bool {
+    fn crosses(&self, area: Bounds<Pixels>) -> bool {
         let thick = px(cable::RADIUS * self.scale);
         let area = area.dilate(thick);
         let mut crosses = false;
@@ -110,10 +103,6 @@ impl WirePath {
     }
 
     fn hit_distance(&self, pointer: Pos, radius: f32) -> Option<f32> {
-        let bounds = self.bounds();
-        if !bounds.inflate(radius, radius).contains(pointer.into()) {
-            return None;
-        }
         let mut min = f32::INFINITY;
         let mut measure = |line: &LineSegment<f32>| {
             min = min.min(line.distance_to_point(pointer.into()));
@@ -242,6 +231,29 @@ pub(super) struct Course {
     pub first: Rc<WirePath>,
     pub path: Rc<WirePath>,
     pub legs: [Option<Rc<WirePath>>; 2],
+    reach: lyon_geom::Box2D<f32>,
+}
+
+impl Course {
+    fn within(&self, far: f32) -> Bounds<Pixels> {
+        let reach = self.reach.inflate(far, far);
+        Bounds::from_corners(reach.min.into(), reach.max.into())
+    }
+
+    pub fn visible_in(&self, viewport: Bounds<Pixels>) -> bool {
+        let far = 7. * self.path.scale + 3.;
+        self.within(far).intersects(&viewport)
+    }
+
+    pub fn crosses(&self, area: Bounds<Pixels>) -> bool {
+        let far = cable::RADIUS * self.path.scale + 1.;
+        self.within(far).intersects(&area) && self.path.crosses(area)
+    }
+
+    fn hit_distance(&self, pointer: Pos, radius: f32) -> Option<f32> {
+        let near = self.within(radius).contains(&pointer);
+        near.then(|| self.path.hit_distance(pointer, radius))?
+    }
 }
 
 #[derive(Default)]
@@ -273,7 +285,13 @@ impl Routes {
             |(_, old)| (old.first.clone(), old.legs.clone()),
         );
         let path = Rc::new(first.grown(route.scale));
-        let course = Course { first, path, legs };
+        let reach = path.bounds();
+        let course = Course {
+            first,
+            path,
+            legs,
+            reach,
+        };
         known.insert(to.clone(), (route, course.clone()));
         course
     }
@@ -510,11 +528,10 @@ impl Editor {
         WirePath::to_head(source, head, lane, scale, remaining)
     }
 
-    pub(super) fn wire_course(&self, wire: &Connection) -> Course {
+    pub(super) fn wire_ends(&self, wire: &Connection) -> [End; 2] {
         let from = self.port_on_card(&wire.from, false);
         let to = self.port_on_card(&wire.to, true);
-        let ends = [from, to].map(|end| end.expect("connected port in current graph"));
-        self.course(wire, ends)
+        [from, to].map(|end| end.expect("connected port in current graph"))
     }
 
     pub(super) fn course(&self, wire: &Connection, ends: [End; 2]) -> Course {
@@ -547,11 +564,10 @@ impl Editor {
             .iter()
             .rev()
             .filter(|cable| cable.reach.dilate(margin).contains(&at))
-            .map(|cable| &connections[cable.wire])
-            .filter(|wire| !self.lifted(wire))
-            .filter_map(|wire| {
-                self.wire_course(wire)
-                    .path
+            .map(|cable| (cable, &connections[cable.wire]))
+            .filter(|(_, wire)| !self.lifted(wire))
+            .filter_map(|(cable, wire)| {
+                self.course(wire, cable.ends(self))
                     .hit_distance(pointer, radius)
                     .map(|d| (d, wire))
             })

@@ -1344,12 +1344,21 @@ impl Editor {
         seat(self.camera, face, self.canvas.pixels)
     }
 
-    pub(in crate::editor) fn covers(&self, card: &Laid, at: Pos) -> bool {
-        covers(self.camera, card, at, self.canvas.pixels)
+    pub(in crate::editor) fn covering<'a>(
+        &self,
+        plan: &'a Plan,
+        at: Pos,
+    ) -> impl DoubleEndedIterator<Item = &'a Laid> + use<'a> {
+        let (camera, pixels) = (self.camera, self.canvas.pixels);
+        let far = px((targets::REACH + 2.) / camera.scale());
+        let near = Bounds::centered_at(camera.unproject(at), size(far * 2., far * 2.));
+        let cards = plan.cards.iter();
+        let cards = cards.filter(move |card| card.footprint.intersects(&near));
+        cards.filter(move |card| covers(camera, card, at, pixels))
     }
 
     pub(super) fn touches(&self, card: &Laid) -> bool {
-        !self.aloft() && self.covers(card, self.pointer)
+        !self.aloft() && covers(self.camera, card, self.pointer, self.canvas.pixels)
     }
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
@@ -1358,10 +1367,11 @@ impl Editor {
         }
         let old = &self.canvas.touched;
         let plan = self.plan();
-        let cards = plan.cards.iter().map(|card| (card, &self.order[card.card]));
-        cards
-            .filter(|(card, id)| self.touches(card) || self.in_use(id))
-            .any(|(_, id)| !old.contains(id))
+        let near = self.covering(&plan, self.pointer);
+        let used = plan.cards.iter();
+        let used = used.filter(|card| self.in_use(&self.order[card.card]));
+        near.chain(used)
+            .any(|card| !old.contains(&self.order[card.card]))
     }
 
     fn rehearsed(ids: Vec<String>, cx: &mut Context<Self>) -> AnyElement {

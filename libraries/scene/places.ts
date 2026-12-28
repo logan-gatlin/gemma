@@ -60,11 +60,14 @@ function fits(name: Name, data: Shares) {
   return true;
 }
 const laid = (name: Name, list: readonly unknown[]) => list.flatMap(x => (cells[name] as Cell)(Number.isNaN(Array.isArray(x) ? x[0] : x) ? undefined : x) ?? [NaN, NaN, NaN]);
-const made = (name: Name, list: readonly unknown[]) => about(fromRecord(points({ [name]: whole[name] }), { length: list.length, [name]: laid(name, list) })).columns[name];
+const kept = (name: Name, length: number, data: Shares) => about(fromRecord(points({ [name]: whole[name] }), { length, [name]: data })).columns[name];
+const made = (name: Name, list: readonly unknown[]) => kept(name, list.length, laid(name, list));
 function blankOf(name: Name, length: number) {
   let last = blanks[name];
   if (last?.length !== length) {
-    blanks[name] = last = { length, column: made(name, Array.from({ length }, () => undefined)) };
+    const cell = laid(name, [undefined]), data = new Float64Array(cell.length * length);
+    if (cell.some(n => n)) for (let i = 0; i < data.length; i++) data[i] = cell[i % cell.length];
+    blanks[name] = last = { length, column: kept(name, length, data) };
     blank.add(last.column);
   }
   return last.column;

@@ -4,13 +4,17 @@ import { canvas } from "@gemma/ui";
 
 const { floor, max, min } = Math;
 export const bars = 120;
-export function strip(width: number, values: readonly (Color | number | null)[]) {
+export interface Bars { readonly values: readonly (Color | number | null)[]; readonly top: number }
+export function barsOf(list: Bars["values"]): Bars {
+  const count = min(list.length, bars);
+  return { values: Array.from({ length: count }, (_, i) => list[floor(i * list.length / count)]), top: list.reduce<number>((top, n) => typeof n === "number" ? max(top, n) : top, 1) };
+}
+export function strip(width: number, { values, top }: Bars) {
   return canvas(width, 30, p => {
     p.rect(0, 0, width, 30, "glass");
-    const top = values.reduce<number>((top, n) => typeof n === "number" ? max(top, n) : top, 1);
-    const count = min(values.length, bars), step = (width - 16) / count;
+    const count = values.length, step = (width - 16) / count;
     for (let i = 0; i < count; i++) {
-      const value = values[floor(i * values.length / count)], x = 8 + i * step;
+      const value = values[i], x = 8 + i * step;
       if (typeof value === "number") {
         const h = max(1, 20 * max(0, value) / top);
         p.rect(x, 25 - h, step - min(1.4, step * 0.3), h, "cable");

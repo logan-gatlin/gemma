@@ -15,7 +15,7 @@ import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, 
 import { height, portrait, width } from "./portrait.ts";
 import { isShare, picked, posedOnCard } from "./posed.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
-import { bars, strip } from "./strip.ts";
+import { bars, barsOf, strip } from "./strip.ts";
 
 type Piece = ValueOf<typeof piece>;
 type Item = Drawing | Piece;
@@ -29,7 +29,7 @@ type Moved = Settled | readonly (Item | null)[];
 interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
 interface Known { key: string | null; drawing: Drawing | null; piece: Piece | null; made: Piece | null }
 const { ceil, log2, max, min } = Math;
-const wide = 254, sheet = { width, height };
+const wide = 254, brief = 10_000, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
 const drawingsOf = (given: Items) => ("layers" in given ? [given] : given) as readonly (Item | null)[];
@@ -188,20 +188,19 @@ export default node({
     if (!items || !kind) return nothing;
     const weights = !isDrawn(kind) && raw<Column>("strength")?.data, look = { ...change, strength: 1 };
     const posed = isShare(weights) && ready(look, settings) && arrangeOnCard({ ...look, items }, weights);
-    if (posed) return { items: posed, strip: () => picked(weights, bars), picture: ({ view }) => solidOnCard(posed, items as Places, view) };
+    if (posed) return { items: posed, strip: () => ({ values: picked(weights, bars), top: 1 }), picture: ({ view }) => solidOnCard(posed, items as Places, view) };
     const values = { ...change, strength: given.strength };
     if (!ready(values, settings)) return nothing;
-    const made = arrange({ ...values, items }, isDrawn(kind));
+    const drawn = isDrawn(kind), made = arrange({ ...values, items }, drawn), { strength } = values;
     return {
-      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items }, strip: false,
-      picture: (given, { items }) => {
-        const kind = typeOf("items");
-        return items && given.items && kind && ready(given, settings) && !isDrawn(kind) ? solid(items as Settled, { ...given, items: given.items as Places }, given.view) : null;
-      },
+      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items }, strip: !drawn && typeof strength !== "number" && (() => barsOf(strength)),
+      picture: drawn ? null : ({ view }) => solid(made.items as Settled, { ...values, items: items as Places }, view),
     };
   },
-  display(given, { picture, strip: some, error }) {
-    const { items, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), strength = Array.isArray(some) ? some as Numbers : drawn || some === false || !typeOf("strength")?.items ? given.strength : [], single = kind?.fields?.layers;
+  display(given, { picture, strip: shown, error }) {
+    const { items, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), many = !drawn && shown !== false && !!typeOf("strength")?.items, single = kind?.fields?.layers;
+    const strength = many ? null : given.strength, lost = many && !shown && error ? given.strength : null;
+    const meter = many ? shown || barsOf(Array.isArray(lost) && lost.length <= brief ? lost : []) : Array.isArray(strength) ? barsOf(strength) : null;
     const input = kind ? items : specimen(), list = drawn && input && !("layers" in input) ? drawingsOf(input as Items) : null;
     const told = !kind || !input ? null : "layers" in input ? "Drawing"
       : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(input as Places).length, "place");
@@ -218,9 +217,9 @@ export default node({
     return plate(row(
       column(
         readout(told, { color: "cable" }).width(wide).ports({ input: "items" }),
-        strength === null || typeof strength === "number" ? field("strength") : strip(wide, strength).ports({ input: "strength" }),
+        meter ? strip(wide, meter).ports({ input: "strength" }) : field("strength"),
         vector("move", 1), field("rotation", { step: 1 }), vector("scale", 0.01),
-        several(color) ? strip(wide, color).ports({ input: "color" }) : field("color"), field("opacity"),
+        several(color) ? strip(wide, barsOf(color)).ports({ input: "color" }) : field("color"), field("opacity"),
       ), view,
     ));
   },

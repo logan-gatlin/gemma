@@ -14,7 +14,7 @@ import { changed, isPlaced, isTable, likeThese, place, placesOf, placesShape, sp
 import { portrait, width } from "@gemma/scene/portrait.ts";
 import { picked } from "@gemma/scene/posed.ts";
 import { scope, shifted, width as across, type Point } from "@gemma/scene/scope.ts";
-import { bars, strip } from "@gemma/scene/strip.ts";
+import { bars, barsOf, strip } from "@gemma/scene/strip.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { passage, rangePanel } from "./range-panel.ts";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
@@ -113,7 +113,7 @@ export default node({
     }
     const shares = Array.isArray(some) ? some as Numbers : some ? [] : progress;
     return plate(
-      (typeof shares === "object" && shares ? strip(width, shares) : readout(shares).width(width)).ports({ input: "progress" }),
+      (typeof shares === "object" && shares ? strip(width, barsOf(shares)) : readout(shares).width(width)).ports({ input: "progress" }),
       low, preview(picture, false, error).ports({ output: "result" }), high,
     );
   },

@@ -1055,6 +1055,7 @@ impl Editor {
         let ears = canvas(
             |_, _, _| (),
             move |_, _, window, _| {
+                window.paint_floor();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
                         let _ = editor.update(cx, |this, cx| {
@@ -1351,7 +1352,8 @@ impl Render for Editor {
                 } else {
                     let fades = [&wire.from, &wire.to].map(|end| shifts.fade(&end.node));
                     let fade = fades[0].min(fades[1]);
-                    spun.ends = moves.then(|| self.free_ends(wire)).flatten();
+                    let free = moves.then(|| self.free_ends(wire)).flatten();
+                    spun.ends = free.or_else(|| Some(cable.ends(self)));
                     spun.gathers = moves;
                     spun.sway = Sway::faded(fade);
                     spun.loose = fades.map(|own| (own > fade).then_some(fade));

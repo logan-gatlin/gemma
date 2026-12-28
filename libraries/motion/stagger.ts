@@ -1,6 +1,6 @@
 import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf } from "@gemma/core";
 import { canvas, column as stack, field, plate, readout, row } from "@gemma/ui";
-import { asClock, lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
+import { asClock, forward, itemOf, kindsOf, lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
 import { runSheet, type Plan } from "./run-sheet.ts";
 
@@ -21,8 +21,11 @@ const example = Array.from({ length: 5 }, (_, i) => i);
 const middle = ([min, max]: Numbers) => min + (max - min) / 2;
 
 const orderIn = (element: unknown) => (element as { readonly order?: number | null } | null)?.order;
-const orderOf = (elements: readonly unknown[]): Order => elements.some(element => orderIn(element) !== undefined)
-  ? elements.map(orderIn) : elements.map((_, i) => i);
+const isOrdered = () => kindsOf(itemOf(typeOf("list"))).some(({ type, fields }) => type === "any" || fields?.order);
+const orderOf = (elements: readonly unknown[]): Order => isOrdered() && elements.some(element => orderIn(element) !== undefined)
+  ? elements.map(orderIn) : Array.from({ length: elements.length }, (_, i) => i);
+
+const isCounted = (by: Task["by"]) => by === "Order" && !isOrdered();
 
 const steps = {
   Order(elements: readonly unknown[], from: Origin, order = orderOf(elements)) {
@@ -96,14 +99,14 @@ export default node({
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
   }),
   execute(given) {
-    const { list, delay, each, by, from } = given, order = by === "Order" && column("list", "order", "number") || undefined;
-    const plan = schedule({ elements: order ?? list, order, delay, each, by, from });
+    const { delay, each, by, from } = given, order = by === "Order" && column("list", "order", "number") || undefined;
+    const plan = schedule({ elements: order ?? (isCounted(by) ? forward<Task["elements"]>("list") : given.list), order, delay, each, by, from });
     if (!plan) return null;
     const { delays, length, total } = plan, elapsed = wrapped(momentOf(given), total + 1, given.time === undefined);
-    return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
+    return { progress: elapsed === null ? null : Float64Array.from(delays, start => progressAt(elapsed, start, length)) as unknown as Numbers, totalDuration: total };
   },
   display(given, last) {
-    const { list, time, delay, each, by, from } = given, preview = !typeOf("list"), elements = preview ? example : list;
+    const { time, delay, each, by, from } = given, preview = !typeOf("list"), list = isCounted(by) && last.progress || given.list, elements = preview ? example : list;
     let plan: Plan | null = null;
     try {
       plan = schedule({ elements, delay, each, by, from }, true);

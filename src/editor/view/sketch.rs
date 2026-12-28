@@ -23,6 +23,7 @@ const DEEPEST: usize = 8;
 const MOST: usize = 24;
 const CABLES: usize = 64;
 const SLICE: Duration = Duration::from_millis(4);
+const LONGEST: Duration = Duration::from_millis(40);
 
 pub struct Matter {
     cast: Cast,
@@ -135,6 +136,7 @@ struct Making {
 #[derive(Default)]
 struct Sketches {
     making: Option<Making>,
+    paused: Option<Instant>,
     drawn: HashMap<u64, Drawn>,
 }
 
@@ -185,7 +187,9 @@ pub(in crate::editor) fn draw_some(home: &Entity<Editor>, window: &mut Window, c
         color: Some(rgb(palette::CHALK).into()),
         ..Default::default()
     };
-    while start.elapsed() < SLICE {
+    let paused = SKETCHES.with_borrow_mut(|all| all.paused.take());
+    let slice = paused.map_or(SLICE, |at| ((start - at) / 2).clamp(SLICE, LONGEST));
+    while start.elapsed() < slice {
         let making = SKETCHES.with_borrow_mut(|all| all.making.take());
         let Some(mut making) = making.or_else(|| Making::next(home, cx)) else {
             return;
@@ -206,6 +210,7 @@ pub(in crate::editor) fn draw_some(home: &Entity<Editor>, window: &mut Window, c
             }
         });
     }
+    SKETCHES.with_borrow_mut(|all| all.paused = Some(Instant::now()));
 }
 
 fn framed(main: Bounds<Pixels>, all: Bounds<Pixels>, legible: f32) -> Bounds<Pixels> {

@@ -6610,6 +6610,18 @@ impl Window {
         Ok(())
     }
 
+    pub fn paint_floor(&mut self) {
+        self.invalidator.debug_assert_paint();
+        let bounds = self.snapped_content_mask().bounds;
+        self.next_frame.scene.claim(Claim {
+            bounds,
+            depth: 1,
+            max_kind: PrimitiveKind::Shadow,
+            max_shared_kind: PrimitiveKind::Shadow,
+            parts: Parts::Sprites(Rc::default()),
+        });
+    }
+
     /// Paint an image into the scene for the next frame at the current z-index.
     /// This method will panic if the frame_index is not valid
     ///

@@ -1,5 +1,6 @@
-use super::*;
+use super::{gather::End, *};
 use std::{
+    cell::OnceCell,
     ops::{Deref, DerefMut},
     rc::Rc,
 };
@@ -46,6 +47,14 @@ pub(super) struct Placed {
 pub(super) struct Strung {
     pub wire: usize,
     pub reach: Bounds<Pixels>,
+    ends: OnceCell<[End; 2]>,
+}
+
+impl Strung {
+    pub fn ends(&self, editor: &Editor) -> [End; 2] {
+        let wire = &editor.worker.snapshot.graph.connections[self.wire];
+        *self.ends.get_or_init(|| editor.wire_ends(wire))
+    }
 }
 
 #[derive(Default)]
@@ -97,6 +106,7 @@ impl Editor {
             Some(Strung {
                 wire: i,
                 reach: from?.union(&to?),
+                ends: OnceCell::new(),
             })
         });
         Plan {

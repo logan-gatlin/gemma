@@ -233,10 +233,7 @@ impl Editor {
         let plan = self.plan();
         let mut outside = None;
         let mut best = f32::INFINITY;
-        for placed in plan.cards.iter().rev() {
-            if !self.covers(placed, at) {
-                continue;
-            }
+        for placed in self.covering(&plan, at).rev() {
             let id = &self.order[placed.card];
             let seat = self.seat(placed.extent);
             let hit = match self.canvas.targets(id, seat) {

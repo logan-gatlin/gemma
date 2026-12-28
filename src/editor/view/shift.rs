@@ -141,15 +141,15 @@ impl Editor {
         } = spun;
         let course = match ends {
             Some(ends) => self.course(wire, ends),
-            None => self.wire_course(wire),
+            None => self.course(wire, self.wire_ends(wire)),
         };
         let view = sway.unwrap_or(Sway::STILL).view;
         let shown = Bounds::new(
             view.unproject(viewport.origin - self.camera.pan),
             viewport.size.map(|side| side * (1. / view.scale())),
         );
-        let seen = course.path.visible_in(shown);
-        let near = seen || course.path.visible_in(shown.dilate(Plan::MARGIN));
+        let seen = course.visible_in(shown);
+        let near = seen || course.visible_in(shown.dilate(Plan::MARGIN));
         for (input, end) in [(false, &wire.from), (true, &wire.to)] {
             let side = usize::from(input);
             let mounts = match loose[side] {
