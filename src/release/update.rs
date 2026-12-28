@@ -1,4 +1,9 @@
-use super::{called, home::Home, needs::told, record::own};
+use super::{
+    called,
+    home::Home,
+    needs::told,
+    record::{Record, own},
+};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gemma_shared::system;
@@ -11,7 +16,6 @@ use std::{
     env,
     fs::{self, File, TryLockError},
     io::{self, BufRead as _, BufReader},
-    mem::take,
     path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -98,7 +102,8 @@ fn begin(mut command: Command) -> io::Result<Child> {
 
 fn fetch(url: &str, path: &Path, most: u64, mut watch: impl FnMut() -> bool) -> io::Result<()> {
     let mut fetch = gemma::bun_command();
-    fetch.args(["-e", include_str!("fetch.ts"), url]);
+    fetch.arg(gemma::script("fetch.js").map_err(io::Error::other)?);
+    fetch.arg(url);
     fetch.arg(path).arg(most.to_string()).stderr(Stdio::piped());
     let mut fetch = begin(fetch)?;
     loop {
@@ -201,7 +206,7 @@ fn known(home: &Home) -> Result<Version, Trouble> {
     Ok(record.opens().version().max(own()))
 }
 
-fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
+fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
     tell(News::Looking);
     let site = env::var("GEMMA_SITE").unwrap_or_else(|_| SITE.into());
     let letter = tempfile::NamedTempFile::new().map_err(local)?;
@@ -220,13 +225,6 @@ fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<bool, Trouble> 
         }));
     };
     let number = version.to_string();
-    if asked {
-        home.change(|record| {
-            record.forgive(&number);
-            record.forgive(&parcel.sha256);
-        })
-        .map_err(local)?;
-    }
     fs::create_dir_all(home.loading()).map_err(local)?;
     let turn = File::create(home.loading().join(TURN)).map_err(local)?;
     while matches!(turn.try_lock(), Err(TryLockError::WouldBlock)) {
@@ -304,12 +302,15 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
     system::step_back(10);
     system::spare_disk();
     let tell = |news_: News| drop(news.unbounded_send(news_));
-    let (mut found, mut last, mut asked) = (None, None, false);
+    let (mut found, mut last) = (None, None);
     let mut due = Instant::now() + SOON;
     loop {
         match orders.recv_timeout(TICK) {
             Ok(order) => {
-                (asked, last) = (asked | order, None);
+                if order {
+                    let _ = home.change(Record::forgive);
+                }
+                last = None;
                 due = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -317,7 +318,7 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
         }
         let calm = !gemma_shared::performing();
         if calm && Instant::now() >= due {
-            match look(home, take(&mut asked), &tell) {
+            match look(home, &tell) {
                 Ok(false) => continue,
                 Ok(true) => found = Some(None),
                 Err(Trouble(said)) => found = Some(Some(said)),

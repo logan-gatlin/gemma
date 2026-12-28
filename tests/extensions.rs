@@ -100,7 +100,7 @@ async fn plain_records_are_textures_meshes_and_long_lists() {
     const PORTS: &str = "{
         colors: texture(), levels: texture(), light: texture(), depth: texture(), flow: texture(), late: texture(),
         mesh: mesh({ position: vector(3), color: vector(4), 0: number() }), places: points({ position: vector(3), scale: optional(number()), name: optional(string()) }),
-        list: array(struct({ id: number() })),
+        list: array(struct({ id: number() })), ink: color(),
     }";
     let source = r#"export default {
         outputs: PORTS,
@@ -109,7 +109,8 @@ async fn plain_records_are_textures_meshes_and_long_lists() {
             return {
                 colors: of(Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8)), levels: of(Uint8Array.of(9, 10)), light: of(Float16Array.of(2, 0, 0, 1, 0, 0.5, 0, 0.5)),
                 depth: of(Float32Array.of(-1, 300)), flow: of(Float32Array.of(1, 2, 3, 4)), late: of(() => Uint8Array.of(11, 12)),
-                mesh: { position: [0, 0, 0, 5, 0, 0, 0, 5, 0], color: new Float64Array(12).fill(1), 0: [4, 5, 6], box: [[0, 5], [0, 5], [0, 0]], more: 1 },
+                mesh: { position: [0, 0, 0, 5, 0, 0, 0, 5, 0], color: Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1), 0: [4, 5, 6], box: [[0, 5], [0, 5], [0, 0]], more: 1 },
+                ink: [1, 0.5, 0],
                 places: { length: 2, position: [0, 0, 0, 50, 0, 0], scale: [1, null], name: [null, "b"], weight: [3, 4], label: { text: "A" }, tags: ["id"] },
                 list: { length: 2, id: Uint8Array.of(7, 8), label: "B" },
             };
@@ -117,11 +118,11 @@ async fn plain_records_are_textures_meshes_and_long_lists() {
     }"#;
     let reader = r#"export default {
         inputs: PORTS, outputs: { read: any() },
-        execute({ mesh, places, list, ...images }) {
+        execute({ mesh, places, list, ink, ...images }) {
             const told = list => [list.constructor.name, ...Array.from(list, x => Number.isNaN(x) ? "gap" : x)];
             return { read: [
                 ...Object.values(images).map(({ width, height, data }) => [width, height, ...told(data)]), told(mesh.position), told(mesh.color), told(mesh[0]), mesh.box,
-                places.length, told(places.position), told(places.scale), told(places.name), list, mesh.more, places.label.text, places.tags, [...places.weight], list.label,
+                places.length, told(places.position), told(places.scale), told(places.name), list, mesh.more, places.label.text, places.tags, [...places.weight], list.label, ink,
             ] };
         },
     }"#;
@@ -131,7 +132,7 @@ async fn plain_records_are_textures_meshes_and_long_lists() {
     )
     .await;
     let ports = [
-        "colors", "levels", "light", "depth", "flow", "late", "mesh", "places", "list",
+        "colors", "levels", "light", "depth", "flow", "late", "mesh", "places", "list", "ink",
     ];
     let inputs = ports.map(|port| (port.to_owned(), format!("s.{port}").into()));
     let found = e
@@ -149,14 +150,14 @@ async fn plain_records_are_textures_meshes_and_long_lists() {
             [2, 1, "Float32Array", 1, 2, 3, 4],
             [2, 1, "Uint8Array", 11, 12],
             ["Float32Array", 0, 0, 0, 5, 0, 0, 0, 5, 0],
-            ["Float32Array", 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            ["Float32Array", 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1],
             ["Float32Array", 4, 5, 6],
             [[0, 5], [0, 5], [0, 0]],
             2,
             ["Float64Array", 0, 0, 0, 50, 0, 0],
             ["Float64Array", 1, "gap"],
             ["Array", null, "b"],
-            [{"id": 7}, {"id": 8}], 1, "A", ["id"], [3, 4], "B"
+            [{"id": 7}, {"id": 8}], 1, "A", ["id"], [3, 4], "B", [1, 0.5, 0, 1]
         ])
     );
 }
@@ -262,7 +263,6 @@ async fn a_copy_of_a_texture_is_that_texture_until_it_has_its_own_numbers() {
 async fn a_plain_record_that_fits_nothing_says_what_is_missing() {
     let mut e = Engine::new().unwrap();
     for (i, (kind, value, words)) in [
-        ("color()", "[1, 0.5, 0]", "a color needs four numbers, red, green, blue and alpha. Use 1 for opaque."),
         (
             "texture()",
             "{ width: 2, height: 1, data: [1, 2] }",
@@ -283,7 +283,7 @@ async fn a_plain_record_that_fits_nothing_says_what_is_missing() {
         (
             "mesh({ position: vector(3) })",
             "{ position: Array(9).fill(0), color: [0, 0, 1] }",
-            "v.color: expected 12 numbers, 4 for each corner, but there are 3",
+            "v.color: expected 9 or 12 numbers, 3 or 4 for each corner, but there are 3",
         ),
         ("points({ position: vector(3) })", "{ length: 2, position: [0, 0, 0] }", "v.position: expected one flat list"),
         ("points({ position: vector(3) })", "{ length: 1 }", "missing position"),

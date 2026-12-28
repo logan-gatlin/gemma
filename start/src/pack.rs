@@ -114,12 +114,18 @@ impl Stream<'_> {
     }
 }
 
+#[derive(Default)]
+pub struct Contents {
+    pub watch: bool,
+    pub cached: Vec<String>,
+}
+
 pub fn pack(
     starter: &Path,
     [name, place]: [&str; 2],
     made: u64,
     pieces: &[Piece],
-    cached: &[String],
+    contents: Contents,
     out: &mut File,
     tell: impl Fn(f32) -> bool,
 ) -> io::Result<()> {
@@ -137,7 +143,8 @@ pub fn pack(
         name: name.into(),
         place: place.into(),
         made,
-        cached: cached.into(),
+        watch: contents.watch,
+        cached: contents.cached,
         files: vec![],
         links: vec![],
         chunks: vec![],

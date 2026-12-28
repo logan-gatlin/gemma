@@ -3,7 +3,8 @@ import { plainSound, Stream } from "./streams.ts";
 import type { Kind } from "../libraries/core/index.ts";
 import type { Active, Clock, Doer, Errand, Given, Plan, Spot, Step, Values } from "./types.ts";
 
-interface Voice { readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
+export interface Broadcast { readonly node: string; readonly since: number; readonly value: unknown }
+interface Voice { readonly owner: string; readonly since: number; readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
 type Band = Map<string, ReadonlyMap<string, Voice>>;
 type Reads = ReadonlyMap<string, ReadonlyMap<string, string>>;
 type Senders = Map<string, Map<number, number>>;
@@ -84,6 +85,48 @@ export default (api: Surroundings) => {
       if (plainSound(voice.value)) for (const other of lanes.values()) (other.sounds ??= new WeakMap()).set(voice, air.clock);
       for (const reader of streams.values()) if (reader.id !== id && reader.name === name) reader.stream.offer(voice.value, air.clock);
     }
+    return air.offered;
+  }
+
+  function subscriptions(plan: Plan, reads: Reads) {
+    const names = new Set<string>();
+    for (const { id, settings, entry } of plan.values()) {
+      for (const name of reads.get(id)?.keys() ?? []) if (is(name)) names.add(name);
+      for (const [key, sends] of Object.entries(entry.interface.channels ?? {})) {
+        const name = settings?.[key];
+        if (!sends && typeof name === "string" && is(name)) names.add(unescapeName(name));
+      }
+    }
+    return [...names];
+  }
+
+  function broadcasts(owner: string, offered?: ReadonlyMap<string, Set<string>>) {
+    const sent = new Map<string, { packet: Broadcast; offered: boolean }>();
+    for (const [name, voices] of live) if (is(name)) {
+      let best: Voice | undefined;
+      for (const voice of voices.values()) if (voice.owner === owner && (!best || voice.start >= best.start)) best = voice;
+      if (!best) continue;
+      const { spot, value, since } = best;
+      sent.set(name, { packet: { node: spot[0], since, value }, offered: !!offered?.get(name)?.has(JSON.stringify(spot)) });
+    }
+    return sent;
+  }
+
+  function receive(owner: string, name: string, packet: Broadcast | null, current: boolean, sound: boolean) {
+    const key = "remote:" + owner, voices = new Map(live.get(name));
+    if (packet) {
+      const { node, value, since } = packet, previous = voices.get(key);
+      if (!previous || previous.since !== since || previous.spot[0] !== node || !sameValue(previous.value, value)) {
+        voices.set(key, { owner, since, spot: [node], start: 0, value, stamp: JSON.stringify([++serial, node]) });
+      }
+      if (sound && top(voices) === voices.get(key)) {
+        for (const reader of streams.values()) if (reader.name === name) reader.stream.take(value);
+      }
+    } else voices.delete(key);
+    if (current) {
+      if (voices.size) live.set(name, voices);
+      else live.delete(name);
+    }
   }
 
   function merge(destination: Band, changes: Band, film = false) {
@@ -132,7 +175,10 @@ export default (api: Surroundings) => {
 
   function top(voices?: ReadonlyMap<string, Voice>) {
     let last: Voice | undefined;
-    if (voices) for (const voice of voices.values()) if (!last || voice.start >= last.start) last = voice;
+    if (voices) for (const voice of voices.values()) {
+      if (!last || (voice.owner === last.owner ? voice.start >= last.start :
+        voice.since > last.since || voice.since === last.since && voice.owner > last.owner)) last = voice;
+    }
     return last;
   }
 
@@ -209,7 +255,8 @@ export default (api: Surroundings) => {
     else if (!old || !sameValue(old.value, value)) {
       const start = old?.start ?? run?.start ?? (by && starts.get(by)) ?? ++serial;
       if (by && !run && !old) starts.set(by, start);
-      const voice = { spot, value, start, stamp: JSON.stringify([++serial, spot[0]]) };
+      const owner = is(name) ? local?.id ?? "" : "", since = old?.since ?? (local ? api.clocks.position(local.clock) : 0);
+      const voice = { owner, since, spot, value, start, stamp: JSON.stringify([++serial, spot[0]]) };
       if (is(name)) shape(voice);
       voices.set(key, voice);
     }
@@ -581,7 +628,7 @@ export default (api: Surroundings) => {
   }
 
   return {
-    begin, within, finish, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
+    begin, within, finish, subscriptions, broadcasts, receive, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
     released,
     pending: (id: string) => streams.values().some(reader => reader.id === id && reader.stream.pending),
     fault: (id: string) => streams.values().find(reader => reader.spot[0] === id && reader.stream.fault)?.stream.fault,

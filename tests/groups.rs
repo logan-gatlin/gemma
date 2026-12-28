@@ -4,6 +4,7 @@ use crate::{
 };
 use gemma::{
     Endpoint, Engine, Error, Graph, GraphError, Interfaces, LiveGraph, NodeGroup, Role, Shape,
+    Share,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -70,6 +71,7 @@ fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeG
         [members, inputs, outputs].map(|names| names.iter().map(ToString::to_string).collect());
     NodeGroup {
         independent: false,
+        identity: None,
         id: id.into(),
         name: id.into(),
         members,
@@ -463,4 +465,87 @@ fn a_switch_in_a_row_of_its_group_glides_and_comes_to_rest() {
     live.update(&graph).unwrap();
     assert!(moves(&mut live));
     until(|| !moves(&mut live));
+}
+
+#[test]
+fn a_group_runs_on_another_engine_as_if_it_were_here() {
+    let engine = || {
+        let mut engine = engine();
+        for (kind, source) in [
+            (
+                "tone",
+                "export default { outputs: { count: number(), sound: sound() },
+                    execute(_, { count = 0 }) {
+                        performance.now();
+                        const samples = new Float32Array(1600).map((_, i) => count * 800 + (i >> 1) + 1);
+                        return { count: count + 1, sound: { rate: 48000, samples } };
+                    },
+                }",
+            ),
+            (
+                "louder",
+                "export default { inputs: { count: number(), sound: sound() }, outputs: { count: number(), sound: sound() },
+                    execute: ({ count, sound }) => ({ count: count * 10, sound: sound && { rate: sound.rate, samples: sound.samples.map(value => value * 2) } }),
+                }",
+            ),
+            (
+                "ear",
+                "export default { inputs: { sound: sound() }, outputs: { frames: number(), broken: number(), before: number() },
+                    execute({ sound }, { frames = 0, broken = 0, before = 0 }) {
+                        for (let i = 0; i < (sound?.samples.length ?? 0); i += 2) {
+                            const value = sound.samples[i];
+                            if (before && value !== before + 2) broken++;
+                            if (value) frames++;
+                            before = value;
+                        }
+                        return { frames, broken, before };
+                    },
+                }",
+            ),
+        ] {
+            engine.register_at(kind, source, None).unwrap();
+        }
+        engine
+    };
+    let graph = graph(json!({
+        "tone":{"kind":"tone"},
+        "g":{"independent":true,"inputs":{"count":"tone.count","sound":"tone.sound"},"outputs":{"count":"louder.count","sound":"louder.sound"},
+            "nodes":{"louder":{"kind":"louder","inputs":{"count":"in.count","sound":"in.sound"}}}},
+        "relay":{"kind":"relay","inputs":{"value":"g.count"}},
+        "ear":{"kind":"ear","inputs":{"sound":"g.sound"}}
+    }));
+    let own = std::collections::BTreeSet::from(["g".to_owned()]);
+    let (mut here, mut there) = (
+        engine().live(&graph).unwrap(),
+        engine().live(&graph).unwrap(),
+    );
+    assert!(here.share(Share::Without(own.clone()), &graph).unwrap());
+    assert!(there.share(Share::Only(own), &graph).unwrap());
+    there.join(ms(500)).unwrap();
+    let pass = |from: &mut LiveGraph, to: &mut LiveGraph| {
+        let gifts = from.gifts();
+        let items: Vec<_> = gifts.iter().map(|gift| (&*gift.id, gift.heard)).collect();
+        let data: Vec<_> = gifts.iter().map(|gift| &*gift.data).collect();
+        to.arrive(&items, &data).unwrap();
+    };
+    for tick in 0..30 {
+        let at = Duration::from_secs_f64(f64::from(tick) / 60.);
+        here.play_to(at).unwrap();
+        pass(&mut here, &mut there);
+        there.play_to(ms(500) + at).unwrap();
+        pass(&mut there, &mut here);
+    }
+    let ids = ["relay", "louder", "ear"].map(str::to_owned);
+    here.refresh(&ids).unwrap();
+    let count = here.results()["relay"]["value"].as_f64().unwrap();
+    assert!(count >= 270., "{count} {:?}", here.errors());
+    assert_eq!(here.results()["ear"]["broken"], 0);
+    assert!(here.results()["ear"]["frames"].as_f64().unwrap() >= 800. * 20.);
+    assert!(here.results()["louder"]["count"].as_f64().unwrap() >= 270.);
+    here.share(Share::Whole, &graph).unwrap();
+    here.play_to(ms(600)).unwrap();
+    here.play_to(ms(700)).unwrap();
+    assert!(here.gifts().is_empty());
+    here.refresh(&ids).unwrap();
+    assert_eq!(here.results()["louder"]["count"], 310);
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 interface Ears<Said> { readonly signal?: AbortSignal; heard(said: Said): void; ended(error: string, clean: boolean): void }
 const programOf: (file: string) => string[] = Reflect.get(globalThis, Symbol.for("gemma.program"));
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
-const exhausted = "There is not enough free memory for this picture. Close other programs and try again.";
+const exhausted = "There is not enough free memory. Close other programs and try again.";
 
 export const faultOf = (error: string, what: string) => crowded.test(error) ? exhausted : `${what} failed: ${error.split("\n")[0]}`;
 
@@ -52,12 +52,17 @@ export function service<Order extends object, Result>(program: URL, unsupported?
         else for (const request of left) failed(request, error);
       },
     });
-    const own = { send(request: Request) {
+    const own = { cancel() {
+      hired = undefined;
+      for (const request of waits.splice(0)) request.reject("Cancelled");
+      child.kill("SIGKILL");
+    }, send(request: Request) {
       const gpu = request.gpu && cpu !== request.model;
       waits.push({ ...request, gpu });
       child.send({ ...request.order, gpu });
     } };
     return own;
   }
-  return (order: Order, model = "") => new Promise<Result>((resolve, reject) => send({ order, model, gpu: !software(), resolve, reject }));
+  const request = (order: Order, model = "", gpu = !software()) => new Promise<Result>((resolve, reject) => send({ order, model, gpu, resolve, reject }));
+  return Object.assign(request, { cancel: () => hired?.cancel() });
 }

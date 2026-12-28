@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use crate::{
     Config, Connection, Could, Endpoint, FrameRate, Graph, GraphError, Interface, Interfaces, Node,
-    Ports, Shape, Values,
+    Ports, Routes, Shape, Share, Values,
     devices::{News, Said, Watched},
     graph::{Air, Found, InputShapes, Open, Step},
 };
@@ -370,6 +370,7 @@ struct Judged {
 }
 
 struct Resolved {
+    routes: Routes,
     interfaces: Interfaces,
     settled: HashMap<String, Arc<Settled>>,
 }
@@ -391,6 +392,7 @@ pub struct Prepared {
     resolved: Resolved,
     plan: Vec<Arc<PlanStep>>,
     ticks: u32,
+    away: Vec<String>,
 }
 
 impl Prepared {
@@ -647,7 +649,8 @@ impl Engine {
         let mut plan = Vec::with_capacity(graph.nodes.len());
         let mut interfaces = Interfaces::new();
         let mut settled = HashMap::new();
-        for group in graph.schedule()? {
+        let routes = graph.routes()?;
+        for group in graph.schedule(&routes)? {
             let feedback = group.feedback;
             let first = group.steps[0].node.id.clone();
             if let Some(same) = previous.and_then(|last| last.settled.get(&first))
@@ -683,6 +686,7 @@ impl Engine {
             }
         }
         let resolved = Resolved {
+            routes,
             interfaces,
             settled,
         };
@@ -1162,7 +1166,7 @@ impl Engine {
         resolved: Resolved,
         plan: Vec<Arc<PlanStep>>,
     ) -> Result<CompiledGraph<'_>, Error> {
-        self.install("compile", plan, ticks)?;
+        self.install("compile", plan, ticks, vec![])?;
         Ok(CompiledGraph {
             engine: self,
             interfaces: resolved.interfaces,
@@ -1186,9 +1190,11 @@ impl Engine {
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
         let (resolved, plan) = self.resolve_graph(graph, None)?;
         let resolved = resolved.strict()?;
-        self.install("live", plan, graph.ticks)?;
+        self.install("live", plan, graph.ticks, vec![])?;
         Ok(LiveGraph {
             engine: self,
+            share: Share::Whole,
+            gifts: vec![],
             resolved,
             judging: true,
             retuned: false,
@@ -1200,6 +1206,7 @@ impl Engine {
             shows_clock: Arc::default(),
             asks: Arc::default(),
             audio: vec![],
+            retry: vec![],
             inputs: vec![],
             intake: Intake::default(),
             said: vec![],
@@ -1216,8 +1223,9 @@ impl Engine {
         operation: &'static str,
         plan: Vec<Arc<PlanStep>>,
         ticks: impl Into<FrameRate>,
+        away: Vec<String>,
     ) -> Result<(), Error> {
-        let installed = self.runtime.install(operation, plan, ticks.into());
+        let installed = self.runtime.install(operation, plan, ticks.into(), away);
         installed.map_err(Error::Runtime)
     }
 
@@ -1226,8 +1234,17 @@ impl Engine {
     }
 }
 
+pub struct Gift {
+    pub id: String,
+    pub to: Vec<String>,
+    pub heard: bool,
+    pub data: Vec<u8>,
+}
+
 pub struct LiveGraph {
     engine: Engine,
+    share: Share,
+    gifts: Vec<Gift>,
     resolved: Resolved,
     judging: bool,
     retuned: bool,
@@ -1239,6 +1256,7 @@ pub struct LiveGraph {
     shows_clock: Arc<AtomicBool>,
     asks: Arc<Mutex<Asks>>,
     audio: Vec<AudioBlock>,
+    retry: Vec<String>,
     inputs: Vec<String>,
     intake: Intake,
     said: Vec<Said>,
@@ -1282,6 +1300,7 @@ const BLINK: Duration = Duration::from_millis(1);
 
 #[derive(Debug, Deserialize)]
 pub struct AudioBlock {
+    pub pairs: u32,
     pub device: String,
     pub group: String,
     pub start: f64,
@@ -1290,9 +1309,11 @@ pub struct AudioBlock {
     pub samples: Vec<[f32; 2]>,
 }
 
+type DeviceChange = (String, bool, Result<u16, String>);
+
 #[derive(Default)]
 struct Intake {
-    devices: Vec<(String, bool, bool)>,
+    devices: Vec<DeviceChange>,
     parts: Vec<(String, u64, u64)>,
     losses: Vec<(String, String, u64)>,
     blocks: Vec<Vec<u8>>,
@@ -1306,6 +1327,8 @@ struct Advance {
     #[serde(default)]
     audio: Vec<AudioBlock>,
     #[serde(default)]
+    retry: Vec<String>,
+    #[serde(default)]
     inputs: Vec<String>,
     watched: Option<Watched>,
     #[serde(default)]
@@ -1316,6 +1339,8 @@ struct Advance {
     asked: Vec<Load>,
     #[serde(default)]
     said: Vec<Said>,
+    #[serde(default)]
+    gifts: Vec<(String, Vec<String>, bool)>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1650,7 +1675,51 @@ impl LiveGraph {
             resolved,
             plan,
             ticks: graph.ticks,
+            away: self.share.away(graph),
         })
+    }
+
+    pub fn share(&mut self, share: Share, graph: &Graph) -> Result<bool, Error> {
+        if self.share == share {
+            return Ok(false);
+        }
+        self.engine
+            .runtime
+            .part(share.away(graph))
+            .map_err(Error::Runtime)?;
+        self.share = share;
+        self.idle_requests = None;
+        Ok(true)
+    }
+
+    pub fn routes(&self) -> &Routes {
+        &self.resolved.routes
+    }
+
+    pub fn runs(&self, node: &str) -> bool {
+        self.share.runs(self.routes().owner(node))
+    }
+
+    pub fn join(&mut self, time: Duration) -> Result<(), Error> {
+        self.reset()?;
+        let joined = self.engine.request(json!(["join", time.as_secs_f64()]));
+        joined.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn renew(&mut self) -> Result<(), Error> {
+        let renewed = self.engine.request(json!(["renew"]));
+        renewed.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn arrive(&mut self, items: &[(&str, bool)], data: &[&[u8]]) -> Result<(), Error> {
+        let runtime = &mut self.engine.runtime;
+        let arrived = runtime.request_with(&json!(["arrive", items]), data);
+        self.idle_requests = None;
+        arrived.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn gifts(&mut self) -> Vec<Gift> {
+        std::mem::take(&mut self.gifts)
     }
 
     pub fn install(&mut self, prepared: Prepared) -> Result<(), Error> {
@@ -1658,8 +1727,9 @@ impl LiveGraph {
             resolved,
             plan,
             ticks,
+            away,
         } = prepared;
-        self.engine.install("live", plan, ticks)?;
+        self.engine.install("live", plan, ticks, away)?;
         if self.ticks != ticks {
             self.clear_audio();
             self.results.clear();
@@ -1769,13 +1839,17 @@ impl LiveGraph {
         Ok(progress)
     }
 
+    pub fn retry_outputs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.retry)
+    }
+
     pub fn audio(&mut self) -> (Vec<AudioBlock>, Vec<String>) {
         (std::mem::take(&mut self.audio), self.inputs.clone())
     }
 
     pub fn capture(
         &mut self,
-        devices: Vec<(String, bool, bool)>,
+        devices: Vec<DeviceChange>,
         losses: Vec<(String, String, u64)>,
         incoming: impl IntoIterator<Item = (String, u64, u64, Vec<[f32; 2]>)>,
     ) {
@@ -1834,6 +1908,11 @@ impl LiveGraph {
         result.map(drop).map_err(Error::Execution)
     }
 
+    pub fn inventory_for(&mut self, ids: &BTreeSet<String>) -> Result<Inventory, Error> {
+        let kept = self.engine.request(json!(["taken", ids]));
+        decode(kept.map_err(Error::Execution)?)
+    }
+
     pub fn inventory(&mut self) -> Result<Inventory, Error> {
         self.engine.inventory()
     }
@@ -1852,6 +1931,7 @@ impl LiveGraph {
 
     fn clear_audio(&mut self) {
         self.audio.clear();
+        self.retry.clear();
         self.inputs.clear();
         self.intake = Intake::default();
     }
@@ -1870,7 +1950,7 @@ impl LiveGraph {
     }
 
     fn progress(&mut self, result: Response) -> Result<Progress, Error> {
-        let (header, blocks) = match result {
+        let (header, mut blocks) = match result {
             Response::Blocks { json, blocks } => (Response::Json(json), blocks),
             response => (response, vec![]),
         };
@@ -1878,17 +1958,28 @@ impl LiveGraph {
             broadcasts,
             progress,
             audio,
+            retry,
             inputs,
             watched,
             sent,
             taken,
             asked,
             said,
+            gifts,
         } = decode(whole(header)?)?;
-        if audio.len() != blocks.len() {
-            return Err(Error::Runtime("Missing sound blocks".into()));
+        if audio.len() + gifts.len() != blocks.len() {
+            return Err(Error::Runtime("Missing blocks".into()));
         }
+        let data = blocks.split_off(audio.len());
+        let gifts = gifts.into_iter().zip(data);
+        self.gifts.extend(gifts.map(|((id, to, heard), data)| Gift {
+            id,
+            to,
+            heard,
+            data,
+        }));
         self.inputs = inputs;
+        self.retry.extend(retry);
         for (mut block, bytes) in audio.into_iter().zip(blocks) {
             let (pairs, []) = bytes.as_chunks::<8>() else {
                 return Err(Error::Runtime("Incomplete stereo samples".into()));
@@ -1981,6 +2072,7 @@ impl LiveGraph {
         self.performing &= !std::mem::take(&mut self.engine.runtime.restarted);
         self.idle_requests = None;
         self.clear_audio();
+        self.gifts.clear();
         self.results.clear();
         self.errors.clear();
         Ok(())
@@ -2004,7 +2096,7 @@ impl LiveGraph {
         inspect: Option<&Connection>,
         layout: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
-        let draw = self.draw_frame(ids, inspect, layout, true);
+        let draw = self.draw_frame(ids, inspect, layout, true, None);
         move |presenter| draw(presenter)?.try_into()
     }
 
@@ -2015,7 +2107,19 @@ impl LiveGraph {
         layout: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
-        self.draw_frame(ids, inspect, layout, false)
+        self.draw_frame(ids, inspect, layout, false, None)
+    }
+
+    pub fn prepare_changes(
+        &mut self,
+        ids: &[String],
+        inspect: Option<&Connection>,
+        layout: bool,
+        view: crate::PreviewView,
+        ticket: crate::PreviewTicket,
+    ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
+    {
+        self.draw_frame(ids, inspect, layout, false, Some((view, ticket)))
     }
 
     fn draw_frame(
@@ -2024,15 +2128,23 @@ impl LiveGraph {
         inspect: Option<&Connection>,
         layout: bool,
         whole: bool,
+        view: Option<(crate::PreviewView, crate::PreviewTicket)>,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
         let asks = std::mem::take(&mut *self.asks.lock().unwrap());
-        let snapshot = self
-            .engine
-            .runtime
-            .snapshot(ids, inspect, layout, whole, asks);
+        let snapshot =
+            self.engine
+                .runtime
+                .snapshot(ids, inspect, layout, whole, asks, view.as_ref());
         let (shows_clock, asks) = (self.shows_clock.clone(), self.asks.clone());
         move |presenter| {
+            if let Some((view, _)) = view {
+                presenter.motion = view.motion;
+                presenter.windows = view.windows;
+                presenter.held = view.held;
+                presenter.popup = view.popup;
+                presenter.faces = view.faces;
+            }
             let mut frame = snapshot
                 .and_then(|frame| presenter.render(&frame, whole))
                 .map_err(Error::Execution)?;
@@ -2048,7 +2160,7 @@ impl LiveGraph {
     ) -> impl FnOnce(&str) -> Result<([DisplayFrame; 2], bool), Error> + Send + use<> {
         let asks = std::mem::take(&mut *self.asks.lock().unwrap());
         let runtime = &mut self.engine.runtime;
-        let snapshot = runtime.snapshot(ids, None, true, true, asks);
+        let snapshot = runtime.snapshot(ids, None, true, true, asks, None);
         let asks = self.asks.clone();
         move |source| {
             let (mut old, mut new) = snapshot
@@ -2158,7 +2270,7 @@ impl CompiledGraph<'_> {
                 "Choose a shutter from 0 to 360 degrees and 1 to 256 looks".into(),
             ));
         }
-        if degrees > 0 && looks > 1 {
+        if end.is_some() || degrees > 0 && looks > 1 {
             self.engine
                 .request(json!([
                     "shutter",

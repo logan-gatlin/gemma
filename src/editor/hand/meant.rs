@@ -50,7 +50,7 @@ impl Meant {
                 words::list(names, 6).unwrap_or_else(|| "nothing".into())
             };
             lines.push(format!(
-                "it would change {} now, not the {} it was meant for",
+                "it would change {} instead of {}",
                 named(&self.entries),
                 named(&old.entries)
             ));

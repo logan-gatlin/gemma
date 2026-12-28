@@ -1,7 +1,7 @@
 use super::{
     Editor,
     disk::{blank, closed, plain},
-    parcel::Parcel,
+    parcel::{Packing, Parcel},
     projects,
     shoot::{Film, Photo, Shot},
     web::Web,
@@ -12,7 +12,6 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gemma_shared::Stamp;
 use gpui::{Context, EntityId, Window};
 use std::{
-    collections::BTreeSet,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -53,7 +52,7 @@ pub(super) enum Ware {
     Project,
     Picture(Arc<Shot<Photo>>),
     Film(Arc<Shot<Film>>, f64, gemma::Exposure),
-    Program(Arc<Parcel>, BTreeSet<String>),
+    Program(Arc<Parcel>, Packing),
     Page(Arc<Web>),
 }
 
@@ -63,8 +62,8 @@ impl PartialEq for Ware {
             (Self::Project, Self::Project) => true,
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
             (Self::Film(a, t, f), Self::Film(b, s, g)) => Arc::ptr_eq(a, b) && t == s && f == g,
-            (Self::Program(a, left), Self::Program(b, spared)) => {
-                Arc::ptr_eq(a, b) && left == spared
+            (Self::Program(a, first), Self::Program(b, second)) => {
+                Arc::ptr_eq(a, b) && first == second
             }
             (Self::Page(a), Self::Page(b)) => Arc::ptr_eq(a, b),
             _ => false,

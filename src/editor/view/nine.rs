@@ -1,7 +1,7 @@
 use super::{
     art::Art,
     flower::{Form, HUB, Line, Middle, Pose, Stem, toward},
-    menu::{Choice, Choices, Item, printed},
+    menu::{Choice, Choices, Item, Page, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
         VIOLET, YELLOW,
@@ -163,6 +163,15 @@ pub(super) fn step(form: &Form, from: Option<usize>, key: &str) -> Option<usize>
     let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
     near.map(|(_, at)| at)
         .or(Some(from).filter(|at| *at != HUB))
+}
+
+pub(super) fn clockwise(choices: &mut [Choice]) {
+    let count = choices.len();
+    for (i, choice) in choices.iter_mut().enumerate() {
+        let seat = flower::AROUND[(6 + (i * 8 + count / 2) / count) % 8];
+        choice.seat = Some(seat);
+        choice.color = COLORS[seat];
+    }
 }
 
 pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
@@ -576,6 +585,9 @@ impl Editor {
             _ => return,
         };
         let heart = Heart::of(choice);
+        if next.0 == Page::Machines {
+            self.worker.fleet.seek();
+        }
         if let Some(choices) = self.choices_mut() {
             choices.lead(seat, heart, next, at);
             choices.mark = None;

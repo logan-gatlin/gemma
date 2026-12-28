@@ -255,8 +255,13 @@ impl Editor {
         } else {
             header.when(!filmed, |s| s.child(instruments::grip(scale)))
         };
+        let far = self.worker.fleet.home(&group.id);
+        let broken = far.is_some_and(|home| home.trouble.is_some());
+        let trouble = self.trouble(&group.id, &issues);
         let lines = [
-            self.trouble(&group.id, &issues).map(Rim::Of),
+            trouble
+                .or_else(|| broken.then(|| rgb(RED).into()))
+                .map(Rim::Of),
             self.chosen(data).then_some(Rim::Chosen),
         ];
         self.shell(data.layout, cx)
@@ -443,7 +448,7 @@ impl Editor {
             graph
                 .group(id)
                 .filter(|group| group.independent)
-                .map(|_| super::art::picture(super::art::Art::Clock, 17.))
+                .map(|_| super::art::picture(self.beside(id), 17.))
         };
         let slash = || div().flex_none().text_color(rgb(FADED)).child("/");
         let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(

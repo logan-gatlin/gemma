@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub type DeviceChange = (String, bool, Result<u16, String>);
+
 pub struct Block {
+    pub pairs: u32,
     pub device: String,
     pub group: String,
     pub start: Instant,
@@ -17,6 +20,12 @@ pub struct Block {
     pub period: Duration,
     pub speed: f64,
     pub samples: Vec<Sample>,
+}
+
+impl Block {
+    pub fn frames(&self) -> usize {
+        self.samples.len() / self.pairs.count_ones() as usize
+    }
 }
 
 pub struct Capture {
@@ -31,7 +40,7 @@ struct Admissions {
     pace: Option<(f64, Duration)>,
     resumed: bool,
     starts: BTreeMap<String, Starts>,
-    devices: BTreeMap<String, bool>,
+    devices: BTreeMap<String, Result<u16, String>>,
     queued: BTreeMap<String, usize>,
     lost: BTreeMap<(String, String), u64>,
 }
@@ -100,8 +109,8 @@ impl Client {
         }
     }
 
-    pub fn tell(&self, device: &str, available: bool) {
-        if !available {
+    pub fn tell(&self, device: &str, available: Result<u16, String>) {
+        if available.is_err() {
             self.reset(device);
         }
         self.state().devices.insert(device.to_owned(), available);
@@ -162,16 +171,30 @@ impl Audio {
         }
     }
 
-    pub fn send(&mut self, block: Block) {
+    fn client(&mut self) -> &Arc<Client> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        if !(0.25..=4.).contains(&block.speed) || block.end < block.start {
+        self.output
+            .get_or_insert_with(|| Arc::new(Client::new(NEXT.fetch_add(1, Relaxed), self.resumed)))
+    }
+
+    pub fn retry(&mut self, device: String) {
+        output::retry(self.client().clone(), device);
+    }
+
+    pub fn send(&mut self, block: Block) {
+        if !(0.25..=4.).contains(&block.speed)
+            || block.end < block.start
+            || block.pairs == 0
+            || !block
+                .samples
+                .len()
+                .is_multiple_of(block.pairs.count_ones() as usize)
+        {
             return;
         }
-        let client = self
-            .output
-            .get_or_insert_with(|| Arc::new(Client::new(NEXT.fetch_add(1, Relaxed), self.resumed)));
+        let client = self.client();
         if !client.reserve(&block) {
-            let frames = block.samples.len() as u64;
+            let frames = block.frames() as u64;
             client.lost(&block.device, &block.group, frames);
             profiler::count("sound: overflow frames", frames);
             return;
@@ -205,7 +228,7 @@ impl Audio {
             .collect()
     }
 
-    pub fn devices(&mut self) -> Vec<(String, bool, bool)> {
+    pub fn devices(&mut self) -> Vec<DeviceChange> {
         let mut changes = vec![];
         if let Some(client) = &self.output {
             changes.extend(
@@ -216,7 +239,15 @@ impl Audio {
         }
         for (name, input) in &mut self.inputs {
             if let Some(ok) = input.changed() {
-                changes.push((name.clone(), true, ok));
+                changes.push((
+                    name.clone(),
+                    true,
+                    if ok {
+                        Ok(2)
+                    } else {
+                        Err("This sound input is unavailable".into())
+                    },
+                ));
             }
         }
         changes

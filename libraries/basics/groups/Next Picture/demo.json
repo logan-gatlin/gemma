@@ -14,12 +14,16 @@
     "next": {
       "name": "Next Picture",
       "inputs": { "Pictures": "list.value", "Trigger": "press.result" },
-      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "outputs": { "Picture": "pick.item", "Index": "index.result" },
       "nodes": {
         "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "in.Trigger" } },
-        "many": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
-        "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "many.value" } },
-        "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "round.result" } }
+        "gaps": { "kind": "@gemma/math#equals", "inputs": { "a": "in.Pictures" } },
+        "slots": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "gaps.result" } },
+        "length": { "kind": "@gemma/math#math", "settings": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
+        "round": { "kind": "@gemma/math#math", "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "length.result" } },
+        "scene": { "kind": "@gemma/basics#item", "inputs": { "list": "slots.soFar", "index": "round.result" } },
+        "index": { "kind": "@gemma/math#math", "settings": { "op": "Subtract", "b": 1 }, "inputs": { "a": "scene.item" } },
+        "pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Pictures", "index": "index.result" } }
       }
     },
     "press": { "kind": "@gemma/math#compare", "settings": { "op": "<", "b": 0.15 }, "inputs": { "a": "tempo.beatPhase" } },

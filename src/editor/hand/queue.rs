@@ -7,7 +7,7 @@ use super::{
 use crate::mcp::Answer;
 use gemma::words;
 use gpui::EntityId;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
 const KEPT: usize = 50;
 
@@ -55,12 +55,17 @@ impl Step {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Owner {
+    pub guest: usize,
+    pub desk: EntityId,
+}
+
 #[derive(Clone, Debug)]
 pub struct Batch {
     pub id: String,
-    pub guest: usize,
+    pub owner: Owner,
     pub task: String,
-    pub desk: EntityId,
     pub steps: Vec<Step>,
     pub done: Vec<String>,
     pub count: usize,
@@ -117,14 +122,20 @@ fn said(text: String) -> Answer {
 }
 
 impl Queue {
-    pub fn of(&self, guest: usize) -> impl Iterator<Item = &Batch> {
+    pub fn all(&self, guest: usize) -> impl Iterator<Item = &Batch> {
         self.batches
             .iter()
-            .filter(move |batch| batch.guest == guest)
+            .filter(move |batch| batch.owner.guest == guest)
     }
 
-    pub fn steps(&self, guest: usize) -> impl Iterator<Item = &Step> {
-        self.of(guest).flat_map(|batch| &batch.steps)
+    pub fn of(&self, owner: Owner) -> impl Iterator<Item = &Batch> {
+        self.batches
+            .iter()
+            .filter(move |batch| batch.owner == owner)
+    }
+
+    pub fn steps(&self, owner: Owner) -> impl Iterator<Item = &Step> {
+        self.of(owner).flat_map(|batch| &batch.steps)
     }
 
     pub fn seat(&self, step: &str) -> Option<(usize, usize)> {
@@ -135,8 +146,8 @@ impl Queue {
         })
     }
 
-    pub fn next(&self, guest: usize) -> Option<&Step> {
-        self.steps(guest).next()
+    pub fn next(&self, owner: Owner) -> Option<&Step> {
+        self.steps(owner).next()
     }
 
     pub fn step_mut(&mut self, step: &str) -> Option<&mut Step> {
@@ -144,37 +155,25 @@ impl Queue {
         Some(&mut self.batches[batch].steps[at])
     }
 
-    fn own(&mut self, guest: usize) -> impl Iterator<Item = &mut Step> {
+    fn own(&mut self, owner: Owner) -> impl Iterator<Item = &mut Step> {
         let own = self.batches.iter_mut();
-        let own = own.filter(move |batch| batch.guest == guest);
+        let own = own.filter(move |batch| batch.owner == owner);
         own.flat_map(|batch| &mut batch.steps)
     }
 
-    pub fn alias(&self, guest: usize, name: &str) -> Option<String> {
-        let mut new = self.steps(guest).filter_map(|step| coming(&step.deed));
+    pub fn alias(&self, owner: Owner, name: &str) -> Option<String> {
+        let mut new = self.steps(owner).filter_map(|step| coming(&step.deed));
         let own = new.find(|own| own.id.is_none() && own.name == name)?;
         Some(own.alias?.to_owned())
     }
 
-    pub fn arrive(&mut self, guest: usize, name: &str, id: &str) {
-        self.own(guest).for_each(|step| step.deed.arrive(name, id));
+    pub fn arrive(&mut self, owner: Owner, name: &str, id: &str) {
+        self.own(owner).for_each(|step| step.deed.arrive(name, id));
     }
 
-    pub fn renew(&mut self, desk: EntityId, names: &Names) {
-        let own = self.batches.iter_mut().filter(|batch| batch.desk == desk);
-        let mut guests = BTreeSet::new();
-        for batch in own {
-            guests.insert(batch.guest);
-            let steps = batch.steps.iter_mut();
-            steps.for_each(|step| step.deed.renew(names));
-        }
-        for guest in guests {
-            self.free_names(guest, names);
-        }
-    }
-
-    fn free_names(&mut self, guest: usize, names: &Names) {
-        let steps = self.own(guest).filter(|step| step.proof.is_none());
+    pub fn renew(&mut self, owner: Owner, names: &Names) {
+        self.own(owner).for_each(|step| step.deed.renew(names));
+        let steps = self.own(owner).filter(|step| step.proof.is_none());
         let made = steps.filter_map(|step| {
             let (base, name) = step.deed.makes()?;
             Some((base.to_owned(), name.clone()))
@@ -184,7 +183,7 @@ impl Queue {
         for (base, old) in made.iter().filter(|(_, name)| names.find(name).is_some()) {
             let others: Vec<_> = taken.iter().map(String::as_str).collect();
             let new = names.free(base, &others);
-            for step in self.own(guest) {
+            for step in self.own(owner) {
                 step.deed.rename(old, &new);
                 if let Some((_, name)) = step.deed.makes().filter(|(_, name)| *name == old) {
                     name.clone_from(&new);
@@ -200,17 +199,17 @@ impl Queue {
         }
     }
 
-    pub fn passed(&self, guest: usize) -> bool {
-        self.steps(guest).any(|step| step.proof.is_some())
+    pub fn passed(&self, owner: Owner) -> bool {
+        self.steps(owner).any(|step| step.proof.is_some())
     }
 
-    pub fn agree(&mut self, guest: usize) -> bool {
-        self.own(guest).for_each(Step::agree);
-        self.fits(guest)
+    pub fn agree(&mut self, owner: Owner) -> bool {
+        self.own(owner).for_each(Step::agree);
+        self.fits(owner)
     }
 
-    pub fn fits(&self, guest: usize) -> bool {
-        self.steps(guest).all(Step::fits)
+    pub fn fits(&self, owner: Owner) -> bool {
+        self.steps(owner).all(Step::fits)
     }
 
     pub fn land(&mut self, step: &str, told: String) {
@@ -253,7 +252,7 @@ impl Queue {
     }
 
     pub fn leave(&mut self, guest: usize) {
-        let own: Vec<_> = self.of(guest).map(|batch| batch.id.clone()).collect();
+        let own: Vec<_> = self.all(guest).map(|batch| batch.id.clone()).collect();
         for batch in own {
             let steps = self.batches.iter_mut().find(|own| own.id == batch);
             let steps = steps.into_iter().flat_map(|own| &mut own.steps);
@@ -282,7 +281,7 @@ impl Queue {
     fn end(&mut self, batch: &Batch, answer: Answer) {
         self.ended.push_back(Ended {
             batch: batch.id.clone(),
-            guest: batch.guest,
+            guest: batch.owner.guest,
             answer,
             told: false,
         });
@@ -323,7 +322,7 @@ impl Queue {
 
     pub fn begun(&self, guest: usize) -> Vec<String> {
         let parts = |batch: &Batch| batch.steps.iter().any(|step| !step.parts.is_empty());
-        let begun = self.of(guest);
+        let begun = self.all(guest);
         let begun = begun.filter(|batch| !batch.done.is_empty() || parts(batch));
         begun
             .map(|batch| format!("Played of {} so far:\n{}", batch.id, batch.landed()))
@@ -340,12 +339,17 @@ impl Queue {
         ))
     }
 
-    pub fn show(&mut self, guest: usize) -> String {
-        self.own(guest)
+    pub fn show(&mut self, owner: Owner) -> String {
+        self.own(owner)
             .for_each(|step| step.seen.clone_from(&step.now));
         let mut text = String::new();
-        for batch in self.of(guest) {
-            text += &format!("{} to {}:\n", batch.id, batch.task);
+        for batch in self.all(owner.guest) {
+            let elsewhere = if batch.owner == owner {
+                ""
+            } else {
+                " (another project)"
+            };
+            text += &format!("{} to {}{elsewhere}:\n", batch.id, batch.task);
             for step in &batch.steps {
                 text += &format!("  {} {}", step.id, step.deed.line());
                 if !step.parts.is_empty() {
@@ -368,7 +372,11 @@ impl Queue {
     }
 
     pub fn size(&self, guest: usize) -> String {
-        match self.steps(guest).count() {
+        match self
+            .all(guest)
+            .map(|batch| batch.steps.len())
+            .sum::<usize>()
+        {
             0 => "Your queue is empty.".into(),
             1 => "1 step of yours is queued.".into(),
             count => format!("{} of yours are queued.", words::count(count, "step")),
@@ -388,14 +396,20 @@ mod tests {
     };
     use crate::editor::history::Way;
 
+    fn owner(guest: usize) -> Owner {
+        Owner {
+            guest,
+            desk: EntityId::from(1),
+        }
+    }
+
     fn queue(batches: &[(usize, &[Deed])]) -> Queue {
         let mut queue = Queue::default();
-        for (guest, deeds) in batches {
+        for (index, (guest, deeds)) in batches.iter().enumerate() {
             let mut batch = Batch {
-                id: format!("q{guest}"),
-                guest: *guest,
+                id: format!("q{}", index + 1),
+                owner: owner(*guest),
                 task: "count".into(),
-                desk: EntityId::from(1),
                 steps: vec![],
                 done: vec![],
                 count: 0,
@@ -426,7 +440,7 @@ mod tests {
         let set = Deed::Set { what, to: 5.into() };
         let both = [place, set];
         let mut queue = queue(&[(1, &both), (2, &both)]);
-        queue.arrive(1, "Number", "a");
+        queue.arrive(owner(1), "Number", "a");
         let mut meant = queue.batches.iter().map(|own| own.steps[1].deed.clone());
         assert_eq!(meant.next().unwrap().ids(), ["a"]);
         assert!(meant.next().unwrap().ids().is_empty());
@@ -447,16 +461,35 @@ mod tests {
             step.weigh(there(value), None, false);
         };
         weigh(&mut queue, "0");
-        assert!(queue.agree(1));
+        assert!(queue.agree(owner(1)));
         weigh(&mut queue, "7");
-        assert!(!queue.agree(1));
-        assert!(queue.show(1).contains("Number.Value is 7, it was 0"));
+        assert!(!queue.agree(owner(1)));
+        assert!(queue.show(owner(1)).contains("Number.Value is 7, it was 0"));
         weigh(&mut queue, "7");
-        assert!(!queue.fits(1));
+        assert!(!queue.fits(owner(1)));
         weigh(&mut queue, "8");
-        assert!(!queue.agree(1));
-        queue.show(1);
-        assert!(queue.agree(1));
+        assert!(!queue.agree(owner(1)));
+        queue.show(owner(1));
+        assert!(queue.agree(owner(1)));
+    }
+
+    #[test]
+    fn the_same_name_can_wait_in_two_projects() {
+        let card = Whom {
+            name: "Number".into(),
+            id: None,
+        };
+        let deed = Deed::Point {
+            at: Spot { card, part: None },
+            say: None,
+        };
+        let steps = [deed];
+        let mut queue = queue(&[(1, &steps), (1, &steps)]);
+        queue.batches[1].owner.desk = EntityId::from(2);
+        queue.batches[1].steps[0].trouble = Some("gone".into());
+        queue.arrive(owner(1), "Number", "a");
+        assert!(queue.batches[1].steps[0].deed.ids().is_empty());
+        assert!(queue.fits(owner(1)));
     }
 
     #[test]
@@ -475,18 +508,18 @@ mod tests {
         step.parts.push("Undone: add.".into());
         step.travelled(2);
         step.weigh(there(&[1]), None, false);
-        assert!(queue.fits(1));
+        assert!(queue.fits(owner(1)));
         queue
             .step_mut("q1.1")
             .unwrap()
             .weigh(there(&[3]), None, false);
-        assert!(!queue.fits(1));
+        assert!(!queue.fits(owner(1)));
 
         queue.pass("q1.2", Sign::Joined);
         queue.recall("q1");
-        assert_eq!(queue.steps(1).count(), 1);
-        assert!(queue.passed(1));
-        let undo = queue.next(1).unwrap().deed.clone();
+        assert_eq!(queue.steps(owner(1)).count(), 1);
+        assert!(queue.passed(owner(1)));
+        let undo = queue.next(owner(1)).unwrap().deed.clone();
         queue.batches[0].add(1, undo);
         assert_eq!(queue.batches[0].steps[1].id, "q1.3");
         queue.land("q1.2", "Done.".into());

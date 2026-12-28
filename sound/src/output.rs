@@ -1,7 +1,7 @@
 use super::{
     Block, RATE, Sample,
     audio::Client,
-    devices::{Roster, ends, output, plans},
+    devices::{Roster, ends, output, output_plans},
     fit::Fit,
     queue::{Clock, Queue, Sink},
 };
@@ -39,6 +39,7 @@ const BLOCK: usize = 128;
 
 enum Order {
     Sound(Arc<Client>, Block),
+    Retry(Arc<Client>, String),
     Stop(u64),
     Click(Arc<[Sample]>),
     End(Sender<()>),
@@ -54,6 +55,10 @@ static HOUSE: LazyLock<Sender<Order>> = LazyLock::new(|| {
 
 pub fn send(client: Arc<Client>, block: Block) {
     let _ = HOUSE.send(Order::Sound(client, block));
+}
+
+pub fn retry(client: Arc<Client>, device: String) {
+    let _ = HOUSE.send(Order::Retry(client, device));
 }
 
 pub fn stop(id: u64) {
@@ -200,20 +205,24 @@ impl Speaker {
         self.pulse.asked.fetch_max(frames as u32, Relaxed);
         let reset = self.pulse.note(at, end, self.rate);
         self.sink.observe(frames, if reset { end } else { 0 });
-        let mut block = [[0.; 2]; BLOCK];
+        let width = (channels / 2).clamp(1, 32);
+        let mut block = [[0.; 2]; BLOCK * 32];
         for part in out.chunks_mut(BLOCK * channels) {
-            let block = &mut block[..part.len() / channels];
+            let n = part.len() / channels;
+            let block = &mut block[..n * width];
             block.fill([0.; 2]);
-            self.sink.mix(from, block);
-            from += block.len() as u64;
-            for (frame, [left, right]) in part.chunks_exact_mut(channels).zip(block) {
-                let sides = if channels == 1 {
-                    [0.5 * (*left + *right), 0.]
-                } else {
-                    [*left, *right]
-                };
+            self.sink.mix(from, block, width);
+            from += n as u64;
+            for (frame, pairs) in part
+                .chunks_exact_mut(channels)
+                .zip(block.chunks_exact_mut(width))
+            {
+                if channels == 1 {
+                    pairs[0][0] = 0.5 * (pairs[0][0] + pairs[0][1]);
+                }
                 for (i, sample) in frame.iter_mut().enumerate() {
-                    let value = sides
+                    let value = pairs
+                        .as_flattened()
                         .get(i)
                         .filter(|v| v.is_finite())
                         .map_or(0., |s| s.clamp(-1., 1.));
@@ -231,17 +240,9 @@ impl Speaker {
 fn build<T: SizedSample + FromSample<f32>>(
     device: &Device,
     config: StreamConfig,
-    sink: Sink,
-    pulse: &Arc<Pulse>,
+    mut speaker: Speaker,
 ) -> Result<Stream, Error> {
-    let mut speaker = Speaker {
-        sink,
-        pulse: pulse.clone(),
-        fit: Fit::default(),
-        channels: usize::from(config.channels),
-        rate: config.sample_rate,
-    };
-    let faults = pulse.clone();
+    let faults = speaker.pulse.clone();
     let play = move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
         speaker.fill(Instant::now(), out);
     };
@@ -277,28 +278,18 @@ impl Pending {
                 super::queue::RESERVE + super::tempo::delay(self.block.speed) / f64::from(RATE),
             )
     }
-    fn place(&self, queue: &mut Queue, pulse: &Pulse, rate: u32) {
+    fn place(&self, queue: &mut Queue, clock: Clock) {
         let client = &self.client;
         if client.stopped.load(Relaxed) {
             return;
         }
-        let clock = Clock {
-            submitted: pulse.submitted.load(Acquire),
-            start: pulse.frame(self.block.start, rate),
-            burst: pulse.asked.load(Relaxed),
-        };
         queue
             .clients
             .entry(client.id)
             .or_insert_with(|| client.clone());
-        let Block {
-            device,
-            group,
-            samples,
-            ..
-        } = &self.block;
+        let Block { device, group, .. } = &self.block;
         if !queue.send(client.id, &client.stopped, &self.block, clock) {
-            client.lost(device, group, samples.len() as u64);
+            client.lost(device, group, self.block.frames() as u64);
         }
     }
 }
@@ -306,6 +297,7 @@ impl Pending {
 #[derive(Default)]
 struct Waiting {
     pending: Vec<Pending>,
+    clock: Option<(Instant, Clock)>,
     ready: bool,
     expires: Option<Instant>,
 }
@@ -342,12 +334,77 @@ impl Waiting {
             self.ready = true;
         }
         for pending in self.pending.drain(..).chain(next) {
-            pending.place(queue, pulse, rate);
+            let at = pending.block.start;
+            let clock = match self.clock {
+                Some((start, clock)) if start == at => clock,
+                _ => Clock {
+                    submitted: pulse.submitted.load(Acquire),
+                    start: pulse.frame(at, rate),
+                    burst: pulse.asked.load(Relaxed),
+                },
+            };
+            self.clock = Some((at, clock));
+            pending.place(queue, clock);
         }
     }
 }
 
+enum Playback {
+    Native {
+        _stream: Stream,
+    },
+    #[cfg(target_os = "linux")]
+    Pulse {
+        _stream: pulseaudio::PlaybackStream,
+    },
+}
+
+#[cfg(target_os = "linux")]
+mod pulse;
+
+#[cfg(target_os = "linux")]
+static DIRECT: std::sync::Mutex<BTreeMap<String, u16>> = std::sync::Mutex::new(BTreeMap::new());
+
+#[cfg(target_os = "linux")]
+pub fn in_use(endpoint: &str) -> Option<u16> {
+    DIRECT.lock().ok()?.get(endpoint).copied()
+}
+
+impl Playback {
+    fn start(
+        device: &Device,
+        format: SampleFormat,
+        config: StreamConfig,
+        speaker: Speaker,
+        pinned: bool,
+    ) -> Result<Self, Error> {
+        #[cfg(target_os = "linux")]
+        if (pinned || config.channels > 2)
+            && let Ok(id) = device.id()
+            && id.host() == cpal::HostId::PulseAudio
+            && let cpal::BufferSize::Fixed(block) = config.buffer_size
+        {
+            return pulse::start(id.id(), speaker, block)
+                .ok_or_else(|| ErrorKind::UnsupportedConfig.into());
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = pinned;
+        let stream = match format {
+            SampleFormat::I16 => build::<i16>(device, config, speaker),
+            SampleFormat::I24 => build::<cpal::I24>(device, config, speaker),
+            SampleFormat::I32 => build::<i32>(device, config, speaker),
+            SampleFormat::U16 => build::<u16>(device, config, speaker),
+            SampleFormat::F32 => build::<f32>(device, config, speaker),
+            SampleFormat::F64 => build::<f64>(device, config, speaker),
+            _ => return Err(ErrorKind::UnsupportedConfig.into()),
+        };
+        Ok(Self::Native { _stream: stream? })
+    }
+}
+
 struct Stage {
+    channels: u16,
+    advertised: u16,
     waiting: Waiting,
     id: Option<DeviceId>,
     queue: Queue,
@@ -355,37 +412,64 @@ struct Stage {
     rate: u32,
     block: u32,
     used: Instant,
-    stream: Stream,
+    stream: Playback,
 }
 
 impl Stage {
-    fn open(name: &str, device: Device, block: Option<u32>) -> Option<Self> {
+    fn open(name: &str, device: Device, block: Option<u32>) -> Result<Self, String> {
         let quick = name.is_empty() || !cfg!(target_os = "linux");
         let usual = || if quick && hurries() { QUICK } else { CALM };
         let block = block.unwrap_or_else(usual);
-        plans(device.default_output_config(), block)
-            .into_iter()
-            .find_map(|(format, config)| {
-                let rate = config.sample_rate;
-                let (queue, sink) = Queue::new(rate);
-                let pulse = Arc::new(Pulse::new());
-                let stream = match format {
-                    SampleFormat::I16 => build::<i16>(&device, config, sink, &pulse),
-                    SampleFormat::I32 => build::<i32>(&device, config, sink, &pulse),
-                    SampleFormat::U16 => build::<u16>(&device, config, sink, &pulse),
-                    _ => build::<f32>(&device, config, sink, &pulse),
+        let id = device.id().ok();
+        #[cfg(target_os = "linux")]
+        let device = super::devices::playback(name, device);
+        let plans = output_plans(&device, block).map_err(|e| e.to_string())?;
+        let mut issue = "This sound output offered no usable sample rate".to_owned();
+        if let Some((_, plan)) = plans.candidates.first() {
+            issue = format!(
+                "Could not open {} outputs at {} Hz",
+                plan.channels, plan.sample_rate
+            );
+        }
+        for (format, config) in plans.candidates {
+            let rate = config.sample_rate;
+            let channels = config.channels;
+            let (queue, sink) = Queue::new(rate, channels);
+            let pulse = Arc::new(Pulse::new());
+            let speaker = Speaker {
+                sink,
+                pulse: pulse.clone(),
+                fit: Fit::default(),
+                channels: usize::from(channels),
+                rate,
+            };
+            let stream =
+                match Playback::start(&device, format, config, speaker, name.contains('\0')) {
+                    Ok(stream) => stream,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            ErrorKind::DeviceBusy | ErrorKind::PermissionDenied
+                        ) =>
+                    {
+                        return Err(e.to_string());
+                    }
+                    Err(_) => continue,
                 };
-                Some(Self {
-                    id: device.id().ok(),
-                    waiting: Waiting::default(),
-                    queue,
-                    pulse,
-                    rate,
-                    block,
-                    used: Instant::now(),
-                    stream: stream.ok()?,
-                })
-            })
+            return Ok(Self {
+                advertised: plans.channels,
+                id,
+                channels,
+                waiting: Waiting::default(),
+                queue,
+                pulse,
+                rate,
+                block,
+                used: Instant::now(),
+                stream,
+            });
+        }
+        Err(issue)
     }
 
     fn hush(&mut self) -> Duration {
@@ -396,23 +480,26 @@ impl Stage {
 
 struct Listener {
     client: Arc<Client>,
-    status: Option<bool>,
+    used: Instant,
+    status: Option<Result<u16, String>>,
 }
 
 impl Listener {
-    fn tell(&mut self, device: &str, ok: bool) {
-        if self.status != Some(ok) {
-            self.client.tell(device, ok);
-            self.status = Some(ok);
+    fn tell(&mut self, device: &str, status: Result<u16, String>) {
+        if self.status.as_ref() != Some(&status) {
+            self.client.tell(device, status.clone());
+            self.status = Some(status);
         }
     }
 }
 
+const MISSING: &str = "This sound output is unavailable";
+
 struct House {
     listeners: BTreeMap<(u64, String), Listener>,
     stages: BTreeMap<String, Stage>,
-    aliases: BTreeMap<String, String>,
-    retry: BTreeMap<String, Instant>,
+    aliases: BTreeMap<String, (String, Instant)>,
+    retry: BTreeMap<String, (Instant, String)>,
     blocks: BTreeMap<String, u32>,
     roster: Option<Roster>,
     playing: Option<File>,
@@ -467,91 +554,119 @@ impl House {
         }
     }
 
-    fn route<'a>(&'a self, name: &'a str) -> &'a str {
-        self.aliases.get(name).map_or(name, String::as_str)
-    }
-
     fn raise(&mut self, device: &str) {
         let now = Instant::now();
-        if self.stages.contains_key(self.route(device))
-            || self.retry.get(device).is_some_and(|at| now < *at)
+        if self.aliases.contains_key(device)
+            || self.retry.get(device).is_some_and(|(at, _)| now < *at)
         {
             return;
         }
-        let block = self.blocks.get(device).copied();
         let actual = output(device);
-        if let Some(id) = actual.as_ref().and_then(|d| d.id().ok())
-            && let Some((name, _)) = self
-                .stages
-                .iter()
-                .find(|(_, stage)| stage.id.as_ref() == Some(&id))
-        {
-            self.aliases.insert(device.to_owned(), name.clone());
-            self.retry.remove(device);
-            return;
+        let key = actual
+            .as_ref()
+            .and_then(|d| d.id().ok())
+            .map_or_else(|| format!("\0{device}"), |id| id.to_string());
+        if !self.stages.contains_key(&key) {
+            let block = self.blocks.get(&key).copied();
+            let stage = match actual
+                .ok_or_else(|| MISSING.to_owned())
+                .and_then(|d| Stage::open(device, d, block))
+            {
+                Ok(stage) => stage,
+                Err(issue) => {
+                    let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
+                    self.retry.insert(device.to_owned(), (now + wait, issue));
+                    return;
+                }
+            };
+            self.roster.get_or_insert_default();
+            self.stages.insert(key.clone(), stage);
         }
-        let Some(stage) = actual.and_then(|d| Stage::open(device, d, block)) else {
-            let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
-            self.retry.insert(device.to_owned(), now + wait);
-            return;
-        };
-        self.roster.get_or_insert_default();
         self.retry.remove(device);
-        self.stages.insert(device.to_owned(), stage);
+        #[cfg(target_os = "linux")]
+        if let Some((_, endpoint)) = device.split_once('\0')
+            && endpoint.starts_with("hw:CARD=")
+            && let Ok(mut used) = DIRECT.lock()
+        {
+            used.insert(endpoint.to_owned(), self.stages[&key].channels);
+        }
+        self.aliases.insert(device.to_owned(), (key, now));
     }
 
-    fn lower(&mut self, device: &str) {
-        if let Some(mut stage) = self.stages.remove(device) {
+    fn detach(&mut self, name: &str) {
+        let Some((key, _)) = self.aliases.remove(name) else {
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        if let Some((_, endpoint)) = name.split_once('\0')
+            && let Ok(mut used) = DIRECT.lock()
+        {
+            used.remove(endpoint);
+        }
+        if self.aliases.values().any(|(other, _)| other == &key) {
+            let stage = self.stages.get_mut(&key).unwrap();
+            stage.queue.forget(name);
+            stage.waiting.pending.retain(|p| p.block.device != name);
+        } else if let Some(mut stage) = self.stages.remove(&key) {
             drop(stage.stream);
             stage.queue.disconnect();
             for p in stage.waiting.pending {
                 p.block.spent(&p.client);
             }
         }
-        for ((_, name), listener) in &mut self.listeners {
-            if name == device || self.aliases.get(name).is_some_and(|key| key == device) {
-                self.retry.insert(name.clone(), Instant::now() + RETRY);
-                listener.tell(name, false);
+        for ((_, device), listener) in &mut self.listeners {
+            if device == name {
+                self.retry
+                    .insert(name.to_owned(), (Instant::now() + RETRY, MISSING.into()));
+                listener.tell(name, Err(MISSING.into()));
             }
         }
-        self.aliases.retain(|_, key| key != device);
+    }
+
+    fn request(&mut self, client: &Arc<Client>, name: &str) -> Option<&mut Stage> {
+        if client.stopped.load(Relaxed) {
+            return None;
+        }
+        self.raise(name);
+        let now = Instant::now();
+        let listener = self
+            .listeners
+            .entry((client.id, name.to_owned()))
+            .or_insert_with(|| Listener {
+                client: client.clone(),
+                used: now,
+                status: None,
+            });
+        listener.used = now;
+        if let Some((key, _)) = self.aliases.get(name) {
+            let stage = self.stages.get_mut(key).unwrap();
+            stage.used = now;
+            listener.tell(name, Ok(stage.channels));
+            Some(stage)
+        } else {
+            listener.tell(name, Err(self.retry[name].1.clone()));
+            None
+        }
     }
 
     fn take(&mut self, order: Order) {
         match order {
+            Order::Retry(client, device) => {
+                self.request(&client, &device);
+            }
             Order::Sound(client, block) => {
-                let pending = Pending {
-                    client: client.clone(),
-                    block,
-                };
-                if client.stopped.load(Relaxed) {
-                    return;
-                }
-                let device = pending.block.device.clone();
-                let name = &device;
-                self.raise(name);
-                let listener = self
-                    .listeners
-                    .entry((client.id, name.clone()))
-                    .or_insert_with(|| Listener {
-                        client: client.clone(),
-                        status: None,
-                    });
-                let destination = self.aliases.get(name).unwrap_or(name);
-                let stage = self.stages.get_mut(destination);
-                let ready = stage.is_some();
-                if let Some(stage) = stage {
-                    stage.used = Instant::now();
+                let pending = Pending { client, block };
+                let device = &pending.block.device;
+                if let Some(stage) = self.request(&pending.client, device) {
+                    if stage.channels == 1 && device.contains('\0') {
+                        return;
+                    }
                     stage
                         .waiting
                         .place(&mut stage.queue, &stage.pulse, stage.rate, Some(pending));
                 } else {
-                    pending.block.spent(&client);
-                    self.retry
-                        .entry(name.clone())
-                        .or_insert_with(|| Instant::now() + RETRY);
+                    pending.block.spent(&pending.client);
                 }
-                listener.tell(name, ready);
             }
             Order::Stop(id) => {
                 self.listeners.retain(|(owner, _), _| id != *owner);
@@ -571,14 +686,22 @@ impl House {
                 let rests = self.stages.values_mut().map(Stage::hush);
                 thread::sleep(rests.max().unwrap_or_default().min(ENDING));
                 self.stages.clear();
+                #[cfg(target_os = "linux")]
+                if let Ok(mut used) = DIRECT.lock() {
+                    used.clear();
+                }
                 self.aliases.clear();
+                self.retry.clear();
                 self.roster = None;
                 let _ = done.send(());
             }
             Order::Click(sound) => {
                 self.raise("");
-                let destination = self.aliases.get("").map_or("", String::as_str);
-                if let Some(stage) = self.stages.get_mut(destination) {
+                if let Some(stage) = self
+                    .aliases
+                    .get("")
+                    .and_then(|(key, _)| self.stages.get_mut(key))
+                {
                     stage.used = Instant::now();
                     stage.queue.click(&sound);
                 }
@@ -588,25 +711,9 @@ impl House {
 
     fn tend(&mut self) -> bool {
         let now = Instant::now();
-        let pending: Vec<_> = self
-            .listeners
-            .iter()
-            .filter(|((_, name), listener)| {
-                listener.status == Some(false) && self.retry.get(name).is_some_and(|at| now >= *at)
-            })
-            .map(|((_, name), _)| name.clone())
-            .collect();
-        for name in pending {
-            self.raise(&name);
-            if self.stages.contains_key(self.route(&name)) {
-                self.retry.remove(&name);
-                for ((_, device), listener) in &mut self.listeners {
-                    if device == &name {
-                        listener.tell(device, true);
-                    }
-                }
-            }
-        }
+        self.listeners
+            .retain(|_, listener| now.duration_since(listener.used) <= REST);
+        self.retry.retain(|_, (at, _)| *at > now);
         let mut gone = vec![];
         for (device, stage) in &mut self.stages {
             stage
@@ -614,30 +721,26 @@ impl House {
                 .place(&mut stage.queue, &stage.pulse, stage.rate, None);
             stage.pulse.report();
             let wider = stage.pulse.wider.load(Relaxed);
-            let narrow = wider > stage.block;
+            let narrow = wider > stage.block && matches!(stage.stream, Playback::Native { .. });
             if narrow {
                 self.blocks.insert(device.clone(), wider);
             }
             let deaf = stage.pulse.is_deaf() || narrow;
-            let roster = self.roster.as_ref();
-            let changed = roster.is_some_and(|roster| {
-                roster.changed(device, stage.id.as_ref())
-                    || self.aliases.iter().any(|(name, place)| {
-                        place == device && roster.changed(name, stage.id.as_ref())
-                    })
-            });
-            if deaf || changed {
-                self.retry.insert(device.clone(), Instant::now() + RETRY);
-                gone.push(device.clone());
-            } else if stage.used.elapsed() > REST {
-                self.listeners.retain(|(_, name), _| {
-                    name != device && self.aliases.get(name) != Some(device)
-                });
-                gone.push(device.clone());
+            let idle = stage.used.elapsed() > REST;
+            for (name, (key, since)) in &self.aliases {
+                if key == device
+                    && (idle
+                        || deaf
+                        || self.roster.as_ref().is_some_and(|roster| {
+                            roster.changed(name, stage.id.as_ref(), stage.advertised, *since)
+                        }))
+                {
+                    gone.push(name.clone());
+                }
             }
         }
-        for device in gone {
-            self.lower(&device);
+        for name in gone {
+            self.detach(&name);
         }
         if self.stages.is_empty() {
             self.roster = None;
@@ -656,9 +759,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_socket_keeps_its_sample_through_loops_wraps_and_reconnects() {
+        let client = Arc::new(Client::new(1, false));
+        let start = Instant::now();
+        let at = |n: usize| start + Duration::from_secs_f64(n as f64 / f64::from(RATE));
+        let level = |channel: usize| (channel + 1) as f32 / 64.;
+        let cycle = 17_117;
+        for (channels, pairs) in [(64, u32::MAX), (16, 0b1010_0100), (64, u32::MAX)] {
+            let pulse = Arc::new(Pulse::new());
+            let (mut queue, sink) = Queue::new(RATE, channels as u16);
+            queue.clients.insert(client.id, client.clone());
+            let mut speaker = Speaker {
+                sink,
+                pulse,
+                fit: Fit::default(),
+                channels,
+                rate: RATE,
+            };
+            let mut sent = 0;
+            let mut out = vec![f32::NAN; 257 * channels];
+            for from in (0..cycle * 3).step_by(257) {
+                while sent < from + 1500 {
+                    let mut samples = vec![];
+                    for pair in 0..channels / 2 {
+                        if pairs & (1 << pair) == 0 {
+                            continue;
+                        }
+                        for n in sent..sent + 731 {
+                            samples.push(if n % cycle == 128 {
+                                [level(2 * pair), level(2 * pair + 1)]
+                            } else {
+                                [0.; 2]
+                            });
+                        }
+                    }
+                    let block = Block {
+                        pairs,
+                        samples,
+                        device: "desk".into(),
+                        group: String::new(),
+                        start: at(sent),
+                        end: at(sent + 731),
+                        period: Duration::ZERO,
+                        speed: 1.,
+                    };
+                    assert!(queue.send(
+                        client.id,
+                        &client.stopped,
+                        &block,
+                        Clock {
+                            start: sent as f64,
+                            submitted: from as u64,
+                            burst: 257,
+                        }
+                    ));
+                    sent += 731;
+                }
+                queue.tend(at(from), from as u64);
+                crate::tests::allocations::forbid(|| speaker.fill(at(from + 257), &mut out));
+                for (i, frame) in out.chunks_exact(channels).enumerate() {
+                    for (channel, sample) in frame.iter().enumerate() {
+                        let plays =
+                            (from + i) % cycle == 640 + 128 && pairs & (1 << (channel / 2)) != 0;
+                        assert_eq!(
+                            *sample,
+                            if plays { level(channel) } else { 0. },
+                            "sample {}, channel {}",
+                            from + i,
+                            channel + 1
+                        );
+                    }
+                }
+            }
+            queue.disconnect();
+        }
+    }
+
+    #[test]
     fn cable_clicks_share_the_clock_and_limit_only_after_mixing() {
         let pulse = Arc::new(Pulse::new());
-        let (mut queue, sink) = Queue::new(RATE);
+        let (mut queue, sink) = Queue::new(RATE, 2);
         let mut speaker = Speaker {
             sink,
             pulse: pulse.clone(),
@@ -672,6 +852,7 @@ mod tests {
         let start = Instant::now();
         let stopped = Arc::default();
         let block = Block {
+            pairs: 1,
             device: String::new(),
             group: String::new(),
             start,

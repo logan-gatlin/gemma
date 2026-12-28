@@ -14,6 +14,7 @@ pub struct NodeGroup {
     pub id: String,
     pub name: String,
     pub independent: bool,
+    pub identity: Option<String>,
     pub members: Vec<String>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
@@ -37,7 +38,45 @@ impl NodeGroup {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub enum Share {
+    #[default]
+    Whole,
+    Without(BTreeSet<String>),
+    Only(BTreeSet<String>),
+}
+
+impl Share {
+    fn divide(&self) -> Option<(&BTreeSet<String>, bool)> {
+        match self {
+            Self::Whole => None,
+            Self::Without(groups) => Some((groups, false)),
+            Self::Only(groups) => Some((groups, true)),
+        }
+    }
+
+    pub fn away(&self, graph: &Graph) -> Vec<String> {
+        let Some((named, own)) = self.divide() else {
+            return vec![];
+        };
+        let owners = graph
+            .groups
+            .iter()
+            .filter(|group| group.independent && named.contains(&group.id) != own);
+        let main = (own != named.contains("")).then(String::new);
+        main.into_iter()
+            .chain(owners.map(|group| group.id.clone()))
+            .collect()
+    }
+
+    pub fn runs(&self, owner: &str) -> bool {
+        self.divide()
+            .is_none_or(|(named, own)| named.contains(owner) == own)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Routes {
+    owners: HashMap<String, String>,
     homes: HashMap<String, String>,
     feeds: HashMap<Endpoint, Feed>,
     late: HashSet<Endpoint>,
@@ -50,6 +89,10 @@ pub(super) struct Feed {
 }
 
 impl Routes {
+    pub fn owner(&self, id: &str) -> &str {
+        self.owners.get(id).map_or("", String::as_str)
+    }
+
     pub fn home(&self, id: &str) -> Option<&str> {
         self.homes.get(id).map(String::as_str)
     }
@@ -74,22 +117,17 @@ impl Routes {
         self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
     }
 
-    pub(super) fn way(
-        &self,
-        from: &Endpoint,
-        to: &Endpoint,
-        owner: &impl Fn(&str) -> String,
-    ) -> Vec<(String, bool)> {
+    pub(super) fn way(&self, from: &Endpoint, to: &Endpoint) -> Vec<(String, bool)> {
         let mut route = Vec::new();
         for port in self.passed(from) {
             let feed = &self.feeds[port];
-            route.push((owner(&port.node), feed.late));
+            route.push((self.owner(&port.node).to_owned(), feed.late));
         }
         route.reverse();
-        route.push((owner(&to.node), self.late.contains(to)));
+        route.push((self.owner(&to.node).to_owned(), self.late.contains(to)));
         let start = self
             .source(from)
-            .map_or_else(String::new, |source| owner(&source.node));
+            .map_or_else(String::new, |source| self.owner(&source.node).to_owned());
         let mut path = Vec::<(String, bool)>::new();
         for (id, late) in route {
             if let Some((_, delay)) = path.last_mut().filter(|(last, _)| *last == id) {
@@ -328,7 +366,31 @@ impl Graph {
                 }
             }
         }
-        let mut routes = Routes { homes, feeds, late };
+        let mut owners = HashMap::new();
+        for group in self.groups.iter().filter(|group| group.independent) {
+            let mut inside = vec![group];
+            while let Some(parent) = inside.pop() {
+                for id in parent
+                    .members
+                    .iter()
+                    .cloned()
+                    .chain([parent.inlet(), parent.outlet()])
+                {
+                    if let Place::Group(child) = places[&id]
+                        && !child.independent
+                    {
+                        inside.push(child);
+                    }
+                    owners.insert(id, group.id.clone());
+                }
+            }
+        }
+        let mut routes = Routes {
+            homes,
+            owners,
+            feeds,
+            late,
+        };
         routes.open_circles();
         Ok(routes)
     }

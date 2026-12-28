@@ -300,7 +300,16 @@ mod tests {
         fs::write(top.join("own/jsconfig.json"), config).unwrap();
         let mut shown = File::create(top.join("own/show")).unwrap();
         let starter = top.join("own/nodes/a.js");
-        gemma_start::pack(&starter, ["show"; 2], 1, &[], &[], &mut shown, |_| true).unwrap();
+        gemma_start::pack(
+            &starter,
+            ["show"; 2],
+            1,
+            &[],
+            Default::default(),
+            &mut shown,
+            |_| true,
+        )
+        .unwrap();
         let far = |path: &str| top.join(path).to_str().unwrap().to_owned();
         let nodes = [
             ("own", json!(far("own/in.png")), Some(FileRole::File)),

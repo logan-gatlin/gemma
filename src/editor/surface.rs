@@ -396,14 +396,10 @@ impl Root {
         Ok(())
     }
 
-    pub fn same_print(&self, other: &Self) -> bool {
-        if Arc::ptr_eq(&self.0, &other.0) {
-            return true;
-        }
+    pub fn same_ink(&self, other: &Self) -> bool {
         let channel = |part: &Primitive| matches!(part.press, Some(Press::Channel { .. }));
         self.style == other.style
             && self.canvas == other.canvas
-            && self.text == other.text
             && self.image == other.image
             && self.hover == other.hover
             && self.armed == other.armed
@@ -418,6 +414,14 @@ impl Root {
             && self.rides == other.rides
             && self.anchors == other.anchors
             && channel(self) == channel(other)
+    }
+
+    pub fn same_print(&self, other: &Self) -> bool {
+        if Arc::ptr_eq(&self.0, &other.0) {
+            return true;
+        }
+        self.text == other.text
+            && self.same_ink(other)
             && self.children.len() == other.children.len()
             && self
                 .children
@@ -754,6 +758,7 @@ impl Part for Primitive {
         let mut base: Root = seq
             .next_element()?
             .ok_or_else(|| A::Error::custom("missing field layout"))?;
+        super::parts::field_layout(&base);
         base.refresh(&mut seq)?;
         Ok(base.0)
     }

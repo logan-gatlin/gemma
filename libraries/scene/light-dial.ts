@@ -2,7 +2,7 @@ import { boolean, color, gp, input, number, rgba, typeOf, type Color, type Pull,
 import { light as rules, loose, memo } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, row, travel, type Pen } from "@gemma/ui";
 import { handle, traced } from "@gemma/graphics/board.ts";
-import { lightFrom, lights } from "./shapes.ts";
+import { intensityOf, lightFrom, lights } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 interface Aimed { readonly rotation?: number | null; readonly tilt?: number | null; readonly cone?: number | null; readonly shadows: boolean | null; readonly intensity: number | null; readonly color: Color | null }
@@ -35,7 +35,10 @@ function aim(at: Vector2, rotation: number, elevation: number): Sets {
   return { tilt: p => under(p).tilt, rotation: p => under(p).rotation };
 }
 
-export const rgb = (color: Color, level: number) => gp.hex(three(k => rules.display(Math.min(1, rules.linear(Math.max(0, color[k] ?? 0)) * level))));
+export function rgb(color: Color, intensity: number) {
+  const level = intensityOf(color, intensity);
+  return gp.hex(three(k => rules.display(Math.min(1, rules.linear(Math.max(0, color[k])) * level))));
+}
 
 export function sphere(draw: Pen, [cx, cy]: Vector2, ball: number, [x, y, z]: Vector3, shade: (level: number) => string) {
   const steps = 86, side = z < 0 ? -1 : 1, flat = Math.max(1e-9, Math.hypot(x, y)), depth = Math.abs(z);

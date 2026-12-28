@@ -1,4 +1,5 @@
 use super::{speaker::Speaker, trace, windows::Windows};
+use crate::peers::{Ferry, Fleet, Lender, Update};
 use gemma::{Error, LiveGraph, Progress, devices::Devices, words};
 use std::{
     sync::{
@@ -129,6 +130,7 @@ fn whole(seconds: f64) -> u64 {
 }
 
 const SUSTAINED: Duration = Duration::from_secs(3);
+const OFTEN: Duration = Duration::from_millis(250);
 const RESULTS: Duration = Duration::from_millis(16);
 const AGAIN: Duration = Duration::from_secs(1);
 const STEADY: Duration = Duration::from_secs(10);
@@ -139,7 +141,7 @@ pub(super) struct Playback {
     pub held: bool,
     opening: bool,
     queued: usize,
-    pub alone: bool,
+    pub alone: Option<&'static str>,
     rises: bool,
     began: Instant,
     seen: Instant,
@@ -148,6 +150,13 @@ pub(super) struct Playback {
     speaker: Speaker,
     pub devices: Option<Devices>,
     pub windows: Windows,
+    pub ferry: Ferry,
+    pub fleet: Option<Fleet>,
+    pub lender: Option<Lender>,
+    pub own: Vec<String>,
+    told: (Option<Instant>, u64, Option<String>),
+    run: Option<u64>,
+    applying: Option<smol::channel::Sender<Result<(), String>>>,
     pub walked: Arc<AtomicU64>,
     pub visits: Arc<AtomicU64>,
 }
@@ -181,7 +190,7 @@ impl Playback {
             held: false,
             opening: false,
             queued: 0,
-            alone: false,
+            alone: None,
             rises: false,
             began: now,
             seen: now,
@@ -190,6 +199,13 @@ impl Playback {
             speaker: Speaker::default(),
             devices: None,
             windows: Windows::default(),
+            ferry: Ferry::default(),
+            fleet: None,
+            lender: None,
+            own: vec![],
+            told: Default::default(),
+            run: None,
+            applying: None,
             walked: Arc::default(),
             visits: Arc::default(),
         }
@@ -208,7 +224,9 @@ impl Playback {
             && self.status.fault.is_none()
     }
 
-    fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
+    fn touch(&mut self, live: &mut LiveGraph) -> Result<(), String> {
+        self.follow(live)?;
+        self.ferry.pass(live).map_err(|e| e.to_string())?;
         live.perform(self.performs()).map_err(|e| e.to_string())?;
         let mut news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
         news.extend(self.windows.news());
@@ -216,6 +234,80 @@ impl Playback {
             return Ok(());
         }
         live.touch(&news).map_err(|e| e.to_string())
+    }
+
+    fn tell(&self) {
+        let Status { rate, origin, .. } = self.status;
+        let runs = self.status.runs() && !self.held && self.progress.tick.is_some();
+        self.ferry.tell(runs, rate, origin, self.status.anchor);
+    }
+
+    fn follow(&mut self, live: &mut LiveGraph) -> Result<(), String> {
+        if !self.ferry.follows() {
+            return Ok(());
+        }
+        let Some(lead) = self.ferry.lead() else {
+            self.status.running = false;
+            return Ok(());
+        };
+        if self.run != Some(lead.run) {
+            let now = Instant::now();
+            let time = Duration::from_secs_f64(lead.time(now).max(0.));
+            live.join(time).map_err(|e| e.to_string())?;
+            self.ferry.joined(lead.run);
+            self.restart(now);
+            self.run = Some(lead.run);
+        }
+        self.status.running = lead.running;
+        self.status.rate = lead.rate;
+        (self.status.anchor, self.status.origin) = (lead.anchor, lead.origin);
+        Ok(())
+    }
+
+    pub fn apply(&mut self, update: Update) {
+        self.ferry.follow(update.groups);
+        self.ferry.beat(update.beat);
+        self.applying = Some(update.applied);
+        self.told = Default::default();
+    }
+
+    pub fn account(&mut self, live: &mut LiveGraph) -> Option<Duration> {
+        if self.applying.is_some()
+            && (self.status.fault.is_some()
+                || self.run.is_some() && self.progress.tick.is_some() && !self.progress.pending)
+        {
+            let result = self.status.fault.clone().map_or(Ok(()), Err);
+            let _ = self.applying.take().unwrap().try_send(result);
+        }
+        let lender = self.lender.as_ref()?;
+        let (at, walked, fault) = &self.told;
+        let now = self.walked.load(Ordering::Relaxed);
+        if at.is_some() && *walked == now && *fault == self.status.fault {
+            return None;
+        }
+        let since = at.map_or(OFTEN, |at| at.elapsed());
+        if since < OFTEN {
+            return Some(OFTEN - since);
+        }
+        self.told = (Some(Instant::now()), now, self.status.fault.clone());
+        let _ = live.refresh(&self.own);
+        lender.report(|report| {
+            report.runs = self.applying.is_none()
+                && self.status.fault.is_none()
+                && self.progress.tick.is_some();
+            report.groups = lender.groups();
+            report.trouble.clone_from(&self.status.fault);
+            report.nodes = live.errors().clone();
+        });
+        None
+    }
+
+    pub fn heed(&mut self, live: &mut LiveGraph) -> Result<bool, String> {
+        self.follow(live)?;
+        if self.status.runs() && self.progress.next.is_some() && !self.ferry.renews() {
+            return Ok(false);
+        }
+        self.advance(live, self.target(Instant::now()))
     }
 
     pub fn sent(&self, live: &mut LiveGraph) -> Vec<String> {
@@ -260,7 +352,8 @@ impl Playback {
         let ready = self.status.runs()
             && self.progress.tick.is_some()
             && (self.progress.next.is_none() || self.due(now));
-        Duration::from_secs_f64(if ready {
+        let led = self.run.is_some() && (!self.status.running || self.progress.tick.is_none());
+        Duration::from_secs_f64(if ready || led {
             self.status.wall(now)
         } else {
             self.progress.time
@@ -369,21 +462,22 @@ impl Playback {
     }
 
     pub fn fault(&mut self, error: String) {
-        if self.alone {
-            eprintln!("gemma play: {error}");
+        if let Some(command) = self.alone {
+            eprintln!("gemma {command}: {error}");
         }
         self.seen = Instant::now();
         let error = trace::message(&error).to_owned();
         if self.status.fault.replace(error.clone()).is_none() {
             let last = self.status.fell.replace((self.seen, error));
             let steady = last.is_none_or(|(at, _)| self.seen.duration_since(at) >= STEADY);
-            self.rises = self.alone || steady;
+            self.rises = self.alone.is_some() || steady;
         }
         self.speaker.rest();
         if let Some(devices) = &self.devices {
             devices.play(false);
         }
         self.anchor(Instant::now(), self.progress.time);
+        self.tell();
     }
 
     pub fn restart(&mut self, now: Instant) {
@@ -395,6 +489,8 @@ impl Playback {
         self.status.position = 0.;
         self.status.active = false;
         self.began = now;
+        self.run = None;
+        self.ferry.forgot();
         self.anchor(now, 0.);
     }
 
@@ -439,6 +535,7 @@ impl Playback {
                 self.status.fell = None;
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
+                self.ferry.rerun();
             }
             Command::Rehearse { item, until, busy } => {
                 self.status.running = false;
@@ -446,6 +543,7 @@ impl Playback {
                 live.pick(vec![item]);
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
+                self.ferry.rerun();
                 while !self.progress.reached && !self.progress.pending {
                     match live.rehearse_to(until, busy.as_deref()) {
                         Ok(progress) => self.observe(now, live.ticks(), progress),
@@ -468,19 +566,21 @@ impl Playback {
                 if self.progress.pending {
                     self.queued += 1;
                 } else {
-                    match live.try_step() {
-                        Ok(progress) => self.observe(now, live.ticks(), progress),
-                        Err(Error::Late(why)) => {
-                            late = Some(format!("No step was made. {}", trace::message(&why)));
-                        }
-                        Err(error) => return Err(error.to_string()),
-                    }
+                    self.touch(live)?;
+                    late = self.step(live, now)?;
                 }
             }
         }
         self.anchor(now, if reset { self.progress.time } else { position });
         self.start(live, now)?;
         Ok(late)
+    }
+
+    fn again(&mut self, live: &mut LiveGraph, now: Instant) -> Result<(), String> {
+        self.held = false;
+        live.reset().map_err(|e| e.to_string())?;
+        self.restart(now);
+        self.start(live, now)
     }
 
     fn start(&mut self, live: &mut LiveGraph, now: Instant) -> Result<(), String> {
@@ -491,6 +591,7 @@ impl Playback {
             self.advance(live, self.target(now))?;
         }
         self.speak(live);
+        self.tell();
         Ok(())
     }
 
@@ -500,6 +601,7 @@ impl Playback {
         self.speaker.leave();
         let _ = live.perform(false);
         self.tend(live);
+        self.tell();
     }
 
     pub fn wake(&mut self, live: &mut LiveGraph) {
@@ -519,21 +621,34 @@ impl Playback {
                 return Ok(false);
             }
             self.status.fault = None;
-            let fell = self.status.fell.take();
-            let result = self.command(live, Command::Reset, now);
-            self.status.fell = fell;
-            return result.map(|_| true);
+            return self.again(live, now).map(|()| true);
         }
         self.touch(live)?;
-        let dispatch = Instant::now();
-        let progress = if !self.progress.pending && self.queued > 0 {
-            self.queued -= 1;
-            live.try_step()
-        } else {
-            self.speaker.listen(live);
-            live.play_to(target)
+        let target = match self.run {
+            Some(_) => self.target(Instant::now()),
+            None if self.ferry.follows() => return Ok(false),
+            None => target,
         };
+        let dispatch = Instant::now();
+        if !self.progress.pending && self.queued > 0 {
+            self.queued -= 1;
+            if let Some(message) = self.step(live, dispatch)? {
+                self.status.fell = Some((dispatch, message));
+            }
+            return Ok(true);
+        }
+        self.speaker.listen(live);
+        let progress = live.play_to(target);
         self.take_in(live, dispatch, progress)
+    }
+
+    fn step(&mut self, live: &mut LiveGraph, now: Instant) -> Result<Option<String>, String> {
+        let progress = live.try_step();
+        if let Err(Error::Late(why)) = progress {
+            return Ok(Some(format!("No step was made. {}", trace::message(&why))));
+        }
+        self.take_in(live, now, progress)?;
+        Ok(None)
     }
 
     fn take_in(
@@ -569,6 +684,11 @@ impl Playback {
             let again = live.play_to(Duration::from_secs_f64(progress.time));
             self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
         }
+        self.ferry.collect(live);
+        if !self.status.running && self.run.is_none() && self.progress.steps > 0 {
+            self.anchor(dispatch, self.progress.time);
+        }
+        self.tell();
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
     }
@@ -620,14 +740,14 @@ mod tests {
         for running in [true, false] {
             let mut clock = Playback::new(start);
             clock.status.running = running;
-            for (first, alone) in [(true, false), (false, false), (false, true)] {
+            for (first, alone) in [(true, None), (false, None), (false, Some("play"))] {
                 clock.alone = alone;
                 clock.observe(start, 100, tick(0., 0.01));
                 clock.fault("Broken".into());
                 let later = Instant::now() + AGAIN;
                 assert!(!clock.due(later) && clock.target(later).is_zero());
                 assert_eq!(clock.shows_in(later), None);
-                let wait = (first || alone).then_some(Duration::ZERO);
+                let wait = (first || alone.is_some()).then_some(Duration::ZERO);
                 assert_eq!(clock.sleep_until_look(later), wait);
                 assert_ne!(clock.sleep_until_look(start), Some(Duration::ZERO));
                 clock.restart(later);

@@ -479,6 +479,13 @@ impl Workspace {
 
     pub fn apply(mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<Applied, String> {
         let next_id = self.resolve(doc, catalog)?;
+        for group in &mut self.graph.groups {
+            if group.independent {
+                group
+                    .identity
+                    .get_or_insert_with(crate::peers::group_identity);
+            }
+        }
         let known = self.graph.same(&doc.graph);
         let graph_changed = !known || self.brought != doc.untouched();
         if graph_changed {

@@ -20,6 +20,7 @@ pub struct Show {
     pub name: String,
     pub place: String,
     pub made: u64,
+    pub watch: bool,
     pub(crate) cached: Vec<String>,
     pub(crate) files: Vec<Entry>,
     pub(crate) links: Vec<(String, String)>,
@@ -262,7 +263,7 @@ pub(crate) fn seal(show: &Show, out: &mut File, level: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cargo, Piece, pack};
+    use crate::{Cargo, Contents, Piece, pack};
 
     #[test]
     fn a_show_unpacks_once_and_takes_the_place_of_the_older_one() {
@@ -295,7 +296,10 @@ mod tests {
                 ["Night", "night"],
                 made,
                 &pieces,
-                &["m/one".into(), "m/two".into()],
+                Contents {
+                    watch: true,
+                    cached: vec!["m/one".into(), "m/two".into()],
+                },
                 &mut out,
                 |_| true,
             )
@@ -320,6 +324,7 @@ mod tests {
         fs::create_dir_all(cache.join("m")).unwrap();
         fs::write(cache.join("m/two"), "own").unwrap();
         let show = Show::read(&File::open(&new).unwrap()).unwrap();
+        assert!(show.watch);
         show.lend(&second, &cache).unwrap();
         assert_eq!(fs::read(cache.join("m/one/a")).unwrap(), b"one");
         assert_eq!(fs::read(cache.join("m/two")).unwrap(), b"own");
@@ -346,7 +351,16 @@ mod tests {
         let start = |place: &str| {
             let path = top.join(format!("{place} file"));
             let mut out = File::create(&path).unwrap();
-            pack(&starter, [place; 2], 1, &pieces, &[], &mut out, |_| true).unwrap();
+            pack(
+                &starter,
+                [place; 2],
+                1,
+                &pieces,
+                Contents::default(),
+                &mut out,
+                |_| true,
+            )
+            .unwrap();
             let file = File::open(path).unwrap();
             Show::read(&file).unwrap().settle(&file, top).unwrap()
         };

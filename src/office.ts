@@ -9,7 +9,7 @@ interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; readonly
 interface Queued { readonly message: Part; readonly more: boolean }
 interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
 interface Line { readonly id: number; turns: number; web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
-interface Talk { readonly child: Child; readonly detached?: boolean; poured: Promise<void>; left: number }
+interface Talk { readonly child: Child; readonly detached: boolean; readonly finish: boolean; poured: Promise<void>; left: number }
 
 const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 10_000, PULSE = 5000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
 const talks = new Map<number, Talk>(), lines = new Map<string, Line>(), goals = new Map<string, Goal>(), fetches = new Map<string, AbortController>();
@@ -254,14 +254,15 @@ const orders = {
     clearTimeout(late);
     stop.abort();
   },
-  async open(id: number, command: string[], options: { readonly detached?: boolean }) {
+  async open(id: number, command: string[], options: { readonly finish?: boolean }) {
+    const finish = !!options.finish, detached = finish && !process.env.GEMMA_WATCH;
     let child: Child;
     try {
-      child = Bun.spawn(command, { ...options, cwd: dirname(command[0]), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      child = Bun.spawn(command, { detached, cwd: dirname(command[0]), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     } catch (error) {
       return say(id, null, (error as Error).message);
     }
-    const talk: Talk = { child, detached: options.detached, poured: Promise.resolve(), left: FIRST }, last = lastWords(child.stderr), text = new TextDecoder();
+    const talk: Talk = { child, detached, finish, poured: Promise.resolve(), left: FIRST }, last = lastWords(child.stderr), text = new TextDecoder();
     talks.set(id, talk);
     const over = (words?: string) => {
       if (!talks.delete(id)) return;
@@ -299,10 +300,10 @@ const orders = {
     const open = [...talks.values()];
     const done = Promise.all(open.map(async talk => {
       await end(talk);
-      if (talk.detached) await talk.child.exited;
+      if (talk.finish) await talk.child.exited;
     }));
     await Promise.race([done, Bun.sleep(patience)]);
-    for (const talk of open) if (talk.detached) stop(talk);
+    for (const talk of open) if (talk.finish) stop(talk);
     say(0);
   },
 };

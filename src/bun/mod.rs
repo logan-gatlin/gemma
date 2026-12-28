@@ -28,7 +28,7 @@ pub use program::script;
 mod starved;
 use pipes::Pipes;
 pub(crate) use preview::Asks;
-pub use preview::{Ahead, Basis, Numbered, Presenter, PreviewFrame};
+pub use preview::{Ahead, Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView};
 pub use starved::Starved;
 use starved::this_thread;
 
@@ -220,6 +220,13 @@ impl Interrupt {
         self.0.0.lock().unwrap().ended
     }
 
+    pub fn allowed_time(&self) -> bool {
+        self.0
+            .0
+            .try_lock()
+            .is_ok_and(|state| state.deadline.is_some_and(|until| until > Instant::now()))
+    }
+
     pub fn stopped(&self) -> bool {
         self.0.0.lock().unwrap().stopped
     }
@@ -305,6 +312,7 @@ pub(crate) struct PlanStep {
 pub(crate) struct Plan {
     steps: Vec<Arc<PlanStep>>,
     ticks: FrameRate,
+    away: Vec<String>,
 }
 
 impl Plan {
@@ -321,7 +329,11 @@ impl Plan {
                 _ => step,
             })
             .collect();
-        Self { steps, ticks }
+        Self {
+            steps,
+            ticks,
+            away: vec![],
+        }
     }
 
     fn has(&self, step: &Arc<PlanStep>) -> bool {
@@ -371,6 +383,10 @@ impl Plan {
             serde_json::to_writer(&mut bytes, &self.ticks).expect("film rate");
         } else {
             bytes.extend(self.ticks.0.to_string().bytes());
+        }
+        if !self.away.is_empty() {
+            bytes.push(b',');
+            bytes.extend(gemma_shared::json(&json!(self.away)));
         }
         bytes.extend(b"]\n");
         bytes
@@ -784,18 +800,18 @@ impl Bun {
     }
 
     pub fn request(&mut self, request: &Value) -> Result<Response, String> {
-        self.request_with(request, &[])
+        self.request_with(request, &[[0_u8; 0]; 0])
     }
 
     pub fn request_with(
         &mut self,
         request: &Value,
-        blocks: &[Vec<u8>],
+        blocks: &[impl AsRef<[u8]>],
     ) -> Result<Response, String> {
         let op = request[0].as_str().unwrap();
         let mut bytes = gemma_shared::json(request);
         bytes.push(b'\n');
-        let blocks: Vec<_> = blocks.iter().map(Vec::as_slice).collect();
+        let blocks: Vec<_> = blocks.iter().map(AsRef::as_ref).collect();
         let result = self.call(&bytes, &blocks)?;
         match op {
             "init" | "register" | "waits" => Arc::make_mut(&mut self.setup).push(Arc::new(bytes)),
@@ -827,6 +843,7 @@ impl Bun {
         operation: &'static str,
         steps: Vec<Arc<PlanStep>>,
         ticks: FrameRate,
+        away: Vec<String>,
     ) -> Result<(), String> {
         if self.plan.is_none() && self.root.is_absolute() {
             drain(Some(&self.root));
@@ -836,12 +853,24 @@ impl Bun {
             .as_ref()
             .filter(|(installed, _)| *installed == operation && operation == "live")
             .map(|(_, plan)| plan.clone());
-        let plan = Plan::new(steps, ticks, previous.as_deref());
+        let mut plan = Plan::new(steps, ticks, previous.as_deref());
+        plan.away = away;
         self.call(&plan.request(operation, previous.as_deref()), &[])?;
         self.samples.forget(&plan, previous.as_deref());
         self.disabled.keep(&plan);
         self.plan = Some((operation, Arc::new(plan)));
         Ok(())
+    }
+
+    pub fn part(&mut self, away: Vec<String>) -> Result<(), String> {
+        let Some(("live", plan)) = &self.plan else {
+            return Ok(());
+        };
+        if plan.away == away {
+            return Ok(());
+        }
+        let (steps, hz) = (plan.steps.clone(), plan.ticks);
+        self.install("live", steps, hz, away)
     }
 
     fn stop(&mut self) {

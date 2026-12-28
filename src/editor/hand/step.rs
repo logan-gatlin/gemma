@@ -12,6 +12,7 @@ use gemma::{Connection, Endpoint, Interface, words};
 use gpui::{App, Pixels};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 const MOST: usize = 12;
 const LONGEST: usize = 280;
@@ -403,6 +404,46 @@ impl Fact {
     }
 }
 
+#[derive(Default)]
+pub struct Removed {
+    ids: HashSet<String>,
+    pending: HashSet<String>,
+}
+
+impl Removed {
+    pub fn check(&mut self, deed: &Deed, graph: &gemma::Graph) -> Result<(), String> {
+        if !self.ids.is_empty() || !self.pending.is_empty() {
+            for card in deed.clone().cards() {
+                let gone = match &card.id {
+                    Some(id) => self.ids.contains(id),
+                    None => self.pending.contains(&card.name),
+                };
+                if gone {
+                    return Err(format!("A preceding step removes {}.", card.name));
+                }
+            }
+        }
+        if let Deed::Menu(menu) = deed
+            && menu.say.is_none()
+            && let Of::Cards(cards) = &menu.of
+            && ["Delete", "Cut"]
+                .iter()
+                .any(|word| alike(&menu.petal(), word))
+        {
+            for card in cards {
+                if let Some(id) = &card.id {
+                    self.ids.insert(id.clone());
+                    self.ids
+                        .extend(graph.contents(id).into_iter().map(str::to_owned));
+                } else {
+                    self.pending.insert(card.name.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Deed {
     pub fn copies(&self) -> bool {
         matches!(self, Self::Menu(menu) if matches!(menu.of, Of::Cards(_)) && menu.say.is_none() && ["Copy","Cut"].iter().any(|word| alike(&menu.petal(), word)))
@@ -543,6 +584,7 @@ pub struct Sight<'a> {
     pub given: &'a [(String, String)],
     pub coming: Vec<Coming<'a>>,
     pub copied: bool,
+    pub newer: bool,
     pub first: bool,
     pub moves: bool,
     pub cx: &'a App,
@@ -750,6 +792,10 @@ impl<'a> Sight<'a> {
         }
     }
 
+    pub fn petals(&self, of: &Of) -> Option<Vec<Petal>> {
+        self.editor.petals(of, self.copied, self.newer, self.cx)
+    }
+
     fn menu(
         &self,
         of: Of,
@@ -767,7 +813,7 @@ impl<'a> Sight<'a> {
             return Err("Give `say` to only point at it, or `leave` to choose it.".into());
         }
         short(say.as_deref().or(leave.as_deref()))?;
-        let petals = self.editor.petals(&of, self.cx);
+        let petals = self.petals(&of);
         let petal = petals
             .as_ref()
             .and_then(|petals| Petal::find(petals, &choose));
@@ -806,7 +852,10 @@ impl<'a> Sight<'a> {
             ));
         }
         let single = matches!(&of, Of::Cards(cards) if cards.len() == 1);
-        let asks = petal.is_none_or(|petal| petal.asks != Asks::Node);
+        let asks = petal.map_or_else(
+            || choose.last().is_some_and(|word| alike(word, "Rename")),
+            |petal| petal.renames,
+        );
         let renames = single && asks && with.is_some() && say.is_none() && alias.is_none();
         let taken: Vec<_> = self.coming.iter().map(|coming| coming.name).collect();
         let base = base.filter(|_| say.is_none());
@@ -1031,7 +1080,7 @@ impl<'a> Sight<'a> {
 
     fn offers(&self, menu: &Menu) -> Result<(), String> {
         let (of, word) = (menu.of.name(), menu.petal());
-        let Some(petals) = self.editor.petals(&menu.of, self.cx) else {
+        let Some(petals) = self.petals(&menu.of) else {
             return match &menu.of {
                 Of::Cable(..) if self.first => Err(format!("{of} isn't there.")),
                 _ => Ok(()),
@@ -1055,10 +1104,12 @@ impl<'a> Sight<'a> {
             (Asks::Nothing, Some(_)) => {
                 Err(format!("“{word}” asks for nothing, leave `with` out."))
             }
-            (Asks::Name | Asks::Node, _) if menu.leave.is_some() => {
+            (Asks::Line(_) | Asks::Node, _) if menu.leave.is_some() => {
                 Err(format!("“{word}” opens no page, leave `leave` out."))
             }
-            (Asks::Name, None) => Err(format!("“{word}” asks for a name, give it as `with`.")),
+            (Asks::Line(what), None) => {
+                Err(format!("“{word}” asks for {what}, give it as `with`."))
+            }
             (Asks::Node, None) => Err(format!("“{word}” asks for a node, give it as `with`.")),
             (Asks::Node, Some(with)) => self.editor.kind_called(with).map(drop),
             _ => Ok(()),

@@ -1064,7 +1064,7 @@ impl Platform for LinuxPlatform {
         ))
     }
 
-    fn set_cursor_style(&self, style: CursorStyle) {
+    fn set_cursor_style(&self, style: CursorStyle, _scale_factor: f32) {
         self.connection.borrow().set_cursor_style(style)
     }
 

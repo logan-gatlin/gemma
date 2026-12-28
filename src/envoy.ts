@@ -122,6 +122,12 @@ export default (api: Surroundings) => {
 
   const outside: Outside = {
     read: (address: string) => open(parse(address, here("read").run.id, "read")) as never,
+    speaker(device, block) {
+      const { run } = here("write");
+      if (run.over) return;
+      const source = schemes.speaker(device, run.id, run.mode);
+      put(source, cast(source, block), true);
+    },
     write(address, value) {
       const { run, draft } = here("write");
       const goal = !run.over && parse(address, run.id, "write", run.mode);

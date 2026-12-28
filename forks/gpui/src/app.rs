@@ -1514,13 +1514,12 @@ impl App {
         self.cursor_hide_mode = mode;
     }
 
-    /// Gives the pictures of [`CursorStyle::Picture`].
+    #[allow(missing_docs)]
     pub fn set_cursor_pictures(&mut self, pictures: crate::CursorPictures) {
         crate::platform::set_cursor_pictures(pictures);
     }
 
-    /// Lets a function choose the cursor that is shown for each cursor that elements ask for.
-    /// [`Window::refresh_cursor`] asks it again.
+    #[allow(missing_docs)]
     pub fn choose_cursor(
         &mut self,
         choose: impl Fn(CursorStyle, &Window, &mut App) -> CursorStyle + 'static,

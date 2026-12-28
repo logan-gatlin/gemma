@@ -160,8 +160,6 @@ function studs({ draw }: { draw: Drawing }, spots: Spots, tipOf: (i: number) => 
 
 const guidedBy = choice("Path", "Scatter"), isGuided = (layout: Layout) => layout === "Path" || layout === "Scatter";
 const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
-const isShape = ({ mesh, fields }: Kind) => !!(mesh || fields?.geometry || fields?.contours || fields?.layers);
-const isLone = (kind?: Kind) => kindsOf(kind).some(one => isShape(one) || one.type === "array" && one.length === 1 && kindsOf(one.items).some(isShape));
 function laidOut(layout: Layout, guide?: Guide | null): Layout {
   const kind = typeOf("guide");
   if (!kind || isGuided(layout)) return layout;
@@ -215,7 +213,6 @@ export default node({
     return { places: output(points(fields, "place", count > limit ? undefined : count), "The places in order.") };
   },
   execute({ layout: chosen, guide: given, ...others }) {
-    if (isLone(typeOf("items"))) throw "Connect this to Guide";
     const guide = filled(given), layout = laidOut(chosen, guide);
     return {
       places: arrange({ ...others, layout, guide }),

@@ -50,7 +50,7 @@ The mark changes which groups wait. It leaves every node on its usual thread. A 
 
 ### independent
 
-Right-click Pulse and choose “Run independently”. A small clock appears on the group’s card. To switch back, right-click Pulse and choose “Run with parent”.
+Right-click Pulse and choose “Run independently”. A small clock appears on the group’s card. To switch back, right-click Pulse, choose “Runs here” and then “Run with parent”.
 
 In `workspace.json`, put `"independent": true` beside `"name": "Pulse"`. Remove `independent` to run Pulse with its parent again.
 

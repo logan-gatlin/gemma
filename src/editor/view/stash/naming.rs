@@ -14,9 +14,10 @@ use crate::editor::view::{
     files::{NameSeat, UNREADABLE},
     popup::Face,
 };
+use crate::peers::place;
 use gpui::{Entity, EntityId};
 use gpui_component::input::{Input, InputState};
-use std::{fs, io::ErrorKind};
+use std::{fs, io::ErrorKind, net::SocketAddr};
 
 const ROWS: f32 = 5.5;
 const ROW: f32 = 26.;
@@ -31,12 +32,14 @@ enum Goal {
     Rename(Thing),
     Folder(PathBuf),
     Package(Want, String, Option<String>),
+    Address(String),
 }
 
 enum Made {
     Name(Option<String>),
     Folder(PathBuf),
     Saved(String, Box<Note>),
+    Place(String, String, SocketAddr),
 }
 
 type Work = (String, Task<Result<Made, Refusal>>);
@@ -62,6 +65,7 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
+            Goal::Address(group) => snapshot.graph.group(group).is_some(),
             _ => true,
         }
     }
@@ -213,6 +217,16 @@ impl Editor {
         self.open_naming(Goal::Package(want, owner, card), name, at, window, cx);
     }
 
+    pub(in crate::editor::view) fn name_address(
+        &mut self,
+        group: String,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_naming(Goal::Address(group), String::new(), at, window, cx);
+    }
+
     fn open_naming(
         &mut self,
         goal: Goal,
@@ -223,6 +237,7 @@ impl Editor {
     ) {
         let hint = match &goal {
             Goal::Package(want, ..) => want.hint(),
+            Goal::Address(_) => "192.168.1.20",
             _ => "Name",
         };
         let field = cx.new(|cx| line_input(window, cx).default_value(name.clone()));
@@ -439,7 +454,10 @@ impl Editor {
         let naming = self.naming();
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
-            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
+            let foreign = matches!(
+                naming.goal,
+                Goal::Package(Want::Dependency, ..) | Goal::Address(_)
+            );
             let new = naming.old.is_none() && !foreign;
             let new = new && !naming.waits;
             new && !name.trim().is_empty() && *name != *naming.tried
@@ -467,6 +485,18 @@ impl Editor {
                     self.package_named(want, owner, card, text, window, cx);
                 }
                 return Ok(None);
+            }
+            Goal::Address(group) => {
+                if text.is_empty() {
+                    return Ok(None);
+                }
+                let (group, called) = (group.clone(), text.clone());
+                let work = cx.background_spawn(async move {
+                    let nobody = || Refusal::Other(format!("There is no computer at {called}."));
+                    let place = place(&called).ok_or_else(nobody)?;
+                    Ok(Made::Place(group, called, place))
+                });
+                (text, work)
             }
             Goal::Rename(thing) => {
                 let (name, thing) = (name?, thing.clone());
@@ -632,6 +662,7 @@ impl Editor {
                 .browser
                 .update(cx, |browser, cx| browser.made(folder, window, cx)),
             Ok(Made::Folder(_)) => {}
+            Ok(Made::Place(group, name, place)) => self.worker.fleet.meet(&name, place, &group),
             Ok(Made::Saved(main, note)) => {
                 if self.own_name(&main) != Some(&name) {
                     self.worker.queue(Edit::Rename(main, name));
@@ -737,6 +768,7 @@ impl Editor {
         let (heading, choice) = match &naming.goal {
             Goal::Rename(_) => (None, None),
             Goal::Folder(_) => (Some("New folder".into()), None),
+            Goal::Address(_) => (Some("Address of the computer".into()), None),
             Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
                 let group = mains
@@ -785,9 +817,11 @@ impl Editor {
         };
         let taken = naming.old.clone().map(|old| Refusal::Taken(old).text());
         let verb = match &naming.goal {
+            Goal::Address(_) if busy => "Calling",
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
             Goal::Folder(_) => "Make",
+            Goal::Address(_) => "Call",
             Goal::Package(want, ..) => want.verb(),
             Goal::Save { .. } if naming.old.is_some() => "Replace",
             Goal::Save { .. } => "Save",

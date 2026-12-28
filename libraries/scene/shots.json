@@ -2866,7 +2866,6 @@
     },
     "lone": {
       "inputs": { "items": "shape.path" },
-      "error": "Connect this to Guide",
       "nodes": { "shape": { "kind": "@gemma/graphics#shape" } }
     },
     "mesh-path": {

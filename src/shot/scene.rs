@@ -559,8 +559,12 @@ mod tests {
         }
     }
 
-    fn third<T>(all: impl IntoIterator<Item = T>, first: usize) -> impl Iterator<Item = T> {
-        all.into_iter().skip(first).step_by(3)
+    fn part<T>(
+        all: impl IntoIterator<Item = T>,
+        first: usize,
+        parts: usize,
+    ) -> impl Iterator<Item = T> {
+        all.into_iter().skip(first).step_by(parts)
     }
 
     #[test]
@@ -600,7 +604,7 @@ mod tests {
         };
         check(
             &project,
-            &third(&scenes, first).map(read).collect::<Vec<_>>(),
+            &part(&scenes, first, 3).map(read).collect::<Vec<_>>(),
         );
     }
 
@@ -622,23 +626,28 @@ mod tests {
     }
 
     #[test]
-    fn the_first_third_of_shipped_demos_are_valid_graphs() {
+    fn the_first_quarter_of_shipped_demos_are_valid_graphs() {
         check_demos(0);
     }
 
     #[test]
-    fn the_second_third_of_shipped_demos_are_valid_graphs() {
+    fn the_second_quarter_of_shipped_demos_are_valid_graphs() {
         check_demos(1);
     }
 
     #[test]
-    fn the_last_third_of_shipped_demos_are_valid_graphs() {
+    fn the_third_quarter_of_shipped_demos_are_valid_graphs() {
         check_demos(2);
+    }
+
+    #[test]
+    fn the_last_quarter_of_shipped_demos_are_valid_graphs() {
+        check_demos(3);
     }
 
     fn check_demos(first: usize) {
         let showcase = showcase();
-        let demos = third(showcase.demos(), first).map(|film| {
+        let demos = part(showcase.demos(), first, 4).map(|film| {
             let demo = demos::read(&film);
             let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
             (film.file, graph)

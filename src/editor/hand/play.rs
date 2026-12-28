@@ -106,7 +106,7 @@ impl Player {
                 Err(Stop::Fails(why)) => step.zip(Some(why)),
                 Err(Stop::Halt) => None,
             };
-            if self.let_go().and_then(|()| self.free()).is_err() {
+            if self.free().and_then(|()| self.let_go()).is_err() {
                 return;
             }
             if let Some((step, why)) = failed {
@@ -276,7 +276,10 @@ impl Player {
         let (guest, term, step) = (self.guest, self.term, self.step.as_deref());
         let stands = self.tabs.read_with(&self.cx, |tabs, _| match term {
             Term::Turn(turn) => {
-                let queued = step.is_none_or(|step| tabs.hand.queue.seat(step).is_some());
+                let queued = step.is_none_or(|id| {
+                    let first = tabs.hand.queue.next(tabs.owner(guest));
+                    first.is_some_and(|step| step.id == id)
+                });
                 tabs.hand.turn == turn && queued
             }
             Term::Round(round) => {
@@ -858,7 +861,7 @@ impl Player {
                 self.until(SOON, |editor, _, _| editor.picker.is_none().then_some(()))
                     .await?;
             }
-            (Asks::Name | Asks::Words, with) => {
+            (Asks::Line(_) | Asks::Words, with) => {
                 self.click().await?;
                 self.name(with.as_deref(), sign).await?;
             }

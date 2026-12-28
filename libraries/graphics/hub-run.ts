@@ -1,6 +1,8 @@
-import { signal, type Picture, type Vector2 } from "@gemma/core";
-import { again, equalValues, exporting, soon, ticking } from "@gemma/core/internal.ts";
-import { lookup, sources, type Offer, type Revision } from "./hub.ts";
+import { dense, signal, type Picture, type Sound, type Vector2 } from "@gemma/core";
+import { again, equalValues, exporting, plugged, soon, soundKey, soundSpan, ticking } from "@gemma/core/internal.ts";
+import { listens, lookup, sources, speech, type Offer, type Revision } from "./hub.ts";
+import type { Clip, Heard } from "./hub-hear.ts";
+import { Listener } from "./hub-listen.ts";
 import type { Order, Result } from "./hub-model.ts";
 import { service } from "./onnx-helper.ts";
 import { missing, obtain } from "./onnx-runtime.ts";
@@ -8,8 +10,8 @@ import { budget, pixelsAs } from "./pass.ts";
 import { told, type Progress, type Working } from "./model-card.ts";
 
 export interface Given {
-  readonly model: string; readonly revision: Revision | null; readonly image: Picture | null;
-  readonly words?: readonly string[] | null;
+  readonly model: string; readonly revision: Revision | null; readonly image?: Picture | null; readonly sound?: Sound | null;
+  readonly words?: readonly (string | null)[] | null;
 }
 export interface Seen extends Working {
   readonly model?: string; readonly revision?: Revision | null; readonly offer?: Offer | null;
@@ -19,6 +21,9 @@ export interface Seen extends Working {
   readonly picture?: Picture | null; readonly positions?: readonly Vector2[] | null;
   readonly widths?: readonly number[] | null; readonly heights?: readonly number[] | null;
   readonly names?: readonly string[] | null; readonly scores?: readonly number[] | null;
+  readonly stream?: (() => Listener) | null;
+  readonly status?: string | null; readonly partial?: string | null; readonly text?: string | null;
+  readonly pieces?: readonly string[] | null; readonly starts?: readonly number[] | null; readonly ends?: readonly number[] | null;
 }
 
 interface Work<T> { readonly done: Promise<void>; result?: T; fault?: string }
@@ -31,12 +36,24 @@ interface Choice {
   progress?: Progress;
 }
 const infer = service<Omit<Order, "gpu">, Result>(new URL("./hub-job.ts", import.meta.url), "Gemma can’t use this ONNX model for this task.");
+const listen = service<Clip, Heard>(new URL("./hub-hear-job.ts", import.meta.url), "Gemma can’t use this ONNX model for sound.");
 const capacity = () => (budget.card - budget.taken) / 2;
-export const tooLarge = (pin: Revision) => pin.files[0].size > capacity();
-const empty = { depth: null, mask: null, enlarged: null, names: null, scores: null, picture: null, positions: null, widths: null, heights: null, asked: null, askedWords: null, pending: null, progress: null, offer: null, error: null };
+export const tooLarge = (pin: Revision) => !listens(pin.task) && pin.files[0].size > capacity();
+const empty = { depth: null, mask: null, enlarged: null, names: null, scores: null, picture: null, positions: null, widths: null, heights: null, asked: null, askedWords: null, pending: null, progress: null, offer: null, error: null,
+  text: null, pieces: null, starts: null, ends: null, status: null, partial: null, stream: null };
 const idle = { stage: "Looking at the picture" };
 const waiting = new Map<string, number>(), jobs = new Map<string, Work<Result>>();
 let choice: Choice | undefined, busy = false;
+let listeningNow: Listener | undefined;
+
+function stop(listener?: Listener) {
+  if (!listener) return;
+  waiting.delete(listener.id);
+  if (listeningNow === listener) {
+    listeningNow = undefined;
+    listen.cancel();
+  }
+}
 
 function begin<T>(promise: Promise<T>) {
   const job: Work<T> = { done: promise.then(result => { job.result = result; }, error => { job.fault = String(error); }) };
@@ -45,6 +62,7 @@ function begin<T>(promise: Promise<T>) {
 
 function select(key: string) {
   if (choice?.key !== key || choice.controller.signal.aborted) {
+    stop(listeningNow);
     choice?.controller.abort();
     waiting.clear();
     jobs.clear();
@@ -61,7 +79,7 @@ function forget(key: string) {
 function next(key: string) {
   const now = performance.now();
   waiting.set(key, now);
-  if (busy) return false;
+  if (busy || listeningNow) return false;
   for (const [first, seen] of waiting) {
     if (first === key) break;
     if (now - seen < 1000) return false;
@@ -88,11 +106,29 @@ async function download(current: Choice, pin: Revision, hold: boolean) {
 
 const graph = (pin?: Revision | null) => pin && pin.commit + pin.files[0].hash;
 
-export async function run({ model, revision, image, words }: Given, last: Seen) {
+async function listening(pin: Revision, block: Sound | null, previous: Seen["stream"], film: boolean, fresh: boolean) {
+  const before = previous?.();
+  const connected = block || plugged("sound");
+  const { first, count, last } = soundSpan(16000), source = soundKey("sound");
+  const keep = connected && !fresh && before && before.source === source && before.exact === film && !before.rewound(first);
+  if (!keep) stop(before);
+  if (!connected) return empty;
+  const listener = keep ? before : new Listener(source, film, pin.task === speech);
+  const result = await listener.update(block, first, count, () => next(listener.id), samples => {
+    if (!film) listeningNow = listener;
+    return listen({ pin, samples }, pin.files[0].hash, false).finally(() => {
+      if (listeningNow === listener) listeningNow = undefined;
+    });
+  }, film && last);
+  soon();
+  return { ...empty, ...result, stream: keep ? previous : () => listener };
+}
+
+export async function run({ model, revision, image, words: given, sound }: Given, last: Seen) {
   const current = select(model + ":" + (graph(revision) ?? ""));
   if (!model) return empty;
   if (!Reflect.has(globalThis, Symbol.for("gemma.program"))) throw "Hugging Face models can’t run in web exports.";
-  const pressed = again(), film = exporting(), hold = film || !ticking();
+  const pressed = again(), film = exporting(), hold = film || !ticking() && !listens(revision?.task);
   const changed = last.model !== model || graph(last.revision) !== graph(revision);
   const fresh = pressed || changed, retry = pressed && !changed && current.attempt === last.attempt;
   if (!revision) {
@@ -125,10 +161,12 @@ export async function run({ model, revision, image, words }: Given, last: Seen) 
     }
   }
   current.download = undefined;
+  if (listens(revision.task)) return listening(revision, sound ?? null, last.stream, film, fresh);
   const boxes = revision.task === "object-detection", match = revision.task === "zero-shot-image-classification";
-  const disconnected = !image || match && !words?.length;
+  const disconnected = !image || match && !given?.length;
   if (last.pending && (disconnected || fresh || hold)) forget(last.pending);
   if (disconnected) return empty;
+  const words = dense(given);
   const same = !fresh && image === last.asked && (!match || equalValues(words, last.askedWords));
   if (same && !last.pending && (!last.error || !hold)) return;
   const { width, height } = image;

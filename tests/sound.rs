@@ -348,6 +348,76 @@ fn sound_mix_adds_all_128_sounds_from_a_list() {
 }
 
 #[test]
+fn speaker_preserves_sparse_pairs_and_reports_a_smaller_interface() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let mut engine = engine(folder.path());
+    engine
+        .register_at(
+            "speaker",
+            r#"
+        import {speaker} from "@gemma/core/internal.ts";
+        export default {
+            execute() {
+                const frames = Math.round(delta() * 48000);
+                for (const first of [63, 3, 39]) {
+                    const samples = new Float32Array(frames * 2);
+                    if (frames) samples.set([first / 64, (first + 1) / 64]);
+                    speaker("sound:Rack%3F?" + first + "?desk", {samples, rate:48000});
+                }
+            }
+        }"#,
+            None,
+        )
+        .unwrap();
+    let project = graph(json!({"out":{"kind":"speaker"}}));
+    let mut live = engine.live(&project).unwrap();
+    live.perform(true).unwrap();
+    live.play_to(Duration::ZERO).unwrap();
+    let device = "Rack?\0desk";
+    for (ms, status, issue) in [
+        (10, Ok(64), ""),
+        (20, Ok(16), "39–40"),
+        (
+            30,
+            Err("Could not open 64 outputs at 48000 Hz".to_owned()),
+            "48000 Hz",
+        ),
+        (40, Ok(64), ""),
+    ] {
+        let open = status.is_ok();
+        live.capture(vec![(device.into(), false, status)], vec![], []);
+        let at = Duration::from_millis(ms);
+        live.play_to(at).unwrap();
+        live.refresh_at(&["out".into()], at).unwrap();
+        let errors = live.errors();
+        assert_eq!(errors.is_empty(), issue.is_empty(), "{errors:?}");
+        if !issue.is_empty() {
+            assert!(errors["out"].contains(issue), "{errors:?}");
+        }
+        let (blocks, _) = live.audio();
+        assert_eq!(blocks.len(), usize::from(open));
+        let retry = live.retry_outputs();
+        assert_eq!(retry.iter().any(|name| name == device), !open);
+        if open {
+            let block = &blocks[0];
+            assert_eq!(block.device, device);
+            assert_eq!(block.pairs, (1 << 1) | (1 << 19) | (1 << 31));
+            assert_eq!(block.samples.len(), 3 * 480);
+            for (lane, first) in block
+                .samples
+                .as_chunks::<480>()
+                .0
+                .iter()
+                .zip([3., 39., 63.])
+            {
+                assert_eq!(lane[0], [first / 64., (first + 1.) / 64.]);
+                assert!(lane[1..].iter().all(|s| *s == [0.; 2]));
+            }
+        }
+    }
+}
+
+#[test]
 fn each_writer_appends_in_order_and_their_samples_add_on_the_same_clock() {
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = sender(folder.path());
@@ -372,10 +442,18 @@ fn each_writer_appends_in_order_and_their_samples_add_on_the_same_clock() {
         assert!(part.samples[..n / 2].iter().all(|s| *s == [1.5; 2]));
         assert!(part.samples[n / 2..].iter().all(|s| *s == [-1.5; 2]));
     }
-    live.capture(vec![("desk?two".into(), false, false)], vec![], []);
+    live.capture(
+        vec![(
+            "desk?two".into(),
+            false,
+            Err("This sound output is unavailable".into()),
+        )],
+        vec![],
+        [],
+    );
     live.play_to(Duration::from_millis(62)).unwrap();
     assert!(live.audio().0.is_empty());
-    live.capture(vec![("desk?two".into(), false, true)], vec![], []);
+    live.capture(vec![("desk?two".into(), false, Ok(2))], vec![], []);
     live.play_to(Duration::from_millis(72)).unwrap();
     assert_eq!(live.audio().0.len(), 1);
     live.capture(vec![], vec![("desk?two".into(), String::new(), 39)], []);
@@ -583,7 +661,15 @@ fn a_standing_sound_plays_only_the_winning_value_once() {
         .unwrap();
     live.perform(true).unwrap();
     live.play_to(Duration::ZERO).unwrap();
-    live.capture(vec![("plain".into(), false, false)], vec![], []);
+    live.capture(
+        vec![(
+            "plain".into(),
+            false,
+            Err("This sound output is unavailable".into()),
+        )],
+        vec![],
+        [],
+    );
     for ms in [10, 20] {
         let at = Duration::from_millis(ms);
         live.play_to(at).unwrap();
@@ -591,7 +677,7 @@ fn a_standing_sound_plays_only_the_winning_value_once() {
         assert!(live.errors()["b"].contains("unavailable"));
         assert!(live.audio().0.iter().all(|block| block.device == "short"));
     }
-    live.capture(vec![("plain".into(), false, true)], vec![], []);
+    live.capture(vec![("plain".into(), false, Ok(2))], vec![], []);
     live.play_to(Duration::from_millis(30)).unwrap();
     let (blocks, _) = live.audio();
     let find = |device: &str| &blocks.iter().find(|b| b.device == device).unwrap().samples;

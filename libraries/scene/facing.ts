@@ -1,5 +1,5 @@
 import type { Kind, Vector2, Vector3 } from "@gemma/core";
-import { atMost, kindsOf, memo, plural, spaces, vectors } from "@gemma/core/internal.ts";
+import { atMost, kindsOf, memo, spaces, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { positionOf } from "@gemma/motion/elements.ts";
 import { limit } from "./layouts.ts";
@@ -97,15 +97,10 @@ function placed(given: Targets): Float64Array {
   return found;
 }
 export const isThere = (points: Float64Array, i: number) => Number.isFinite(points[3 * i] + points[3 * i + 1] + points[3 * i + 2]);
-export function pointsOf(given: Targets, places: number | null) {
-  const points = placed(given), count = points.length / 3;
-  if (places === null) {
-    const found = points.filter((_, i) => isThere(points, floor(i / 3)));
-    atMost(found.length / 3, mostTargets, "targets");
-    return bounded({ position: found }).position;
-  }
-  if (count && count < places) throw `Target has ${plural(count, "item")}, but Places has ${places.toLocaleString("en")}`;
-  return bounded({ position: points }).position;
+export function pointsOf(given: Targets, each: boolean) {
+  const points = placed(given), position = each ? points : points.filter((_, i) => isThere(points, floor(i / 3)));
+  if (!each) atMost(position.length / 3, mostTargets, "targets");
+  return bounded({ position }).position;
 }
 
 export function nearest(targets: Float64Array, x: number, y: number, z: number, deep: boolean) {

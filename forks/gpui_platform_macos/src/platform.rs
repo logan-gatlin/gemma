@@ -1225,7 +1225,7 @@ impl Platform for MacPlatform {
 
     /// Match cursor style to one of the styles available
     /// in macOS's [NSCursor](https://developer.apple.com/documentation/appkit/nscursor).
-    fn set_cursor_style(&self, style: CursorStyle) {
+    fn set_cursor_style(&self, style: CursorStyle, _scale_factor: f32) {
         unsafe {
             set_active_window_cursor_style(style);
         }

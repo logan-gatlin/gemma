@@ -165,6 +165,10 @@ impl Scroll {
     }
 
     pub fn bar(&self, most: f32) -> Option<Div> {
+        self.bar_with(most, ScrollbarMode::Hover)
+    }
+
+    pub fn bar_with(&self, most: f32, mode: ScrollbarMode) -> Option<Div> {
         (most > 0.).then(|| {
             div()
                 .absolute()
@@ -174,7 +178,7 @@ impl Scroll {
                 .w(px(14.))
                 .child(
                     Scrollbar::vertical(&self.reel)
-                        .mode(ScrollbarMode::Hover)
+                        .mode(mode)
                         .viewport_from_layout(),
                 )
         })

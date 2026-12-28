@@ -16,7 +16,10 @@ pub fn start<News: DeserializeOwned>(
     orders: Stdio,
 ) -> io::Result<(Child, impl Iterator<Item = io::Result<News>>)> {
     let mut command = Command::new(system::own()?);
-    let command = system::group_apart(&mut command).args(words).stdin(orders);
+    if !gemma_start::watch::watching() {
+        system::group_apart(&mut command);
+    }
+    command.args(words).stdin(orders);
     let mut helper = command.stdout(Stdio::piped()).spawn()?;
     let news = helper.stdout.take().map(BufReader::new);
     let news = news.into_iter().flat_map(|news| news.lines());

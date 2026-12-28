@@ -779,7 +779,7 @@ impl Platform for TestPlatform {
         unimplemented!()
     }
 
-    fn set_cursor_style(&self, style: crate::CursorStyle) {
+    fn set_cursor_style(&self, style: crate::CursorStyle, _scale_factor: f32) {
         *self.active_cursor.lock() = style;
     }
 

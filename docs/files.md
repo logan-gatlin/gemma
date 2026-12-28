@@ -172,7 +172,7 @@ To let the user choose the channel, put the address in a [setting](ports.md#sett
 | `out: setting(address("channel:", { save: true }))` | `if (out) write(out, level)` |
 | `inbox: setting(address("channel:"))` | `const level = inbox ? read(inbox) : null` |
 
-When the user renames the channel, Gemma changes the addresses and keeps the keys `out` and `inbox`. The user gives a channel its description, icon, category and kind of value in the list of channels. The channel stays in the project until the user removes it. Where the user has not given a description, icon or category, Gemma takes it from text settings named `description`, `icon` and `category` on the sending node.
+When the user renames the channel, Gemma changes the addresses and keeps the keys `out` and `inbox`. The user gives a channel its description, icon, category and kind of value in the list of channels. The channel stays in the project until the user removes it.
 
 When the two nodes advance together, the reader gets the value in the same tick after the first tick. If channels form a loop, one read lags by one tick, like a [loop cable](ports.md#loops). For groups that advance separately, see [Run independently](groups.md#run-independently).
 

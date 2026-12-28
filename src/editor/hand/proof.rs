@@ -32,7 +32,14 @@ pub enum Sign {
 pub struct Proof {
     sign: Sign,
     since: Instant,
-    pub interrupted: Option<u64>,
+    pub interrupted: Option<Handover>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Handover {
+    deeds: u64,
+    history: [Option<u64>; 2],
+    group: Option<String>,
 }
 
 impl Proof {
@@ -55,6 +62,14 @@ enum Shown {
 type Verdict = Option<Result<Shown, String>>;
 
 impl Editor {
+    pub(super) fn hand_checkpoint(&self) -> Handover {
+        Handover {
+            deeds: self.worker.deeds(),
+            history: self.history.position(),
+            group: self.open_group().map(str::to_owned),
+        }
+    }
+
     pub(super) fn cards_there(&self) -> HashSet<String> {
         let nodes = self.worker.snapshot.graph.nodes.iter();
         nodes.map(|node| node.id.clone()).collect()
@@ -175,7 +190,7 @@ impl Tabs {
         let plays = self.hand.under.as_deref() == Some(step);
         let (batch, at) = self.hand.queue.seat(step)?;
         let batch = &self.hand.queue.batches[batch];
-        let (guest, desk, own) = (batch.guest, batch.desk, batch.steps[at].clone());
+        let (guest, desk, own) = (batch.owner.guest, batch.owner.desk, batch.steps[at].clone());
         let proof = own.proof?;
         let Some(editor) = self.editor_of(desk) else {
             return self.unprove(step);

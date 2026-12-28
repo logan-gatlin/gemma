@@ -1,4 +1,5 @@
 import type { Sound } from "./types.ts";
+import { bessel } from "./blocks.ts";
 
 const { PI, abs, log10, max, min, round, sin, tan } = Math;
 const powerAt = (lufs: number) => 10 ** ((lufs + 0.691) / 10);
@@ -17,12 +18,6 @@ function weighting(rate: number) {
 }
 
 const half = 16, taps = 2 * half;
-function bessel(x: number) {
-  let sum = 1, term = 1;
-  for (let k = 1; k < 24; k++) sum += term *= x / (4 * k * k);
-  return sum;
-}
-
 function phase(fraction: number) {
   const row = Float64Array.from({ length: taps }, (_, i) => {
     const x = i - (half - 1) - fraction;

@@ -1,0 +1,274 @@
+use super::{
+    Edited, Job, Painter, Reply, heed, line, listen,
+    play::{Show, heed_signs},
+    serve, wake,
+};
+use crate::{
+    editor::{playback::Playback, release, remember, windows::Windows, workspace::Revision},
+    peers::{Ferry, Lender, Order, PORT, READS, Update, depot, forget, place},
+};
+use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on};
+use gemma::devices::Devices;
+use gemma_start::LIBRARY;
+use smol::channel::Sender;
+use std::{
+    io::{self, BufRead as _},
+    net::{Ipv4Addr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+    thread::{self, JoinHandle},
+    time::Instant,
+};
+
+enum Event {
+    Order(Order),
+    Reply(usize, Box<Reply>),
+    Line(String),
+}
+
+struct Stage {
+    ferry: Ferry,
+    lender: Lender,
+    events: mpsc::Sender<Event>,
+    number: usize,
+    show: Option<Running>,
+}
+
+struct Running {
+    interrupt: gemma::Interrupt,
+    jobs: Arc<mpsc::Sender<Job>>,
+    devices: Devices,
+    windows: Windows,
+    thread: JoinHandle<()>,
+}
+
+impl Stage {
+    fn fault(&self, fault: Option<String>) {
+        if let Some(fault) = &fault {
+            eprintln!("gemma lend: {fault}");
+        }
+        self.lender.report(|report| report.trouble = fault);
+    }
+
+    fn open(&mut self, file: PathBuf, update: Update) {
+        self.end();
+        let Show {
+            mut doc,
+            catalog,
+            paths,
+        } = match Show::open(file, "lend") {
+            Ok(show) => show,
+            Err(error) => {
+                let _ = update.applied.try_send(Err(error.to_string()));
+                return self.fault(Some(error.to_string()));
+            }
+        };
+        self.fault(None);
+        let (devices, windows) = (Devices::new(true), Windows::new(true));
+        self.number += 1;
+        let (jobs, requests) = line();
+        heed(&devices, &windows, &jobs);
+        let interrupt = doc.live.interrupt_handle();
+        listen(&interrupt, &jobs);
+        self.ferry.on_news(wake(&jobs, || Job::Ferry));
+        doc.windows = windows.clone();
+        let mut clock = Playback::new(Instant::now());
+        clock.alone = Some("lend");
+        clock.devices = Some(devices.clone());
+        clock.ferry = self.ferry.clone();
+        clock.lender = Some(self.lender.clone());
+        clock.apply(update);
+        let (replies, mut news) = asynchronous::unbounded();
+        let (events, number) = (self.events.clone(), self.number);
+        thread::spawn(move || {
+            while let Some(reply) = block_on(news.next()) {
+                if events.send(Event::Reply(number, Box::new(reply))).is_err() {
+                    return;
+                }
+            }
+        });
+        let thread = thread::spawn(move || {
+            let painter = Painter::default();
+            serve(doc, catalog, paths, &requests, &replies, clock, painter);
+        });
+        self.show = Some(Running {
+            interrupt,
+            jobs,
+            devices,
+            windows,
+            thread,
+        });
+    }
+
+    fn receive(&mut self, reply: Reply) {
+        let Some(show) = &mut self.show else { return };
+        match reply {
+            Reply::Edited(Edited {
+                replacement: Some(next),
+                ..
+            }) => {
+                listen(&next.interrupt, &next.jobs);
+                show.interrupt = next.interrupt;
+                show.jobs = next.jobs;
+            }
+            Reply::Edited(Edited {
+                error: Some(error), ..
+            }) => self.fault(Some(String::from(error))),
+            Reply::RestoreFailed(error) | Reply::ReloadStatus(Some(error)) => {
+                self.fault(Some(error));
+            }
+            Reply::ReloadAgain(checks) => drop(show.jobs.send(Job::Reload(checks))),
+            Reply::SourcesChanged(checks) => drop(show.jobs.send(Job::Reload(checks))),
+            _ => {}
+        }
+    }
+
+    fn end(&mut self) {
+        if let Some(show) = self.show.take() {
+            show.interrupt.end();
+            drop(show.jobs);
+            let _ = show.thread.join();
+            show.windows.close();
+            show.devices.play(false);
+        }
+    }
+}
+
+fn hears_lines(events: mpsc::Sender<Event>) {
+    thread::spawn(move || {
+        for line in io::stdin().lock().lines().map_while(Result::ok) {
+            if events.send(Event::Line(line)).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+fn settle(root: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(root.join(LIBRARY))?;
+    let reads = root.join(READS);
+    if !reads.exists() {
+        std::fs::write(&reads, "{}")?;
+    }
+    unsafe {
+        std::env::set_var("GEMMA_LIBRARY", root.join(LIBRARY));
+        std::env::set_var("GEMMA_READS", reads);
+        std::env::set_var("GEMMA_LENT_CACHE", root.join(gemma_start::CACHE));
+    }
+    Ok(())
+}
+
+fn run(on: SocketAddr) -> Result<(), String> {
+    let root = depot().ok_or("There is no folder for lent projects.")?;
+    settle(&root).map_err(|error| error.to_string())?;
+    remember();
+    heed_signs();
+    let _stage = gemma_shared::perform();
+    let (events, news) = mpsc::channel();
+    let (ferry, orders) = (Ferry::default(), events.clone());
+    let tell = move |order| drop(orders.send(Event::Order(order)));
+    let (lender, on) = Lender::open(on, ferry.clone(), tell)?;
+    hears_lines(events.clone());
+    println!("{} can now be lent, at {on}.", lender.name());
+    println!("Choose it in Gemma on another computer, in the menu of a group that runs by itself.");
+    let mut stage = Stage {
+        ferry,
+        lender,
+        events,
+        number: 0,
+        show: None,
+    };
+    let mut asked: Option<Sender<bool>> = None;
+    for event in news {
+        match event {
+            Event::Order(Order::Ask {
+                name,
+                digits,
+                answer,
+            }) => {
+                println!("\n{name} wants to run its projects on this computer, now and later.");
+                println!("\n    {digits}\n\nDoes {name} show the same number? (y/n)");
+                asked = Some(answer);
+            }
+            Event::Order(Order::Nevermind) => {
+                asked = None;
+                println!("It has gone.");
+            }
+            Event::Line(line) => {
+                let Some(answer) = asked.take() else { continue };
+                let yes = line.trim().eq_ignore_ascii_case("y");
+                println!("{}", if yes { "Allowed." } else { "Not allowed." });
+                let _ = answer.try_send(yes);
+            }
+            Event::Order(Order::Show {
+                by,
+                file,
+                text,
+                anew,
+                update,
+            }) => match &stage.show {
+                Some(show) if !anew => {
+                    let revision = Revision::scene(text);
+                    let _ = show
+                        .jobs
+                        .send(Job::Restore(revision, Some(file), Some(update)));
+                }
+                _ => {
+                    println!("Runs a part of a project of {by}.");
+                    stage.open(file, update);
+                }
+            },
+            Event::Order(Order::Fault(fault)) => stage.fault(Some(fault)),
+            Event::Order(Order::Lost(by)) => {
+                println!("{by} is gone. What runs here goes on.");
+            }
+            Event::Order(Order::Back(by)) => println!("{by} is back."),
+            Event::Order(Order::End(done)) => {
+                stage.end();
+                let _ = done.try_send(());
+                println!("Over. This computer is free again.");
+            }
+            Event::Reply(number, reply) if number == stage.number => stage.receive(*reply),
+            Event::Reply(..) => {}
+        }
+    }
+    Ok(())
+}
+
+pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
+    let (first, rest) = (words.next(), words.next());
+    let on = match (first.as_deref(), rest) {
+        (Some("--forget"), None) => {
+            return match forget() {
+                Ok(names) if names.is_empty() => {
+                    println!("No other computer was allowed.");
+                    0
+                }
+                Ok(names) => {
+                    println!("No longer allowed: {}.", names.join(", "));
+                    0
+                }
+                Err(error) => {
+                    eprintln!("gemma lend: {error}");
+                    1
+                }
+            };
+        }
+        (None, None) => Some((Ipv4Addr::UNSPECIFIED, PORT).into()),
+        (Some(text), None) if !text.starts_with('-') => place(text),
+        _ => None,
+    };
+    let Some(on) = on else {
+        eprintln!("Usage: gemma lend [ADDRESS[:PORT] | --forget]");
+        return 2;
+    };
+    let ended = run(on);
+    release();
+    match ended {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("gemma lend: {error}");
+            1
+        }
+    }
+}

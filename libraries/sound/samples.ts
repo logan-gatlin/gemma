@@ -47,11 +47,11 @@ export function strips(sound: Table<readonly (Sound | null)[] | null | undefined
   });
 }
 
-export function unplugged(sound: Table<unknown> | null, mixed: Sound, channels: Channels, previous?: Channels) {
+export function unplugged(mixed: Sound, channels: Channels, previous?: Channels) {
   if (!previous) return;
   for (const key in previous) {
     const last = previous[key];
-    if (!last.end || channels[key] || sound && Object.hasOwn(sound, key.split(/[.:]/, 1)[0])) continue;
+    if (!last.end || channels[key]) continue;
     const end = leave(last.end, mixed.samples, mixed.rate);
     if (end) channels[key] = { source: last.source, rate: last.rate, gain: last.gain, fade: last.fade, end, waiting: 0 };
   }

@@ -11,7 +11,7 @@ export type Message = Buffer | string;
 export type Value = Buffer | readonly Message[] | Picture | Sound;
 export type Piece = readonly [value: Uint8Array | null, more: boolean];
 export type Raw = Uint8Array | readonly Dirent[];
-export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean; readonly own?: boolean }
+export interface Source { readonly pair?: number; readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean; readonly own?: boolean }
 export interface Held { readonly issue?: string; readonly charset?: string; readonly value?: unknown; readonly fault?: string }
 type Parsed = Source & { readonly more: boolean };
 export type Picker = Outlet | "channel" | "line" | "single";
@@ -43,6 +43,10 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     if (!scheme) return address;
     if (scheme.kind === "web" || scheme.socket) return address.slice(prefix.length + 2);
     if (scheme.read === "single") return prefix.slice(0, -1);
+    if (scheme.kind === "sound" && address.includes("?")) {
+      const [name, first, endpoint] = address.slice(prefix.length).split("?", 3);
+      if (endpoint && /^\d+$/.test(first)) return first + "–" + (+first + 1) + "  " + unescapeName(name);
+    }
     return unescapeName(address.slice(prefix.length));
   }
 
@@ -53,6 +57,17 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   const keyOf = ({ name, kind }: Pick<Source, "name" | "kind">) => local({ kind }) ? kind === "folder" ? join(resolve(name), "/") : resolve(name) : name;
   const weigh = (value: unknown) => 64 + (typeof value === "string" ? Buffer.byteLength(value) : (value as Partial<Message> | null)?.length ?? 0);
   const keptAt = (name: string): Source => ({ name: join(cacheFolder("kept"), digest(name)), kind: "kept", label: name });
+
+  function speaker(device: string, id: string, mode: Mode): Source {
+    const [address, first, ...rest] = device.split("?");
+    const goal = parse(address + "?append", id, "write", mode);
+    if (goal?.kind !== "sound") return fail("Speaker", "Choose a sound output");
+    if (first === undefined) return goal;
+    const pair = (+first - 1) / 2, endpoint = rest.join("?");
+    if (!endpoint || !Number.isInteger(pair) || pair < 0 || pair > 31)
+      return fail("Speaker", "Choose an output pair");
+    return { kind: "sound", name: goal.name + "\0" + endpoint, pair };
+  }
 
   function parse(address: unknown, id: string, what: "read"): Parsed;
   function parse(address: unknown, id: string, what: "write", mode: Mode): Parsed | null;
@@ -75,6 +90,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     if (head === "screen:" && !writes && !path) return { name: head, kind: "list", more: false };
     if (speed && !words.length) words.push(String(speed));
     const rate = speed && words.length === 1 && /^[1-9]\d*$/.test(words[0]) ? "?" + words.pop() : "";
+    if (kind === "sound" && path.includes("\0")) throw "Invalid sound device name";
     if (kind && kind !== "sound" && !path !== !!alone) throw alone ? `Nothing stands behind ${head} in an address` : `The name of a device is missing behind ${head}`;
     if (speed && words.length) throw `The speed of a line is a number: ${head}${path}?${speed}`;
     if (words.length) throw `A question mark in the name of a ${kind ? "device" : "file"} is written %3F: ${head}${path}%3F${way}`;
@@ -161,5 +177,5 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     if (source.kind === "file") (effects.paths ??= new Set()).add(source.name);
   }
 
-  return { picker, entered, printed, parse, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
+  return { picker, entered, printed, parse, speaker, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
 };

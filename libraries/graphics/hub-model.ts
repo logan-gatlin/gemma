@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Size, Table, Vector2 } from "@gemma/core";
 import { Tokenizer } from "@huggingface/tokenizers";
+import { inferPlane } from "./depth-model.ts";
 import { sources, type Revision } from "./hub.ts";
 import { prepare, type Processor } from "./hub-pixels.ts";
 import { resample, type Image } from "./matte-pixels.ts";
@@ -61,8 +62,7 @@ export function probabilities(logits: Float32Array) {
   return scores.map(score => score / sum);
 }
 
-function classify(session: Session, pixels: Pixels, { id2label, problem_type }: Config) {
-  const data = floats(session.run({ pixel_values: pixels }, { logits: null }, {}).logits);
+export function labels(data: ReturnType<typeof floats>, { id2label, problem_type }: Config) {
   if (!(data instanceof Float32Array) || !data.length || !data.every(Number.isFinite) || !id2label || data.length !== Object.keys(id2label).length) throw "The scores don’t match this model’s labels.";
   const all = problem_type === "multi_label_classification" || data.length === 1 ? Array.from(data, value => 1 / (1 + Math.exp(-value))) : probabilities(data);
   const top = all.map((_, i) => i).sort((a, b) => all[b] - all[a]).slice(0, 5);
@@ -101,11 +101,8 @@ function detect(session: Session, pixels: Pixels, { id2label }: Config, { width,
   };
 }
 
-function plane(session: Session, pixels: Pixels, image: Size, depth: boolean, prepared: ReturnType<typeof prepare>) {
-  const name = depth ? "predicted_depth" : "output";
-  const result = session.run({ [depth ? "pixel_values" : "input"]: pixels }, { [name]: null }, {})[name];
-  let [height, width] = result.dims.slice(-2), data = floats(result);
-  if (!(data instanceof Float32Array) || data.length !== width * height || !data.every(Number.isFinite)) throw "This model didn’t give one value per pixel.";
+function plane({ session, pixelsOf }: ReturnType<typeof load>, image: Size, depth: boolean, prepared: ReturnType<typeof prepare>) {
+  let { height, width, data } = inferPlane(session, prepared, pixelsOf, depth);
   const { target, xPad, yPad } = prepared;
   if (prepared.width !== target.width || prepared.height !== target.height) {
     if (width !== prepared.width || height !== prepared.height) data = resample({ data, width, height }, prepared.width, prepared.height);
@@ -153,17 +150,17 @@ export function predict({ pin, picture, gpu: wish, words = [] }: Order) {
     loaded = load(pin, gpu);
   }
   const { settings, session, config } = loaded, prepared = prepare(picture, settings, config.model_type === "yolos" ? config.patch_size : 1);
+  if (pin.task === "depth-estimation") return { depth: plane(loaded, picture, true, prepared) };
+  if (pin.task === "image-segmentation") return { mask: plane(loaded, picture, false, prepared) };
   const pixels = loaded.pixelsOf(prepared.values, 1, 3, prepared.height, prepared.width);
   if (loaded.encode) {
     const data = floats(session.run({ pixel_values: pixels, ...loaded.encode(words) }, { logits_per_image: null }, {}).logits_per_image);
     if (!(data instanceof Float32Array) || words.length !== data.length || !data.every(Number.isFinite)) throw "This model didn’t give a score per word.";
     return { names: words, scores: probabilities(data) };
   }
-  if (pin.task === "depth-estimation") return { depth: plane(session, pixels, picture, true, prepared) };
-  if (pin.task === "image-segmentation") return { mask: plane(session, pixels, picture, false, prepared) };
   if (pin.task === "image-to-image") return { enlarged: enlarge(session, pixels, picture, config.upscale) };
   if (pin.task === "object-detection") return detect(session, pixels, config, picture);
-  return classify(session, pixels, config);
+  return labels(floats(session.run({ pixel_values: pixels }, { logits: null }, {}).logits), config);
 }
 
 export type Result = ReturnType<typeof predict>;

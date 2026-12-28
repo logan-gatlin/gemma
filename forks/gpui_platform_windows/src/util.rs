@@ -1,5 +1,9 @@
 // Changed for Gemma from gpui_platform_windows 0.3.0.
-use std::{cell::RefCell, ffi::c_void, sync::OnceLock};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+    sync::OnceLock,
+};
 
 use anyhow::Context as _;
 use gpui_util::ResultExt;
@@ -12,7 +16,7 @@ use windows::{
         Foundation::*,
         Graphics::{Dwm::*, Gdi::*},
         System::SystemInformation::OSVERSIONINFOW,
-        UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+        UI::WindowsAndMessaging::*,
     },
     core::BOOL,
 };
@@ -93,28 +97,29 @@ pub(crate) fn windows_credentials_target_name(url: &str) -> String {
     format!("zed:url={}", url)
 }
 
-fn cursor_scale() -> f32 {
-    let mut at = POINT::default();
-    let dpi = unsafe {
-        _ = GetCursorPos(&mut at);
-        GetDpiForWindow(WindowFromPoint(at))
-    };
-    let dpi = if dpi == 0 {
-        USER_DEFAULT_SCREEN_DPI
-    } else {
-        dpi
-    };
+thread_local! {
+    static CURSOR_SIZE: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+pub(crate) fn forget_cursor_size() {
+    CURSOR_SIZE.set(None);
+}
+
+fn cursor_size() -> f32 {
+    if let Some(size) = CURSOR_SIZE.get() {
+        return size;
+    }
     let settings = windows_registry::CURRENT_USER.open(r"Control Panel\Cursors");
     let size = settings.and_then(|settings| settings.get_u32("CursorBaseSize"));
     let grown = size.map_or(1., |size| size as f32 / 32.);
-    grown * dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32
+    CURSOR_SIZE.set(Some(grown));
+    grown
 }
 
-fn draw_cursor(picture: u16) -> Option<HCURSOR> {
+fn draw_cursor(picture: u16, scale: f32) -> Option<HCURSOR> {
     thread_local! {
         static DRAWN: RefCell<HeldCursors<(u16, u32), HCURSOR>> = RefCell::default();
     }
-    let scale = cursor_scale();
     let make = || {
         let picture = CursorPicture::new(picture, scale, 1.)?;
         let cursor = unsafe { create_cursor(&picture) }.log_err()?;
@@ -155,9 +160,9 @@ unsafe fn create_cursor(picture: &CursorPicture) -> anyhow::Result<HCURSOR> {
     }
 }
 
-pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
+pub(crate) fn load_cursor(style: CursorStyle, scale_factor: f32) -> Option<HCURSOR> {
     if let CursorStyle::Picture(picture) = style
-        && let Some(cursor) = draw_cursor(picture)
+        && let Some(cursor) = draw_cursor(picture, cursor_size() * scale_factor)
     {
         return Some(cursor);
     }

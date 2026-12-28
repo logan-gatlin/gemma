@@ -21,7 +21,7 @@ use gpui::{
 };
 use names::Names;
 use play::{Player, Stop, Term, reading};
-use queue::{Queue, Step};
+use queue::{Owner, Queue, Step};
 use scene::{Facts, changes};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,7 +29,7 @@ use std::{
     collections::HashMap,
     time::{Duration, Instant},
 };
-use step::{Coming, Deed, Sight, coming, menu, moves};
+use step::{Coming, Deed, Removed, Sight, coming, menu, moves};
 use wrist::Wrist;
 pub(super) use wrist::drift;
 
@@ -66,9 +66,13 @@ pub(super) struct Seat {
     clipboard: super::clipboard::Clipboard,
     wrist: Wrist,
     rests: Option<Task<()>>,
-    changed: Vec<String>,
     news: Option<News>,
-    knows: Option<(EntityId, Facts)>,
+}
+
+#[derive(Default)]
+struct Memory {
+    changed: Vec<String>,
+    knows: Option<Facts>,
     given: Vec<(String, String)>,
 }
 
@@ -98,6 +102,7 @@ pub(super) struct Hand {
     pub turn: usize,
     pub queue: Queue,
     pub listed: bool,
+    pub list: view::HandList,
     pub beat: Option<Instant>,
     pub over: bool,
     pub switch: view::Gap,
@@ -108,7 +113,7 @@ pub(super) struct Hand {
     reviewed: bool,
     under: Option<String>,
     plays: Option<Task<()>>,
-    lands: Option<Task<()>>,
+    memory: HashMap<Owner, Memory>,
     names: HashMap<EntityId, Names>,
 }
 
@@ -120,6 +125,7 @@ impl Default for Hand {
             turn: 0,
             queue: Queue::default(),
             listed: false,
+            list: view::HandList::new(),
             beat: None,
             over: false,
             switch: view::Gap::default(),
@@ -130,7 +136,7 @@ impl Default for Hand {
             reviewed: false,
             under: None,
             plays: None,
-            lands: None,
+            memory: HashMap::new(),
             names: HashMap::new(),
         }
     }
@@ -149,17 +155,26 @@ impl Hand {
         self.names.get(&desk).expect("names of the open project")
     }
 
-    pub fn next(&self) -> Option<&Seat> {
+    pub fn next(&self, desk: EntityId) -> Option<&Seat> {
         let batches = self.queue.batches.iter();
-        let mut asks = batches.filter_map(|batch| self.seat(batch.guest));
+        let mut asks = batches
+            .filter(|batch| batch.owner.desk == desk)
+            .filter_map(|batch| self.seat(batch.owner.guest));
         let first = asks.clone().find(|seat| !seat.silent);
         first.or_else(|| asks.next()).or(self.seats.first())
     }
 
-    pub fn waiting(&self, besides: usize) -> usize {
+    pub fn waiting(&self, besides: usize, desk: EntityId) -> usize {
         let others = self.seats.iter().filter(|seat| seat.id != besides);
         others
-            .filter(|seat| self.queue.next(seat.id).is_some())
+            .filter(|seat| {
+                self.queue
+                    .next(Owner {
+                        desk,
+                        guest: seat.id,
+                    })
+                    .is_some()
+            })
             .count()
     }
 
@@ -316,6 +331,13 @@ impl Tabs {
         }
     }
 
+    pub(super) fn owner(&self, guest: usize) -> Owner {
+        Owner {
+            desk: self.front.entity_id(),
+            guest,
+        }
+    }
+
     fn desk(&self, cx: &App) -> Result<EntityId, String> {
         let front = self.front.read(cx);
         match self.at_home() || front.opening() {
@@ -339,19 +361,24 @@ impl Tabs {
 
     fn sight<'a>(
         &'a self,
-        (desk, guest): (EntityId, usize),
+        owner: Owner,
         coming: Vec<Coming<'a>>,
         [first, moves]: [bool; 2],
         cx: &'a App,
     ) -> Sight<'a> {
         Sight {
             editor: self.front.read(cx),
-            names: self.hand.names(desk),
+            names: self.hand.names(owner.desk),
+            newer: self.offer.read(cx).newer(),
             copied: self
                 .hand
-                .seat(guest)
+                .seat(owner.guest)
                 .is_some_and(|seat| seat.clipboard.borrow().is_some()),
-            given: self.hand.seat(guest).map_or(&[], |seat| &seat.given),
+            given: self
+                .hand
+                .memory
+                .get(&owner)
+                .map_or(&[], |known| &known.given),
             coming,
             first,
             moves,
@@ -374,12 +401,19 @@ impl Tabs {
         let closely = names
             .of(id)
             .map(|name| editor.read(cx).closely(id, name, names, cx));
-        if let Some(alias) = self.hand.queue.alias(guest, name)
-            && let Some(seat) = self.hand.seat_mut(guest)
-        {
-            seat.given.push((alias, id.to_owned()));
+        let owner = Owner {
+            desk: editor.entity_id(),
+            guest,
+        };
+        if let Some(alias) = self.hand.queue.alias(owner, name) {
+            self.hand
+                .memory
+                .entry(owner)
+                .or_default()
+                .given
+                .push((alias, id.to_owned()));
         }
-        self.hand.queue.arrive(guest, name, id);
+        self.hand.queue.arrive(owner, name, id);
         closely.unwrap_or_default().trim_end().to_owned()
     }
 
@@ -394,16 +428,12 @@ impl Tabs {
         Ok(self.facts(&self.front.clone(), cx))
     }
 
-    fn learnt(&mut self, guest: usize, desk: EntityId, cx: &App) -> Vec<String> {
-        let now = self.front.read(cx).facts(self.hand.names(desk), cx);
-        let Some(seat) = self.hand.seat_mut(guest) else {
-            return vec![];
-        };
-        let before = seat.knows.replace((desk, now.clone()));
-        match before {
-            Some((old, before)) if old == desk => changes(&before, &now),
-            _ => vec![],
-        }
+    fn learnt(&mut self, owner: Owner, cx: &App) -> Vec<String> {
+        let now = self.front.read(cx).facts(self.hand.names(owner.desk), cx);
+        let memory = self.hand.memory.entry(owner).or_default();
+        let changed = memory.knows.as_ref().map(|before| changes(before, &now));
+        memory.knows = Some(now);
+        changed.unwrap_or_default()
     }
 
     fn look(&mut self, guest: usize, at: Option<&str>, window: &Window, cx: &App) -> Answer {
@@ -416,11 +446,11 @@ impl Tabs {
         let Ok(desk) = self.know(cx) else {
             return said(format!("{NO_PROJECT} {who}"));
         };
-        self.learnt(guest, desk, cx);
+        self.learnt(Owner { desk, guest }, cx);
         let editor = self.front.read(cx);
         let names = self.hand.names(desk);
+        let sight = self.sight(Owner { desk, guest }, vec![], [true, false], cx);
         if let Some(at) = at {
-            let sight = self.sight((desk, guest), vec![], [true, false], cx);
             let of = match (sight.of(at), sight.spot(at, &[Side::Setting])) {
                 (Err(_), Ok(spot)) => Of::Cards(vec![spot.card]),
                 (of, _) => of?,
@@ -431,13 +461,13 @@ impl Tabs {
                 _ => None,
             };
             let card = id.and_then(|id| Some(editor.closely(id, names.of(id)?, names, cx)));
-            let petals = editor.petals(&of, cx);
+            let petals = sight.petals(&of);
             let petals = petals.ok_or_else(|| format!("{} isn't there.", of.name()))?;
             let petals = menu(&petals).unwrap_or_else(|| "nothing".into());
             let card = card.unwrap_or_default();
             return said(format!("{card}menu of {}: {petals}", of.name()));
         }
-        let scene = editor.scene(names, window.viewport_size(), cx);
+        let scene = editor.scene(&sight, window.viewport_size());
         let place = match editor.open_group().and_then(|id| editor.worker.thing(id)) {
             Some(group) => format!("inside the group {group}"),
             None => "the canvas".into(),
@@ -467,22 +497,25 @@ impl Tabs {
 
     fn read_steps(
         &mut self,
-        desk: EntityId,
-        guest: usize,
         mut batch: Batch,
         steps: &[Value],
         after: usize,
         cx: &App,
     ) -> Result<Batch, String> {
+        let owner = batch.owner;
         for (count, step) in steps.iter().enumerate() {
             let deed = {
-                let queued = self.hand.queue.of(guest).filter(|own| own.id != batch.id);
+                let queued = self
+                    .hand
+                    .queue
+                    .of(owner)
+                    .take_while(|own| own.id != batch.id);
                 let queued = queued.flat_map(|own| &own.steps);
                 let before = batch.steps[..after + count].iter();
                 let before: Vec<_> = queued.chain(before).map(|step| &step.deed).collect();
                 let coming = before.iter().filter_map(|deed| coming(deed)).collect();
                 let moved = before.iter().any(|deed| moves(deed));
-                let mut sight = self.sight((desk, guest), coming, [before.is_empty(), moved], cx);
+                let mut sight = self.sight(owner, coming, [before.is_empty(), moved], cx);
                 sight.copied |= before.iter().any(|deed| deed.copies());
                 sight.read(step).and_then(|deed| {
                     sight.check(&deed)?;
@@ -502,51 +535,55 @@ impl Tabs {
         Ok(batch)
     }
 
-    fn mark(&mut self, desk: EntityId, guest: usize, cx: &App) -> bool {
-        self.mark_after(desk, guest, self.hand.owns(guest), cx)
+    fn check_removals(&self, owner: Owner, cx: &App) -> Result<(), String> {
+        let graph = &self.front.read(cx).worker.snapshot.graph;
+        let mut removed = Removed::default();
+        for batch in self.hand.queue.of(owner) {
+            for (at, step) in batch.steps.iter().enumerate() {
+                removed.check(&step.deed, graph).map_err(|why| {
+                    format!(
+                        "Step {} of {}: {why}\nNo step was taken over.",
+                        at + 1,
+                        batch.id
+                    )
+                })?;
+            }
+        }
+        Ok(())
     }
 
-    fn mark_after(&mut self, desk: EntityId, guest: usize, own: bool, cx: &App) -> bool {
-        if let Some(names) = self.hand.names.get(&desk) {
-            self.hand.queue.renew(desk, names);
-        }
+    fn mark(&mut self, owner: Owner, cx: &App) -> bool {
+        self.mark_after(owner, self.hand.owns(owner.guest), cx)
+    }
+
+    fn mark_after(&mut self, owner: Owner, own: bool, cx: &App) -> bool {
+        self.hand.queue.renew(owner, &self.hand.names[&owner.desk]);
         let mut marks = vec![];
-        {
-            let batches = self.hand.queue.of(guest);
-            let steps = batches.flat_map(|batch| batch.steps.iter().map(|step| (batch.desk, step)));
-            let steps: Vec<_> = steps.collect();
-            for (at, (home, step)) in steps.iter().enumerate() {
-                if step.proof.is_some() {
-                    continue;
-                }
-                if *home != desk {
-                    let why = "It belongs to a project that is not in front.".into();
-                    marks.push((step.id.clone(), Some(why), None));
-                    continue;
-                }
-                let before = steps[..at].iter().filter(|(home, _)| *home == desk);
-                let before = before.map(|(_, step)| &step.deed);
-                let coming = before.clone().filter_map(coming).collect();
+        let mut before = vec![];
+        let mut removed = Removed::default();
+        let graph = &self.front.read(cx).worker.snapshot.graph;
+        for step in self.hand.queue.steps(owner) {
+            let present = removed.check(&step.deed, graph);
+            if step.proof.is_none() {
+                let coming = before.iter().copied().filter_map(coming).collect();
                 let mut sight = self.sight(
-                    (desk, guest),
+                    owner,
                     coming,
-                    [at == 0, before.clone().any(moves)],
+                    [before.is_empty(), before.iter().copied().any(moves)],
                     cx,
                 );
-                sight.copied |= before.clone().any(Deed::copies);
-                let trouble = sight.check(&step.deed).err();
+                sight.copied |= before.iter().copied().any(Deed::copies);
+                let trouble = present.and_then(|()| sight.check(&step.deed)).err();
                 let now = sight.meant(&step.deed, step.parts.len());
-                marks.push((step.id.clone(), trouble, Some(now)));
+                marks.push((step.id.clone(), trouble, now));
             }
+            before.push(&step.deed);
         }
         for (id, trouble, now) in marks {
             let step = self.hand.queue.step_mut(&id).expect("a queued step");
-            match now {
-                Some(now) => step.weigh(now, trouble, own),
-                None => step.trouble = trouble,
-            }
+            step.weigh(now, trouble, own);
         }
-        self.hand.queue.fits(guest)
+        self.hand.queue.fits(owner)
     }
 
     pub(super) fn give(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -571,7 +608,7 @@ impl Tabs {
                 view::beyond(event, window, cx)
                     || tabs
                         .update(cx, |tabs, cx| tabs.kept(event, window, cx))
-                        .is_err()
+                        .unwrap_or(true)
             },
         ));
         if let Some(seat) = self.hand.seat_mut(guest) {
@@ -583,7 +620,7 @@ impl Tabs {
         cx.spawn_in(window, async move |tabs, cx| {
             let late = Instant::now() + LANDS;
             let settled = |tabs: &mut Self, cx: &mut Context<Self>| {
-                !tabs.hand.queue.passed(guest) && tabs.front.read(cx).worker.settled()
+                !tabs.hand.queue.passed(tabs.owner(guest)) && tabs.front.read(cx).worker.settled()
             };
             while Instant::now() < late && matches!(tabs.update(cx, settled), Ok(false)) {
                 cx.background_executor().timer(GLANCE).await;
@@ -606,13 +643,17 @@ impl Tabs {
         };
         let fits = match self.know(cx) {
             Ok(desk) => {
-                let changed = self.learnt(guest, desk, cx);
-                if let Some(seat) = self.hand.seat_mut(guest) {
-                    seat.changed.extend(changed);
-                }
-                self.mark(desk, guest, cx)
+                let owner = Owner { desk, guest };
+                let changed = self.learnt(owner, cx);
+                self.hand
+                    .memory
+                    .entry(owner)
+                    .or_default()
+                    .changed
+                    .extend(changed);
+                self.mark(owner, cx)
             }
-            Err(_) => self.hand.queue.next(guest).is_none(),
+            Err(_) => self.hand.queue.next(self.owner(guest)).is_none(),
         };
         self.hand.reviewed = true;
         if let Some(seat) = self.hand.seat_mut(guest) {
@@ -651,7 +692,7 @@ impl Tabs {
         let Some(guest) = self.hand.holder else {
             return;
         };
-        let idle = !self.hand.owns(guest) || self.hand.queue.next(guest).is_none();
+        let idle = !self.hand.owns(guest) || self.hand.queue.next(self.owner(guest)).is_none();
         if self.hand.plays.is_some() || idle {
             return;
         }
@@ -668,18 +709,14 @@ impl Tabs {
         self.hand.under = None;
         let guest = self.hand.holder.filter(|guest| self.hand.owns(*guest))?;
         loop {
-            let step = self.hand.queue.next(guest)?.clone();
+            let step = self.hand.queue.next(self.owner(guest))?.clone();
             if step.proof.is_some() {
                 self.hand.under = Some(step.id.clone());
                 return Some(step);
             }
             let desk = self.know(cx);
             let checked = desk.and_then(|desk| {
-                let (batch, _) = self.hand.queue.seat(&step.id).ok_or("It is gone.")?;
-                if self.hand.queue.batches[batch].desk != desk {
-                    return Err("Another project is in front.".into());
-                }
-                let sight = self.sight((desk, guest), vec![], [true, false], cx);
+                let sight = self.sight(Owner { desk, guest }, vec![], [true, false], cx);
                 sight.check(&step.deed)?;
                 Ok(sight.meant(&step.deed, step.parts.len()))
             });
@@ -710,7 +747,7 @@ impl Tabs {
     }
 
     fn land_later(&mut self, step: String, cx: &mut Context<Self>) {
-        self.hand.lands = Some(cx.spawn(async move |tabs, cx| {
+        cx.spawn(async move |tabs, cx| {
             let waits = |tabs: &mut Self, cx: &mut Context<Self>| {
                 let again = tabs.hand.under.as_ref() == Some(&step);
                 !again && tabs.prove(&step, cx).is_none() && tabs.hand.queue.seat(&step).is_some()
@@ -718,7 +755,8 @@ impl Tabs {
             while tabs.update(cx, waits).unwrap_or_default() {
                 cx.background_executor().timer(GLANCE).await;
             }
-        }));
+        })
+        .detach();
     }
 
     fn rest_pointer(
@@ -744,17 +782,21 @@ impl Tabs {
             let interrupted = batch.steps[at]
                 .proof
                 .as_ref()
-                .and_then(|proof| proof.interrupted);
-            (batch.guest, batch.desk, interrupted)
+                .and_then(|proof| proof.interrupted.clone());
+            (batch.owner, interrupted)
         });
         self.hand.queue.land(step, told);
-        if let (Some((guest, home, interrupted)), Ok(desk)) = (batch, self.know(cx)) {
-            let own = self.hand.owns(guest)
-                || home == desk && interrupted == Some(self.front.read(cx).worker.deeds());
+        if let (Some((owner, interrupted)), Ok(desk)) = (batch, self.know(cx))
+            && owner.desk == desk
+        {
+            let own = match interrupted {
+                Some(then) => then == self.front.read(cx).hand_checkpoint(),
+                None => self.hand.owns(owner.guest),
+            };
             if own {
-                self.learnt(guest, desk, cx);
+                self.learnt(owner, cx);
             }
-            self.mark_after(desk, guest, own, cx);
+            self.mark_after(owner, own, cx);
         }
         self.hand.since = Instant::now();
         cx.notify();
@@ -777,13 +819,13 @@ impl Tabs {
             if let Some(step) = under.as_ref().and_then(|id| self.hand.queue.step_mut(id)) {
                 step.proof = None;
             }
-        } else if !self.hand.queue.passed(guest)
+        } else if !self.hand.queue.passed(self.owner(guest))
             && let Ok(desk) = self.know(cx)
         {
             if self.hand.owns(guest) {
-                self.learnt(guest, desk, cx);
+                self.learnt(Owner { desk, guest }, cx);
             }
-            self.mark(desk, guest, cx);
+            self.mark(Owner { desk, guest }, cx);
         }
         self.front
             .update(cx, |editor, _| editor.aimed.clipboard = None);
@@ -808,11 +850,13 @@ impl Tabs {
             seat.held = false;
             held = seat.pointer.holds.take().zip(Some(seat.pointer.at));
         }
-        if let Some(step) = under.filter(|_| self.hand.queue.passed(guest)) {
+        if let Some(step) = under.filter(|_| self.hand.queue.passed(self.owner(guest))) {
             if let Some(own) = self.hand.queue.step_mut(&step)
                 && let Some(proof) = &mut own.proof
             {
-                proof.interrupted = Some(self.front.read(cx).worker.deeds());
+                proof
+                    .interrupted
+                    .get_or_insert_with(|| self.front.read(cx).hand_checkpoint());
             }
             self.land_later(step, cx);
         }
@@ -840,6 +884,12 @@ impl Tabs {
     }
 
     fn kept(&mut self, event: &PlatformInput, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.hand.listed && self.hand.list.takes(event) {
+            if std::mem::take(&mut self.hand.over) {
+                cx.notify();
+            }
+            return true;
+        }
         let on = |place: &view::Gap, at: Pos| place.get().contains(&at);
         let pressed = match event {
             PlatformInput::MouseDown(e) => (e.button == MouseButton::Left).then_some(e.position),
@@ -882,7 +932,10 @@ impl Tabs {
     }
 
     pub(super) fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.hand.next().filter(|_| self.hand.holder.is_none());
+        let next = self
+            .hand
+            .next(self.front.entity_id())
+            .filter(|_| self.hand.holder.is_none());
         if let Some(guest) = next.map(|seat| seat.id) {
             self.give(guest, window, cx);
         }
@@ -896,29 +949,33 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) -> Answer {
         let edits: Edits = serde_json::from_value(with).map_err(|error| error.to_string())?;
-        let desk = self.know(cx)?;
+        let owner = self.owner(guest);
+        let active = self.know(cx).is_ok();
         let kept = self.hand.queue.clone();
-        let done = self.edit(desk, guest, edits, cx);
+        let done = self.edit(owner, active, edits, cx);
         if let Err(why) = done {
             self.hand.queue = kept;
             return Err(why);
         }
         self.hand.queue.sweep();
-        if self.hand.queue.next(guest).is_none()
+        if self.hand.queue.next(owner).is_none()
             && let Some(seat) = self.hand.seat_mut(guest)
         {
             seat.held = false;
         }
-        self.mark(desk, guest, cx);
-        self.play(window, cx);
+        if active {
+            self.mark(owner, cx);
+            self.play(window, cx);
+        }
         cx.notify();
-        said(self.hand.queue.show(guest))
+        said(self.hand.queue.show(owner))
     }
 
-    fn edit(&mut self, desk: EntityId, guest: usize, edits: Edits, cx: &App) -> Result<(), String> {
+    fn edit(&mut self, owner: Owner, active: bool, edits: Edits, cx: &App) -> Result<(), String> {
         let own = |tabs: &Self, id: &str| {
             let seat = tabs.hand.queue.seat(id);
-            let seat = seat.filter(|(batch, _)| tabs.hand.queue.batches[*batch].guest == guest);
+            let seat = seat
+                .filter(|(batch, _)| tabs.hand.queue.batches[*batch].owner.guest == owner.guest);
             seat.ok_or_else(|| format!("There is no step {id} in your queue."))
         };
         let open = |tabs: &Self, id: &str| {
@@ -934,48 +991,72 @@ impl Tabs {
             let (batch, at) = open(self, id)?;
             self.hand.queue.batches[batch].drop(at);
         }
+        if edits.change.is_empty() && edits.add.is_empty() && edits.order.is_empty() {
+            return Ok(());
+        }
+        let here = |tabs: &Self, batch: usize| {
+            if !active || tabs.hand.queue.batches[batch].owner != owner {
+                return Err("Bring that project to the front before editing its queue.".to_owned());
+            }
+            Ok(())
+        };
         for Change { id, step } in edits.change {
             let (batch, at) = open(self, &id)?;
+            here(self, batch)?;
             let mut whole = self.hand.queue.batches[batch].clone();
             whole.drop(at);
-            let whole = self.read_steps(desk, guest, whole, &[step], at, cx)?;
+            let whole = self.read_steps(whole, &[step], at, cx)?;
             self.hand.queue.batches[batch] = whole;
         }
         if !edits.add.is_empty() {
             let (batch, at) = match &edits.after {
                 Some(id) => {
                     let (batch, at) = own(self, id)?;
+                    here(self, batch)?;
                     (batch, at + 1)
                 }
                 None => {
                     let batches = &self.hand.queue.batches;
-                    let last = batches.iter().rposition(|batch| batch.guest == guest);
+                    let last = batches
+                        .iter()
+                        .rposition(|batch| active && batch.owner == owner);
                     let last = last.ok_or("Your queue is empty, use `do`.")?;
                     (last, batches[last].steps.len())
                 }
             };
             let whole = self.hand.queue.batches[batch].clone();
-            let whole = self.read_steps(desk, guest, whole, &edits.add, at, cx)?;
+            let whole = self.read_steps(whole, &edits.add, at, cx)?;
             self.hand.queue.batches[batch] = whole;
         }
         if let Some(first) = edits.order.first() {
             let (batch, _) = own(self, first)?;
+            here(self, batch)?;
             let steps = &mut self.hand.queue.batches[batch].steps;
             let place = |id: &str| edits.order.iter().position(|own| own == id);
             let whole = steps.len() == edits.order.len();
             if !whole || steps.iter().any(|step| place(&step.id).is_none()) {
                 return Err("`order` needs every id of the batch once.".into());
             }
+            if steps
+                .iter()
+                .enumerate()
+                .any(|(at, step)| step.proof.is_some() && place(&step.id) != Some(at))
+            {
+                return Err("Only steps that are still waiting can move.".into());
+            }
             steps.sort_by_key(|step| place(&step.id));
         }
-        Ok(())
+        self.check_removals(owner, cx)
     }
 
     fn go(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) -> Answer {
-        let desk = self.know(cx)?;
-        self.mark(desk, guest, cx);
-        if !self.hand.queue.agree(guest) {
-            return Err(self.hand.queue.show(guest));
+        let owner = Owner {
+            desk: self.know(cx)?,
+            guest,
+        };
+        self.mark(owner, cx);
+        if !self.hand.queue.agree(owner) {
+            return Err(self.hand.queue.show(owner));
         }
         if self.hand.holder != Some(guest) {
             return said(format!(
@@ -986,7 +1067,7 @@ impl Tabs {
             seat.held = false;
         }
         self.play(window, cx);
-        said(match self.hand.queue.next(guest) {
+        said(match self.hand.queue.next(owner) {
             Some(_) => "It plays. `wait` tells you when it is done.",
             None => "Your queue is empty.",
         })
@@ -1038,7 +1119,7 @@ impl Tabs {
         let desk = self.know(cx)?;
         let step = json!({"do": "point", "at": with["at"], "say": with["say"]});
         let deed = self
-            .sight((desk, guest), vec![], [true, false], cx)
+            .sight(Owner { desk, guest }, vec![], [true, false], cx)
             .read(&step)?;
         let Deed::Point { at, say } = deed else {
             return Err("There is nothing to point at.".into());
@@ -1090,10 +1171,7 @@ impl Table for Tabs {
             heard: Instant::now(),
             held: false,
             silent: false,
-            changed: vec![],
             news: None,
-            knows: None,
-            given: vec![],
         });
         self.show_controls(cx);
         self.rest_pointer(guest.id, 1600, window, cx);
@@ -1104,6 +1182,7 @@ impl Table for Tabs {
             self.take(window, cx);
         }
         self.hand.queue.leave(guest);
+        self.hand.memory.retain(|owner, _| owner.guest != guest);
         self.hand.seats.retain(|seat| seat.id != guest);
         self.show_controls(cx);
         if self.hand.seats.is_empty() {
@@ -1176,29 +1255,31 @@ impl Table for Tabs {
             return Err(format!("Send 1 to {STEPS} steps at once."));
         }
         let task = task.to_owned();
-        let desk = self.know(cx)?;
+        let owner = Owner {
+            desk: self.know(cx)?,
+            guest,
+        };
         let batch = Batch {
             id: batch.into(),
-            guest,
+            owner,
             task,
-            desk,
             steps: vec![],
             done: vec![],
             count: 0,
         };
-        let batch = self.read_steps(desk, guest, batch, &order.steps, 0, cx)?;
+        let batch = self.read_steps(batch, &order.steps, 0, cx)?;
         self.hand.queue.batches.push(batch);
-        self.mark(desk, guest, cx);
+        if let Err(why) = self.check_removals(owner, cx) {
+            self.hand.queue.batches.pop();
+            return Err(why);
+        }
+        self.mark(owner, cx);
         if let Some(seat) = self.hand.seat_mut(guest) {
             seat.heard = Instant::now();
             seat.silent = false;
         }
-        if self
-            .hand
-            .seat(guest)
-            .is_some_and(|seat| seat.knows.is_none())
-        {
-            self.learnt(guest, desk, cx);
+        if !self.hand.memory.contains_key(&owner) {
+            self.learnt(owner, cx);
         }
         self.play(window, cx);
         cx.notify();
@@ -1211,7 +1292,7 @@ impl Table for Tabs {
     }
 
     fn idle(&self, guest: usize) -> bool {
-        self.hand.holder != Some(guest) && self.hand.queue.next(guest).is_none()
+        self.hand.holder != Some(guest) && self.hand.queue.all(guest).next().is_none()
     }
 
     fn stage(&mut self, batch: &str, _: &mut Context<Self>) -> Option<Stage> {
@@ -1219,12 +1300,15 @@ impl Table for Tabs {
             return Some(Stage::Ended(answer));
         }
         let own = self.hand.queue.batches.iter().find(|own| own.id == batch)?;
-        let seat = self.hand.seat(own.guest)?;
+        if own.owner.desk != self.front.entity_id() || self.at_home() {
+            return Some(Stage::Waits("Its project is not in front.".into()));
+        }
+        let seat = self.hand.seat(own.owner.guest)?;
         Some(match self.hand.holder {
-            Some(holder) if holder == own.guest && !seat.held => {
+            Some(holder) if holder == own.owner.guest && !seat.held => {
                 Stage::Plays(self.hand.queue.progress(batch)?)
             }
-            Some(holder) if holder == own.guest => {
+            Some(holder) if holder == own.owner.guest => {
                 Stage::Waits("You have control; put the queue right, then say `go`.".into())
             }
             Some(_) => Stage::Waits("Another AI has control.".into()),
@@ -1236,10 +1320,10 @@ impl Table for Tabs {
         let holds = self.hand.holder == Some(guest);
         let seat = self.hand.seat(guest)?;
         let (news, held) = (seat.news, seat.held);
-        let queued = self.hand.queue.next(guest).is_some();
+        let queued = self.hand.queue.next(self.owner(guest)).is_some();
         let waits = match holds {
             true => queued && !held,
-            false => self.hand.queue.passed(guest),
+            false => self.hand.queue.passed(self.owner(guest)),
         };
         if waits || news.is_none() && !self.hand.queue.untold(guest) {
             return None;
@@ -1248,7 +1332,8 @@ impl Table for Tabs {
         let seat = self.hand.seat_mut(guest)?;
         seat.news = None;
         if news == Some(News::Got) {
-            let changed = std::mem::take(&mut seat.changed);
+            let owner = self.owner(guest);
+            let changed = std::mem::take(&mut self.hand.memory.entry(owner).or_default().changed);
             let changed = match changed.is_empty() {
                 true => "Nothing changed since you last looked.".into(),
                 false => format!("Changed since you last looked: {}.", changed.join("; ")),
@@ -1260,7 +1345,7 @@ impl Table for Tabs {
         match news {
             Some(News::Got | News::Stopped) if held => lines.push(format!(
                 "Your queue waits, because something it was meant for has changed. Put it right with `queue`, or leave it as it is, then say `go`.\n{}",
-                self.hand.queue.show(guest)
+                self.hand.queue.show(self.owner(guest))
             )),
             Some(News::Lost) => lines.push(format!(
                 "The user took control back. {} Ask them before you go on.",

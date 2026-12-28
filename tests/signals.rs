@@ -224,7 +224,7 @@ async fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
     step(&["Song", "Lights"], 0, false, json!([1, 0, false]));
     step(&["Bow", "Lights"], 0, true, json!([1, null, false]));
     step(&[], 0, false, json!([null, null, false]));
-    step(names, 0, true, json!([0, null, false]));
+    step(names, 0, true, json!([0, 1, false]));
     step(names, 1, false, json!([0, 1, false]));
     for ready in [false, true] {
         let mut request = cues(names, 1, true);

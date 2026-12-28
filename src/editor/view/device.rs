@@ -6,11 +6,92 @@ use super::{
         controls::Target,
         surface::{Device, Outlet},
     },
-    menu::{Choice, Item, Whose},
+    menu::{Choice, Item, Page, Whose},
     *,
 };
 
 type Position = [i32; 2];
+
+fn pairs(pages: &mut Vec<Vec<Choice>>, mut choices: Vec<Choice>, title: &str) -> Choice {
+    nine::clockwise(&mut choices);
+    let chosen = choices.iter().any(|c| c.chosen);
+    let item = Item::Turn(Page::Pairs(pages.len()));
+    pages.push(choices);
+    Choice {
+        chosen,
+        ..Choice::new(item, title)
+    }
+}
+
+fn speaker_choices(
+    target: &Target,
+    current: &str,
+    outputs: Vec<gemma::sound::Output>,
+    list: &mut Vec<Choice>,
+    pages: &mut Vec<Vec<Choice>>,
+) {
+    let add = |address: String, title: &str| Choice {
+        chosen: current == address,
+        ..Choice::new(Item::Device(target.clone(), address), title)
+    };
+    list.push(add("sound:".into(), "System default"));
+    for output in outputs {
+        let address = gemma::address::of("sound:", &output.name);
+        let channels = match output.channels {
+            Ok(n) => n.min(64) / 2 * 2,
+            Err(issue) => {
+                let chosen = current == address
+                    || current.split_once('?').is_some_and(|(card, pair)| {
+                        card == address
+                            && pair.split_once('?').is_some_and(|(_, id)| id == output.id)
+                    });
+                list.push(Choice {
+                    chosen,
+                    ..Choice::new(Item::Unavailable, output.name).under(issue)
+                });
+                continue;
+            }
+        };
+        if channels < 4 {
+            let first = format!("{address}?1?{}", output.id);
+            if channels == 2 && (current == first || output.id.starts_with("hw:CARD=")) {
+                list.push(add(first, &output.name));
+            } else if !output.id.starts_with("hw:CARD=") {
+                list.push(add(address, &output.name));
+            }
+            continue;
+        }
+        let mut ranges = vec![];
+        for low in (1..channels).step_by(16) {
+            let high = (low + 15).min(channels);
+            let mut options = vec![];
+            for first in (low..high).step_by(2) {
+                let setting = format!("{address}?{first}?{}", output.id);
+                let mut option = add(setting, &format!("{first}–{}", first + 1));
+                option.chosen |= first == 1 && current == address;
+                options.push(option);
+            }
+            if channels <= 16 {
+                ranges = options;
+            } else if options.len() == 1 {
+                ranges.extend(options);
+            } else {
+                ranges.push(pairs(pages, options, &format!("{low}–{high}")));
+            }
+        }
+        list.push(pairs(pages, ranges, &output.name).under(format!("1–{channels}")));
+    }
+    if !list.iter().any(|item| item.chosen)
+        && let Some(selected) = current.strip_prefix("sound:")
+    {
+        let mut parts = selected.split('?');
+        let mut name = gemma::address::unescape(parts.next().unwrap_or_default()).into_owned();
+        if let Some(first) = parts.next().and_then(|n| n.parse::<u16>().ok()) {
+            name = format!("{first}–{}  {name}", first.saturating_add(1));
+        }
+        list.push(add(current.to_owned(), &name).under("Not connected".into()));
+    }
+}
 
 impl Editor {
     pub(super) fn choose_screen(
@@ -56,12 +137,19 @@ impl Editor {
         let at = self.pointer;
         let windows = self.worker.windows.clone();
         let devices = self.worker.devices.clone();
+        let speaker =
+            self.node_kind(&target.node) == Some("@gemma/sound#speaker") && target.key == "device";
         let found = cx.background_executor().spawn(async move {
             choices
                 .into_iter()
                 .map(|device| {
                     let mut monitors = Vec::new();
+                    let mut outputs = None;
                     let names = match device.of {
+                        Outlet::Sound if speaker => {
+                            outputs = Some(gemma::sound::outputs());
+                            vec![]
+                        }
                         Outlet::Sound => gemma::sound::devices(false),
                         Outlet::Microphone => gemma::sound::devices(true),
                         Outlet::Camera => gemma::devices::cameras(),
@@ -82,7 +170,7 @@ impl Editor {
                         #[cfg(not(target_os = "linux"))]
                         Outlet::Window => vec![],
                     };
-                    (device, names, monitors)
+                    (device, names, monitors, outputs)
                 })
                 .collect::<Vec<_>>()
         });
@@ -97,7 +185,12 @@ impl Editor {
                     ..Choice::new(Item::Device(target.clone(), String::new()), "No device")
                 }];
                 let mixed = found.len() > 1;
-                for (Device { of, prefix }, names, monitors) in found {
+                let mut pages = vec![];
+                for (Device { of, prefix }, names, monitors, outputs) in found {
+                    if let Some(outputs) = outputs {
+                        speaker_choices(&target, current, outputs, &mut list, &mut pages);
+                        continue;
+                    }
                     let label = prefix.trim_end_matches(':');
                     let mut add = |name: &str, text: &str, under: Option<&str>| {
                         let address = gemma::address::of(&prefix, name);
@@ -145,7 +238,7 @@ impl Editor {
                         add(&selected, &selected, Some("Not connected"));
                     }
                 }
-                this.open_choices(Whose::Device(target, list), at, window, cx);
+                this.open_choices(Whose::Device(target, list, pages), at, window, cx);
             });
         }));
     }

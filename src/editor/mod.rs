@@ -60,12 +60,12 @@ use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain};
 pub use helper::{serve, tell};
 use layout::{CardLayout, FALLBACK_WIDTH};
-pub use parcel::amount;
+pub use parcel::{Parcel, amount};
 use placement::Placement;
 use plan::{Plan, Tracked};
 use ports::*;
 pub use projects::home::folder as projects;
-pub(crate) use projects::stem as project_name;
+pub(crate) use projects::{memory, remembered, revise, stem as project_name};
 use view::Change;
 pub(crate) use view::files::inspect;
 use wires::{Lane, WirePath};
@@ -88,7 +88,7 @@ use std::{
 pub use tabs::Tabs;
 pub use view::Told;
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
-pub use worker::{Ended, pack, play};
+pub use worker::{Ended, lend, pack, play};
 
 type Pos = Point<Pixels>;
 type Layouts = HashMap<String, CardLayout>;
@@ -492,6 +492,7 @@ pub struct Editor {
     passages: view::Passages,
     near_popup: Option<controls::Target>,
     flowers: view::Flowers,
+    leads: view::Leads,
     aimed: view::Aimed,
     stash: view::Stash,
     strip: view::Strip,
@@ -737,6 +738,7 @@ impl Editor {
             passages: Default::default(),
             near_popup: None,
             flowers: view::Flowers::default(),
+            leads: view::Leads::default(),
             aimed: view::Aimed::default(),
             stash: Default::default(),
             strip: view::Strip::default(),
@@ -890,6 +892,10 @@ impl Editor {
                 cx.notify();
             }
             return Change::Bars;
+        }
+        if matches!(reply, Reply::Lent) {
+            let _ = self.worker.receive(reply);
+            return Change::Cards(self.group_cards().map(str::to_owned).collect());
         }
         if matches!(
             reply,

@@ -1,4 +1,4 @@
-use super::display::Display;
+use super::{display::Display, surface::Root};
 use gemma::Numbered;
 use serde::{
     Deserialize, Deserializer,
@@ -12,7 +12,7 @@ use std::{
     fmt,
     marker::PhantomData,
     ops::Deref,
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 pub trait Part: Send + Sync + Sized + 'static {
@@ -79,12 +79,14 @@ impl<'de, T: Part> Deserialize<'de> for Shared<T> {
 }
 
 type Prints = Numbered<Arc<Vec<u8>>>;
+type CachedPart = (Weak<RawValue>, Weak<dyn Any + Send + Sync>);
 
 #[derive(Default)]
 struct Parts {
     json: Numbered<Arc<RawValue>>,
     prints: Prints,
-    decoded: HashMap<u32, (Arc<RawValue>, Arc<dyn Any + Send + Sync>)>,
+    decoded: HashMap<u32, CachedPart>,
+    field_layout: Option<Root>,
     explaining: bool,
     #[cfg(test)]
     attempts: usize,
@@ -98,15 +100,23 @@ pub fn print(number: u32) -> Option<Arc<Vec<u8>>> {
     PARTS.with_borrow(|parts| parts.prints.get(&number).cloned())
 }
 
+pub fn field_layout(base: &Root) {
+    PARTS.with_borrow_mut(|parts| {
+        if !parts.decoded.is_empty() {
+            parts.field_layout = Some(base.clone());
+        }
+    });
+}
+
 fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
     let number = u32::try_from(number).ok()?;
     let (json, known, explaining) = PARTS.with_borrow(|parts| {
         let json = parts.json.get(&number)?;
         let known = parts.decoded.get(&number);
-        let known = known.filter(|(old, _)| Arc::ptr_eq(old, json));
+        let known = known.filter(|(old, _)| std::ptr::eq(old.as_ptr(), Arc::as_ptr(json)));
         Some((
             json.clone(),
-            known.and_then(|(_, part)| part.clone().downcast().ok()),
+            known.and_then(|(_, part)| part.upgrade()?.downcast().ok()),
             parts.explaining,
         ))
     })?;
@@ -121,7 +131,10 @@ fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
             }
             .map(Arc::new)?;
             PARTS.with_borrow_mut(|parts| {
-                parts.decoded.insert(number, (json, part.clone()));
+                let decoded = Arc::downgrade(&part);
+                parts
+                    .decoded
+                    .insert(number, (Arc::downgrade(&json), decoded));
             });
             Ok(part)
         },
@@ -131,8 +144,9 @@ fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
 
 #[derive(Default)]
 pub struct Displays {
+    until_sweep: usize,
     parts: Parts,
-    displays: HashMap<String, (Arc<RawValue>, Arc<Display>)>,
+    displays: HashMap<String, Weak<Display>>,
 }
 
 impl Displays {
@@ -142,16 +156,20 @@ impl Displays {
         parts: Numbered<Arc<RawValue>>,
         prints: Prints,
     ) -> BTreeMap<String, Arc<Display>> {
+        self.until_sweep = self.until_sweep.saturating_sub(displays.len());
         self.parts.json = parts;
         self.parts.prints = prints;
         PARTS.set(std::mem::take(&mut self.parts));
         let next = displays
             .into_iter()
             .map(|(id, json)| {
-                if let Some((old, display)) = self.displays.get(&id)
-                    && Arc::ptr_eq(old, &json)
+                if let Some(display) = self.displays.get(&id).and_then(Weak::upgrade)
+                    && display
+                        .source
+                        .as_ref()
+                        .is_some_and(|old| Arc::ptr_eq(old, &json))
                 {
-                    return (id, display.clone());
+                    return (id, display);
                 }
                 let mut display = serde_json::from_str(json.get())
                     .or_else(|_| {
@@ -162,20 +180,26 @@ impl Displays {
                         result
                     })
                     .unwrap_or_else(|e| Display::failed(&e));
-                display.source = Some(json.clone());
+                display.source = Some(json);
+                display.field_layout = PARTS
+                    .with_borrow_mut(|parts| parts.field_layout.take())
+                    .filter(|_| display.card.is_some());
                 let display = Arc::new(display);
-                self.displays.insert(id.clone(), (json, display.clone()));
+                self.displays.insert(id.clone(), Arc::downgrade(&display));
                 (id, display)
             })
             .collect();
         self.parts = PARTS.take();
         self.parts.json = Numbered::default();
         self.parts.prints = Numbered::default();
-        self.displays
-            .retain(|_, (json, _)| Arc::strong_count(json) > 2);
-        self.parts
-            .decoded
-            .retain(|_, (json, _)| Arc::strong_count(json) > 1);
+        if self.until_sweep == 0 {
+            self.displays
+                .retain(|_, display| display.strong_count() > 0);
+            self.parts
+                .decoded
+                .retain(|_, (_, part)| part.strong_count() > 0);
+            self.until_sweep = self.displays.len();
+        }
         next
     }
 }
@@ -197,6 +221,78 @@ mod tests {
     fn drawing(display: &Display) -> &Drawing {
         let surface = display.card.as_ref().unwrap();
         surface.root.canvas.as_ref().unwrap()
+    }
+
+    #[test]
+    fn an_unseen_change_is_sent_again_before_skipping_still_cards() {
+        use std::time::Duration;
+        let mut engine =
+            gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
+                .unwrap();
+        engine
+            .register_at(
+                "meter",
+                r#"import { field, plate } from "@gemma/ui";
+            export default {
+                outputs: { value: number() },
+                execute: () => ({ value: performance.now() >= 50 ? 1 : 0 }),
+                display: () => plate(field(">value"))
+            }"#,
+                None,
+            )
+            .unwrap();
+        let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"meter"}}})).unwrap();
+        let mut live = engine.live(&graph).unwrap();
+        let ids = ["n".into()];
+        let mut presenter = gemma::Presenter::default();
+        let mut basis = gemma::Basis::default();
+        let mut draw = |live: &mut gemma::LiveGraph, ids: &[String], view, basis: &gemma::Basis| {
+            live.prepare_changes(ids, None, false, view, basis.ticket())(&mut presenter).unwrap()
+        };
+        live.advance_to(Duration::ZERO, 8).unwrap();
+        let first = draw(&mut live, &ids, Default::default(), &basis);
+        let mut other = gemma::Basis::default();
+        other.update(first.basis.clone());
+        let duplicate = first.basis.clone();
+        basis.update(first.basis);
+        live.advance_to(Duration::from_millis(25), 8).unwrap();
+        let still = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(still.displays.is_empty());
+        basis.update(still.basis);
+        live.advance_to(Duration::from_millis(100), 16).unwrap();
+        let lost = draw(&mut live, &ids, Default::default(), &basis);
+        assert_ne!(lost.displays["n"].get(), first.displays["n"].get());
+        let next = draw(&mut live, &ids, Default::default(), &basis);
+        assert_eq!(next.displays["n"].get(), lost.displays["n"].get());
+        basis.update(next.basis);
+        let pending = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(pending.displays.is_empty());
+        assert!(!basis.update(duplicate));
+        assert!(!basis.update(pending.basis));
+        let recovered = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(recovered.displays.contains_key("n"));
+        basis.update(recovered.basis);
+        let another = draw(&mut live, &ids, Default::default(), &other);
+        assert_eq!(another.displays["n"].get(), next.displays["n"].get());
+        let own = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(own.displays.contains_key("n"));
+        basis.update(own.basis);
+        let away = draw(&mut live, &[], Default::default(), &basis);
+        basis.update(away.basis);
+        let back = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(back.displays.contains_key("n"));
+        basis.update(back.basis);
+        let view = gemma::PreviewView {
+            motion: true,
+            ..Default::default()
+        };
+        let focused = draw(&mut live, &ids, view.clone(), &basis);
+        assert!(focused.displays.contains_key("n"));
+        basis.update(focused.basis);
+        live.reset().unwrap();
+        live.advance_to(Duration::ZERO, 8).unwrap();
+        let restarted = draw(&mut live, &ids, view, &basis);
+        assert!(restarted.displays.contains_key("n"));
     }
 
     #[test]
@@ -233,6 +329,31 @@ mod tests {
                 "{time} ms"
             );
         }
+    }
+
+    #[test]
+    fn replacing_a_picture_drops_its_pixels_before_the_next_sweep() {
+        let mut reader = Displays::default();
+        let card = display(json!({"image":1}));
+        let spec = raw(json!({"width":1,"height":1,"columns":1,"rows":1,"pixels":2}));
+        let frames = BTreeMap::from([
+            ("still".into(), display(json!({"text":"idle"}))),
+            ("n".into(), card),
+        ]);
+        let mut shown = reader.decode(
+            frames.clone(),
+            HashMap::from([(1, spec.clone())]).into(),
+            HashMap::from([(2, Arc::new(vec![255; 4]))]).into(),
+        );
+        drop(spec);
+        let root = &shown["n"].card.as_ref().unwrap().root;
+        let pixels = Arc::downgrade(&root.image.as_ref().unwrap().texture);
+        shown.extend(reader.decode(
+            [("n".into(), display(json!({"text":"done"})))].into(),
+            Numbered::default(),
+            Numbered::default(),
+        ));
+        assert!(pixels.upgrade().is_none());
     }
 
     #[test]

@@ -33,6 +33,33 @@ async function prepare(folder: string, resume: boolean) {
 const unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again.";
 const attempts = 4, day = 864e5;
 
+export function download(stop = new AbortController(), patience = 30_000) {
+  const { signal } = stop, late = setTimeout(() => stop.abort(), patience);
+  const close = () => { clearTimeout(late); stop.abort(); };
+  const stir = () => late.refresh();
+  async function from(url: string, have: number, extra?: Record<string, string>) {
+    signal.throwIfAborted();
+    const headers = { ...extra, "accept-encoding": "identity", ...have && { range: `bytes=${have}-` } };
+    const answer = await fetch(url, { headers, signal });
+    const range = answer.headers.get("content-range");
+    const resumed = answer.status === 206 && (range === null || range.startsWith(`bytes ${have}-`));
+    async function write(file: promises.FileHandle, most = Infinity, wrote?: (bytes: Uint8Array, size: number) => void) {
+      let size = resumed ? have : 0;
+      for await (const bytes of answer.body ?? []) {
+        signal.throwIfAborted();
+        stir();
+        if ((size += bytes.length) > most) break;
+        await file.writeFile(bytes);
+        wrote?.(bytes, size);
+      }
+      await file.sync();
+      return size;
+    }
+    return { answer, resumed, write };
+  }
+  return { from, stir, close };
+}
+
 export async function transfer(source: Source | Web, progress?: (have: number) => void, signal?: AbortSignal) {
   const { file, url } = source, name = basename(file), folder = dirname(file), model = "most" in source ? null : source;
   const expected = model && ("blob" in model ? model.blob : model.sha256);
@@ -44,7 +71,7 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
     const stop = "stop" in source ? source.stop : new AbortController();
     const cancelled = () => stop.abort();
     signal?.addEventListener("abort", cancelled);
-    const late = setTimeout(() => stop.abort(), model?.patience ?? 30_000);
+    const stream = download(stop, model?.patience);
     let have = 0, total = model?.size, begun = false, created = false;
     try {
       const hash = model && ("blob" in model ? new Bun.CryptoHasher("sha1").update(`blob ${model.size}\0`) : new Bun.CryptoHasher("sha256"));
@@ -53,19 +80,18 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
         if (old && (!old.isFile() || old.nlink > 1 || old.size > model.size)) await promises.rm(part);
         else if (old) {
           have = old.size;
-          for await (const bytes of createReadStream(part, { signal })) { late.refresh(); hash.update(bytes); }
+          for await (const bytes of createReadStream(part, { signal })) { stream.stir(); hash.update(bytes); }
         }
       }
       if (have !== total) {
-        stop.signal.throwIfAborted();
-        const headers = { "accept-encoding": "identity", ...have && { range: `bytes=${have}-` } };
-        const { ok, status, body, headers: reply } = await fetch(url, { headers, signal: stop.signal });
+        const { answer, resumed, write } = await stream.from(url, have);
+        const { ok, status, body, headers: reply } = answer;
         if (!ok || !body || !have && status === 206) {
           if (!model) throw `${new URL(url).host} doesn't give ${name} (${status})`;
           if (status < 500 && status !== 429) throw `The server no longer offers ${name} (${status})`;
           throw Error();
         }
-        if (have && status !== 206) { await promises.rm(part); continue; }
+        if (have && !resumed) { await promises.rm(part); continue; }
         if ("most" in source) {
           if (reply.has("content-length") && !reply.has("content-encoding")) total = Number(reply.get("content-length"));
           if ((total ?? Infinity) > source.most) {
@@ -78,15 +104,11 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
         const draft = await promises.open(part, model?.resume ? "a" : "wx", 0o600);
         created = true;
         try {
-          for await (const bytes of body) {
-            stop.signal.throwIfAborted();
-            late.refresh();
-            if ((have += bytes.length) > (total ?? Infinity)) break;
-            await draft.writeFile(bytes);
+          have = await write(draft, total, (bytes, size) => {
+            have = size;
             hash?.update(bytes);
             progress?.(have);
-          }
-          await draft.sync();
+          });
         } finally { await draft.close(); }
       }
       stop.signal.throwIfAborted();
@@ -111,8 +133,7 @@ export async function transfer(source: Source | Web, progress?: (have: number) =
       if (attempt >= attempts) throw unplugged;
     } finally {
       signal?.removeEventListener("abort", cancelled);
-      clearTimeout(late);
-      stop.abort();
+      stream.close();
       if (created && !model?.resume) await promises.rm(part, { force: true });
     }
     if (attempt >= 2 * attempts) throw unplugged;

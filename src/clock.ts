@@ -124,7 +124,7 @@ export default (AsyncLocalStorage: Storage) => {
       const playing = elapsed?.tick === tick, live = playing || rehearsal !== undefined;
       const first = playing ? frame(elapsed.from, elapsed.steps) : frame(elapsed?.time ?? 0, at - 1);
       const end = frame(elapsed?.time ?? 0, at);
-      return { first, count: end - first, live, playing, empty: live && !tick };
+      return { first, count: end - first, live, playing, empty: live && !tick, last: clock.last };
     },
     delta() {
       note();

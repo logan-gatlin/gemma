@@ -27,7 +27,7 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
     }
   }
 
-  function start(program: string, words: readonly string[] = [], options: { readonly detached?: boolean } = {}): Channel {
+  function start(program: string, words: readonly string[] = [], options: { readonly finish?: boolean } = {}): Channel {
     if (program) desk ??= office();
     if (!desk?.has(program)) throw Object.assign(Error("This program is missing: " + program), { alone: true });
     const ring = sharing.lend(), channel = { id: ++count, ring, lines: [], words: "", over: false };

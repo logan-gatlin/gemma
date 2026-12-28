@@ -23,6 +23,7 @@ mod lettering;
 mod library;
 mod loads;
 pub(super) mod look;
+mod machines;
 mod marks;
 mod menu;
 mod nine;
@@ -74,11 +75,12 @@ use gpui::{
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
-pub(super) use hand::{Aimed, Asks, Petal, beyond};
+pub(super) use hand::{Aimed, Asks, HandList, Petal, beyond};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
 use kit::*;
 pub(super) use library::{Showroom, facts};
+pub(super) use machines::Leads;
 pub(super) use marks::Pen;
 pub(super) use menu::Tab as AskedTab;
 pub(super) use nine::Flowers;
@@ -1255,7 +1257,9 @@ impl Render for Editor {
         let gallery = self.gallery_layer(view, now, window, cx);
         let files = self.browser.read(cx).risen() > 0.;
         let raised = self.raised(cx);
-        self.ask_faces();
+        if self.needs_faces() {
+            self.ask_faces();
+        }
         let hidden = self.at_home() || self.library_travel(now) >= 1.;
         let travels = self.advance_view(view);
         let opened = self.viewport.size().is_none();
@@ -1431,7 +1435,8 @@ impl Render for Editor {
         let ports = connections.by_card();
         let loose = self.loose_plugs(plugs);
         let stand_ins = self.stand_ins(window);
-        if mechanical || guiding || travels || flies || glides {
+        let shifting = mechanical || guiding || travels || flies || glides;
+        if shifting {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
@@ -1460,7 +1465,7 @@ impl Render for Editor {
             backdrop.into_any_element(),
             self.lights(lights, window, cx).into_any_element(),
         ];
-        let decks = self.cards(viewport, ports, &tied, window, cx);
+        let decks = self.cards(viewport, ports, &tied, shifting, window, cx);
         layers.extend(decks.under);
         layers.push(stand_ins.into_any_element());
         layers.push(gathered_cables.into_any_element());
@@ -1474,9 +1479,11 @@ impl Render for Editor {
         layers.extend(decks.above);
         layers.extend(loose.into_iter().map(IntoElement::into_any_element));
         let ghosts = self.ghosts(cx);
+        let leads = self.leads(view, now, window, cx);
         let workspace = self.workspace(layers, moving, cx);
         let workspace = workspace
             .children(ghosts)
+            .children(leads)
             .children(self.beam_tags(view, cx))
             .children(self.empty_note(cx));
         self.sample(visible, cx);
@@ -1501,6 +1508,7 @@ impl Render for Editor {
         let file_slip = self.passages.file.show(file_slip, now, window, cx);
         let loads = (!self.authoring.editing() && raised <= 0.).then(|| self.load_slips(view, cx));
         let loads = loads.into_iter().flatten();
+        let loads = loads.chain(self.encounter_slip(view, cx));
         let loads = self.passages.loads.show(loads, now, window, cx);
         let trouble = self.trouble_slip(cx);
         let trouble = self.passages.trouble.show(trouble, now, window, cx);

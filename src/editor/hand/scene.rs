@@ -172,6 +172,7 @@ impl Editor {
             names,
             given: &[],
             copied: false,
+            newer: false,
             coming: vec![],
             first: true,
             moves: false,
@@ -230,8 +231,8 @@ impl Editor {
         }
     }
 
-    pub(super) fn scene(&self, names: &Names, view: Size<Pixels>, cx: &gpui::App) -> String {
-        let sight = self.sight(names, cx);
+    pub(super) fn scene(&self, sight: &Sight<'_>, view: Size<Pixels>) -> String {
+        let (names, cx) = (sight.names, sight.cx);
         let window = placement::window(view);
         let cards = self.canvas_cards().filter_map(|id| {
             let name = names.of(id)?;
@@ -276,7 +277,7 @@ impl Editor {
                 "{name}{kind} at {}{chosen}{painted}\n",
                 place(bounds.center())
             );
-            for line in self.lines(id, &sight, false) {
+            for line in self.lines(id, sight, false) {
                 text += &format!("  {line}\n");
             }
         }
@@ -287,7 +288,7 @@ impl Editor {
             let away = words::list(away, MOST).unwrap_or_default();
             text += &format!("Out of sight: {away}\n");
         }
-        let petals = self.petals(&Of::Paper, cx);
+        let petals = sight.petals(&Of::Paper);
         if let Some(petals) = petals.and_then(|petals| menu(&petals)) {
             text += &format!("menu of the canvas: {petals}\n");
         }

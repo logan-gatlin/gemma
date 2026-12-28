@@ -18,7 +18,7 @@ mod spread;
 
 pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
 pub(crate) use could::{Found, Open};
-pub use groups::{NodeGroup, Place, Routes};
+pub use groups::{NodeGroup, Place, Routes, Share};
 pub use misfits::Misfits;
 pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, node_id};
 pub(crate) use spread::{Level, Turn};
@@ -358,27 +358,11 @@ impl<'a> Step<'a> {
 }
 
 impl Graph {
-    pub(crate) fn schedule(&self) -> Result<Vec<Group<'_>>, GraphError> {
+    pub(crate) fn schedule(&self, routes: &Routes) -> Result<Vec<Group<'_>>, GraphError> {
         if !(1..=MOST_TICKS).contains(&self.ticks) {
             return Err(GraphError::SimulationRate(self.ticks));
         }
-        let routes = self.routes()?;
-        let marked: BTreeSet<_> = self
-            .groups
-            .iter()
-            .filter(|group| group.independent)
-            .map(|group| group.id.as_str())
-            .collect();
-        let owner = |id: &str| {
-            let mut home = routes.home(id);
-            while let Some(parent) = home {
-                if marked.contains(parent) {
-                    return parent.to_owned();
-                }
-                home = routes.home(parent);
-            }
-            String::new()
-        };
+        let marked = self.groups.iter().any(|group| group.independent);
         let mut index = BTreeMap::new();
         let mut steps = Vec::with_capacity(self.nodes.len());
         for (i, node) in self.nodes.iter().enumerate() {
@@ -390,7 +374,7 @@ impl Graph {
                 .and_then(|source| routes.source(source))
                 .cloned();
             step.air = self.air(node);
-            step.owner = owner(&node.id);
+            step.owner = routes.owner(&node.id).to_owned();
             steps.push(step);
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
@@ -414,8 +398,8 @@ impl Graph {
             match routes.source(from) {
                 Some(source) => {
                     target.sources.insert(to.port.clone(), source.clone());
-                    if !marked.is_empty() {
-                        let via = routes.way(from, to, &owner);
+                    if marked {
+                        let via = routes.way(from, to);
                         if !via.is_empty() {
                             target.via.insert(to.port.clone(), via);
                         }

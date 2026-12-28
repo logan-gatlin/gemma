@@ -31,12 +31,9 @@ const SILENT: Duration = Duration::from_secs(1800);
 const LIMIT: u64 = 50;
 const CLOSING: &str = "Gemma is closing.";
 
-#[derive(Clone)]
-struct Batch {
-    id: String,
-    guest: usize,
-    key: Option<String>,
-    with: Value,
+struct Request {
+    batch: u64,
+    fingerprint: u64,
 }
 
 struct Member {
@@ -49,7 +46,9 @@ struct Member {
 
 #[derive(Default)]
 struct Book {
-    batches: Vec<Batch>,
+    last: u64,
+    owners: HashMap<String, usize>,
+    requests: HashMap<(usize, String), Request>,
     members: Vec<Member>,
 }
 
@@ -333,12 +332,10 @@ impl Door {
         let queues = |own: &super::Tool| own.does == Does::Queues && own.name == tool;
         if tool == "wait" {
             let batch = with["batch"].as_str().map(str::to_owned);
-            if let Some(batch) = &batch {
-                let book = self.book.borrow();
-                let mut own = book.batches.iter().filter(|own| own.guest == guest);
-                if !own.any(|own| own.id == *batch) {
-                    return Err(format!("There is no batch {batch} of yours."));
-                }
+            if let Some(batch) = &batch
+                && self.book.borrow().owners.get(batch) != Some(&guest)
+            {
+                return Err(format!("There is no batch {batch} of yours."));
             }
             let waiting = Waiting {
                 call,
@@ -443,32 +440,36 @@ impl Door {
         with: Value,
         cx: &mut AsyncWindowContext,
     ) -> Result<(String, bool), String> {
-        let key = with["request"].as_str().map(str::to_owned);
-        if let Some(key) = &key {
-            let book = self.book.borrow();
-            let mut own = book.batches.iter().filter(|batch| batch.guest == guest);
-            if let Some(known) = own.find(|batch| batch.key.as_ref() == Some(key)) {
-                return match known.with == with {
-                    true => Ok((known.id.clone(), false)),
-                    false => Err(format!(
-                        "{} has the same `request` and other steps. Give this one another name.",
-                        known.id
-                    )),
-                };
-            }
+        let book = self.book.borrow();
+        let request = with["request"].as_str().map(|name| {
+            let key = (guest, name.to_owned());
+            let fingerprint = book.requests.hasher().hash_one(&with);
+            (key, fingerprint)
+        });
+        if let Some((key, fingerprint)) = &request
+            && let Some(known) = book.requests.get(key)
+        {
+            let id = format!("q{}", known.batch);
+            return match known.fingerprint == *fingerprint {
+                true => Ok((id, false)),
+                false => Err(format!(
+                    "{id} has the same `request` and other steps. Give this one another name."
+                )),
+            };
         }
-        let id = format!("q{}", self.book.borrow().batches.len() + 1);
-        let own = with.clone();
+        let batch = book.last + 1;
+        drop(book);
+        let id = format!("q{batch}");
         let done = self.tabs.update_in(cx, |tabs, window, cx| {
-            tabs.propose(guest, &id, own, window, cx)
+            tabs.propose(guest, &id, with, window, cx)
         });
         done.map_err(|_| CLOSING)??;
-        self.book.borrow_mut().batches.push(Batch {
-            id: id.clone(),
-            guest,
-            key,
-            with,
-        });
+        let mut book = self.book.borrow_mut();
+        book.last = batch;
+        book.owners.insert(id.clone(), guest);
+        if let Some((key, fingerprint)) = request {
+            book.requests.insert(key, Request { batch, fingerprint });
+        }
         Ok((id, true))
     }
 }

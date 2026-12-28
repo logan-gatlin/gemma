@@ -7,6 +7,7 @@ use std::{
     io::{Read as _, Write as _},
     net::TcpListener,
     path::PathBuf,
+    process::Stdio,
     thread,
     time::{Duration, Instant},
 };
@@ -1456,27 +1457,35 @@ fn each_card_of_lights_is_a_source_of_its_own_that_ends_when_nothing_is_shown() 
 #[test]
 fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
     let place = Place::new();
-    let free = TcpListener::bind("127.0.0.1:0").and_then(|line| line.local_addr());
-    let port = free.unwrap().port();
-    let server =
-        "settings: { port: setting(number(), 0) }, outputs: { heard: any() }, execute({ port }) {
-        performance.now();
-        globalThis.heard ??= [];
-        globalThis.server ??= Bun.serve({
-            port, hostname: '127.0.0.1',
+    let server = r#"
+        import { appendFileSync, writeFileSync } from "node:fs";
+        let first = true;
+        const server = Bun.serve({
+            port: 0, hostname: "127.0.0.1",
             fetch(request, server) { server.upgrade(request); },
             websocket: {
-                open(line) { for (const text of ['a', 'a', 'a']) line.send(text); },
-                message(line, text) { heard.push(text); if (heard.length === 1) line.close(); },
+                open(line) { for (const text of ["a", "a", "a"]) line.send(text); },
+                message(line, text) {
+                    appendFileSync("heard", text + "\n");
+                    if (first) { first = false; line.close(); }
+                },
             },
         });
-        return { heard: [...heard] };
-    }";
-    let mut engine = place.engine(&[("server", server)]);
+        writeFileSync("port", String(server.port));
+        await Bun.stdin.text();
+        server.stop(true);
+    "#;
+    let mut server = gemma::bun_command()
+        .args(["-e", server])
+        .current_dir(place.0.path())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let port = until(|| place.text("port").parse::<u16>());
+    let mut engine = place.engine(&[]);
     let node = library_node("websocket");
     engine.register_at("websocket", &node, None).unwrap();
     let graph = plan(json!({
-        "server":{"kind":"server","settings":{"port":port}},
         "socket":{"kind":"websocket","settings":{"message":{"on":true},"address":format!("localhost:{port}")}}
     }));
     let mut live = Live(engine.live(&graph).unwrap(), 0);
@@ -1484,16 +1493,10 @@ fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
     for connections in [2, 3] {
         live.0.perform(true).unwrap();
         until(|| {
-            live.1 += 1;
-            let time = Duration::from_millis(live.1);
-            live.0.advance_to(time, 1).unwrap();
-            live.0
-                .refresh_at(&["socket".into(), "server".into()], time)
-                .unwrap();
-            let results = live.0.results();
-            let (now, heard) = (json!(results["socket"]), json!(results["server"]["heard"]));
+            let now = live.now("socket");
+            let heard = place.text("heard");
             count += now["arrived"].as_array().map_or(0, Vec::len);
-            let all = heard == json!(vec!["{\"on\":true}"; connections]);
+            let all = heard == "{\"on\":true}\n".repeat(connections);
             if all && count == 3 * connections {
                 Ok(())
             } else {
@@ -1502,6 +1505,7 @@ fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
         });
         live.0.perform(false).unwrap();
     }
+    assert!(server.wait().unwrap().success());
 }
 
 #[test]

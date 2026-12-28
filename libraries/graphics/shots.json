@@ -4312,6 +4312,10 @@
   },
   "hugging-face": {
     "default": {},
+    "speech-ready": { "settings": { "model": "speech-ready" } },
+    "speech": { "settings": { "model": "speech" } },
+    "sound-ready": { "settings": { "model": "sound-ready" } },
+    "sound": { "settings": { "model": "sound" } },
     "unknown": { "settings": { "model": "unknown" } },
     "ready": { "settings": { "model": "ready" } },
     "downloading": { "settings": { "model": "downloading" } },

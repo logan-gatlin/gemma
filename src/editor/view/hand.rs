@@ -1,7 +1,7 @@
 use super::{
     frame::{keys_width, on_rim},
     library::stock,
-    menu::{Asked, Choice, Choices, Item, Page, Whose},
+    menu::{Choice, Choices, Item, Page, Whose},
     palette::{ASH, CREAM, CREASE, FADED, INK, SAYING, WORD, blend, ink},
     popup::Face,
     *,
@@ -12,9 +12,10 @@ use crate::editor::{
     hand::{Batch, Grasp, Handle, Of, Seat, Side, Spot, alike, drift},
     motion,
     surface::Area,
-    tabs::{self, Deed},
+    tabs::Deed,
 };
 use gpui::{App, PathBuilder, PlatformInput};
+use gpui_component::scroll::ScrollbarMode;
 use std::cell::RefCell;
 
 const INSET: f32 = 16.;
@@ -23,10 +24,50 @@ const TRACK: (f32, f32) = (32., 19.);
 const TURNS: f32 = 160.;
 const BEATS: Duration = Duration::from_millis(420);
 const CALLS: Duration = Duration::from_millis(2600);
-const LINES: usize = 12;
+const BOTTOM: f32 = INSET + HIGH + 10.;
 const WIDE: f32 = 330.;
 const SAYS: f32 = 270.;
 const ARROW: [(f32, f32); 4] = [(0., 0.), (5.4, 17.), (8.9, 9.9), (16., 6.4)];
+
+pub(in crate::editor) struct HandList {
+    passage: Passage,
+    scroll: wall::Scroll,
+    panel: Gap,
+    content: Gap,
+    dragging: bool,
+}
+
+impl HandList {
+    pub fn new() -> Self {
+        Self {
+            passage: Passage::slips(),
+            scroll: wall::Scroll::new(),
+            panel: Gap::default(),
+            content: Gap::default(),
+            dragging: false,
+        }
+    }
+
+    fn most(&self) -> f32 {
+        f32::from(self.content.get().size.height - self.panel.get().size.height).max(0.)
+    }
+
+    pub fn takes(&mut self, event: &PlatformInput) -> bool {
+        let on = |at| self.panel.get().contains(&at);
+        match event {
+            PlatformInput::Scroll(e) => on(e.position),
+            PlatformInput::MouseDown(e) if e.button == MouseButton::Left => {
+                self.dragging = on(e.position);
+                self.dragging
+            }
+            PlatformInput::MouseMove(e) => self.dragging || on(e.position),
+            PlatformInput::MouseUp(e) if e.button == MouseButton::Left => {
+                std::mem::take(&mut self.dragging) || on(e.position)
+            }
+            _ => false,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::editor) struct Aimed {
@@ -67,7 +108,7 @@ impl Aimed {
 pub(in crate::editor) enum Asks {
     Nothing,
     Words,
-    Name,
+    Line(&'static str),
     Node,
 }
 
@@ -79,6 +120,7 @@ pub(in crate::editor) struct Petal {
     pub asks: Asks,
     pub makes: Option<String>,
     pub copies: bool,
+    pub renames: bool,
 }
 
 impl Petal {
@@ -109,7 +151,8 @@ impl Petal {
 impl Item {
     fn asks(&self) -> Asks {
         match self {
-            Self::Name(_) | Self::Rename(_) | Self::Tab(_, Deed::Rename) => Asks::Name,
+            Self::Address(_) => Asks::Line("an address"),
+            Self::Name(_) | Self::Rename(_) | Self::Tab(_, Deed::Rename) => Asks::Line("a name"),
             Self::Save(_) | Self::Ask(..) => Asks::Words,
             Self::AddNode | Self::Replace | Self::Insert(_) => Asks::Node,
             _ => Asks::Nothing,
@@ -150,13 +193,15 @@ impl Editor {
         open && !self.flowers.folds()
     }
 
-    fn whose(&self, of: &Of, cx: &App) -> Option<(Whose, Asked)> {
-        let mut asked = Asked::default();
+    pub(in crate::editor) fn petals(
+        &self,
+        of: &Of,
+        copied: bool,
+        newer: bool,
+        cx: &App,
+    ) -> Option<Vec<Petal>> {
         let whose = match of {
-            Of::Paper => {
-                asked.pastes = true;
-                Whose::Canvas
-            }
+            Of::Paper => Whose::Canvas,
             Of::Cards(cards) => {
                 let ids: Option<Vec<_>> = cards.iter().map(|card| card.id.clone()).collect();
                 let ids = ids?.into_iter().filter(|id| !self.is_end(id));
@@ -174,23 +219,16 @@ impl Editor {
             }
             Of::Project => {
                 let path = self.file()?.to_owned();
-                asked.renames = tabs::may_rename(&path, cx);
                 Whose::Tab(AskedTab {
                     id: 0,
                     path,
                     front: true,
-                    ships: false,
+                    ships: self.ships(cx),
                 })
             }
-            Of::Gemma => Whose::Gemma(false),
+            Of::Gemma => Whose::Gemma(newer),
         };
-        Some((whose, asked))
-    }
-
-    pub(in crate::editor) fn petals(&self, of: &Of, cx: &App) -> Option<Vec<Petal>> {
-        let (whose, asked) = self.whose(of, cx)?;
-        let mut choices = Choices::new(whose, Pos::default());
-        choices.asked = asked;
+        let choices = self.menu_choices(whose, Pos::default(), Some(copied), cx);
         Some(self.petals_in(&choices, cx))
     }
 
@@ -212,14 +250,11 @@ impl Editor {
         cx: &App,
         petals: &mut Vec<Petal>,
     ) {
-        for mut choice in self.page_choices(choices, page, cx) {
+        for choice in self.offered(choices, page, cx) {
             let within = match choice.item {
                 Item::Turn(page) => Some(page),
                 _ => None,
             };
-            if let Some(page) = within {
-                choice.offer(self.page_choices(choices, page, cx));
-            }
             let path: Vec<_> = above.iter().chain([&choice.text]).cloned().collect();
             let leads = choice.item.leads();
             let opens = within.filter(|_| leads || !choice.there());
@@ -244,6 +279,7 @@ impl Editor {
             there: choice.there(),
             asks: choice.item.asks(),
             copies: matches!(choice.item, Item::Duplicate),
+            renames: matches!(choice.item, Item::Name(_)),
             side: choice.side,
             leads,
             makes,
@@ -396,7 +432,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(next) = self.hand.next().map(|seat| seat.id) else {
+        let Some(next) = self.hand.next(self.front.entity_id()).map(|seat| seat.id) else {
             return vec![];
         };
         let shows = self.hand.holder.unwrap_or(next);
@@ -434,10 +470,17 @@ impl Tabs {
         let view = window.viewport_size();
         let out = self.hand.seats.iter_mut().filter(|seat| !seat.pointer.home);
         let pointers: Vec<_> = out.map(|seat| Self::hand_pointer(seat, view)).collect();
-        let mut layers = vec![];
-        if self.hand.listed {
-            layers.extend(self.hand_list(shows, cx));
-        }
+        let list = self
+            .hand_list(shows, now, window, cx)
+            .map(|list| ("queue", list));
+        let mut layers: Vec<_> = self
+            .hand
+            .list
+            .passage
+            .show(list, now, window, cx)
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .collect();
         layers.extend(self.hand_pill(shows, now, cx));
         layers.extend(pointers);
         layers
@@ -477,8 +520,12 @@ impl Tabs {
         let seat = hand.seat(shows)?;
         let name = &seat.name;
         let holds = hand.holder.is_some();
-        let task = hand.queue.of(shows).next().map(|batch| &batch.task);
-        let count = hand.queue.steps(shows).count();
+        let task = hand
+            .queue
+            .of(self.owner(shows))
+            .next()
+            .map(|batch| &batch.task);
+        let count = hand.queue.steps(self.owner(shows)).count();
         let called = hand.beat.is_some_and(|beat| beat.elapsed() < CALLS);
         let says = match (holds, task) {
             (true, _) if called => format!("{name} has control. Press here to take it back"),
@@ -515,7 +562,7 @@ impl Tabs {
             true => (beat * std::f32::consts::PI).sin(),
             false => 0.,
         };
-        let others = hand.waiting(shows);
+        let others = hand.waiting(shows, self.front.entity_id());
         let others = (others > 0).then(|| said(format!("{others} more waits")));
         let chip = (count > 0).then(|| {
             let press =
@@ -575,52 +622,95 @@ impl Tabs {
         Some(pill.into_any_element())
     }
 
-    fn hand_list(&self, shows: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let hand = &self.hand;
-        let seat = hand.seat(shows)?;
-        let mut room = LINES;
+    fn hand_list(
+        &mut self,
+        shows: usize,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let owner = self.owner(shows);
+        let hand = &mut self.hand;
+        if !hand.listed || hand.queue.next(owner).is_none() {
+            hand.listed = false;
+            hand.list.dragging = false;
+            hand.list.scroll.rest(0.);
+            return None;
+        }
         let batch = |batch: &Batch| {
-            let steps = batch.steps.iter().take(room);
-            let lines = steps.map(|step| {
-                let trouble = step.trouble.as_deref().map(complaint);
+            let lines = batch.steps.iter().map(|step| {
+                let reasons = [step.trouble.as_deref(), step.news.as_deref()];
+                let reasons = reasons.into_iter().flatten().map(complaint);
                 let line = div().child(step.deed.line());
-                let words = column().min_w_0().gap(px(2.)).child(line);
+                let words = column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(line)
+                    .children(reasons);
                 let mark = div().flex_none().pt(px(8.));
                 let mark = mark.child(dot(CREASE).size(px(5.)));
                 row()
+                    .flex_none()
                     .items_start()
                     .gap(px(9.))
                     .child(mark)
-                    .child(words.children(trouble))
+                    .child(words)
             });
-            let lines: Vec<_> = lines.collect();
-            let more = batch.steps.len() - lines.len();
-            room -= lines.len();
-            let more = (more > 0).then(|| said(format!("and {more} more")));
             column()
+                .flex_none()
                 .gap(px(5.))
                 .child(headline(gemma::words::capital(&batch.task)))
                 .children(lines)
-                .children(more)
         };
-        let batches: Vec<_> = hand.queue.of(shows).map(batch).collect();
-        if batches.is_empty() {
-            return None;
-        }
+        let batches = hand.queue.of(owner).map(batch);
+        let seat = hand.seat(shows)?;
         let deaf = !seat.present() && hand.holder.is_none();
         let deaf = deaf.then(|| said(format!("{} isn't listening right now.", seat.name)));
-        let list = wide_slip(WIDE)
-            .absolute()
-            .right(px(INSET))
-            .bottom(px(INSET + HIGH + 10.))
+        let list = &mut hand.list;
+        let most = list.most();
+        let room = f32::from(list.panel.get().size.height);
+        list.scroll.turn(most, room, now);
+        if list.scroll.moving(now) {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
+        let content = column()
+            .relative()
+            .flex_none()
+            .top(px(-list.scroll.at(now)))
             .gap(px(12.))
+            .px(px(18.))
+            .py(px(16.))
             .children(batches)
-            .children(deaf);
-        let away = |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
-            this.hand.listed = false;
+            .children(deaf)
+            .child(bar::measured(list.content.clone()));
+        let away =
+            |this: &mut Self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
+                if !window.keeps_input() && !this.hand.chip.get().contains(&e.position) {
+                    this.hand.listed = false;
+                    cx.notify();
+                }
+            };
+        let wheel = |this: &mut Self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            let list = &mut this.hand.list;
+            list.scroll.wheel(e, list.most());
             cx.notify();
         };
-        let list = list.on_mouse_down_out(cx.listener(away));
+        let view = window.viewport_size();
+        let list = slip()
+            .absolute()
+            .right(px(INSET))
+            .bottom(px(BOTTOM))
+            .w(px(WIDE).min(view.width - px(2. * INSET)))
+            .max_h((view.height - px(BAR + INSET + BOTTOM)).max(px(HIGH)))
+            .overflow_hidden()
+            .accept_kept_input()
+            .on_scroll(cx.listener(wheel))
+            .on_mouse_down_out(cx.listener(away))
+            .child(content)
+            .child(bar::measured(list.panel.clone()))
+            .children(list.scroll.bar_with(most, ScrollbarMode::Always));
         Some(list.into_any_element())
     }
 }

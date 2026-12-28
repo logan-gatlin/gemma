@@ -527,7 +527,7 @@ export default (api: Surroundings) => {
       known.add(spot[0]);
       speakers.add(spot[0]);
       if (mode !== "live" || !draft?.ticking || !playing && !api.inputs) return false;
-      return samples.write(source.name, spot, value as Sound | null, more, draft, run);
+      return samples.write(source.name, spot, value as Sound | null, more, draft, run, source.pair);
     }
     if (sight(source)) device(displays, spot[0], source.name);
     if (draft?.ticking === false && source.kind !== "kept" && !manual(source, spot[0])) {
@@ -965,6 +965,11 @@ export default (api: Surroundings) => {
 
   const outside: Outside = {
     read: read as Outside["read"], keep: keep as Outside["keep"], download, fits, saw, within: (_, __, work) => work(),
+    speaker(device, block) {
+      if (!watch.node?.draft) fail("Speaker", "only execute can play sound");
+      const mode = api.mode(), source = api.schemes.speaker(device, watch.node.id, mode);
+      put(here(), source, mode === "rehearsal" ? null : cast(source, block), true, mode);
+    },
     write(address, value) {
       if (!watch.node?.draft) fail("write", "only execute can write");
       const mode = api.mode(), goal = parse(address, watch.node.id, "write", mode);
@@ -1000,6 +1005,7 @@ export default (api: Surroundings) => {
     connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
+    subscriptions: (plan: Plan) => radio.subscriptions(plan, reads),
     hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, pending, gather, reset,
     lost: (id: string) => release([id]),
     stampsOf: (id: string) => [...reads.get(id) ?? []].map(([key, stamp]) => [key, fits(key, stamp) ? stamp : null] as const),
@@ -1082,14 +1088,16 @@ export default (api: Surroundings) => {
     },
     asked: () => loads.values().filter(({ size, ids }) => size !== undefined && ids.size).map(({ address, name, from, label, size, ids, refused }) => ({ address, name, from, label, size, nodes: [...ids.keys()], refused: !!refused })).toArray(),
     presents,
-    taken(plan: Plan) {
+    taken(plan: Plan, only?: ReadonlySet<string>) {
       const files = new Map<string, readonly [string, string, number]>(), read = new Map<string, [string, string, string]>();
       for (const [id, { def, kind }] of plan) {
+        if (only && !only.has(id)) continue;
         const title = def.title ?? kind;
         for (const { file, size } of def.assets) files.set(file, [`${title} (${basename(file)})`, file, size]);
         for (const name of opened.get(id) ?? []) read.set(name, [title, api.resolve(name), digest(name)]);
       }
-      for (const [file, { name }] of taken) {
+      for (const [file, { name, ids }] of taken) {
+        if (only && only.isDisjointFrom(ids)) continue;
         const size = statSync(file, { throwIfNoEntry: false })?.size;
         if (size !== undefined) files.set(file, [name, file, size]);
       }

@@ -12,6 +12,7 @@ import type cards from "./cards.ts";
 import type clock from "./clock.ts";
 import type doors from "./doors.ts";
 import type envoy from "./envoy.ts";
+import type ferry from "./ferry.ts";
 import type film from "./film.ts";
 import type groups from "./groups.ts";
 import type helper from "./helper.ts";
@@ -77,6 +78,7 @@ export type Trail = readonly (string | number)[];
 export type Spot = readonly [id: string, ...rest: Trail];
 export type Mode = "live" | "exact" | "rehearsal";
 export interface Outside extends Pick<Core, "read" | "write" | "keep" | "download"> {
+  speaker(device: string, block: Sound): void;
   fits(path: string, stamp: string): boolean; saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>): void; stays(items: Trail, count: number, ids: ArrayLike<unknown> | null): void; lost(items: Trail, fault?: string): void;
   within<T>(draft: Draft, items: Trail, work: () => T): T;
 }
@@ -214,6 +216,7 @@ export interface Instance extends Def { readonly names: Table<readonly string[]>
 export type Results = Table<unknown>;
 export type FrameRate = readonly [number, number];
 export interface Clock {
+  readonly last?: boolean;
   readonly rate?: FrameRate;
   readonly tick: number; readonly hz: number; readonly ms: number; readonly due?: number; readonly delta: number; readonly began?: number;
   readonly elapsed?: { readonly tick: number; readonly time: number; readonly from: number; readonly steps: number; readonly lead: number; readonly listenFrom?: number };
@@ -365,7 +368,7 @@ export interface Toolkit {
   standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string, many: () => Many | undefined): Card & { readonly plain?: undefined }; showing(port: string, value: unknown, many: () => Many | undefined): Card & { readonly plain?: boolean } | null;
 }
 export interface Makes {
-  readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;
+  readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly ferry: typeof ferry; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;
   readonly kinds: typeof kinds; readonly late: typeof late; readonly live: typeof live; readonly media: typeof media; readonly pace: typeof pace; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
   readonly sound: typeof sound; readonly steps: typeof steps; readonly values: typeof values;
 }
@@ -381,7 +384,7 @@ export type Call<Op extends string, A extends readonly unknown[] = []> = readonl
 type Taken<F extends keyof Cards> = Parameters<Cards[F]>;
 type Planned<Rate = number> = [order: readonly string[], entries: readonly Entry[], rate: Rate];
 export type Order =
-  | Call<"letGo" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "webcams" | "listens" | "recordings" | "taken"> | Call<"allow", Parameters<Addresses["allow"]>> | Registering
+  | Call<"letGo" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "webcams" | "listens" | "recordings"> | Call<"taken", [ids?: readonly string[]]> | Call<"allow", Parameters<Addresses["allow"]>> | Registering
   | Call<"finish", [whole: boolean]>
   | Call<"reset", [picks: readonly number[]]>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
@@ -390,7 +393,8 @@ export type Order =
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
-  | Call<"previewPlan" | "live", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
+  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"renew"> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean])[], blocks: readonly Uint8Array[]]>
+  | Call<"previewPlan", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>
   | Call<"advance", [time: number | null, options?: Options]> | Call<"play", [time: number, pace: readonly [slice: number, exact: boolean, busy: string | null, seek: boolean], awake: boolean, intake?: Intake, blocks?: readonly Uint8Array[]]>

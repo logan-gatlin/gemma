@@ -25,9 +25,10 @@ use crate::editor::{
     stash::{Fit, Goal, Saved},
     tabs::{Deed, TabEvent},
 };
-use crate::release;
+use crate::{peers::Key, release};
 use gpui::Keystroke;
 use std::{
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -48,7 +49,7 @@ pub(super) enum Whose {
     Thing(Thing),
     Package(String, String),
     Module(PathBuf),
-    Device(Target, Vec<Choice>),
+    Device(Target, Vec<Choice>, Vec<Vec<Choice>>),
     Port(Socket),
     Cable(Connection),
     Between(WireSource, Endpoint, Vec<Between>),
@@ -66,10 +67,12 @@ pub(in crate::editor) struct Tab {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Page {
     First,
+    Pairs(usize),
     Settings,
     Export,
     Ship,
     Wireless,
+    Machines,
     Line,
     Letters,
 }
@@ -153,6 +156,9 @@ pub(super) enum Item {
     Name(String),
     Group,
     Independent(String),
+    Give(String, Option<Key>),
+    Meet(String, String, SocketAddr),
+    Address(String),
     Ungroup,
     Replace,
     Deselect(String),
@@ -178,6 +184,7 @@ pub(super) enum Item {
     Folder(PathBuf),
     Remove(Thing),
     Device(Target, String),
+    Unavailable,
     Click(Socket),
     Unplug(Socket),
     Between(Between, WireSource, Endpoint),
@@ -253,6 +260,7 @@ impl Item {
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
             Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
             Self::Independent(_) => (Art::Clock, VIOLET, 8),
+            Self::Turn(Page::Machines) => (Art::Screen, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
             Self::Packages => (Art::Package, YELLOW, 7),
@@ -277,7 +285,7 @@ impl Item {
             Self::Put(_) => Art::Library,
             Self::Take(_) => Art::Save,
             Self::Screen(..) => Art::Screen,
-            Self::Device(..) => Art::Plug,
+            Self::Device(..) | Self::Unavailable | Self::Turn(Page::Pairs(_)) => Art::Plug,
             _ => Art::More,
         }
     }
@@ -641,14 +649,18 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut choices = Choices::new(whose, at);
+        let mut choices = self.menu_choices(whose, at, None, cx);
+        if let Whose::Text(writing) = &choices.whose {
+            let held = cx.read_from_clipboard();
+            choices.asked.pastes = held.is_some_and(|item| item.text().is_some());
+            choices.asked.travels = writing.travels(window, cx);
+        }
         if matches!(choices.whose, Whose::Text(Writing::Entry))
             && let Some(entry) = &self.controls.entry
             && matches!(entry.target, Input::Field(_))
         {
             choices.aside = entry.buffer.selected().len() < entry.buffer.text.len();
         }
-        choices.asked = self.ask_once(&choices.whose, window, cx);
         self.open_popup(at, Face::Choices(Box::new(choices)));
         if self.choices().is_some_and(|choices| {
             let nine = self.nine(choices, cx);
@@ -662,15 +674,17 @@ impl Editor {
         cx.notify();
     }
 
-    fn ask_once(&self, whose: &Whose, window: &mut Window, cx: &mut gpui::App) -> Asked {
-        let mut asked = Asked::default();
-        match whose {
-            Whose::Canvas => asked.pastes = self.clipped(cx).is_some(),
-            Whose::Text(writing) => {
-                let held = cx.read_from_clipboard();
-                asked.pastes = held.is_some_and(|item| item.text().is_some());
-                asked.travels = writing.travels(window, cx);
-            }
+    pub(super) fn menu_choices(
+        &self,
+        whose: Whose,
+        at: Pos,
+        copied: Option<bool>,
+        cx: &gpui::App,
+    ) -> Choices {
+        let mut choices = Choices::new(whose, at);
+        let asked = &mut choices.asked;
+        match &choices.whose {
+            Whose::Canvas => asked.pastes = copied.unwrap_or_else(|| self.clipped(cx).is_some()),
             Whose::Gemma(_) => asked.licensed = release::licenses().is_some(),
             Whose::Tab(tab) => asked.renames = tabs::may_rename(&tab.path, cx),
             Whose::Thing(thing) => {
@@ -685,7 +699,7 @@ impl Editor {
             }
             _ => {}
         }
-        asked
+        choices
     }
 
     pub(in crate::editor) fn offer_steps(
@@ -783,18 +797,23 @@ impl Editor {
     }
 
     pub(super) fn nine_of(&self, choices: &Choices, level: &Level, cx: &gpui::App) -> Nine {
-        let mut list = self.page_choices(choices, level.page, cx);
-        for choice in &mut list {
-            if let Item::Turn(page) = choice.item {
-                choice.offer(self.page_choices(choices, page, cx));
-            }
-        }
+        let list = self.offered(choices, level.page, cx);
         let heart = level.heart.clone();
         nine::arrange(
             list,
             level.turn,
             heart.unwrap_or_else(|| self.heart(choices)),
         )
+    }
+
+    pub(super) fn offered(&self, choices: &Choices, page: Page, cx: &gpui::App) -> Vec<Choice> {
+        let mut list = self.page_choices(choices, page, cx);
+        for choice in &mut list {
+            if let Item::Turn(page) = choice.item {
+                choice.offer(self.page_choices(choices, page, cx));
+            }
+        }
+        list
     }
 
     pub(super) fn page_choices(
@@ -825,6 +844,10 @@ impl Editor {
                 Choice::new(Item::Packages, "Packages"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
+            (Whose::Cards(cards), Page::Machines) => match &cards[..] {
+                [group] => self.machine_choices(group),
+                _ => vec![],
+            },
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
             (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at, None),
             (Whose::Cards(cards), _) => self.card_choices(cards, at),
@@ -840,7 +863,8 @@ impl Editor {
             (Whose::Text(writing), _) => self.text_choices(writing, choices.asked, cx),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
-            (Whose::Device(_, choices), _) => choices.clone(),
+            (Whose::Device(_, _, pages), Page::Pairs(id)) => pages[id].clone(),
+            (Whose::Device(_, choices, _), _) => choices.clone(),
         }
     }
 
@@ -1096,7 +1120,13 @@ impl Editor {
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
-            Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
+            Item::Independent(id) => {
+                self.worker.fleet.give(&id, None);
+                self.worker.queue(Edit::Independent(id));
+            }
+            Item::Give(group, key) => self.worker.fleet.give(&group, key),
+            Item::Meet(group, name, place) => self.worker.fleet.meet(&name, place, &group),
+            Item::Address(group) => self.name_address(group, at, window, cx),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),
             Item::Deselect(id) => {
@@ -1130,6 +1160,7 @@ impl Editor {
             Item::Export(project) => cx.emit(TabEvent::Exports(project)),
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, at, cx),
+            Item::Unavailable => {}
             Item::Device(target, name) => {
                 self.worker
                     .set_field(&target.node, &target.key, name.into());

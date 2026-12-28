@@ -586,6 +586,10 @@ impl History {
         steps.last().map(|step| step.name)
     }
 
+    pub(super) fn position(&self) -> [Option<u64>; 2] {
+        [&self.past, &self.future].map(|steps| steps.last().map(|step| step.id))
+    }
+
     pub fn entries(&self, way: Way, most: usize) -> Vec<(u64, &'static str)> {
         let steps = match way {
             Way::Undo => &self.past,

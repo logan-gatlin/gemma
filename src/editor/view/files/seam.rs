@@ -113,7 +113,9 @@ impl Editor {
                 Ware::Film(shot, seconds, exposure) => {
                     this.save_film(shot, seconds, exposure, put, window, cx)
                 }
-                Ware::Program(parcel, left) => this.send_parcel(parcel, left, put, window, cx),
+                Ware::Program(parcel, packing) => {
+                    this.send_parcel(parcel, packing, put, window, cx)
+                }
                 Ware::Page(web) => this.put_web(web, put, window, cx),
             },
         );

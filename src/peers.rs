@@ -1,0 +1,24 @@
+mod book;
+mod clock;
+mod ferry;
+mod find;
+mod goods;
+mod key;
+mod lead;
+mod lend;
+mod pace;
+mod pair;
+mod pump;
+mod wire;
+
+pub use book::forget;
+pub use ferry::Ferry;
+pub use find::PORT;
+pub use goods::{Goods, READS, depot};
+pub use key::Key;
+pub use lead::{Buttons, Fleet, Home, Lamp, Plan, Step, part, place};
+pub use lend::{Lender, Order, Update};
+
+pub fn group_identity() -> String {
+    wire::hash(&key::random())
+}

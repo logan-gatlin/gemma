@@ -2,7 +2,7 @@ use super::{
     backdrop::Backdrop,
     cables::{Jack, Ports},
     marks::Pose,
-    print::{Keep, Placed, Print},
+    print::{Keep, Placed, Print, Setting},
     radio::Beams,
     shift::{Seat, Sway, faded},
     sights::Sights,
@@ -188,14 +188,28 @@ impl Shown {
         prints.map(|print| print.weight()).sum()
     }
 
-    fn keeps(&mut self, now: Option<Source>) -> [bool; 2] {
+    fn keeps(&mut self, now: Option<Source>, window: &Window) -> [bool; 3] {
         let old = std::mem::replace(&mut self.source, now);
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
-            return [false; 2];
+            return [false; 3];
         };
         let same = old.sign == new.sign;
         let faces = self.runs.follow(&old.display.changed(&new.display)) && same;
-        [faces, old.display.same_card(&new.display)]
+        let digits = faces
+            && self.runs.count() == 2
+            && old
+                .display
+                .digits(&new.display)
+                .and_then(|(a, b)| self.faces.get_mut(1)?.print.rewrite(a, b, window))
+                .is_some();
+        [faces, old.display.same_card(&new.display), digits]
+    }
+
+    fn turn_faces(&mut self, stand: Stand, keep: bool, frame: bool) {
+        self.faces.resize_with(self.runs.count(), Proof::default);
+        for (run, face) in self.faces.iter_mut().enumerate() {
+            face.turn(keep || frame && run % 2 == 0, stand);
+        }
     }
 
     fn prints(
@@ -304,6 +318,28 @@ impl Render for Live {
     }
 }
 
+struct Resting {
+    plan: Rc<Plan>,
+    camera: Camera,
+    viewport: Bounds<Pixels>,
+    pixels: f32,
+    pointer: Pos,
+    ports: HashMap<String, Ports>,
+    spots: Rc<[Spot]>,
+    placed: Rc<RefCell<Placement>>,
+}
+
+#[derive(Default)]
+struct Placement {
+    at: Option<(Pos, Setting)>,
+    cards: HashMap<String, PlacedCard>,
+}
+
+struct PlacedCard {
+    size: gpui::Size<Pixels>,
+    prints: Rc<[Placed]>,
+}
+
 struct Spot {
     id: String,
     corner: Pos,
@@ -355,19 +391,29 @@ enum Sheets {
 }
 
 enum Drawn {
-    Prints(Vec<Placed>, f32),
+    Prints(Rc<[Placed]>, f32),
     Element(AnyElement),
 }
 
 fn set(
     editor: &WeakEntity<Editor>,
-    spots: Vec<Spot>,
+    spots: &[Spot],
+    placed: Option<&RefCell<Placement>>,
     sheets: Sheets,
     origin: Pos,
     window: &mut Window,
     cx: &mut App,
 ) -> (Vec<Drawn>, Vec<(String, Hitbox)>) {
     let mut covers = vec![];
+    let mut placed = placed.map(|cache| {
+        let mut placed = cache.borrow_mut();
+        let at = (origin, Setting::of(window));
+        if placed.at.as_ref() != Some(&at) {
+            placed.at = Some(at);
+            placed.cards.clear();
+        }
+        placed
+    });
     let cards = editor.update(cx, |editor, _| {
         let aloft = editor.aloft();
         let canvas = &mut editor.canvas;
@@ -376,7 +422,7 @@ fn set(
     });
     let (mut cards, opening, aloft, mut spent) = cards.unwrap_or_default();
     let (most, mut blank) = (room(cx), false);
-    let drawn = spots.into_iter().filter_map(|spot| {
+    let drawn = spots.iter().filter_map(|spot| {
         let Spot {
             id,
             corner,
@@ -384,14 +430,23 @@ fn set(
             seat,
             ghost,
         } = spot;
-        let shown = cards.get_mut(&id)?;
+        let corner = origin + *corner;
+        if let Some(PlacedCard { size, prints }) = placed
+            .as_ref()
+            .and_then(|placement| placement.cards.get(id))
+        {
+            let behavior = HitboxBehavior::BlockMouseExceptScroll;
+            let cover = window.insert_hitbox(Bounds::new(corner, *size), behavior);
+            covers.push((id.clone(), cover));
+            return Some(Drawn::Prints(prints.clone(), 1.));
+        }
+        let shown = cards.get_mut(id)?;
         if opening && shown.case.print.blank() {
             return None;
         }
-        let corner = origin + corner;
         let stand = shown.case.stand;
         if let Some(seat) = seat {
-            if !ghost && !aloft {
+            if !*ghost && !aloft {
                 let behavior = HitboxBehavior::BlockMouseExceptScroll;
                 let cover = window.insert_hitbox(Bounds::new(corner, stand.size()), behavior);
                 covers.push((id.clone(), cover));
@@ -401,7 +456,7 @@ fn set(
                 blank = true;
                 return None;
             }
-            let prints = shown.prints(editor, &id, window, cx);
+            let prints = shown.prints(editor, id, window, cx);
             spent += start.map_or(Duration::ZERO, |start| start.elapsed());
             let corner = origin + seat.corner;
             let pose = Pose {
@@ -409,24 +464,34 @@ fn set(
                 legend: layout::PRINT.opacity(seat.scale),
                 finest: stand.scale,
             };
-            if ghost || prints.is_some() {
+            if *ghost || prints.is_some() {
                 let prints = prints?.into_iter().map(|(print, _)| (print, corner, pose));
                 return Some(Drawn::Prints(prints.collect(), seat.fade));
             }
-        } else if let Some(mut prints) = shown.prints(editor, &id, window, cx) {
+        } else if let Some(mut prints) = shown.prints(editor, id, window, cx) {
             if sheets == Sheets::Plugs {
                 prints.drain(..prints.len() - 1);
-            } else if bare {
+            } else if *bare {
                 prints.pop();
             }
             if sheets == Sheets::Whole && !aloft {
                 let behavior = HitboxBehavior::BlockMouseExceptScroll;
                 let cover = window.insert_hitbox(Bounds::new(corner, stand.size()), behavior);
-                covers.push((id, cover));
+                covers.push((id.clone(), cover));
             }
             let prints = prints.into_iter();
             let prints = prints.map(|(print, pose)| (print, corner, pose));
-            return Some(Drawn::Prints(prints.collect(), 1.));
+            let prints: Rc<[Placed]> = prints.collect();
+            if let Some(placement) = &mut placed {
+                placement.cards.insert(
+                    id.clone(),
+                    PlacedCard {
+                        size: stand.size(),
+                        prints: prints.clone(),
+                    },
+                );
+            }
+            return Some(Drawn::Prints(prints, 1.));
         }
         if sheets == Sheets::Plugs {
             return None;
@@ -435,7 +500,7 @@ fn set(
         let key = gpui::SharedString::from(id.clone());
         let live = Live {
             editor,
-            id,
+            id: id.clone(),
             stand,
             jacks,
         };
@@ -543,6 +608,7 @@ impl Render for Pulse {
 pub(in crate::editor) type Sent = HashMap<String, Instant>;
 
 pub(in crate::editor) struct Canvas {
+    resting: Option<Resting>,
     cards: HashMap<String, Shown>,
     away: Away,
     owed: HashSet<String>,
@@ -573,6 +639,7 @@ pub(in crate::editor) struct Canvas {
     dark: Option<Task<()>>,
     routes: Routes,
     plan: RefCell<Rc<Plan>>,
+    requested: Option<(u64, u64, bool)>,
     pub(super) backdrop: Slot<Backdrop>,
     pub(super) sights: Sights,
     pub(super) beams: Beams,
@@ -586,6 +653,7 @@ impl Canvas {
 
     pub fn new(cx: &mut Context<Editor>) -> Self {
         cx.observe_self(|editor, _| {
+            editor.canvas.resting = None;
             let Canvas {
                 touched, owed, due, ..
             } = &mut editor.canvas;
@@ -595,6 +663,7 @@ impl Canvas {
         .detach();
         Self {
             cards: HashMap::new(),
+            resting: None,
             away: Away::default(),
             owed: HashSet::new(),
             aged: HashSet::new(),
@@ -624,6 +693,7 @@ impl Canvas {
             dark: None,
             routes: Routes::default(),
             plan: Default::default(),
+            requested: None,
             sights: Sights::default(),
             beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
@@ -789,7 +859,7 @@ impl Editor {
                     self.canvas.stale.entry(id).or_insert(now);
                 }
                 self.canvas.owe(cards);
-                self.redraw(cx);
+                self.pulse_cards(cx);
             }
             Change::Cards(ids) => {
                 self.canvas.owe(ids);
@@ -804,6 +874,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn redraw(&mut self, cx: &mut Context<Self>) {
+        self.canvas.resting = None;
+        self.pulse_cards(cx);
+    }
+
+    fn pulse_cards(&mut self, cx: &mut Context<Self>) {
         self.canvas.due = true;
         App::notify(cx, self.canvas.pulse.entity_id());
     }
@@ -988,6 +1063,7 @@ impl Editor {
         viewport: Bounds<Pixels>,
         mut ports: HashMap<String, Ports>,
         tied: &HashSet<String>,
+        moving: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Decks {
@@ -1006,6 +1082,50 @@ impl Editor {
             Duration::ZERO
         };
         let turns = self.turns(&old, now, spare);
+        let plan = self.plan();
+        let settled = !moving
+            && self.shifts.idle()
+            && self.drag.is_none()
+            && !self.canvas.opening
+            && self.afloat.is_empty()
+            && tied.is_empty()
+            && self.selected.is_empty()
+            && self.wire_source.is_none()
+            && self.hovered_port.is_none()
+            && self.haul.is_none()
+            && self.remark.is_none()
+            && self.canvas.beams.unlit()
+            && !self.aimed.listening
+            && self.controls.entry.is_none()
+            && self.controls.learning.is_none()
+            && self.in_flight().is_none()
+            && self.held_target().is_none();
+        if let Some(resting) = self.canvas.resting.take()
+            && settled
+            && !self.canvas.all
+            && self.canvas.owed.is_empty()
+            && self.canvas.aged.is_empty()
+            && Rc::ptr_eq(&plan, &resting.plan)
+            && resting.viewport == viewport
+            && resting.pointer == self.pointer
+            && resting.camera == self.camera
+            && resting.pixels == self.canvas.pixels
+            && resting.ports == ports
+            && self.canvas.stale.keys().all(|id| turns.contains(id))
+        {
+            for id in self.canvas.stale.keys() {
+                resting.placed.borrow_mut().cards.remove(id);
+                let shown = old.get_mut(id).unwrap();
+                let [frame, case, keep] = shown.keeps(self.source(id), window);
+                let stand = shown.case.stand;
+                shown.turn_faces(stand, keep, frame);
+                shown.case.turn(case, stand);
+            }
+            self.canvas.stale.clear();
+            self.canvas.cards = old;
+            self.canvas.drawn = None;
+            return self.resting(resting, cx);
+        }
         let held = matches!(self.drag, Some(Drag::Pan { still: false, .. }));
         let rests = self.canvas.travel.rests_in(self.camera, held, now);
         if rests.is_none() {
@@ -1019,7 +1139,7 @@ impl Editor {
         let mut touched = vec![];
         let flying = self.in_flight().map(str::to_owned);
         let near = self.camera.unproject_bounds(viewport).dilate(Plan::MARGIN);
-        for card in &self.plan().cards {
+        for card in &plan.cards {
             let id = &self.order[card.card];
             if flying.as_ref() == Some(id) {
                 continue;
@@ -1062,8 +1182,7 @@ impl Editor {
             let still = self.canvas.still || moved.is_some();
             let live =
                 !still && (used || near && (rests.is_none() || hovered || self.canvas.resent));
-            let ports = ports.remove(id).unwrap_or_default();
-            let jacks = self.jacks(id, &ports);
+            let jacks = self.jacks(id, ports.get(id).unwrap_or(&Ports::default()));
             let first = live || new || !shown.case.stand.fits(stand);
             let gathers = matches!(deck, Some(Deck::Above));
             let goes = first || !gathers && turns.contains(id);
@@ -1087,21 +1206,19 @@ impl Editor {
             let clean = std::mem::replace(&mut shown.lit, lit) == lit && same && !owed;
             let same = shown.jacks == jacks;
             let before = shown.case.stand;
-            let [kept, still] = match worn {
-                true => shown.keeps(self.source(id)).map(|same| same && !owed),
-                false => [true; 2],
+            let [kept, still, digits] = match worn {
+                true => shown
+                    .keeps(self.source(id), window)
+                    .map(|same| same && !owed),
+                false => [true; 3],
             };
             let clean = clean && still;
             let holds = gathers && !first && !worn && shown.stands();
             shown.worn = holds && !clean;
             let clean = clean || holds;
-            shown.faces.resize_with(shown.runs.count(), Proof::default);
-            let faces = shown.faces.iter_mut().enumerate();
-            let faces = faces.map(|(run, face)| (face, !worn || kept && run % 2 == 0));
-            let others = [(&mut shown.case, clean), (&mut shown.plugs, same)];
-            for (proof, clean) in faces.chain(others) {
-                proof.turn(clean, stand);
-            }
+            shown.turn_faces(stand, !worn || digits, kept);
+            shown.case.turn(clean, stand);
+            shown.plugs.turn(same, stand);
             shown.jacks = jacks;
             let corner = self.seat(card.extent).origin;
             let afloat = self.floats(id);
@@ -1113,7 +1230,9 @@ impl Editor {
             let layer = &mut layers[deck as usize];
             if live {
                 let spots = std::mem::take(&mut layer.spots);
-                layer.cards.push(self.printed(spots, Sheets::Whole, cx));
+                layer
+                    .cards
+                    .push(self.printed(spots, None, Sheets::Whole, cx));
                 let same = clean && !worn && same && before == stand && shown.live.is_some();
                 let slot = shown.live.get_or_insert_with(|| {
                     let editor = cx.weak_entity();
@@ -1228,9 +1347,26 @@ impl Editor {
             let rehearsed = Self::rehearsed(ids.collect(), cx);
             layers[Deck::Resting as usize].cards.push(rehearsed);
         }
+        if settled
+            && !waits
+            && self.canvas.touched.is_empty()
+            && layers[Deck::Resting as usize].spots.len() == self.canvas.cards.len()
+        {
+            let resting = Resting {
+                plan,
+                viewport,
+                pixels: self.canvas.pixels,
+                camera: self.camera,
+                pointer: self.pointer,
+                ports,
+                placed: Rc::default(),
+                spots: std::mem::take(&mut layers[Deck::Resting as usize].spots).into(),
+            };
+            return self.resting(resting, cx);
+        }
         let [under, resting, floating, above] = layers.map(|layer| {
             let mut cards = layer.cards;
-            cards.push(self.printed(layer.spots, Sheets::Whole, cx));
+            cards.push(self.printed(layer.spots, None, Sheets::Whole, cx));
             cards
         });
         Decks {
@@ -1238,7 +1374,24 @@ impl Editor {
             resting,
             floating,
             above,
-            plugs: self.printed(plugs, Sheets::Plugs, cx),
+            plugs: self.printed(plugs, None, Sheets::Plugs, cx),
+        }
+    }
+
+    fn resting(&mut self, resting: Resting, cx: &mut Context<Self>) -> Decks {
+        let cards = self.printed(
+            resting.spots.clone(),
+            Some(resting.placed.clone()),
+            Sheets::Whole,
+            cx,
+        );
+        self.canvas.resting = Some(resting);
+        Decks {
+            under: vec![],
+            resting: vec![cards],
+            floating: vec![],
+            above: vec![],
+            plugs: gpui::Empty.into_any_element(),
         }
     }
 
@@ -1324,7 +1477,25 @@ impl Editor {
         Some(Source { display, sign })
     }
 
+    pub(super) fn needs_faces(&mut self) -> bool {
+        let inputs = (
+            self.layouts.edits(),
+            self.worker.snapshot.edits(),
+            self.aimed.listening,
+        );
+        self.canvas.requested.replace(inputs) != Some(inputs)
+    }
+
     pub(super) fn ask_faces(&mut self) {
+        if !self.aimed.listening
+            && self
+                .canvas
+                .resting
+                .as_ref()
+                .is_some_and(|kept| Rc::ptr_eq(&kept.plan, &self.plan()))
+        {
+            return;
+        }
         let mut asks = serde_json::Map::new();
         for (node, card) in self.layouts.iter() {
             let mut ask = serde_json::Map::new();
@@ -1399,17 +1570,33 @@ impl Editor {
         prints.absolute().size_full().into_any_element()
     }
 
-    fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {
+    fn printed(
+        &self,
+        spots: impl AsRef<[Spot]> + 'static,
+        placed: Option<Rc<RefCell<Placement>>>,
+        sheets: Sheets,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
         let cursor = self.canvas.cursor.clone();
         let prints = canvas(
-            move |bounds, window, cx| set(&editor, spots, sheets, bounds.origin, window, cx),
+            move |bounds, window, cx| {
+                set(
+                    &editor,
+                    spots.as_ref(),
+                    placed.as_deref(),
+                    sheets,
+                    bounds.origin,
+                    window,
+                    cx,
+                )
+            },
             move |_, (drawn, covers), window, cx| {
                 for drawn in drawn {
                     match drawn {
                         Drawn::Prints(prints, fade) => faded(fade, window, |window| {
-                            for (print, corner, pose) in prints {
-                                print.paint(corner, pose, window, cx);
+                            for (print, corner, pose) in prints.iter() {
+                                print.paint(*corner, *pose, window, cx);
                             }
                         }),
                         Drawn::Element(mut element) => {

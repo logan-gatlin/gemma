@@ -1,9 +1,12 @@
 mod ahead;
 mod file;
+mod lend;
 mod pack;
 mod play;
 
+use crate::peers::{Ferry, Fleet, Goods};
 use gemma_shared::Real as _;
+pub use lend::command as lend;
 pub use pack::command as pack;
 pub use play::{Ended, command as play};
 
@@ -41,6 +44,7 @@ use super::{
     history::{Goal as Past, Parts, Way},
     lists::Lists,
     packages::Action,
+    parcel::{Parcel, Portion},
     parts::Displays,
     plan::Tracked,
     playback::{Command, Playback, Status},
@@ -398,7 +402,7 @@ fn study(catalog: Catalog, requests: mpsc::Receiver<Study>) {
 enum Job {
     Take(Box<Turn>),
     StartAhead(mpsc::Receiver<ahead::Request>),
-    Restore(Revision, Option<PathBuf>),
+    Restore(Revision, Option<PathBuf>, Option<crate::peers::Update>),
     Reload(Checks),
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
     Move(
@@ -410,7 +414,7 @@ enum Job {
     ),
     Edit(Instant, Edit, Option<Starting>),
     Layout(Option<Vec<String>>),
-    Frame(FrameRequest),
+    Frame(FrameRequest, gemma::PreviewTicket),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
     Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
@@ -420,6 +424,7 @@ enum Job {
     Refuses(WireSource, Endpoint, mpsc::Sender<bool>),
     News,
     Windows,
+    Ferry,
     Hold(Option<String>),
     Unfold(Option<Target>),
     Sleep,
@@ -506,6 +511,7 @@ pub enum Reply {
     Sent(Vec<String>),
     Asked(Vec<gemma::Load>),
     Nudge,
+    Lent,
     Transport(Status, Option<Note>),
     Ready {
         controls: Option<Box<Previews>>,
@@ -537,20 +543,19 @@ fn preview(
     visible: &[String],
     inspect: Option<Connection>,
     layout: bool,
+    ticket: gemma::PreviewTicket,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
-    let (windows, held, popup) = (
-        doc.windows.shown(),
-        doc.held.clone(),
-        serde_json::json!(doc.popup),
-    );
-    let faces = doc.faces.clone();
-    let pending = doc.live.prepare_frame(visible, inspect.as_ref(), layout);
+    let view = gemma::PreviewView {
+        motion: super::motion::enabled(),
+        windows: doc.windows.shown(),
+        held: doc.held.clone(),
+        popup: serde_json::json!(doc.popup),
+        faces: doc.faces.clone(),
+    };
+    let pending = doc
+        .live
+        .prepare_changes(visible, inspect.as_ref(), layout, view, ticket);
     move |painter| {
-        painter.presenter.motion = super::motion::enabled();
-        painter.presenter.windows = windows;
-        painter.presenter.held = held;
-        painter.presenter.popup = popup;
-        painter.presenter.faces = faces;
         let began = Instant::now();
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
@@ -603,7 +608,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, &ids, None, true)
+    preview(doc, &ids, None, true, Default::default())
 }
 
 fn evaluate(
@@ -985,7 +990,7 @@ fn slumber(jobs: &mpsc::Receiver<Job>, later: &mut VecDeque<Job>) -> bool {
     loop {
         match jobs.recv() {
             Ok(Job::Wake) => return true,
-            Ok(Job::Sleep | Job::News | Job::Windows) => {}
+            Ok(Job::Sleep | Job::News | Job::Windows | Job::Ferry) => {}
             Ok(job) => later.push_back(job),
             Err(_) => return false,
         }
@@ -1073,6 +1078,8 @@ struct Restart {
     devices: Devices,
     windows: Windows,
     visits: Arc<AtomicU64>,
+    fleet: Option<Fleet>,
+    ferry: Ferry,
 }
 
 impl Restart {
@@ -1103,6 +1110,7 @@ impl Restart {
         self.catalog = catalog;
         let (jobs, requests) = line();
         heed(&self.devices, &doc.windows, &jobs);
+        self.ferry.on_news(wake(&jobs, || Job::Ferry));
         let replacement = Replacement {
             jobs,
             interrupt: doc.live.interrupt_handle(),
@@ -1111,6 +1119,8 @@ impl Restart {
         let mut clock = Playback::new(Instant::now());
         clock.devices = Some(self.devices);
         clock.visits = self.visits;
+        (clock.fleet, clock.ferry) = (self.fleet, self.ferry);
+        clock.ferry.rerun();
         clock.status.running = self.running;
         clock.status.rate = self.rate;
         clock.status.speed = if self.running { self.rate } else { 0. };
@@ -1166,6 +1176,56 @@ fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
     });
 }
 
+fn cargo(
+    file: PathBuf,
+    groups: std::collections::BTreeSet<String>,
+    nodes: std::collections::BTreeSet<String>,
+    doc: &mut Document,
+    catalog: &Catalog,
+) -> (crate::peers::Buttons, crate::peers::Plan) {
+    let library = catalog.entries.clone();
+    let specs = doc.live.interfaces();
+    let workspace = Workspace::capture(
+        &doc.graph,
+        &library,
+        specs,
+        &HashMap::new(),
+        Layout::default(),
+    );
+    let mut buttons = BTreeMap::new();
+    for id in &nodes {
+        for (name, value) in &specs[id].config {
+            if let Some(value) = value.as_bool() {
+                buttons.insert((id.clone(), name.clone()), value);
+            }
+        }
+    }
+    let part = Portion {
+        nodes,
+        groups,
+        specs: specs.clone(),
+    };
+    let kept = doc
+        .live
+        .inventory_for(&part.nodes)
+        .map_err(|error| error.to_string());
+    let sources = catalog.sources.clone();
+    (
+        buttons,
+        Box::new(move || {
+            let parcel = Parcel::pack(
+                &file,
+                &sources,
+                &library,
+                workspace,
+                (kept?, vec![]),
+                Some(&part),
+            )?;
+            Goods::of(parcel).map_err(|error| error.to_string())
+        }),
+    )
+}
+
 fn serve(
     mut doc: Document,
     mut catalog: Catalog,
@@ -1197,7 +1257,7 @@ fn serve(
         .expect("start preview renderer");
     let mut ticks = doc.live.ticks();
     let mut evaluate_plan = true;
-    let mut check_show = clock.alone;
+    let mut check_show = clock.alone == Some("play");
     let mut structural_layout = true;
     let mut notified = false;
     let mut asked = vec![];
@@ -1252,6 +1312,7 @@ fn serve(
             let _ = replies.unbounded_send(Reply::SourcesChanged(Checks::new()));
         }
         if tired
+            && !clock.ferry.busy()
             && !doc.windows.play()
             && portraits.is_empty()
             && poses.is_empty()
@@ -1265,11 +1326,36 @@ fn serve(
             }
             clock.wake(&mut doc.live);
         }
+        if evaluate_plan && let Some(fleet) = &clock.fleet {
+            fleet.reconcile(&doc.graph);
+        }
+        if clock.ferry.busy() && (evaluate_plan || clock.ferry.regrouped()) {
+            let share = clock.ferry.divide(&doc.graph, &doc.live);
+            match doc.live.share(share, &doc.graph) {
+                Ok(moved) => evaluate_plan |= moved,
+                Err(error) => clock.fault(error.to_string()),
+            }
+            if let Some(fleet) = &clock.fleet {
+                fleet.load(|file, groups, nodes| cargo(file, groups, nodes, &mut doc, &catalog));
+            }
+            if let Some(lender) = clock.lender.clone() {
+                let nodes = doc.graph.nodes.iter().map(|node| &node.id);
+                let own = nodes.filter(|id| doc.live.runs(id));
+                clock.own = own.cloned().collect();
+                let screens = doc.monitors().into_iter();
+                let screens = screens.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
+                doc.windows.stage(screens.collect(), move |end| {
+                    lender.report(|report| report.screen = end.err());
+                });
+            }
+            doc.tend_windows();
+        }
         let wake = !clock.progress.active() && doc.live.shows_clock() || doc.live.restarted();
         if evaluate_plan || wake {
             if ticks != doc.live.ticks() {
                 ticks = doc.live.ticks();
                 clock.restart(Instant::now());
+                clock.ferry.rerun();
             }
             structural_layout |= evaluate_plan;
             let at = clock.target(Instant::now());
@@ -1290,8 +1376,8 @@ fn serve(
                 break;
             }
         }
-        if clock.alone {
-            play::say_webcams(&mut doc.live);
+        if let Some(command) = clock.alone {
+            play::say_webcams(&mut doc.live, command);
             for load in doc.live.asked().to_vec() {
                 let _ = doc.live.allow(&load.address, true);
             }
@@ -1319,7 +1405,8 @@ fn serve(
         let room = wait.into_iter().chain(look).chain(shows).min();
         let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
         let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
-        let wait = room.into_iter().chain(developing).min();
+        let account = clock.account(&mut doc.live);
+        let wait = room.into_iter().chain(developing).chain(account).min();
         let job = if let Some(job) = later.pop_front() {
             job
         } else if let Some(wait) = wait {
@@ -1352,7 +1439,7 @@ fn serve(
         } else {
             break;
         };
-        let frame = matches!(job, Job::Frame(_));
+        let frame = matches!(job, Job::Frame(..));
         let at = match &job {
             Job::Take(_)
             | Job::StartAhead(_)
@@ -1365,6 +1452,7 @@ fn serve(
             | Job::Refuses(..)
             | Job::News
             | Job::Windows
+            | Job::Ferry
             | Job::Hold(_)
             | Job::Unfold(_)
             | Job::Sleep
@@ -1451,6 +1539,18 @@ fn serve(
             tired = false;
             clock.tend(&mut doc.live);
             continue;
+        } else if let Job::Ferry = job {
+            let changed = clock.heed(&mut doc.live).unwrap_or_else(|e| {
+                clock.fault(e);
+                true
+            });
+            if changed && !notified {
+                if replies.unbounded_send(Reply::SimulationDue).is_err() {
+                    break;
+                }
+                notified = true;
+            }
+            continue;
         } else if let Job::News | Job::Windows = job {
             let changed = clock.progress.next.is_none() && {
                 let at = clock.target(Instant::now());
@@ -1477,14 +1577,14 @@ fn serve(
             });
             evaluate_plan = false;
             Reply::Transport(clock.status.clone(), late.map(Note::from))
-        } else if let Job::Frame(request) = job {
+        } else if let Job::Frame(request, ticket) = job {
             notified = false;
             structural_layout = false;
             doc.live.pick(request.picks);
             doc.live.show_channels(request.channels);
             doc.live.leave(request.later);
             doc.faces = request.faces;
-            let pending = preview(&mut doc, &request.visible, request.inspect, false);
+            let pending = preview(&mut doc, &request.visible, request.inspect, false, ticket);
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
                 let frame = pending(painter).map(|previews| (previews, status));
@@ -1494,7 +1594,7 @@ fn serve(
                 break;
             }
             continue;
-        } else if let Job::Restore(revision, file) = job {
+        } else if let Job::Restore(revision, file, update) = job {
             let result = revision
                 .parse()
                 .clone()
@@ -1506,10 +1606,23 @@ fn serve(
                     }
                     workspace.apply(&mut doc, &mut catalog)
                 });
+            if let Some(update) = update {
+                match &result {
+                    Ok(_) => {
+                        clock.apply(update);
+                        evaluate_plan = true;
+                    }
+                    Err(error) => {
+                        let _ = update.applied.try_send(Err(error.clone()));
+                    }
+                }
+            }
             match result {
                 Ok(applied) if !applied.graph_changed => Reply::Canvas(applied.layout),
                 Ok(applied) => {
-                    doc.windows.close();
+                    if clock.alone.is_none() {
+                        doc.windows.close();
+                    }
                     doc.tend_windows();
                     clock.held = file.is_none();
                     evaluate_plan = true;
@@ -1568,6 +1681,8 @@ fn serve(
                         devices: clock.devices.clone().unwrap_or_else(|| Devices::new(false)),
                         windows: doc.windows.clone(),
                         visits: clock.visits.clone(),
+                        fleet: clock.fleet.clone(),
+                        ferry: clock.ferry.clone(),
                     };
                     let events = replies.clone();
                     let new_paths = paths.clone();
@@ -1615,6 +1730,7 @@ fn serve(
                 },
             }
         } else if let Job::Move(from, to, copied, left, stop) = job {
+            evaluate_plan |= clock.ferry.busy();
             paths.root = moved(&paths.root, &from, &to);
             catalog.sources.move_to(&from, &to);
             let told = doc
@@ -1686,7 +1802,7 @@ fn serve(
             if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
                 evaluate_plan = true;
             }
-            if setting {
+            if setting && !clock.ferry.busy() {
                 structural_layout = false;
                 let target = clock.target(at);
                 if let Err(error) = clock.advance(&mut doc.live, target) {
@@ -1846,6 +1962,8 @@ impl Pace {
             self.count = fits.clamp(old / 2., 2. * old).max(Self::LEAST);
         }
         self.round += 1;
+        self.changing
+            .retain(|id, wait| wait.until > now || looked.contains_key(id));
         for (id, made) in looked {
             let until = match self.changing.get(&id) {
                 Some(_) if made => Some(now + Self::QUIET),
@@ -1879,6 +1997,8 @@ pub struct Worker {
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
     pub(super) windows: Windows,
+    pub(super) fleet: Fleet,
+    pub(super) faults: std::collections::BTreeMap<String, String>,
     walked: Arc<AtomicU64>,
     visits: Arc<AtomicU64>,
     asleep: bool,
@@ -2035,6 +2155,14 @@ impl Worker {
         };
         let windows = Windows::new(!cfg!(test) && shows);
         heed(&devices, &windows, &jobs);
+        let fleet = Fleet::new(clock.ferry.clone());
+        fleet.ferry().on_news(wake(&jobs, || Job::Ferry));
+        let news = replies.clone();
+        fleet.on_change(move || drop(news.unbounded_send(Reply::Lent)));
+        if let Some(file) = file.as_ref().filter(|_| !cfg!(test)) {
+            fleet.open(&file.path);
+        }
+        clock.fleet = Some(fleet.clone());
         clock.windows = windows.clone();
         clock.devices = Some(devices.clone());
         let (walked, visits) = (clock.walked.clone(), clock.visits.clone());
@@ -2053,6 +2181,8 @@ impl Worker {
                 jobs,
                 devices,
                 windows,
+                fleet,
+                faults: Default::default(),
                 walked,
                 visits,
                 asleep: false,
@@ -2940,7 +3070,7 @@ impl Worker {
         } else if self.gives_way() {
             self.takes();
             self.state = State::Restoring;
-            Job::Restore(self.revision.clone(), self.file().map(Path::to_owned))
+            Job::Restore(self.revision.clone(), self.file().map(Path::to_owned), None)
         } else if self.needs_layout {
             self.layout_job()
         } else if !self.moving.is_empty() && !self.refresh.due() {
@@ -2950,7 +3080,7 @@ impl Worker {
             self.state = State::Rendering;
             self.refresh.ask(true);
             self.idle_frame = Some(request.clone());
-            Job::Frame(request)
+            Job::Frame(request, self.previews.basis.ticket())
         } else {
             return;
         };
@@ -3049,6 +3179,15 @@ impl Worker {
     }
 
     pub fn obsolete(&self, reply: &Reply) -> bool {
+        if let Reply::Frame(Ok((previews, _)))
+        | Reply::Layout {
+            result: Ok(previews),
+            ..
+        } = reply
+            && !self.previews.basis.accepts(&previews.basis)
+        {
+            return true;
+        }
         self.stale_preview
             && match reply {
                 Reply::Layout { .. } => !self.passing,
@@ -3070,6 +3209,7 @@ impl Worker {
             self.studies.take();
         }
         if self.obsolete(&reply) {
+            self.idle_frame = None;
             self.stale_preview = false;
             if matches!(reply, Reply::Layout { .. }) {
                 let lost = self.painting.take();
@@ -3098,7 +3238,10 @@ impl Worker {
             }
             return Ok(());
         }
-        if matches!(reply, Reply::Nudge) {
+        if matches!(reply, Reply::Lent) {
+            self.faults = self.fleet.troubles();
+        }
+        if matches!(reply, Reply::Nudge | Reply::Lent) {
             return Ok(());
         }
         if let Reply::SourcesChanged(mut checks) = reply {
@@ -3161,6 +3304,7 @@ impl Worker {
             | Reply::Learned { .. }
             | Reply::Sent(..)
             | Reply::Asked(_)
+            | Reply::Lent
             | Reply::Nudge => {
                 unreachable!("handled independently of worker jobs")
             }
@@ -3344,7 +3488,9 @@ impl Worker {
                     self.refresh.arrive();
                     let looked = previews.looked;
                     self.pace.arrive(looked, previews.took, Instant::now());
-                    self.keep_ahead(&mut previews.displays);
+                    if self.keep_ahead(&mut previews.displays) {
+                        previews.basis.defer();
+                    }
                     self.previews.basis.update(previews.basis);
                     let wake = previews.shows_clock && !status.active;
                     if !previews.transitioning {
@@ -3377,6 +3523,7 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        self.fleet.close();
         if let Some(handle) = &self.interrupt {
             handle.end();
         }

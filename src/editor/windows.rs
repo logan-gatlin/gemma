@@ -58,6 +58,7 @@ struct Helper {
 struct State {
     real: bool,
     helper: Option<Helper>,
+    answer: Option<fn(bool)>,
     monitors: Vec<Monitor>,
     open: BTreeMap<String, Open>,
     tended: bool,
@@ -67,6 +68,7 @@ struct State {
     wake: Option<Wake>,
     point: Option<Point>,
     show: Option<Show>,
+    staged: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Default)]
@@ -147,7 +149,7 @@ impl State {
         let shows = |node: &String| open.get(node).is_some_and(|open| open.monitor == monitor);
         if let Some(show) = &mut self.show {
             show.nodes.retain(|node, _| !shows(node));
-            if show.nodes.is_empty() {
+            if open.len() == 1 && open.values().any(|window| window.monitor == monitor) {
                 self.end(Ok(()));
             }
         }
@@ -188,6 +190,13 @@ impl State {
 
     fn hear(&mut self, word: Word) {
         match word {
+            Word::Quit => self.end(Ok(())),
+            Word::Alive(ready) => {
+                if let Some(answer) = self.answer.take() {
+                    answer(ready || self.show.as_ref().is_none_or(|show| show.nodes.is_empty()));
+                }
+                return;
+            }
             Word::Monitors(monitors) => {
                 self.arrange(monitors);
                 self.light();
@@ -392,6 +401,20 @@ impl Windows {
         self.state().end(result);
     }
 
+    pub fn checking(&self) -> bool {
+        self.0.try_lock().is_ok_and(|state| state.answer.is_some())
+    }
+
+    pub fn check(&self, answer: fn(bool)) {
+        let mut state = self.state();
+        state.answer = Some(answer);
+        if let Some(helper) = &mut state.helper {
+            let _ = writeln!(helper.orders, "null");
+        } else {
+            state.hear(Word::Alive(false));
+        }
+    }
+
     pub fn play(&self) -> bool {
         !self.state().open.is_empty()
     }
@@ -403,6 +426,21 @@ impl Windows {
     ) {
         let end = Box::new(end);
         self.state().show = Some(Show { nodes, end });
+    }
+
+    pub fn stage(
+        &self,
+        nodes: BTreeMap<String, String>,
+        end: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
+        let mut state = self.state();
+        if state.staged == nodes {
+            return;
+        }
+        state.staged.clone_from(&nodes);
+        let end = Box::new(end);
+        state.show = (!nodes.is_empty()).then_some(Show { nodes, end });
+        state.cast();
     }
 
     pub fn tend(&self, nodes: &BTreeMap<&str, &str>) {
@@ -421,6 +459,7 @@ impl Windows {
         if !state.tended && !state.listed && state.lit.is_empty() {
             state.helper = None;
             state.monitors.clear();
+            state.hear(Word::Alive(false));
         } else if state.real && state.helper.is_none() {
             self.start(state);
         }
@@ -432,7 +471,14 @@ impl Windows {
                 state.helper = Some(helper);
                 state.send();
             }
-            Err(error) => eprintln!("Gemma could not look for monitors: {error}"),
+            Err(error) => {
+                let message = format!("Gemma could not look for monitors: {error}");
+                if gemma_start::watch::watching() {
+                    state.end(Err(message));
+                } else {
+                    eprintln!("{message}");
+                }
+            }
         }
     }
 
@@ -446,7 +492,7 @@ impl Windows {
         for open in state.open.values_mut() {
             *open = Open::on(std::mem::take(&mut open.monitor));
         }
-        if started.elapsed() > SOON {
+        if started.elapsed() > SOON && !gemma_start::watch::watching() {
             self.start(&mut state);
         } else {
             state.open.clear();
@@ -599,6 +645,16 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     windows.state().hear(Word::Closed("new".into()));
     assert!(ended.try_recv().is_err());
     windows.state().hear(Word::Escaped("left".into()));
+    assert_eq!(ended.try_recv(), Ok(Ok(())));
+
+    let (told, ended) = std::sync::mpsc::channel();
+    let nodes = [("a".into(), "".into()), ("b".into(), "".into())];
+    windows.show(nodes.into(), move |end| told.send(end).unwrap());
+    assert_eq!(places(&["left"]), json!({"a": "left"}));
+    assert_eq!(places(&[]), json!({}));
+    assert!(ended.try_recv().is_err());
+    assert_eq!(places(&["left"]), json!({"a": "left"}));
+    windows.state().hear(Word::Closed("left".into()));
     assert_eq!(ended.try_recv(), Ok(Ok(())));
 }
 

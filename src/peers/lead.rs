@@ -1,0 +1,1175 @@
+use super::{
+    book::{Assignment, Book, Claim, Machine},
+    ferry::Ferry,
+    find::{self, Found},
+    goods::Goods,
+    key::{Key, Own},
+    pair::{Meeting, Side, spoken},
+    pump::Port,
+    wire::{Refusal, Report, Word, build, greeting, hash, hear, name, plain, say, stamp},
+};
+use quinn::{Connection, Endpoint, RecvStream, SendStream};
+use smol::{
+    Timer,
+    channel::{Receiver, Sender, bounded},
+    future,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+const PATIENCE: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_millis(500);
+const ANSWER: Duration = Duration::from_secs(90);
+const PARTING: Duration = Duration::from_millis(800);
+static LINES: Mutex<Vec<Weak<Line>>> = Mutex::new(vec![]);
+
+type Tell = Arc<dyn Fn() + Send + Sync>;
+pub type Plan = Box<dyn FnOnce() -> Result<Goods, String> + Send>;
+pub type Buttons = BTreeMap<(String, String), bool>;
+
+struct Delivery {
+    ticket: u64,
+    goods: Arc<Goods>,
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub async fn within<T>(span: Duration, work: impl Future<Output = T>) -> Option<T> {
+    let over = async {
+        Timer::after(span).await;
+        None
+    };
+    future::or(async { Some(work.await) }, over).await
+}
+
+fn endpoint(place: SocketAddr) -> Option<&'static Endpoint> {
+    static V4: OnceLock<Option<Endpoint>> = OnceLock::new();
+    static V6: OnceLock<Option<Endpoint>> = OnceLock::new();
+    let (socket, bind) = match place {
+        SocketAddr::V4(_) => (&V4, SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))),
+        SocketAddr::V6(_) => (&V6, SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0))),
+    };
+    socket.get_or_init(|| Endpoint::client(bind).ok()).as_ref()
+}
+
+async fn reach(place: SocketAddr, key: Option<Key>) -> Option<Connection> {
+    let config = Own::get().ok()?.calls(key).ok()?;
+    let calls = endpoint(place)?.connect_with(config, place, "gemma").ok()?;
+    within(PATIENCE, calls).await?.ok()
+}
+
+async fn meet_again(key: Key) -> Option<Connection> {
+    let own = Own::get().ok()?.key;
+    let mut place = None;
+    find::ask(own, |found| {
+        if found.key == key {
+            place = Some(found.place);
+        }
+        place.is_none()
+    })
+    .await;
+    let place = place?;
+    let line = reach(place, Some(key)).await?;
+    if let Err(error) = Book::change(|book| {
+        if let Some(machine) = book.machines.get_mut(&key) {
+            machine.place = place;
+        }
+    }) {
+        eprintln!("{error}");
+    }
+    Some(line)
+}
+
+async fn either<T>(
+    a: impl Future<Output = Option<T>>,
+    b: impl Future<Output = Option<T>>,
+) -> Option<T> {
+    use futures::future::{Either, select};
+    match select(Box::pin(a), Box::pin(b)).await {
+        Either::Left((None, rest)) => rest.await,
+        Either::Right((None, rest)) => rest.await,
+        Either::Left((found, _)) | Either::Right((found, _)) => found,
+    }
+}
+
+fn told(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Build(_) => "It has another version of Gemma.".into(),
+        Refusal::Stranger => "It no longer knows this computer. Choose it again.".into(),
+        Refusal::Meets => "Another computer is asking it just now.".into(),
+        Refusal::Taken(by) => format!("In use by {by}."),
+        Refusal::Later(seconds) => format!("It answers again in {seconds} s."),
+        Refusal::No => "It said no.".into(),
+    }
+}
+
+fn title(project: &str) -> String {
+    let path = Path::new(project);
+    let stem = if path.ends_with("workspace.json") {
+        path.parent().and_then(Path::file_name)
+    } else {
+        path.file_stem()
+    };
+    plain(&stem.unwrap_or_default().to_string_lossy())
+}
+
+fn silent() -> String {
+    "It does not answer.".into()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Lamp {
+    #[default]
+    Off,
+    Loads,
+    On,
+}
+
+#[derive(Default)]
+struct Far {
+    lamp: Lamp,
+    trouble: Option<String>,
+    stranger: bool,
+    report: Report,
+    owed: Claim,
+    unsaved: Option<String>,
+    ends: bool,
+    goods: Option<Delivery>,
+    buttons: Buttons,
+    plans: VecDeque<(u64, bool, Plan)>,
+    waiting: VecDeque<Delivery>,
+    loads: bool,
+    fault: Option<String>,
+}
+
+struct Line {
+    key: Key,
+    project: Mutex<String>,
+    identity: String,
+    port: Arc<Port>,
+    far: Mutex<Far>,
+    kept: AtomicBool,
+}
+
+struct Closes(Connection);
+
+impl Drop for Closes {
+    fn drop(&mut self) {
+        self.0.close(0u32.into(), b"");
+    }
+}
+
+impl Line {
+    fn new(key: Key, project: &str, told: Claim) -> Arc<Self> {
+        let port = Arc::new(Port::default());
+        port.remember(told.clone());
+        let far = Far {
+            owed: told,
+            ..Far::default()
+        };
+        Arc::new(Self {
+            key,
+            project: Mutex::new(project.to_owned()),
+            identity: Book::read().identity(project),
+            port,
+            far: Mutex::new(far),
+            kept: AtomicBool::new(false),
+        })
+    }
+
+    fn wanted(&self) -> BTreeSet<String> {
+        match lock(&self.far).ends {
+            true => BTreeSet::new(),
+            false => self.port.groups(),
+        }
+    }
+
+    fn end(&self) {
+        {
+            let mut far = lock(&self.far);
+            far.ends = true;
+            far.goods = None;
+            far.plans.clear();
+            far.waiting.clear();
+            self.port.invalidate();
+        }
+        self.owe();
+        self.port.told.ring();
+    }
+
+    fn owe(&self) {
+        let mut far = lock(&self.far);
+        let owed = self.port.claim();
+        if far.owed == owed {
+            far.unsaved = None;
+            return;
+        }
+        let saved = Book::change(|book| {
+            let debts = book.owed.entry(self.key).or_default();
+            debts.insert(lock(&self.project).clone(), owed.clone());
+        });
+        far.unsaved = saved.err();
+        if far.unsaved.is_none() {
+            far.owed = owed;
+        }
+    }
+
+    fn keep(self: &Arc<Self>, ferry: Ferry, tell: Tell) {
+        if self.kept.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        {
+            let mut lines = lock(&LINES);
+            lines.retain(|line| line.strong_count() > 0);
+            lines.push(Arc::downgrade(self));
+        }
+        let line = self.clone();
+        smol::spawn(async move {
+            loop {
+                if lock(&line.far).unsaved.is_some() {
+                    line.owe();
+                    tell();
+                }
+                let wait = {
+                    let far = lock(&line.far);
+                    let idle = far.ends || line.port.groups().is_empty();
+                    if idle && line.port.claim().groups.is_empty() {
+                        if far.ends && far.unsaved.is_none() {
+                            line.kept.store(false, Ordering::Release);
+                            return;
+                        }
+                        true
+                    } else {
+                        !far.ends && line.port.ticket() == 0
+                    }
+                };
+                if wait {
+                    if lock(&line.far).unsaved.is_some() {
+                        Timer::after(RETRY).await;
+                    } else {
+                        line.port.told.wait().await;
+                    }
+                    continue;
+                }
+                let done = line.attempt(&ferry, &tell).await;
+                let released = done.is_ok()
+                    || lock(&line.far).stranger && !line.port.claim().groups.is_empty();
+                if released {
+                    line.port.remember(Claim::default());
+                }
+                {
+                    let mut far = lock(&line.far);
+                    far.lamp = Lamp::Off;
+                    match done {
+                        Ok(()) => {
+                            far.trouble = None;
+                        }
+                        Err(trouble) => far.trouble = Some(trouble),
+                    }
+                }
+                line.owe();
+                if released {
+                    ferry.replan();
+                } else {
+                    line.changed(&ferry).await;
+                }
+                tell();
+                future::or(line.port.told.wait(), async {
+                    Timer::after(RETRY).await;
+                })
+                .await;
+            }
+        })
+        .detach();
+    }
+
+    async fn changed(&self, ferry: &Ferry) {
+        let goods = lock(&self.far).goods.as_ref().map(|d| d.goods.clone());
+        if let Some(goods) = goods
+            && smol::unblock(move || goods.changed()).await
+        {
+            ferry.replan();
+        }
+    }
+
+    async fn attempt(&self, ferry: &Ferry, tell: &Tell) -> Result<(), String> {
+        let known = Book::read().machines.remove(&self.key);
+        let Machine { place, .. } = known.ok_or("It is not known any more.")?;
+        let line = either(reach(place, Some(self.key)), meet_again(self.key)).await;
+        let line = Closes(line.ok_or_else(silent)?);
+        let opened = within(PATIENCE, line.0.open_bi()).await;
+        let (mut says, mut hears) = opened.and_then(Result::ok).ok_or_else(silent)?;
+        let hello = Word::Hello {
+            build: build().into(),
+            name: name(),
+            project: self.identity.clone(),
+            title: title(&lock(&self.project)),
+            meets: None,
+        };
+        let _ = say(&mut says, &hello).await;
+        match within(PATIENCE, greeting(&mut hears)).await.flatten() {
+            Some(Word::Welcome { .. }) => {}
+            Some(Word::Refuse(refusal)) => {
+                lock(&self.far).stranger = matches!(refusal, Refusal::Stranger);
+                return Err(told(&refusal));
+            }
+            _ => return Err(silent()),
+        }
+        {
+            let mut state = lock(&self.far);
+            (state.lamp, state.trouble, state.stranger) = (Lamp::Loads, None, false);
+            state.report = Report::default();
+        }
+        tell();
+        let (sent, replies) = bounded(2);
+        let closing = AtomicBool::new(false);
+        let talks = async {
+            self.talk(ferry, &line.0, &mut says, &replies, &closing)
+                .await;
+            false
+        };
+        let hears = self.hear(&mut hears, &sent, tell, &closing);
+        let echoes = async {
+            echo(&line.0).await;
+            false
+        };
+        let pumps = async {
+            self.port.pump(ferry, &line.0, |_| async { None }).await;
+            if closing.load(Ordering::Acquire) {
+                future::pending::<()>().await;
+            }
+            false
+        };
+        let changes = async {
+            loop {
+                Timer::after(RETRY).await;
+                self.changed(ferry).await;
+            }
+        };
+        let done = future::or(
+            future::or(talks, hears),
+            future::or(changes, future::or(echoes, pumps)),
+        )
+        .await;
+        match done {
+            true => Ok(()),
+            false => Err("The connection is lost.".into()),
+        }
+    }
+
+    async fn talk(
+        &self,
+        ferry: &Ferry,
+        line: &Connection,
+        says: &mut SendStream,
+        replies: &Receiver<Word>,
+        closing: &AtomicBool,
+    ) -> Option<()> {
+        let mut shown: Option<Delivery> = None;
+        let mut beat = None;
+        loop {
+            let ticket = self.port.ticket();
+            let groups = self.wanted();
+            if groups.is_empty() || self.port.releasing() {
+                closing.store(true, Ordering::Release);
+                say(says, &Word::End).await?;
+                future::pending::<()>().await;
+            }
+            let now = ferry.state().beat;
+            let (next, queued) = {
+                let mut far = lock(&self.far);
+                far.waiting.retain(|d| d.ticket == ticket);
+                let queued = now.is_some() && !far.waiting.is_empty();
+                let next = if queued {
+                    far.waiting.pop_front().map(|d| d.goods)
+                } else {
+                    far.goods
+                        .as_ref()
+                        .filter(|d| d.ticket == ticket && far.fault.is_none())
+                        .map(|d| d.goods.clone())
+                };
+                (next, queued)
+            };
+            if let (Some(next), Some(now)) = (next, now) {
+                if shown.as_ref().is_none_or(|last| {
+                    last.ticket != ticket
+                        || last.goods.file != next.file
+                        || last.goods.text != next.text
+                        || last.goods.list != next.list
+                }) {
+                    {
+                        let far = lock(&self.far);
+                        if far.ends || !self.port.reserve(ticket) {
+                            continue;
+                        }
+                    }
+                    self.owe();
+                    let word = Word::Graph {
+                        beat: now,
+                        title: title(&lock(&self.project)),
+                        file: next.file.clone(),
+                        text: next.text.clone(),
+                        list: next.list.clone(),
+                        groups: groups.clone(),
+                    };
+                    say(says, &word).await?;
+                    let Word::Want(wanted) = replies.recv().await.ok()? else {
+                        return None;
+                    };
+                    for hash in wanted {
+                        next.send(line, &hash).await?;
+                    }
+                    match replies.recv().await.ok()? {
+                        Word::Applied => beat = Some(now),
+                        Word::Failed(_) => {
+                            if !queued {
+                                self.port.told.wait().await;
+                            }
+                            continue;
+                        }
+                        _ => return None,
+                    }
+                    shown = Some(Delivery {
+                        ticket,
+                        goods: next,
+                    });
+                }
+                if queued {
+                    continue;
+                }
+                if beat != Some(now) && !lock(&self.far).loads {
+                    say(says, &Word::Beat(now)).await?;
+                    beat = Some(now);
+                }
+            }
+            self.port.told.wait().await;
+        }
+    }
+
+    async fn hear(
+        &self,
+        hears: &mut RecvStream,
+        sent: &Sender<Word>,
+        tell: &Tell,
+        closing: &AtomicBool,
+    ) -> bool {
+        loop {
+            match hear(hears).await {
+                Some(word @ (Word::Want(_) | Word::Applied | Word::Failed(_))) => {
+                    match &word {
+                        Word::Failed(error) => {
+                            lock(&self.far).trouble = Some(error.clone());
+                            tell();
+                        }
+                        Word::Applied => {
+                            lock(&self.far).trouble = None;
+                            tell();
+                        }
+                        _ => {}
+                    }
+                    if sent.try_send(word).is_err() {
+                        return false;
+                    }
+                }
+                Some(Word::Report(report)) => {
+                    {
+                        let mut far = lock(&self.far);
+                        far.lamp = match report.runs {
+                            true => Lamp::On,
+                            false => Lamp::Loads,
+                        };
+                        far.report = report;
+                    }
+                    self.owe();
+                    tell();
+                }
+                Some(Word::Ended) => return closing.load(Ordering::Acquire),
+                _ => return false,
+            }
+        }
+    }
+}
+
+async fn echo(line: &Connection) {
+    while let Ok(asked) = line.read_datagram().await {
+        if asked.len() == 8 {
+            let answer = [&asked[..], &stamp(Instant::now()).to_le_bytes()].concat();
+            let _ = line.send_datagram(answer.into());
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Calls,
+    Shows(String),
+    Waits(String),
+    Failed(String),
+}
+
+#[derive(Clone)]
+pub struct Encounter {
+    pub name: String,
+    pub group: String,
+    pub step: Step,
+    number: usize,
+    answer: Sender<()>,
+}
+
+#[derive(Default)]
+struct Yard {
+    file: Option<String>,
+    machines: BTreeMap<Key, Machine>,
+    given: BTreeMap<String, Assignment>,
+    current: BTreeMap<String, String>,
+    opening: bool,
+    unsaved: BTreeMap<String, String>,
+    lines: BTreeMap<Key, Arc<Line>>,
+    encounter: Option<Encounter>,
+    number: usize,
+    found: Vec<Found>,
+    seeks: bool,
+}
+
+struct Shared {
+    ferry: Ferry,
+    used: AtomicBool,
+    yard: Mutex<Yard>,
+    tell: Mutex<Option<Tell>>,
+}
+
+#[derive(Clone)]
+pub struct Fleet(Arc<Shared>);
+
+impl PartialEq for Fleet {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Home {
+    pub key: Option<Key>,
+    pub name: Option<String>,
+    pub lamp: Lamp,
+    pub trouble: Option<String>,
+    pub left: Option<String>,
+    pub late: Option<Duration>,
+}
+
+pub struct Known {
+    pub key: Key,
+    pub name: String,
+    pub place: SocketAddr,
+    pub there: bool,
+    pub met: bool,
+}
+
+impl Fleet {
+    pub fn new(ferry: Ferry) -> Self {
+        Self(Arc::new(Shared {
+            ferry,
+            used: AtomicBool::new(false),
+            yard: Mutex::default(),
+            tell: Mutex::default(),
+        }))
+    }
+
+    pub fn ferry(&self) -> &Ferry {
+        &self.0.ferry
+    }
+
+    pub fn on_change(&self, tell: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.0.tell) = Some(Arc::new(tell));
+    }
+
+    fn tell(&self) -> Tell {
+        let tell = lock(&self.0.tell).clone();
+        tell.unwrap_or_else(|| Arc::new(|| ()))
+    }
+
+    pub fn open(&self, file: &Path) {
+        let file = file.to_string_lossy().into_owned();
+        let book = Book::read();
+        let mut yard = lock(&self.0.yard);
+        yard.machines.clone_from(&book.machines);
+        yard.given = book.given.get(&file).cloned().unwrap_or_default();
+        for (key, groups) in book.owes(&file) {
+            let line = Line::new(key, &file, groups.clone());
+            yard.lines.insert(key, line);
+        }
+        yard.file = Some(file);
+        yard.opening = true;
+        self.0.used.store(
+            !yard.given.is_empty() || !yard.lines.is_empty(),
+            Ordering::Release,
+        );
+    }
+
+    pub fn reconcile(&self, graph: &gemma::Graph) {
+        let mut yard = lock(&self.0.yard);
+        let current: BTreeMap<_, _> = graph
+            .groups
+            .iter()
+            .filter(|group| group.independent)
+            .filter_map(|group| Some((group.id.clone(), group.identity.clone()?)))
+            .collect();
+        if let Some(meeting) = &yard.encounter
+            && yard.current.get(&meeting.group) != current.get(&meeting.group)
+        {
+            yard.number += 1;
+            yard.encounter = None;
+        }
+        let count = yard.given.len();
+        yard.given
+            .retain(|id, choice| current.get(id) == Some(&choice.identity));
+        yard.unsaved.retain(|id, _| current.contains_key(id));
+        yard.current = current;
+        let changed = count != yard.given.len();
+        let opening = std::mem::take(&mut yard.opening);
+        if changed && let Err(error) = Self::save(&yard, &yard.given) {
+            eprintln!("{error}");
+        }
+        if changed || opening && (!yard.given.is_empty() || !yard.lines.is_empty()) {
+            self.arrange(&mut yard);
+        }
+    }
+
+    fn save(yard: &Yard, given: &BTreeMap<String, Assignment>) -> Result<(), String> {
+        let file = yard
+            .file
+            .as_ref()
+            .ok_or("Save this project before choosing a computer.")?;
+        Book::change(|book| {
+            book.given.insert(file.clone(), given.clone());
+        })
+    }
+
+    fn arrange(&self, yard: &mut Yard) {
+        self.0.used.store(true, Ordering::Release);
+        let Some(file) = yard.file.clone() else {
+            return;
+        };
+        let wanted: BTreeSet<_> = yard.given.values().map(|a| a.key).collect();
+        for key in &wanted {
+            let line = yard.lines.entry(*key);
+            let line = line.or_insert_with(|| Line::new(*key, &file, Claim::default()));
+            lock(&line.far).ends = false;
+        }
+        for (key, line) in &yard.lines {
+            if !wanted.contains(key) {
+                line.end();
+            }
+            line.keep(self.0.ferry.clone(), self.tell());
+        }
+        let homes = yard.given.iter();
+        let homes =
+            homes.map(|(group, choice)| (group.clone(), yard.lines[&choice.key].port.clone()));
+        let ports = yard.lines.values().map(|line| line.port.clone()).collect();
+        self.0.ferry.assign(homes.collect(), ports);
+    }
+
+    pub fn give(&self, group: &str, to: Option<Key>) {
+        let mut yard = lock(&self.0.yard);
+        self.choose(&mut yard, group, to);
+        drop(yard);
+        self.tell()();
+    }
+
+    fn choose(&self, yard: &mut Yard, group: &str, to: Option<Key>) {
+        let Some(identity) = yard.current.get(group).cloned() else {
+            return;
+        };
+        let mut next = yard.given.clone();
+        if let Some(key) = to {
+            next.insert(group.to_owned(), Assignment { identity, key });
+        } else {
+            next.remove(group);
+        }
+        self.0.used.store(true, Ordering::Release);
+        match Self::save(yard, &next) {
+            Ok(()) => {
+                yard.unsaved.remove(group);
+                if yard.given != next {
+                    yard.given = next;
+                    self.arrange(yard);
+                }
+            }
+            Err(error) => {
+                yard.unsaved.insert(group.to_owned(), error);
+            }
+        }
+    }
+
+    pub fn close(&self) {
+        if !self.0.used.load(Ordering::Acquire) {
+            return;
+        }
+        let mut yard = lock(&self.0.yard);
+        for line in std::mem::take(&mut yard.lines).into_values() {
+            line.end();
+        }
+        *yard = Yard::default();
+        self.0.used.store(false, Ordering::Release);
+        self.0.ferry.assign(BTreeMap::new(), vec![]);
+    }
+
+    pub fn rename(&self, to: &Path, copied: bool) {
+        let mut yard = lock(&self.0.yard);
+        let next = to.to_string_lossy().into_owned();
+        let Some(last) = yard.file.replace(next.clone()).filter(|last| *last != next) else {
+            return;
+        };
+        let given = yard.given.clone();
+        if given.is_empty() && yard.lines.is_empty() {
+            return;
+        }
+        for line in yard.lines.values() {
+            *lock(&line.project) = next.clone();
+            line.port.invalidate();
+            let mut far = lock(&line.far);
+            far.goods = None;
+            far.plans.clear();
+            far.waiting.clear();
+        }
+        if let Err(error) = Book::change(|book| {
+            let identity = book.identity(&last);
+            if copied {
+                book.identities
+                    .insert(last.clone(), hash(&super::key::random()));
+            } else {
+                book.given.remove(&last);
+                book.identities.remove(&last);
+            }
+            for owed in book.owed.values_mut() {
+                if let Some(groups) = owed.remove(&last) {
+                    owed.insert(next.clone(), groups);
+                }
+            }
+            book.identities.insert(next.clone(), identity);
+            book.given.insert(next, given);
+        }) {
+            for id in yard.given.keys().cloned().collect::<Vec<_>>() {
+                yard.unsaved.insert(id, error.clone());
+            }
+        }
+        self.0.ferry.replan();
+    }
+
+    pub fn load(
+        &self,
+        mut make: impl FnMut(PathBuf, BTreeSet<String>, BTreeSet<String>) -> (Buttons, Plan),
+    ) {
+        let (file, lines) = {
+            let yard = lock(&self.0.yard);
+            let Some(file) = &yard.file else { return };
+            (
+                PathBuf::from(file),
+                yard.lines.values().cloned().collect::<Vec<_>>(),
+            )
+        };
+        for line in lines {
+            let ticket = line.port.ticket();
+            let Claim { groups, nodes } = line.port.wants();
+            if groups.is_empty() || lock(&line.far).ends {
+                continue;
+            }
+            let (buttons, plan) = make(file.clone(), groups, nodes);
+            let mut far = lock(&line.far);
+            if far.ends || line.port.ticket() != ticket {
+                continue;
+            }
+            let pressed = buttons != far.buttons;
+            far.buttons = buttons;
+            if !pressed && let Some(last) = far.plans.back_mut() {
+                last.2 = plan;
+                last.0 = ticket;
+                continue;
+            }
+            if far.plans.len() + far.waiting.len() >= 128 {
+                line.port.choke();
+                far.plans.clear();
+                far.waiting.clear();
+            }
+            far.plans.push_back((ticket, pressed, plan));
+            if std::mem::replace(&mut far.loads, true) {
+                continue;
+            }
+            drop(far);
+            let tell = self.tell();
+            smol::spawn(async move {
+                loop {
+                    let next = {
+                        let mut far = lock(&line.far);
+                        far.loads = !far.plans.is_empty();
+                        if !far.loads {
+                            line.port.told.ring();
+                        }
+                        far.plans.pop_front()
+                    };
+                    let Some((ticket, pressed, plan)) = next else {
+                        return;
+                    };
+                    let made = smol::unblock(plan).await;
+                    {
+                        let mut far = lock(&line.far);
+                        if far.ends || line.port.ticket() != ticket {
+                            continue;
+                        }
+                        match made {
+                            Ok(goods) => {
+                                far.fault = None;
+                                if pressed
+                                    && let Some(last) =
+                                        far.goods.take().filter(|d| d.ticket == ticket)
+                                {
+                                    far.waiting.push_back(last);
+                                }
+                                far.goods = Some(Delivery {
+                                    ticket,
+                                    goods: Arc::new(goods),
+                                });
+                            }
+                            Err(fault) => far.fault = Some(fault),
+                        }
+                    }
+                    line.port.told.ring();
+                    tell();
+                }
+            })
+            .detach();
+        }
+    }
+
+    pub fn home(&self, group: &str) -> Option<Home> {
+        if !self.0.used.load(Ordering::Acquire) {
+            return None;
+        }
+        let yard = lock(&self.0.yard);
+        let given = yard.given.get(group).map(|choice| &choice.key);
+        let unsaved = yard.unsaved.get(group).cloned().or_else(|| {
+            yard.lines.values().find_map(|line| {
+                let far = lock(&line.far);
+                let error = far.unsaved.as_ref()?;
+                (far.owed.groups.contains(group) || line.port.claim().groups.contains(group))
+                    .then(|| error.clone())
+            })
+        });
+        let left = yard
+            .lines
+            .values()
+            .find(|line| Some(&line.key) != given && line.port.claim().groups.contains(group));
+        if given.is_none() && left.is_none() && unsaved.is_none() {
+            return None;
+        }
+        let called = |key: &Key| {
+            let machine = yard.machines.get(key);
+            machine.map_or_else(
+                || "A computer".to_owned(),
+                |machine| {
+                    if yard
+                        .machines
+                        .iter()
+                        .any(|(other, m)| other != key && m.name == machine.name)
+                    {
+                        format!("{} ({})", machine.name, machine.place)
+                    } else {
+                        machine.name.clone()
+                    }
+                },
+            )
+        };
+        let mut home = Home {
+            key: given.copied(),
+            name: given.map(called),
+            lamp: Lamp::Off,
+            trouble: None,
+            left: left.map(|line| called(&line.key)),
+            late: None,
+        };
+        if let Some(line) = given.and_then(|key| yard.lines.get(key)) {
+            let far = lock(&line.far);
+            home.lamp = far.lamp;
+            home.trouble = far.trouble.clone().or_else(|| far.report.trouble.clone());
+            let more = far.report.screen.clone().or_else(|| far.fault.clone());
+            home.trouble = home.trouble.or(more);
+            if line.port.choked() {
+                let trouble = "The line is too slow to keep up.";
+                home.trouble.get_or_insert_with(|| trouble.into());
+            }
+            home.late = line.port.late().filter(|_| far.lamp == Lamp::On);
+        }
+        home.trouble = unsaved.or(home.trouble);
+        Some(home)
+    }
+
+    pub fn used(&self) -> bool {
+        self.0.used.load(Ordering::Acquire)
+    }
+
+    pub fn troubles(&self) -> BTreeMap<String, String> {
+        if !self.0.used.load(Ordering::Acquire) {
+            return BTreeMap::new();
+        }
+        let yard = lock(&self.0.yard);
+        let lines = yard.lines.values();
+        let on = lines.filter(|line| lock(&line.far).lamp == Lamp::On);
+        on.flat_map(|line| lock(&line.far).report.nodes.clone())
+            .collect()
+    }
+
+    pub fn seek(&self) {
+        let mut yard = lock(&self.0.yard);
+        if std::mem::replace(&mut yard.seeks, true) {
+            return;
+        }
+        yard.found.clear();
+        yard.machines = Book::read().machines;
+        let fleet = self.clone();
+        smol::spawn(async move {
+            if let Ok(own) = Own::get() {
+                find::ask(own.key, |found| {
+                    let mut yard = lock(&fleet.0.yard);
+                    if yard.found.len() < 64
+                        && yard.found.iter().all(|other| other.key != found.key)
+                    {
+                        yard.found.push(found);
+                        drop(yard);
+                        fleet.tell()();
+                    }
+                    true
+                })
+                .await;
+            }
+            lock(&fleet.0.yard).seeks = false;
+            fleet.tell()();
+        })
+        .detach();
+    }
+
+    pub fn known(&self) -> Vec<Known> {
+        let yard = lock(&self.0.yard);
+        let machines = yard.machines.iter();
+        let mut known: Vec<_> = machines
+            .map(|(key, Machine { name, place })| {
+                let found = yard.found.iter().find(|found| found.key == *key);
+                let line = yard.lines.get(key);
+                let runs = line.is_some_and(|line| lock(&line.far).lamp != Lamp::Off);
+                let stranger = line.is_some_and(|line| lock(&line.far).stranger);
+                Known {
+                    key: *key,
+                    name: name.clone(),
+                    place: found.map_or(*place, |found| found.place),
+                    there: found.is_some() || runs,
+                    met: !stranger,
+                }
+            })
+            .collect();
+        known.sort_by(|a, b| a.name.cmp(&b.name));
+        for found in &yard.found {
+            if known.iter().all(|known| known.key != found.key) {
+                known.push(Known {
+                    key: found.key,
+                    name: found.name.clone(),
+                    place: found.place,
+                    there: true,
+                    met: false,
+                });
+            }
+        }
+        let mut labels = BTreeMap::new();
+        for computer in &known {
+            *labels.entry(computer.name.clone()).or_insert(0) += 1;
+        }
+        for computer in &mut known {
+            if labels[&computer.name] > 1 {
+                computer.name = format!("{} · {}", computer.place, computer.name);
+            }
+        }
+        known
+    }
+
+    pub fn encounter(&self) -> Option<Encounter> {
+        lock(&self.0.yard).encounter.clone()
+    }
+
+    pub fn agree(&self) {
+        let mut yard = lock(&self.0.yard);
+        if let Some(encounter) = &mut yard.encounter
+            && let Step::Shows(digits) = &encounter.step
+        {
+            encounter.step = Step::Waits(digits.clone());
+            let _ = encounter.answer.try_send(());
+        }
+        drop(yard);
+        self.tell()();
+    }
+
+    pub fn part(&self) {
+        let mut yard = lock(&self.0.yard);
+        yard.encounter = None;
+        yard.number += 1;
+        drop(yard);
+        self.tell()();
+    }
+
+    pub fn meet(&self, called: &str, place: SocketAddr, group: &str) {
+        let (answer, answered) = bounded(1);
+        let number = {
+            let mut yard = lock(&self.0.yard);
+            yard.number += 1;
+            yard.encounter = Some(Encounter {
+                name: plain(called),
+                group: group.to_owned(),
+                step: Step::Calls,
+                number: yard.number,
+                answer,
+            });
+            yard.number
+        };
+        self.tell()();
+        let fleet = self.clone();
+        smol::spawn(async move {
+            let turn = |step: Step, name: Option<String>| {
+                let mut yard = lock(&fleet.0.yard);
+                let ours = yard.encounter.as_mut();
+                let Some(ours) = ours.filter(|ours| ours.number == number) else {
+                    return false;
+                };
+                ours.step = step;
+                ours.name = name.unwrap_or(std::mem::take(&mut ours.name));
+                drop(yard);
+                fleet.tell()();
+                true
+            };
+            let left = async {
+                loop {
+                    Timer::after(Duration::from_millis(100)).await;
+                    if lock(&fleet.0.yard).number != number {
+                        return Err(String::new());
+                    }
+                }
+            };
+            let compared = compare(place, &answered, &turn);
+            match future::or(compared, left).await {
+                Ok((key, machine)) => {
+                    if let Err(error) = Book::change(|book| {
+                        book.machines.insert(key, machine.clone());
+                    }) {
+                        turn(Step::Failed(error), None);
+                        return;
+                    }
+                    {
+                        let mut yard = lock(&fleet.0.yard);
+                        let Some(ours) = yard.encounter.take_if(|ours| ours.number == number)
+                        else {
+                            return;
+                        };
+                        yard.machines.insert(key, machine);
+                        fleet.choose(&mut yard, &ours.group, Some(key));
+                    }
+                    fleet.tell()();
+                }
+                Err(trouble) => {
+                    turn(Step::Failed(trouble), None);
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+async fn compare(
+    place: SocketAddr,
+    answered: &smol::channel::Receiver<()>,
+    turn: &impl Fn(Step, Option<String>) -> bool,
+) -> Result<(Key, Machine), String> {
+    let nobody = || "Nobody answers there.".to_owned();
+    let own = Own::get()?;
+    let line = Closes(reach(place, None).await.ok_or_else(nobody)?);
+    let key = Key::of(&line.0).ok_or_else(nobody)?;
+    let opened = within(PATIENCE, line.0.open_bi()).await;
+    let (mut says, mut hears) = opened.and_then(Result::ok).ok_or_else(nobody)?;
+    let meeting = Meeting::new(Side::Editor, own.key, key);
+    let hello = Word::Hello {
+        build: build().into(),
+        name: name(),
+        project: String::new(),
+        title: String::new(),
+        meets: Some(meeting.seal()),
+    };
+    let _ = say(&mut says, &hello).await;
+    let (called, seal) = match within(PATIENCE, greeting(&mut hears)).await.flatten() {
+        Some(Word::Meet { name, seal }) => (plain(&name), seal),
+        Some(Word::Refuse(refusal)) => return Err(told(&refusal)),
+        _ => return Err(nobody()),
+    };
+    let _ = say(&mut says, &Word::Open(meeting.secret)).await;
+    let theirs = match within(PATIENCE, greeting(&mut hears)).await.flatten() {
+        Some(Word::Open(theirs)) => theirs,
+        _ => return Err(silent()),
+    };
+    let digits = meeting.digits(&seal, &theirs);
+    let digits = digits.ok_or("Something between the two computers changes what they say.")?;
+    turn(Step::Shows(spoken(digits)), Some(called.clone()));
+    let agreed = async { answered.recv().await.is_ok() };
+    let welcomed = async {
+        match within(ANSWER, greeting(&mut hears)).await.flatten() {
+            Some(Word::Welcome { .. }) => Ok(()),
+            Some(Word::Refuse(refusal)) => Err(told(&refusal)),
+            _ => Err(silent()),
+        }
+    };
+    let both = futures::future::try_join(welcomed, async {
+        match agreed.await {
+            true => Ok(()),
+            false => Err(String::new()),
+        }
+    });
+    both.await?;
+    let machine = Machine {
+        name: called,
+        place,
+    };
+    Ok((key, machine))
+}
+
+pub fn place(text: &str) -> Option<SocketAddr> {
+    use std::net::ToSocketAddrs as _;
+    let text = text.trim();
+    let whole = text.parse().ok();
+    whole.or_else(|| {
+        let found = match text.rsplit_once(':') {
+            Some((host, port)) if !host.contains(':') => {
+                (host, port.parse().ok()?).to_socket_addrs()
+            }
+            _ => (text, find::PORT).to_socket_addrs(),
+        }
+        .ok()?;
+        found.min_by_key(SocketAddr::is_ipv6)
+    })
+}
+
+pub fn part() {
+    let end = Instant::now() + PARTING;
+    let ends = || {
+        let lines = lock(&LINES);
+        lines.iter().filter_map(Weak::upgrade).any(|line| {
+            let far = lock(&line.far);
+            far.ends && far.lamp != Lamp::Off
+        })
+    };
+    while ends() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

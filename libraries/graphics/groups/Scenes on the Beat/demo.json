@@ -51,13 +51,12 @@
           "inputs": { "a": "step.result", "b": "length.result" }
         },
         "scene": {
-          "kind": "@gemma/math#math",
-          "settings": { "op": "Add", "b": 1 },
-          "inputs": { "a": "round.result" }
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "slots.soFar", "index": "round.result" }
         },
         "chosen": {
           "kind": "@gemma/math#equals",
-          "inputs": { "a": "slots.soFar", "b": "scene.result" }
+          "inputs": { "a": "slots.soFar", "b": "scene.item" }
         },
         "fade": {
           "kind": "@gemma/motion#spring",

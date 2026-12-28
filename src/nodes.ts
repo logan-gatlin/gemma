@@ -186,7 +186,7 @@ export default (given: Given) => {
   }
 
   const Simulation = make.simulation({
-    isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
+    isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), away: ({ entry: { owner } }) => !graph.compiled && groups.away(owner), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
     live: () => graph.live.plan, loading: () => film.loading() || sound.loading(), reading: () => sound.loading() ? sound.reading() : film.reading(),
     detached(id, maker, message) {
       if (graph.compiled?.required?.has(id) ?? true) return false;
@@ -506,16 +506,18 @@ export default (given: Given) => {
   let runOnPress = false;
 
   function again(id: string, retry = false) {
+    const step = graph.live.plan.get(id);
+    if (!step || groups.away(step.entry.owner)) return;
     const last = presses.at(-1);
     if (last && (retry || !last.hand) && !last.again && last.changes.has(id)) last.again = id;
     else presses.push({ again: id, changes: new Map() });
     if (!retry) revive([id]);
   }
 
-  function changedByHand(before: Plan | undefined, plan: Plan, entries: readonly Entry[]) {
+  function changedByHand(before: Plan | undefined, plan: Plan, entries: readonly Entry[], away: ReadonlySet<string>) {
     if (!before) presses.length = 0;
     else {
-      const gone = (id: string) => !plan.has(id) || before.get(id)?.entry.owner !== plan.get(id)?.entry.owner || before.get(id)?.def.request !== plan.get(id)?.def.request;
+      const gone = (id: string) => !plan.has(id) || away.has(plan.get(id)?.entry.owner ?? "") || before.get(id)?.entry.owner !== plan.get(id)?.entry.owner || before.get(id)?.def.request !== plan.get(id)?.def.request;
       for (let i = presses.length - 1; i >= 0; i--) {
         const press = presses[i];
         for (const id of press.changes.keys()) if (gone(id)) press.changes.delete(id);
@@ -533,6 +535,20 @@ export default (given: Given) => {
     }
     action = undefined;
     runOnPress = false;
+  }
+
+  function parted(prior: Simulation, entries: readonly Entry[], away: ReadonlySet<string>) {
+    if (!away.size && !groups.parted()) return entries;
+    const own = new Map(entries.map(entry => [entry.id, entry]));
+    const moved = prior.steps.filter(({ id, entry }) => groups.away(entry.owner) !== away.has((own.get(id) ?? entry).owner ?? ""));
+    if (!moved.length) return entries;
+    for (const { id, entry } of moved) {
+      if (!own.has(id)) own.set(id, { ...entry, signature: undefined });
+      prior.plan.delete(id);
+      addresses.leave(id);
+    }
+    background.sync(prior.plan);
+    return [...own.values()];
   }
 
   function admit(press: Press, { plan }: Simulation) {
@@ -582,8 +598,9 @@ export default (given: Given) => {
     return { work: live.advance(time, options), done, again: requested };
   }
 
+  const ferry = make.ferry({ ...given, pack, unpack, sameValue });
   const groups = make.groups({
-    Simulation, clocks, watch, sameValue, live: () => graph.live, radio: () => radio, start,
+    Simulation, clocks, ferry, watch, sameValue, emptyOutputs, live: () => graph.live, radio: () => radio, subscriptions: plan => addresses.subscriptions(plan), start,
     audio: (group, clock, origin) => addresses.samples.finish(group, clock, origin),
     pressing(id) { pressed = id; }, waiting: id => background.running(id),
   });
@@ -629,7 +646,10 @@ export default (given: Given) => {
     addresses.flush(ranAt(graph.live));
     const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.began === undefined ? savers.busy() : 0);
     keep();
-    if (learned) progress.io_changed = true;
+    if (learned) {
+      progress.io_changed = true;
+      graph.live.state.changed = undefined;
+    }
     learned = false;
     if (opening || eyes.runs()) {
       progress.running = (progress.running ?? 0) + opening;
@@ -687,6 +707,11 @@ export default (given: Given) => {
 
   const about = () => ({ published: radio.publish(), broadcasts: radio.announce(), watched: addresses.lines(), presents: addresses.presents(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)), asked: addresses.asked(), said: addresses.said() });
 
+  function deliver(progress: object) {
+    const { gifts, blocks } = ferry.take();
+    return addresses.samples.deliver({ ...progress, ...ferry.owes() && { look: 0.004 }, gifts, ...about() }, blocks);
+  }
+
   interface Pending { poll(): ReturnType<typeof addresses.samples.deliver>; late?: string; draft?: Pick<Simulation, "plan" | "state"> }
   let pending: Pending | undefined;
 
@@ -713,7 +738,7 @@ export default (given: Given) => {
         const progress = groups.play(at, { ...options, mode: "live", limit: 1 }, options.mode !== "live");
         const live = graph.live;
         progress.io_changed ||= background.reported();
-        return addresses.samples.deliver({ ...flush(progress, live.steps), pending: groups.pending(), separate: true, ...about() });
+        return deliver({ ...flush(progress, live.steps), pending: groups.pending(), separate: true });
       }, order)));
     }
     const work = ticks(time, options, slice), active: Pending = { poll };
@@ -733,7 +758,7 @@ export default (given: Given) => {
       if (active.late !== undefined) throw { message: active.late, passing: "late" };
       const { tick } = graph.live.state.clock, { busy } = graph.live;
       const portrait = mode === "rehearsal" && busy && background.job(busy)?.report;
-      return addresses.samples.deliver({ pending: true, held: null, reached: false, tick: tick < 0 ? null : tick, time: clocks.position(graph.live.state.clock), steps: 0, running: portrait ? 0 : 1, io_changed: background.reported(), look: 0.008, ...about() });
+      return deliver({ pending: true, held: null, reached: false, tick: tick < 0 ? null : tick, time: clocks.position(graph.live.state.clock), steps: 0, running: portrait ? 0 : 1, io_changed: background.reported(), look: 0.008 });
     }
     return orLate(poll);
   }
@@ -753,7 +778,7 @@ export default (given: Given) => {
       io_changed ||= !!progress.io_changed;
       if ((!slice ? !progress.steps || steps >= (options.limit ?? 1) : clocks.wall() >= end) || progress.reached || options.mode === "rehearsal" && progress.running) {
         while (exact && addresses.pending()) yield;
-        return addresses.samples.deliver({ ...progress, steps, io_changed, ...about() });
+        return deliver({ ...progress, steps, io_changed });
       }
     }
   }
@@ -889,6 +914,7 @@ export default (given: Given) => {
       get write() { steps.hold(); return outside.write; },
       get keep() { steps.hold(); return outside.keep; },
       get download() { steps.hold(); return outside.download; },
+      get speaker() { steps.hold(); return outside.speaker; },
       typeOf, plugged, kindOf, equalValues: sameValue, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
       get card() { return pictures.card; },
     }),
@@ -977,7 +1003,7 @@ export default (given: Given) => {
         forgetRows(new Map());
         graph.live.plan = new Map();
         return;
-      case "draw": return drawPictures(arg, config, values, extra);
+      case "draw": return drawPictures(arg, config, values, extra, more);
       case "snapshot":
         pace.shown(graph.live.state.clock.tick);
         return previewSnapshot(arg);
@@ -985,7 +1011,8 @@ export default (given: Given) => {
       case "live": {
         exposed.clear();
         const prior = graph.live.hz === values ? graph.live : undefined;
-        const next = new Simulation(buildPlan(arg, config, prior), values, prior);
+        const away = new Set(extra), entries = prior ? parted(prior, config, away) : config;
+        const next = new Simulation(buildPlan(arg, entries, prior), values, prior);
         if (!prior) {
           pending = undefined;
           background.sync();
@@ -997,9 +1024,9 @@ export default (given: Given) => {
           const current = next.plan.get(id);
           if (current?.def.request !== def.request || current.entry.owner !== entry.owner) addresses.leave(id);
         }
-        changedByHand(prior?.plan, next.plan, config);
+        changedByHand(prior?.plan, next.plan, config, away);
         graph.live = next;
-        groups.install(!prior);
+        groups.install(!prior, away);
         background.sync(graph.live.plan);
         return;
       }
@@ -1039,6 +1066,9 @@ export default (given: Given) => {
         exposed.clear();
         return;
       case "touch": return addresses.came(arg);
+      case "arrive": return groups.arrive(arg, config);
+      case "renew": return groups.renew();
+      case "join": return groups.join(arg);
       case "windows": return JSON.stringify(pages.arrange(arg));
       case "webcams": return JSON.stringify(cameras.lines());
       case "listens": return String(devices.listens);
@@ -1067,7 +1097,12 @@ export default (given: Given) => {
         return turn(arg, { limit: 1, awake: values, seek, mode: exact ? "rehearsal" : "live" }, slice);
       }
       case "export": return exportOnly(arg, config);
-      case "shutter": exported().shutter = clocks.shutter(exported().rate!, arg, config, values); return;
+      case "shutter": {
+        const sim = exported();
+        sim.lastTick = values === null ? undefined : Math.ceil((values - 5e-10) * sim.hz) - 1;
+        sim.shutter = arg > 0 && config > 1 ? clocks.shutter(sim.rate!, arg, config, values) : undefined;
+        return;
+      }
       case "save":
         if (exported().plan.get(arg)?.spread.length) throw strictly({ id: arg }, "A list cannot be saved as one file.");
         exported().selected = arg;
@@ -1080,7 +1115,7 @@ export default (given: Given) => {
       case "recordings": return JSON.stringify(recordings());
       case "recording": return exported().state.samples.get(arg)?.recorded?.();
       case "allow": return addresses.allow(arg, config);
-      case "taken": return addresses.settled().then(() => JSON.stringify({ ...addresses.taken((graph.compiled ?? graph.live).plan), film: film.used() }));
+      case "taken": return addresses.settled().then(() => JSON.stringify({ ...addresses.taken((graph.compiled ?? graph.live).plan, arg && new Set(arg)), film: film.used() }));
       case "compile":
         addresses.clear();
         exposed.clear();

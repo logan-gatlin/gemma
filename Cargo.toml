@@ -5,7 +5,7 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.14"
+version = "0.0.15"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -22,6 +22,7 @@ futures = "0.3"
 gemma-shared = { path = "shared" }
 gemma-sound = { path = "sound" }
 gemma-start = { path = "start" }
+gethostname = "1"
 gilrs = "0.11.2"
 glob = "0.3"
 gpui = "0.3.0"
@@ -38,11 +39,15 @@ midir = "0.11.2"
 mio = { version = "1", features = ["net", "os-poll"] }
 naga = { version = "31", features = ["glsl-out", "wgsl-in"] }
 pollster = "1"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-smol", "rustls-ring", "futures-io"] }
+quinn-proto = { version = "0.11.19", default-features = false }
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 semver = "1"
 sha2 = "0.11"
+smol = "2"
 socket2 = { version = "0.6", features = ["all"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serialport = "4.10.1"
@@ -139,7 +144,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.101", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 windows-core = "0.101"
-windows-sys = { version = "0.101", features = ["Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 gpu-allocator = { path = "forks/gpu-allocator" }

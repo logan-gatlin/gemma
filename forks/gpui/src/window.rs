@@ -1686,6 +1686,8 @@ pub struct Window {
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
     keeper: Option<Keeper>,
+    pub(crate) accepts_kept: bool,
+    dispatching_kept: bool,
     kept_input_handler: Option<PlatformInputHandler>,
     mouse_position: Point<Pixels>,
     held_button: Option<MouseButton>,
@@ -2933,6 +2935,8 @@ impl Window {
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
             keeper: None,
+            accepts_kept: false,
+            dispatching_kept: false,
             kept_input_handler: None,
             mouse_position,
             held_button: None,
@@ -7176,9 +7180,12 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        let accepts_kept = self.accepts_kept;
         self.next_frame.mouse_listeners.push(Some(Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
+                if (!window.dispatching_kept || accepts_kept)
+                    && let Some(event) = event.downcast_ref()
+                {
                     listener(event, phase, window, cx)
                 }
             },
@@ -7289,21 +7296,21 @@ impl Window {
                 Some(choose) => choose(style, self, cx),
                 None => style,
             };
-            cx.platform.set_cursor_style(style);
+            cx.platform.set_cursor_style(style, self.scale_factor());
         }
     }
 
-    /// Chooses the cursor again without drawing the window.
+    #[allow(missing_docs)]
     pub fn refresh_cursor(&self, cx: &mut App) {
         self.reset_cursor_style(cx);
     }
 
-    /// The mouse button that is held in this window.
+    #[allow(missing_docs)]
     pub fn held_button(&self) -> Option<MouseButton> {
         self.held_button.filter(|_| self.keeper.is_none())
     }
 
-    /// Whether someone other than the person at the window gives its input.
+    #[allow(missing_docs)]
     pub fn keeps_input(&self) -> bool {
         self.keeper.is_some()
     }
@@ -7349,10 +7356,16 @@ impl Window {
             };
         }
         let (mouse_position, modifiers) = (self.mouse_position, self.modifiers);
+        let held = self.held_button;
+        let hit = mem::take(&mut self.mouse_hit_test);
+        self.dispatching_kept = true;
         let result = self.dispatch_event(event, cx);
+        self.dispatching_kept = false;
         if self.keeper.is_some() {
             self.mouse_position = mouse_position;
             self.modifiers = modifiers;
+            self.held_button = held;
+            self.mouse_hit_test = hit;
         }
         result
     }
@@ -7583,7 +7596,9 @@ impl Window {
 
         // Must run after the move is dispatched: the platform owns the gesture afterwards, so this
         // is the last chance for drag listeners to see the pointer leave and reset their state.
-        self.promote_external_drag_to_platform(&event, cx);
+        if !self.dispatching_kept {
+            self.promote_external_drag_to_platform(&event, cx);
+        }
 
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
@@ -7815,6 +7830,9 @@ impl Window {
         }
 
         self.rendered_frame.mouse_listeners = mouse_listeners;
+        if self.dispatching_kept {
+            return;
+        }
 
         if cx.has_active_drag() {
             if event.is::<MouseMoveEvent>() {

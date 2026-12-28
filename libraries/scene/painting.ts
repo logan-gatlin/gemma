@@ -6,7 +6,7 @@ import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/gra
 import { packed } from "@gemma/graphics/program.ts";
 import { cornering } from "./corners.ts";
 import { program } from "./shades.ts";
-import { isAmbient, standard, type Light, type Shader } from "./shapes.ts";
+import { intensityOf, isAmbient, standard, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { seenIn } from "./seen.ts";
 import { airs, hazeOf } from "./sky.ts";
@@ -26,7 +26,7 @@ function lampsOf(lamps: readonly Light[], firsts: ReadonlyMap<Light, readonly [n
   lamps.forEach((lamp, i) => {
     const { toward = [0, 0, 0], color, intensity, position, cone, size, corners } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
-      ...toward, isAmbient(lamp) ? 1 + Number(!!lamp.image) : 0, lit(color[0]), lit(color[1]), lit(color[2]), position ? intensity * brightness : intensity,
+      ...toward, isAmbient(lamp) ? 1 + Number(!!lamp.image) : 0, lit(color[0]), lit(color[1]), lit(color[2]), intensityOf(color, intensity) * (position ? brightness : 1),
       ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), isAmbient(lamp) ? Number(corners) : cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
     ], 16 * i);
   });
@@ -80,7 +80,7 @@ export function paint(camera: View, size: Size & { readonly least?: number }, th
   const placed = (picture: Picture | Inner | null | undefined) => picture ? at(images, picture) : null;
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(image => !!image);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
-  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
+  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners && intensityOf(lamp.color, lamp.intensity) > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
   const { image } = draw({
     ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
     parts: scene.parts.map(part => ({

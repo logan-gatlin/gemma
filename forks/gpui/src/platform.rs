@@ -618,7 +618,7 @@ pub trait Platform: 'static {
     fn app_path(&self) -> Result<PathBuf>;
     fn path_for_auxiliary_executable(&self, name: &str) -> Result<PathBuf>;
 
-    fn set_cursor_style(&self, style: CursorStyle);
+    fn set_cursor_style(&self, style: CursorStyle, scale_factor: f32);
 
     /// Hides the mouse cursor until the user moves the mouse over one of
     /// this application's windows.
@@ -3343,22 +3343,18 @@ pub enum CursorStyle {
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
 
-    /// One of the pictures given to [`crate::App::set_cursor_pictures`]
+    #[allow(missing_docs)]
     Picture(u16),
 }
 
-/// The pictures an application draws its own cursors with.
+#[allow(missing_docs)]
 #[derive(Clone, Copy)]
 pub struct CursorPictures {
-    /// The size of every picture at a scale of 1, for a system cursor of the usual size.
     pub size: [f32; 2],
-    /// The point of every picture that lies under the pointer.
     pub hotspot: [f32; 2],
-    /// Draws a picture at a scale, with its hotspot at a point, as straight RGBA of a size.
     pub draw: fn(u16, f32, [f32; 2], [u32; 2]) -> Vec<u8>,
 }
 
-/// A cursor to hand to the system.
 #[expect(missing_docs)]
 pub struct CursorPicture {
     pub size: [u32; 2],
@@ -3373,8 +3369,8 @@ pub(crate) fn set_cursor_pictures(pictures: CursorPictures) {
     _ = CURSOR_PICTURES.set(pictures);
 }
 
+#[allow(missing_docs)]
 impl CursorPicture {
-    /// Draws a picture `grown` times its usual size in units of which each is `scale` pixels.
     pub fn new(picture: u16, grown: f32, scale: f32) -> Option<Self> {
         let pictures = CURSOR_PICTURES.get()?;
         let size = pictures.size.map(|n| (n * grown / 4.).ceil() as u32 * 4);
@@ -3391,7 +3387,7 @@ impl CursorPicture {
     }
 }
 
-/// Cursors the system holds, of which the ones that were not used for long are let go.
+#[allow(missing_docs)]
 pub struct HeldCursors<Key, Held> {
     recent: FxHashMap<Key, Held>,
     older: FxHashMap<Key, Held>,
@@ -3408,11 +3404,10 @@ impl<Key, Held> Default for HeldCursors<Key, Held> {
     }
 }
 
+#[allow(missing_docs)]
 impl<Key: Copy + Eq + std::hash::Hash, Held: Clone> HeldCursors<Key, Held> {
     const MOST: usize = 32 << 20;
 
-    /// Finds a cursor, or keeps the one that is made, with the bytes that it takes.
-    /// The cursors to let go are returned too.
     pub fn get_or_keep(
         &mut self,
         key: Key,
@@ -3436,7 +3431,6 @@ impl<Key: Copy + Eq + std::hash::Hash, Held: Clone> HeldCursors<Key, Held> {
         Some((held, gone.into_values().collect()))
     }
 
-    /// Takes every cursor out, to let it go.
     pub fn take_all(&mut self) -> Vec<Held> {
         let all = std::mem::take(self);
         all.recent
@@ -3446,7 +3440,7 @@ impl<Key: Copy + Eq + std::hash::Hash, Held: Clone> HeldCursors<Key, Held> {
     }
 }
 
-/// Turns straight RGBA into native-endian ARGB with its colors multiplied by their alpha.
+#[allow(missing_docs)]
 pub fn covered_argb(rgba: &[u8]) -> Vec<u8> {
     let pixels = rgba.chunks_exact(4).flat_map(|pixel| {
         let alpha = u16::from(pixel[3]);

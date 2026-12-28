@@ -55,15 +55,16 @@ export default node({
     if (row >= 0 && row !== last.row) next = row;
     if (select != null && select !== last.select) next = select;
     const press = rises(given, last, "go") || rises(given, last, "pressed");
-    const take = ready && press && !last.taken && cue(list, ids, prior);
+    const take = ready && press && !last.taken && last.next != null && cue(list, ids, prior);
     if (take && prior !== null) {
       live = prior;
       playing = take;
       if (next === prior) next = Math.min(prior + 1, list.length - 1);
       soon();
     }
-    const armed = !changed && next === last.next ? last.armed : cue(list, ids, next);
-    return { live, next: armed ? next : null, taken: !!take, playing, armed, started: last.started || !!list.length };
+    const found = next === null ? null : !changed && next === last.next ? last.armed : cue(list, ids, next);
+    const armed = found ?? (next === prior ? last.armed : null);
+    return { live, next: found ? next : null, taken: !!take, playing, armed, started: last.started || !!list.length };
   },
   display({ names, top, ready, pressed }, { live, next, playing, taken }) {
     const list = names ?? [], most = Math.max(0, list.length - rows), first = Math.min(most, Math.floor(top)), right = width - (most ? 28 : 4);

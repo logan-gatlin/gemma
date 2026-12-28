@@ -358,29 +358,26 @@ async fn a_layout_without_an_answer_says_why() {
 
 #[tokio::test]
 async fn a_guide_decides_a_layout_that_takes_none() {
-    let mut engine = library("distribute").await;
-    let guides = format!(
-        r#"import {{ path, polyline }} from "{ROOT}/libraries/graphics/index.ts";
-        import {{ geometry }} from "{ROOT}/libraries/scene/shapes.ts";
+    let mut engine = Engine::new().unwrap();
+    let source = format!(
+        r#"import distribute from {:?};
+        import {{ polyline }} from "{ROOT}/libraries/graphics/index.ts";
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
-        export default {{
-            outputs: {{ line: path(), ball: geometry }},
-            execute: () => ({{ line: polyline([[0, 5], [20, 5]]), ball: surfaceOf("Sphere", [2, 2, 2], 16) }}),
-        }};"#
+        export default {{ ...distribute, execute(input) {{
+            const guide = input.guide === "line" ? polyline([[0, 5], [20, 5]]) : surfaceOf("Sphere", [2, 2, 2], 16);
+            return distribute.execute({{ ...input, guide }});
+        }} }};"#,
+        node_file("distribute")
     );
-    engine.register("guides", guides).await.unwrap();
-    let mut live = engine
-        .live(&graph(json!({
-            "guides":{"kind":"guides"},
-            "along":{"kind":"distribute","settings":{"count":3},"inputs":{"guide":"guides.line"}},
-            "over":{"kind":"distribute","settings":{"count":40},"inputs":{"guide":"guides.ball"}},
-        })))
-        .unwrap();
-    live.refresh(&["along", "over"].map(String::from)).unwrap();
-    let results = live.results();
-    let along = each(&results["along"]["places"], "position");
+    engine.register("distribute", source).await.unwrap();
+    let mut places = |guide: &str, count: usize| {
+        let config = json!({"count":count});
+        let made = distribute(&mut engine, config, json!({"guide":guide}));
+        each(&made, "position")
+    };
+    let along = places("line", 3);
     close(&along, &json!([[0, 5, 0], [10, 5, 0], [20, 5, 0]]), 1e-9);
-    let over = each(&results["over"]["places"], "position");
+    let over = places("ball", 40);
     assert_eq!(over.as_array().unwrap().len(), 40);
     for place in over.as_array().unwrap() {
         let far = (0..3)

@@ -145,7 +145,7 @@ export default (api: Shared & Values & Kinds) => {
       throw error;
     }
   }
-  const widths: Table<readonly number[]> = { normal: [3], uv: [2], color: [4], face: [1] };
+  const widths: Table<readonly number[]> = { normal: [3], uv: [2], color: [3, 4], face: [1] };
   const trim = struct({
     box: optional(array(vector(2), 3)), closed: optional(boolean()),
     faces: optional(array(struct({
@@ -163,17 +163,27 @@ export default (api: Shared & Values & Kinds) => {
     kinds.position = lists.typeOf(3);
     held.position = vertices;
     for (const name in columns) {
-      const sizes = Object.hasOwn(more, name) ? [roomOf(more[name])] : Object.hasOwn(widths, name) ? widths[name] : undefined;
+      const sizes = name !== "color" && Object.hasOwn(more, name) ? [roomOf(more[name])] : Object.hasOwn(widths, name) ? widths[name] : undefined;
       if (!sizes) {
         extra[name] = columns[name];
         continue;
       }
       const column = asked(given, name, columns[name]);
       if (column == null) continue;
-      const at = `${path}.${name}`, { length } = held[name] = columnFrom(column, at);
+      const at = `${path}.${name}`, values = columnFrom(column, at), { length } = values;
       const width = corners ? length / corners : sizes[sizes.length - 1];
       if (!sizes.includes(width) || length !== corners * width) fail(at, `expected ${sizes.map(size => size * corners).join(" or ")} numbers, ${sizes.join(" or ")} for each corner, but there are ${length}`);
-      kinds[name] = lists.typeOf(width > 1 ? width : 0);
+      if (name === "color" && width === 3) {
+        const rgb = numbersOf(values), rgba = new Float32Array(new SharedArrayBuffer(corners * 4 * Float32Array.BYTES_PER_ELEMENT));
+        for (let i = 0, j = 0; i < length; i += 3, j += 4) {
+          rgba[j] = rgb[i], rgba[j + 1] = rgb[i + 1], rgba[j + 2] = rgb[i + 2], rgba[j + 3] = 1;
+        }
+        held[name] = own(rgba);
+        kinds[name] = lists.typeOf(4);
+      } else {
+        held[name] = values;
+        kinds[name] = lists.typeOf(width > 1 ? width : 0);
+      }
     }
     return withFields(resource({ mesh: kinds, vertices: corners, faces: [], ...looks }, held), extras(extra, path)) as Mesh;
   }

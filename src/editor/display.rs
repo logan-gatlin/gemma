@@ -44,6 +44,8 @@ pub struct Popup {
 pub struct Display {
     #[serde(skip)]
     pub source: Source,
+    #[serde(skip)]
+    pub field_layout: Option<Root>,
     pub card: Option<Card>,
     pub popup: Option<Popup>,
     pub lines: Vec<Line>,
@@ -101,6 +103,37 @@ impl Display {
 
     pub fn same_card(&self, next: &Self) -> bool {
         self.card.as_ref().map(|c| &c.root) == next.card.as_ref().map(|c| &c.root)
+    }
+
+    pub fn digits<'a>(&'a self, next: &'a Self) -> Option<(&'a str, &'a str)> {
+        fn child<'a>(a: &'a Root, b: &'a Root) -> Option<(&'a Root, &'a Root)> {
+            let ([child], [next]) = (a.children.as_slice(), b.children.as_slice()) else {
+                return None;
+            };
+            (a.text == b.text && a.same_ink(b)).then_some((child, next))
+        }
+        let a = self.card.as_ref()?.face.as_ref()?;
+        let b = next.card.as_ref()?.face.as_ref()?;
+        let (a, b) = child(a, b)?;
+        let (a, b) = child(a, b)?;
+        if a.edit.is_some()
+            || a.shows.is_some()
+            || !a.same_ink(b)
+            || !a.children.is_empty()
+            || !b.children.is_empty()
+        {
+            return None;
+        }
+        let (before, after) = (a.text.as_deref()?, b.text.as_deref()?);
+        if before.len() != after.len()
+            || !before
+                .bytes()
+                .zip(after.bytes())
+                .all(|(a, b)| a == b || a.is_ascii_digit() && b.is_ascii_digit())
+        {
+            return None;
+        }
+        Some((before, after))
     }
 
     pub fn changed(&self, next: &Self) -> Vec<bool> {

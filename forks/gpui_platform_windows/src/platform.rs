@@ -121,7 +121,7 @@ impl WindowsPlatformState {
     fn new() -> Self {
         let callbacks = PlatformCallbacks::default();
         let jump_list = JumpList::new();
-        let current_cursor = load_cursor(CursorStyle::Arrow);
+        let current_cursor = load_cursor(CursorStyle::Arrow, 1.);
 
         Self {
             callbacks,
@@ -1013,8 +1013,8 @@ impl Platform for WindowsPlatform {
         anyhow::bail!("not yet implemented");
     }
 
-    fn set_cursor_style(&self, style: CursorStyle) {
-        let hcursor = load_cursor(style);
+    fn set_cursor_style(&self, style: CursorStyle, scale_factor: f32) {
+        let hcursor = load_cursor(style, scale_factor);
         if self.inner.state.current_cursor.get().map(|c| c.0) != hcursor.map(|c| c.0) {
             self.post_message(
                 WM_GPUI_CURSOR_STYLE_CHANGED,

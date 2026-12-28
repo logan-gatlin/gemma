@@ -358,7 +358,7 @@ fn settle() -> io::Result<()> {
     let mut home = Home::usual()?;
     let _held = home.stay()?;
     home.change(|record| {
-        record.forgive(&own().to_string());
+        record.forgive();
         home.me.iter().for_each(|me| record.put(me));
     })?;
     home.clear();
@@ -460,7 +460,10 @@ fn a_folder_goes_only_when_nothing_names_or_runs_it() {
         let fill = |at: &Path| system::let_run(&File::create(at.join(PROGRAM))?);
         home.fresh(&Version::new(0, 0, patch), fill).unwrap()
     };
-    let ((a, _), (b, runs), (c, _), (d, _)) = (make(1), make(2), make(3), make(4));
+    let [(a, first), (b, runs), (c, third), (d, fourth)] = [1, 2, 3, 4].map(make);
+    for held in [first, third, fourth] {
+        held.unlock().unwrap();
+    }
     home.clear();
     let there = |home: &Home| [&a, &b, &c, &d].map(|one| home.program(one).exists());
     assert_eq!(there(&home), [true; 4]);
@@ -480,7 +483,7 @@ fn a_folder_goes_only_when_nothing_names_or_runs_it() {
     assert_eq!(there(&home), [true, true, false, true]);
     assert_eq!(works(&a), [true, true, false, true]);
     assert_eq!(works(&d), [true, true, false, true]);
-    drop(runs);
+    runs.unlock().unwrap();
     assert_eq!(works(&d), [true, false, false, true]);
     let door = Some(PathBuf::from(home.opens()));
     let [ours, foreign] = ["ours", "foreign"].map(|name| folder.path().join(name));
@@ -504,7 +507,9 @@ fn removing_takes_no_version_that_is_being_installed() {
             assert!(home.alone()?.is_none());
             system::let_run(&File::create(at.join(PROGRAM))?)
         };
-        home.fresh(&Version::new(0, 0, patch), fill).unwrap().0
+        let (folder, held) = home.fresh(&Version::new(0, 0, patch), fill).unwrap();
+        held.unlock().unwrap();
+        folder
     };
     let remove_first = |home: &Home| {
         let mut removes = Some((home.lock().unwrap(), home.alone().unwrap().unwrap()));

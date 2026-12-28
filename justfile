@@ -117,6 +117,10 @@ play +args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma play "$@"
 
+lend *args: editor
+    #!/usr/bin/env bash
+    exec target/editor/gemma lend "$@"
+
 release:
     #!/usr/bin/env bash
     set -euo pipefail

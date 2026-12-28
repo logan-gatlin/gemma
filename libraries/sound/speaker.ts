@@ -1,7 +1,7 @@
-import { address, array, input, node, optional, setting, sound, write } from "@gemma/core";
+import { address, array, input, node, optional, setting, sound } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { combine, format, overflow, type Channels } from "@gemma/core/blocks.ts";
-import { period, soundSpan } from "@gemma/core/internal.ts";
+import { period, soundSpan, speaker } from "@gemma/core/internal.ts";
 import { silence, strips, unplugged } from "./samples.ts";
 import { measure, meter, peaks, width, type Peaks } from "./meter.ts";
 
@@ -37,8 +37,8 @@ export default node({
     const inputs = strips(sound), parts = inputs.flatMap(input => input.parts), channels: Channels = {};
     if (!inputs.length) return { levels: null, channels, history: null };
     const mixed = parts.length ? combine(parts, channels, previous, period(), format(parts, previous, soundSpan)) : silence(history?.rate);
-    unplugged(sound, mixed, channels, previous);
-    if (device && parts.length) write(device + "?append", mixed);
+    unplugged(mixed, channels, previous);
+    if (device && parts.length) speaker(device, mixed);
     const heard = peaks(mixed, history);
     return { channels, history: heard, levels: measure(heard), error: overflow(channels) };
   },

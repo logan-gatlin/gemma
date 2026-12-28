@@ -23,10 +23,10 @@ mod tempo;
 mod tests;
 
 #[cfg(not(target_family = "wasm"))]
-pub use audio::{Audio, Block, Capture};
+pub use audio::{Audio, Block, Capture, DeviceChange};
 pub use decode::{APRON, CHUNK, Recording, Survey, decode};
 #[cfg(not(target_family = "wasm"))]
-pub use devices::devices;
+pub use devices::{Output, devices, outputs};
 #[cfg(not(target_family = "wasm"))]
 pub use output::{click, end};
 

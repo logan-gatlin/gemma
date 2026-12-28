@@ -1,0 +1,357 @@
+use super::pair::Secret;
+use quinn::SendStream;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest as _, Sha256};
+use smol::io::{AsyncRead, AsyncReadExt as _};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant},
+};
+
+pub const VALUES: u8 = 0;
+pub const SOUNDS: u8 = 1;
+pub const GOOD: u8 = 2;
+const GREETING: usize = 4096;
+const LONGEST: usize = 16 << 20;
+const HEADER: usize = 1 << 20;
+pub const LARGEST: usize = 128 << 20;
+pub const HEARD: usize = 16 << 20;
+pub const COUNT: usize = 4096;
+const TOGETHER: usize = 1 << 16;
+
+pub type Hash = String;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum Refusal {
+    Build(String),
+    Stranger,
+    Meets,
+    Taken(String),
+    Later(u64),
+    No,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Beat {
+    pub run: u64,
+    pub running: bool,
+    pub rate: f64,
+    pub at: f64,
+    pub when: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Good {
+    pub to: String,
+    pub hash: Hash,
+    pub runs: bool,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Report {
+    pub runs: bool,
+    pub groups: BTreeSet<String>,
+    pub trouble: Option<String>,
+    pub screen: Option<String>,
+    pub nodes: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub enum Word {
+    Hello {
+        build: String,
+        name: String,
+        project: String,
+        title: String,
+        meets: Option<[u8; 32]>,
+    },
+    Refuse(Refusal),
+    Meet {
+        name: String,
+        seal: [u8; 32],
+    },
+    Open(Secret),
+    Welcome {
+        name: String,
+    },
+    Applied,
+    Failed(String),
+    Want(Vec<Hash>),
+    Graph {
+        beat: Beat,
+        title: String,
+        list: Vec<Good>,
+        file: String,
+        text: String,
+        groups: BTreeSet<String>,
+    },
+    Beat(Beat),
+    Report(Report),
+    End,
+    Ended,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bill {
+    pub run: u64,
+    pub when: Option<i64>,
+    pub items: Vec<(String, Vec<String>, usize)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: String,
+    pub to: Vec<String>,
+    pub heard: bool,
+    pub data: Arc<Vec<u8>>,
+}
+
+impl Item {
+    pub fn size(&self) -> usize {
+        let addresses = self
+            .to
+            .iter()
+            .map(|to| size_of::<String>() + to.len())
+            .sum::<usize>();
+        self.data.len() + 2 * self.id.len() + addresses
+    }
+}
+
+pub fn name() -> String {
+    let name = gethostname::gethostname().to_string_lossy().into_owned();
+    plain(name.split('.').next().unwrap_or_default())
+}
+
+pub fn plain(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    let name = name.trim();
+    let nameless = name.is_empty();
+    if nameless { "A computer" } else { name }.into()
+}
+
+pub fn hash(data: &[u8]) -> Hash {
+    let hash = Sha256::digest(data);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn build() -> &'static str {
+    static BUILD: LazyLock<String> = LazyLock::new(|| {
+        let engine = gemma::Scripts::embedded().engine;
+        let engine: String = engine.into_values().collect();
+        format!(
+            "{} {}",
+            crate::release::full(),
+            &hash(engine.as_bytes())[..8]
+        )
+    });
+    &BUILD
+}
+
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+pub fn stamp(at: Instant) -> i64 {
+    let start = *START;
+    match at.checked_duration_since(start) {
+        Some(since) => since.as_nanos() as i64,
+        None => -((start - at).as_nanos() as i64),
+    }
+}
+
+pub fn instant(stamp: i64) -> Instant {
+    let span = Duration::from_nanos(stamp.unsigned_abs());
+    match stamp {
+        0.. => START.checked_add(span).unwrap_or(*START),
+        _ => START.checked_sub(span).unwrap_or(*START),
+    }
+}
+
+pub async fn say(stream: &mut SendStream, word: &impl Serialize) -> Option<()> {
+    let text = serde_json::to_vec(word).ok()?;
+    if text.len() > LONGEST {
+        return None;
+    }
+    let length = u32::try_from(text.len()).ok()?;
+    stream.write_all(&length.to_le_bytes()).await.ok()?;
+    stream.write_all(&text).await.ok()
+}
+
+pub async fn greeting(stream: &mut (impl AsyncRead + Unpin)) -> Option<Word> {
+    match read(stream, GREETING).await? {
+        word @ (Word::Hello { .. }
+        | Word::Meet { .. }
+        | Word::Open(_)
+        | Word::Welcome { .. }
+        | Word::Refuse(_)) => Some(word),
+        _ => None,
+    }
+}
+
+pub async fn hear(stream: &mut (impl AsyncRead + Unpin)) -> Option<Word> {
+    match read(stream, LONGEST).await? {
+        Word::Beat(b)
+            if b.run == 0 || !(1e-6..=1e6).contains(&b.rate) || !(0.0..=1e12).contains(&b.at) =>
+        {
+            None
+        }
+        word => Some(word),
+    }
+}
+
+async fn read<T: DeserializeOwned>(
+    stream: &mut (impl AsyncRead + Unpin),
+    limit: usize,
+) -> Option<T> {
+    let mut length = [0; 4];
+    stream.read_exact(&mut length).await.ok()?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length == 0 || length > limit {
+        return None;
+    }
+    let text = take(stream, length).await?;
+    serde_json::from_slice(&text).ok()
+}
+
+async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Option<Vec<u8>> {
+    let mut data = Vec::with_capacity(length.min(TOGETHER));
+    while data.len() < length {
+        let start = data.len();
+        data.resize((start + TOGETHER).min(length), 0);
+        stream.read_exact(&mut data[start..]).await.ok()?;
+    }
+    Some(data)
+}
+
+pub async fn send(
+    stream: &mut SendStream,
+    first: &[u8],
+    bill: &Bill,
+    items: &[Item],
+) -> Option<()> {
+    let head = serde_json::to_vec(bill).ok()?;
+    if head.len() > HEADER {
+        return None;
+    }
+    let length = u32::try_from(head.len()).ok()?;
+    let mut data = [first, &length.to_le_bytes(), &head].concat();
+    for item in items {
+        if data.len() + item.data.len() > TOGETHER {
+            stream.write_all(&data).await.ok()?;
+            data.clear();
+        }
+        if item.data.len() > TOGETHER {
+            stream.write_all(&item.data).await.ok()?;
+        } else {
+            data.extend_from_slice(&item.data);
+        }
+    }
+    stream.write_all(&data).await.ok()
+}
+
+pub async fn receive(
+    stream: &mut (impl AsyncRead + Unpin),
+    heard: bool,
+) -> Option<(Bill, Vec<Item>)> {
+    let mut bill: Bill = read(stream, HEADER).await?;
+    if bill.run == 0 || bill.items.is_empty() || bill.items.len() > COUNT {
+        return None;
+    }
+    let mut left = if heard { HEARD } else { LARGEST };
+    let mut unique = BTreeSet::new();
+    for (id, to, length) in &bill.items {
+        if !heard && !unique.insert(id) {
+            return None;
+        }
+        let key: Vec<serde_json::Value> = serde_json::from_str(id).ok()?;
+        let valid = match &key[..] {
+            [node, port] => node.is_string() && port.is_string(),
+            [kind, owner, name] => matches!(kind.as_str(), Some("listen" | "channel"))
+                && owner.is_string() && name.as_str().is_some_and(|name| name.starts_with("channel:")),
+            [reader, input, node, port, source, via] => {
+                [reader, input, node, port, source].into_iter().all(|name| name.is_string())
+                    && via.as_array().is_some_and(|steps| !steps.is_empty() && steps.iter().all(|step| {
+                        step.as_array().is_some_and(|pair| matches!(&pair[..], [group,late] if group.is_string() && late.is_boolean()))
+                    }))
+            }
+            _ => false,
+        };
+        if *length == 0 || !valid || to.is_empty() {
+            return None;
+        }
+        left = left.checked_sub(*length)?;
+    }
+    let mut items = Vec::with_capacity(bill.items.len());
+    for (id, to, length) in std::mem::take(&mut bill.items) {
+        let data = Arc::new(take(stream, length).await?);
+        items.push(Item {
+            id,
+            to,
+            heard,
+            data,
+        });
+    }
+    Some((bill, items))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use smol::block_on;
+
+    fn frame(value: serde_json::Value) -> Vec<u8> {
+        let text = serde_json::to_vec(&value).unwrap();
+        [&(text.len() as u32).to_le_bytes()[..], &text].concat()
+    }
+
+    #[test]
+    fn a_meeting_only_reads_a_short_greeting() {
+        let welcome = frame(json!({"Welcome":{"name":"Studio"}}));
+        assert!(matches!(
+            block_on(greeting(&mut &welcome[..])),
+            Some(Word::Welcome { .. })
+        ));
+        let long = frame(json!({"Welcome":{"name":"a".repeat(GREETING)}}));
+        let mut bytes = &long[..];
+        assert!(block_on(greeting(&mut bytes)).is_none());
+        assert_eq!(bytes.len(), long.len() - 4);
+        assert!(block_on(greeting(&mut &frame(json!("End"))[..])).is_none());
+    }
+
+    #[test]
+    fn an_incomplete_or_invalid_word_has_no_effect() {
+        for mut bytes in [
+            &[0, 0][..],
+            &u32::MAX.to_le_bytes(),
+            &[2, 0, 0, 0, 123],
+            &[1, 0, 0, 0, 255],
+            &frame(json!({"Hello":{"name":"x"}})),
+            &frame(json!({"Beat":{"run":1,"rate":-2,"running":true,"at":0,"when":0}})),
+        ] {
+            assert!(block_on(hear(&mut bytes)).is_none());
+        }
+    }
+
+    #[test]
+    fn a_batch_must_fit_and_arrive_in_full() {
+        let id = r#"["n","value"]"#;
+        let other = r#"["n","second"]"#;
+        for tail in [
+            json!([other, [""], LARGEST]),
+            json!([other, [""], usize::MAX]),
+            json!(["x", [""], 1]),
+            json!([other, [""], 2]),
+            json!([id, [""], 1]),
+        ] {
+            let mut bytes = frame(json!({"run":1,"when":1,"items":[[id,[""],1],tail]}));
+            bytes.extend([1, 2]);
+            assert!(block_on(receive(&mut &bytes[..], false)).is_none());
+        }
+    }
+}

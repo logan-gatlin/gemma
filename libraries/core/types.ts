@@ -1,6 +1,7 @@
 import type { Box } from "./face.ts";
 
 declare const holds: unique symbol;
+declare const alpha: unique symbol;
 
 export type Table<T> = Readonly<Record<string, T>>;
 export type Literal = string | number | boolean | null;
@@ -39,7 +40,7 @@ export type Same<V> = { readonly [K in keyof V]: number };
 export type Vector2 = readonly [number, number];
 export type Vector3 = readonly [number, number, number];
 export type Vector4 = readonly [number, number, number, number];
-export type Color = readonly [number, number, number, number];
+export type Color = readonly [number, number, number, number & { readonly [alpha]?: true }];
 type Row<N extends number, T extends readonly number[] = []> = T["length"] extends N ? T : Row<N, readonly [...T, number]>;
 export type Vector<N extends number> = number extends N ? readonly number[] : N extends N ? Row<N> : never;
 
@@ -141,7 +142,8 @@ type Hold<P> = P extends Input<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, n
 type Held<I> = { readonly [K in keyof I as Holds<Exclude<I[K], undefined>> extends true ? Of<I, K> : never]-?: Hold<Exclude<I[K], undefined>> };
 type Filling<T> = T | (() => T);
 type Cells<T> = [T] extends [string | undefined] ? readonly (string | null)[] : [T] extends [boolean | undefined] ? readonly (boolean | null)[] : ArrayLike<number | null>;
-type Loose<T> = T extends Numbers | Sound ? T
+type Loose<T> = T extends Vector4 ? typeof alpha extends keyof T[3] ? T | Vector3 : T
+  : T extends Numbers | Sound ? T
   : T extends Picture ? PictureSource
   : T extends Mesh ? Corners<Filling<ArrayLike<number>>> & Trim
   : T extends Listing<infer Item> ? T | readonly Item[] | { readonly length: number } & { readonly [K in keyof Item]: Filling<Cells<Item[K]>> }

@@ -77,6 +77,8 @@ impl Monitor {
 #[serde(rename_all = "camelCase")]
 pub enum Word {
     Monitors(Vec<Monitor>),
+    Alive(bool),
+    Quit,
     Sized {
         monitor: String,
         width: u32,
@@ -125,7 +127,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let proxy = events.create_proxy();
     thread::spawn(move || {
         for line in io::stdin().lines().map_while(Result::ok) {
-            let Ok(next) = serde_json::from_str::<Wanted>(&line) else {
+            let Ok(next) = serde_json::from_str::<Option<Wanted>>(&line) else {
                 break;
             };
             let _ = orders.send(next);
@@ -251,7 +253,7 @@ impl Drop for Shown {
 type Seen = (String, Option<(i32, i32)>, (u32, u32), f64);
 
 struct Screens {
-    orders: mpsc::Receiver<Wanted>,
+    orders: mpsc::Receiver<Option<Wanted>>,
     wanted: Wanted,
     seen: Vec<Seen>,
     monitors: Vec<Monitor>,
@@ -400,6 +402,19 @@ impl Screens {
         let window: Arc<dyn Window> = events
             .create_window(look.with_window_icon(Some(icon)))?
             .into();
+        #[cfg(windows)]
+        if let winit::raw_window_handle::RawWindowHandle::Win32(handle) =
+            window.rwh_06_window_handle().window_handle()?.as_raw()
+        {
+            unsafe {
+                windows_sys::Win32::UI::Shell::SetWindowSubclass(
+                    handle.hwnd.get() as _,
+                    Some(ending),
+                    0,
+                    0,
+                );
+            }
+        }
         window.set_cursor_visible(false);
         window.focus_window();
         let (gpu, surface) = Gpu::open(
@@ -444,6 +459,29 @@ impl Screens {
     }
 }
 
+#[cfg(windows)]
+unsafe extern "system" fn ending(
+    window: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    first: usize,
+    second: isize,
+    _: usize,
+    _: usize,
+) -> isize {
+    use windows_sys::Win32::UI::{Shell::DefSubclassProc, WindowsAndMessaging::WM_ENDSESSION};
+    if message == WM_ENDSESSION && first != 0 {
+        say(&Word::Quit);
+    }
+    unsafe { DefSubclassProc(window, message, first, second) }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Screens {
+    fn drop(&mut self) {
+        say(&Word::Quit);
+    }
+}
+
 impl ApplicationHandler for Screens {
     fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
         self.look(events);
@@ -454,8 +492,13 @@ impl ApplicationHandler for Screens {
 
     fn proxy_wake_up(&mut self, events: &dyn ActiveEventLoop) {
         while let Ok(wanted) = self.orders.try_recv() {
-            self.wanted = wanted;
-            self.settle(events);
+            if let Some(wanted) = wanted {
+                self.wanted = wanted;
+                self.settle(events);
+            } else {
+                let ready = self.shown.values().any(|s| s.link.painted.load(Relaxed));
+                say(&Word::Alive(ready));
+            }
         }
     }
 

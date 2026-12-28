@@ -111,7 +111,14 @@ impl Stamp {
     }
 }
 
+pub(super) struct Digits {
+    pub text: gpui::SharedString,
+    pub run: gpui::TextRun,
+    pub layout: Arc<LineLayout>,
+}
+
 pub(in crate::editor) struct Line {
+    pub(super) digits: Option<Box<Digits>>,
     glyphs: Vec<(Pos, gpui::FontId, gpui::ShapedGlyph)>,
     size: Pixels,
     color: Hsla,
@@ -158,6 +165,7 @@ impl Line {
             }
         }
         Self {
+            digits: None,
             glyphs,
             size: line.font_size,
             color,
@@ -173,6 +181,7 @@ impl Line {
         let mut all: Vec<_> = tints
             .iter()
             .map(|(at, tint)| Self {
+                digits: None,
                 glyphs: self
                     .glyphs
                     .extract_if(.., |glyph| at.contains(&(from + glyph.2.index)))
@@ -709,6 +718,54 @@ impl Sheet {
             _ => 0,
         });
         weights.sum()
+    }
+
+    pub(super) fn rewrite(&mut self, before: &str, after: &str, window: &Window) -> Option<()> {
+        let mut numbers = self
+            .layers
+            .iter_mut()
+            .flat_map(|layer| &mut layer.marks)
+            .filter_map(|mark| {
+                let Stamp::Text(line) = &mut mark.stamp else {
+                    return None;
+                };
+                Some((&mut line.glyphs, line.digits.as_mut()?))
+            });
+        let (glyphs, digits) = numbers.next()?;
+        if numbers.next().is_some() || digits.text.as_ref() != before {
+            return None;
+        }
+        let after = gpui::SharedString::from(after.to_owned());
+        let old = &digits.layout;
+        let next = window.text_system().layout_line(
+            after.clone(),
+            old.font_size,
+            std::slice::from_ref(&digits.run),
+            None,
+        );
+        let [run] = next.runs.as_slice() else {
+            return None;
+        };
+        if next.width != old.width
+            || next.ascent != old.ascent
+            || next.descent != old.descent
+            || glyphs.len() != run.glyphs.len()
+            || !glyphs
+                .iter()
+                .zip(run.glyphs.iter())
+                .all(|((_, font, old), new)| {
+                    *font == run.font_id && old.position == new.position && old.index == new.index
+                })
+        {
+            return None;
+        }
+        for ((_, _, glyph), fresh) in glyphs.iter_mut().zip(run.glyphs.iter()) {
+            glyph.clone_from(fresh);
+        }
+        digits.text = after;
+        digits.layout = next;
+        self.cutout.take();
+        Some(())
     }
 
     pub(in crate::editor) fn reach(&self) -> Bounds<Pixels> {

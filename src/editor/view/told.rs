@@ -9,6 +9,7 @@ use gpui::{FocusHandle, Render, WeakEntity};
 type Answers = &'static [(&'static str, u32, Step)];
 
 const CLOSE: Answers = &[("Close", YELLOW, Step::Close)];
+const STOP: Answers = &[("Stop retrying", YELLOW, Step::Close)];
 const REMOVE: Answers = &[
     ("Cancel", CREASE, Step::Close),
     ("Remove", RED, Step::Remove),
@@ -50,6 +51,13 @@ impl Told {
             crash: None,
             marked: 0,
             focus,
+        }
+    }
+
+    pub fn retry(said: [String; 2], window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            answers: STOP,
+            ..Self::new(said, window, cx)
         }
     }
 

@@ -1,0 +1,41 @@
+{
+  "main": "model",
+  "description": "Give the five most likely names for a sound with AudioSet",
+  "tags": [
+    "audio-classification",
+    "ast",
+    "audioset",
+    "audio"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "Xenova/ast-finetuned-audioset-10-10-0.4593",
+        "revision": {
+          "name": "Xenova/ast-finetuned-audioset-10-10-0.4593",
+          "commit": "249a1fbf0286b40e7f1ed687a8ae396997bf7dc6",
+          "task": "audio-classification",
+          "license": "base: bsd-3-clause",
+          "files": [
+            {
+              "name": "onnx/model_quantized.onnx",
+              "hash": "807d244b58a30eaa89f0a721fb841619c696857aabe4eac93769bd0b61497f61",
+              "size": 90807386
+            },
+            {
+              "name": "config.json",
+              "hash": "b823ff3ec593cbc247ae4f7d767ea7097285731c",
+              "size": 26792
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "d93e9e561c374604096fd5868c97e08130638f72",
+              "size": 297
+            }
+          ]
+        }
+      }
+    }
+  }
+}

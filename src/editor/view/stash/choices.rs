@@ -179,12 +179,10 @@ impl Editor {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
             list.push(export.placed(Art::Export, PINK, 2));
             let independent = graph.group(group).is_some_and(|group| group.independent);
-            let text = if independent {
-                "Run with parent"
-            } else {
-                "Run independently"
-            };
-            list.push(Choice::new(Item::Independent(group.clone()), text));
+            list.push(match independent {
+                true => self.machine_choice(group),
+                false => Choice::new(Item::Independent(group.clone()), "Run independently"),
+            });
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
             let under = self.node_at(at).map(|(id, _)| id);

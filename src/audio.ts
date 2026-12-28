@@ -4,7 +4,7 @@ import type { Clock, Clocks, Draft, Errand, Radio, Spot } from "./types.ts";
 
 export type Intake = readonly [
   parts: readonly (readonly [device: string, generation: number, lost: number])[],
-  changes: readonly (readonly [device: string, input: boolean, available: boolean])[],
+  changes: readonly (readonly [device: string, input: boolean, status: { Ok: number } | { Err: string }])[],
   losses: readonly (readonly [device: string, group: string, lost: number])[],
 ];
 interface Queue { parts: (Float32Array | number)[]; offset: number; size: number; end?: Ending }
@@ -14,16 +14,17 @@ interface Feed extends Queue {
   seen?: { clock: Clock; missing: boolean; block: Sound | null };
 }
 interface Destination { readonly group: string; readonly names: Set<string> }
-interface Writer extends Queue { readonly spot: Spot; readonly owner?: { name: string; key: string }; readonly group: string; readonly name: string; state?: Conversion; active?: boolean; behind?: number }
-export interface Stream { readonly device: string; readonly group: string; readonly start: number; readonly end: number }
+interface Writer extends Queue { readonly pair: number; readonly spot: Spot; readonly owner?: { name: string; key: string }; readonly group: string; readonly name: string; state?: Conversion; active?: boolean; behind?: number }
+export interface Stream { readonly pairs: number; readonly device: string; readonly group: string; readonly start: number; readonly end: number }
 
 export default (clocks: Clocks, radio: Radio, page: boolean) => {
   "use strict";
   const devices = new Map<string, Map<string, Feed>>(), writers = new Map<string, Writer>();
-  const removed = new Map<string, { name: string; group: string; end: Ending }>();
-  const missing = new Set<string>(), faults = new Map<string, string>(), losses = new Map<string, Loss>();
-  const direct = new Map<string, Destination>(), writing = new WeakMap<Draft, Set<string>>();
-  const outgoing: Stream[] = [], blocks: Float32Array[] = [];
+  const removed = new Map<string, { name: string; group: string; pair: number; end: Ending; spot: Spot }>();
+  const missing = new Map<string, string>(), widths = new Map<string, number>(), faults = new Map<string, string>(), losses = new Map<string, Loss>();
+  const direct = new Map<string, { group: string; names: Map<string, number> }>(), writing = new WeakMap<Draft, Map<string, number>>();
+  const label = (name: string) => name.split("\0")[0];
+  const outgoing: Stream[] = [], blocks: Float32Array[] = [], retry = new Set<string>();
   const subscriptions = new Map<string, Destination>();
   const queue = (): Queue => ({ parts: [], offset: 0, size: 0 });
   const limit = standard * 2 * 4, forgiven = standard * 5;
@@ -100,11 +101,13 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
       const key = JSON.stringify(["sound:" + device, group]);
       losses.set(key, heard(losses.get(key) ?? { lost: 0, clean: 0 }, lost, 0));
     }
-    for (const [device, input, available] of changes) {
+    for (const [device, input, status] of changes) {
       const name = "sound:" + device, key = input ? name : "to " + name;
-      if (available) missing.delete(key);
-      else {
-        missing.add(key);
+      if ("Ok" in status) {
+        missing.delete(key);
+        if (!input) widths.set(name, status.Ok);
+      } else {
+        missing.set(key, status.Err);
         if (input) {
           const feeds = devices.get(name);
           if (feeds) for (const [group, feed] of feeds) feeds.set(group, fresh(feed));
@@ -144,7 +147,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     writer.state = undefined;
   }
 
-  function write(name: string, spot: Spot, block: Sound | null, more: boolean, draft: Draft, run?: Errand) {
+  function write(name: string, spot: Spot, block: Sound | null, more: boolean, draft: Draft, run?: Errand, pair = 0) {
     const key = JSON.stringify(spot), group = draft.scope ?? "", turn = generation;
     if (!block) {
       radio.claim(name, spot, null, run);
@@ -153,8 +156,12 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     let root = draft;
     while (root.outer) root = root.outer;
     if (!writing.has(root)) faults.delete(spot[0]);
-    writing.set(root, (writing.get(root) ?? new Set()).add(name));
-    if (missing.has("to " + name)) return false;
+    if (page) pair = 0;
+    writing.set(root, (writing.get(root) ?? new Map()).set(name, pair));
+    if (missing.has("to " + name)) {
+      if (root.ticking) retry.add(name.slice(6));
+      return false;
+    }
     const { count, empty } = clocks.span(standard, run?.clock);
     if (empty || !more && !radio.claim(name, spot, block, run)) return false;
     if (!block.samples.length && short(block.rate, standard, count)) return false;
@@ -162,11 +169,11 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     const commit = () => {
       if (turn !== generation || run?.cancelled || run?.closing) return;
       if (!more && radio.winner(name)?.value !== block) return;
-      const id = JSON.stringify([group, name, key, more]);
-      const writer: Writer = writers.get(id) ?? { ...queue(), name: page ? "sound:" : name, spot, group, owner: more ? undefined : { name, key } };
+      const id = JSON.stringify([group, name, key, more, pair]);
+      const writer: Writer = writers.get(id) ?? { ...queue(), pair, name: page ? "sound:" : name, spot, group, owner: more ? undefined : { name, key } };
       if (writer.state && writer.state.source !== block.rate) flush(writer);
       if (writer.size + block.samples.length * standard / block.rate > room + 2) {
-        faults.set(spot[0], "More sound arrived than could be played at " + name);
+        faults.set(spot[0], "More sound arrived than could be played at " + label(name));
         return;
       }
       writer.active = true;
@@ -180,9 +187,9 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     return !!block.samples.length;
   }
 
-  function retire(key: string, { name, group, end }: Writer) {
+  function retire(key: string, { name, group, pair, end, spot }: Writer) {
     writers.delete(key);
-    if (end) removed.set(key, { name, group, end });
+    if (end) removed.set(key, { name, group, pair, end, spot });
   }
 
   function finish(group: string, clock: Clock, origin: number) {
@@ -213,14 +220,17 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
         if (shortage) flush(writer);
         else length = Math.min(length, writer.size / 2);
       }
-      const samples = stereo(length);
+      const sockets = [...new Set(bus.map(writer => writer.pair))].sort((a, b) => a - b);
+      const size = Math.max(0, length - skip), samples = stereo(size * sockets.length);
+      const lanes = sockets.map((_, i) => samples.subarray(2 * size * i, 2 * size * (i + 1)));
       for (const writer of bus) {
-        take(writer, length, samples);
+        if (skip) take(writer, Math.min(skip, length));
+        take(writer, size, lanes[sockets.indexOf(writer.pair)]);
         if (skip && length <= skip) writer.end = undefined;
         writer.active = false;
         writer.behind = due - length;
         if (writer.size > limit) {
-          faults.set(writer.spot[0], "More sound arrived than could be played at " + name);
+          faults.set(writer.spot[0], "More sound arrived than could be played at " + label(name));
           writer.parts = [];
           writer.size = writer.offset = 0;
         }
@@ -228,12 +238,15 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
       }
       if (length > skip) {
         for (const [id, old] of removed) if (old.group === group && old.name === name) {
-          const end = leave(old.end, samples, standard);
+          const lane = lanes[sockets.indexOf(old.pair)];
+          const moved = bus.some(writer => writer.pair !== old.pair && JSON.stringify(writer.spot) === JSON.stringify(old.spot));
+          const end = lane && !moved && leave(old.end, lane, standard);
           if (end) old.end = end;
           else removed.delete(id);
         }
-        outgoing.push({ device: name.slice(6), group, start: Math.max(origin + listenFrom, start - behind / standard), end: end - (due - length) / standard });
-        blocks.push(skip ? samples.subarray(2 * skip) : samples);
+        const pairs = sockets.reduce((mask, pair) => mask | 1 << pair, 0) >>> 0;
+        outgoing.push({ pairs, device: name.slice(6), group, start: Math.max(origin + listenFrom, start - behind / standard), end: end - (due - length) / standard });
+        blocks.push(samples);
         const loss = losses.get(JSON.stringify([name, group]));
         if (loss) heard(loss, 0, length - skip);
       }
@@ -242,16 +255,17 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     return pending;
   }
 
-  function deliver(json: object) {
+  function deliver(json: object, more: readonly Uint8Array[] = []) {
     const names = new Set(subscriptions.values().flatMap(input => input.names));
     for (const [name, feeds] of devices) {
       if (!names.has(name)) devices.delete(name);
       else for (const group of feeds.keys())
         if (!subscriptions.values().some(input => input.group === group && input.names.has(name))) feeds.delete(group);
     }
-    const extra = names.size || outgoing.length ? { inputs: [...names].map(name => name.slice(6)), audio: outgoing.splice(0) } : undefined;
+    const extra = names.size || outgoing.length || retry.size ? { inputs: [...names].map(name => name.slice(6)), audio: outgoing.splice(0), retry: retry.size ? [...retry] : undefined } : undefined;
+    retry.clear();
     const text = JSON.stringify(extra ? { ...json, ...extra } : json);
-    return blocks.length ? { json: text, blocks: blocks.splice(0) } : text;
+    return blocks.length || more.length ? { json: text, blocks: [...blocks.splice(0), ...more] } : text;
   }
 
   function release(gone: (spot: Spot) => boolean) {
@@ -267,10 +281,12 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     devices.clear();
     subscriptions.clear();
     missing.clear();
+    widths.clear();
     faults.clear();
     direct.clear();
     losses.clear();
     writers.clear();
+    retry.clear();
     removed.clear();
     blocks.length = outgoing.length = 0;
   }
@@ -280,15 +296,20 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     leave(id: string) { faults.delete(id); direct.delete(id); subscriptions.delete(id); },
     fault(id: string) {
       const output = direct.get(id);
-      if (output) for (const name of output.names) {
-        if (missing.has("to " + name)) return "This sound output is unavailable: " + name;
+      if (output) for (const [name, pair] of output.names) {
+        const issue = missing.get("to " + name), channels = widths.get(name);
+        if (issue || channels !== undefined && channels < 2 * pair + 2 && name.includes("\0")) {
+          const card = label(name).slice(6) || "System default", numbers = 2 * pair + 1 + "–" + (2 * pair + 2);
+          if (issue) return card + (name.includes("\0") ? " " + numbers : "") + " — " + issue;
+          return card + " has " + channels + (channels === 1 ? " output." : " outputs.") + " Pair " + numbers + " is unavailable.";
+        }
         const lost = losses.get(JSON.stringify([name, output.group]))?.lost;
-        if (lost) return "This group lost " + lost + " frames at " + name;
+        if (lost) return "This group lost " + lost + " frames at " + label(name);
       }
       const input = subscriptions.get(id);
       if (input) for (const name of input.names) {
         const lost = devices.get(name)?.get(input.group)?.loss.lost;
-        if (lost) return "The sound input lost " + lost + " frames at " + name;
+        if (lost) return "The sound input lost " + lost + " frames at " + label(name);
       }
       return faults.get(id);
     },

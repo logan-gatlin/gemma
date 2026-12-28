@@ -415,7 +415,6 @@ pub(crate) unsafe fn set_active_window_cursor_style(style: CursorStyle) {
                 !native_views::native_view_sets_cursor(&window_state),
             )
         };
-        // Both calls can come back into the window, so its state must not be locked.
         let _: () = msg_send![native_window, invalidateCursorRectsForView: native_view];
         let held: NSUInteger = msg_send![class!(NSEvent), pressedMouseButtons];
         if sets && held != 0 {

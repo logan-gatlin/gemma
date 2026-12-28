@@ -431,7 +431,6 @@ export default (api: Shared) => {
     const { length }: { readonly length: number } = value, { items = any() } = spec;
     let list: readonly unknown[];
     if (isColor(spec) && length === 3) {
-      if (extra !== "input") fail(path, colorHint);
       const color = shades.from(lists.open(value));
       if (color) return passed(spec, own(color));
     }
@@ -445,7 +444,7 @@ export default (api: Shared) => {
       if (!value.rows && !(value.far && counted(items))) {
         const samples = value.kinds(), checked = samples.map(([i, item]) => checkedValue(items, item, `${path}[${i}]`, extra));
         if (!strict && !bulk(checked[0])) {
-          if (extra !== "input" || checked.every((item, i) => sameValue(item, samples[i][1]))) return value;
+          if (extra !== "input" && !colored(items) || checked.every((item, i) => sameValue(item, samples[i][1]))) return value;
           const widened = lists.opaque(value, checked[0]);
           if (widened) return passed(spec, widened);
         }

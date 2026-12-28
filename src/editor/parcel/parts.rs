@@ -316,3 +316,103 @@ pub fn load(
     }
     Ok(())
 }
+
+pub fn lend(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::Result<()> {
+    let project = &sources.project;
+    let mut nodes = BTreeMap::<_, BTreeMap<_, _>>::new();
+    let mut roots = BTreeMap::new();
+    let mut code = Vec::new();
+    for kind in kinds {
+        let (name, id) = split(kind);
+        if sources.ships(kind) || name == SHELF {
+            continue;
+        }
+        let main = sources.path(kind);
+        let root = project
+            .packages
+            .get(name)
+            .map_or(&project.root, |pkg| &pkg.dir);
+        let base = if name.is_empty() {
+            String::new()
+        } else {
+            format!("{MODULES}/{name}/")
+        };
+        let inner = inside(&main, root)?;
+        nodes.entry(name).or_default().insert(id, inner.clone());
+        hold.file(hold.own(&format!("{base}{inner}")), main.clone())?;
+        let text = fs::read_to_string(&main)?;
+        if ["import", "require", "from"]
+            .iter()
+            .any(|word| text.contains(word))
+        {
+            roots.insert(main.clone(), (root, base));
+            code.push((main, text, root));
+        }
+    }
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    let mut packages = Packages {
+        libraries: project.libraries.clone().unwrap_or_default(),
+        ..Packages::default()
+    };
+    if !code.is_empty() {
+        let entries: Vec<_> = code
+            .iter()
+            .map(|(file, text, root)| (file.as_path(), text.as_str(), root.as_path()))
+            .collect();
+        let imports = crate::editor::packages::imports(
+            &project.root,
+            &entries,
+            true,
+            project.libraries.as_deref(),
+        )
+        .map_err(io::Error::other)?;
+        for import in imports {
+            if import.builtin {
+                continue;
+            }
+            let (root, base) = &roots[&import.entry];
+            if let Some(name) = import.name {
+                if !name.starts_with(OWN) && !nodes.contains_key(name.as_str()) {
+                    packages.add(hold, root, &hold.own(MODULES), &name)?;
+                }
+            } else if let Some(path) = import.path {
+                let inner = inside(&path, root)?;
+                hold.file(hold.own(&format!("{base}{inner}")), path)?;
+            }
+        }
+    }
+    let declarations = nodes.remove("").unwrap_or_default();
+    let mut dependencies = BTreeMap::new();
+    for (name, entries) in nodes {
+        let package = project
+            .packages
+            .get(name)
+            .ok_or_else(|| io::Error::other(format!("Missing package {name}.")))?;
+        let list =
+            serde_json::json!({"name":name,"version":package.version,"gemma":{"nodes":entries}});
+        hold.text(
+            hold.own(&format!("{MODULES}/{name}/package.json")),
+            list.to_string(),
+        )?;
+        dependencies.insert(name, "*");
+    }
+    let list = serde_json::json!({"dependencies":dependencies,"gemma":{"nodes":declarations}});
+    hold.text(hold.own("package.json"), list.to_string())?;
+    Ok(())
+}
+
+fn inside(path: &Path, root: &Path) -> io::Result<String> {
+    if let Ok(inner) = path.strip_prefix(root)
+        && shown(inner)
+        && path.real()?.starts_with(root)
+    {
+        Ok(words(inner))
+    } else {
+        Err(io::Error::other(format!(
+            "{} is outside the node's folder.",
+            path.display()
+        )))
+    }
+}

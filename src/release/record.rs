@@ -62,8 +62,8 @@ impl Record {
         self.refused.insert(what.to_owned());
     }
 
-    pub fn forgive(&mut self, what: &str) {
-        self.refused.remove(what);
+    pub fn forgive(&mut self) {
+        self.refused.clear();
     }
 
     pub fn stage(&mut self, fresh: &Folder) {
@@ -154,7 +154,7 @@ mod tests {
         assert!([&a, &b, &c].map(|kept| record.names(kept)) == [true; 3]);
         record.stage(&c);
         assert_eq!((record.opens(), record.way_back(&b)), (&b, Some(&a)));
-        record.forgive("0.0.3");
+        record.forgive();
         assert_eq!(record.way_back(&b), Some(&a));
 
         record.go_back(&b, &a);

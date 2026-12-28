@@ -49,6 +49,9 @@ pub(in crate::editor::view) struct Beams {
 }
 
 impl Beams {
+    pub fn unlit(&self) -> bool {
+        self.lit.is_empty()
+    }
     pub fn wait(&self, now: Instant) -> Option<Duration> {
         self.until?.checked_duration_since(now)
     }

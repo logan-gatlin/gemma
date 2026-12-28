@@ -1697,6 +1697,7 @@ fn the_first_control_of_an_input_decides_the_row_of_a_group() {
     graph.connections.extend(wires);
     graph.groups.push(gemma::NodeGroup {
         independent: false,
+        identity: None,
         id: "g".into(),
         name: "g".into(),
         members: vec!["n".into()],
@@ -1737,6 +1738,7 @@ fn only_a_key_that_a_card_draws_is_a_key_in_the_row_of_a_group() {
         graph.connections.push(wire);
         graph.groups.push(gemma::NodeGroup {
             independent: false,
+            identity: None,
             id: "g".into(),
             name: "g".into(),
             members: vec!["n".into()],
@@ -1773,6 +1775,7 @@ fn a_node_hands_its_group_the_values_it_makes_and_the_key_it_waits_for() {
     graph.connections.extend(wires);
     graph.groups.push(gemma::NodeGroup {
         independent: false,
+        identity: None,
         id: "g".into(),
         name: "g".into(),
         members: vec!["n".into()],

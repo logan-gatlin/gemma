@@ -190,7 +190,7 @@ impl Worker {
         lead.shown() && whole && lead.node.as_deref() == Some(id)
     }
 
-    pub(super) fn keep_ahead(&mut self, displays: &mut Displays) {
+    pub(super) fn keep_ahead(&mut self, displays: &mut Displays) -> bool {
         let id = self.lead.node.as_ref();
         if id.is_some_and(|id| displays.contains_key(id) && self.confirmed(id)) {
             self.lead.wanted = self.lead.next + u64::from(!self.lead.steps.is_empty());
@@ -199,6 +199,7 @@ impl Worker {
         ahead.retain(|id| !self.confirmed(id));
         displays.retain(|id, _| !ahead.contains(id));
         self.lead.ahead = ahead;
+        !self.lead.ahead.is_empty()
     }
 
     pub fn leads(&self, face: &Face) -> bool {

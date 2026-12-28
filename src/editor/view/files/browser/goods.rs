@@ -46,6 +46,19 @@ fn coin(goes: bool) -> impl IntoElement {
         .child(canvas(|_, _, _| (), paint).size_full())
 }
 
+fn choice(goes: bool) -> Div {
+    row()
+        .mx(px(-8.))
+        .px(px(8.))
+        .py(px(4.))
+        .gap(px(8.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(PALE)))
+        .when(!goes, |s| s.text_color(rgb(QUIET)))
+        .child(coin(goes))
+}
+
 impl Browser {
     pub(super) fn load(
         &self,
@@ -67,7 +80,7 @@ impl Browser {
             .text_size(px(SAYING))
             .line_height(px(LINE))
             .overflow_y_scroll();
-        let (parcel, left) = match &self.goods {
+        let (parcel, packing) = match &self.goods {
             None => {
                 let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
                 let text = div().text_color(rgb(QUIET)).child("Getting it ready");
@@ -75,9 +88,22 @@ impl Browser {
             }
             Some(Err(error)) => return list.child(trouble(error.clone())),
             Some(Ok(Ware::Page(web))) => return list.children(Self::page(web, pixels, now, cx)),
-            Some(Ok(Ware::Program(parcel, left))) => (parcel, left),
+            Some(Ok(Ware::Program(parcel, packing))) => (parcel, packing),
             _ => unreachable!(),
         };
+        let left = &packing.left;
+        let watch = choice(packing.watch)
+            .child("Restart on crash or freeze")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(Ok(Ware::Program(_, packing))) = &mut this.goods {
+                        packing.watch = !packing.watch;
+                        cx.notify();
+                    }
+                }),
+            );
         let goods = &parcel.goods;
         let lacking = goods.lacking.iter().map(|lacking| {
             let file = Path::new(&lacking.file).file_name().unwrap_or_default();
@@ -107,6 +133,7 @@ impl Browser {
         let again =
             (!left.is_empty()).then_some("What you leave out is loaded or worked out again.");
         list.child(slab(format!("About {}", amount(parcel.weight(left))), 16.))
+            .child(watch)
             .children(lacking)
             .children(own)
             .child(entry("Gemma", Some(parcel.rest())))
@@ -136,7 +163,7 @@ impl Browser {
                     }
                 };
                 match &mut this.goods {
-                    Some(Ok(Ware::Program(_, left))) => toggle(left),
+                    Some(Ok(Ware::Program(_, packing))) => toggle(&mut packing.left),
                     Some(Ok(Ware::Page(web))) => {
                         let (plan, mut left) = (web.plan.clone(), web.left.clone());
                         toggle(&mut left);
@@ -151,16 +178,7 @@ impl Browser {
                 cx.notify();
             };
         let entry = entry(name, Some(size)).flex_1().min_w_0();
-        row()
-            .mx(px(-8.))
-            .px(px(8.))
-            .py(px(4.))
-            .gap(px(8.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(PALE)))
-            .when(!goes, |s| s.text_color(rgb(QUIET)))
-            .child(coin(goes))
+        choice(goes)
             .child(tipped(entry, format!("kept-{key}"), name))
             .on_mouse_down(MouseButton::Left, cx.listener(turn))
     }

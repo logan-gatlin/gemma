@@ -32,7 +32,11 @@ pub(in crate::editor) fn rims(window: &Window) -> Vec<Div> {
         return vec![];
     }
     let rim = |edge: ResizeEdge, cursor: CursorStyle| {
-        let rim = div().absolute().occlude().cursor(cursor);
+        let rim = div()
+            .accept_kept_input()
+            .absolute()
+            .occlude()
+            .cursor(cursor);
         rim.child(touchable())
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
@@ -168,7 +172,13 @@ pub(super) fn window_keys<T: 'static>(
             window.zoom_window();
         })
     });
-    let keys = row().flex_none().h_full().pl(px(8.)).pr(px(6.)).gap(px(2.));
+    let keys = row()
+        .accept_kept_input()
+        .flex_none()
+        .h_full()
+        .pl(px(8.))
+        .pr(px(6.))
+        .gap(px(2.));
     Some(keys.children(smaller).children(larger).child(icon_button(
         "close.svg",
         11.,

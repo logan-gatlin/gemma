@@ -44,6 +44,7 @@ const FINE: u8 = 95;
 const HEAD: usize = 44;
 const RATE_AT: usize = 24;
 const STILL: u32 = 6;
+const SRGB: &[u8] = include_bytes!("../assets/srgb.icc");
 
 fn full() -> Failure {
     io::Error::new(io::ErrorKind::StorageFull, editor::FULL).into()
@@ -95,20 +96,14 @@ pub fn print(picture: &Picture, ending: &OsStr) -> io::Result<Vec<u8>> {
             darken(&mut pixels);
             let colors = pixels.as_chunks::<4>().0.iter();
             let colors: Vec<_> = colors.flat_map(|&[r, g, b, _]| [r, g, b]).collect();
-            JpegEncoder::new_with_quality(&mut paper, FINE).write_image(
-                &colors,
-                *width,
-                *height,
-                ExtendedColorType::Rgb8,
-            )?;
+            let mut encoder = JpegEncoder::new_with_quality(&mut paper, FINE);
+            encoder.set_icc_profile(SRGB.into())?;
+            encoder.write_image(&colors, *width, *height, ExtendedColorType::Rgb8)?;
         } else {
             let (small, best) = (CompressionType::Default, FilterType::Adaptive);
-            PngEncoder::new_with_quality(&mut paper, small, best).write_image(
-                pixels,
-                *width,
-                *height,
-                ExtendedColorType::Rgba8,
-            )?;
+            let mut encoder = PngEncoder::new_with_quality(&mut paper, small, best);
+            encoder.set_icc_profile(SRGB.into())?;
+            encoder.write_image(pixels, *width, *height, ExtendedColorType::Rgba8)?;
         }
         Ok(())
     });
@@ -953,7 +948,23 @@ impl Drop for Maker {
 mod tests {
     use super::*;
     use crate::patience::until;
+    use image::{ImageDecoder as _, ImageReader};
     use std::{f32::consts::TAU, fs};
+
+    #[test]
+    fn a_saved_picture_names_its_colors() {
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            pixels: vec![255, 128, 0, 255],
+        };
+        for ending in ["png", "jpg"] {
+            let paper = print(&picture, ending.as_ref()).unwrap();
+            let reader = ImageReader::new(Cursor::new(paper)).with_guessed_format();
+            let mut decoder = reader.unwrap().into_decoder().unwrap();
+            assert_eq!(decoder.icc_profile().unwrap().as_deref(), Some(SRGB));
+        }
+    }
 
     #[test]
     fn a_picture_of_another_size_lies_whole_in_the_middle_of_a_film() {

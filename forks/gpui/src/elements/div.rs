@@ -795,6 +795,12 @@ impl Interactivity {
 /// A trait for elements that want to use the standard GPUI event handlers that don't
 /// require any state.
 pub trait InteractiveElement: Sized {
+    #[allow(missing_docs)]
+    fn accept_kept_input(mut self) -> Self {
+        self.interactivity().accepts_kept = true;
+        self
+    }
+
     /// Retrieve the interactivity state associated with this element
     fn interactivity(&mut self) -> &mut Interactivity;
 
@@ -2226,6 +2232,7 @@ pub(crate) struct AriaProperties {
 /// interactivity in the `Div` element.
 #[derive(Default)]
 pub struct Interactivity {
+    pub(crate) accepts_kept: bool,
     /// The element ID of the element. In id is required to support a stateful subset of the interactivity such as on_click.
     pub element_id: Option<ElementId>,
     /// Whether the element was clicked. This will only be present after layout.
@@ -2647,6 +2654,8 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(&Style, &mut Window, &mut App),
     ) {
+        let outer = window.accepts_kept;
+        window.accepts_kept |= self.accepts_kept;
         self.hovered = hitbox.map(|hitbox| hitbox.is_hovered(window));
         window.with_optional_element_state::<InteractiveElementState, _>(
             global_id,
@@ -2773,6 +2782,7 @@ impl Interactivity {
                 ((), element_state)
             },
         );
+        window.accepts_kept = outer;
     }
 
     #[cfg(debug_assertions)]

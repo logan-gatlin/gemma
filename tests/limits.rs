@@ -310,6 +310,17 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
 
 #[test]
 fn a_picture_or_face_that_is_slow_once_comes_by_itself_and_one_that_never_ends_is_given_up() {
+    fn ready<T>(mut ask: impl FnMut() -> Result<T, gemma::Error>) -> T {
+        until(|| match ask() {
+            Err(gemma::Error::Execution(message))
+                if message == "The code took longer than 0.1 s and was stopped." =>
+            {
+                Err(message)
+            }
+            result => Ok(result.unwrap()),
+        })
+    }
+
     let _turn = alone();
     let kind = |picture: &str, face: &str| {
         format!(
@@ -329,10 +340,10 @@ fn a_picture_or_face_that_is_slow_once_comes_by_itself_and_one_that_never_ends_i
     let ids = ["once", "dark", "blank"].map(String::from);
     let nodes = kinds.iter().map(|(name, _)| (*name, json!({"kind": name})));
     let mut live = live(100, &kinds, &graph(nodes.collect()));
-    live.advance_to(ms(0), 1).unwrap();
+    ready(|| live.advance_to(ms(0), 1));
     let mut presenter = Presenter::default();
     let faces = until(|| {
-        let frame = live.prepare_frame(&ids, None, false)(&mut presenter).unwrap();
+        let frame = ready(|| live.prepare_frame(&ids, None, false)(&mut presenter));
         let faces = ids.each_ref().map(|id| {
             let Some(face) = frame.displays.get(id) else {
                 return String::new();

@@ -149,6 +149,7 @@ impl Document {
         let mut next = self.next_id;
         let mut group = NodeGroup {
             independent: false,
+            identity: None,
             id: fresh_id(&self.graph, "group", &mut next),
             name: free_name("Group", &names),
             members: ids.to_vec(),
@@ -350,6 +351,7 @@ impl Document {
             .find(|group| group.id == id)
             .ok_or(GROUP_GONE)?;
         group.independent = !group.independent;
+        group.identity = group.independent.then(crate::peers::group_identity);
         self.commit(graph)
     }
 
@@ -971,6 +973,7 @@ mod tests {
                 connections: wires.into(),
                 groups: vec![NodeGroup {
                     independent: false,
+                    identity: None,
                     id: "g".into(),
                     name: "G".into(),
                     members: vec!["b".into()],

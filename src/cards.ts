@@ -20,7 +20,7 @@ interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
 interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
   readonly value: Results | null; readonly memory: Results; readonly wants: number; readonly apart: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
 }
-interface Request { readonly channels: readonly string[]; readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
+interface Request { readonly channels: readonly string[]; readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly now: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; readonly settings: Config; readonly start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string> }
 interface Pulled { readonly id: string; readonly start: Config; readonly clock: Clock; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
@@ -86,6 +86,7 @@ export default (api: Surroundings) => {
     const next = assembled(source);
     if (!next.gp || typeof next.whole !== "function" || typeof next.lineIn !== "function")
       fail("ui", "invalid toolkit");
+    following = undefined;
     toolkit = next;
     editorUi = editor ?? editorUi;
     for (const step of graph.live.plan.values()) {
@@ -279,8 +280,36 @@ export default (api: Surroundings) => {
     });
   }
 
-  function drawPictures(visible: readonly string[], picks: readonly number[], whole: boolean | undefined, asked: Parameters<typeof learn>[0]) {
+  let audience: readonly string[] = [], selected: string[] | undefined;
+  let repaint = new Set<string>();
+  interface Following {
+    near: Set<string>; active: Map<string, Set<string>>; faults: Record<string, string>; blaming: Set<string>;
+    again: Set<string>; pending: Set<string>;
+  }
+  let following: Following | undefined;
+
+  function changes(again: readonly string[]) {
+    const { state, plan } = graph.live;
+    if (!following || state.changed !== following.pending || state.observed || state.previews || state.edited || api.groups.enabled()) return;
+    for (const id of again) state.changed.add(id);
+    const ids: string[] = [];
+    for (const id of state.changed) {
+      const flowing = following.active.get(id);
+      if (!flowing) continue;
+      const sample = state.samples.get(id), step = plan.get(id);
+      if (!sample || !step) return;
+      for (const port in step.outputs) if (flowing.has(port) !== (sample.value[port] !== null)) return;
+      if (following.near.has(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function drawPictures(requested: readonly string[] | null, picks: readonly number[], whole: boolean | undefined, asked: Parameters<typeof learn>[0], again: readonly string[] | null) {
     learn(asked);
+    if (requested) audience = requested;
+    repaint = new Set(again);
+    selected = again ? changes(again) : undefined;
+    const visible = selected ?? audience;
     const { samples, previews = samples, observed = previews } = graph.live.state;
     items.pick(picks);
     pictures.sweep();
@@ -311,9 +340,11 @@ export default (api: Surroundings) => {
 
   const offered = new Map<number, Offered>(), pressed = new Map<string, number>();
   let latest = 0;
-  function previewSnapshot({visible, now, inspect, channels, layout, picks, fresh, last, whole, first, released}: Request) {
+  function previewSnapshot({visible: requested, now: chosen, inspect, channels, layout, picks, fresh, last, whole, first, released}: Request) {
+    if (selected?.some(id => pictures.shownIn(id).blames.length && !following?.blaming.has(id))) selected = undefined;
+    const visible = requested ?? audience, now = chosen ?? selected ?? visible;
     for (const key of released) offered.delete(key);
-    latest = first + now.length - 1;
+    const delivered: string[] | undefined = selected && [];
     items.pick(picks);
     if (fresh) {
       sent.rows.clear();
@@ -321,21 +352,42 @@ export default (api: Surroundings) => {
     }
     sent.serial = Math.max(sent.serial, last);
     const { state } = graph.live, samples = state.observed ?? state.previews ?? state.samples;
-    const errors: Record<string, string> = Object.create(null), flowing: string[] = [];
-    if (!layout) {
-      const near = new Set(visible);
+    if (!selected) following = undefined;
+    const faults: Record<string, string> = following?.faults ?? Object.create(null), flowing: string[] = [];
+    const near = following?.near ?? new Set(visible), blaming = following?.blaming ?? new Set<string>();
+    const check = (step: Step) => {
+      const { id } = step, sample = samples.get(id);
+      const error = near.has(id) ? complaintOf(step, sample) : sample?.error ?? faultOf(id);
+      if (error) faults[id] = error;
+      else if (faults[id]) delete faults[id];
+    };
+    if (following) {
+      for (const id of following.pending) if (following.active.has(id)) check(graph.live.plan.get(id)!);
+    } else if (!layout) {
+      const active = new Map<string, Set<string>>(), again = new Set<string>();
       for (const step of graph.live.demand(inspect ? [...visible, inspect.from.node] : visible)) {
         const { id } = step, sample = samples.get(id), value = sample?.value;
-        const error = near.has(id) ? complaintOf(step, sample) : sample?.error ?? faultOf(id);
-        if (error) errors[id] = error;
-        for (const port in value) if (value[port] !== null) flowing.push(id, port);
+        if (step.def.background || step.media.looks || step.spread.length || step.timeout || sample?.late) again.add(id);
+        check(step);
+        const ports = new Set<string>();
+        for (const port in value) if (value[port] !== null) {
+          flowing.push(id, port);
+          ports.add(port);
+        }
+        active.set(id, ports);
       }
-      for (const id of near) for (const { by, error } of pictures.shownIn(id).blames)
-        if (by && error && (!near.has(by) || !pictures.shownIn(by).list.some(view => "error" in view && view.error))) errors[by] ??= error;
+      for (const id of near) if (pictures.shownIn(id).blames.length) {
+        blaming.add(id);
+        again.add(id);
+      }
+      if (!whole && !inspect && now.length === visible.length) following = { near, active, faults, blaming, again, pending: new Set() };
     }
-    const { flowing: prior } = sent, steady = layout || prior?.length === flowing.length && flowing.every((name, i) => name === prior[i]);
+    const errors = blaming.size ? Object.assign(Object.create(null), faults) : faults;
+    for (const id of blaming) for (const { by, error } of pictures.shownIn(id).blames)
+      if (by && error && (!near.has(by) || !pictures.shownIn(by).list.some(view => "error" in view && view.error))) errors[by] ??= error;
+    const { flowing: prior } = sent, steady = !!selected || layout || prior?.length === flowing.length && flowing.every((name, i) => name === prior[i]);
     const held = new Set<number>();
-    for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
+    if (sent.serial) for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
     for (const [text, { number }] of sent.texts) if (!held.has(number)) sent.texts.delete(text);
     const next = new Map<string, Sent>(), rows: string[] = [], media = new Map<number, Lent>();
     const lend = (part: unknown, uses: Set<number>, describe: (parts: Set<number>) => Lent) => {
@@ -380,17 +432,21 @@ export default (api: Surroundings) => {
       const { item, all, busy = works(step, sample) } = sample ?? {};
       const held = step && sample ? memoryOf(step, sample) : nothingHeld;
       const views = pictures.shownIn(id), memory = step && sample ? heldBy(step, held, heldNames(wants)) : nothingHeld, looks = looksOf(step, sample);
-      if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: memory === nothingHeld ? held : { ...held, ...memory } });
-      ticket++;
       const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
+      if (views.list.length || waits || busy || looks.length) following?.again.add(id);
       late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background;
-      if (old && old.looks.length === views.list.length && old.looks.every((view, i) => view === views.list[i]) &&
+      const same = old && old.looks.length === views.list.length && old.looks.every((view, i) => view === views.list[i]) &&
           old.wants === wants.size && old.apart === apart && old.busy === busy &&
           sameParts(old.memory, memory) && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
-          sameValue(old.value, value) && sameValue(old.all, all)) {
+          sameValue(old.value, value) && sameValue(old.all, all);
+      if (same) {
         Object.assign(old, { inputs, value, all });
-        continue;
+        if (delivered && !repaint.has(id)) continue;
       }
+      delivered?.push(id);
+      if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: memory === nothingHeld ? held : { ...held, ...memory } });
+      ticket++;
+      if (same) continue;
       if (light(inputs) && light(value) && light(memory) && (!all || light(all.inputs) && light(all.outputs) && light(all.memory))) {
         rows.push(JSON.stringify([id, [inputs, value, all, memory, busy, item, error, waits], [], true]));
         next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, error, waits, media: [], looks: views.list });
@@ -444,6 +500,7 @@ export default (api: Surroundings) => {
       rows.push("[" + JSON.stringify(id) + "," + text + "," + JSON.stringify(used) + ",false]");
       next.set(id, { inputs, value, memory, wants: wants.size, apart, busy, item, all, error, waits, media: used, looks: views.list });
     }
+    latest = ticket - 1;
     const blocks: ArrayBufferView[] = [], counts: (readonly [count: number, view: boolean])[] = [];
     const contents: (readonly [number: number, data: Medium])[] = [], owed = new Set<number>();
     each([...media], ([number, [item, read, words, pixels]]) => {
@@ -455,7 +512,7 @@ export default (api: Surroundings) => {
     });
     const json = '{"rows":[' + rows.join() + "]," +
       JSON.stringify({
-        media: contents, blocks: counts,
+        selected: delivered, media: contents, blocks: counts,
         clock: { ...state.clock, groups: api.groups.moments() }, errors,
         sample: inspect ? carried(inspect, samples) : undefined,
         channels: Object.fromEntries(channels.map(name => {
@@ -469,6 +526,11 @@ export default (api: Surroundings) => {
       else sent.rows.set(id, row);
     }
     if (!steady) sent.flowing = flowing;
+    if (following && !late && !state.observed && !state.previews && !state.edited && !api.groups.enabled()) {
+      following.pending = new Set(following.again);
+      for (const id in faults) following.pending.add(id);
+      state.changed = following.pending;
+    } else state.changed = undefined;
     return blocks.length ? { json, blocks } : json;
   }
 
@@ -489,6 +551,7 @@ export default (api: Surroundings) => {
   }
 
   function forgetRows(next: Plan) {
+    following = undefined;
     const { plan } = graph.live, stays = (id: string) => next.has(id) && next.get(id)?.kind === plan.get(id)?.kind;
     for (const { rows } of [sent, shown]) for (const id of rows.keys()) if (!stays(id)) rows.delete(id);
     for (const id of plan.keys()) if (!stays(id)) apartIn(id)?.delete(id);
@@ -907,6 +970,7 @@ export default (api: Surroundings) => {
     const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, moment(visible[0]))), moment(visible[0]));
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const now = clocks.wall();
+    const again: string[] = [];
     let animate = false, transitioning = false, settling = false, waits = false;
     const asks: (readonly [id: string, names: readonly string[]])[] = [], first = lanes * shown.serial + lane, lives = (number?: number) => number !== undefined && (number > first || shown.counts.has(number)), number = (content: unknown, used: readonly number[] = []) => {
       const known = shown.parts.get(content) ?? staged.get(content)?.number;
@@ -928,6 +992,7 @@ export default (api: Surroundings) => {
       const old = shown.displays.get(id), asked = faces?.[id];
       if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit && sameWindows(old.windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
           old.timeout === step.displayTimeout && !(old.until !== undefined && old.until <= now)) {
+        if (old.until !== undefined) again.push(id);
         settling ||= old.until !== undefined;
         return;
       }
@@ -941,10 +1006,12 @@ export default (api: Surroundings) => {
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
+        again.push(id);
         step.layout = undefined;
         return;
       }
       const moving = frame.moving && display.error === undefined;
+      if (moving || display.error !== undefined || step.clockTick !== undefined || frame.until !== undefined) again.push(id);
       transitioning ||= moving;
       settling ||= frame.until !== undefined;
       if (step.displayTimeout?.waiting) animate = waits = true;
@@ -989,7 +1056,7 @@ export default (api: Surroundings) => {
     }
     const { dropped } = shown;
     shown.dropped = [];
-    const json = '{"hands":' + JSON.stringify(hands) + ',"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) + ',"asks":' + JSON.stringify(asks) + ',"waits":' + waits +
+    const json = '{"again":' + JSON.stringify(again) + ',"hands":' + JSON.stringify(hands) + ',"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) + ',"asks":' + JSON.stringify(asks) + ',"waits":' + waits +
       ',"recovered":' + JSON.stringify(recovered) + ',"animate":' + animate + ',"transitioning":' + transitioning + ',"settling":' + settling + ',"awake":' + [...visible, ...later].some(id => graph.live.plan.get(id)?.clockTick !== undefined) + "}";
     return contents.length ? { json, blocks: contents } : json;
   }

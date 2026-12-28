@@ -1,0 +1,61 @@
+{
+  "main": "model",
+  "description": "Write down speech in many languages with Whisper Tiny",
+  "tags": [
+    "automatic-speech-recognition",
+    "whisper",
+    "subtitles",
+    "transcription"
+  ],
+  "nodes": {
+    "model": {
+      "kind": "hugging-face",
+      "settings": {
+        "model": "Xenova/whisper-tiny",
+        "revision": {
+          "name": "Xenova/whisper-tiny",
+          "commit": "5332fcc35e32a33b86612b9a57a89be7906102b1",
+          "task": "automatic-speech-recognition",
+          "license": "apache-2.0",
+          "files": [
+            {
+              "name": "onnx/encoder_model_quantized.onnx",
+              "hash": "fd9d995b9dcb0520f0dbf6cf68651af639fc385f594d9d876e69ca2802dc438e",
+              "size": 10124910
+            },
+            {
+              "name": "onnx/decoder_model_quantized.onnx",
+              "hash": "d1ac41063dd0a01d278dca49214ff8ce1b930cc9e34e2881c56a79a428650534",
+              "size": 30460101
+            },
+            {
+              "name": "config.json",
+              "hash": "dea913aa8ec7d53db029e97c97a766d534c8da04",
+              "size": 2248
+            },
+            {
+              "name": "preprocessor_config.json",
+              "hash": "91876762a536a746d268353c5cba57286e76b058",
+              "size": 339
+            },
+            {
+              "name": "tokenizer.json",
+              "hash": "1e95340ff836fad1b5932e800fb7b8c5e6d78a74",
+              "size": 2480466
+            },
+            {
+              "name": "tokenizer_config.json",
+              "hash": "d13b786c04765fb1a06492b53587752cd67665ea",
+              "size": 282683
+            },
+            {
+              "name": "generation_config.json",
+              "hash": "72e54ad7340e05287aa731f9d8556b5368be3fe0",
+              "size": 3716
+            }
+          ]
+        }
+      }
+    }
+  }
+}

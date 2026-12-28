@@ -488,7 +488,7 @@ impl Pictures {
     ) -> Result<Shot, Failure> {
         let film = self.check()?;
         plan.export_only(&self.from, self.fps)?;
-        plan.shutter(self.shutter, self.looks, self.end)?;
+        plan.shutter(self.shutter, self.looks, Some(self.until()))?;
         let recorder = || {
             let film = FilmFormat {
                 fps: self.fps,
@@ -552,7 +552,7 @@ impl Pictures {
         }
         frames?;
         if recorder.is_some() || self.frames.len() > 1 {
-            plan.advance_until(self.end.unwrap_or_else(|| self.time(self.frames.end)))?;
+            plan.advance_until(self.until())?;
         }
         plan.finish()?;
         let warned = plan.warned();
@@ -600,6 +600,10 @@ impl Pictures {
 
     fn time(&self, frame: u32) -> Duration {
         Duration::from_secs_f64(self.fps.seconds(frame))
+    }
+
+    fn until(&self) -> Duration {
+        self.end.unwrap_or_else(|| self.time(self.frames.end))
     }
 
     fn shot(&self, frame: u32) -> PathBuf {

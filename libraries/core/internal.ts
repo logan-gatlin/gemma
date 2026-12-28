@@ -49,7 +49,7 @@ const places: Table<() => string> = {
   return isAbsolute(own) ? own : join(homedir(), ".cache");
 });
 
-export const cacheFolder = (...names: string[]) => join(caches(), "gemma", ...names);
+export const cacheFolder = (...names: string[]) => join(process.env.GEMMA_LENT_CACHE || join(caches(), "gemma"), ...names);
 
 export function plural(count: number, thing: string) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
@@ -150,8 +150,9 @@ interface Tools {
   cabled(output: string): boolean;
   plugged(input: string): boolean;
   sourceTitle(input: string): string | undefined;
+  speaker(device: string, block: Sound): void;
   soundKey(input: string): string;
-  soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
+  soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean; last?: boolean };
   soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
   openFilm(path: string): Film | null;
   vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
@@ -189,6 +190,7 @@ export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
 export const plugged = tool("plugged");
 export const sourceTitle = tool("sourceTitle");
+export const speaker = tool("speaker");
 export const soundKey = tool("soundKey");
 export const soundSpan = tool("soundSpan");
 export const soundFile = tool("soundFile");

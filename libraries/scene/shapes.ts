@@ -1,5 +1,5 @@
 import { array, color, boolean, choice, mesh, number, rgba, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { memo, spaces, literal } from "@gemma/core/internal.ts";
+import { clamp, memo, spaces, literal } from "@gemma/core/internal.ts";
 import { boundedColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
 import { isTable, named, spots, type Listed } from "./places.ts";
@@ -26,6 +26,7 @@ export const lights = {
   },
 };
 export const isAmbient = (light: Light) => !light.toward;
+export const intensityOf = (color: Light["color"], intensity: number) => intensity * clamp(color[3]);
 export const lightFrom = (rotation: number, tilt: number) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;
 export const sky = (intensity: number) => lights.from({ intensity, image: clearSky() });
 const sun = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });

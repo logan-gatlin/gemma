@@ -6,6 +6,7 @@ use super::{
 use gemma_shared::profiler;
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
         Arc,
@@ -55,11 +56,12 @@ impl Block {
             Some(client),
             &self.device,
             &self.group,
-            self.samples.len() as u64,
+            self.frames() as u64,
         );
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Clock {
     pub start: f64,
     pub submitted: u64,
@@ -88,6 +90,7 @@ impl Span {
 }
 
 struct Reader {
+    first: u32,
     through: Arc<AtomicU64>,
     generation: u64,
     input: Consumer<Frame>,
@@ -105,14 +108,41 @@ enum Cover {
     Sound,
 }
 
+fn ring(width: usize) -> usize {
+    (RING / width).max(8192) * width
+}
+
+fn sockets(mut pairs: u32) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        if pairs == 0 {
+            return None;
+        }
+        let first = pairs.trailing_zeros();
+        pairs &= pairs - 1;
+        Some(first as usize)
+    })
+}
+
 impl Reader {
-    fn mix(&mut self, from: u64, out: &mut [Sample], cover: &mut [Cover], fade: u64, free: u64) {
-        let n = self.input.slots();
+    fn mix(
+        &mut self,
+        from: u64,
+        out: &mut [Sample],
+        cover: &mut [Cover],
+        width: usize,
+        fade: u64,
+        free: u64,
+    ) {
+        let n = self.input.slots() / width * width;
         let chunk = self.input.read_chunk(n).unwrap();
         let (mut frames, mut rest) = chunk.as_slices();
         let (mut missing, mut recovered) = (0, 0);
         let mut through = 0;
-        for (i, (sample, mark)) in out.iter_mut().zip(cover).enumerate() {
+        for (i, (samples, marks)) in out
+            .chunks_exact_mut(width)
+            .zip(cover.chunks_exact_mut(width))
+            .enumerate()
+        {
             let Some(frame) = frames.first() else { break };
             let at = from + i as u64;
             let scheduled = frame.at & !RISE;
@@ -125,31 +155,38 @@ impl Reader {
                 self.shift = ready.saturating_sub(scheduled).max(self.shift);
             }
             let due = scheduled + self.shift;
-            if at < due {
-                if self.rising && due - at <= fade {
-                    recovered += 1;
-                    if *mark != Cover::Sound {
-                        let gain = (fade + 1 - (due - at)) as f32 / (fade + 1) as f32;
-                        sample[0] += frame.sample[0] * gain;
-                        sample[1] += frame.sample[1] * gain;
-                        *mark = Cover::Rise;
-                    }
+            let rising = at < due;
+            if rising && (!self.rising || due - at > fade) {
+                continue;
+            }
+            let gain = if rising {
+                recovered += 1;
+                (fade + 1 - (due - at)) as f32 / (fade + 1) as f32
+            } else {
+                1.
+            };
+            for (pair, frame) in frames[..width].iter().enumerate() {
+                let mark = &mut marks[pair];
+                if rising && *mark == Cover::Sound {
+                    continue;
                 }
+                if !rising && *mark == Cover::Rise {
+                    samples[pair] = [0.; 2];
+                }
+                *mark = if rising { Cover::Rise } else { Cover::Sound };
+                samples[pair][0] += frame.sample[0] * gain;
+                samples[pair][1] += frame.sample[1] * gain;
+            }
+            if rising {
                 continue;
             }
             if self.end != 0 && self.rising {
                 missing += at - self.end;
             }
-            if *mark == Cover::Rise {
-                *sample = [0.; 2];
-            }
-            *mark = Cover::Sound;
             self.rising = false;
             self.end = at + 1;
             through = scheduled + 1;
-            sample[0] += frame.sample[0];
-            sample[1] += frame.sample[1];
-            frames = &frames[1..];
+            frames = &frames[width..];
             if frames.is_empty() {
                 frames = std::mem::take(&mut rest);
             }
@@ -183,8 +220,8 @@ pub struct Sink {
     back: Producer<Option<Click>>,
     next: usize,
     fade: u64,
-    end: u64,
-    last: Sample,
+    end: [u64; 32],
+    last: [Sample; 32],
 }
 
 impl Sink {
@@ -194,9 +231,10 @@ impl Sink {
             self.epoch.store(reset, Release);
         }
     }
-    pub fn mix(&mut self, mut from: u64, out: &mut [Sample]) {
-        if out.len() as u64 > self.burst.load(Relaxed) {
-            self.observe(out.len(), 0);
+    pub fn mix(&mut self, mut from: u64, out: &mut [Sample], width: usize) {
+        let frames = out.len() / width;
+        if frames as u64 > self.burst.load(Relaxed) {
+            self.observe(frames, 0);
         }
         let epoch = self.epoch.load(Relaxed);
         while self.tracks.len() < MOST {
@@ -211,23 +249,25 @@ impl Sink {
         for reader in retired.take(self.retired.slots()) {
             let _ = self.retired.push(Some(reader));
         }
-        for part in out.chunks_mut(512) {
+        for part in out.chunks_mut(512 / width * width) {
             let mut cover = [Cover::Empty; 512];
-            let free = if self.end == 0 {
-                0
-            } else {
-                self.end + self.fade
-            };
             for reader in &mut self.tracks {
-                reader.mix(from, part, &mut cover[..part.len()], self.fade, free);
+                let end = sockets(reader.first)
+                    .map(|pair| self.end[pair])
+                    .max()
+                    .unwrap_or(0);
+                let free = if end == 0 { 0 } else { end + self.fade };
+                reader.mix(from, part, &mut cover[..part.len()], width, self.fade, free);
             }
-            for (sample, mark) in part.iter_mut().zip(cover) {
-                if mark != Cover::Empty {
-                    self.last = *sample;
-                    self.end = from + 1;
-                } else if self.end != 0 && from < self.end + self.fade {
-                    let gain = (self.end + self.fade - from) as f32 / (self.fade + 1) as f32;
-                    *sample = self.last.map(|v| v * gain);
+            for (frame, marks) in part.chunks_exact_mut(width).zip(cover.chunks_exact(width)) {
+                for (i, sample) in frame.iter_mut().enumerate() {
+                    if marks[i] != Cover::Empty {
+                        self.last[i] = *sample;
+                        self.end[i] = from + 1;
+                    } else if self.end[i] != 0 && from < self.end[i] + self.fade {
+                        let gain = (self.end[i] + self.fade - from) as f32 / (self.fade + 1) as f32;
+                        *sample = self.last[i].map(|v| v * gain);
+                    }
                 }
                 from += 1;
             }
@@ -239,7 +279,7 @@ impl Sink {
             self.next = (self.next + 1) % SHOTS;
         }
         for shot in self.clicks.iter_mut().flatten() {
-            for (sample, click) in out.iter_mut().zip(&shot.sound[shot.at..]) {
+            for (sample, click) in out.iter_mut().step_by(width).zip(&shot.sound[shot.at..]) {
                 sample[0] += click[0];
                 sample[1] += click[1];
                 shot.at += 1;
@@ -253,7 +293,16 @@ enum Work {
     Play(Option<(i64, bool)>, f64, f64, Vec<Sample>),
 }
 
+#[derive(Default)]
+struct Lane {
+    tempo: Tempo,
+    convert: Rate,
+    output: VecDeque<Sample>,
+}
+
 struct Track {
+    first: u32,
+    lanes: Vec<Lane>,
     work: VecDeque<Work>,
     pending_input: usize,
     through: Arc<AtomicU64>,
@@ -263,8 +312,6 @@ struct Track {
     waiting: VecDeque<Frame>,
     capacity: usize,
     counts: Arc<Counts>,
-    tempo: Tempo,
-    convert: Rate,
     speed: f64,
     step: f64,
     due: f64,
@@ -282,7 +329,11 @@ struct Track {
 
 impl Track {
     fn buffered(&self) -> usize {
-        self.waiting.len() + self.output.as_ref().map_or(0, |out| RING - out.slots())
+        self.waiting.len()
+            + self
+                .output
+                .as_ref()
+                .map_or(0, |out| ring(self.lanes.len()) - out.slots())
     }
 
     fn connect(
@@ -292,8 +343,9 @@ impl Track {
         generation: u64,
     ) {
         if self.output.is_none() && *active < MOST && added.slots() > 0 {
-            let (output, input) = RingBuffer::new(RING);
+            let (output, input) = RingBuffer::new(ring(self.lanes.len()));
             let reader = Reader {
+                first: self.first,
                 through: self.through.clone(),
                 input,
                 counts: self.counts.clone(),
@@ -319,45 +371,70 @@ impl Track {
     }
 
     fn feed(&mut self, input: &[Sample], speed: f64, step: f64, until: Option<i64>) {
-        let mut work = vec![];
+        let width = self.lanes.len();
+        let len = input.len() / width;
         let mut end = until.is_some();
-        let sound = if speed == 1. {
-            input
-        } else {
-            if let Some(limit) = until {
-                end = self.tempo.finish(speed, &mut work);
-                if !end {
-                    self.work.push_front(Work::Finish(speed, step, limit));
-                }
+        let mut work = vec![];
+        for (i, lane) in self.lanes.iter_mut().enumerate() {
+            let input = &input[i * len..(i + 1) * len];
+            let mut done = until.is_some();
+            let sound = if speed == 1. {
+                input
             } else {
-                self.tempo.process(input, speed, false, &mut work);
+                work.clear();
+                if until.is_some() {
+                    done = lane.tempo.finish(speed, &mut work);
+                    end &= done;
+                } else {
+                    lane.tempo.process(input, speed, false, &mut work);
+                }
+                &work
+            };
+            lane.convert
+                .process(sound, step, done, |sample| lane.output.push_back(sample));
+            if done {
+                lane.convert = Rate::default();
             }
-            &work
-        };
+        }
+        if let Some(limit) = until
+            && !end
+        {
+            self.work.push_front(Work::Finish(speed, step, limit));
+        }
         let start = self.cursor;
-        self.convert.process(sound, step, end, |sample| {
+        let ready = self
+            .lanes
+            .iter()
+            .map(|lane| lane.output.len())
+            .min()
+            .unwrap();
+        for _ in 0..ready {
             if until.is_some_and(|limit| self.cursor >= limit) {
-                return;
+                break;
             }
             let at = self.cursor as u64 | if self.rise { RISE } else { 0 };
             self.rise = false;
-            let frame = Frame { at, sample };
             self.cursor += 1;
-            if self.waiting.is_empty()
-                && let Some(output) = &mut self.output
-                && output.slots() > 0
-            {
-                let _ = output.push(frame);
-            } else {
-                self.waiting.push_back(frame);
+            for lane in &mut self.lanes {
+                let frame = Frame {
+                    at,
+                    sample: lane.output.pop_front().unwrap(),
+                };
+                if self.waiting.is_empty()
+                    && let Some(output) = &mut self.output
+                    && output.slots() > 0
+                {
+                    let _ = output.push(frame);
+                } else {
+                    self.waiting.push_back(frame);
+                }
             }
-        });
+        }
         if self.cursor != start {
             self.counts[0].fetch_add((self.cursor - start) as u64, Relaxed);
         }
         if end {
-            self.tempo = Tempo::default();
-            self.convert = Rate::default();
+            self.lanes.fill_with(Lane::default);
         }
     }
 
@@ -384,8 +461,7 @@ impl Track {
             self.work
                 .push_back(Work::Finish(self.speed, self.step, limit));
         } else {
-            self.convert = Rate::default();
-            self.tempo = Tempo::default();
+            self.lanes.fill_with(Lane::default);
         }
         self.closed = true;
     }
@@ -435,31 +511,58 @@ impl Track {
         self.until = block.end;
         self.deadline = block.end + Duration::from_secs_f64((reserve - self.phase / rate).max(0.));
         self.closed = false;
-        let input = &block.samples[skip..];
+        let frames = block.frames();
+        let len = frames - skip;
         self.spans.push_back(Span {
             from: self.due - self.offset,
             step: self.speed * self.step,
-            frames: input.len() as u64,
+            frames: len as u64,
         });
-        self.due += input.len() as f64 / self.speed / self.step;
+        self.due += len as f64 / self.speed / self.step;
         let chunk = if self.speed == 1. && self.step == 1. && self.work.is_empty() {
-            input.len()
+            len
         } else {
             (1024. * self.speed) as usize
         };
-        for (i, part) in input.chunks(chunk).enumerate() {
-            if self.work.is_empty() && i == 0 {
+        for first in (skip..frames).step_by(chunk) {
+            let last = (first + chunk).min(frames);
+            let width = self.lanes.len();
+            let part = if block.pairs != u32::MAX >> (32 - width) {
+                let mut samples = vec![[0.; 2]; width * (last - first)];
+                for (pair, input) in sockets(block.pairs).zip(block.samples.chunks_exact(frames)) {
+                    if pair >= width {
+                        break;
+                    }
+                    let offset = pair * (last - first);
+                    samples[offset..offset + last - first].copy_from_slice(&input[first..last]);
+                }
+                Cow::Owned(samples)
+            } else if width == 1 {
+                Cow::Borrowed(&block.samples[first..last])
+            } else if first == 0 && last == frames {
+                Cow::Borrowed(block.samples.as_slice())
+            } else {
+                Cow::Owned(
+                    block
+                        .samples
+                        .chunks_exact(frames)
+                        .flat_map(|lane| &lane[first..last])
+                        .copied()
+                        .collect(),
+                )
+            };
+            if self.work.is_empty() && first == skip {
                 if let Some(at) = start.take() {
                     (self.cursor, self.rise) = at;
                 }
-                self.feed(part, self.speed, self.step, None);
+                self.feed(&part, self.speed, self.step, None);
             } else {
                 self.pending_input += part.len();
                 self.work.push_back(Work::Play(
                     start.take(),
                     self.speed,
                     self.step,
-                    part.to_vec(),
+                    part.into_owned(),
                 ));
             }
         }
@@ -492,6 +595,7 @@ pub struct Queue {
     generation: u64,
     burst: Arc<AtomicU64>,
     rate: u32,
+    width: usize,
     tracks: BTreeMap<(u64, String, String), Track>,
     added: Producer<Option<Reader>>,
     retired: Consumer<Option<Reader>>,
@@ -501,7 +605,7 @@ pub struct Queue {
 }
 
 impl Queue {
-    pub fn new(rate: u32) -> (Self, Sink) {
+    pub fn new(rate: u32, channels: u16) -> (Self, Sink) {
         let (added, incoming) = RingBuffer::new(MOST);
         let (retire, retired) = RingBuffer::new(MOST);
         let (clicks, take) = RingBuffer::new(SHOTS);
@@ -517,6 +621,7 @@ impl Queue {
             active: 0,
             serviced: None,
             rate,
+            width: usize::from((channels / 2).clamp(1, 32)),
             tracks: BTreeMap::new(),
             added,
             retired,
@@ -535,8 +640,8 @@ impl Queue {
             back: give,
             next: 0,
             fade: u64::from((rate / 500).max(1)),
-            last: [0.; 2],
-            end: 0,
+            last: [[0.; 2]; 32],
+            end: [0; 32],
         };
         (queue, sink)
     }
@@ -563,10 +668,9 @@ impl Queue {
         let skip = if self.generation == 0 {
             0
         } else {
-            (((self.generation as f64 - clock.start) * step).round() as usize)
-                .min(block.samples.len())
+            (((self.generation as f64 - clock.start) * step).round() as usize).min(block.frames())
         };
-        if skip == block.samples.len() {
+        if skip == block.frames() {
             lost(
                 self.clients.get(&owner).map(AsRef::as_ref),
                 &block.device,
@@ -578,19 +682,20 @@ impl Queue {
         clock.start += skip as f64 / step;
         self.burst.fetch_max(u64::from(clock.burst), Relaxed);
         let key = (owner, block.device.clone(), block.group.clone());
-        let incoming = block.samples.len() - skip;
+        let width = self.width;
+        let incoming = (block.frames() - skip) * width;
         let existing = self.tracks.get(&key);
         let room = existing.map_or(0, |track| track.capacity);
         let buffered = existing.map_or(0, |track| {
             track.buffered() + track.pending_input + track.work.len() * 4
         });
-        let size = RING.max(incoming + buffered);
+        let size = ring(width).max(incoming + buffered);
         let new = existing.is_none();
         if new && (self.tracks.len() == MOST || size > BUDGET - self.held) {
             self.release(clock.submitted);
         }
         if size > BUDGET - self.held + room || new && self.tracks.len() == MOST {
-            profiler::count(COUNTERS[4], block.samples.len() as u64);
+            profiler::count(COUNTERS[4], block.frames() as u64);
             return false;
         }
         if skip > 0 {
@@ -618,8 +723,8 @@ impl Queue {
             waiting: VecDeque::new(),
             capacity: 0,
             counts: Arc::default(),
-            tempo: Tempo::default(),
-            convert: Rate::default(),
+            first: block.pairs,
+            lanes: (0..width).map(|_| Lane::default()).collect(),
             speed: block.speed,
             step: 1.,
             due: 0.,
@@ -649,6 +754,18 @@ impl Queue {
                 track.report(device, group);
             }
             *owner != id
+        });
+    }
+
+    pub fn forget(&mut self, name: &str) {
+        self.names.remove(name);
+        self.tracks.retain(|(_, device, group), track| {
+            if device != name {
+                return true;
+            }
+            self.held -= track.capacity;
+            track.report(device, group);
+            false
         });
     }
 
@@ -780,6 +897,7 @@ mod tests {
     fn block(base: Instant, group: &str, offset: usize, samples: Vec<Sample>) -> Block {
         let when = |n| base + Duration::from_secs_f64(n as f64 / f64::from(RATE));
         Block {
+            pairs: 1,
             device: String::new(),
             group: group.into(),
             start: when(offset),
@@ -798,7 +916,7 @@ mod tests {
             .map(|i| [(i % 4096) as f32 / 4096., -(i as f32) / 200_000.])
             .collect();
         for rate in [44_100, 48_000, 96_000] {
-            let (mut queue, mut sink) = Queue::new(rate);
+            let (mut queue, mut sink) = Queue::new(rate, 4);
             let ratio = f64::from(rate) / f64::from(RATE);
             let mut expected = vec![];
             Rate::default().process(&input, 1. / ratio, false, |s| expected.push(s));
@@ -808,7 +926,11 @@ mod tests {
             for n in [0, 1, 128, 256, 479, 1024].into_iter().cycle() {
                 while sent < input.len() && sent as f64 * ratio < (read + n + 2048) as f64 {
                     let end = input.len().min(sent + sizes.next().unwrap());
-                    let b = block(base, "", sent, input[sent..end].to_vec());
+                    let mut b = block(base, "", sent, input[sent..end].to_vec());
+                    if sent / 4800 % 2 == 1 {
+                        b.pairs = 3;
+                        b.samples.resize(2 * (end - sent), [0.; 2]);
+                    }
                     let clock = Clock {
                         start: (sent as f64 - 640.) * ratio
                             - if rate == RATE {
@@ -826,9 +948,10 @@ mod tests {
                     base + Duration::from_secs_f64(read as f64 / f64::from(rate)),
                     read as u64,
                 );
-                let mut out = vec![[0.; 2]; n.min(expected.len() - read)];
-                forbid(|| sink.mix(read as u64, &mut out));
-                for sample in out {
+                let mut out = vec![[0.; 2]; 2 * n.min(expected.len() - read)];
+                forbid(|| sink.mix(read as u64, &mut out, 2));
+                for &[sample, quiet] in out.as_chunks::<2>().0 {
+                    assert_eq!(quiet, [0.; 2]);
                     if rate == RATE {
                         assert_eq!(sample, input[read]);
                     }
@@ -850,7 +973,7 @@ mod tests {
 
     #[test]
     fn a_speed_change_plays_all_of_both_blocks_on_one_cursor() {
-        let (mut queue, mut sink) = Queue::new(RATE);
+        let (mut queue, mut sink) = Queue::new(RATE, 2);
         queue.clients.insert(1, Arc::default());
         let stop = Arc::default();
         let start = Instant::now();
@@ -871,7 +994,7 @@ mod tests {
         for (i, part) in out.chunks_mut(256).enumerate() {
             let at = (i * 256) as u64;
             queue.tend(start + Duration::from_secs_f64(at as f64 / 48000.), at);
-            forbid(|| sink.mix(at, part));
+            forbid(|| sink.mix(at, part, 1));
         }
         assert!(out[join - 9600..join].iter().all(|s| *s == [0.5; 2]));
         assert!(out[join + 192..].iter().all(|s| *s == [-0.5; 2]));
@@ -882,7 +1005,7 @@ mod tests {
 
     #[test]
     fn a_longer_period_can_outgrow_the_ring_without_another_reader() {
-        let (mut queue, mut sink) = Queue::new(RATE);
+        let (mut queue, mut sink) = Queue::new(RATE, 2);
         queue.clients.insert(1, Arc::default());
         let start = Instant::now();
         let stop = Arc::default();
@@ -906,7 +1029,7 @@ mod tests {
         for (i, part) in out.chunks_mut(256).enumerate() {
             let at = (i * 256) as u64;
             queue.tend(start + Duration::from_secs_f64(at as f64 / 48000.), at);
-            forbid(|| sink.mix(at, part));
+            forbid(|| sink.mix(at, part, 1));
             assert_eq!(sink.tracks.len(), 1);
         }
         assert!(out[1040..1440].iter().all(|s| *s == [0.25; 2]));
@@ -921,7 +1044,7 @@ mod tests {
         b.period = Duration::from_secs(1);
         b.samples[0] = [0.5, -0.5];
         for (submitted, delay) in [(48_096, 544), (144_000, 96)] {
-            let (mut queue, mut sink) = Queue::new(RATE);
+            let (mut queue, mut sink) = Queue::new(RATE, 2);
             let clock = Clock {
                 start: 0.,
                 submitted,
@@ -932,7 +1055,7 @@ mod tests {
             for (i, part) in out.chunks_mut(256).enumerate() {
                 let at = submitted + (i * 256) as u64;
                 queue.tend(base + Duration::from_secs_f64(at as f64 / 48_000.), at);
-                forbid(|| sink.mix(at, part));
+                forbid(|| sink.mix(at, part, 1));
             }
             assert_eq!(out[delay..], b.samples);
             if submitted == 48_096 {
@@ -947,7 +1070,7 @@ mod tests {
     fn a_late_group_restarts_without_losing_its_first_samples() {
         let stop = Arc::default();
         let base = Instant::now();
-        let (mut queue, mut sink) = Queue::new(RATE);
+        let (mut queue, mut sink) = Queue::new(RATE, 2);
         let send = |q: &mut Queue, group, offset, n, value, submitted| {
             let b = block(base, group, offset, vec![value; n]);
             q.send(
@@ -964,9 +1087,9 @@ mod tests {
         assert!(send(&mut queue, "right", 0, 6000, [0., 0.25], 0));
         assert!(send(&mut queue, "left", 0, 400, [0.5, 0.], 0));
         let mut out = vec![[0.; 2]; 3200];
-        forbid(|| sink.mix(0, &mut out[..2800]));
+        forbid(|| sink.mix(0, &mut out[..2800], 1));
         assert!(send(&mut queue, "left", 400, 2800, [0.75, 0.], 2800));
-        forbid(|| sink.mix(2800, &mut out[2800..]));
+        forbid(|| sink.mix(2800, &mut out[2800..], 1));
         assert!(out.iter().all(|s| s[1] == 0.25));
         assert_eq!(out[399][0], 0.5);
         assert!(out[496..2800].iter().all(|s| s[0] == 0.));
@@ -980,7 +1103,7 @@ mod tests {
         stop.store(true, Relaxed);
         queue.stop(1);
         let mut quiet = [[0.; 2]; 256];
-        forbid(|| sink.mix(3200, &mut quiet));
+        forbid(|| sink.mix(3200, &mut quiet, 1));
         assert!(quiet[96..].iter().flatten().all(|s| *s == 0.));
         queue.tend(base, 3456);
         assert_eq!(queue.held, 0);

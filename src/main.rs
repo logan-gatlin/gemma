@@ -13,6 +13,7 @@ mod page;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;
+mod peers;
 mod profile;
 mod release;
 mod saver;
@@ -39,6 +40,7 @@ enum Shown {
     Tabs,
     Scenes(shot::Scenes),
     Told([String; 2]),
+    Retry([String; 2]),
     Crash(Crash),
     Farewell,
 }
@@ -52,7 +54,7 @@ impl Shown {
                 let extent = size(px(width.into()), px(height.into()));
                 return Bounds::new(Default::default(), extent);
             }
-            Self::Told([_, note]) => {
+            Self::Told([_, note]) | Self::Retry([_, note]) => {
                 let more = note.matches("\n\n").count() as f32;
                 Told::SIZE + size(px(0.), px(72. * more))
             }
@@ -63,14 +65,14 @@ impl Shown {
 
     fn least(&self) -> gpui::Size<gpui::Pixels> {
         match self {
-            Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
+            Self::Told(_) | Self::Retry(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
             _ => size(px(820.), px(570.)),
         }
     }
 
     fn view(self, window: &mut gpui::Window, cx: &mut App) -> AnyView {
         window.set_window_title(match &self {
-            Self::Told([name, _]) => name,
+            Self::Told([name, _]) | Self::Retry([name, _]) => name,
             _ => "Gemma",
         });
         match self {
@@ -81,6 +83,7 @@ impl Shown {
                 tabs.into()
             }
             Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
+            Self::Retry(said) => cx.new(|cx| Told::retry(said, window, cx)).into(),
             Self::Told(said) => cx.new(|cx| Told::new(said, window, cx)).into(),
             Self::Crash(crash) => cx.new(|cx| Told::crash(crash, window, cx)).into(),
             Self::Farewell => cx.new(|cx| Told::farewell(window, cx)).into(),
@@ -145,11 +148,19 @@ fn main() {
         }
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
+        Some("retry") => {
+            let (Some(name), Some(reason)) = (words.next(), words.next()) else {
+                exit(2)
+            };
+            let reason = &reason[..reason.floor_char_boundary(150)];
+            Shown::Retry([name, format!("{reason} Gemma will keep trying.")])
+        }
         Some("play") => {
             let Ended { code: ended, said } = editor::play(words);
             code = ended;
             Shown::Told(said.unwrap_or_else(|| exit(code)))
         }
+        Some("lend") => exit(editor::lend(words)),
         Some("pack") => exit(editor::pack(words)),
         Some("page") => exit(page::command(words)),
         Some("save") => exit(saver::command()),
@@ -164,7 +175,7 @@ fn main() {
         Some(path) if editor::ask_for(path) => begin(),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [PROJECT | play | pack | page | profile | export | shot | demos | windows | kinds | mcp | version | install | remove]"
+                "Usage: gemma [PROJECT | play | lend | pack | page | profile | export | shot | demos | windows | kinds | mcp | version | install | remove]"
             );
             exit(2)
         }
@@ -177,6 +188,7 @@ fn main() {
         release::begin();
         let _ = release::hang();
     }
+    let retry = matches!(shown, Shown::Retry(_));
     editor::remember();
     let mut app = gpui_platform::application().with_assets(icons::Icons);
     if !cfg!(target_os = "linux") {
@@ -252,7 +264,11 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+    if retry {
+        gemma_start::watch::closed();
+    }
     editor::release();
+    peers::part();
     release::end();
     gemma::left();
     release::restart();

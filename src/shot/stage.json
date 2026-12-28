@@ -93,6 +93,10 @@
     }
   },
   "@gemma/graphics#hugging-face": {
+    "speech-ready": { "module": "src/shot/hugging-face.ts" },
+    "speech": { "module": "src/shot/hugging-face.ts" },
+    "sound-ready": { "module": "src/shot/hugging-face.ts" },
+    "sound": { "module": "src/shot/hugging-face.ts" },
     "unknown": { "module": "src/shot/hugging-face.ts" },
     "ready": { "module": "src/shot/hugging-face.ts" },
     "downloading": { "module": "src/shot/hugging-face.ts" },

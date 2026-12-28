@@ -84,7 +84,7 @@ export default node({
     if (!inputs.length) {
       const ending = previous && Object.values(previous).find(channel => channel.end);
       const mixed = ending ? silence(ending.rate) : null;
-      if (mixed) unplugged(null, mixed, channels, previous);
+      if (mixed) unplugged(mixed, channels, previous);
       return { mixed, history: heard, peaks: lights, channels };
     }
     const layout = { ...format(inputs.flatMap(input => input.parts), previous, soundSpan), fadeEdges: true };
@@ -98,7 +98,7 @@ export default node({
       for (let i = 0; i < samples.length; i++) samples[i] += block.samples[i];
       light(name, block);
     }
-    unplugged(null, mixed, channels, previous);
+    unplugged(mixed, channels, previous);
     light("mixed", mixed);
     return { mixed, history: heard, peaks: lights, channels, error: overflow(channels) };
   },

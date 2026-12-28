@@ -293,7 +293,7 @@ impl Document {
 
     pub fn monitors(&self) -> BTreeMap<&str, &str> {
         let nodes = self.graph.nodes.iter().filter_map(|node| {
-            if node.kind != crate::page::SCREEN {
+            if node.kind != crate::page::SCREEN || !self.live.runs(&node.id) {
                 return None;
             }
             let monitor = node.config.get("monitor");

@@ -37,6 +37,7 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
     return bytes.toString("utf8", take(end - at + 1), end);
   }
   const parts: Argument[] = [];
+  let tapped = false;
   try {
     const name = string();
     if (name === "#bundle") {
@@ -50,6 +51,7 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
     if (name !== address) return;
     const tags = at < bytes.length ? string() : ",";
     if (!tags.startsWith(",")) return;
+    tapped = tags === ",";
     for (const tag of tags.slice(1)) {
       if (tag === "i") parts.push(bytes.readInt32BE(take(4)));
       else if (tag === "f") parts.push(bytes.readFloatBE(take(4)));
@@ -63,5 +65,6 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
     }
   } catch { return; }
   const values = parts.filter(value => typeof value !== "number" || Number.isFinite(value));
-  tell(values.length ? values : [true], !values.length);
+  if (tapped) tell([true], true);
+  else if (values.length) tell(values, false);
 }

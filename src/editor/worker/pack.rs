@@ -1,6 +1,6 @@
 use super::{Opened, open};
 use crate::editor::{
-    parcel::{Parcel, amount, presentation, stored},
+    parcel::{Packing, Parcel, amount, presentation, stored},
     release, remember,
     workspace::Workspace,
 };
@@ -9,7 +9,7 @@ use std::{error::Error, path::PathBuf, time::Duration};
 
 const LOADING: Duration = Duration::from_secs(60);
 
-fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> {
+fn make(file: PathBuf, to: PathBuf, taken: Taken, watch: bool) -> Result<(), Box<dyn Error>> {
     if taken == Taken::Refuse && to.exists() {
         return Err(export::taken(&to).into());
     }
@@ -50,8 +50,11 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> 
         let size = size.map_or("size unknown".into(), amount);
         println!("{size:>10}  {name}, loaded at the first start");
     }
-    let whole = Default::default();
-    println!("About {}", amount(parcel.weight(&whole)));
+    let whole = Packing {
+        watch,
+        ..Packing::default()
+    };
+    println!("About {}", amount(parcel.weight(&whole.left)));
     let made = parcel.write(&to, &taken, &whole, |_| true);
     let (size, said) = made.map_err(|error| export::refused(&to, error.into()))?;
     println!("{} {}", to.display(), amount(size));
@@ -62,18 +65,20 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> 
 }
 
 pub fn command(words: impl Iterator<Item = String>) -> i32 {
-    let (force, words): (Vec<_>, Vec<_>) = words.partition(|word| word == "--force");
+    let (options, words): (Vec<_>, Vec<_>) =
+        words.partition(|word| matches!(word.as_str(), "--force" | "--watch"));
     let [file, to] = &*words else {
-        eprintln!("Usage: gemma pack PROJECT FILE [--force]");
+        eprintln!("Usage: gemma pack PROJECT FILE [--force] [--watch]");
         return 2;
     };
     remember();
-    let taken = if force.is_empty() {
-        Taken::Refuse
-    } else {
+    let taken = if options.iter().any(|word| word == "--force") {
         Taken::Replace
+    } else {
+        Taken::Refuse
     };
-    let made = make(file.into(), to.into(), taken);
+    let watch = options.iter().any(|word| word == "--watch");
+    let made = make(file.into(), to.into(), taken, watch);
     release();
     let Err(error) = made else { return 0 };
     eprintln!("gemma pack: {error}");

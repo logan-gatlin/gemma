@@ -210,8 +210,8 @@ impl Platform for VisualTestPlatform {
         self.platform.path_for_auxiliary_executable(name)
     }
 
-    fn set_cursor_style(&self, style: CursorStyle) {
-        self.platform.set_cursor_style(style)
+    fn set_cursor_style(&self, style: CursorStyle, scale_factor: f32) {
+        self.platform.set_cursor_style(style, scale_factor)
     }
 
     fn hide_cursor_until_mouse_moves(&self) {

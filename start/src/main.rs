@@ -14,6 +14,10 @@ fn run(mut gemma: Command) -> io::Error {
 }
 
 fn play(show: &Show, file: &File) -> io::Result<io::Error> {
+    #[cfg(unix)]
+    if show.watch {
+        gemma_start::watch::launch()?;
+    }
     let cache = dirs::cache_dir().ok_or_else(|| io::Error::other("There is no home folder."))?;
     let cache = cache.join("gemma");
     let place = show.settle(file, &cache.join(SHOWS))?;
@@ -27,6 +31,11 @@ fn play(show: &Show, file: &File) -> io::Result<io::Error> {
     }
     gemma.env("GEMMA_SAVES", own.parent().unwrap_or(&own));
     gemma.env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", cache.join("bun"));
+    if show.watch {
+        system::unseen(&mut gemma);
+        gemma_start::watch::run(&show.name, gemma)?;
+        exit(0);
+    }
     Ok(run(gemma))
 }
 

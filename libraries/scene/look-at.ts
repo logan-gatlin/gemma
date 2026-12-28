@@ -21,7 +21,8 @@ function asked({ places, target, strength, aim }: Given) {
   const stand = standOf(places === undefined ? middle : single(places) ? [places] as Places | Frames : places), deep = isDeep(typeOf("target"), target);
   if (typeof strength !== "number") mustMatch(["Strength", "Places"], strength, stand);
   const each = aim === "One each" && isSeveral(target);
-  return { stand, targets: pointsOf(target, each ? stand.length : null), each, deep, solid: deep || places !== undefined && isDeep(typeOf("places"), places), strength };
+  if (each) mustMatch(["Target", "Places"], target, stand);
+  return { stand, targets: pointsOf(target, each), each, deep, solid: deep || places !== undefined && isDeep(typeOf("places"), places), strength };
 }
 
 function wides(target: unknown) {

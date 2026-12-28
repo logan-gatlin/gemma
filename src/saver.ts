@@ -199,7 +199,7 @@ export default (api: Surroundings) => {
     take.closed = wall();
   }
 
-  const talk = () => channel.open(program, ["save", resolve(".")], { detached: true });
+  const talk = () => channel.open(program, ["save", resolve(".")], { finish: true });
 
   function make(file: string, path: string, turn: number, began: number, audio?: Track, setting?: string) {
     const take: Take = {

@@ -102,6 +102,7 @@ impl Document {
             graph.nodes.push(node);
         }
         for mut group in clip.groups {
+            group.identity = group.independent.then(crate::peers::group_identity);
             let ends = [group.inlet(), group.outlet()];
             let id = fresh_id(&graph, "group", &mut next_id);
             let old = std::mem::replace(&mut group.id, id.clone());

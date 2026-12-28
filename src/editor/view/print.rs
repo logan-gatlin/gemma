@@ -283,13 +283,15 @@ fn write(text: SharedString, tints: Tints, window: &mut Window, cx: &mut App) ->
     {
         return None;
     }
+    let digits = (tints.is_empty() && text.as_bytes().first().is_some_and(u8::is_ascii_digit))
+        .then(|| (text.clone(), style.to_run(text.len())));
     let mut text = tinted(text, &tints);
     let (id, _) = text.request_layout(None, None, window, cx);
     let layout = text.layout().clone();
     Some(Laid {
         id,
         style: Style::default(),
-        matter: Matter::Text(layout, style.text_align, style.color, tints),
+        matter: Matter::Text(layout, style.text_align, style.color, tints, digits),
     })
 }
 
@@ -301,7 +303,13 @@ struct Laid {
 
 enum Matter {
     Parts(Vec<Laid>, bool),
-    Text(TextLayout, TextAlign, Hsla, Tints),
+    Text(
+        TextLayout,
+        TextAlign,
+        Hsla,
+        Tints,
+        Option<(SharedString, gpui::TextRun)>,
+    ),
     Paint(Paint, f32),
     Fitted(Fit),
     Stepped(Steps),
@@ -399,14 +407,25 @@ impl Press {
                     self.add(part, clip, legend, opacity, window)?;
                 }
             }
-            Matter::Text(layout, align, color, tints) => {
+            Matter::Text(layout, align, color, tints, digits) => {
                 let height = layout.line_height();
                 let mut room = bounds;
                 let mut from = 0;
                 for line in layout.line_layouts() {
                     let whole = &line.unwrapped_layout;
                     let extent = size(whole.width.max(room.size.width), line.size(height).height);
-                    let text = Line::new(whole, &line.wrap_boundaries, room, height, align, color);
+                    let mut text =
+                        Line::new(whole, &line.wrap_boundaries, room, height, align, color);
+                    if let Some((label, run)) = &digits
+                        && whole.len == label.len()
+                        && line.wrap_boundaries.is_empty()
+                    {
+                        text.digits = Some(Box::new(marks::Digits {
+                            text: label.clone(),
+                            run: run.clone(),
+                            layout: whole.clone(),
+                        }));
+                    }
                     for text in text.tinted(from, &tints, opacity) {
                         stamp(Bounds::new(room.origin, extent), Stamp::Text(text));
                     }
@@ -499,14 +518,14 @@ fn plates(
 }
 
 #[derive(Clone, PartialEq)]
-struct Setting {
+pub(super) struct Setting {
     pixels: f32,
     rem: Pixels,
     text: gpui::TextStyle,
 }
 
 impl Setting {
-    fn of(window: &Window) -> Self {
+    pub(super) fn of(window: &Window) -> Self {
         Self {
             pixels: window.scale_factor(),
             rem: window.rem_size(),
@@ -561,6 +580,14 @@ impl<K: PartialEq> Keep<K> {
 
     pub(super) fn print(&self) -> Option<&Rc<Print>> {
         self.kept.as_ref()?.print.as_ref()
+    }
+
+    pub(super) fn rewrite(&mut self, before: &str, after: &str, window: &Window) -> Option<()> {
+        let start = Instant::now();
+        let print = Rc::get_mut(self.kept.as_mut()?.print.as_mut()?)?;
+        print.sheet.rewrite(before, after, window)?;
+        print.cost = start.elapsed();
+        Some(())
     }
 
     pub(super) fn blank(&self) -> bool {

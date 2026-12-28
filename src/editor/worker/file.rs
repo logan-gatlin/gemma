@@ -19,7 +19,7 @@ use std::{
 };
 
 pub(super) struct File {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     root: PathBuf,
     store: Store,
     loaded: bool,
@@ -221,6 +221,7 @@ impl Worker {
     }
 
     pub fn leave(&mut self, goes: bool) -> impl FnOnce() + Send + use<> {
+        self.fleet.close();
         let file = self.file.take();
         let engine = self.interrupt.take();
         self.jobs = mpsc::channel().0.into();
@@ -239,6 +240,7 @@ impl Worker {
     }
 
     pub fn part(&mut self) {
+        self.fleet.close();
         let saved = !self.unsaved();
         if let Some(file) = self.file.take() {
             if saved {
@@ -393,6 +395,7 @@ impl Worker {
 
     pub fn went(&mut self, path: PathBuf) {
         if let Some(file) = &mut self.file {
+            self.fleet.rename(&path, false);
             file.path = path;
         }
     }
@@ -585,6 +588,7 @@ impl Worker {
                         file.root = moved(&file.root, &from, &to);
                         self.moved.push_back((from, to, made.copied));
                     }
+                    self.fleet.rename(&made.path, made.copied);
                     file.path = made.path;
                     file.copied = made.copied;
                     file.held = made.revision.text();

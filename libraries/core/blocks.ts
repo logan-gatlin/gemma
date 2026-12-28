@@ -22,7 +22,7 @@ export function past(previous: Sound | undefined, block: Sound, frames: number):
 const radius = 16, phases = 512;
 let table: Float32Array | undefined;
 
-function bessel(x: number) {
+export function bessel(x: number) {
   let sum = 1, term = 1;
   for (let k = 1; k < 24; k++) sum += term *= x / (4 * k * k);
   return sum;

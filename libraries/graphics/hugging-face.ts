@@ -1,7 +1,7 @@
-import { array, input, number, output, setting, string, texture, vector, type Output, type Sets, type Table } from "@gemma/core";
+import { array, input, number, output, setting, sound, string, texture, vector, type Output, type Sets, type Table } from "@gemma/core";
 import { node, plugged, runOnPress } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
-import { licence, nameOf, revision, sources, tasks, type Task } from "./hub.ts";
+import { licence, listens, nameOf, revision, sounds, sources, speech, tasks, type Task } from "./hub.ts";
 import { run, tooLarge, type Given, type Seen } from "./hub-run.ts";
 import { megabytes } from "./onnx-files.ts";
 import { missing, parts } from "./onnx-runtime.ts";
@@ -10,12 +10,20 @@ import { progressBar } from "./model-card.ts";
 const width = 322;
 const web = "Runs locally  ·  Unavailable in web exports";
 const match = "zero-shot-image-classification";
-export const inputs = (task?: string) => ({
+export const inputs = (task?: string) => listens(task) ? {
+  sound: input(sound(), null, "The sound for the model to listen to."),
+} : ({
   image: input(texture(), null, "The picture for the model to look at."),
   ...task === match && { words: input(array(string()), ["cat", "person", "blue sky"], "Words or phrases to compare with the picture, separated by commas or supplied as a list.") },
 });
 export const ports = (task?: string): Table<Output> => {
   if (!task) return {};
+  if (task === speech) return {
+    text: output(string(), "The transcript so far, with the last phrase still open to change."),
+    pieces: output(array(string()), "The words or phrases in order, one per time range."),
+    starts: output(array(number({ unit: "s" })), "When each piece starts, in seconds from the start of the project."),
+    ends: output(array(number({ unit: "s" })), "When each piece ends, in seconds from the start of the project."),
+  };
   if (task === "depth-estimation") return { depth: output(texture(), "Relative depth with near parts white and far parts black.") };
   if (task === "image-segmentation") return { mask: output(texture(), "The foreground in white on a black background.") };
   if (task === "image-to-image") return { enlarged: output(texture(), "The picture at the model’s higher resolution.") };
@@ -49,12 +57,38 @@ function boxes(p: Pen, { picture, names, scores, positions, widths, heights }: S
 
 const choose = (model: string) => ({ model, revision: null });
 
-export function face({ model, revision, image, words }: Given, last: Seen, absent = missing) {
+function bars(p: Pen, task: Task, names: readonly string[], scores: readonly number[]) {
+  names.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, 5).forEach((index, i) => {
+    const y = (task === sounds ? 32 : 6) + i * 36, score = scores[index], name = names[index];
+    p.show(task === match ? name : name.split(",")[0].replaceAll("_", " "), 13, y, width - 92, 23, { align: "start", color: "cable", size: 14 });
+    p.show((100 * score).toFixed(1) + "%", width - 76, y, 63, 23, { align: "end", color: "quiet", size: 13 });
+    p.rect(13, y + 25, width - 26, 4, { fill: "faint", radius: 2 });
+    if (score) p.rect(13, y + 25, (width - 26) * score, 4, { fill: "hand", radius: 2 });
+  });
+}
+
+function captions(p: Pen, { text = "", partial = "", pieces, starts, ends }: Seen) {
+  const fixed = text?.slice(0, text.length - (partial?.length ?? 0)).trim() ?? "";
+  const recent = (s: string) => s.length > 68 ? "…" + s.slice(-65).replace(/^\S{0,10}\s/, "") : s;
+  const line = (s: string, y: number, color: string) => p.show(recent(s), 13, y, width - 26, 56, { align: "start", size: 17, color });
+  if (fixed) line(fixed, 31, "cable");
+  if (partial) line(partial, fixed ? 87 : 42, "hand");
+  if (!text) p.show("Waiting for speech", 0, 66, width, 40, { size: 16, color: "quiet" });
+  const i = (pieces?.length ?? 0) - 1;
+  if (pieces && i >= 0 && starts && ends) {
+    p.rect(13, 149, width - 26, 1, "faint");
+    p.show(pieces[i], 13, 155, width - 164, 29, { align: "start", color: "cable", size: 14 });
+    p.show(`${starts[i].toFixed(2)} – ${ends[i].toFixed(2)} s`, width - 151, 155, 138, 29, { align: "end", size: 13, color: "quiet" });
+  }
+}
+
+export function face({ model, revision, image, words, sound }: Given, last: Seen, absent = missing) {
   const same = last.model === model && last.revision?.commit === revision?.commit;
   const { offer, progress, error, names, scores, depth, mask, enlarged } = same ? last : {} as Seen;
   const pin = revision ?? offer?.pin, files = pin && absent(sources(pin)), task = pin?.task as Task;
   const result = depth ?? mask ?? enlarged;
-  const height = revision?.task === "object-detection" ? 298 : 194;
+  const audio = listens(revision?.task), connected = audio ? sound || plugged("sound") : image;
+  const height = revision?.task === "object-detection" ? 298 : revision?.task === sounds ? 220 : 194;
   const field = canvas(width, 36, p => {
     p.show(model, 0, 0, width, 36, { type: string({ hint: "Paste a Hugging Face link or owner/name" }), align: "start", size: 14, fill: "paper",
       onPress: { model: ({ value }) => nameOf(value) || value.trim(), revision: ({ value }) => nameOf(value) === model ? revision : null } });
@@ -68,11 +102,11 @@ export function face({ model, revision, image, words }: Given, last: Seen, absen
       if (offer?.alternative) button("Use " + offer.alternative, choose(offer.alternative));
       else if (error || offer?.retry) button("Try again", {});
     } else if (!model) {
-      line("Choose a picture model", 43, 17, "cable");
+      line("Choose a picture or sound model", 43, 17, "cable");
       line(web, 74, 13);
       button("Try MobileNet V4", choose("onnx-community/mobilenetv4s-webnn"));
     } else if (!pin || !files) line(progress?.stage ?? "Looking on Hugging Face", 78, 14, "hand");
-    else if (!revision || files.length || progress && !image) {
+    else if (!revision || files.length || progress && !connected) {
       line(tasks[task], 12, 17, "cable");
       line(`${pin.name.split("/")[0]}  ·  ${megabytes(pin.files).toFixed(1)} MB`, 40);
       line(licence(pin.license), 64, 13, /commercial/.test(licence(pin.license)) ? "hand" : "quiet");
@@ -80,22 +114,23 @@ export function face({ model, revision, image, words }: Given, last: Seen, absen
       if (progress) progressBar(p, width, height - 47, progress);
       else if (files.length && tooLarge(pin)) line("Too large for the graphics memory available.", 148, 13, "hand");
       else button(files.length ? `Download ${megabytes(files).toFixed(1)} MB${files.some(file => file.file.endsWith(".tgz")) ? " with runtime" : ""}` : "Use model", revision ? {} : { revision: () => { runOnPress(); return pin; } });
-    } else if (!image) {
+    } else if (!connected) {
       line(tasks[task], 48, 17, "cable");
-      line("Connect a picture", 84);
+      line(audio ? "Connect a sound" : "Connect a picture", 84);
       line(web, 151, 13);
     } else if (task === match && !words?.length) line("Type words separated by commas", 78);
     else if (result) p.show(result, 5, 5, width - 10, height - 10);
-    else if (!names || !scores) line("Looking at the picture", 78, 14, "hand");
+    else if (audio) {
+      const status = same && last.status || "Listening";
+      p.show(task === speech ? last.partial ? "Draft" : "Speech to text" : "Sound", 13, 6, 139, 24, { align: "start", size: 13, color: last.partial ? "hand" : "quiet" });
+      p.show(status, 152, 6, width - 165, 24, { align: "end", size: 13, color: /behind|Missed/.test(status) ? "hand" : "quiet" });
+      if (task === speech) return captions(p, same ? last : {});
+      if (!names?.length || !scores) line("Waiting for sound", 88);
+      else bars(p, task, names, scores);
+    } else if (!names || !scores) line("Looking at the picture", 78, 14, "hand");
     else if (task === "object-detection") boxes(p, last, height);
-    else names.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, 5).forEach((index, i) => {
-      const y = 6 + i * 36, score = scores[index], name = names[index];
-      p.show(task === match ? name : name.split(",")[0].replaceAll("_", " "), 13, y, width - 92, 23, { align: "start", color: "cable", size: 14 });
-      p.show((100 * score).toFixed(1) + "%", width - 76, y, 63, 23, { align: "end", color: "quiet", size: 13 });
-      p.rect(13, y + 25, width - 26, 4, { fill: "faint", radius: 2 });
-      if (score) p.rect(13, y + 25, (width - 26) * score, 4, { fill: "hand", radius: 2 });
-    });
-  }).ports({ input: "image" });
+    else bars(p, task, names, scores);
+  }).ports({ input: audio ? "sound" : "image" });
   const sockets = Object.keys(ports(revision?.task));
   const screen = sockets.reduce((box, output, i) => box.ports({ output, at: (i + 0.5) / sockets.length }), view);
   if (revision?.task !== match) return plate(field, screen);
@@ -110,8 +145,8 @@ export function face({ model, revision, image, words }: Given, last: Seen, absen
 
 export default node({
   name: "Hugging Face",
-  description: "Run a Hugging Face model on a picture to recognize objects, estimate depth, make a mask or enlarge it",
-  tags: ["machine learning", "zero shot", "clip", "words", "segment", "foreground", "mask", "depth", "super resolution", "upscale", "ai", "onnx", "image classification", "object detection", "bounding boxes", "huggingface", "labels", "recognition"],
+  description: "Run a Hugging Face model to transcribe speech, identify sounds or analyze a picture",
+  tags: ["speech to text", "whisper", "ctc", "subtitles", "audio classification", "machine learning", "zero shot", "clip", "words", "segment", "foreground", "mask", "depth", "super resolution", "upscale", "ai", "onnx", "image classification", "object detection", "bounding boxes", "huggingface", "labels", "recognition"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <rect x="2" y="2" width="14" height="14" rx="4"/><path d="M5 7l2-1m4 0 2 1M6 10q3 5 6 0"/>
   </svg>`,

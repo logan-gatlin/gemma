@@ -71,9 +71,10 @@
       "nodes": {
         "second": { "kind": "math", "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
         "product": { "kind": "math", "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-        "others": { "kind": "@gemma/basics#number-series", "settings": { "from": 1, "to": 2, "count": 2 } },
+        "signs": { "kind": "compare", "inputs": { "a": "product.result" } },
+        "others": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "signs.result" } },
         "first": { "kind": "@gemma/basics#item", "inputs": { "list": "product.result" } },
-        "rest": { "kind": "@gemma/basics#item", "inputs": { "list": "product.result", "index": "others.numbers" } },
+        "rest": { "kind": "@gemma/basics#item", "inputs": { "list": "product.result", "index": "others.soFar" } },
         "total": { "kind": "@gemma/basics#total", "settings": { "way": "Sum" }, "inputs": { "list": "rest.item" } },
         "sum": { "kind": "math", "settings": { "op": "Add" }, "inputs": { "a": "first.item", "b": "total.value" } }
       }
@@ -85,9 +86,10 @@
       "nodes": {
         "second-2": { "kind": "math", "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
         "product-2": { "kind": "math", "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second-2.result" } },
-        "others-2": { "kind": "@gemma/basics#number-series", "settings": { "from": 1, "to": 2, "count": 2 } },
+        "signs-2": { "kind": "compare", "inputs": { "a": "product-2.result" } },
+        "others-2": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "signs-2.result" } },
         "first-2": { "kind": "@gemma/basics#item", "inputs": { "list": "product-2.result" } },
-        "rest-2": { "kind": "@gemma/basics#item", "inputs": { "list": "product-2.result", "index": "others-2.numbers" } },
+        "rest-2": { "kind": "@gemma/basics#item", "inputs": { "list": "product-2.result", "index": "others-2.soFar" } },
         "total-2": { "kind": "@gemma/basics#total", "settings": { "way": "Sum" }, "inputs": { "list": "rest-2.item" } },
         "sum-2": { "kind": "math", "settings": { "op": "Add" }, "inputs": { "a": "first-2.item", "b": "total-2.value" } }
       }
@@ -99,9 +101,10 @@
       "nodes": {
         "second-3": { "kind": "math", "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
         "product-3": { "kind": "math", "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second-3.result" } },
-        "others-3": { "kind": "@gemma/basics#number-series", "settings": { "from": 1, "to": 2, "count": 2 } },
+        "signs-3": { "kind": "compare", "inputs": { "a": "product-3.result" } },
+        "others-3": { "kind": "@gemma/basics#total", "settings": { "way": "Count" }, "inputs": { "list": "signs-3.result" } },
         "first-3": { "kind": "@gemma/basics#item", "inputs": { "list": "product-3.result" } },
-        "rest-3": { "kind": "@gemma/basics#item", "inputs": { "list": "product-3.result", "index": "others-3.numbers" } },
+        "rest-3": { "kind": "@gemma/basics#item", "inputs": { "list": "product-3.result", "index": "others-3.soFar" } },
         "total-3": { "kind": "@gemma/basics#total", "settings": { "way": "Sum" }, "inputs": { "list": "rest-3.item" } },
         "sum-3": { "kind": "math", "settings": { "op": "Add" }, "inputs": { "a": "first-3.item", "b": "total-3.value" } }
       }

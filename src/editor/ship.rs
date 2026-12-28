@@ -2,13 +2,13 @@ use super::{
     Editor,
     disk::apart,
     files::Put,
-    parcel::{Parcel, Presentation, amount, presentation, stored},
+    parcel::{Packing, Parcel, Presentation, amount, presentation, stored},
     sources::Paths,
 };
 use crate::{export::name, keeping::Taken};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{Context, Window};
-use std::{collections::BTreeSet, io, sync::Arc};
+use std::{io, sync::Arc};
 
 fn said(error: io::Error) -> String {
     match error.kind() {
@@ -46,7 +46,7 @@ impl Editor {
     pub(super) fn send_parcel(
         &mut self,
         parcel: Arc<Parcel>,
-        left: BTreeSet<String>,
+        packing: Packing,
         put: Put,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -56,7 +56,7 @@ impl Editor {
         let made = apart(move || {
             let tell = |share| tell.unbounded_send(share).is_ok();
             let taken = Taken::agreed(put.stamp(&put.path));
-            parcel.write(&put.path, &taken, &left, tell)
+            parcel.write(&put.path, &taken, &packing, tell)
         });
         let task = cx.spawn(async move |this, cx| {
             while let Some(share) = news.next().await {

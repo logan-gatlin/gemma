@@ -227,6 +227,7 @@ pub(super) enum Art {
     Unplug,
     Find,
     Screen,
+    Machine(bool),
     Radio,
     Insert,
     Off,
@@ -810,6 +811,19 @@ impl Art {
                     ],
                 );
                 on.bar(RED, [36., 54. - high / 2., 28., 10.], 0.);
+            }
+            Self::Machine(lit) => {
+                on.bar(INK, [24., 62., 12., 12.], 0.);
+                on.bar(INK, [64., 62., 12., 12.], 0.);
+                on.bar(INK, [12., 22., 76., 44.], 6.);
+                for y in [33., 44., 55.] {
+                    on.bar(CREAM, [22., y - 2.5, 32. + 4. * h, 5.], 2.5);
+                }
+                if lit {
+                    on.disc(GREEN, (71., 44.), 8. + 2. * h);
+                } else {
+                    on.ring(CREAM, (71., 44.), (4.5, 8.), 0., 360.);
+                }
             }
             Self::Screen => {
                 on.bar(INK, [40., 60., 20., 14.], 0.);

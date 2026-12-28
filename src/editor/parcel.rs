@@ -1,4 +1,6 @@
 mod files;
+mod lent;
+pub(super) use lent::Portion;
 mod parts;
 
 use super::{
@@ -13,7 +15,7 @@ use crate::keeping::{Taken, around, put};
 use files::Files;
 use gemma::{Graph, LiveGraph, Load, Project};
 use gemma_shared::Real as _;
-use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
+use gemma_start::{CACHE, Cargo, Contents, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -186,6 +188,12 @@ impl Goods {
     }
 }
 
+#[derive(Clone, Default, PartialEq)]
+pub struct Packing {
+    pub left: BTreeSet<String>,
+    pub watch: bool,
+}
+
 pub struct Parcel {
     pub name: String,
     pub goods: Goods,
@@ -207,12 +215,23 @@ fn place(name: &str, file: &Path) -> String {
 }
 
 impl Parcel {
-    pub fn plan(
+    pub(super) fn plan(
+        file: &Path,
+        sources: &Sources,
+        library: &Library,
+        workspace: Workspace,
+        stored: Stored,
+    ) -> Result<Self, String> {
+        Self::pack(file, sources, library, workspace, stored, None)
+    }
+
+    pub(super) fn pack(
         file: &Path,
         sources: &Sources,
         library: &Library,
         mut workspace: Workspace,
         (mut inventory, loads): Stored,
+        portion: Option<&Portion>,
     ) -> Result<Self, String> {
         let name = title(file);
         let mut hold = Hold {
@@ -221,6 +240,10 @@ impl Parcel {
         };
         let mut files = Files::new(file, &sources.project);
         let fault = |error: io::Error| plain(error).to_string();
+        if let Some(portion) = portion {
+            files.whole = false;
+            portion.keep(&mut workspace, &mut hold).map_err(fault)?;
+        }
         for pick in &workspace.files {
             files.look(&mut workspace.graph, pick).map_err(fault)?;
         }
@@ -241,7 +264,12 @@ impl Parcel {
         let mut goods = files.load(&mut hold).map_err(fault)?;
         workspace.project = None;
         workspace.brought.clear();
-        let kinds = workspace.graph.nodes.iter().map(|node| &*node.kind);
+        let kinds = workspace
+            .graph
+            .nodes
+            .iter()
+            .filter(|node| portion.is_none_or(|part| part.nodes.contains(&node.id)))
+            .map(|node| &*node.kind);
         let kinds: BTreeSet<_> = kinds.collect();
         if let Some(gone) = kinds
             .iter()
@@ -260,10 +288,14 @@ impl Parcel {
                 hold.file(to, path.clone()).map_err(fault)?;
             }
         }
-        if !whole {
-            parts::own(&mut hold, sources, &kinds).map_err(fault)?;
+        if portion.is_some() {
+            parts::lend(&mut hold, sources, &kinds).map_err(fault)?;
+        } else {
+            if !whole {
+                parts::own(&mut hold, sources, &kinds).map_err(fault)?;
+            }
+            parts::load(&mut hold, sources, library, &kinds, whole, &inventory).map_err(fault)?;
         }
-        parts::load(&mut hold, sources, library, &kinds, whole, &inventory).map_err(fault)?;
         for part in inventory.kept {
             goods.include(part).map_err(fault)?;
         }
@@ -282,6 +314,12 @@ impl Parcel {
         })
     }
 
+    pub fn pieces(self) -> impl Iterator<Item = Piece> {
+        self.pieces
+            .into_iter()
+            .chain(self.goods.kept.into_iter().flat_map(|kept| kept.pieces))
+    }
+
     pub fn weight(&self, left: &BTreeSet<String>) -> u64 {
         let kept = self.goods.kept.iter().filter(|k| !left.contains(&k.inner));
         self.size + kept.map(|k| k.size).sum::<u64>()
@@ -296,7 +334,7 @@ impl Parcel {
         &self,
         to: &Path,
         taken: &Taken,
-        left: &BTreeSet<String>,
+        packing: &Packing,
         tell: impl Fn(f32) -> bool,
     ) -> io::Result<(u64, Option<String>)> {
         let mut fresh = blank(around(to))?;
@@ -307,7 +345,7 @@ impl Parcel {
         let mut pieces = self.pieces.clone();
         let mut cached = Vec::new();
         for kept in &self.goods.kept {
-            if !left.contains(&kept.inner) {
+            if !packing.left.contains(&kept.inner) {
                 pieces.extend_from_slice(&kept.pieces);
                 cached.push(kept.inner.clone());
             }
@@ -317,7 +355,10 @@ impl Parcel {
             names,
             made,
             &pieces,
-            &cached,
+            Contents {
+                watch: packing.watch,
+                cached,
+            },
             fresh.as_file_mut(),
             tell,
         )

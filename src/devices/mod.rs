@@ -7,6 +7,8 @@ mod serial;
 mod tests;
 mod udp;
 
+pub use udp::ways;
+
 use crate::bun::helper;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -624,7 +626,16 @@ pub fn choose_screen(
 
 impl Drop for Owner {
     fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Owner {
+    fn close(&self) {
         let mut state = self.shared.state();
+        if state.closed {
+            return;
+        }
         state.closed = true;
         if self.real {
             lights::listen(self.id, &self.shared, &mut state);
@@ -744,6 +755,10 @@ impl Devices {
         if state.playing && state.visit.replace(visit) != Some(visit) {
             lights::front(self.0.id);
         }
+    }
+
+    pub fn close(&self) {
+        self.0.close();
     }
 
     pub fn rest(&self) {

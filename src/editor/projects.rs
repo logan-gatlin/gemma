@@ -457,12 +457,12 @@ fn due() -> MutexGuard<'static, Option<Bar>> {
     DUE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn memory(file: &str) -> Option<PathBuf> {
+pub fn memory(file: &str) -> Option<PathBuf> {
     let folder = dirs::state_dir().or_else(dirs::data_local_dir)?;
     Some(folder.join("gemma").join(file))
 }
 
-fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
+pub fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
     let text = fs::read(list).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
@@ -530,7 +530,7 @@ fn follow(list: &Path, from: &Path, to: &Path) -> io::Result<()> {
     })
 }
 
-fn revise<T>(list: &Path, change: impl FnOnce(&mut T)) -> io::Result<()>
+pub fn revise<T>(list: &Path, change: impl FnOnce(&mut T)) -> io::Result<()>
 where
     T: Clone + Default + DeserializeOwned + PartialEq + Serialize,
 {

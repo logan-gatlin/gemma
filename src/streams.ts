@@ -37,6 +37,7 @@ function size(value: unknown): number {
   return total;
 }
 
+export const heard = (value: unknown) => size(value) > 0;
 export const plainSound = (value: unknown): value is Sound => isSound(value) && Object.keys(value).length === 2;
 const limit = 16 * 1024 * 1024;
 
@@ -61,7 +62,10 @@ export class Stream {
   }
 
   offer(value: unknown, clock?: Clock) {
-    if (!clock?.delta && plainSound(value)) return;
+    if (clock?.delta || !plainSound(value)) this.take(value);
+  }
+
+  take(value: unknown) {
     const bytes = size(value);
     if (!bytes) return;
     if (this.bytes + bytes > limit || this.queue.length >= 4096) return this.overflow();

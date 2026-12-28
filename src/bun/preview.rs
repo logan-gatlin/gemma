@@ -6,8 +6,11 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ops::Index,
     path::PathBuf,
-    sync::{Arc, LazyLock, Mutex, Weak},
-    thread::{self, ScopedJoinHandle},
+    sync::{
+        Arc, LazyLock, Mutex, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
     time::Duration,
 };
 
@@ -44,8 +47,33 @@ fn crowded<'a>(rows: &Rows, visible: impl Iterator<Item = &'a String>) -> bool {
     blocks.map(|block| block.len()).sum::<usize>() > HIDDEN
 }
 
+#[derive(Clone, PartialEq, Default)]
+pub struct PreviewView {
+    pub motion: bool,
+    pub windows: Value,
+    pub held: Option<String>,
+    pub popup: Value,
+    pub faces: Arc<Value>,
+}
+
+#[derive(Clone, Default)]
+pub struct PreviewTicket {
+    revision: u64,
+    again: Arc<[String]>,
+}
+
+struct Watching {
+    starts: u64,
+    resets: usize,
+    visible: Vec<String>,
+    picks: Vec<usize>,
+    view: PreviewView,
+    revision: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Samples {
+    watching: Option<Watching>,
     rows: Rows,
     flowing: Arc<HashSet<Endpoint>>,
     last: u64,
@@ -80,6 +108,7 @@ impl Drop for Offered {
 
 #[derive(Deserialize)]
 struct Report {
+    selected: Option<Vec<String>>,
     rows: Vec<(String, Box<RawValue>, Vec<u64>, bool)>,
     media: Vec<(u64, Box<RawValue>)>,
     blocks: Vec<(usize, bool)>,
@@ -93,6 +122,7 @@ struct Report {
 
 impl Samples {
     pub fn forget(&mut self, plan: &Plan, before: Option<&Plan>) {
+        self.watching = None;
         match before {
             Some(before) => plan.keep(&mut self.rows, before),
             None => self.lost = true,
@@ -100,15 +130,18 @@ impl Samples {
     }
 
     fn accept(&mut self, report: &mut Report, blocks: Vec<Vec<u8>>) {
-        let mut known: HashMap<_, _> = self
-            .rows
-            .values()
-            .flat_map(|row| {
-                row.media
-                    .iter()
-                    .map(|medium| (medium.number, medium.clone()))
-            })
-            .collect();
+        let mut known: HashMap<_, _> = if report.rows.iter().all(|row| row.2.is_empty()) {
+            HashMap::new()
+        } else {
+            self.rows
+                .values()
+                .flat_map(|row| {
+                    row.media
+                        .iter()
+                        .map(|medium| (medium.number, medium.clone()))
+                })
+                .collect()
+        };
         let mut blocks = blocks.into_iter().map(Arc::new);
         for ((number, data), (count, picture)) in
             report.media.drain(..).zip(report.blocks.drain(..))
@@ -173,18 +206,44 @@ impl Bun {
         layout: bool,
         whole: bool,
         asks: Asks,
+        request: Option<&(PreviewView, PreviewTicket)>,
     ) -> Result<Snapshot, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let revision = NEXT.fetch_add(1, Ordering::Relaxed);
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         let mut later = std::mem::take(&mut self.later);
         later.retain(|id| !fresh && self.samples.rows.contains_key(id));
-        let now: Vec<_> = visible.iter().filter(|id| !later.contains(*id)).collect();
-        self.request(&json!(["draw", now, self.picks, whole, asks]))?;
-        let offered = Offered {
+        let watching = self.samples.watching.take();
+        let follow = request.filter(|_| !layout && !whole && later.is_empty() && inspect.is_none());
+        let prior = follow
+            .zip(watching.as_ref())
+            .filter(|((view, ticket), old)| {
+                !fresh
+                    && asks.is_empty()
+                    && old.revision == ticket.revision
+                    && old.starts == self.starts
+                    && old.resets == self.resets
+                    && &old.view == view
+                    && old.picks == self.picks
+                    && old.visible == visible
+            })
+            .map(|((_, ticket), _)| ticket);
+        let repeat = prior.is_some();
+        let again = prior.map(|ticket| ticket.again.as_ref());
+        let now = (!repeat).then(|| {
+            visible
+                .iter()
+                .filter(|id| !later.contains(*id))
+                .collect::<Vec<_>>()
+        });
+        let starts = self.starts;
+        self.request(&json!(["draw", now, self.picks, whole, asks, again]))?;
+        let mut offered = Offered {
             first: self.samples.next + 1,
-            count: now.len() as u64,
+            count: 0,
             actions: self.samples.actions.clone(),
         };
-        self.samples.next += offered.count;
+        self.samples.next += visible.len() as u64;
         let released = {
             let mut actions = offered.actions.lock().unwrap();
             let mut released = std::mem::take(&mut actions.released);
@@ -201,9 +260,13 @@ impl Bun {
         let response = self.request(&json!(["snapshot", {
             "channels": channels,
             "first": offered.first, "released": released,
-            "visible": visible, "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
+            "visible": (!repeat).then_some(visible), "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last, "whole": whole,
         }]))?;
+        if repeat && self.starts != starts {
+            self.channels = channels;
+            return self.snapshot(visible, inspect, layout, whole, asks, request);
+        }
         let (mut report, blocks): (Report, _) = decode(response)?;
         if report.blocks.iter().map(|(count, _)| count).sum::<usize>() != blocks.len() {
             return Err("Incomplete media in the display snapshot".into());
@@ -211,14 +274,36 @@ impl Bun {
         if fresh {
             self.samples.rows.clear();
         }
+        let parent = report
+            .selected
+            .as_ref()
+            .and(prior)
+            .map(|ticket| ticket.revision);
+        let selected = report.selected.take();
+        let ids = selected.as_deref().unwrap_or(visible);
+        offered.count = now.as_ref().map_or(ids.len(), Vec::len) as u64;
         self.samples.accept(&mut report, blocks);
-        let rows = visible
+        let rows = ids
             .iter()
             .map(|id| Some((id.clone(), self.samples.rows.get(id)?.clone())))
             .collect::<Option<_>>()
             .ok_or("Incomplete display snapshot")?;
-        self.samples.lost = crowded(&self.samples.rows, visible.iter());
+        self.samples.lost = parent.is_none() && crowded(&self.samples.rows, visible.iter());
+        if let Some((view, _)) = follow {
+            let mut next = watching.filter(|_| repeat).unwrap_or_else(|| Watching {
+                starts: self.starts,
+                resets: self.resets,
+                visible: visible.to_vec(),
+                picks: self.picks.clone(),
+                view: view.clone(),
+                revision,
+            });
+            next.revision = revision;
+            self.samples.watching = Some(next);
+        }
         Ok(Snapshot {
+            revision,
+            parent,
             root: self.root.clone(),
             scripts: self.scripts.clone(),
             budget: self.budget,
@@ -240,6 +325,8 @@ impl Bun {
 }
 
 pub(crate) struct Snapshot {
+    revision: u64,
+    parent: Option<u64>,
     root: PathBuf,
     scripts: Arc<Scripts>,
     budget: Option<Duration>,
@@ -259,13 +346,27 @@ impl Snapshot {
         let presenter = Presenter::default();
         let look = presenter.look(&self, true, None);
         let mut easel = Easel::default();
-        let share: Vec<_> = self.rows.iter().collect();
-        let old = easel.show(0, &look, &share)?;
+        let shares = self.distribute(1, |_| 0);
+        let old = easel.show(0, &look, &shares[0])?;
         let drawing = easel.runtime.clone().unwrap();
         let mut bun = drawing.lock().unwrap();
         bun.install_ui(source)?;
-        let new = easel.paint(0, &look, &share, &mut bun)?;
+        let new = easel.paint(0, &look, &shares[0], &mut bun)?;
         Ok((self.frame(vec![old])?, self.frame(vec![new])?))
+    }
+
+    fn distribute(&self, count: usize, seat: impl Fn(&str) -> usize) -> Vec<Share<'_>> {
+        let mut shares = vec![Share::default(); count];
+        let mut ticket = self.offered.first;
+        for row in &self.rows {
+            let share = &mut shares[seat(&row.0)];
+            share.rows.push(row);
+            if !self.later.contains(&row.0) {
+                share.tickets.push(ticket);
+                ticket += 1;
+            }
+        }
+        shares
     }
 
     fn frame(&self, mut sheets: Vec<Sheet>) -> Result<PreviewFrame, String> {
@@ -275,6 +376,7 @@ impl Snapshot {
         }
         let any = |part: fn(&Sheet) -> bool| sheets.iter().any(part);
         let late = displays.len() < self.rows.len() || any(|sheet| sheet.waits);
+        let late = self.report.late || late;
         Ok(PreviewFrame {
             flowing: self.flowing.clone(),
             displays,
@@ -282,7 +384,7 @@ impl Snapshot {
             sample: self.report.sample.clone(),
             errors: self.report.errors.clone(),
             animate: any(|sheet| sheet.animate),
-            late: self.report.late || late,
+            late,
             transitioning: any(|sheet| sheet.transitioning),
             settling: any(|sheet| sheet.settling),
             shows_clock: any(|sheet| sheet.shows_clock),
@@ -297,6 +399,14 @@ impl Snapshot {
                 .flat_map(|sheet| sheet.asks.drain(..))
                 .collect(),
             basis: Basis {
+                revision: self.revision,
+                parent: self.parent,
+                again: (!late).then(|| {
+                    sheets
+                        .iter_mut()
+                        .flat_map(|sheet| sheet.again.drain(..))
+                        .collect()
+                }),
                 origin: Some(Arc::new(Origin {
                     root: self.root.clone(),
                     scripts: self.scripts.clone(),
@@ -368,6 +478,9 @@ pub struct PreviewFrame {
 
 #[derive(Clone, Default)]
 pub struct Basis {
+    again: Option<Arc<[String]>>,
+    revision: u64,
+    parent: Option<u64>,
     origin: Option<Arc<Origin>>,
     rows: Rows,
 }
@@ -384,17 +497,45 @@ struct Origin {
 }
 
 impl Basis {
-    pub fn update(&mut self, newer: Self) {
+    pub fn ticket(&self) -> PreviewTicket {
+        self.again
+            .as_ref()
+            .map_or_else(PreviewTicket::default, |again| PreviewTicket {
+                revision: self.revision,
+                again: again.clone(),
+            })
+    }
+
+    pub fn defer(&mut self) {
+        self.again = None;
+    }
+
+    pub fn accepts(&self, newer: &Self) -> bool {
+        newer.origin.is_none()
+            || newer.revision > self.revision
+                && newer
+                    .parent
+                    .is_none_or(|parent| self.again.is_some() && parent == self.revision)
+    }
+
+    pub fn update(&mut self, newer: Self) -> bool {
+        if !self.accepts(&newer) {
+            self.defer();
+            return false;
+        }
         if let Some(origin) = newer.origin {
             if let Some(before) = &self.origin {
                 origin.plan.keep(&mut self.rows, &before.plan);
             }
-            if crowded(&self.rows, newer.rows.keys()) {
+            if newer.parent.is_none() && crowded(&self.rows, newer.rows.keys()) {
                 self.rows.clear();
             }
             self.rows.extend(newer.rows);
             self.origin = Some(origin);
+            self.revision = newer.revision;
+            self.again = newer.again;
         }
+        true
     }
 
     pub fn only(&self, id: &str) -> Option<Self> {
@@ -402,12 +543,15 @@ impl Basis {
         Some(Self {
             origin: self.origin.clone(),
             rows: HashMap::from([(id.to_owned(), row)]),
+            ..Self::default()
         })
     }
 
     fn snapshot(self) -> Option<Snapshot> {
         let origin = self.origin?;
         Some(Snapshot {
+            revision: self.revision,
+            parent: None,
             root: origin.root.clone(),
             scripts: origin.scripts.clone(),
             budget: origin.budget,
@@ -420,6 +564,7 @@ impl Basis {
             rows: self.rows.into_iter().collect(),
             offered: Offered::default(),
             report: Report {
+                selected: None,
                 rows: vec![],
                 media: vec![],
                 blocks: vec![],
@@ -453,7 +598,7 @@ type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
 #[derive(Serialize)]
 struct Paint<'a> {
     lane: [usize; 2],
-    tickets: Vec<u64>,
+    tickets: &'a [u64],
     fresh: bool,
     whole: bool,
     clock: &'a RawValue,
@@ -475,6 +620,7 @@ struct Paint<'a> {
 
 #[derive(Deserialize)]
 struct Painted {
+    again: Vec<String>,
     hands: Vec<(String, u64, f64)>,
     recovered: Vec<String>,
     displays: HashMap<String, Arc<RawValue>>,
@@ -527,10 +673,11 @@ struct Look<'a> {
     faces: &'a Value,
     whole: bool,
     ahead: Option<&'a Ahead>,
-    tickets: HashMap<&'a str, u64>,
 }
 
+#[derive(Default)]
 struct Sheet {
+    again: Vec<String>,
     displays: BTreeMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
@@ -543,7 +690,11 @@ struct Sheet {
     shows_clock: bool,
 }
 
-type Share<'a> = Vec<&'a (String, Arc<Row>)>;
+#[derive(Clone, Default)]
+struct Share<'a> {
+    rows: Vec<&'a (String, Arc<Row>)>,
+    tickets: Vec<u64>,
+}
 
 impl Presenter {
     pub fn steer(&mut self, basis: Basis, ahead: &Ahead) -> Result<PreviewFrame, String> {
@@ -569,8 +720,6 @@ impl Presenter {
         whole: bool,
         ahead: Option<&'a Ahead>,
     ) -> Look<'a> {
-        let rows = snapshot.rows.iter().map(|(id, _)| id);
-        let now = rows.filter(|id| !snapshot.later.contains(*id));
         Look {
             snapshot,
             motion: self.motion,
@@ -580,16 +729,21 @@ impl Presenter {
             faces: &self.faces,
             whole,
             ahead,
-            tickets: now
-                .map(String::as_str)
-                .zip(snapshot.offered.first..)
-                .collect(),
         }
     }
 
     fn seat<'a>(&mut self, snapshot: &'a Snapshot) -> Vec<Share<'a>> {
         if let Some(before) = self.plan.replace(snapshot.plan.clone()) {
             snapshot.plan.keep(&mut self.seats, &before);
+        }
+        if snapshot.parent.is_some()
+            && snapshot.rows.iter().all(|(id, _)| {
+                self.seats
+                    .get(id)
+                    .is_some_and(|seat| *seat < self.easels.len())
+            })
+        {
+            return snapshot.distribute(self.easels.len(), |id| self.seats[id]);
         }
         let mut taken = vec![0; *OPEN];
         for seat in self.seats.values() {
@@ -604,11 +758,7 @@ impl Presenter {
             });
         }
         let last = self.seats.values().max().copied();
-        let mut shares = vec![Share::new(); last.unwrap_or(0) + 1];
-        for row in &snapshot.rows {
-            shares[self.seats[&row.0]].push(row);
-        }
-        shares
+        snapshot.distribute(last.unwrap_or(0) + 1, |id| self.seats[id])
     }
 
     fn show(
@@ -622,26 +772,35 @@ impl Presenter {
             return snapshot.frame(vec![]);
         }
         let shares = if alone {
-            vec![snapshot.rows.iter().collect()]
+            snapshot.distribute(1, |_| 0)
         } else {
             self.seat(snapshot)
         };
         self.easels.resize_with(shares.len(), Easel::default);
         let mut easels = std::mem::take(&mut self.easels);
         let look = self.look(snapshot, whole, ahead);
-        let sheets = thread::scope(|scope| {
-            let mut work = easels.iter_mut().zip(&shares).enumerate();
-            let first = work.next();
+        let mut sheets: Vec<_> = shares.iter().map(|_| None).collect();
+        thread::scope(|scope| {
             let look = &look;
-            let others: Vec<ScopedJoinHandle<_>> = work
-                .map(|(lane, (easel, share))| scope.spawn(move || easel.show(lane, look, share)))
-                .collect();
-            let first = first.map(|(lane, (easel, share))| easel.show(lane, look, share));
-            let others = others.into_iter().map(|other| other.join().unwrap());
-            first.into_iter().chain(others).collect::<Vec<_>>()
+            let lanes = easels.iter_mut().zip(&shares).zip(&mut sheets);
+            let mut work = lanes
+                .enumerate()
+                .filter(|(_, ((_, share), _))| snapshot.parent.is_none() || !share.rows.is_empty());
+            let first = work.next();
+            for (lane, ((easel, share), sheet)) in work {
+                scope.spawn(move || *sheet = Some(easel.show(lane, look, share)));
+            }
+            if let Some((lane, ((easel, share), sheet))) = first {
+                *sheet = Some(easel.show(lane, look, share));
+            }
         });
         self.easels = easels;
-        snapshot.frame(sheets.into_iter().collect::<Result<_, _>>()?)
+        snapshot.frame(
+            sheets
+                .into_iter()
+                .map(|sheet| sheet.unwrap_or_else(|| Ok(Sheet::default())))
+                .collect::<Result<_, _>>()?,
+        )
     }
 }
 
@@ -761,16 +920,26 @@ impl Easel {
             ahead,
             ..
         } = *look;
-        let crowded = |shown: &Shown| crowded(&shown.rows, share.iter().map(|(id, _)| id));
+        let Share {
+            rows: share,
+            tickets,
+        } = share;
+        let crowded = |shown: &Shown| {
+            snapshot.parent.is_none() && crowded(&shown.rows, share.iter().map(|(id, _)| id))
+        };
         let previous = self.shown.take().filter(|shown| !whole && !crowded(shown));
         let fresh = previous.is_none();
         let mut shown = previous.unwrap_or_default();
-        let held: HashSet<_> = shown
-            .rows
-            .values()
-            .flat_map(|row| &row.media)
-            .map(|medium| medium.number)
-            .collect();
+        let held: HashSet<_> = if share.iter().all(|(_, row)| row.media.is_empty()) {
+            HashSet::new()
+        } else {
+            shown
+                .rows
+                .values()
+                .flat_map(|row| &row.media)
+                .map(|medium| medium.number)
+                .collect()
+        };
         let waits = |(id, _): &&(String, _)| snapshot.later.contains(id);
         let now = share.iter().copied().filter(|row| !waits(row));
         let later = share.iter().copied().filter(waits);
@@ -797,10 +966,7 @@ impl Easel {
         };
         let mut paint = Paint {
             lane: [lane, EASELS],
-            tickets: now
-                .clone()
-                .map(|(id, _)| look.tickets[id.as_str()])
-                .collect(),
+            tickets,
             fresh,
             whole,
             clock: &report.clock,
@@ -823,7 +989,7 @@ impl Easel {
         };
         let (mut animate, mut transitioning, mut settling) = (false, false, false);
         let (mut asks, mut waits) = (Vec::new(), false);
-        let shows_clock = loop {
+        let (shows_clock, again) = loop {
             let mut blocks: Vec<&[u8]> = Vec::new();
             for (medium, lent) in wanted {
                 let first = lent.then_some(blocks.len());
@@ -891,7 +1057,7 @@ impl Easel {
                 }
             }
             if painted.missing.is_empty() {
-                break painted.awake;
+                break (painted.awake, painted.again);
             }
             let missing = painted.missing.iter();
             wanted = missing
@@ -911,6 +1077,7 @@ impl Easel {
             .iter()
             .filter_map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())));
         let sheet = Sheet {
+            again,
             displays: displays.collect(),
             parts: shown.parts.clone(),
             prints: shown.prints.clone(),

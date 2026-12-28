@@ -11,6 +11,7 @@ import { folder, make, megabytes, turn, unpack, type Part, type Report, type Sou
 type Values = Float32Array | Uint16Array;
 export interface Session {
   readonly inputMetadata: readonly { readonly name: string; readonly shape: readonly number[]; readonly type: number }[];
+  readonly outputMetadata: readonly { readonly name: string }[];
   loadModel(file: string, options: object): void;
   loadModel(bytes: ArrayBufferLike, from: number, length: number, options: object): void;
   run(given: Table<Tensor<Values | BigInt64Array>>, wanted: Table<null>, options: object): Table<Tensor>;

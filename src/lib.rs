@@ -23,8 +23,8 @@ pub mod words;
 #[cfg(not(target_family = "wasm"))]
 pub use bun::script;
 pub use bun::{
-    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, helper,
-    program, rehearse, stay,
+    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView,
+    Starved, bun_command, helper, program, rehearse, stay,
 };
 
 pub fn left() {
@@ -35,7 +35,7 @@ pub fn left() {
 pub use graph::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Freight, Graph, GraphError,
     Item, Items, LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings,
-    Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
+    Share, Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
 };
 pub use runtime::{
     Aimed, AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds,

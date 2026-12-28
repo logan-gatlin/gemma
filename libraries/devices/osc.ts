@@ -25,13 +25,17 @@ export default node({
   execute({ address, port: given }, last) {
     const port = portOf(given), arrived: unknown[] = [];
     if (address === null || port === null || !isPort(port)) return { value: null, arrived, error: port !== null && !isPort(port) ? noPort : null };
-    const previous = last.address === address && last.port === given ? last.pulse ? false : last.value : null;
-    let pulse = false;
+    const same = last.address === address && last.port === given, events: unknown[] = [];
+    let value = same ? last.value : null, pulse = same && last.pulse;
     for (const packet of read(`udp:${port}`) ?? []) unpack(packet, slashed(address), (parts, tapped) => {
+      const next = parts.length === 1 ? parts[0] : parts;
+      if (value === true && next === true && (pulse || tapped)) events.push(false);
+      value = next;
       pulse = tapped;
-      arrived.push(parts.length === 1 ? parts[0] : parts);
+      arrived.push(value);
+      events.push(value);
     });
-    return { value: latest(arrived, previous), arrived, pulse, error: null };
+    return { value: latest(events, pulse ? false : value), arrived, pulse: !!events.length && pulse, error: null };
   },
   display(given, { value }) {
     const port = portOf(given.port);

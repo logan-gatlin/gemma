@@ -67,6 +67,7 @@ pub struct Link {
     pub menu: Mutex<Menu>,
     pub closed: AtomicBool,
     pub uncovered: AtomicBool,
+    pub painted: AtomicBool,
 }
 
 pub fn start(
@@ -273,6 +274,9 @@ fn run(
         queue.submit([encoder.finish()]);
         window.pre_present_notify();
         queue.present(frame);
+        if picture.is_some() {
+            link.painted.store(true, Relaxed);
+        }
         if let Some(pages) = &pages {
             pages.ask();
         }
