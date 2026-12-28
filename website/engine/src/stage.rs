@@ -1,6 +1,6 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
-    LiveGraph, Presenter, Shape, editor,
+    LiveGraph, Numbered, Presenter, Shape, editor,
     editor::{Held, Parts},
     words, wrapped,
 };
@@ -8,7 +8,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     path::Path,
     sync::Arc,
     time::Duration,
@@ -20,9 +20,10 @@ struct Stage {
     specs: Interfaces,
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
+    kept: Vec<Arc<RawValue>>,
     sent: HashSet<u32>,
     parts: Parts,
-    prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
+    prints: Numbered<Arc<Vec<u8>>>,
 }
 
 #[derive(Default)]
@@ -93,18 +94,25 @@ impl Stage {
         Ok(json!({"interfaces": self.specs, "wrong": wrong, "signs": signs}))
     }
 
-    fn frame(&mut self, ids: &[String], whole: bool) -> Answer {
+    fn frame(&mut self, ids: &[String], whole: bool, held: Option<&[String]>) -> Answer {
+        if let Some(held) = held {
+            let faces = held.iter().filter_map(|name| self.live.face_of(name));
+            self.kept = faces.collect();
+        }
         if whole {
-            self.shown.clear();
+            self.kept
+                .extend(std::mem::take(&mut self.shown).into_values());
             self.sent.clear();
-            self.prints = Arc::default();
+            self.prints = Numbered::default();
         }
         let draw = self.live.prepare_frame(ids, None, false);
         let frame = draw(&mut self.presenter).map_err(said)?;
         let shown = &mut self.shown;
         let fresh = frame.displays.into_iter().filter(|(id, display)| {
             let old = shown.insert(id.clone(), display.clone());
-            old.is_none_or(|old| !Arc::ptr_eq(&old, display))
+            let same = old.as_ref().is_some_and(|old| Arc::ptr_eq(old, display));
+            self.kept.extend(old);
+            !same
         });
         let fresh: BTreeMap<_, _> = fresh.collect();
         let parts = frame
@@ -112,12 +120,12 @@ impl Stage {
             .iter()
             .filter_map(|(&id, part)| self.sent.insert(id).then_some((id, Some(part))));
         let mut parts: BTreeMap<_, _> = parts.collect();
-        for id in self.sent.extract_if(|id| !frame.parts.contains_key(id)) {
+        for id in self.sent.extract_if(|id| frame.parts.get(id).is_none()) {
             parts.insert(id, None);
         }
-        let prints = frame.prints.keys();
-        let prints = prints.filter(|print| !self.prints.contains_key(print));
-        let prints: Vec<_> = prints.copied().collect();
+        let prints = frame.prints.iter().map(|(&print, _)| print);
+        let prints = prints.filter(|print| self.prints.get(print).is_none());
+        let prints: Vec<_> = prints.collect();
         let answer = json!({
             "displays": fresh, "parts": parts, "prints": prints, "errors": frame.errors,
             "flowing": frame.flowing.iter().map(|end| (&end.node, &end.port)).collect::<Vec<_>>(),
@@ -160,9 +168,10 @@ impl Page {
             specs: Interfaces::default(),
             presenter: Presenter::default(),
             shown: BTreeMap::new(),
+            kept: Vec::new(),
             sent: HashSet::new(),
             parts: Parts::default(),
-            prints: Arc::default(),
+            prints: Numbered::default(),
         };
         self.opened += 1;
         self.stages.insert(self.opened, stage);
@@ -222,7 +231,8 @@ impl Page {
             "frame" => {
                 let ids: Vec<_> = read(given, 2)?;
                 let whole = read::<Option<bool>>(given, 3)?.unwrap_or(false);
-                self.stage(given)?.frame(&ids, whole)
+                let held: Option<Vec<_>> = read(given, 4)?;
+                self.stage(given)?.frame(&ids, whole, held.as_deref())
             }
             "act" => {
                 let (node, name): (String, String) = (read(given, 2)?, read(given, 3)?);

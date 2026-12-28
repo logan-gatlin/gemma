@@ -1,13 +1,13 @@
 use super::{
     cables::strung,
     marks::{Pose, Sheet},
-    print::{self, Print},
+    print::Print,
     *,
 };
 use crate::editor::{
     catalog::Kinds, ports::Berth, project_preview::Feeds, stash::Cast, workspace::Workspace,
 };
-use gpui::{App, ContentMask, Entity};
+use gpui::{App, ContentMask, Entity, StyleRefinement};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
@@ -135,28 +135,43 @@ struct Making {
 #[derive(Default)]
 struct Sketches {
     making: Option<Making>,
-    drawn: HashMap<u64, (Weak<Plan>, Rc<Sketch>)>,
+    drawn: HashMap<u64, Drawn>,
+}
+
+struct Drawn {
+    plan: Weak<Plan>,
+    sketch: Rc<Sketch>,
+    hung: Entity<Hung>,
+}
+
+struct Hung(Rc<Sketch>);
+
+impl Render for Hung {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sketch = self.0.clone();
+        let paint = move |bounds, _, window: &mut Window, cx: &mut App| {
+            sketch.paint(bounds, window, cx);
+        };
+        canvas(|_, _, _| (), paint).size_full()
+    }
 }
 
 thread_local! {
     static SKETCHES: RefCell<Sketches> = RefCell::default();
 }
 
-pub(super) fn drawn(plan: &Plan) -> Option<Rc<Sketch>> {
-    let own = |all: &Sketches| Some(all.drawn.get(&plan.mark)?.1.clone());
-    SKETCHES.with_borrow(own)
+fn known<T>(plan: &Plan, part: impl FnOnce(&Drawn) -> T) -> Option<T> {
+    SKETCHES.with_borrow(|all| all.drawn.get(&plan.mark).map(part))
 }
 
-pub(super) fn show(plan: &Arc<Plan>) -> gpui::Canvas<()> {
-    let plan = plan.clone();
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, cx| {
-            if let Some(sketch) = drawn(&plan) {
-                sketch.paint(bounds, window, cx);
-            }
-        },
-    )
+pub(super) fn drawn(plan: &Plan) -> Option<Rc<Sketch>> {
+    known(plan, |drawn| drawn.sketch.clone())
+}
+
+pub(super) fn show(plan: &Plan) -> Div {
+    let whole = StyleRefinement::default().size_full();
+    let hung = known(plan, |drawn| drawn.hung.clone());
+    div().children(hung.map(|hung| hung.cached(whole)))
 }
 
 pub(in crate::editor) fn wanted() -> bool {
@@ -177,12 +192,17 @@ pub(in crate::editor) fn draw_some(home: &Entity<Editor>, window: &mut Window, c
         };
         let made =
             window.with_text_style(Some(text.clone()), |window| making.go_on(home, window, cx));
+        let made = made.map(|sketch| {
+            let sketch = Rc::new(sketch);
+            let hung = cx.new(|_| Hung(sketch.clone()));
+            (sketch, hung)
+        });
         SKETCHES.with_borrow_mut(|all| match made {
             None => all.making = Some(making),
-            Some(sketch) => {
-                all.drawn.retain(|_, (plan, _)| plan.strong_count() > 0);
-                all.drawn
-                    .insert(making.mark, (making.plan, Rc::new(sketch)));
+            Some((sketch, hung)) => {
+                all.drawn.retain(|_, drawn| drawn.plan.strong_count() > 0);
+                let plan = making.plan;
+                all.drawn.insert(making.mark, Drawn { plan, sketch, hung });
             }
         });
     }
@@ -311,7 +331,7 @@ impl Making {
                 Some(cards::place(card??, part))
             })
         };
-        let print = print::plainly(|| print(Cut::Whole)).or_else(|| print(Cut::Case));
+        let print = print(Cut::Whole).or_else(|| print(Cut::Case));
         let corner = self.frame.map_or(Pos::default(), |frame| frame.origin);
         if let Some(print) = print {
             self.prints.push((Rc::new(print), bounds.origin - corner));

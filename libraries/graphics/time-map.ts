@@ -140,10 +140,13 @@ export default node({
 });
 
 function lines(seen: Glance, place: (at: Vector2, age: number) => Vector2) {
-  const tones = pixelsAs(seen, "r8"), level = (x: number, y: number) => tones[min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width))] / 255;
-  const line = (spot: (t: number) => Vector2) => gp.trail(Array.from({ length: 33 }, (_, i) => {
-    const at = spot(i / 32);
-    return place(at, level(...at));
-  }));
-  return [...Array.from({ length: 9 }, (_, i) => line(t => [i / 8, t])), ...Array.from({ length: 6 }, (_, i) => line(t => [t, i / 5]))].join("");
+  const { width, height, data } = seen, wide = data.length / (width * height), along = Array.from({ length: 33 }, (_, i) => i / 32);
+  const spots = [...Array.from({ length: 9 }, (_, i) => along.map((t): Vector2 => [i / 8, t])), ...Array.from({ length: 6 }, (_, i) => along.map((t): Vector2 => [t, i / 5]))].flat();
+  const few: Glance["data"] = Reflect.construct(data.constructor, [wide * spots.length]);
+  spots.forEach(([x, y], i) => {
+    const at = min(height - 1, floor(y * height)) * width + min(width - 1, floor(x * width));
+    for (let k = 0; k < wide; k++) few[wide * i + k] = data[wide * at + k];
+  });
+  const tones = pixelsAs({ width: spots.length, height: 1, data: few }, "r8"), points = spots.map((at, i) => place(at, tones[i] / 255));
+  return Array.from({ length: spots.length / along.length }, (_, i) => gp.trail(points.slice(along.length * i, along.length * (i + 1)))).join("");
 }

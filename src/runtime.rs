@@ -1218,6 +1218,10 @@ impl LiveGraph {
         decode(cap.map_err(Error::Runtime)?)
     }
 
+    pub fn face_of(&self, name: &str) -> Option<Arc<serde_json::value::RawValue>> {
+        self.engine.runtime.offered(name)?.0
+    }
+
     pub fn ui_action(
         &mut self,
         id: &str,
@@ -1225,7 +1229,8 @@ impl LiveGraph {
         event: &serde_json::Value,
     ) -> Result<Deed, Error> {
         let offered = self.engine.runtime.offered(name);
-        let request = json!(["uiAction", id, name, event, offered]);
+        let facts = offered.map(|(_, facts)| facts);
+        let request = json!(["uiAction", id, name, event, facts]);
         decode(self.engine.request(request).map_err(Error::Execution)?)
     }
 

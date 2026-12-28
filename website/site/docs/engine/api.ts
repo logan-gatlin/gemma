@@ -61,11 +61,11 @@ export interface Commands extends Shared, Drawing {
   live: Shared["advance"]; step: Shared["advance"];
   close(stage: number): null;
   windows(stage: number, given: Windows): null;
-  frame(stage: number, ids: string[], whole: boolean): Omit<Frame, "prints"> & { prints: number[] };
+  frame(stage: number, ids: string[], whole: boolean, held?: string[]): Omit<Frame, "prints"> & { prints: number[] };
 }
 export interface Calls extends Shared {
   open(kinds: string[], files: Files, graph: Graph): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;
-  play(stage: number, time: number, ids: string[], titles: Files, options?: { limit?: number; mode?: Mode; whole?: boolean; patience?: number }): Promise<Played>;
+  play(stage: number, time: number, ids: string[], titles: Files, options?: { limit?: number; mode?: Mode; whole?: boolean; patience?: number; held?: string[] }): Promise<Played>;
   turn(stage: number, control: string, value: unknown): void;
   check(stage: number, id: string, key: string, text: string): Promise<true | Refusal>;
   windows(stage: number, told: Windows, sizes: Record<string, Size>): void;

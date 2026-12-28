@@ -10,7 +10,7 @@ use super::view::Leaf;
 use super::worker::EDIT_ACTION;
 use super::*;
 use super::{
-    display::{Display, Language, Paper},
+    display::{Display, Language, Paper, Source},
     surface::Primitive,
 };
 use gpui::{ClipboardItem, KeyDownEvent};
@@ -73,6 +73,7 @@ pub struct Field {
     unit: Option<String>,
     near: Box<Near>,
     action: Option<String>,
+    source: Source,
 }
 
 impl PartialEq for Field {
@@ -102,6 +103,7 @@ impl Field {
             unit: None,
             near: Box::default(),
             action: None,
+            source: None,
         }
     }
 
@@ -117,7 +119,7 @@ impl Field {
         rules.is_some_and(|rules| rules["words"] != true)
     }
 
-    pub fn placed(node: &str, edit: &surface::Edit) -> Self {
+    pub fn placed(node: &str, edit: &surface::Edit, source: &Source) -> Self {
         let target = Target::new(node, &edit.binding);
         let near = Near {
             below: edit.below.clone(),
@@ -128,6 +130,7 @@ impl Field {
             unit: edit.unit.clone(),
             near: near.into(),
             action: edit.action.clone(),
+            source: source.clone(),
             ..Self::new(target, edit.path.clone(), edit.rules.clone())
         }
     }
@@ -221,6 +224,7 @@ fn decimal_point(text: &str) -> Cow<'_, str> {
 
 pub struct Entry {
     pub target: Input,
+    pub(super) begun: bool,
     pub(super) start: Option<Field>,
     pub ahead: bool,
     pub(super) seeks: bool,
@@ -236,7 +240,7 @@ pub struct Entry {
 pub(super) struct Turns {
     wheel: f32,
     pointed: Option<(Pixels, i32)>,
-    before: Option<(String, u64)>,
+    before: Option<(Field, String, u64)>,
 }
 
 pub(super) struct Sweep {
@@ -339,6 +343,7 @@ impl Entry {
         Self {
             leaf: leaf.map(|leaf| Rc::new(RefCell::new(leaf))),
             target,
+            begun: false,
             start: None,
             ahead: false,
             seeks: false,
@@ -521,9 +526,17 @@ impl Entry {
         (!self.ahead && text.contains(['\n', '\t'])).then(|| text.to_owned())
     }
 
-    fn meet(&mut self, field: Field, text: String) {
+    pub(super) fn meet(&mut self, field: Field, text: String) {
         let start = self.start.take();
         let start = start.filter(|start| start.row() == field.row());
+        if let Input::Field(held) = &mut self.target
+            && held.action.is_some()
+            && self.begun
+        {
+            held.near = field.near;
+            self.start = start;
+            return;
+        }
         let target = Input::Field(field);
         if self.buffer.revision == 0 && self.buffer.text != text.as_str() {
             *self = Self::new(target, text);
@@ -648,6 +661,7 @@ pub enum Gesture {
     },
     Hand {
         target: Target,
+        source: Source,
         press: Option<MouseButton>,
         grip: Grip,
     },
@@ -708,7 +722,7 @@ impl Worker {
         gesture["path"] = json!(field.path);
         gesture["rules"] = json!(field.rules);
         let action = field.action.as_deref().unwrap_or(EDIT_ACTION);
-        self.action(&field.target.node, action, gesture)
+        self.act(&field.target.node, action, gesture, &field.source)
     }
 
     pub(super) fn hand_over(&mut self, field: &Field, gesture: &str, text: &str) {
@@ -764,13 +778,18 @@ impl Editor {
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos, shift: bool) {
         match &mut drag.gesture {
             Gesture::Draw { field, draw, text } if draw.clicks() => {
-                let field = Input::Field(field.clone());
-                self.controls.entry = Some(Entry::new(field, std::mem::take(text)));
+                let (field, text) = (field.clone(), std::mem::take(text));
+                self.controls.entry = Some(self.entry_of(field, text));
             }
-            Gesture::Hand { target, grip, .. } => {
+            Gesture::Hand {
+                target,
+                source,
+                grip,
+                ..
+            } => {
                 let mut event = grip.hand(pointer, drag.bounds, shift, false);
                 event["gesture"] = "drag".into();
-                self.worker.action(&target.node, &target.key, event);
+                self.worker.act(&target.node, &target.key, event, source);
             }
             _ => {}
         }
@@ -806,12 +825,13 @@ impl Editor {
             }
             Gesture::Hand {
                 target,
+                source,
                 press,
                 grip,
             } => {
                 let mut event = grip.hand(pointer, part, shift, true);
                 event["gesture"] = json!(if press.is_some() { "press" } else { "drag" });
-                worker.action(&target.node, &target.key, event);
+                worker.act(&target.node, &target.key, event, source);
             }
             Gesture::Slide { field, slide } => {
                 slide.to(pointer, part, shift, |event| {
@@ -858,8 +878,10 @@ impl Editor {
         if entry.turns.before.is_none() {
             self.begin_step();
             let step = self.worker.step();
-            if let Some(entry) = &mut self.controls.entry {
-                entry.turns.before = Some((before, step));
+            if let Some(entry) = &mut self.controls.entry
+                && let Input::Field(field) = &entry.target
+            {
+                entry.turns.before = Some((field.clone(), before, step));
             }
         }
         self.show_turned();
@@ -867,7 +889,7 @@ impl Editor {
 
     fn show_turned(&mut self) {
         if let Some(entry) = &mut self.controls.entry
-            && let Some((_, step)) = entry.turns.before
+            && let Some((_, _, step)) = entry.turns.before
         {
             let text = entry.buffer.text.to_string();
             entry.buffer.start_from(&text);
@@ -882,8 +904,7 @@ impl Editor {
 
     fn leave_entry(&mut self) {
         if let Some(entry) = self.controls.entry.take()
-            && let (Input::Field(field), Some((before, step))) =
-                (&entry.target, &entry.turns.before)
+            && let Some((field, before, step)) = &entry.turns.before
         {
             self.worker
                 .within(*step, |worker| worker.hand_over(field, "type", before));
@@ -909,6 +930,13 @@ impl Editor {
         }
     }
 
+    pub(super) fn entry_of(&self, field: Field, text: String) -> Entry {
+        Entry {
+            begun: self.worker.offers(&field.target.node),
+            ..Entry::new(Input::Field(field), text)
+        }
+    }
+
     fn fields(&self, node: &str) -> Option<Vec<(Field, String)>> {
         let displays = &self.worker.previews.displays;
         let Some(display) = displays.get(node) else {
@@ -919,7 +947,8 @@ impl Editor {
             if let Some(edit) = &part.edit
                 && !display.driven.contains_key(&edit.binding)
             {
-                found.push((Field::placed(node, edit), edit.text.clone()));
+                let field = Field::placed(node, edit, &display.source);
+                found.push((field, edit.text.clone()));
             }
             if let Some(words) = &part.words
                 && !display.driven.contains_key(&words.binding)
@@ -1023,7 +1052,9 @@ impl Editor {
         if let Some(at) = at {
             let (field, text) = fields.swap_remove(at);
             if entry.turns.before.is_none() {
+                let begun = self.worker.offers(&field.target.node);
                 entry.meet(field, text);
+                entry.begun |= begun;
             } else if self.worker.shows_edits(&field.target.node) {
                 entry.settle(field, &text);
             }
@@ -1228,7 +1259,7 @@ mod tests {
 
     #[test]
     fn enter_goes_down_from_the_start_of_a_row_and_a_block_goes_to_the_card() {
-        let cell = |edit: Value| Field::placed("n", &serde_json::from_value(edit).unwrap());
+        let cell = |edit: Value| Field::placed("n", &serde_json::from_value(edit).unwrap(), &None);
         let mut field = cell(json!({
             "binding":"rows", "path":"/2/amount/0", "below":"/3/amount/0", "text":"", "action":"fill"
         }));

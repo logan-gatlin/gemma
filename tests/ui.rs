@@ -1354,11 +1354,84 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     .get(number)
                     .is_some_and(|now| Arc::ptr_eq(now, part))
             });
-            assert!(kept.count() * 2 > actual.parts.len());
-            assert!(actual.parts.len() < 400);
+            assert!(kept.count() * 2 > actual.parts.iter().count());
+            assert!(actual.parts.iter().count() < 400);
         }
         last = Some(actual);
     }
+}
+
+#[tokio::test]
+async fn a_face_outlives_the_card_it_shared_parts_with_and_follows_an_object_that_changes() {
+    let mut engine = editor();
+    let source = r##"
+        import { plate } from "@gemma/ui";
+        const paint = gp.linear("#101010", "#e0e0e0");
+        export default {
+            settings: { label: setting(string(), ""), bare: setting(boolean(), false), angle: setting(number(), 0) },
+            display({ label, bare, angle }) {
+                paint.angle = angle;
+                const face = gp.div().size(40).bg(paint).child(gp.text(label));
+                return bare ? face : plate(face);
+            },
+        };"##;
+    engine.register("face", source).await.unwrap();
+    let mut graph = single("face");
+    let mut live = engine.live(&graph).unwrap();
+    let mut steady = gemma::Presenter::default();
+    for (cards, label, bare, angle) in [
+        (1, "one", true, 0),
+        (1, "one", false, 0),
+        (2, "one", false, 90),
+        (1, "one", false, 90),
+        (1, "two", false, 90),
+        (1, "two", false, 45),
+    ] {
+        graph.nodes.truncate(cards);
+        if graph.nodes.len() < cards {
+            graph.nodes.push(Node::new("twin", "face"));
+        }
+        for node in &mut graph.nodes {
+            let config = json!({"label": label, "bare": bare, "angle": angle});
+            node.config = serde_json::from_value(config).unwrap();
+        }
+        live.update(&graph).unwrap();
+        let ids: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
+        let frame = arrived(&mut live, &mut steady, &ids);
+        let whole = look(&mut live, &ids, None);
+        for id in &ids {
+            let mut display = serde_json::from_str(frame.displays[id].get()).unwrap();
+            complete(&mut display, &frame);
+            assert_eq!(display, json!(whole.displays[id]), "{label} {angle}");
+            assert!(
+                display.to_string().contains(&format!("\"angle\":{angle}")),
+                "{display}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_painter_that_starts_again_leaves_out_what_it_cannot_offer() {
+    let mut engine = editor();
+    let source = "export default {
+        settings: { n: setting(number(), 1) },
+        display: ({ n }) => gp.text(n).onPress({ n: n + 1 }),
+    }";
+    engine.register("key", source).await.unwrap();
+    let mut live = engine.live(&single("key")).unwrap();
+    let ids = ["n".to_owned()];
+    arrived(&mut live, &mut gemma::Presenter::default(), &ids);
+    live.leave(ids.clone());
+    let mut again = gemma::Presenter::default();
+    let frame = live.prepare_frame(&ids, None, false)(&mut again).unwrap();
+    assert!(frame.late && frame.displays.is_empty());
+    let frame = arrived(&mut live, &mut again, &ids);
+    let mut face = serde_json::from_str(frame.displays["n"].get()).unwrap();
+    complete(&mut face, &frame);
+    let press = crate::hand::controls(&face, "press")[0].0;
+    let deed = live.ui_action("n", press, &json!({"gesture": "press", "begin": true}));
+    assert_eq!(deed.unwrap().values["n"], 2);
 }
 
 async fn with_inputs(kind: &str, inputs: &str) -> Engine {

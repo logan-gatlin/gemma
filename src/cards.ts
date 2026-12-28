@@ -26,7 +26,7 @@ interface Pulled { readonly id: string; readonly start: Config; readonly clock: 
 interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [name: null, updates: Config] | readonly [name: string, event: Hand])[] }
 interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<unknown> }
 interface Painting {
-  readonly first: number;
+  readonly lane: Vector2; readonly tickets: readonly number[];
   readonly fresh?: boolean; readonly whole?: boolean; readonly clock: Clock & { readonly groups?: Table<Clock> }; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
   readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, memory: Results | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
   readonly motion?: boolean; readonly windows?: Windows; readonly held?: string; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>; readonly ahead?: Ahead;
@@ -40,10 +40,13 @@ interface Offered {
 interface Motion {
   readonly now: number; readonly still: boolean; moving: boolean; tracks?: unknown; views?: unknown[]; lines?: Motion; until?: number; late?: boolean;
 }
-interface Sheet { readonly pass: number; readonly used: number[]; readonly roots: Body[]; readonly before: readonly Body[]; number(data: unknown, used?: readonly number[]): number }
+type Written = number | string;
+interface Sheet { readonly used: number[]; lives(number?: number): boolean; number(content: unknown, used?: readonly number[]): number }
+interface Told { readonly text: string; readonly used: readonly number[]; readonly looks: Table<Written>; readonly commands?: readonly Written[]; number?: number }
+interface Looks { readonly card?: Card; readonly surface?: Card; readonly lines?: readonly Line[] }
 interface Shown {
   readonly step: Step; readonly cache?: Seen; readonly toolkit: Toolkit; readonly windows?: Windows; readonly pulled: boolean; readonly opened: string | null; readonly asked?: FaceRequest; readonly timeout: Step["displayTimeout"]; readonly text: string;
-  readonly used: readonly number[]; readonly roots: readonly Body[]; readonly tracks: unknown; readonly views?: readonly unknown[]; readonly lines: Motion["lines"]; readonly until?: number; readonly moving: boolean;
+  readonly used: readonly number[]; readonly looks: Looks; readonly tracks: unknown; readonly views?: readonly unknown[]; readonly lines: Motion["lines"]; readonly until?: number; readonly moving: boolean;
 }
 interface Described {
   readonly card?: Card; readonly popup?: { readonly name: string; surface?: Card }; readonly error?: string | null; readonly busy?: boolean; readonly item?: Seen["item"]; readonly media_error?: string;
@@ -445,7 +448,7 @@ export default (api: Surroundings) => {
 
   const unmet = new Set<string>(), shown = {
     rows: new Map<string, { readonly cache?: Seen; readonly media: readonly number[] }>(), media: new Map<number, unknown>(), lists: new Map<string, readonly [numbers: readonly number[], list: unknown]>(), displays: new Map<string, Shown>(),
-    parts: new Map<unknown, number>(), counts: new Map<number, { readonly content: unknown; readonly used: readonly number[]; count: number }>(), dropped: [] as number[], serial: 0, pass: 0,
+    parts: new Map<unknown, number>(), counts: new Map<number, { readonly content: unknown; readonly used: readonly number[]; count: number }>(), dropped: [] as number[], serial: 0,
   };
 
   function release(used: readonly number[]) {
@@ -471,45 +474,66 @@ export default (api: Surroundings) => {
     }
   }
 
-  function alike(a: unknown, b: unknown): boolean {
-    if (a === b) return true;
-    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-    for (const key in a) if (!alike((a as Results)[key], (b as Results)[key])) return false;
-    for (const key in b) if (!(key in a)) return false;
-    return true;
-  }
-
-  const sharedRoots = new WeakMap<Body, { readonly copy: Body; readonly number: number; readonly pass: number }>(), LOOKS = ["style", "hover", "active", "armed", "shut", "image"];
-  function shareRoot(root: Body, sheet: Sheet) {
-    const share = (item: Body, was?: Body): number => {
-      const known = sharedRoots.get(item);
-      if (known && (item === was || known.pass === sheet.pass || shown.counts.has(known.number))) return known.number;
-      const used: number[] = [], told = was && sharedRoots.get(was)?.copy;
-      const part = (now: unknown, before?: unknown, number?: unknown) => {
-        const found = before != null && alike(now, before) ? number as number : sheet.number(now);
-        used.push(found);
-        return found;
-      };
-      const copy: Record<string, unknown> = { ...item }, { image, canvas, children } = item;
-      if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
-      for (const key of LOOKS) if (copy[key] != null) copy[key] = part(copy[key], was?.[key], told?.[key]);
-      if (canvas) copy.canvas = { ...canvas, commands: canvas.commands.map((command, i) => part(command, was?.canvas?.commands[i], told?.canvas?.commands[i])) };
-      if (children) copy.children = children.map((child, i) => {
-        const number = share(child, was?.children?.[i]);
-        used.push(number);
-        return number;
-      });
-      const number = sheet.number(copy, used);
-      sharedRoots.set(item, { copy, number, pass: sheet.pass });
+  const texts = new WeakMap<Body, Told>(), LOOKS = new Set(["style", "hover", "active", "armed", "shut", "image"]);
+  function tell(item: Body, was: Body | undefined, sheet: Sheet): Told {
+    const known = texts.get(item);
+    if (known && (sheet.lives(known.number) || known.used.every(sheet.lives))) return known;
+    const old = was && texts.get(was), used: number[] = [], looks: Record<string, Written> = {};
+    const part = (now: unknown, last: unknown, before?: Written, told = now): Written => {
+      if (last !== undefined && now !== last) return JSON.stringify(told);
+      const number = typeof before === "number" && sheet.lives(before) ? before : sheet.number(JSON.stringify(told));
+      used.push(number);
       return number;
     };
-    const number = share(root, sheet.before[sheet.roots.push(root) - 1]);
-    sheet.used.push(number);
-    return number;
+    let text = "", commands: readonly Written[] | undefined;
+    for (const key in item) {
+      const value = item[key];
+      let piece: Written;
+      if (key === "children") piece = "[" + item.children!.map((child, i) => write(child, was?.children?.[i], sheet, used)).join() + "]";
+      else if (key === "canvas") {
+        const { commands: all, ...size } = item.canvas!;
+        commands = all.map((command, i) => part(command, was?.canvas?.commands[i], old?.commands?.[i]));
+        piece = JSON.stringify({ ...size, commands: 0 }).slice(0, -2) + "[" + commands.join() + "]}";
+      } else if (!LOOKS.has(key)) piece = JSON.stringify(value);
+      else {
+        let told = value;
+        if (key === "image" && item.image!.pixels instanceof Print) {
+          const pixels = sheet.number(item.image!.pixels);
+          used.push(pixels);
+          told = { ...item.image, pixels };
+        }
+        piece = looks[key] = part(value, was?.[key], old?.looks[key], told);
+      }
+      text += (text && ",") + '"' + key + '":' + piece;
+    }
+    const told = { text: "{" + text + "}", used, looks, commands };
+    texts.set(item, told);
+    return told;
   }
 
-  function shareParts(card: Card, sheet: Sheet) {
-    return { ...card, root: shareRoot(card.root, sheet), ...card.face && { face: shareRoot(card.face, sheet) } };
+  function write(item: Body, was: Body | undefined, sheet: Sheet, used: number[], top = false): Written {
+    const told = tell(item, was, sheet);
+    if (!sheet.lives(told.number)) {
+      if (was && (top || item !== was)) {
+        used.push(...told.used);
+        return told.text;
+      }
+      told.number = sheet.number(told.text, told.used);
+    }
+    used.push(told.number!);
+    return told.number!;
+  }
+
+  function writeDisplay({ card, popup, lines, ...more }: Described, before: Looks | undefined, sheet: Sheet) {
+    const surface = ({ root, face, ...size }: Card, was?: Card) => {
+      const text = JSON.stringify({ ...size, root: 0 }).slice(0, -2) + write(root, was?.root, sheet, sheet.used, true);
+      return text + (face ? ',"face":' + write(face, was?.face, sheet, sheet.used, true) + "}" : "}");
+    };
+    const parts = [JSON.stringify(more).slice(1, -1)];
+    if (card) parts.push('"card":' + surface(card, before?.card));
+    if (popup) parts.push('"popup":{"name":' + JSON.stringify(popup.name) + (popup.surface ? ',"surface":' + surface(popup.surface, before?.surface) : "") + "}");
+    if (lines) parts.push('"lines":[' + lines.map(({ surface: own, ...line }, i) => JSON.stringify({ ...line, surface: 0 }).slice(0, -2) + surface(own, before?.lines?.[i]?.surface) + "}").join() + "]");
+    return "{" + parts.filter(Boolean).join() + "}";
   }
 
   let serial = 0;
@@ -691,8 +715,7 @@ export default (api: Surroundings) => {
 
   const lentPart = (number: unknown) => shown.media.get(Number(number));
 
-  function paintSnapshot({first, fresh, whole, clock, visible, later, rows, media, motion, windows, held, popup, faces, ahead}: Painting, blocks: readonly Uint8Array<ArrayBuffer>[]) {
-    const tickets = new Map(visible.map((id, i) => [id, first + i]));
+  function paintSnapshot({lane: [lane, lanes], tickets, fresh, whole, clock, visible, later, rows, media, motion, windows, held, popup, faces, ahead}: Painting, blocks: readonly Uint8Array<ArrayBuffer>[]) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"] as const) shown[key].clear();
       shown.dropped = [];
@@ -761,7 +784,7 @@ export default (api: Surroundings) => {
         media: numbers,
       });
     }
-    if (rows.length && shown.media.size) {
+    if (shown.media.size) {
       const used = new Set<number>();
       for (const row of shown.rows.values()) for (const number of row.media) used.add(number);
       for (const number of shown.media.keys()) if (!used.has(number)) shown.media.delete(number);
@@ -772,11 +795,12 @@ export default (api: Surroundings) => {
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, waits = false;
-    const asks: (readonly [id: string, names: readonly string[]])[] = [], pass = ++shown.pass, number = (data: unknown, used: readonly number[] = []) => {
-      const content = data instanceof Print ? data : JSON.stringify(data), known = shown.parts.get(content) ?? staged.get(content)?.number;
+    const asks: (readonly [id: string, names: readonly string[]])[] = [], first = lanes * shown.serial + lane, lives = (number?: number) => number !== undefined && (number > first || shown.counts.has(number)), number = (content: unknown, used: readonly number[] = []) => {
+      const known = shown.parts.get(content) ?? staged.get(content)?.number;
       if (known !== undefined) return known;
-      staged.set(content, { number: ++shown.serial, used });
-      return shown.serial;
+      const own = lanes * ++shown.serial + lane;
+      staged.set(content, { number: own, used });
+      return own;
     };
     let matching = windows;
     const sameWindows = (before?: Windows) => {
@@ -785,7 +809,7 @@ export default (api: Surroundings) => {
       matching = before;
       return true;
     };
-    each(visible, id => {
+    each(visible, (id, i) => {
       const pulled = ahead !== undefined || id === held, opened = popup?.node === id ? popup.key : null;
       const { step, cache } = steered ?? { step: graph.live.plan.get(id) ?? fail("display", "unknown node"), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id), asked = faces?.[id];
@@ -800,7 +824,7 @@ export default (api: Surroundings) => {
       pictures.asked.clear();
       unmet.clear();
       if (!old && step.layout?.hands.size) step.layout = undefined;
-      const display = describe(step, cache, moment(id), frame, windows, pulled, opened, asked, tickets.get(id)), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
+      const display = describe(step, cache, moment(id), frame, windows, pulled, opened, asked, tickets[i], old?.looks), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
@@ -811,15 +835,9 @@ export default (api: Surroundings) => {
       transitioning ||= moving;
       settling ||= frame.until !== undefined;
       if (step.displayTimeout?.waiting) animate = true;
-      const sheet: Sheet = { pass, number, used: [], roots: [], before: old?.roots ?? [] };
-      const text = JSON.stringify(editorUi && !whole
-        ? {
-          ...display, card: display.card && shareParts(display.card, sheet),
-          popup: display.popup?.surface ? { ...display.popup, surface: shareParts(display.popup.surface, sheet) } : display.popup,
-          lines: display.lines?.map(line => ({ ...line, surface: shareParts(line.surface, sheet) })),
-        } : display);
+      const sheet: Sheet = { lives, number, used: [] }, text = editorUi && !whole ? writeDisplay(display, old?.looks, sheet) : JSON.stringify(display);
       painted.push([id, {
-        step, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
+        step, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, looks: { card: display.card, surface: display.popup?.surface, lines: display.lines },
         tracks: frame.tracks, views: frame.views, lines: frame.lines, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined,
       }]);
@@ -888,7 +906,7 @@ export default (api: Surroundings) => {
     return [...names];
   }
 
-  function describe(node: Step | undefined, cache?: Seen, clock = graph.live.state.clock, frame?: Motion, windows?: Windows, pulled = false, opened: string | null = null, asked?: FaceRequest, ticket?: number): Described {
+  function describe(node: Step | undefined, cache?: Seen, clock = graph.live.state.clock, frame?: Motion, windows?: Windows, pulled = false, opened: string | null = null, asked?: FaceRequest, ticket?: number, before?: Looks): Described {
     const step = node ?? fail("display", "unknown node"), { config, shapes, outputs, bindings } = step;
     const display = step.def.display ?? (() => toolkit.standard());
     const busy = cache?.busy ?? works(step, cache);
@@ -950,7 +968,7 @@ export default (api: Surroundings) => {
         faults = mediaErrors = new Set();
         let surface: Card | undefined;
         let views = 0;
-        const told: Record<string, unknown> = {};
+        const told: Record<string, unknown> = {}, was: Looks | undefined = step.layout ?? before;
         const outputNames = Object.keys(outputs);
         const context = Object.freeze({
           config,
@@ -969,7 +987,7 @@ export default (api: Surroundings) => {
             if (name === opened && cardNow) {
               const { at, count } = cardNow;
               Object.assign(cardNow, { at: name + ":", count: 0 });
-              surface = snapshot(build(), "display");
+              surface = snapshot(build(), "display", false, was?.surface);
               Object.assign(cardNow, { at, count });
             }
             return toolkit.press("open", { name });
@@ -1027,7 +1045,7 @@ export default (api: Surroundings) => {
         const given = Object.create(null);
         for (const name of known) Object.defineProperty(given, name, { enumerable: true, get: () => taken(name, arrived) });
         const made = toolkit.whole(display(Object.freeze(given), last)) ?? fail("display", "expected a box");
-        const card = snapshot(made, "display", false, step.layout?.card);
+        const card = snapshot(made, "display", false, was?.card);
         const sets = (): Readonly<Record<Side, Set<string>>> => ({ input: new Set(), output: new Set() }), anchors = sets(), seats = sets();
         const sides: Readonly<Record<Side, object>> = { input: { ...shapes, ...step.groups }, output: outputs };
         function anchor(side: Side, key: string, taken = anchors) {
@@ -1102,9 +1120,9 @@ export default (api: Surroundings) => {
           if (element.edit) toolkit.openEdit(element, config, refusedBy(step));
           element.children?.forEach(openEdits);
         };
-        const lines = editorUi && step.doors.length ? apart(frame, () => step.doors.flatMap(port => {
+        const lines = editorUi && step.doors.length ? apart(frame, () => step.doors.flatMap((port, i) => {
           if (!Object.hasOwn(shapes, port)) return [];
-          const copy = snapshot(toolkit.lineIn(made, port), "display");
+          const copy = snapshot(toolkit.lineIn(made, port), "display", false, was?.lines?.[i]?.surface);
           openEdits(copy.root);
           return [{ port, surface: copy }];
         })) : undefined;

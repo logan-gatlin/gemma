@@ -348,8 +348,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return text(file) ?? undefined;
   }
 
-  function framed(stage: number, ids: string[], whole: boolean): Frame {
-    const known = instances.length, frame = ask("frame", stage, ids, whole);
+  function framed(stage: number, ids: string[], whole: boolean, held?: string[]): Frame {
+    const known = instances.length, frame = ask("frame", stage, ids, whole, held);
     homesOf.get(stage)!.push(...instances.slice(known).filter(one => one !== null));
     const prints = Object.fromEntries(frame.prints.map(print => [print, wasm.picture(stage, print)]));
     return { ...frame, prints };
@@ -415,7 +415,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (Object.keys(wrong).length) return { stage, faults: wrong };
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };
     },
-    async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, patience = 2000 } = {}) {
+    async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, patience = 2000, held = [] } = {}) {
       if (whole) for (const known of [layouts, told]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const [home] = homesOf.get(stage)!, until = wall() + patience;
       let went = ask(mode, stage, time, limit);
@@ -424,7 +424,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         went = ask("advance", stage, went.time, 1);
         if (mode !== "advance") break;
       }
-      let frame = framed(stage, ids, whole);
+      let frame = framed(stage, ids, whole, held);
       function refresh() {
         const more = framed(stage, ids, false);
         frame = { ...more, ...Object.fromEntries((["displays", "parts", "prints"] as const).map(part => [part, { ...frame[part], ...more[part] }])) };

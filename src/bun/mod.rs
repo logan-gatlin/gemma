@@ -27,7 +27,7 @@ pub use program::script;
 mod starved;
 use pipes::Pipes;
 pub(crate) use preview::Asks;
-pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
+pub use preview::{Ahead, Basis, Numbered, Presenter, PreviewFrame};
 pub use starved::Starved;
 use starved::this_thread;
 

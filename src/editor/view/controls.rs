@@ -2,9 +2,7 @@ use super::palette::ORANGE;
 use super::surface::Tree;
 use super::writing::Writing;
 use super::*;
-use crate::editor::controls::{
-    ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
-};
+use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Laid, Move, Sweep, Target};
 use crate::editor::digits::Digits;
 use crate::editor::display::{Display, LongText, Surface, legible};
 use crate::editor::pull::{Draw, Scrub};
@@ -398,7 +396,7 @@ impl Editor {
                 }
                 cx.stop_propagation();
                 let (field, text) = whole.clone();
-                this.controls.entry = Some(Entry::new(Input::Field(field), text));
+                this.controls.entry = Some(this.entry_of(field, text));
                 this.open_writing(Writing::Entry, e.position, window, cx);
             }),
         );
@@ -424,7 +422,7 @@ impl Editor {
                 }
                 this.controls.entry = (!numeric).then(|| Entry {
                     sweep: Some(Sweep::new(None, e.position, 1)),
-                    ..Entry::new(Input::Field(field.clone()), text.clone())
+                    ..this.entry_of(field.clone(), text.clone())
                 });
                 this.follow_sweep(window, cx);
                 cx.notify();

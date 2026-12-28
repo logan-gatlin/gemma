@@ -34,7 +34,7 @@ use super::{
     catalog::{Catalog, Checks, Destination, Kinds, Library, Rewrite},
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
-    display::Display,
+    display::{Display, Source},
     document::{Document, Misplaced, Radio, Refusal, Starting},
     groups::Inside,
     guests::Luggage,
@@ -212,6 +212,7 @@ pub enum Edit {
         id: String,
         name: String,
         event: Value,
+        source: Source,
     },
     Travel(Way, Option<Box<Past>>),
     GiveBack(Box<Luggage>),
@@ -696,7 +697,12 @@ fn evaluate(
             doc.change(&id, gemma::Deed { values, free }, start.as_mut())
                 .map(|changed| edited.checked = changed)
         }
-        Edit::Action { id, name, event } => doc
+        Edit::Action {
+            id,
+            name,
+            event,
+            source: _held,
+        } => doc
             .live
             .ui_action(&id, &name, &event)
             .map_err(|error| Refusal {
@@ -2452,6 +2458,10 @@ impl Worker {
     }
 
     pub fn action(&mut self, id: &str, name: &str, event: Value) -> bool {
+        self.act(id, name, event, &None)
+    }
+
+    pub fn act(&mut self, id: &str, name: &str, event: Value, source: &Source) -> bool {
         self.lead_action(id, name, &event);
         if ahead::moves(&event)
             && let Some((
@@ -2460,6 +2470,7 @@ impl Worker {
                     id: node,
                     name: last,
                     event: unsent,
+                    ..
                 },
             )) = self.pending.back_mut()
             && node == id
@@ -2483,6 +2494,7 @@ impl Worker {
                 id: id.into(),
                 name: name.into(),
                 event,
+                source: source.clone(),
             },
             drag,
         );
@@ -5722,6 +5734,83 @@ mod tests {
         assert_eq!(config["runs"], 4);
         assert_eq!(config["from"], 0.5);
         assert_eq!(config["at"], 0.875);
+    }
+
+    #[tokio::test]
+    async fn a_held_number_and_an_open_field_keep_the_row_they_began_on() {
+        use crate::editor::controls::{Entry, Field, Input};
+        use serde_json::json;
+        use std::fs;
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path();
+        fs::create_dir(root.join("nodes")).unwrap();
+        fs::write(
+            root.join("nodes/roster.js"),
+            r#"import { canvas } from "@gemma/ui";
+        export default {
+          settings: { all: setting(any(), { a: 10, b: "Birch", c: 30, d: "Dill" }) },
+          outputs: { turn: number() },
+          execute: (_, last) => (delta(), { turn: (last.turn ?? 0) + 1 }),
+          display({ all }, { turn }) {
+            const names = turn % 2 ? ["a", "b", "c", "d"] : ["c", "d", "a", "b"];
+            return canvas(100, 160, p => names.forEach((name, i) => p.show(all[name], 0, 40 * i, 100, 40, {
+              type: i % 2 ? string() : number(), onPress: { all: ({ value }) => ({ ...all, [name]: value }) },
+            })));
+          },
+        }"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("workspace.json"),
+            r#"{"nodes":{"n":{"kind":"roster"}}}"#,
+        )
+        .unwrap();
+        let ids = vec!["n".to_owned()];
+        let (mut worker, mut events) = Worker::start_at(Paths {
+            root: root.to_owned(),
+        });
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Pause));
+        worker.queue(Edit::Transport(Command::Step));
+        drain(&mut worker, &mut events, &ids).await;
+        let fields = |worker: &Worker| {
+            let (mut all, display) = (vec![], &worker.previews.displays["n"]);
+            display.visit(&mut |part| {
+                let edit = part.edit.as_ref();
+                all.extend(edit.map(|edit| {
+                    let field = Field::placed("n", edit, &display.source);
+                    (field, edit.text.clone())
+                }));
+            });
+            all
+        };
+        while fields(&worker)[1].1 != "Birch" {
+            worker.queue(Edit::Transport(Command::Step));
+            drain(&mut worker, &mut events, &ids).await;
+        }
+        let [(number, _), (word, text), ..] = &fields(&worker)[..] else {
+            panic!()
+        };
+        let mut entry = Entry::new(Input::Field(word.clone()), text.clone());
+        entry.begun = worker.offers("n");
+        for _ in 0..3 {
+            worker.queue(Edit::Transport(Command::Step));
+            drain(&mut worker, &mut events, &ids).await;
+            let (field, text) = fields(&worker).swap_remove(1);
+            entry.meet(field, text);
+        }
+        assert_eq!(fields(&worker)[1].1, "Dill");
+        let event = json!({"gesture":"drag","begin":true,"pixels":40,"fine":1});
+        assert!(worker.edit_value(number, event));
+        entry.buffer.write(None, "Ash");
+        assert!(entry.commit(&mut worker).unwrap().is_ok());
+        drain(&mut worker, &mut events, &ids).await;
+        let all = &worker.snapshot.interfaces["n"].config["all"];
+        assert!(all["a"].as_f64().unwrap() > 10., "{all}");
+        assert_eq!(
+            [&all["b"], &all["c"], &all["d"]],
+            [&json!("Ash"), &json!(30), &json!("Dill")]
+        );
     }
 
     #[tokio::test]

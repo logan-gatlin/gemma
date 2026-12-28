@@ -180,6 +180,10 @@ impl Worker {
             })
     }
 
+    pub fn offers(&self, id: &str) -> bool {
+        self.confirmed(id) && !self.lead.ahead.contains(id)
+    }
+
     pub(super) fn runs_ahead(&self, id: &str) -> bool {
         let lead = &self.lead;
         let whole = lead.in_flight.is_none() && lead.steps.is_empty();

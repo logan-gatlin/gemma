@@ -31,6 +31,8 @@ pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
     (line, places.into())
 }
 
+pub type Source = Option<Arc<serde_json::value::RawValue>>;
+
 #[derive(Clone, Deserialize)]
 pub struct Popup {
     pub name: String,
@@ -41,7 +43,7 @@ pub struct Popup {
 #[serde(default)]
 pub struct Display {
     #[serde(skip)]
-    pub source: Option<Arc<serde_json::value::RawValue>>,
+    pub source: Source,
     pub card: Option<Card>,
     pub popup: Option<Popup>,
     pub lines: Vec<Line>,

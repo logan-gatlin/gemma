@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    ops::Index,
     path::PathBuf,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, LazyLock, Mutex, Weak},
+    thread::{self, ScopedJoinHandle},
     time::Duration,
 };
 
@@ -54,7 +56,7 @@ pub(super) struct Samples {
 
 #[derive(Default)]
 struct Actions {
-    screens: HashMap<u64, (Weak<RawValue>, Value)>,
+    screens: HashMap<u64, (Vec<Weak<RawValue>>, Value)>,
     released: Vec<u64>,
 }
 
@@ -156,11 +158,12 @@ fn decode<T: DeserializeOwned>(response: Response) -> Result<(T, Vec<Vec<u8>>), 
 }
 
 impl Bun {
-    pub fn offered(&self, name: &str) -> Option<Value> {
+    pub fn offered(&self, name: &str) -> Option<(Option<Arc<RawValue>>, Value)> {
         let hand = name.strip_prefix("$gemma.hand ")?;
         let key = hand.rsplit_once(' ')?.1.parse::<u64>().ok()?;
         let actions = self.samples.actions.lock().unwrap();
-        actions.screens.get(&key).map(|(_, facts)| facts.clone())
+        let (displays, facts) = actions.screens.get(&key)?;
+        Some((displays.iter().find_map(Weak::upgrade), facts.clone()))
     }
 
     pub fn snapshot(
@@ -185,12 +188,12 @@ impl Bun {
         let released = {
             let mut actions = offered.actions.lock().unwrap();
             let mut released = std::mem::take(&mut actions.released);
-            actions.screens.retain(|key, (display, _)| {
-                if display.strong_count() == 0 {
+            actions.screens.retain(|key, (displays, _)| {
+                displays.retain(|display| display.strong_count() > 0);
+                if displays.is_empty() {
                     released.push(*key);
-                    return false;
                 }
-                true
+                !displays.is_empty()
             });
             released
         };
@@ -253,39 +256,46 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     pub fn compare_ui(self, source: &str) -> Result<(PreviewFrame, PreviewFrame), String> {
-        let mut renderer = Presenter::default();
-        let old = renderer.render(&self, true)?;
-        let drawing = renderer.runtime.clone().unwrap();
+        let presenter = Presenter::default();
+        let look = presenter.look(&self, true, None);
+        let mut easel = Easel::default();
+        let share: Vec<_> = self.rows.iter().collect();
+        let old = easel.show(0, &look, &share)?;
+        let drawing = easel.runtime.clone().unwrap();
         let mut bun = drawing.lock().unwrap();
         bun.install_ui(source)?;
-        let new = renderer.paint(&self, true, None, &mut bun)?;
-        Ok((old, new))
+        let new = easel.paint(0, &look, &share, &mut bun)?;
+        Ok((self.frame(vec![old])?, self.frame(vec![new])?))
     }
 
-    fn frame(&self, shown: &Shown, waits: bool) -> Result<PreviewFrame, String> {
-        let displays: BTreeMap<_, _> = self
-            .rows
-            .iter()
-            .filter_map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
-            .collect();
-        if !waits && displays.len() < self.rows.len() {
-            return Err("Incomplete display frame".into());
+    fn frame(&self, mut sheets: Vec<Sheet>) -> Result<PreviewFrame, String> {
+        let mut displays = BTreeMap::new();
+        for sheet in &mut sheets {
+            displays.append(&mut sheet.displays);
         }
+        let any = |part: fn(&Sheet) -> bool| sheets.iter().any(part);
+        let late = displays.len() < self.rows.len() || any(|sheet| sheet.waits);
         Ok(PreviewFrame {
             flowing: self.flowing.clone(),
             displays,
-            parts: shown.parts.clone(),
-            prints: shown.prints.clone(),
             channels: self.report.channels.clone(),
             sample: self.report.sample.clone(),
             errors: self.report.errors.clone(),
-            looked: HashMap::new(),
-            animate: false,
-            late: self.report.late || waits,
-            asks: Vec::new(),
-            transitioning: false,
-            settling: false,
-            shows_clock: false,
+            animate: any(|sheet| sheet.animate),
+            late: self.report.late || late,
+            transitioning: any(|sheet| sheet.transitioning),
+            settling: any(|sheet| sheet.settling),
+            shows_clock: any(|sheet| sheet.shows_clock),
+            parts: Numbered(sheets.iter().map(|sheet| sheet.parts.clone()).collect()),
+            prints: Numbered(sheets.iter().map(|sheet| sheet.prints.clone()).collect()),
+            looked: sheets
+                .iter_mut()
+                .flat_map(|sheet| sheet.looked.drain())
+                .collect(),
+            asks: sheets
+                .iter_mut()
+                .flat_map(|sheet| sheet.asks.drain(..))
+                .collect(),
             basis: Basis {
                 origin: Some(Arc::new(Origin {
                     root: self.root.clone(),
@@ -305,11 +315,44 @@ impl Snapshot {
 
 pub(crate) type Asks = Vec<(String, Vec<String>)>;
 
+#[derive(Clone)]
+pub struct Numbered<T>(Vec<Arc<HashMap<u32, T>>>);
+
+impl<T> Default for Numbered<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> From<HashMap<u32, T>> for Numbered<T> {
+    fn from(all: HashMap<u32, T>) -> Self {
+        Self(vec![Arc::new(all)])
+    }
+}
+
+impl<T> Numbered<T> {
+    pub fn get(&self, number: &u32) -> Option<&T> {
+        self.0.iter().find_map(|part| part.get(number))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&u32, &T)> {
+        self.0.iter().flat_map(|part| part.iter())
+    }
+}
+
+impl<T> Index<&u32> for Numbered<T> {
+    type Output = T;
+
+    fn index(&self, number: &u32) -> &T {
+        self.get(number).expect("a numbered part")
+    }
+}
+
 pub struct PreviewFrame {
     pub flowing: Arc<HashSet<Endpoint>>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
-    pub parts: Arc<HashMap<u32, Arc<RawValue>>>,
-    pub prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
+    pub parts: Numbered<Arc<RawValue>>,
+    pub prints: Numbered<Arc<Vec<u8>>>,
     pub channels: BTreeMap<String, String>,
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
@@ -409,7 +452,8 @@ type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
 
 #[derive(Serialize)]
 struct Paint<'a> {
-    first: u64,
+    lane: [usize; 2],
+    tickets: Vec<u64>,
     fresh: bool,
     whole: bool,
     clock: &'a RawValue,
@@ -445,6 +489,14 @@ struct Painted {
     settling: bool,
 }
 
+const EASELS: usize = 3;
+const FACES: usize = 16;
+
+static OPEN: LazyLock<usize> = LazyLock::new(|| {
+    let cores = thread::available_parallelism().map_or(1, |cores| cores.get());
+    (cores / 2).clamp(1, EASELS)
+});
+
 #[derive(Default)]
 pub struct Presenter {
     pub motion: bool,
@@ -452,16 +504,51 @@ pub struct Presenter {
     pub held: Option<String>,
     pub popup: Value,
     pub faces: Arc<Value>,
+    easels: Vec<Easel>,
+    seats: HashMap<String, usize>,
+    plan: Option<Arc<Plan>>,
+}
+
+#[derive(Default)]
+struct Easel {
     runtime: Option<Arc<Mutex<Bun>>>,
     plan: Option<Arc<Plan>>,
     shown: Option<Shown>,
     disabled: Disabled,
 }
 
+struct Look<'a> {
+    snapshot: &'a Snapshot,
+    motion: bool,
+    windows: &'a Value,
+    held: Option<&'a str>,
+    popup: &'a Value,
+    faces: &'a Value,
+    whole: bool,
+    ahead: Option<&'a Ahead>,
+    tickets: HashMap<&'a str, u64>,
+}
+
+struct Sheet {
+    displays: BTreeMap<String, Arc<RawValue>>,
+    parts: Arc<HashMap<u32, Arc<RawValue>>>,
+    prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
+    looked: HashMap<String, bool>,
+    asks: Asks,
+    waits: bool,
+    animate: bool,
+    transitioning: bool,
+    settling: bool,
+    shows_clock: bool,
+}
+
+type Share<'a> = Vec<&'a (String, Arc<Row>)>;
+
 impl Presenter {
     pub fn steer(&mut self, basis: Basis, ahead: &Ahead) -> Result<PreviewFrame, String> {
         let snapshot = basis.snapshot().ok_or("No frame to start from")?;
         if ahead.begin {
+            self.seats.clear();
             self.render(&snapshot, false)?;
         }
         self.show(&snapshot, false, Some(ahead))
@@ -475,21 +562,96 @@ impl Presenter {
         self.show(snapshot, whole, None)
     }
 
+    fn look<'a>(
+        &'a self,
+        snapshot: &'a Snapshot,
+        whole: bool,
+        ahead: Option<&'a Ahead>,
+    ) -> Look<'a> {
+        let rows = snapshot.rows.iter().map(|(id, _)| id);
+        let now = rows.filter(|id| !snapshot.later.contains(*id));
+        Look {
+            snapshot,
+            motion: self.motion,
+            windows: &self.windows,
+            held: self.held.as_deref(),
+            popup: &self.popup,
+            faces: &self.faces,
+            whole,
+            ahead,
+            tickets: now
+                .map(String::as_str)
+                .zip(snapshot.offered.first..)
+                .collect(),
+        }
+    }
+
+    fn seat<'a>(&mut self, snapshot: &'a Snapshot) -> Vec<Share<'a>> {
+        if let Some(before) = self.plan.replace(snapshot.plan.clone()) {
+            snapshot.plan.keep(&mut self.seats, &before);
+        }
+        let mut taken = vec![0; *OPEN];
+        for seat in self.seats.values() {
+            taken[*seat] += 1;
+        }
+        for (id, _) in &snapshot.rows {
+            self.seats.entry(id.clone()).or_insert_with(|| {
+                let open = taken.len().min(taken.iter().sum::<usize>() / FACES + 1);
+                let seat = (0..open).min_by_key(|seat| taken[*seat]).unwrap();
+                taken[seat] += 1;
+                seat
+            });
+        }
+        let last = self.seats.values().max().copied();
+        let mut shares = vec![Share::new(); last.unwrap_or(0) + 1];
+        for row in &snapshot.rows {
+            shares[self.seats[&row.0]].push(row);
+        }
+        shares
+    }
+
     fn show(
         &mut self,
         snapshot: &Snapshot,
         whole: bool,
         ahead: Option<&Ahead>,
     ) -> Result<PreviewFrame, String> {
-        if self.runtime.is_none() && snapshot.rows.is_empty() && !whole && ahead.is_none() {
-            return snapshot.frame(&Shown::default(), false);
+        let alone = whole || ahead.is_some();
+        if self.easels.is_empty() && snapshot.rows.is_empty() && !alone {
+            return snapshot.frame(vec![]);
         }
+        let shares = if alone {
+            vec![snapshot.rows.iter().collect()]
+        } else {
+            self.seat(snapshot)
+        };
+        self.easels.resize_with(shares.len(), Easel::default);
+        let mut easels = std::mem::take(&mut self.easels);
+        let look = self.look(snapshot, whole, ahead);
+        let sheets = thread::scope(|scope| {
+            let mut work = easels.iter_mut().zip(&shares).enumerate();
+            let first = work.next();
+            let look = &look;
+            let others: Vec<ScopedJoinHandle<_>> = work
+                .map(|(lane, (easel, share))| scope.spawn(move || easel.show(lane, look, share)))
+                .collect();
+            let first = first.map(|(lane, (easel, share))| easel.show(lane, look, share));
+            let others = others.into_iter().map(|other| other.join().unwrap());
+            first.into_iter().chain(others).collect::<Vec<_>>()
+        });
+        self.easels = easels;
+        snapshot.frame(sheets.into_iter().collect::<Result<_, _>>()?)
+    }
+}
+
+impl Easel {
+    fn show(&mut self, lane: usize, look: &Look, share: &Share) -> Result<Sheet, String> {
         loop {
-            self.prepare(snapshot)?;
+            self.prepare(look.snapshot)?;
             let runtime = self.runtime.clone().unwrap();
             let mut bun = runtime.lock().unwrap();
-            let result = self.paint(snapshot, whole, ahead, &mut bun);
-            if !self.disabled.add(&bun.interrupt, &snapshot.plan) {
+            let result = self.paint(lane, look, share, &mut bun);
+            if !self.disabled.add(&bun.interrupt, &look.snapshot.plan) {
                 bun.follow()?;
                 return result;
             }
@@ -587,12 +749,18 @@ impl Presenter {
 
     fn paint(
         &mut self,
-        snapshot: &Snapshot,
-        whole: bool,
-        ahead: Option<&Ahead>,
+        lane: usize,
+        look: &Look,
+        share: &Share,
         bun: &mut Bun,
-    ) -> Result<PreviewFrame, String> {
-        let crowded = |shown: &Shown| crowded(&shown.rows, snapshot.rows.iter().map(|(id, _)| id));
+    ) -> Result<Sheet, String> {
+        let Look {
+            snapshot,
+            whole,
+            ahead,
+            ..
+        } = *look;
+        let crowded = |shown: &Shown| crowded(&shown.rows, share.iter().map(|(id, _)| id));
         let previous = self.shown.take().filter(|shown| !whole && !crowded(shown));
         let fresh = previous.is_none();
         let mut shown = previous.unwrap_or_default();
@@ -602,18 +770,17 @@ impl Presenter {
             .flat_map(|row| &row.media)
             .map(|medium| medium.number)
             .collect();
-        let waits = |id: &str| snapshot.later.contains(id) && shown.displays.contains_key(id);
-        let now = snapshot.rows.iter().filter(|(id, _)| !waits(id));
-        let later = snapshot.rows.iter().map(|(id, _)| id.as_str());
-        let later = later.filter(|id| waits(id)).collect();
+        let waits = |(id, _): &&(String, _)| snapshot.later.contains(id);
+        let now = share.iter().copied().filter(|row| !waits(row));
+        let later = share.iter().copied().filter(waits);
+        let later = later.map(|(id, _)| id.as_str()).collect();
         let changes =
             |(id, row): &&(String, _)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row));
         let changed: Vec<_> = now.clone().filter(changes).collect();
         let looked = now.clone().map(|row| (row.0.clone(), changes(&row)));
         let mut looked: HashMap<_, _> = looked.collect();
         let report = &snapshot.report;
-        let known: BTreeMap<_, _> = snapshot
-            .rows
+        let known: BTreeMap<_, _> = share
             .iter()
             .flat_map(|(_, row)| &row.media)
             .map(|medium| (medium.number, medium))
@@ -628,15 +795,19 @@ impl Presenter {
             steps: Vec::new(),
         };
         let mut paint = Paint {
-            first: snapshot.offered.first,
+            lane: [lane, EASELS],
+            tickets: now
+                .clone()
+                .map(|(id, _)| look.tickets[id.as_str()])
+                .collect(),
             fresh,
             whole,
             clock: &report.clock,
-            motion: self.motion,
-            windows: &self.windows,
-            held: self.held.as_deref(),
-            popup: &self.popup,
-            faces: &self.faces,
+            motion: look.motion,
+            windows: look.windows,
+            held: look.held,
+            popup: look.popup,
+            faces: look.faces,
             visible: now.map(|(id, _)| id.as_str()).collect(),
             later,
             rows: changed
@@ -681,15 +852,15 @@ impl Presenter {
                     if let Some(display) = painted.displays.get(&id) {
                         let facts = json!({
                             "now": now,
-                            "still": !self.motion,
-                            "windows": self.windows,
-                            "pulled": self.held.as_ref() == Some(&id),
-                            "opened": self.popup.get("key").filter(|_| self.popup["node"] == id),
-                            "asked": self.faces.get(&id),
+                            "still": !look.motion,
+                            "windows": look.windows,
+                            "pulled": look.held == Some(id.as_str()),
+                            "opened": look.popup.get("key").filter(|_| look.popup["node"] == id),
+                            "asked": look.faces.get(&id),
                         });
-                        actions
-                            .screens
-                            .insert(key, (Arc::downgrade(display), facts));
+                        let screen = actions.screens.entry(key).or_default();
+                        screen.0.push(Arc::downgrade(display));
+                        screen.1 = facts;
                     }
                 }
             }
@@ -728,16 +899,22 @@ impl Presenter {
         shown
             .rows
             .extend(rows.map(|(id, row)| (id.clone(), row.clone())));
-        let frame = PreviewFrame {
+        let displays = share
+            .iter()
+            .filter_map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())));
+        let sheet = Sheet {
+            displays: displays.collect(),
+            parts: shown.parts.clone(),
+            prints: shown.prints.clone(),
             looked,
+            asks,
+            waits,
             animate,
             transitioning,
             settling,
             shows_clock,
-            asks,
-            ..snapshot.frame(&shown, waits)?
         };
         self.shown = (!whole).then_some(shown);
-        Ok(frame)
+        Ok(sheet)
     }
 }

@@ -141,6 +141,7 @@ export class Bench {
   declare touchedNames?: Set<string>;
   declare wires?: Record<string, Angles>;
   declare halos?: HTMLElement[];
+  declare grips: string[];
   declare verdict?: { said: string; line?: number };
   declare wokeUp?: () => void;
   declare painted?: () => void;
@@ -149,7 +150,7 @@ export class Bench {
   get far() { return false; }
 
   constructor(root: HTMLElement) {
-    Object.assign(this, { root, scale: 1, clock: 0, playing: !still.matches, edits: new Map(), cards: new Map(), leads: new Map(), lines: {} });
+    Object.assign(this, { root, scale: 1, clock: 0, playing: !still.matches, edits: new Map(), cards: new Map(), leads: new Map(), lines: {}, grips: [] });
     this.stand();
     hands(this, this.fit);
     this.linked();
@@ -356,7 +357,7 @@ export class Bench {
         this.steps--;
         this.stepping = true;
       }
-      await desk.play(1, step ? "step" : "live");
+      await desk.play(1, step ? "step" : "live", this.grips);
       if (this.desk === desk && desk.outside.controls.some(name => !controls?.includes(name))) this.tell();
       if (this.desk === desk && !desk.went.pending && (this.stepping || !this.playing || tick == null)) {
         this.clock = desk.went.time!;

@@ -66,13 +66,13 @@ pub fn pack(
         kinds,
         cards: interfaces.iter().map(card).collect(),
         displays: frame.displays.clone(),
-        parts: HashMap::clone(&frame.parts),
+        parts: frame.parts.iter().map(|(n, p)| (*n, p.clone())).collect(),
         prints: frame.prints.iter().map(|(n, p)| (*n, p.len())).collect(),
     };
     let page = serde_json::to_vec(&page).ok()?;
     let mut bytes = (page.len() as u64).to_le_bytes().to_vec();
     bytes.extend(page);
-    for print in frame.prints.values() {
+    for (_, print) in frame.prints.iter() {
         bytes.extend(&**print);
     }
     Some(bytes)

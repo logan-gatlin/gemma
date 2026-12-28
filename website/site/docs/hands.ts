@@ -1,9 +1,10 @@
 import type { Bench } from "./bench.js";
 import type { Gesture } from "./engine/api.js";
-import type { Action, Control } from "./engine/view.js";
+import type { Action, Control, Part } from "./engine/view.js";
 import { ask, ready } from "./gemma.js";
 
 type Pointer = Pick<PointerEvent, "pointerId" | "target" | "clientX" | "clientY" | "shiftKey"> & { button?: number };
+type Reached = readonly (readonly [Control, Part])[];
 interface Job { key: string; moves?: boolean; run(): Promise<unknown> }
 const pointerEvents = ["pointermove", "pointerup", "pointercancel"] as const;
 const beyond = (at: number, low: number, high: number) => Math.max(0, low - at, at - high);
@@ -27,6 +28,11 @@ export function hands(bench: Bench, root: HTMLElement) {
   }
   const act = (id: string, name: string, event: NonNullable<Gesture>) => send({ key: id + name + event.binding + event.path, moves: !event.begin, run: () => bench.act(id, name, event) });
   const set = (id: string, key: string, value: unknown) => send({ key: id + key, run: () => bench.set(id, { [key]: value }) });
+  function grip(names: readonly (string | undefined)[]) {
+    const held = names.filter(name => name !== undefined);
+    bench.grips.push(...held);
+    return () => send({ key: "", run: async () => { for (const name of held) bench.grips.splice(bench.grips.indexOf(name), 1); } });
+  }
   const edit = (id: string, field: Action, event: NonNullable<Gesture>) => act(id, field.action ?? EDIT, { ...event, binding: field.binding, path: field.path ?? "", rules: field.rules });
 
   const area = ({ left, top, width, height }: DOMRect) => [left, top, width, height];
@@ -73,6 +79,12 @@ export function hands(bench: Bench, root: HTMLElement) {
     }
   }
 
+  function reach(first: Control): Reached {
+    const found: [Control, Part][] = [];
+    for (let dom: Control | null = first; dom && root.contains(dom); dom = dom.parentElement!.closest<Control>(".part[data-live]")) found.push([dom, dom.$part]);
+    return found;
+  }
+
   function press(event: PointerEvent) {
     if (!(event.target instanceof Element)) return;
     if (event.button !== 0 && event.button !== 2 || !event.isPrimary || bench.far || event.target.closest("textarea, input")) return;
@@ -80,35 +92,37 @@ export function hands(bench: Bench, root: HTMLElement) {
     if (!dom || !root.contains(dom)) return;
     event.preventDefault();
     document.activeElement?.closest<HTMLElement>(".entry")?.blur();
-    if (event.pointerType !== "touch" || dom.dataset.free !== undefined) return engage(dom, event, "down");
+    const parts = reach(dom), free = grip(parts.flatMap(([, { press, rightPress, drag, edit }]) => [press?.name, rightPress?.name, drag?.name, edit?.action]));
+    const start = (event: Pointer, how: "tap" | "down" | "pull") => { if (!engage(parts, event, how, free)) free(); };
+    if (event.pointerType !== "touch" || dom.dataset.free !== undefined) return start(event, "down");
     const { pointerId, clientX, clientY } = event, seen = (event: PointerEvent) => {
       if (event.pointerId !== pointerId) return;
       const [x, y] = [Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)], over = event.type !== "pointermove", tapped = event.type === "pointerup" && Math.max(x, y) < 10;
       if (!over && (x < 6 || x < y)) return;
       for (const name of pointerEvents) window.removeEventListener(name, seen);
-      if (!over || tapped) engage(dom, start, over ? "tap" : "pull");
-    }, start = { pointerId, clientX, clientY, target: event.target, shiftKey: false };
+      if (!over || tapped) start({ pointerId, clientX, clientY, target, shiftKey: false }, over ? "tap" : "pull");
+      else free();
+    }, { target } = event;
     for (const name of pointerEvents) window.addEventListener(name, seen);
   }
 
-  function engage(first: Control, event: Pointer, how: "tap" | "down" | "pull") {
-    const id = first.$held.id, scale = bench.scale, tap = how === "tap";
+  function engage(parts: Reached, event: Pointer, how: "tap" | "down" | "pull", free: () => void): boolean | void {
+    const [[first]] = parts, { id } = first.$held, scale = bench.scale, tap = how === "tap";
     bench.touched(first);
-    for (let current: Control | null = first; current && root.contains(current); current = current.parentElement!.closest<Control>(".part[data-live]")) {
-      const dom = current;
-      const { drag: held, edit: field } = dom.$part, press = event.button === 2 ? dom.$part.rightPress : dom.$part.press, box = dom.getBoundingClientRect();
+    for (const [dom, part] of parts) {
+      const { drag: held, edit: field } = part, press = event.button === 2 ? part.rightPress : part.press, box = dom.getBoundingClientRect();
       if (press && how !== "pull") {
         const { type, name, data = null, binding, value } = press;
         if (type === "action" || type === "hand") {
           hold(type, event, box, scale);
           act(id, name!, { ...pull(event).event, gesture: "press", data });
-          return drop(event);
+          return void drop(event);
         }
-        if (type === "set") return set(id, binding!, value);
-        if (type === "window") return bench.monitor(id, press);
+        if (type === "set") return void set(id, binding!, value);
+        if (type === "window") return void bench.monitor(id, press);
         if (type && elsewhere.has(type)) return bench.say(dom, "This opens only in Gemma.");
       }
-      if (dom.$part.locked) return;
+      if (part.locked) return;
       if (held) {
         const { type, name, data = null, follows } = held;
         if (tap && type === "scrub") return bench.say(dom, "Pull it to the side.");
@@ -121,19 +135,25 @@ export function hands(bench: Bench, root: HTMLElement) {
         const over = (event: Pointer) => {
           const { event: last } = drop(event);
           if (last) act(id, name!, { ...last, gesture: "drag", data });
+          free();
         };
         move(event);
-        return tap ? over(event) : drag(event, move, over);
+        if (tap) over(event); else drag(event, move, over);
+        return true;
       }
       if (field) {
         if (tap || !field.rules && how === "down") return typing(dom, id, field);
         if (!field.rules) return;
         hold("draw", event, box, scale);
         const { from, ...anew } = field.rules;
-        return drag(event, event => {
+        drag(event, event => {
           const { event: told, anew: late } = pull(event);
           if (told) edit(id, late ? { ...field, rules: anew } : field, told);
-        }, event => { if (drop(event).clicks) typing(dom, id, field); });
+        }, event => {
+          if (drop(event).clicks) typing(dom, id, field);
+          free();
+        });
+        return true;
       }
     }
   }
@@ -142,6 +162,7 @@ export function hands(bench: Bench, root: HTMLElement) {
     const box = dom.getBoundingClientRect(), whole = root.getBoundingClientRect(), look = getComputedStyle(dom), { scale } = bench, entry = document.createElement("input");
     Object.assign(entry, { className: "entry", value: field.text ?? "", spellcheck: false, type: "text", inputMode: field.rules ? "text" : "" });
     entry.setAttribute("aria-label", field.binding!);
+    const free = grip([field.action]);
     entry.style.cssText = `left:${(box.left - whole.left) / scale}px;top:${(box.top - whole.top) / scale}px;width:${box.width / scale}px;height:${box.height / scale}px;font-size:${parseFloat(look.fontSize)}px;text-align:${field.rules ? "right" : "left"};padding:0 ${field.rules ? 10 : 9}px`;
     root.append(entry);
     entry.focus();
@@ -153,6 +174,7 @@ export function hands(bench: Bench, root: HTMLElement) {
       const { value } = entry;
       entry.remove();
       if (keep && value !== (field.text ?? "")) edit(id, field, { gesture: "type", begin: true, text: value });
+      free();
     };
     entry.addEventListener("blur", () => done(true));
     entry.addEventListener("keydown", event => {

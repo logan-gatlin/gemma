@@ -11,32 +11,22 @@ use gpui::{
 };
 use std::{
     cell::Cell,
+    ops::Range,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 pub(super) type Div = Part<gpui::Div>;
 type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Pen)>;
+type Tints = Vec<(Range<usize>, Hsla)>;
 type Steps = Rc<dyn Fn(Bounds<Pixels>) -> Vec<(PaintQuad, Step)>>;
 
 thread_local! {
     static PRINTING: Cell<bool> = const { Cell::new(false) };
-    static PLAIN: Cell<bool> = const { Cell::new(false) };
-}
-
-pub(super) fn plainly<T>(print: impl FnOnce() -> T) -> T {
-    let before = PLAIN.replace(true);
-    let made = print();
-    PLAIN.set(before);
-    made
 }
 
 pub(super) fn printing() -> bool {
     PRINTING.get()
-}
-
-pub(super) fn plain() -> bool {
-    printing() && PLAIN.get()
 }
 
 pub(super) struct Part<E> {
@@ -52,6 +42,7 @@ enum Ink {
     Scene(Arc<Drawing>),
     Image(Arc<RenderImage>),
     Symbol(&'static str),
+    Words(SharedString, Tints),
 }
 
 fn part<E>(element: E, ink: impl FnOnce() -> Ink) -> Part<E> {
@@ -146,6 +137,21 @@ pub(super) fn scene(scene: &Arc<Drawing>) -> Part<gpui::Canvas<()>> {
 
 pub(super) fn image(image: &Arc<RenderImage>) -> Part<gpui::Img> {
     part(gpui::img(image.clone()), || Ink::Image(image.clone()))
+}
+
+pub(super) fn words(text: impl Into<SharedString>, tints: Tints) -> AnyElement {
+    let text = text.into();
+    if printing() {
+        let ink = Ink::Words(text, tints);
+        let style = StyleRefinement::default();
+        return Inked { style, ink }.into_any();
+    }
+    tinted(text, &tints).into_any_element()
+}
+
+fn tinted(text: SharedString, tints: &Tints) -> StyledText {
+    let marks = tints.iter().map(|(at, tint)| (at.clone(), (*tint).into()));
+    StyledText::new(text).with_highlights(marks)
 }
 
 pub(super) fn symbol(file: &'static str, size: Pixels, color: u32) -> Part<gpui::Svg> {
@@ -269,11 +275,7 @@ impl Element for Inked {
     }
 }
 
-fn write(
-    text: SharedString,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<(LayoutId, TextLayout, TextAlign, Hsla)> {
+fn write(text: SharedString, tints: Tints, window: &mut Window, cx: &mut App) -> Option<Laid> {
     let style = window.text_style();
     if style.background_color.is_some()
         || style.underline.is_some()
@@ -281,9 +283,14 @@ fn write(
     {
         return None;
     }
-    let mut text = StyledText::new(text);
+    let mut text = tinted(text, &tints);
     let (id, _) = text.request_layout(None, None, window, cx);
-    Some((id, text.layout().clone(), style.text_align, style.color))
+    let layout = text.layout().clone();
+    Some(Laid {
+        id,
+        style: Style::default(),
+        matter: Matter::Text(layout, style.text_align, style.color, tints),
+    })
 }
 
 struct Laid {
@@ -294,7 +301,7 @@ struct Laid {
 
 enum Matter {
     Parts(Vec<Laid>, bool),
-    Text(TextLayout, TextAlign, Hsla),
+    Text(TextLayout, TextAlign, Hsla, Tints),
     Paint(Paint, f32),
     Fitted(Fit),
     Stepped(Steps),
@@ -312,14 +319,12 @@ fn lay(
     let text = (element.downcast_mut::<SharedString>().cloned())
         .or_else(|| Some((*element.downcast_mut::<&'static str>()?).into()));
     if let Some(text) = text {
-        let (id, layout, align, color) = write(text, window, cx)?;
-        return Some(Laid {
-            id,
-            style: Style::default(),
-            matter: Matter::Text(layout, align, color),
-        });
+        return write(text, vec![], window, cx);
     }
     let Inked { style: own, ink } = element.downcast_mut::<Inked>()?;
+    if let Ink::Words(text, tints) = ink {
+        return write(text.clone(), std::mem::take(tints), window, cx);
+    }
     let mut style = Style::default();
     style.refine(own);
     let mut text = around.clone();
@@ -350,6 +355,7 @@ fn lay(
             Matter::Image(image.clone())
         }
         Ink::Symbol(file) => Matter::Symbol(file),
+        Ink::Words(..) => return None,
     };
     let id = window.request_layout(style.clone(), ids, cx);
     Some(Laid { id, style, matter })
@@ -393,16 +399,19 @@ impl Press {
                     self.add(part, clip, legend, opacity, window)?;
                 }
             }
-            Matter::Text(layout, align, color) => {
-                let color = color.opacity(opacity);
+            Matter::Text(layout, align, color, tints) => {
                 let height = layout.line_height();
                 let mut room = bounds;
+                let mut from = 0;
                 for line in layout.line_layouts() {
                     let whole = &line.unwrapped_layout;
-                    let text = Line::new(whole, &line.wrap_boundaries, room, height, align, color);
                     let extent = size(whole.width.max(room.size.width), line.size(height).height);
-                    stamp(Bounds::new(room.origin, extent), Stamp::Text(text));
+                    let text = Line::new(whole, &line.wrap_boundaries, room, height, align, color);
+                    for text in text.tinted(from, &tints, opacity) {
+                        stamp(Bounds::new(room.origin, extent), Stamp::Text(text));
+                    }
                     room.origin.y += extent.height;
+                    from += whole.len + 1;
                 }
             }
             Matter::Paint(paint, scale) => {
@@ -424,20 +433,19 @@ impl Press {
                     scene.draw(bounds, &mut self.sheet.pen(clip, legend, opacity, window));
                 });
             }
-            Matter::Image(image) if opacity == 1. => {
+            Matter::Image(image) => {
                 let bounds = ObjectFit::Contain.get_bounds(bounds, image.size(0));
                 let corners = style
                     .corner_radii
                     .to_pixels(window.rem_size())
                     .clamp_radii_for_quad_size(bounds.size);
-                stamp(bounds, Stamp::Image(image, corners));
+                stamp(bounds, Stamp::Image(image, corners, opacity));
             }
             Matter::Symbol(file) => {
                 if let Some(color) = style.text.color {
                     stamp(bounds, Stamp::Symbol(file, color.opacity(opacity)));
                 }
             }
-            Matter::Image(_) => return None,
         }
         if let Some(stamp) = above {
             self.sheet.add(bounds, around, legend, stamp);

@@ -269,7 +269,7 @@ impl<'a> Tree<'a> {
             el = el.child(editor.long_text(card, sheet, cx).size_full());
         }
         let edit = part.edit.as_ref().map(|edit| {
-            let field = Input::Field(Field::placed(self.node, edit));
+            let field = Input::Field(Field::placed(self.node, edit, &self.display.source));
             let written = self.controls.and_then(|all| all.written(&field));
             (field, edit, written)
         });
@@ -334,6 +334,7 @@ impl<'a> Tree<'a> {
             if let Some(Press::Hand { name, area }) = action {
                 let gesture = Gesture::Hand {
                     target: Target::new(self.node, name),
+                    source: self.display.source.clone(),
                     press: Some(button),
                     grip: Grip::new(scale),
                 };
@@ -477,6 +478,7 @@ impl<'a> Tree<'a> {
             let gesture = match drag {
                 SurfaceDrag::Hand { name, .. } => Gesture::Hand {
                     target: Target::new(self.node, name),
+                    source: self.display.source.clone(),
                     press: None,
                     grip: Grip::new(scale),
                 },

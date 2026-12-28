@@ -332,16 +332,16 @@ impl Editor {
             return;
         };
         let (mut field, text) = (None, cx.read_from_clipboard().and_then(|item| item.text()));
-        let mut find = |part: &Primitive| {
-            if let Some(edit) = part.edit.as_ref().filter(|edit| edit.binding == target.key) {
-                field = Some(Field::placed(&target.node, edit));
-            }
-        };
         if let Some(display) = self.worker.previews.displays.get(&target.node) {
+            let mut find = |part: &Primitive| {
+                if let Some(edit) = part.edit.as_ref().filter(|edit| edit.binding == target.key) {
+                    field = Some(Field::placed(&target.node, edit, &display.source));
+                }
+            };
             display.visit(&mut find);
-        }
-        if let Some(popup) = self.held_popup(target) {
-            popup.root.visit(&mut find);
+            if let Some(popup) = self.held_popup(target) {
+                popup.root.visit(&mut find);
+            }
         }
         if let Some((field, text)) = field.zip(text) {
             self.begin_step();

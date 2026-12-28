@@ -9,7 +9,7 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
-    ops::RangeInclusive,
+    ops::{Range, RangeInclusive},
     rc::Weak,
     sync::Arc,
 };
@@ -83,7 +83,7 @@ pub(in crate::editor) enum Stamp {
     Fitted(Fit, f32),
     Text(Line),
     Shape(Rc<Shape>, Cuts),
-    Image(Arc<RenderImage>, Corners<Pixels>),
+    Image(Arc<RenderImage>, Corners<Pixels>, f32),
     Symbol(&'static str, Hsla),
 }
 
@@ -162,6 +162,31 @@ impl Line {
             size: line.font_size,
             color,
         }
+    }
+
+    pub(in crate::editor) fn tinted(
+        mut self,
+        from: usize,
+        tints: &[(Range<usize>, Hsla)],
+        opacity: f32,
+    ) -> Vec<Self> {
+        let mut all: Vec<_> = tints
+            .iter()
+            .map(|(at, tint)| Self {
+                glyphs: self
+                    .glyphs
+                    .extract_if(.., |glyph| at.contains(&(from + glyph.2.index)))
+                    .collect(),
+                size: self.size,
+                color: *tint,
+            })
+            .collect();
+        all.push(self);
+        all.retain(|line| !line.glyphs.is_empty());
+        for line in &mut all {
+            line.color = line.color.opacity(opacity);
+        }
+        all
     }
 }
 
@@ -546,9 +571,11 @@ impl Mark {
                     window.paint_cut_path(cut, bounds.origin, pose.scale / made.scale, color);
                 }
             }
-            Stamp::Image(image, corners) => {
+            Stamp::Image(image, corners, opacity) => {
                 let corners = corners.map(|v| scaled(*v));
-                let _ = window.paint_image(bounds, bounds, corners, image.clone(), 0, false);
+                window.with_element_opacity(Some(*opacity), |window| {
+                    let _ = window.paint_image(bounds, bounds, corners, image.clone(), 0, false);
+                });
             }
             Stamp::Symbol(file, color) => {
                 let whole = TransformationMatrix::default();
@@ -883,7 +910,7 @@ impl Pen<'_> {
     }
 
     pub(in crate::editor) fn image(&mut self, bounds: Bounds<Pixels>, image: Arc<RenderImage>) {
-        let stamp = Stamp::Image(image, Corners::default());
+        let stamp = Stamp::Image(image, Corners::default(), 1.);
         self.sheet.add(bounds, self.clip, self.legend, stamp);
     }
 }

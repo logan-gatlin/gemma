@@ -3,14 +3,15 @@ use super::{
     layout::{Anchor, Holds, Port, Shows},
     widget::LongText,
 };
+use crate::Numbered;
 use serde::{
     Deserialize, Deserializer,
     de::{DeserializeOwned, Error},
 };
 use serde_json::{Value, value::RawValue};
-use std::{cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
+use std::{cell::RefCell, ops::Deref, sync::Arc};
 
-pub type Parts = Arc<HashMap<u32, Arc<RawValue>>>;
+pub type Parts = Numbered<Arc<RawValue>>;
 pub type Root = Shared<Primitive>;
 
 thread_local! {

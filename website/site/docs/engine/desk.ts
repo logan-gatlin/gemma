@@ -113,8 +113,8 @@ export class Desk {
     this.stage = undefined;
   }
 
-  async play(limit = 8, mode: Mode = "advance") {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole });
+  async play(limit = 8, mode: Mode = "advance", held: string[] = []) {
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole, held });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);

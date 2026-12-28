@@ -135,7 +135,7 @@ impl Authoring {
     }
 }
 
-fn filled(pieces: &[Piece]) -> gpui::AnyElement {
+fn filled(pieces: &[Piece]) -> AnyElement {
     let mut text = String::new();
     let mut marks = Vec::new();
     for piece in pieces {
@@ -146,13 +146,9 @@ fn filled(pieces: &[Piece]) -> gpui::AnyElement {
             Some(Blank::Open) => 0x99703a,
             None => continue,
         };
-        marks.push((start..text.len(), gpui::Hsla::from(rgb(color)).into()));
+        marks.push((start..text.len(), rgb(color).into()));
     }
-    if print::plain() {
-        return text.into_any_element();
-    }
-    let text = StyledText::new(text).with_highlights(marks);
-    text.into_any_element()
+    words(text, marks)
 }
 
 type Place = (usize, usize);

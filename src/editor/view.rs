@@ -83,7 +83,9 @@ pub(super) use nine::Flowers;
 pub(super) use passage::Passage;
 pub(super) use player::Player;
 pub(super) use popup::Popup;
-use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol};
+use print::{
+    Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol, words,
+};
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
 pub(super) use shift::Plates;

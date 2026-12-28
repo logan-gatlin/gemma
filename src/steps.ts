@@ -33,17 +33,17 @@ export default (api: Shared & Values & Kinds & Media) => {
     watch.node = null;
   };
 
-  function each<T>(items: readonly T[], visit: (item: T) => void) {
+  function each<T>(items: readonly T[], visit: (item: T, i: number) => void) {
     const { budget } = watch, slice = budget / 8;
     let i = 0;
     if (!watch.limited) {
-      for (; i < items.length; i++) visit(items[i]);
+      for (; i < items.length; i++) visit(items[i], i);
       return false;
     }
     const batch = () => {
       const start = now = clocks.wall();
       do {
-        visit(items[i]);
+        visit(items[i], i);
         now = clocks.wall();
       } while (++i < items.length && now - start < slice);
     };

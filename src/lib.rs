@@ -21,8 +21,8 @@ pub mod words;
 #[cfg(not(target_family = "wasm"))]
 pub use bun::script;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, Starved, bun_command, left, program,
-    rehearse, stay,
+    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, left,
+    program, rehearse, stay,
 };
 
 pub use graph::{
