@@ -499,3 +499,91 @@ async fn steps_strike_once_for_each_lit_pad_even_beside_another() {
         assert_eq!(out["on"], json!(on), "{tick}");
     }
 }
+
+#[tokio::test]
+async fn tempo_follows_the_device_only_during_live_playback() {
+    let mut engine = library(&["tempo"]).await;
+    let mut graph =
+        graph(json!({"t":{"kind":"tempo","settings":{"source":"MIDI In","receive":"midi:Desk"}}}));
+    {
+        let mut plan = engine.compile(&graph).unwrap();
+        assert_eq!(plan.run_frame(90, 30).unwrap()["t"]["beats"], Value::Null);
+    }
+    graph.ticks = 1000;
+    let mut live = engine.live(&graph).unwrap();
+    live.perform(true).unwrap();
+    let t = ["t".to_owned()];
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    assert!(live.watched().unwrap().controls.contains("clock:Desk"));
+    let mut sample = |ms, beats, state, events: Value| {
+        live.touch(&[gemma::devices::News(
+            "clock:Desk".into(),
+            json!({"beats":beats,"duration":0.5,"state":state,"events":events}),
+            None,
+        )])
+        .unwrap();
+        live.advance_to(Duration::from_millis(ms), 1).unwrap();
+        live.refresh_at(&t, Duration::from_millis(ms)).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        live.results()["t"].clone()
+    };
+    let held = sample(1, 6.75, "Stopped", json!([]));
+    assert_eq!(held["barPosition"], 2.75);
+    assert_eq!(held["beatPhase"], 0.75);
+    assert_eq!(held["bpm"], 120.);
+    assert_eq!(held["pulse"], false);
+    let start = json!([{"kind":"Start","pulse":true,"at":0.001,"beats":0.}]);
+    assert_eq!(sample(2, 0.066, "Playing", start)["pulse"], true);
+    let jump = json!([{"kind":"Jump","pulse":false,"at":0.002,"beats":2.25}]);
+    assert_eq!(sample(3, 2.25, "Playing", jump)["pulse"], false);
+}
+
+#[tokio::test]
+async fn midi_output_tracks_the_tempo_until_the_sender_leaves() {
+    let mut engine = library(&["tempo"]).await;
+    let mut graph =
+        graph(json!({"t":{"kind":"tempo","settings":{"source":"MIDI Out","send":"midi:Desk"}}}));
+    graph.ticks = 1000;
+    {
+        let mut plan = engine.compile(&graph).unwrap();
+        assert_eq!(plan.run_frame(75, 30).unwrap()["t"]["beats"], 5.);
+    }
+    let mut live = engine.live(&graph).unwrap();
+    live.perform(true).unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    assert!(live.watched().unwrap().controls.contains("to clock:Desk"));
+    let sent = live.said();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "clock:Desk");
+    let schedule =
+        |sent: &[gemma::devices::Said]| serde_json::from_slice::<Value>(&sent[0].1[0]).unwrap();
+    let first = schedule(&sent);
+    assert_eq!(first["duration"], 0.5);
+    assert_eq!(first["bar"], 4);
+    live.advance_to(Duration::from_millis(1), 1).unwrap();
+    assert!(live.said().is_empty());
+    live.touch(&[gemma::devices::News(
+        "to clock:Desk".into(),
+        Value::Null,
+        Some("unplugged".into()),
+    )])
+    .unwrap();
+    live.play_to(Duration::from_millis(100)).unwrap();
+    graph.nodes[0].config.insert("tempo".into(), json!(240));
+    live.update(&graph).unwrap();
+    live.play_to(Duration::from_millis(250)).unwrap();
+    let changed = schedule(&live.said());
+    assert_eq!(changed["zero"], 0.125);
+    assert_eq!(changed["duration"], 0.25);
+    assert_eq!(changed["phase"], first["phase"]);
+    live.perform(false).unwrap();
+    live.perform(true).unwrap();
+    live.play_to(Duration::from_millis(1500)).unwrap();
+    assert_eq!(schedule(&live.said()), changed);
+    graph.nodes[0]
+        .config
+        .insert("source".into(), json!("Local"));
+    live.update(&graph).unwrap();
+    live.play_to(Duration::from_millis(1501)).unwrap();
+    assert!(!live.watched().unwrap().controls.contains("to clock:Desk"));
+}

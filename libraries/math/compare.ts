@@ -1,5 +1,5 @@
 import { boolean, choice, gp, input, number, output, setting } from "@gemma/core";
-import { keysOf, node, series } from "@gemma/core/internal.ts";
+import { keysOf, node } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel } from "@gemma/ui";
 
 const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" }, tests = keysOf(passing);
@@ -50,19 +50,10 @@ export default node({
   },
   outputs: { result: output(boolean(), "Whether the comparison is true.") },
   execute({ a, b, op }) {
-    if (a === null || b === null) return null;
-    return { result: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };
+    if (a === null || b === null || a !== a || b !== b) return null;
+    return { result: op === "<" ? a < b : op === "≤" ? a <= b : op === "≥" ? a >= b : a > b };
   },
-  whole({ op }) {
-    const a = series("a"), b = series("b");
-    if (a === undefined || b === undefined) return null;
-    const count = typeof a === "number" ? (b as Float64Array).length : a.length, result = new Array<boolean | null>(count);
-    for (let i = 0; i < count; i++) {
-      const x = typeof a === "number" ? a : a[i], y = typeof b === "number" ? b : b[i];
-      result[i] = x !== x || y !== y ? null : op === "<" ? x < y : op === "≤" ? x <= y : op === "≥" ? x >= y : x > y;
-    }
-    return { result };
-  },
+  whole: "each",
   display: ({ op, a, b }, { result }) => plate(
     meter(a, b, result, op).ports({ input: "a", output: "result" }),
     field("op", { label: "" }),

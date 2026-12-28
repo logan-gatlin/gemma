@@ -827,15 +827,15 @@ impl Document {
         Err(last)
     }
 
-    pub fn refuses(&mut self, wire: WireSource, end: Endpoint) -> bool {
+    pub fn refusal(&mut self, wire: WireSource, end: Endpoint) -> Option<String> {
         let wire = match wire {
             WireSource::Insert(wire) => WireSource::Move(wire),
             wire => wire,
         };
         self.trying = true;
-        let refused = self.join(wire, end).is_err();
+        let refused = self.join(wire, end).err();
         self.trying = false;
-        refused
+        refused.map(|why| why.text)
     }
 
     pub fn join(&mut self, wire: WireSource, end: Endpoint) -> Result<(), Refusal> {

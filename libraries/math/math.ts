@@ -1,6 +1,6 @@
-import { choice, input, node, number, output, type Table, setting, optional } from "@gemma/core";
+import { choice, input, number, output, type Table, setting, optional } from "@gemma/core";
 import type { Channels } from "@gemma/core/blocks.ts";
-import { keysOf } from "@gemma/core/internal.ts";
+import { keysOf, node } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
 
@@ -78,6 +78,7 @@ const keypad = (now: Op) => canvas(width, 161, p => {
 });
 
 export default node({
+  whole: "each",
   name: "Math", accent: "#61e3c2",
   description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds, makes them louder and turns notes into hertz",
   tags: ["add", "+", "-", "*", "×", "sum", "÷", "%", "^", "plus", "subtract", "minus", "difference", "multiply", "times", "product", "maximum",

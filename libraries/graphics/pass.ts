@@ -28,7 +28,7 @@ export interface ColumnReader {
   columnOf<F extends Format>(picture: Picture, format: F): Samples[F];
 }
 interface Engine {
-  lightLimit?(): Int32Array;
+  lightLimit?(): NonNullable<Passing["limit"]>;
   readonly card: {
     readonly patient: boolean; readonly hurried: boolean; readonly strict: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
     column(column: Column): void;
@@ -482,6 +482,7 @@ class Sheet {
     commit(work);
     return this.slot = Object.assign(this.ask(work, view, weigh(view)), { format, sent: false });
   }
+  ready() { return isDone(this.fetch(this.shape.format)); }
   send() {
     const slot = this.fetch(this.shape.format);
     slot.sent = true;
@@ -719,7 +720,7 @@ function outputs<T extends Table<Stored>>(width: number, height: number, job: (P
   const limit = Atomics.load(signals, SIDE) || most;
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= limit)) throw `A picture can have 1 to ${limit} pixels a side, not ${width} × ${height}`;
   const targets = Object.entries(formats).map(([name, format]) => {
-    if (!["rgba16f", "r32f", "rg32f"].includes(format) && !isUnseen(format)) throw TypeError("Unexpected target format " + format);
+    if (!["rgba16f", "r32f", "rg32f"].includes(format) && !isUnseen(format) && !(format === "rgba8" && "corners" in job)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
   const recipe = recipeOf({ ...job, width, height, targets }, images, tables), layers = "layers" in job ? job.layers : undefined;

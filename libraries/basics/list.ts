@@ -1,5 +1,5 @@
-import { any, array, choice, node, number, output, vector, type Kind, setting, input, optional, union, typeOf } from "@gemma/core";
-import { inWords, received } from "@gemma/core/internal.ts";
+import { any, array, choice, number, output, vector, type Kind, setting, input, optional, union, typeOf } from "@gemma/core";
+import { inWords, node, received } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chip, common, jackets } from "./lists.ts";
 
@@ -47,6 +47,7 @@ export default node({
     if (kind === "Vector") return value.includes(null) ? null : { value };
     return { value: received("value", value) };
   },
+  whole({ kind }) { return kind === "Vector" ? "each" : null; },
   display({ in: wires, kind }) {
     const choice = field("kind", { label: "" });
     if (kind === "Vector") return plate(choice, field("in", { step: 1 }).ports({ output: "value" }));

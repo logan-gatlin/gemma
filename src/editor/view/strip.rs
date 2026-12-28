@@ -59,10 +59,11 @@ impl Editor {
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();
         let open = self.player_here(cx);
-        let time = if paused {
-            Some(format!("Paused at {}", self.time()))
-        } else {
-            (status.runs() && status.rate != 1. && !open).then(|| self.playing_speed())
+        let speed = (status.rate != 1. && !open).then(|| self.playing_speed());
+        let time = match (paused, speed) {
+            (true, Some(speed)) => Some(format!("Paused at {} · {speed}", self.time())),
+            (true, None) => Some(format!("Paused at {}", self.time())),
+            (false, speed) => speed,
         };
         let words = self.words(broad, cx);
         let trail = self.trail(cx);

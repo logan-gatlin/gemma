@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.19"
+version = "0.0.20"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2163,6 +2163,7 @@ dependencies = [
  "winit",
  "x11rb 0.14.0",
  "zip",
+ "zstd",
 ]
 
 [[package]]

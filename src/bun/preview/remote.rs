@@ -251,7 +251,7 @@ impl Bun {
             self.samples.lost = true;
         }
         self.samples.checks = Some(inside.clone());
-        let shot = self.snapshot(visible, inspect, false, false, asks, None);
+        let shot = self.snapshot(visible.into(), inspect, false, false, asks, None);
         self.samples.checks = None;
         let mut shot = shot?;
         shot.report
@@ -275,7 +275,7 @@ impl Bun {
             || !cards.flowing.is_empty()
             || !cards.errors.is_empty()
             || cards.sample.is_some())
-        .then(|| Box::new(cards));
+        .then(|| Arc::new(cards));
     }
 
     pub(crate) fn prepare_hand(&mut self, name: &str) -> Result<(), String> {

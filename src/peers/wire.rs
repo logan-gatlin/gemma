@@ -1,4 +1,4 @@
-use super::{direct::Peer, pair::Secret};
+use super::{direct::Peer, pace::Flow, pair::Secret};
 use quinn::SendStream;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -13,6 +13,7 @@ pub const VALUES: u8 = 0;
 pub const SOUNDS: u8 = 1;
 pub const GOOD: u8 = 2;
 pub const STOP: u8 = 3;
+pub const PICTURES: u8 = 4;
 pub type Owners = BTreeMap<String, u64>;
 const GREETING: usize = 4096;
 const LONGEST: usize = 16 << 20;
@@ -58,6 +59,7 @@ pub struct Good {
 pub struct Report {
     pub runs: bool,
     pub traffic: BTreeSet<(String, String)>,
+    pub pictures: BTreeMap<String, String>,
     pub groups: BTreeSet<String>,
     pub trouble: Option<String>,
     pub screens: BTreeMap<String, String>,
@@ -118,6 +120,7 @@ pub enum Word {
     Beat(Beat),
     Play(Play),
     Report(Report),
+    Quality(BTreeMap<String, BTreeMap<String, u8>>),
     Ended,
 }
 
@@ -136,6 +139,7 @@ pub struct Origin {
     pub generation: u64,
     pub order: u64,
     pub clear: bool,
+    pub waited: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +148,7 @@ pub struct Item {
     pub id: String,
     pub to: Vec<String>,
     pub heard: bool,
+    pub picture: bool,
     pub data: Arc<Vec<u8>>,
 }
 
@@ -282,36 +287,84 @@ pub async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Optio
     Some(data)
 }
 
+type Pacing<'a> = (&'a smol::lock::Mutex<Flow>, &'a quinn::Connection);
+
+async fn write(stream: &mut SendStream, bytes: &[u8], flow: Option<Pacing<'_>>) -> Option<()> {
+    if let Some((flow, line)) = flow
+        && bytes.len() > 1200
+    {
+        Flow::write(flow, line, stream, bytes).await
+    } else {
+        stream.write_all(bytes).await.ok()
+    }
+}
+
 pub async fn send(
     stream: &mut SendStream,
-    first: &[u8],
-    bill: &Bill,
+    run: u64,
+    when: Option<i64>,
     items: &[Item],
-) -> Option<()> {
-    let head = serde_json::to_vec(bill).ok()?;
+    flow: Option<Pacing<'_>>,
+) -> Option<usize> {
+    let mut bytes = 0;
+    let bill = Bill {
+        run,
+        when,
+        items: items
+            .iter()
+            .map(|item| {
+                (
+                    item.id.clone(),
+                    item.to.clone(),
+                    item.data.len(),
+                    item.origin.clone(),
+                )
+            })
+            .collect(),
+    };
+    let head = serde_json::to_vec(&bill).ok()?;
     if head.len() > HEADER {
         return None;
     }
     let length = u32::try_from(head.len()).ok()?;
-    let mut data = [first, &length.to_le_bytes(), &head].concat();
+    let mut data = [&length.to_le_bytes()[..], &head].concat();
     for item in items {
+        if item.picture {
+            let raw = item.data.clone();
+            let packed = smol::unblock(move || {
+                if raw.len() >= TOGETHER
+                    && let Ok(bytes) =
+                        zstd::bulk::compress(&raw, if raw.len() <= 2 << 20 { 7 } else { 1 })
+                    && bytes.len() < raw.len()
+                {
+                    return Arc::new(bytes);
+                }
+                raw
+            })
+            .await;
+            bytes += packed.len();
+            data.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+            write(stream, &data, flow).await?;
+            data.clear();
+            write(stream, &packed, flow).await?;
+            continue;
+        }
         if data.len() + item.data.len() > TOGETHER {
-            stream.write_all(&data).await.ok()?;
+            write(stream, &data, flow).await?;
             data.clear();
         }
         if item.data.len() > TOGETHER {
-            stream.write_all(&item.data).await.ok()?;
+            write(stream, &item.data, flow).await?;
         } else {
             data.extend_from_slice(&item.data);
         }
     }
-    stream.write_all(&data).await.ok()
+    write(stream, &data, flow).await?;
+    Some(bytes)
 }
 
-pub async fn receive(
-    stream: &mut (impl AsyncRead + Unpin),
-    heard: bool,
-) -> Option<(Bill, Vec<Item>)> {
+pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<(Bill, Vec<Item>)> {
+    let (heard, picture) = (kind == SOUNDS, kind == PICTURES);
     let mut bill: Bill = read(stream, HEADER).await?;
     if bill.run == 0 || bill.items.is_empty() || bill.items.len() > COUNT {
         return None;
@@ -346,17 +399,44 @@ pub async fn receive(
         {
             return None;
         }
-        left = left.checked_sub(*length)?;
+        if picture && unique.len() == 1 {
+            if *length > LARGEST {
+                return None;
+            }
+        } else {
+            left = left.checked_sub(*length)?;
+        }
     }
     let mut items = Vec::with_capacity(bill.items.len());
     for (id, to, length, origin) in std::mem::take(&mut bill.items) {
-        let data = Arc::new(take(stream, length).await?);
+        let picture = picture && items.is_empty();
+        let sent = if picture {
+            let mut size = [0; 4];
+            stream.read_exact(&mut size).await.ok()?;
+            let size = u32::from_le_bytes(size) as usize;
+            if size == 0 || size > length {
+                return None;
+            }
+            size
+        } else {
+            length
+        };
+        let mut data = take(stream, sent).await?;
+        if sent < length {
+            data = smol::unblock(move || zstd::bulk::decompress(&data, length))
+                .await
+                .ok()?;
+            if data.len() != length {
+                return None;
+            }
+        }
         items.push(Item {
             origin,
             id,
             to,
             heard,
-            data,
+            picture,
+            data: Arc::new(data),
         });
     }
     Some((bill, items))
@@ -402,6 +482,30 @@ mod tests {
     }
 
     #[test]
+    fn exact_pictures_must_expand_to_the_announced_size() {
+        let raw = [0, 0xff, 0x37, 0x14, 0x80, 1, 0, 0].repeat(16384);
+        let packed = zstd::bulk::compress(&raw, 1).unwrap();
+        for size in [raw.len() - 1, raw.len(), raw.len() + 1] {
+            let origin = Origin {
+                generation: 1,
+                ..Default::default()
+            };
+            let mut bytes =
+                frame(json!({"run":1,"when":1,"items":[[r#"["n","image"]"#,[""],size,origin]]}));
+            bytes.extend((packed.len() as u32).to_le_bytes());
+            bytes.extend(&packed);
+            let result = block_on(receive(&mut &bytes[..], PICTURES));
+            if size == raw.len() {
+                let (_, items) = result.unwrap();
+                assert!(items[0].picture);
+                assert_eq!(*items[0].data, raw);
+            } else {
+                assert!(result.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn a_batch_must_fit_and_arrive_in_full() {
         let id = r#"["n","value"]"#;
         let other = r#"["n","second"]"#;
@@ -418,7 +522,7 @@ mod tests {
         ] {
             let mut bytes = frame(json!({"run":1,"when":1,"items":[[id,[""],1,stamp],tail]}));
             bytes.extend([1, 2]);
-            assert!(block_on(receive(&mut &bytes[..], false)).is_none());
+            assert!(block_on(receive(&mut &bytes[..], VALUES)).is_none());
         }
     }
 }

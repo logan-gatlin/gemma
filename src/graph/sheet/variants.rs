@@ -36,6 +36,47 @@ pub enum Change {
     Remove,
 }
 
+fn copy(
+    nodes: &mut Items,
+    outputs: &mut Inputs,
+    fresh: &mut impl FnMut(&str) -> String,
+    identity: fn() -> String,
+) {
+    let mut ids = BTreeMap::new();
+    for (old, mut item) in std::mem::take(&mut nodes.0) {
+        if let Some(inside) = &mut item.nodes {
+            copy(
+                inside,
+                item.outputs.get_or_insert_default(),
+                fresh,
+                identity,
+            );
+            item.identity = item.independent.unwrap_or_default().then(identity);
+        }
+        if let Some(variants) = &mut item.variants {
+            Arc::make_mut(variants).duplicate(fresh, identity);
+        }
+        let new = fresh(item.kind.as_deref().unwrap_or("group"));
+        ids.insert(old, new.clone());
+        nodes.0.insert(new, item);
+    }
+    for item in nodes.0.values_mut() {
+        item.brought = item.brought.as_ref().and_then(|id| ids.get(id).cloned());
+    }
+    let inputs = nodes
+        .0
+        .values_mut()
+        .flat_map(|node| node.inputs.values_mut());
+    for wire in inputs.chain(outputs.values_mut()).flatten() {
+        let late = if wire.starts_with('~') { "~" } else { "" };
+        if let Some((node, port)) = wire[late.len()..].split_once('.')
+            && let Some(id) = ids.get(node)
+        {
+            *wire = format!("{late}{id}.{port}");
+        }
+    }
+}
+
 impl Variants {
     fn first(spec: &Interface) -> Self {
         Self {
@@ -57,46 +98,6 @@ impl Variants {
     }
 
     pub fn duplicate(&mut self, fresh: &mut impl FnMut(&str) -> String, identity: fn() -> String) {
-        fn copy(
-            nodes: &mut Items,
-            outputs: &mut Inputs,
-            fresh: &mut impl FnMut(&str) -> String,
-            identity: fn() -> String,
-        ) {
-            let mut ids = BTreeMap::new();
-            for (old, mut item) in std::mem::take(&mut nodes.0) {
-                if let Some(inside) = &mut item.nodes {
-                    copy(
-                        inside,
-                        item.outputs.get_or_insert_default(),
-                        fresh,
-                        identity,
-                    );
-                    item.identity = item.independent.unwrap_or_default().then(identity);
-                }
-                if let Some(variants) = &mut item.variants {
-                    Arc::make_mut(variants).duplicate(fresh, identity);
-                }
-                let new = fresh(item.kind.as_deref().unwrap_or("group"));
-                ids.insert(old, new.clone());
-                nodes.0.insert(new, item);
-            }
-            for item in nodes.0.values_mut() {
-                item.brought = item.brought.as_ref().and_then(|id| ids.get(id).cloned());
-            }
-            let inputs = nodes
-                .0
-                .values_mut()
-                .flat_map(|node| node.inputs.values_mut());
-            for wire in inputs.chain(outputs.values_mut()).flatten() {
-                let late = if wire.starts_with('~') { "~" } else { "" };
-                if let Some((node, port)) = wire[late.len()..].split_once('.')
-                    && let Some(id) = ids.get(node)
-                {
-                    *wire = format!("{late}{id}.{port}");
-                }
-            }
-        }
         for body in self.others.values_mut() {
             copy(&mut body.nodes, &mut body.outputs, fresh, identity);
         }
@@ -289,7 +290,14 @@ impl Item {
 }
 
 impl Sheet {
-    pub fn vary(&self, id: &str, change: Change, spec: &Interface) -> Result<Self, String> {
+    pub fn vary(
+        &self,
+        id: &str,
+        change: Change,
+        spec: &Interface,
+        fresh: &mut impl FnMut(&str) -> String,
+        identity: fn() -> String,
+    ) -> Result<Self, String> {
         let mut page = self.page();
         let group = page
             .nodes
@@ -314,14 +322,15 @@ impl Sheet {
             return Err("Give each variant a different name.".into());
         }
         match change {
-            Change::New(name) => group.switch(
-                name,
-                Inside {
+            Change::New(name) => {
+                let mut body = Inside {
+                    nodes: group.nodes.clone().unwrap(),
+                    outputs: group.outputs.clone().unwrap_or_default(),
                     ends: group.ends,
-                    ..Inside::default()
-                },
-                true,
-            ),
+                };
+                copy(&mut body.nodes, &mut body.outputs, fresh, identity);
+                group.switch(name, body, true);
+            }
             Change::Rename(name) => {
                 let variants = Arc::make_mut(variants);
                 for chosen in variants.choices.values_mut() {
@@ -392,23 +401,27 @@ mod tests {
         .unwrap();
         let mut spec = Interface::default();
         spec.outputs.insert("Image".into(), Shape::Texture);
-        let empty = sheet
-            .vary("camera", Change::New("Live".into()), &spec)
-            .unwrap();
-        let mut empty = Sheet::read(&empty.text(), Form::Project).unwrap();
-        let graph = &mut empty.graph;
-        assert!(graph.nodes.is_empty());
+        let vary = |sheet: &Sheet, change| {
+            let mut fresh = |_: &str| "copy".into();
+            sheet
+                .vary("camera", change, &spec, &mut fresh, || unreachable!())
+                .unwrap()
+        };
+        let live = vary(&sheet, Change::New("Live".into()));
+        let mut live = Sheet::read(&live.text(), Form::Project).unwrap();
+        assert_eq!(live.places["copy"], [33., 17.]);
+        let graph = &mut live.graph;
+        assert_eq!(graph.nodes.len(), 1);
+        assert_eq!(graph.nodes[0].id, "copy");
+        assert!(graph.connections.iter().any(|c| c.to.node == "copy"));
         assert!(graph.wired("film", "on"));
         assert!(!graph.wired("film", "other"));
-        assert_eq!(graph.connections.len(), 1);
-        assert_eq!(graph.connections[0].from.node, "camera");
+        assert_eq!(graph.connections.len(), 3);
         assert_eq!(
             graph.interfaces(&graph.routes().unwrap(), &Interfaces::default())["camera"].outputs,
             spec.outputs
         );
-        let mut back = empty
-            .vary("camera", Change::Pick("Original".into()), &spec)
-            .unwrap();
+        let mut back = vary(&live, Change::Pick("Original".into()));
         let check = |graph: &mut Graph, shape| {
             let mut film = Interface::default();
             film.outputs.insert("photo".into(), shape);
@@ -416,11 +429,16 @@ mod tests {
         };
         assert!(check(&mut back.graph, Shape::Number).is_err());
         check(&mut back.graph, Shape::Texture).unwrap();
-        let graph = &mut empty.graph;
+        let graph = &mut live.graph;
+        for wire in &mut graph.connections {
+            if wire.from.port == "Start" {
+                wire.from.port = "Go".into();
+            }
+        }
         let camera = &mut graph.groups[0];
         camera.inputs[0] = "Go".into();
         Arc::make_mut(camera.variants.as_mut().unwrap()).port(true, "Start", Some("Go"));
-        let restored = empty.vary("camera", Change::Remove, &spec).unwrap();
+        let restored = vary(&live, Change::Remove);
         assert_eq!(restored.places["film"], [33., 17.]);
         assert!(restored.graph.wired("film", "on"));
         assert_eq!(restored.graph.connections.len(), 3);

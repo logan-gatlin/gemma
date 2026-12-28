@@ -51,12 +51,16 @@ export class Stream {
   private reserve?: number;
   fault?: string;
 
+  private readonly changed: () => void;
+  constructor(changed: () => void) { this.changed = changed; }
+
   get pending() { return this.queue.length > 0 || this.sent; }
   get ready() { return this.queue.length > 0; }
   get held() { return this.queue; }
 
   private overflow() {
     this.queue.length = this.bytes = this.offset = this.behind = 0;
+    if (!this.fault) this.changed();
     this.fault = "More sound crossed the group than Gemma could keep";
     this.sent = true;
   }
@@ -69,6 +73,7 @@ export class Stream {
     const bytes = size(value);
     if (!bytes) return;
     if (this.bytes + bytes > limit || this.queue.length >= 4096) return this.overflow();
+    if (this.fault) this.changed();
     this.fault = undefined;
     this.queue.push(value);
     this.bytes += bytes;

@@ -781,8 +781,8 @@ impl Editor {
         }
     }
 
-    fn effect(&self, reply: &Reply, cx: &gpui::App) -> Change {
-        match self.touched(reply, cx) {
+    fn effect(&self, reply: &Reply, cx: &gpui::App, measure: &mut HashSet<String>) -> Change {
+        match self.touched(reply, cx, measure) {
             Change::Cards(mut ids) => {
                 ids.extend(self.showing(&ids));
                 Change::Cards(ids)
@@ -796,7 +796,7 @@ impl Editor {
         }
     }
 
-    fn touched(&self, reply: &Reply, cx: &gpui::App) -> Change {
+    fn touched(&self, reply: &Reply, cx: &gpui::App, measure: &mut HashSet<String>) -> Change {
         let (old, before) = (&self.worker.previews, &self.worker.snapshot);
         let (new, status) = match reply {
             Reply::Frame(Ok((frame, status))) => (frame, status),
@@ -835,19 +835,31 @@ impl Editor {
             Reply::Layout { .. } => (&old.errors, &old.flowing),
             _ => (&new.errors, &new.flowing),
         };
-        let drawn = new.displays.keys().chain(old.errors.keys());
-        for id in drawn.chain(errors.keys()) {
-            let failed = old.errors.get(id) != errors.get(id);
-            match old.displays.get(id).zip(new.displays.get(id)) {
-                Some((a, b)) if !failed && std::sync::Arc::ptr_eq(a, b) => {}
-                Some((a, b)) if !failed && a.same_case(b) => _ = faces.insert(id.clone()),
-                None if !failed => {}
-                _ => _ = cards.insert(id.clone()),
+        for (id, next) in &new.displays {
+            let previous = old.displays.get(id);
+            if previous.is_some_and(|prev| Arc::ptr_eq(prev, next)) {
+                continue;
+            }
+            if previous.is_none_or(|prev| !prev.same_layout(next)) {
+                measure.insert(id.clone());
+            }
+            if previous.is_some_and(|prev| prev.same_case(next))
+                && old.errors.get(id) == errors.get(id)
+            {
+                faces.insert(id.clone());
+            } else {
+                cards.insert(id.clone());
             }
         }
-        let mut groups = self.group_cards().peekable();
-        if groups.peek().is_some() && (old.flowing != *flowing || old.errors != *errors) {
-            cards.extend(groups.map(str::to_owned));
+        if old.errors != *errors {
+            for id in old.errors.keys().chain(errors.keys()) {
+                if old.errors.get(id) != errors.get(id) {
+                    cards.insert(id.clone());
+                }
+            }
+        }
+        if old.flowing != *flowing || old.errors != *errors {
+            cards.extend(self.group_cards().map(str::to_owned));
         }
         if !faces.is_empty() && matches!(reply, Reply::Frame(_)) {
             Change::Values { faces, cards }
@@ -957,7 +969,8 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Bars;
         }
-        let mut change = self.effect(&reply, cx);
+        let mut changed = HashSet::new();
+        let mut change = self.effect(&reply, cx, &mut changed);
         let stood = self.before(&reply);
         let sketched = self.worker.sketched();
         let first_run = matches!(
@@ -1039,16 +1052,11 @@ impl Editor {
         }
         let stopped = self.worker.submission_stopped(&reply);
         let updates = match &reply {
-            Reply::Frame(Ok((frame, _)))
-            | Reply::Layout {
-                result: Ok(frame), ..
-            } => Some(&frame.displays),
             Reply::Edited(Edited { faces, .. }) => Some(faces),
             Reply::Ui { displays, .. } => Some(displays),
             Reply::Ahead(face) => face.displays.as_ref(),
             _ => None,
         };
-        let mut changed = HashSet::new();
         let mut retitled = matches!(reply, Reply::Edited(_));
         let full_layout = match &reply {
             Reply::Edited(Edited {

@@ -21,14 +21,15 @@ interface Broken { readonly item?: undefined; readonly before?: undefined; reado
 
 export interface Goal { readonly id: number; readonly name: string; readonly format: Stored }
 export interface Row { readonly id: number; readonly name: string; readonly length: number }
-export interface Passing { readonly limit?: Int32Array; readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
+type Limit = readonly [flag: Int32Array, changed?: Int32Array];
+export interface Passing { readonly limit?: Limit; readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
 export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: Float32Array; readonly tables: readonly number[]; readonly smooth: boolean; readonly split?: { readonly loads: number; readonly most: number } }
 export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
 export type Job = Placing & (Painting & (Passing | Working | Meshing) | Filling);
-interface Recipe extends Plan { readonly limit?: Int32Array; readonly code: string; readonly inputs: readonly unknown[] }
+interface Recipe extends Plan { readonly limit?: Limit; readonly code: string; readonly inputs: readonly unknown[] }
 
 export type Shape = Size & { readonly format: Stored; readonly layers?: number; readonly length?: undefined } | { readonly length: number; readonly width?: undefined; readonly height?: undefined; readonly format?: undefined; readonly layers?: undefined };
 export type Upload = { readonly id: number } & Shape & ({ readonly slot: Slot; readonly data?: undefined } | { readonly slot?: undefined; readonly data: Uint8Array | Float32Array | Uint32Array });
@@ -56,7 +57,7 @@ type Finish = (limits?: Promise<void>) => unknown;
 export interface Batch {
   readonly careful: boolean; readonly mipmaps: ReadonlySet<number>; encoder: GPUCommandEncoder; readonly commands: GPUCommandBuffer[]; pages: Page[]; spent: (Item | undefined)[];
   readonly shared: Map<string, Thing>; readonly after: Finish[];
-  limits?: { flag: GPUBuffer; copy: Item<GPUBuffer>; cells: Int32Array[] };
+  limits?: { flag: GPUBuffer; copy: Item<GPUBuffer>; cells: Limit[] };
 }
 type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
@@ -817,7 +818,9 @@ async function limitsOf({ copy, cells }: NonNullable<Batch["limits"]>) {
   try {
     await buffer.mapAsync(flags.GPUMapMode.READ);
     const data = new Uint32Array(buffer.getMappedRange());
-    cells.forEach((cell, i) => { if (data[i]) Atomics.store(cell, 0, 1); });
+    cells.forEach(([flag, changed], i) => {
+      if (data[i] && !Atomics.exchange(flag, 0, 1) && changed) Atomics.store(changed, 0, 1);
+    });
     buffer.unmap();
     give(copy);
   } catch {

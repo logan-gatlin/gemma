@@ -157,6 +157,10 @@ impl Drop for Mesh {
 }
 
 impl Mesh {
+    pub fn ports(&self) -> impl Iterator<Item = &Arc<Port>> {
+        self.links.values().map(|route| &route.port)
+    }
+
     pub fn restart(&mut self) {
         self.links.clear();
         self.markers.clear();
@@ -513,6 +517,7 @@ impl Ferry {
                 origin: state.origin(owner, false)?,
                 to: vec![permit.peer.groups.first()?.clone()],
                 heard: true,
+                picture: false,
                 data: Arc::new(vec![1]),
             };
             let value = Item {
@@ -641,6 +646,7 @@ mod tests {
             },
             id: r#"["node","out"]"#.to_owned(),
             to: vec!["sink".to_owned()],
+            picture: false,
             data: Arc::new(vec![1]),
             heard: false,
         };

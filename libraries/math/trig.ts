@@ -1,5 +1,5 @@
-import { choice, input, node, number, output, type Table, setting } from "@gemma/core";
-import { keysOf } from "@gemma/core/internal.ts";
+import { choice, input, number, output, type Table, setting } from "@gemma/core";
+import { keysOf, node } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { recorder } from "./recorder.ts";
 
@@ -19,6 +19,7 @@ function sample(name: keyof typeof functions, degrees: number) {
 }
 
 export default node({
+  whole: "each",
   name: "Trig",
   description: "Sine, cosine or tangent of an angle in degrees",
   tags: ["sin", "cos", "sine", "tan", "angle", "trigonometry", "cosine", "tangent", "degrees", "wave"],

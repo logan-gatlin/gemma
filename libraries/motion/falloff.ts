@@ -27,8 +27,6 @@ function fieldOf(values: Values, { shape, mode }: Form): Zone | null {
   return rotation == null || tilt == null ? null : { ...zone, normal: directionOf(rotation, tilt) };
 }
 
-const isMany = ({ position, reach, fadeWidth, rotation, tilt }: Values) => [reach, fadeWidth, rotation, tilt, ...position ?? []].some(value => value !== null && typeof value === "object");
-
 let given: Partial<Values & Form> = {}, field: Zone | null = null;
 function sameField(values: Values, config: Form) {
   const { shape, mode } = config, { position, reach, fadeWidth, rotation, tilt } = values;
@@ -90,11 +88,14 @@ export default node({
     const field = sameField(given, given), { place } = given;
     return { weight: field && place && weightAt(field, spotOf(place)) };
   },
-  whole(given) {
-    const places = raw<Column>("place") ?? raw<Column>("place", "position");
-    if (!places || !takes(places) || isMany(given)) return null;
-    const field = sameField(given, given), weight = field && weigh(field, places);
-    return field && !weight ? null : { weight };
+  whole(given, preview, ports) {
+    const places = ports.length === 1 && ports[0] === "place" && (raw<Column>("place") ?? raw<Column>("place", "position"));
+    if (places && takes(places)) {
+      const field = sameField(given, given), weight = field && weigh(field, places);
+      if (!field || weight) return { weight };
+    }
+    preview(8192);
+    return "each";
   },
   display(given, { weight = null }) {
     const { place, shape, mode, reach, fadeWidth, rotation, tilt } = given, zone = fieldOf(given, given), edge = mode === "Edge";

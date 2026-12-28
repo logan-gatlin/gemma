@@ -349,7 +349,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (typeof saves !== "boolean") fail("saves", "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
-    if (whole !== undefined && typeof whole !== "function") fail("whole", "expected a function");
+    if (whole !== undefined && whole !== "each" && typeof whole !== "function") fail("whole", "expected a function");
     for (const [fact, port] of Object.entries({ ahead, starts })) if (port !== undefined && typeof port !== "string") fail(fact, "expected the name of an input");
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")

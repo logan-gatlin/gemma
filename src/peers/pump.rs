@@ -1,7 +1,10 @@
+mod pictures;
+
 use super::{
     book::Claim,
     ferry::Ferry,
-    wire::{Bill, COUNT, GOOD, HEARD, Item, LARGEST, SOUNDS, STOP, VALUES, receive, send},
+    pace::Flow,
+    wire::{COUNT, GOOD, HEARD, Item, LARGEST, PICTURES, SOUNDS, STOP, VALUES, receive, send},
 };
 use futures::{TryStreamExt as _, stream};
 use quinn::{Connection, RecvStream};
@@ -18,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const DEADLINE: Duration = Duration::from_millis(150);
 const CHOKED: Duration = Duration::from_secs(5);
 
 pub struct Bell(Sender<()>, Receiver<()>);
@@ -44,10 +48,13 @@ struct Out {
     open: bool,
     run: u64,
     values: BTreeMap<String, Item>,
+    held: BTreeMap<String, (Instant, Item)>,
+    loose: BTreeSet<String>,
     retained: VecDeque<Item>,
     sounds: VecDeque<Item>,
     audio: usize,
     choked: Option<Instant>,
+    pictures: pictures::Pictures,
 }
 
 impl Out {
@@ -56,7 +63,10 @@ impl Out {
             return false;
         }
         if self.run != run {
+            self.pictures = pictures::Pictures::default();
             self.values.clear();
+            self.held.clear();
+            self.loose.clear();
             self.retained.clear();
             self.sounds.clear();
             self.audio = 0;
@@ -99,6 +109,7 @@ pub struct Port {
     pub release: Bell,
     pub stop: Bell,
     values: Bell,
+    pictures: Bell,
     sounds: Bell,
     out: Mutex<Out>,
     work: Mutex<Work>,
@@ -126,6 +137,7 @@ impl Default for Port {
             release: Bell::default(),
             stop: Bell::default(),
             values: Bell::default(),
+            pictures: Bell::default(),
             sounds: Bell::default(),
             out: Mutex::default(),
             work: Mutex::default(),
@@ -234,46 +246,99 @@ impl Port {
         if !out.begin(run) {
             return false;
         }
-        items.retain(|item| {
-            item.heard
-                || out
-                    .values
-                    .get(&item.id)
-                    .is_none_or(|previous| previous.version() < item.version())
-        });
-        let mut sizes = [0, out.audio];
-        let mut counts = [0, out.sounds.len()];
-        for item in out.values.values() {
-            sizes[item.heard as usize] += item.size();
-            counts[item.heard as usize] += 1;
+        let mut bytes = out.audio;
+        let mut count = out.sounds.len();
+        for item in items.iter().filter(|item| item.heard) {
+            bytes += item.size();
+            count += 1;
         }
-        for item in &items {
-            let kind = item.heard as usize;
-            if !item.heard
-                && let Some(old) = out.values.get(&item.id)
-            {
-                sizes[0] -= old.size();
-            } else {
-                counts[kind] += 1;
-            }
-            sizes[kind] += item.size();
-        }
-        if sizes[0] > LARGEST || counts[0] > COUNT || sizes[1] > HEARD || counts[1] > COUNT {
+        let room = bytes <= HEARD && count <= COUNT;
+        if !room {
             out.choked = Some(Instant::now());
             self.told.ring();
-            return false;
         }
+        let mut groups = BTreeSet::new();
+        let mut added = 0;
+        items.retain(|item| {
+            if item.heard {
+                return room;
+            }
+            if out
+                .values
+                .get(&item.id)
+                .or_else(|| out.held.get(&item.id).map(|(_, v)| v))
+                .is_some_and(|old| old.version() >= item.version())
+            {
+                return false;
+            }
+            if !item.picture {
+                return true;
+            }
+            out.values.remove(&item.id);
+            out.held.remove(&item.id);
+            if out.pictures.offer(item.clone()) {
+                added += 1;
+                groups.insert(item.origin.owner.clone());
+                self.pictures.ring();
+            }
+            false
+        });
+        let mut bytes = out
+            .values
+            .values()
+            .chain(out.held.values().map(|(_, item)| item))
+            .map(Item::size)
+            .sum::<usize>();
         for item in items {
             if item.heard {
                 out.audio += item.size();
                 out.sounds.push_back(item);
                 self.sounds.ring();
+                continue;
+            }
+            out.pictures.cancel(&item.id);
+            let old = out.values.remove(&item.id);
+            let held = out.held.remove(&item.id);
+            if let Some(last) = old.as_ref().or_else(|| held.as_ref().map(|(_, v)| v)) {
+                bytes -= last.size();
+            }
+            if bytes + item.size() > LARGEST || out.values.len() + out.held.len() >= COUNT {
+                out.choked = Some(Instant::now());
+                self.told.ring();
+                continue;
+            }
+            bytes += item.size();
+            if groups.contains(&item.origin.owner)
+                && !out.loose.contains(&item.origin.owner)
+                && !item.listens()
+            {
+                let start = Instant::now() - Duration::from_millis(u64::from(item.origin.waited));
+                let at = held.map_or(start, |(at, _)| at.min(start));
+                out.held.insert(item.id.clone(), (at, item));
             } else {
                 out.values.insert(item.id.clone(), item);
-                self.values.ring();
             }
+            self.values.ring();
         }
-        true
+        let Out { pictures, held, .. } = &mut *out;
+        pictures.pair(held, added);
+        room
+    }
+
+    pub fn rates(&self) -> BTreeMap<String, String> {
+        lock(&self.out).pictures.rates()
+    }
+
+    pub fn thin(&self, ids: &mut BTreeMap<String, BTreeMap<String, u8>>) {
+        lock(&self.out).pictures.thin(ids, None);
+    }
+
+    pub fn downstream(
+        &self,
+        ids: &mut BTreeMap<String, BTreeMap<String, u8>>,
+        groups: &BTreeSet<String>,
+    ) {
+        lock(&self.out).pictures.thin(ids, Some(groups));
     }
 
     pub fn open(&self) {
@@ -291,24 +356,36 @@ impl Port {
         self.open();
         ferry.renew();
         let sends = future::or(self.send(ferry, line, false), self.send(ferry, line, true));
+        let sends = future::or(sends, self.pictures(ferry, line));
         let (values, sounds) = (AtomicBool::new(false), AtomicBool::new(false));
         let incoming = stream::try_unfold((), |()| async {
             Ok::<_, ()>(Some((line.accept_uni().await.map_err(|_| ())?, ())))
         });
-        let reads = incoming.try_for_each_concurrent(4, |mut stream| async {
+        let reads = incoming.try_for_each_concurrent(24, |mut stream| async {
             let mut kind = [0];
-            stream.read_exact(&mut kind).await.map_err(|_| ())?;
-            let heard = match kind[0] {
+            match stream.read_exact(&mut kind).await {
+                Ok(()) => (),
+                Err(quinn::ReadExactError::ReadError(quinn::ReadError::Reset(_))) => return Ok(()),
+                Err(_) => return Err(()),
+            }
+            match kind[0] {
                 STOP => {
                     self.stop.ring();
                     return future::pending().await;
                 }
                 GOOD => return goods(stream).await.ok_or(()),
-                VALUES if !values.swap(true, Ordering::Relaxed) => false,
-                SOUNDS if !sounds.swap(true, Ordering::Relaxed) => true,
+                VALUES if !values.swap(true, Ordering::Relaxed) => (),
+                SOUNDS if !sounds.swap(true, Ordering::Relaxed) => (),
+                PICTURES => (),
                 _ => return Err(()),
             };
-            while let Some((bill, items)) = receive(&mut stream, heard).await {
+            while let Some((bill, items)) = receive(&mut stream, kind[0]).await {
+                if kind[0] == PICTURES {
+                    if matches!(stream.read(&mut kind).await, Ok(None)) {
+                        ferry.arrive(self.id, bill.run, &items);
+                    }
+                    return Ok(());
+                }
                 if let Some(when) = bill.when {
                     self.came(ferry, when);
                 }
@@ -316,7 +393,7 @@ impl Port {
                     smol::Timer::after(Duration::from_millis(2)).await;
                 }
             }
-            Err(())
+            if kind[0] == PICTURES { Ok(()) } else { Err(()) }
         });
         future::or(sends, async { reads.await.ok() }).await;
     }
@@ -331,7 +408,23 @@ impl Port {
         stream.set_priority(i32::from(heard)).ok()?;
         stream.write_all(&[kind]).await.ok()?;
         loop {
-            bell.wait().await;
+            let until = if heard {
+                None
+            } else {
+                lock(&self.out)
+                    .held
+                    .values()
+                    .map(|(at, _)| *at + DEADLINE)
+                    .min()
+            };
+            if let Some(until) = until {
+                future::or(bell.wait(), async {
+                    smol::Timer::at(until).await;
+                })
+                .await;
+            } else {
+                bell.wait().await;
+            }
             let (run, items) = {
                 let mut out = lock(&self.out);
                 let items = if heard {
@@ -341,30 +434,81 @@ impl Port {
                     }
                     batch
                 } else {
-                    std::mem::take(&mut out.values).into_values().collect()
+                    let expired: Vec<_> = out
+                        .held
+                        .extract_if(.., |_, (at, _)| at.elapsed() >= DEADLINE)
+                        .map(|(_, (_, item))| item)
+                        .collect();
+                    out.loose
+                        .extend(expired.iter().map(|item| item.origin.owner.clone()));
+                    std::mem::take(&mut out.values)
+                        .into_values()
+                        .chain(expired)
+                        .collect()
                 };
                 (out.run, items)
             };
             if items.is_empty() {
                 continue;
             }
-            let bill = Bill {
-                run,
-                when: ferry.stamp(),
-                items: items
-                    .iter()
-                    .map(|item| {
-                        (
-                            item.id.clone(),
-                            item.to.clone(),
-                            item.data.len(),
-                            item.origin.clone(),
-                        )
-                    })
-                    .collect(),
-            };
-            send(&mut stream, &[], &bill, &items).await?;
+            send(&mut stream, run, ferry.stamp(), &items, None).await?;
         }
+    }
+
+    async fn pictures(&self, ferry: &Ferry, line: &Connection) -> Option<()> {
+        let flow = smol::lock::Mutex::new(Flow::new(line));
+        let next = stream::try_unfold((), |()| async {
+            loop {
+                self.pictures.wait().await;
+                let mut out = lock(&self.out);
+                let slots = 2 + line.min_rtt().as_millis() as usize / 16;
+                let Some(items) = out.pictures.take(slots) else {
+                    continue;
+                };
+                self.pictures.ring();
+                return Ok::<_, ()>(Some(((out.run, items), ())));
+            }
+        });
+        let flow = &flow;
+        next.try_for_each_concurrent(16, |(run, items)| async move {
+            let mut stream = line.open_uni().await.map_err(|_| ())?;
+            stream.set_priority(-1).map_err(|_| ())?;
+            let start = Instant::now();
+            stream.write_all(&[PICTURES]).await.map_err(|_| ())?;
+            let bytes = send(&mut stream, run, ferry.stamp(), &items, Some((flow, line)))
+                .await
+                .ok_or(())?;
+            stream.finish().map_err(|_| ())?;
+            let sent = start.elapsed();
+            {
+                let mut out = lock(&self.out);
+                if out.run == run {
+                    out.pictures.busy.remove(&items[0].id);
+                    out.loose.remove(&items[0].origin.owner);
+                    for value in &items[1..] {
+                        if let Some((at, latest)) = out.held.get_mut(&value.id) {
+                            if latest.version() == value.version() {
+                                out.held.remove(&value.id);
+                            } else {
+                                *at = Instant::now()
+                                    - Duration::from_millis(u64::from(latest.origin.waited));
+                            }
+                        }
+                    }
+                    self.pictures.ring();
+                }
+            }
+            stream.stopped().await.map_err(|_| ())?;
+            let delay = sent.max(start.elapsed().saturating_sub(line.min_rtt()));
+            let mut out = lock(&self.out);
+            if out.run == run {
+                out.pictures.finish(delay, bytes, &items[0]);
+                self.pictures.ring();
+            }
+            Ok(())
+        })
+        .await
+        .ok()
     }
 
     fn came(&self, ferry: &Ferry, when: i64) {

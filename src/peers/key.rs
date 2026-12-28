@@ -174,7 +174,7 @@ impl Own {
 pub fn confirmed(line: &Connection) {
     line.set_max_concurrent_bi_streams(2u32.into());
     line.set_receive_window((2 * WINDOW).into());
-    line.set_max_concurrent_uni_streams(4u32.into());
+    line.set_max_concurrent_uni_streams(24u32.into());
 }
 
 fn transport(confirmed: bool) -> Arc<TransportConfig> {
@@ -183,7 +183,7 @@ fn transport(confirmed: bool) -> Arc<TransportConfig> {
         .congestion_controller_factory(Arc::new(Paces))
         .stream_receive_window(WINDOW.into())
         .max_concurrent_bidi_streams(1u32.into())
-        .max_concurrent_uni_streams(if confirmed { 4u32 } else { 0u32 }.into())
+        .max_concurrent_uni_streams(if confirmed { 24u32 } else { 0u32 }.into())
         .datagram_receive_buffer_size(Some(4096))
         .receive_window(if confirmed { 2 * WINDOW } else { 16384 }.into())
         .send_window(2 * u64::from(WINDOW))

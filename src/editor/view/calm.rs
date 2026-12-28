@@ -532,7 +532,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn seen_nodes(&mut self, shown: &[&Placed], wires: Vec<usize>) -> Vec<String> {
+    pub(super) fn seen_nodes(&mut self, shown: &[&Placed], wires: Vec<usize>) -> Arc<[String]> {
         let seen = Seen {
             cards: shown.iter().map(|card| card.card).collect(),
             wires,
@@ -560,6 +560,6 @@ impl Editor {
             }
         }
         self.canvas.laid.seen = Some(seen);
-        visible
+        visible.into()
     }
 }

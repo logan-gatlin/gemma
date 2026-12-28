@@ -26,6 +26,7 @@ interface Keeper {
 }
 interface News { readonly wrote?: boolean; readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels, Pick<Shared, "closing" | "watch"> {
+  changed(id: string): void;
   readonly sharing: Sharing;
   readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"]; readonly printFormat: Media["printFormat"];
   isSound(value: unknown): value is Sound;
@@ -40,6 +41,11 @@ export default (api: Surroundings) => {
   const MOST = 3, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, shooting = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
+
+  function touch(id: string) {
+    touched.add(id);
+    api.changed(id);
+  }
 
   const idle: Saver = Object.freeze({
     selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null,
@@ -114,7 +120,7 @@ export default (api: Surroundings) => {
     if (dropped && dropped > Math.ceil((first + count - until) * rate / standard) && !saver.warning) {
       saver.warning = "More sound arrived than fits in the recording. The extra samples were dropped.";
       if (fixed !== undefined) api.warned.push([saver.id, saver.warning]);
-      else touched.add(saver.id);
+      else touch(saver.id);
     }
     const skip = track.converting?.skip ?? state?.delay ?? 0;
     send(take, sound.samples, skip);
@@ -245,7 +251,7 @@ export default (api: Surroundings) => {
       if (turn === saver.turn) saver.name = basename(at);
       if (setting && !trouble && !copied && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
-    touched.add(saver.id);
+    touch(saver.id);
   }
 
   function hear(saver: Keeper, take: Take, news: News) {
@@ -310,7 +316,7 @@ export default (api: Surroundings) => {
       const { alone, message } = error as Error & { readonly alone?: boolean };
       saver.trouble = alone ? "Gemma's program that saves files is missing" : message;
       console.error(given[1] + ": " + saver.trouble);
-      touched.add(saver.id);
+      touch(saver.id);
     }
   }
 
@@ -346,6 +352,7 @@ export default (api: Surroundings) => {
         note(() => {
           saver.last = given;
           saver.refused = reason && (start || reason === refused?.reason) ? { input: cable, file, reason } : undefined;
+          if (saver.refused?.reason !== refused?.reason) api.changed(saver.id);
         });
         if (recording) return stop ? "stop" : null;
         return start && !reason ? "start" : null;
@@ -355,6 +362,7 @@ export default (api: Surroundings) => {
         [on, begun, name] = [true, true, basename(file)];
         note(() => {
           finish(now(saver));
+          api.changed(saver.id);
           saver.trouble = null;
           saver.warning = undefined;
           const through = sample(began), track = audio ? { saver, through, until: through } : undefined;
@@ -416,8 +424,8 @@ export default (api: Surroundings) => {
 
   function play(value: boolean) {
     if (performing !== value) for (const saver of savers.values()) if (saver.refused) {
-      if (!value && saver.refused.input) saver.refused = undefined;
-      else if (value && !saver.refused.input) touched.add(saver.id);
+      if (!value && saver.refused.input) { saver.refused = undefined; api.changed(saver.id); }
+      else if (value && !saver.refused.input) touch(saver.id);
     }
     performing = value;
     if (!value) each(finish);
@@ -442,7 +450,7 @@ export default (api: Surroundings) => {
       }
       if (copied || !saver.film) continue;
       saver.film.at = place(saver.film.at);
-      touched.add(saver.id);
+      touch(saver.id);
     }
   }
 
@@ -465,6 +473,7 @@ export default (api: Surroundings) => {
       if (saver.gone ||= ranAt(saver.id) === undefined) {
         saver.takes.forEach(finish);
         savers.delete(key);
+        api.changed(saver.id);
         if (saver.takes.size) savers.set(saver, saver);
       }
       for (const take of saver.takes) begun = tendOne(take) || begun;
@@ -550,6 +559,7 @@ export default (api: Surroundings) => {
       for (const saver of savers.values()) {
         const fault = faultOf(saver);
         if (fault) faults.push([saver.id, fault]);
+        if (saver.trouble) api.changed(saver.id);
         saver.trouble = null;
       }
       return faults;

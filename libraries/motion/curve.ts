@@ -1,9 +1,11 @@
-import { boolean, dense, input, node, number, output, setting } from "@gemma/core";
+import { boolean, dense, input, number, output, setting } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { board, height, keypad, speedometer, width } from "./curve-board.ts";
 import * as curve from "./keys.ts";
 
 export default node({
+  whole: "each",
   name: "Curve", accent: "#ffb45c",
   description: "Drag points to shape a curve that maps progress to value",
   tags: ["keyframes", "easing", "ease", "envelope", "bezier", "spline", "interpolate", "tween", "animate", "ramp", "graph", "animation",

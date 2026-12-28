@@ -3,7 +3,7 @@ import { kindsOf, mediaIn, period, soundKey, soundSpan } from "@gemma/core/inter
 import { combine, format, overflow, type Channels, type Part } from "@gemma/core/blocks.ts";
 
 export type Either = number | Sound;
-export const either = union(number(), sound()), isSound = (value: unknown): value is Sound => mediaIn(value, false) === "sound";
+export const either = union(number(), sound()), isSound = (value: unknown): value is Sound => typeof value === "object" && mediaIn(value, false) === "sound";
 
 export function kindOf(names: readonly string[], others: readonly string[] = []) {
   if (![...names, ...others].some(name => typeOf(name))) return either;

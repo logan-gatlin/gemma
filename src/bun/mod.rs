@@ -698,6 +698,11 @@ impl Bun {
         }
         self.pipes = Some(pipes);
         self.starts += 1;
+        if self.starts > 1 && matches!(self.plan, Some(("live", _))) {
+            self.resets += 1;
+            self.samples.restart();
+            self.later.clear();
+        }
         let plan = self
             .plan
             .as_ref()

@@ -10,7 +10,7 @@ type Reads = ReadonlyMap<string, ReadonlyMap<string, string>>;
 type Senders = Map<string, Map<number, number>>;
 interface Group { readonly nodes: number[]; waits: number; weakest: number }
 type Run = Errand<Doer>;
-type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using" | "clocks"> & { plan(): Plan };
+type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using" | "clocks"> & { plan(): Plan; changed(id: string): void };
 
 export default (api: Surroundings) => {
   "use strict";
@@ -229,7 +229,7 @@ export default (api: Surroundings) => {
     if (local && (!voice || !local.members.has(voice.spot[0]))) {
       const key = JSON.stringify([name, ...spot]);
       if (!local.received.has(key)) {
-        const stream = new Stream();
+        const stream = new Stream(() => api.changed(spot[0]));
         streams.set(key, { id: local.id, name, spot, stream });
         stream.offer(value);
         local.received.set(key, stream.read(value, api.clocks, local.clock));

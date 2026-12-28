@@ -32,6 +32,44 @@ struct Medium {
 
 type Rows = HashMap<String, Arc<Row>>;
 
+#[derive(Default)]
+struct Copies {
+    rows: Rows,
+    media: HashMap<u64, (Arc<Medium>, usize)>,
+}
+
+impl Copies {
+    fn keep(&mut self, plan: &Plan, before: &Plan) {
+        plan.keep(&mut self.rows, before);
+        self.media.clear();
+        for row in self.rows.values() {
+            Self::count(&mut self.media, row);
+        }
+    }
+
+    fn count(media: &mut HashMap<u64, (Arc<Medium>, usize)>, row: &Row) {
+        for part in &row.media {
+            media
+                .entry(part.number)
+                .or_insert_with(|| (part.clone(), 0))
+                .1 += 1;
+        }
+    }
+
+    fn put(&mut self, id: String, row: Arc<Row>) {
+        Self::count(&mut self.media, &row);
+        if let Some(old) = self.rows.insert(id, row) {
+            for part in &old.media {
+                let count = &mut self.media.get_mut(&part.number).unwrap().1;
+                *count -= 1;
+                if *count == 0 {
+                    self.media.remove(&part.number);
+                }
+            }
+        }
+    }
+}
+
 const HIDDEN: usize = 256 << 20;
 
 fn crowded<'a>(rows: &Rows, visible: impl Iterator<Item = &'a String>) -> bool {
@@ -68,18 +106,20 @@ pub struct PreviewTicket {
 struct Watching {
     starts: u64,
     resets: usize,
-    visible: Vec<String>,
+    visible: Arc<[String]>,
     picks: Vec<usize>,
     view: PreviewView,
+    inspect: Option<Connection>,
+    remote: Option<Arc<RemoteCards>>,
     revision: u64,
 }
 
 #[derive(Default)]
 pub(super) struct Samples {
     checks: Option<std::collections::BTreeSet<String>>,
-    remote: Option<Box<RemoteCards>>,
+    remote: Option<Arc<RemoteCards>>,
     watching: Option<Watching>,
-    rows: Rows,
+    copies: Copies,
     flowing: Arc<HashSet<Endpoint>>,
     last: u64,
     lost: bool,
@@ -90,8 +130,15 @@ pub(super) struct Samples {
 #[derive(Default)]
 struct Actions {
     remote: HashMap<u64, (String, Arc<Row>)>,
-    screens: HashMap<u64, (Vec<Weak<RawValue>>, Value)>,
+    screens: HashMap<u64, Screen>,
     released: Vec<u64>,
+    until_sweep: usize,
+}
+
+struct Screen {
+    node: String,
+    displays: Vec<Weak<RawValue>>,
+    facts: Value,
 }
 
 #[derive(Default)]
@@ -105,6 +152,7 @@ struct Offered {
 impl Drop for Offered {
     fn drop(&mut self) {
         let mut actions = self.actions.lock().unwrap();
+        actions.until_sweep = actions.until_sweep.saturating_sub(self.count as usize);
         for key in self.first..self.first + self.count {
             if !actions.screens.contains_key(&key) {
                 actions.released.push(key);
@@ -128,27 +176,33 @@ struct Report {
 }
 
 impl Samples {
+    pub fn restart(&mut self) {
+        self.lost = true;
+        self.watching = None;
+        self.actions = Arc::default();
+        self.copies = Copies::default();
+        self.flowing = Arc::default();
+    }
+
     pub fn forget(&mut self, plan: &Plan, before: Option<&Plan>) {
         self.watching = None;
+        let mut actions = self.actions.lock().unwrap();
+        if !actions.screens.is_empty() {
+            let current = plan.kinds();
+            let previous = before.map(Plan::kinds).unwrap_or_default();
+            let stays = |id: &str| current.contains_key(id) && current.get(id) == previous.get(id);
+            actions.screens.retain(|_, screen| stays(&screen.node));
+            actions.remote.retain(|_, (id, _)| stays(id));
+            actions.until_sweep = 0;
+        }
         match before {
-            Some(before) => plan.keep(&mut self.rows, before),
+            Some(before) => self.copies.keep(plan, before),
             None => self.lost = true,
         }
     }
 
-    fn accept(&mut self, report: &mut Report, blocks: Vec<Vec<u8>>) {
-        let mut known: HashMap<_, _> = if report.rows.iter().all(|row| row.2.is_empty()) {
-            HashMap::new()
-        } else {
-            self.rows
-                .values()
-                .flat_map(|row| {
-                    row.media
-                        .iter()
-                        .map(|medium| (medium.number, medium.clone()))
-                })
-                .collect()
-        };
+    fn accept(&mut self, report: &mut Report, blocks: Vec<Vec<u8>>) -> Result<(), String> {
+        let mut known = HashMap::new();
         let mut blocks = blocks.into_iter().map(Arc::new);
         for ((number, data), (count, picture)) in
             report.media.drain(..).zip(report.blocks.drain(..))
@@ -162,18 +216,30 @@ impl Samples {
             };
             known.insert(number, Arc::new(medium));
         }
+        let mut rows = Vec::with_capacity(report.rows.len());
         for (id, values, media, plain) in report.rows.drain(..) {
             let media = media
                 .into_iter()
-                .filter_map(|number| known.get(&number).cloned())
-                .collect();
-            let row = Row {
-                remote: false,
-                values,
-                media,
-                plain,
-            };
-            self.rows.insert(id, Arc::new(row));
+                .map(|number| {
+                    known
+                        .get(&number)
+                        .or_else(|| self.copies.media.get(&number).map(|(part, _)| part))
+                        .cloned()
+                })
+                .collect::<Option<_>>()
+                .ok_or("Incomplete media in the display snapshot")?;
+            rows.push((
+                id,
+                Arc::new(Row {
+                    remote: false,
+                    values,
+                    media,
+                    plain,
+                }),
+            ));
+        }
+        for (id, row) in rows {
+            self.copies.put(id, row);
         }
         if let Some(names) = report.flowing.take() {
             let mut names = names.into_iter();
@@ -185,6 +251,7 @@ impl Samples {
             });
             self.flowing = Arc::new(ends.collect());
         }
+        Ok(())
     }
 }
 
@@ -203,13 +270,16 @@ impl Bun {
         let hand = name.strip_prefix("$gemma.hand ")?;
         let key = hand.rsplit_once(' ')?.1.parse::<u64>().ok()?;
         let actions = self.samples.actions.lock().unwrap();
-        let (displays, facts) = actions.screens.get(&key)?;
-        Some((displays.iter().find_map(Weak::upgrade), facts.clone()))
+        let screen = actions.screens.get(&key)?;
+        Some((
+            screen.displays.iter().find_map(Weak::upgrade),
+            screen.facts.clone(),
+        ))
     }
 
     pub fn snapshot(
         &mut self,
-        visible: &[String],
+        visible: Arc<[String]>,
         inspect: Option<&Connection>,
         layout: bool,
         whole: bool,
@@ -220,49 +290,81 @@ impl Bun {
         let revision = NEXT.fetch_add(1, Ordering::Relaxed);
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         let mut later = std::mem::take(&mut self.later);
-        later.retain(|id| !fresh && self.samples.rows.contains_key(id));
+        later.retain(|id| !fresh && self.samples.copies.rows.contains_key(id));
         let watching = self.samples.watching.take();
-        let follow = request.filter(|_| !layout && !whole && later.is_empty() && inspect.is_none());
+        let follow = request.filter(|_| !layout && !whole);
         let prior = follow
             .zip(watching.as_ref())
             .filter(|((view, ticket), old)| {
                 !fresh
-                    && asks.is_empty()
                     && old.revision == ticket.revision
                     && old.starts == self.starts
                     && old.resets == self.resets
-                    && &old.view == view
+                    && old.view.motion == view.motion
+                    && old.view.windows == view.windows
                     && old.picks == self.picks
                     && old.visible == visible
-            })
-            .map(|((_, ticket), _)| ticket);
-        let repeat = prior.is_some();
-        let again = prior.map(|ticket| ticket.again.as_ref());
-        let now = (!repeat).then(|| {
-            visible
-                .iter()
-                .filter(|id| !later.contains(*id))
-                .collect::<Vec<_>>()
+                    && old.inspect.as_ref() == inspect
+            });
+        let again = prior.map(|((view, ticket), old)| {
+            let mut ids: Vec<_> = ticket.again.iter().map(String::as_str).collect();
+            let remote = self.samples.remote.as_ref();
+            if let Some(cards) = remote {
+                for (id, row) in &cards.rows {
+                    let prior = old.remote.as_ref().and_then(|last| last.rows.get(id));
+                    if prior.is_none_or(|last| !Arc::ptr_eq(last, row)) {
+                        ids.push(id);
+                    }
+                }
+            }
+            if let Some(last) = &old.remote {
+                for id in last.rows.keys() {
+                    if remote.is_none_or(|cards| !cards.rows.contains_key(id)) {
+                        ids.push(id);
+                    }
+                }
+            }
+            let before = &old.view;
+            if view.held != before.held {
+                ids.extend(before.held.as_deref());
+                ids.extend(view.held.as_deref());
+            }
+            if view.popup != before.popup {
+                for popup in [&before.popup, &view.popup] {
+                    ids.extend(popup.get("node").and_then(Value::as_str));
+                }
+            }
+            if !Arc::ptr_eq(&before.faces, &view.faces) {
+                for faces in [&before.faces, &view.faces] {
+                    for id in faces.as_object().into_iter().flat_map(|map| map.keys()) {
+                        if before.faces.get(id) != view.faces.get(id) {
+                            ids.push(id);
+                        }
+                    }
+                }
+            }
+            ids
         });
         let starts = self.starts;
-        self.request(&json!(["draw", now, self.picks, whole, asks, again]))?;
         let mut offered = Offered {
             remote: self.samples.remote.is_some(),
             first: self.samples.next + 1,
             count: 0,
             actions: self.samples.actions.clone(),
         };
-        self.samples.next += visible.len() as u64;
         let released = {
             let mut actions = offered.actions.lock().unwrap();
             let mut released = std::mem::take(&mut actions.released);
-            actions.screens.retain(|key, (displays, _)| {
-                displays.retain(|display| display.strong_count() > 0);
-                if displays.is_empty() {
-                    released.push(*key);
-                }
-                !displays.is_empty()
-            });
+            if actions.until_sweep == 0 {
+                actions.screens.retain(|key, screen| {
+                    screen.displays.retain(|display| display.strong_count() > 0);
+                    if screen.displays.is_empty() {
+                        released.push(*key);
+                    }
+                    !screen.displays.is_empty()
+                });
+                actions.until_sweep = actions.screens.len();
+            }
             for key in &released {
                 actions.remote.remove(key);
             }
@@ -273,10 +375,10 @@ impl Bun {
             "checks":self.samples.checks,
             "channels": channels,
             "first": offered.first, "released": released,
-            "visible": (!repeat).then_some(visible), "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
+            "visible": prior.is_none().then_some(&visible), "later": later, "again": again, "asks": asks, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last, "whole": whole,
         }]))?;
-        if repeat && self.starts != starts {
+        if starts > 0 && self.starts != starts {
             self.channels = channels;
             return self.snapshot(visible, inspect, layout, whole, asks, request);
         }
@@ -285,17 +387,18 @@ impl Bun {
             return Err("Incomplete media in the display snapshot".into());
         }
         if fresh {
-            self.samples.rows.clear();
+            self.samples.copies = Copies::default();
         }
         let parent = report
             .selected
             .as_ref()
             .and(prior)
-            .map(|ticket| ticket.revision);
+            .map(|((_, ticket), _)| ticket.revision);
         let selected = report.selected.take();
-        let ids = selected.as_deref().unwrap_or(visible);
-        offered.count = now.as_ref().map_or(ids.len(), Vec::len) as u64;
-        self.samples.accept(&mut report, blocks);
+        let ids = selected.as_deref().unwrap_or(&visible);
+        offered.count = ids.iter().filter(|id| !later.contains(*id)).count() as u64;
+        self.samples.next += offered.count;
+        self.samples.accept(&mut report, blocks)?;
         let remote = self.samples.remote.as_deref();
         let mut flowing = self.samples.flowing.clone();
         if let Some(remote) = remote {
@@ -319,24 +422,24 @@ impl Bun {
                     id.clone(),
                     remote
                         .and_then(|r| r.rows.get(id))
-                        .or_else(|| self.samples.rows.get(id))?
+                        .or_else(|| self.samples.copies.rows.get(id))?
                         .clone(),
                 ))
             })
             .collect::<Option<_>>()
             .ok_or("Incomplete display snapshot")?;
-        self.samples.lost = parent.is_none() && crowded(&self.samples.rows, visible.iter());
+        self.samples.lost = parent.is_none() && crowded(&self.samples.copies.rows, visible.iter());
         if let Some((view, _)) = follow {
-            let mut next = watching.filter(|_| repeat).unwrap_or_else(|| Watching {
+            self.samples.watching = Some(Watching {
                 starts: self.starts,
                 resets: self.resets,
-                visible: visible.to_vec(),
+                visible,
                 picks: self.picks.clone(),
+                inspect: inspect.cloned(),
+                remote: self.samples.remote.clone(),
                 view: view.clone(),
                 revision,
             });
-            next.revision = revision;
-            self.samples.watching = Some(next);
         }
         Ok(Snapshot {
             revision,
@@ -434,12 +537,13 @@ impl Snapshot {
             basis: Basis {
                 revision: self.revision,
                 parent: self.parent,
-                again: (!late).then(|| {
+                again: Some(
                     sheets
                         .iter_mut()
                         .flat_map(|sheet| sheet.again.drain(..))
-                        .collect()
-                }),
+                        .chain(self.later.iter().cloned())
+                        .collect(),
+                ),
                 origin: Some(Arc::new(Origin {
                     root: self.root.clone(),
                     scripts: self.scripts.clone(),
@@ -558,7 +662,11 @@ impl Basis {
         }
         if let Some(origin) = newer.origin {
             if let Some(before) = &self.origin {
-                origin.plan.keep(&mut self.rows, &before.plan);
+                if origin.resets == before.resets && Arc::ptr_eq(&origin.session, &before.session) {
+                    origin.plan.keep(&mut self.rows, &before.plan);
+                } else {
+                    self.rows.clear();
+                }
             }
             if newer.parent.is_none() && crowded(&self.rows, newer.rows.keys()) {
                 self.rows.clear();
@@ -620,7 +728,7 @@ pub struct Ahead {
 
 #[derive(Default)]
 struct Shown {
-    rows: Rows,
+    copies: Copies,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
@@ -642,7 +750,7 @@ struct Paint<'a> {
     held: Option<&'a str>,
     #[serde(skip_serializing_if = "Value::is_null")]
     popup: &'a Value,
-    faces: &'a Value,
+    faces: BTreeMap<&'a str, &'a Value>,
     visible: Vec<&'a str>,
     later: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
@@ -801,7 +909,10 @@ impl Presenter {
         ahead: Option<&Ahead>,
     ) -> Result<PreviewFrame, String> {
         let alone = whole || ahead.is_some();
-        if self.easels.is_empty() && snapshot.rows.is_empty() && !alone {
+        if snapshot.rows.is_empty()
+            && !alone
+            && (snapshot.parent.is_some() || self.easels.is_empty())
+        {
             return snapshot.frame(vec![]);
         }
         let shares = if alone {
@@ -933,7 +1044,7 @@ impl Easel {
             }
             let before = self.plan.replace(snapshot.plan.clone());
             if let Some((shown, before)) = self.shown.as_mut().zip(before) {
-                snapshot.plan.keep(&mut shown.rows, &before);
+                shown.copies.keep(&snapshot.plan, &before);
                 snapshot.plan.keep(&mut shown.displays, &before);
             }
         }
@@ -958,30 +1069,28 @@ impl Easel {
             tickets,
         } = share;
         let crowded = |shown: &Shown| {
-            snapshot.parent.is_none() && crowded(&shown.rows, share.iter().map(|(id, _)| id))
+            snapshot.parent.is_none() && crowded(&shown.copies.rows, share.iter().map(|(id, _)| id))
         };
         let previous = self.shown.take().filter(|shown| !whole && !crowded(shown));
         let fresh = previous.is_none();
         let mut shown = previous.unwrap_or_default();
-        let held: HashSet<_> = if share.iter().all(|(_, row)| row.media.is_empty()) {
-            HashSet::new()
-        } else {
-            shown
-                .rows
-                .values()
-                .flat_map(|row| &row.media)
-                .map(|medium| medium.number)
-                .collect()
-        };
         let waits = |(id, _): &&(String, _)| snapshot.later.contains(id);
         let now = share.iter().copied().filter(|row| !waits(row));
         let later = share.iter().copied().filter(waits);
         let later = later.map(|(id, _)| id.as_str()).collect();
-        let changes =
-            |(id, row): &&(String, _)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row));
-        let changed: Vec<_> = now.clone().filter(changes).collect();
-        let looked = now.clone().map(|row| (row.0.clone(), changes(&row)));
-        let mut looked: HashMap<_, _> = looked.collect();
+        let mut looked = HashMap::with_capacity(share.len());
+        let changed: Vec<_> = now
+            .clone()
+            .filter(|(id, row)| {
+                let changed = shown
+                    .copies
+                    .rows
+                    .get(id)
+                    .is_none_or(|old| !Arc::ptr_eq(old, row));
+                looked.insert(id.clone(), changed);
+                changed
+            })
+            .collect();
         let report = &snapshot.report;
         let known: BTreeMap<_, _> = share
             .iter()
@@ -990,7 +1099,7 @@ impl Easel {
             .collect();
         let mut wanted: Vec<_> = known
             .values()
-            .filter(|medium| !held.contains(&medium.number))
+            .filter(|medium| !shown.copies.media.contains_key(&medium.number))
             .map(|medium| (medium, !medium.picture))
             .collect();
         let steady = Ahead {
@@ -1007,7 +1116,10 @@ impl Easel {
             windows: look.windows,
             held: look.held,
             popup: look.popup,
-            faces: look.faces,
+            faces: now
+                .clone()
+                .filter_map(|(id, _)| Some((id.as_str(), look.faces.get(id)?)))
+                .collect(),
             visible: now.map(|(id, _)| id.as_str()).collect(),
             later,
             rows: changed
@@ -1048,7 +1160,11 @@ impl Easel {
             settling |= painted.settling;
             asks.extend(painted.asks);
             waits |= painted.waits;
-            looked.extend(painted.displays.keys().map(|id| (id.clone(), true)));
+            for id in painted.displays.keys() {
+                if let Some(changed) = looked.get_mut(id) {
+                    *changed = true;
+                }
+            }
             if !painted.hands.is_empty() {
                 let mut actions = snapshot.offered.actions.lock().unwrap();
                 for (id, key, now) in painted.hands {
@@ -1067,9 +1183,13 @@ impl Easel {
                         {
                             actions.remote.insert(key, (id.clone(), row.clone()));
                         }
-                        let screen = actions.screens.entry(key).or_default();
-                        screen.0.push(Arc::downgrade(display));
-                        screen.1 = facts;
+                        let screen = actions.screens.entry(key).or_insert_with(|| Screen {
+                            node: id,
+                            displays: Vec::new(),
+                            facts: Value::Null,
+                        });
+                        screen.displays.push(Arc::downgrade(display));
+                        screen.facts = facts;
                     }
                 }
             }
@@ -1108,10 +1228,9 @@ impl Easel {
             paint.media.clear();
             paint.ahead = ahead.is_some().then_some(&steady);
         };
-        let rows = changed.into_iter();
-        shown
-            .rows
-            .extend(rows.map(|(id, row)| (id.clone(), row.clone())));
+        for (id, row) in changed {
+            shown.copies.put(id.clone(), row.clone());
+        }
         let displays = share
             .iter()
             .filter_map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())));

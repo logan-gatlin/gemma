@@ -38,7 +38,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::{Display, Source},
-    document::{Document, Misplaced, Radio, Refusal, Starting},
+    document::{Document, Misplaced, Radio, Refusal, Starting, fresh_id},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -348,7 +348,7 @@ impl Edit {
 struct FrameRequest {
     view: u64,
     channels: Vec<String>,
-    visible: Vec<String>,
+    visible: Arc<[String]>,
     picks: Vec<usize>,
     inspect: Option<Connection>,
     faces: Arc<Value>,
@@ -426,7 +426,7 @@ enum Job {
     Play(crate::peers::Play),
     Browse(mpsc::Receiver<Study>),
     Check(Target, String, mpsc::Sender<Verdict>),
-    Refuses(WireSource, Endpoint, mpsc::Sender<bool>),
+    Refusal(WireSource, Endpoint, mpsc::Sender<Option<String>>),
     News,
     Windows,
     Ferry,
@@ -548,7 +548,7 @@ struct Painter {
 
 fn preview(
     doc: &mut Document,
-    visible: &[String],
+    visible: Arc<[String]>,
     inspect: Option<Connection>,
     layout: bool,
     ticket: gemma::PreviewTicket,
@@ -616,7 +616,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, &ids, None, true, Default::default())
+    preview(doc, ids.into(), None, true, Default::default())
 }
 
 fn evaluate(
@@ -747,7 +747,10 @@ fn evaluate(
             sheet.resources = workspace.resources;
             let sheet = match id {
                 Some(id) => {
-                    sheet.vary(&id, change, specs.get(&id).ok_or("That group is gone.")?)?
+                    let spec = specs.get(&id).ok_or("That group is gone.")?;
+                    let mut next = doc.next_id;
+                    let mut fresh = |kind: &str| fresh_id(&doc.graph, kind, &mut next);
+                    sheet.vary(&id, change, spec, &mut fresh, crate::peers::group_identity)?
                 }
                 None => sheet.setup(change, crate::peers::group_identity)?,
             };
@@ -1568,7 +1571,7 @@ fn serve(
             | Job::Ask(_)
             | Job::Browse(_)
             | Job::Check(..)
-            | Job::Refuses(..)
+            | Job::Refusal(..)
             | Job::News
             | Job::Windows
             | Job::Ferry
@@ -1648,8 +1651,8 @@ fn serve(
         } else if let Job::Check(target, text, verdict) = job {
             checking = Some((target, text, verdict));
             continue;
-        } else if let Job::Refuses(wire, end, told) = job {
-            let _ = told.send(doc.refuses(wire, end));
+        } else if let Job::Refusal(wire, end, told) = job {
+            let _ = told.send(doc.refusal(wire, end));
             continue;
         } else if let Job::Browse(requests) = job {
             let catalog = catalog.clone();
@@ -1728,7 +1731,7 @@ fn serve(
             doc.live.show_channels(request.channels);
             doc.live.leave(request.later);
             doc.faces = request.faces;
-            let pending = preview(&mut doc, &request.visible, request.inspect, false, ticket);
+            let pending = preview(&mut doc, request.visible, request.inspect, false, ticket);
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
                 let frame = pending(painter).map(|previews| (previews, status));
@@ -2021,7 +2024,7 @@ enum State {
 }
 
 struct Refresh {
-    visible: Vec<String>,
+    visible: Arc<[String]>,
     asked: Instant,
     whole: bool,
     done: Instant,
@@ -2356,7 +2359,7 @@ impl Worker {
                 touched: None,
                 painting: None,
                 refresh: Refresh {
-                    visible: vec![],
+                    visible: Arc::default(),
                     asked: now,
                     whole: false,
                     done: now,
@@ -3112,7 +3115,7 @@ impl Worker {
 
     pub fn request_view(
         &mut self,
-        visible: Vec<String>,
+        visible: impl Into<Arc<[String]>>,
         inspect: Option<Connection>,
         hand: Option<String>,
     ) -> bool {
@@ -3125,7 +3128,8 @@ impl Worker {
             self.idle_frame = None;
             let _ = self.jobs.send(Job::Hold(self.hand.clone()));
         }
-        self.refresh.visible.clone_from(&visible);
+        let visible = visible.into();
+        self.refresh.visible = visible.clone();
         let mut later = std::mem::take(&mut self.later);
         later.extend(self.pace.left_out(Instant::now()).cloned());
         later.sort();
@@ -3152,7 +3156,7 @@ impl Worker {
         self.request_frame(FrameRequest {
             view: self.fleet.view(),
             channels: self.channels.clone(),
-            visible,
+            visible: visible.into(),
             picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
@@ -3338,9 +3342,9 @@ impl Worker {
         answer
     }
 
-    pub fn refuses(&self, wire: WireSource, end: Endpoint) -> mpsc::Receiver<bool> {
+    pub fn refusal(&self, wire: WireSource, end: Endpoint) -> mpsc::Receiver<Option<String>> {
         let (told, answer) = mpsc::channel();
-        let _ = self.jobs.send(Job::Refuses(wire, end, told));
+        let _ = self.jobs.send(Job::Refusal(wire, end, told));
         answer
     }
 
@@ -5990,7 +5994,7 @@ mod tests {
         assert_eq!(reading(&worker, "c"), 30.);
         assert_eq!(faces(&mut worker, ("d", "x"), 5).await, ["d", "e"]);
         assert_eq!(reading(&worker, "e"), 10.);
-        worker.refresh.visible = ids.to_vec();
+        worker.refresh.visible = ids.to_vec().into();
         worker.hand = Some("a".into());
         worker.pace.whole = true;
         worker.refresh.cost = Duration::ZERO;

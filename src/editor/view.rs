@@ -923,8 +923,7 @@ impl Editor {
         Some(tree.root(root, &path, cx).into_any_element())
     }
 
-    fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
-        let socket = self.hovered_port.as_ref()?;
+    fn port_description(&self, socket: &Socket) -> Option<Div> {
         if self.plugged.as_ref() == Some(socket) {
             return None;
         }
@@ -971,7 +970,28 @@ impl Editor {
             .children(kind.filter(|_| fits).map(|kind| aside(kind).min_w_0()))
             .children(state);
         let does = click.map(|(does, _)| format!("Right-click to {does}"));
-        let seat = self.port_seat(port, socket.input)?;
+        Some(
+            tip()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(head)
+                .children(words.filter(|_| fits))
+                .children(misfit.map(complaint))
+                .children(does.map(|does| aside(does).text_size(px(palette::SMALL_WORD)))),
+        )
+    }
+
+    fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
+        let (socket, body) = if let Some((end, why, _)) =
+            self.cables.refusal().filter(|_| self.wire_source.is_some())
+        {
+            (end, tip().child(why.to_owned()))
+        } else {
+            let socket = self.hovered_port.as_ref()?;
+            (socket, self.port_description(socket)?)
+        };
+        let seat = self.port_seat(&socket.endpoint, socket.input)?;
         let Berth { at: point, way, .. } = seat.project(self.camera);
         let scale = self.camera.scale();
         let leftward = way == Way::Left;
@@ -1000,17 +1020,7 @@ impl Editor {
                 )
                 .anchor(corner)
                 .snap_to_window_with_margin(px(8.))
-                .child(
-                    tip()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .max_w(px(320.).min(view.width - px(16.)))
-                        .child(head)
-                        .children(words.filter(|_| fits))
-                        .children(misfit.map(complaint))
-                        .children(does.map(|does| aside(does).text_size(px(palette::SMALL_WORD)))),
-                ),
+                .child(body.max_w(px(320.).min(view.width - px(16.)))),
         )
     }
 
@@ -1424,9 +1434,13 @@ impl Render for Editor {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
-        let label_due = SOON
-            .checked_sub(self.hovered_since.elapsed())
-            .filter(|_| hovers);
+        let since = self
+            .cables
+            .refusal()
+            .filter(|_| self.wire_source.is_some())
+            .map(|(_, _, since)| since)
+            .or_else(|| hovers.then_some(self.hovered_since));
+        let label_due = since.and_then(|since| SOON.checked_sub(since.elapsed()));
         self.await_digits(now, cx);
         if self.value_trace().is_none() && wires.iter().any(|wire| wire.shines()) {
             self.animate_lights(cx);

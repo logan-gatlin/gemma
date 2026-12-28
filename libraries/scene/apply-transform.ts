@@ -1,5 +1,5 @@
-import { all, choice, input, node, output, transform, transforms, union, vector, type Kind, type Output, type Sets, type Transform, type Vector2, type Vector3, setting, typeOf } from "@gemma/core";
-import { plural, spaces, vectors } from "@gemma/core/internal.ts";
+import { all, choice, input, output, transform, transforms, union, vector, type Kind, type Output, type Sets, type Transform, type Vector2, type Vector3, setting, typeOf } from "@gemma/core";
+import { node, plural, spaces, vectors } from "@gemma/core/internal.ts";
 import { field, plate, readout, row, type Pen } from "@gemma/ui";
 import { handle } from "@gemma/graphics/board.ts";
 import { isColumn } from "@gemma/graphics/pass.ts";
@@ -52,6 +52,7 @@ function arrow(p: Pen, from: Vector2, end: Vector2, stroke: string, normal: bool
 }
 
 export default node({
+  whole: "each",
   name: "Apply Transform",
   description: "Carry a point, places, a direction or a normal through a transform, or back",
   tags: ["places", "points", "scan", "mirror", "move", "turn", "direction", "transform", "point", "normal", "matrix", "vector", "attach", "attachment", "local", "world", "space", "inverse"],

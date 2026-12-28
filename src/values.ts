@@ -183,7 +183,11 @@ export default (api: Shared) => {
 
   const sameValues = (a: readonly unknown[], b: readonly unknown[]) => a.every((value, i) => sameValue(value, b[i]));
 
-  const same = (now: unknown, prior: unknown) => now === prior || prior === null || typeof now !== "object" || now === null ? now : sameValue(now, prior) ? prior : lists.adopt(now, prior);
+  function same(now: unknown, prior: unknown) {
+    if (now === prior || prior === null || typeof now !== "object" || now === null) return now;
+    if (sameValue(now, prior)) return prior;
+    return lists.isPacked(now) && now.held.length > 1 ? lists.adopt(now, prior) : now;
+  }
   function kept(value: Results, prior: Results | null | undefined) {
     if (!prior || value === prior) return value;
     let copy: Record<string, unknown> | undefined;

@@ -247,7 +247,8 @@ mod tests {
         let mut presenter = gemma::Presenter::default();
         let mut basis = gemma::Basis::default();
         let mut draw = |live: &mut gemma::LiveGraph, ids: &[String], view, basis: &gemma::Basis| {
-            live.prepare_changes(ids, None, false, view, basis.ticket())(&mut presenter).unwrap()
+            live.prepare_changes(ids.into(), None, false, view, basis.ticket())(&mut presenter)
+                .unwrap()
         };
         live.advance_to(Duration::ZERO, 8).unwrap();
         let first = draw(&mut live, &ids, Default::default(), &basis);
@@ -260,6 +261,10 @@ mod tests {
         assert!(still.displays.is_empty());
         basis.update(still.basis);
         live.advance_to(Duration::from_millis(100), 16).unwrap();
+        live.leave(ids.clone());
+        let deferred = draw(&mut live, &ids, Default::default(), &basis);
+        assert!(!deferred.looked.contains_key("n"));
+        assert!(basis.update(deferred.basis));
         let lost = draw(&mut live, &ids, Default::default(), &basis);
         assert_ne!(lost.displays["n"].get(), first.displays["n"].get());
         let next = draw(&mut live, &ids, Default::default(), &basis);
@@ -277,6 +282,18 @@ mod tests {
         let own = draw(&mut live, &ids, Default::default(), &basis);
         assert!(own.displays.contains_key("n"));
         basis.update(own.basis);
+        let mut dialog = gemma::PreviewView {
+            popup: json!({"node":"n","key":"options"}),
+            ..Default::default()
+        };
+        let opened = draw(&mut live, &ids, dialog.clone(), &basis);
+        let face: Value = serde_json::from_str(opened.displays["n"].get()).unwrap();
+        assert_eq!(face["popup"]["name"], "options");
+        basis.update(opened.basis);
+        dialog.popup = json!({"node":"elsewhere","key":"options"});
+        let closed = draw(&mut live, &ids, dialog, &basis);
+        assert_eq!(closed.displays["n"].get(), next.displays["n"].get());
+        basis.update(closed.basis);
         let away = draw(&mut live, &[], Default::default(), &basis);
         basis.update(away.basis);
         let back = draw(&mut live, &ids, Default::default(), &basis);

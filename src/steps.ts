@@ -91,6 +91,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const again = past && !past.over && (past.tries || now < past.until + past.wait + (display ? first : 0)) ? past : null;
     const wait = stops ? display ? watch.budget * 2 ** Math.min(4, stops - 1) : Infinity : again ? 2 * again.wait : display ? watch.budget : first;
     const tries = stops || !display ? 0 : again ? Math.max(0, again.tries - 1) : TRIES;
+    if (!display) graph.live.state.changed?.add(step.id);
     return step[key] = { error: stopped(step, display && "face", stops ? Infinity : undefined), raw, timed, cache, wait, until: now + wait, tries, resume: !!display && stops === 1, moving: false, waiting: false };
   }
 
@@ -112,11 +113,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  function keepLook({ media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false, stops = false) {
+  function keepLook({ id, media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false, stops = false) {
     if (!look) return;
     const effects = draft?.effects, past = media.looks?.[look.name], again = past?.wait && sameValue(past.basis[0], look.basis[0]) ? past : null;
     const tries = !stops ? 0 : again ? Math.max(0, again.tries - 1) : TRIES, waits = !!effects?.late || tries > 0;
     const { name, basis } = look, made = (tries ? past?.made : look.made) ?? null, at = clocks.wall(), took = at - start, cost = Math.min(took, past?.took ?? 0);
+    if (past?.fault !== (tries ? null : fault) || past?.waits !== waits) graph.live.state.changed?.add(id);
     (media.looks ??= {})[name] = { basis, made, fault: tries ? null : fault, at, took, cost, drawn: effects?.drawn, late: waits || !!effects?.passing, waits, moment: timed ? clock?.tick : undefined, tries, wait: !stops ? 0 : again ? 2 * again.wait : watch.budget };
   }
 
@@ -200,7 +202,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     clocks.note();
     return clocks.span(rate, undefined, shifted);
   }
-  const savers = make.saver({ ...reels, channel, sharing, closing: api.closing, watch, passes: clocks.note, trace: error => trace(error), copy, printFormat: api.printFormat, isSound: api.isSound, span, warned, program: programs.save });
+  const savers = make.saver({ ...reels, changed: id => graph.live.state.changed?.add(id), channel, sharing, closing: api.closing, watch, passes: clocks.note, trace: error => trace(error), copy, printFormat: api.printFormat, isSound: api.isSound, span, warned, program: programs.save });
 
   function own(name: string, flag?: "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
@@ -383,7 +385,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       media.reads.note(name);
       if (background) follow(name);
     };
-    const given = new Handed(note, giving(taken)), open = giving(held);
+    const take = giving(taken), given = new Handed(note, take), open = giving(held);
     const recalled = new Recalled(outputs, (name, { memory, brought }, value) => {
       if (!media.remembers) media.reads.heard?.("");
       media.remembers = true;
@@ -413,6 +415,11 @@ export default (api: Shared & Values & Kinds & Media) => {
       give(inputs: Results, previous: Memory | null) {
         const brought = grouped ? bunch(inputs, previous && bunch(previous.inputs)) : inputs;
         return given.open(brought);
+      },
+      row(inputs: Results) {
+        const row = { ...bunch(inputs) };
+        for (const [name, value] of Object.entries(row)) if (value !== null && typeof value === "object") row[name] = take(value, name);
+        return row;
       },
     };
   }

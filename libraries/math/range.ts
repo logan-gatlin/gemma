@@ -1,7 +1,9 @@
-import { input, node, number, output } from "@gemma/core";
+import { input, number, output } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 
 export default node({
+  whole: "each",
   name: "Range", accent: "#6cc9a7",
   description: "Tell where a number lies between two ends, as 0 to 1",
   tags: ["normalize", "map", "rescale", "fit", "remap", "inverse lerp", "scale", "linear", "position", "percent", "progress", "convert", "reverse"],

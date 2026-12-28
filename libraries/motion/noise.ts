@@ -1,11 +1,12 @@
-import { input, node, number, output, union, optional, typeOf } from "@gemma/core";
+import { input, number, output, union, optional, typeOf } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { filled } from "@gemma/core/internal.ts";
+import { filled, node } from "@gemma/core/internal.ts";
 import { place, positionOf } from "./elements.ts";
 import { level, smallest, startOf, terrain } from "./terrain.ts";
 import { perlin } from "./perlin.ts";
 
 export default node({
+  whole: "each",
   name: "Noise", accent: "#7bbcff",
   description: "A smooth random value from 0 to 1 for every place",
   tags: ["random", "perlin", "simplex", "wander", "drift", "wobble", "organic", "fractal", "turbulence", "variation", "seed", "natural", "wiggle", "shake", "jitter", "flicker", "chance", "dice"],

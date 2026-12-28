@@ -272,6 +272,8 @@
     }
   },
   "tempo": {
+    "receiving": { "settings": { "source": "MIDI In" } },
+    "sending": { "settings": { "source": "MIDI Out" }, "after": 1.2 },
     "running": { "after": 1.32 },
     "one": { "after": 2.02 },
     "waltz": { "settings": { "tempo": 172, "beatsPerBar": 3 }, "after": 0.9 },

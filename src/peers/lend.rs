@@ -454,6 +454,10 @@ impl Lender {
                     targets.iter().map(move |to| (from.clone(), to.clone()))
                 })
                 .collect();
+            report.pictures = port.rates();
+            for link in self.0.ferry.state().mesh.ports() {
+                report.pictures.extend(link.rates());
+            }
             if port.choked() && report.trouble.is_none() {
                 report.trouble = Some("The line is too slow to keep up.".into());
             }
@@ -461,7 +465,10 @@ impl Lender {
                 say(says, &Word::Report(report.clone())).await?;
                 last = Some(report);
             }
-            port.told.wait().await;
+            future::or(port.told.wait(), async {
+                Timer::after(Duration::from_millis(500)).await;
+            })
+            .await;
         }
     }
 
@@ -581,6 +588,11 @@ impl Lender {
                     self.0
                         .ferry
                         .introduce(&self.0.endpoint, self.0.own, session, peers)
+                }
+                Some(Word::Quality(levels)) => {
+                    let mut state = self.0.ferry.state();
+                    state.downstream = levels;
+                    state.nudge();
                 }
                 Some(Word::Play(press)) => (self.0.tell)(Order::Play(press)),
                 Some(Word::Beat(beat)) => self.0.ferry.beat(beat),

@@ -245,7 +245,7 @@ export default (given: Given) => {
   });
   function tidy(sim: Pick<Simulation, "plan">, state: State, waits = false) {
     const sims = [{ plan: sim.plan, state }, ...groups.drafts(), ...[graph.live, graph.compiled, pending?.draft].filter(sim => !!sim)];
-    pictures.tidy(sims, [...grabbedStarts(), ...groups.held(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds(), ...radio.holds(), ...poses.values().map(({ handle }) => handle)], waits);
+    pictures.tidy(sims, () => [...grabbedStarts(), ...groups.held(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds(), ...radio.holds(), ...poses.values().map(({ handle }) => handle)], waits);
     pictures.share(() => sims.flatMap(({ plan, state: { samples } }) => plan.values().filter(({ media }) => media.stores)
       .map(({ id, spread }) => [id, items.memoryOf(samples.get(id)?.previous?.state ?? null, spread.length)] as const).toArray()));
   }
@@ -531,18 +531,27 @@ export default (given: Given) => {
 
   const overflow = "Some light was cut off at the limit of 65,504. Lower it before this step.";
   const limits = new WeakMap<object, Int32Array>(), printed = new Map<string, Int32Array>();
-  function lightLimit() {
+  let clipping: Int32Array | undefined;
+  function lightLimit(): readonly [Int32Array, Int32Array?] {
     const frame = watch.node, last = frame?.step.media.last ?? frame;
     const mark = () => new Int32Array(new SharedArrayBuffer(4));
-    if (!last) return mark();
+    if (!last) return [mark()];
     if (graph.compiled) {
       const flag = printed.get(last.id) ?? mark();
       printed.set(last.id, flag);
-      return flag;
+      return [flag];
     }
     const flag = limits.get(last) ?? mark();
     limits.set(last, flag);
-    return flag;
+    return [flag, clipping ??= mark()];
+  }
+
+  function readWarnings() {
+    if (!clipping || !Atomics.load(clipping, 0)) return false;
+    Atomics.store(clipping, 0, 0);
+    const { plan, state } = graph.live;
+    if (state.changed) for (const id of plan.keys()) if (clipped(id)) state.changed.add(id);
+    return true;
   }
 
   function clipped(id: string) {
@@ -688,8 +697,14 @@ export default (given: Given) => {
   }
 
   const ferry = make.ferry({ ...given, pack, unpack, sameValue });
+  let announced = false;
+  const changed = (id: string) => graph.live.state.changed?.add(id);
+  function announce(id: string) {
+    changed(id);
+    announced = true;
+  }
   const groups = make.groups({
-    Simulation, clocks, ferry, watch, sameValue, emptyOutputs, live: () => graph.live, radio: () => radio, subscriptions: plan => addresses.subscriptions(plan), start,
+    Simulation, clocks, ferry, watch, sameValue, emptyOutputs, announce, live: () => graph.live, radio: () => radio, subscriptions: plan => addresses.subscriptions(plan), start,
     audio: (group, clock, origin) => addresses.samples.finish(group, clock, origin),
     pressing(id) { pressed = id; }, waiting: id => background.running(id),
   });
@@ -735,11 +750,9 @@ export default (given: Given) => {
     addresses.flush(ranAt(graph.live));
     const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.began === undefined ? savers.busy() : 0);
     keep();
-    if (learned) {
-      progress.io_changed = true;
-      graph.live.state.changed = undefined;
-    }
-    learned = false;
+    if (learned) graph.live.state.changed = undefined;
+    if (readWarnings() || learned || announced) progress.io_changed = true;
+    learned = announced = false;
     if (opening || eyes.runs()) {
       progress.running = (progress.running ?? 0) + opening;
       progress.next ??= clocks.position(graph.live.state.clock, 1);
@@ -760,7 +773,10 @@ export default (given: Given) => {
     return tick < 0 || !edited || !!observed;
   }
 
-  const noticed = () => { learned = true; };
+  const noticed = () => {
+    graph.live.state.changed = undefined;
+    learned = true;
+  };
   const pace = make.pace(clocks.wall);
   let filmRate: FrameRate = [60, 1];
   const doors = make.doors({ clocks, trace, troubleOf, ready: workedOut, shown() { pace.shown(graph.live.state.clock.tick); }, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
@@ -889,11 +905,11 @@ export default (given: Given) => {
     learned = true;
   }
 
-  const radio = make.radio({ ...values, watch, clocks, core: given.core, using: given.using, plan: () => graph.live.plan });
-  const addresses = make.addresses({ ...given, closing: shared.closing, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
+  const radio = make.radio({ ...values, changed: announce, watch, clocks, core: given.core, using: given.using, plan: () => graph.live.plan });
+  const addresses = make.addresses({ ...given, closing: shared.closing, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, announce, note, place: reels.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
   const background = make.background({
-    plan: () => graph.live.plan, addresses, clocks, probe, sameValue, Reading, kept, emptyOutputs, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, pictures, items, watch, stopped: steps.stopped, tries: steps.TRIES, requested: id => pressed === id, again,
+    changed, plan: () => graph.live.plan, addresses, clocks, probe, sameValue, Reading, kept, emptyOutputs, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, pictures, items, watch, stopped: steps.stopped, tries: steps.TRIES, requested: id => pressed === id, again,
     outputs: received,
     draw(step, show, [inputs, memory, whole], clock, heard) {
       const outer = watch.node, { both, make } = steps.lookWith(step.runner, show, inputs, memory);
@@ -940,6 +956,10 @@ export default (given: Given) => {
   function seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined {
     const job = step && background.job(step.id);
     if (!sample && step && job) sample = { inputs: job.inputs, value: emptyOutputs(step.outputs) };
+    if (step && sample?.files) {
+      const clock = addresses.clockFor(step.id);
+      if (clock !== undefined) sample = { ...sample, report: { clock } };
+    }
     if (!sample || !step?.spread.length) return sample;
     return { ...sample, busy: works(step, sample),
       ...items.shown(step, sample.inputs ?? {}, sample.value, sample.previous, wants) } as Seen;
@@ -979,8 +999,8 @@ export default (given: Given) => {
     groups.wake(id);
   }
 
-  const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation, groups, radio });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
+  const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, readWarnings, works, Simulation, groups, radio });
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -1000,6 +1020,7 @@ export default (given: Given) => {
         const { boxOf, lightness, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
         return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], lightness: () => lightness(drawing), markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
+      midiClock: addresses.midiClock, sendClock: addresses.sendClock,
       lightLevels(protocol: string, universe: number) {
         clocks.available();
         given.addressed?.(watch.node?.id ?? "", "lights:");
@@ -1117,7 +1138,6 @@ export default (given: Given) => {
         forgetRows(new Map());
         graph.live.plan = new Map();
         return;
-      case "draw": return drawPictures(arg, config, values, extra, more);
       case "snapshot":
         pace.shown(graph.live.state.clock.tick);
         return previewSnapshot(arg);
@@ -1181,6 +1201,7 @@ export default (given: Given) => {
         exposed.clear();
         return;
       case "touch": return addresses.came(arg);
+      case "thin": return ferry.thin(arg);
       case "borders": return JSON.stringify(groups.borders());
       case "withdraw": return groups.withdraw(arg);
       case "arrive": return groups.arrive(arg, config);

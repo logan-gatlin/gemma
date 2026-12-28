@@ -1,7 +1,9 @@
-import { input, node, number, output } from "@gemma/core";
+import { input, number, output } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 
 export default node({
+  whole: "each",
   name: "Clamp", accent: "#6cc9a7",
   description: "Keep a number between two limits",
   tags: ["limit", "range", "bound", "clip", "min", "max", "saturate", "cap", "at most", "at least"],

@@ -1,10 +1,11 @@
-import { any, boolean, input, node, output } from "@gemma/core";
-import { equalValues } from "@gemma/core/internal.ts";
+import { any, boolean, input, output } from "@gemma/core";
+import { equalValues, node } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 const width = 212, height = 88, y = height / 2, top = 19;
 
 export default node({
+  whole: "each",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
     <path d="M3 6h12M3 12h12"/>
   </svg>`,

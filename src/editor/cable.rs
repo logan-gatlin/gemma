@@ -255,8 +255,9 @@ impl Glide {
 struct Trial {
     wire: WireSource,
     end: Socket,
-    answer: Option<mpsc::Receiver<bool>>,
-    refused: bool,
+    answer: Option<mpsc::Receiver<Option<String>>>,
+    reason: Option<String>,
+    since: Instant,
 }
 
 struct Shutter {
@@ -483,9 +484,13 @@ impl Cables {
             && self.lifting().is_none()
     }
 
+    pub fn refusal(&self) -> Option<(&Socket, &str, Instant)> {
+        let trial = self.trial.as_ref()?;
+        Some((&trial.end, trial.reason.as_deref()?, trial.since))
+    }
+
     pub fn bars(&self, socket: &Socket) -> bool {
-        let trial = self.trial.as_ref().filter(|trial| trial.refused);
-        trial.is_some_and(|trial| trial.end == *socket)
+        self.refusal().is_some_and(|(end, _, _)| end == socket)
     }
 
     pub fn shut(&self, marked: impl Fn(&Socket) -> bool) -> f32 {
@@ -495,8 +500,7 @@ impl Cables {
 
     fn move_shutters(&mut self) -> bool {
         let now = self.now;
-        let barred = self.trial.as_ref().filter(|trial| trial.refused);
-        let barred = barred.map(|trial| trial.end.clone());
+        let barred = self.refusal().map(|(end, _, _)| end.clone());
         for shutter in &mut self.shutters {
             let shut = barred.as_ref() == Some(&shutter.socket);
             if shut != shutter.shut {
@@ -723,15 +727,22 @@ impl Editor {
             end.map(|end| {
                 let same = |trial: &Trial| trial.end == *end && trial.wire == *wire;
                 trial.filter(same).unwrap_or_else(|| {
-                    let refused = end.input == wire.from_input();
-                    let (wire, end) = (wire.clone(), end.clone());
-                    let asked = (wire.clone(), end.endpoint.clone());
-                    let answer = (!refused).then(|| self.worker.refuses(asked.0, asked.1));
+                    let reason = (end.input == wire.from_input()).then(|| {
+                        if end.input {
+                            "Connect to an output.".into()
+                        } else {
+                            "Connect to an input.".into()
+                        }
+                    });
+                    let answer = reason
+                        .is_none()
+                        .then(|| self.worker.refusal(wire.clone(), end.endpoint.clone()));
                     Trial {
-                        wire,
-                        end,
+                        wire: wire.clone(),
+                        end: end.clone(),
                         answer,
-                        refused,
+                        reason,
+                        since: self.cables.now,
                     }
                 })
             })
@@ -747,7 +758,7 @@ impl Editor {
         {
             match answer.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => waits = true,
-                told => (trial.answer, trial.refused) = (None, told == Ok(true)),
+                told => (trial.answer, trial.reason) = (None, told.ok().flatten()),
             }
         }
         self.cables.move_shutters() || waits

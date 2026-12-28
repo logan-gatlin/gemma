@@ -263,6 +263,7 @@ impl Editor {
             trouble: None,
             left: None,
             late: None,
+            pictures: None,
         });
         home.trouble = Some(trouble);
         Some(home)
@@ -340,7 +341,12 @@ impl Editor {
             Lamp::Off => None,
         };
         let stays = |left: &String| format!("Waiting for {left} to stop.");
-        let lines = home.trouble.iter().cloned();
+        let lines = home
+            .trouble
+            .as_ref()
+            .or(home.pictures.as_ref())
+            .into_iter()
+            .cloned();
         let lines: Vec<_> = lines.chain(home.left.iter().map(stays)).collect();
         let name = home.name.as_ref().or(home.left.as_ref());
         let name = name.cloned().unwrap_or_default();

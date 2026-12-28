@@ -435,7 +435,7 @@ async function handle(request: Request): Promise<Result> {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "draw", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows", "could"].includes(op);
+  const own = ["advance", "play", "refresh", "snapshot", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows", "could"].includes(op);
   return run(() => dispatch(request as Order), own) as Result;
 }
 
@@ -509,7 +509,7 @@ async function serve() {
       const request = JSON.parse(line) as [operation: string, ...given: unknown[]];
       if (blocks.length) request.push(blocks);
       operation = request[0];
-      if (probe.on) probe.preview = operation === "draw" || operation === "snapshot" || operation === "preview" || operation === "paintSnapshot" || operation === "paintAhead";
+      if (probe.on) probe.preview = operation === "snapshot" || operation === "preview" || operation === "paintSnapshot" || operation === "paintAhead";
       const result = await handle(request as readonly unknown[] as Request);
       report(operation, start);
       if (ArrayBuffer.isView(result)) {

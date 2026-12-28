@@ -392,6 +392,7 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
     };
     let accept = || {
         let mut client = until(|| server.accept()).0;
+        client.set_nonblocking(false).unwrap();
         client
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();

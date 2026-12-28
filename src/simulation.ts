@@ -110,8 +110,10 @@ export default (api: Surroundings) => {
     const maker = samples.get(error.by);
     if (!maker) return false;
     const failed = failedIn(maker.value, error.by);
+    const message = failed?.message ?? error.message, delayed = failed ? undefined : watch.moment?.tick;
+    if (maker.error === message && maker.delayed === delayed) return true;
     changed?.add(error.by);
-    samples.set(error.by, { ...maker, error: failed?.message ?? error.message, delayed: failed ? undefined : watch.moment?.tick });
+    samples.set(error.by, { ...maker, error: message, delayed });
     return true;
   }
 
@@ -282,9 +284,9 @@ export default (api: Surroundings) => {
     }
 
     blame(error: unknown) {
-      const { samples, observed } = this.state;
-      if (observed && observed !== samples) blame(observed, error);
-      return blame(samples, error, this.state.changed);
+      const { samples, observed, previews, changed } = this.state, shown = observed ?? previews;
+      if (shown && shown !== samples) blame(shown, error, changed);
+      return blame(samples, error, changed);
     }
 
     reuse(prior: Simulation) {

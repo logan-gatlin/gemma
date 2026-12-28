@@ -335,10 +335,10 @@ export default (memory: number) => (api: Surroundings) => {
     for (const wish of now) wish();
   }
 
-  function tidy(sims: readonly Sim[], extra: unknown, waits: boolean) {
+  function tidy(sims: readonly Sim[], extra: () => unknown, waits: boolean) {
     join();
     if (fresh < SLACK && taken <= memory && !desks.values().some(desk => desk.restless)) return;
-    const alive = living(sims, extra);
+    const alive = living(sims, extra());
     taken = fresh = 0;
     for (const handle of alive) taken += isPicture(handle) ? unmadeOf(handle) ? 0 : bytesOf(handle) : far(handle) ? handle.bytes : 0;
     for (const desk of desks) desk.tend(alive, memory - taken, waits);
@@ -555,8 +555,10 @@ export default (memory: number) => (api: Surroundings) => {
     try { return look(handle, room, wait, true); } finally { api.probe.preview = false; }
   }
 
+  let sweepDue = false;
   function collect(place: Spot) {
     if (!place.asked) return;
+    sweepDue = true;
     const view = cardView(place.asked, false);
     if (view || !under(place.asked)) place.asked = undefined;
     if (view) place.shown = view;
@@ -582,17 +584,22 @@ export default (memory: number) => (api: Surroundings) => {
       about.set(handle, about.get(shown.handle));
       next.set(path, { handle, room: shown.room, local, shown: { ...shown, handle } });
     }
-    rows.set(id, next);
+    if (next.size || old) sweepDue = true;
+    if (next.size) rows.set(id, next);
+    else rows.delete(id);
   }
 
   function sweep() {
+    if (!sweepDue || !places.size) return;
+    sweepDue = false;
     const used = new Set<unknown>();
     for (const row of rows.values()) for (const { shown, asked } of row.values()) {
       used.add(shown?.data);
       if (asked) used.add(cards.get(asked.handle)?.get(asked.room.join())?.place);
     }
     for (const [place, { known, key, item }] of places) {
-      if (used.has(place) || !item.ticket?.done()) continue;
+      if (used.has(place)) continue;
+      if (!item.ticket?.done()) { sweepDue = true; continue; }
       if (known.get(key)?.place === place) known.delete(key);
       places.delete(place);
       sheet.give(place);
@@ -717,7 +724,7 @@ export default (memory: number) => (api: Surroundings) => {
       return before;
     }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, failedIn,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
-      rows.delete(id);
+      if (rows.delete(id)) sweepDue = true;
       wishes.delete(id);
     }, rows,
   };

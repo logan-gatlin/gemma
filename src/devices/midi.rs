@@ -1,3 +1,7 @@
+mod follow;
+pub mod send;
+pub use follow::Follow;
+
 use super::{Kind, LOOK, MOST, Shared, absent, taken, unlike};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputPort};
 use serde_json::{Value, json};
@@ -15,6 +19,7 @@ pub const KNOB: &str = "Knob ";
 pub const ENDLESS: &str = "Endless knob ";
 pub const NOTES: &str = "Notes";
 pub const IN: &str = "midi:";
+pub const CLOCK: &str = "clock:";
 const PITCH_BEND: &str = "Pitch bend";
 const KEY_PRESSURE: &str = "Key pressure";
 pub const WHEEL: &str = "Modulation wheel";
@@ -189,8 +194,19 @@ fn connect(
 ) -> Option<MidiInputConnection<()>> {
     let (shared, device) = (shared.clone(), name.to_owned());
     let (mut keys, line) = (Keys::default(), format!("{IN}{name}"));
-    let listen = move |_, message: &[u8], _: &mut ()| {
-        shared.state().came(&line, message);
+    let clock = format!("{CLOCK}{name}");
+    let mut stamps = follow::Stamps::default();
+    let listen = move |stamp, message: &[u8], _: &mut ()| {
+        let now = stamps.read(stamp, Instant::now());
+        let mut state = shared.state();
+        if state.playing
+            && let Some((port, reader)) = state.readers.get_mut(&clock)
+            && !port.sending()
+        {
+            reader.hear(message, now);
+        }
+        state.came(&line, message);
+        drop(state);
         for (part, value) in keys.read(message) {
             shared.touch(&device, &part, value);
         }

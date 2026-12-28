@@ -71,8 +71,14 @@ export default (weaver: Weaver) => {
     for (let i = 0; i < 8 && i < a.length; i++) if (a[i] !== b[i] && a[i] === a[i]) return true;
     return false;
   }
-  const same = (a: Strip, b: Strip) => a === b || !isFar(a) && !isFar(b) && a.length === b.length && !apart(a, b) &&
-    (Array.isArray(a) ? Array.isArray(b) && a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
+  function same(a: Strip, b: Strip) {
+    if (a === b) return true;
+    if (isFar(a) || isFar(b) || a.length !== b.length || apart(a, b)) return false;
+    if (!Array.isArray(a)) return !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0;
+    if (!Array.isArray(b)) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
 
   const opened = new WeakMap<Strip, Near>();
   function numbersOf(data: Strip, width: number) {
@@ -261,6 +267,58 @@ export default (weaver: Weaver) => {
       columns, layout, skip,
       done: (): List => holed && (!loose || layout.rows) && columns[0].every(x => none(x) || x === null) ? nulls(length) : new Packed(columns, layout, length, holed),
     };
+  }
+
+  function readings(value: unknown) {
+    if (value === null) return () => null;
+    if (isPacked(value)) {
+      const { layout } = value;
+      if (layout.rows || layout.widths.includes(-1)) return;
+      const { columns } = value;
+      if (layout === bareOf(0)) {
+        const data = columns[0] as Float64Array;
+        if (value.holed) return (i: number) => {
+          const x = data[i];
+          return x === x ? x : null;
+        };
+        return (i: number) => data[i];
+      }
+      return (i: number) => layout.read(columns, i);
+    }
+    const scalar = (x: unknown) => x === null || typeof x === "boolean" || Number.isFinite(x);
+    if (Array.isArray(value) && value.every(row => row === null || Array.isArray(row) && row.length <= WIDE && row.every(scalar))) return (i: number) => value[i];
+  }
+
+  function writer(kind: Kind, count: number, nested: boolean) {
+    if (nested || kind.type === "array") {
+      const type = nested ? kind.type : kind.items?.type;
+      if (type !== "number" && type !== "boolean") return;
+      const fits = type === "number" ? Number.isFinite : (n: unknown) => typeof n === "boolean";
+      const made = new Array<unknown>(count);
+      const put = (i: number, row: unknown) => {
+        if (row !== null && (!Array.isArray(row) || row.length > WIDE || !nested && kind.length !== undefined && kind.length !== row.length || !row.every(n => n === null || fits(n)))) return false;
+        made[i] = row;
+        return true;
+      };
+      return { put, done: () => gather(made) };
+    }
+    const width = ({ type, length, items }: Kind) => type === "number" ? 0 : type === "boolean" ? -2 :
+      (type === "vector" || type === "color") && items?.type === "number" && length && length <= WIDE ? length : MIXED;
+    const fields = kind.fields && Object.entries(kind.fields).map(([key, part]): Field => [key, width(part)]);
+    const layout = fields ? packs(fields) && layoutOf(fields) : width(kind) !== MIXED && bareOf(width(kind));
+    if (!layout) return;
+    const { columns, skip, done } = grow(layout, count);
+    if (kind.type === "boolean") {
+      const column = columns[0] as unknown[];
+      const put = (i: number, value: unknown) => {
+        if (value === null) return skip(i);
+        if (typeof value !== "boolean") return false;
+        column[i] = value;
+        return true;
+      };
+      return { put, done };
+    }
+    return { put: (i: number, value: unknown) => value === null ? skip(i) : layout.write(columns, i, value), done };
   }
 
   function adopt(list: unknown, prior: unknown) {
@@ -591,7 +649,7 @@ export default (weaver: Weaver) => {
 
   return {
     LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, opaque, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
-    series, mask, indexed, asVector,
+    series, mask, indexed, asVector, SHARED, WIDE, readings, writer,
     scalarColumn(values: Float64Array | unknown[], type?: string) {
       if (values.length < SHARED) return;
       if (Array.isArray(values)) {

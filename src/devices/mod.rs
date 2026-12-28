@@ -7,6 +7,8 @@ mod serial;
 mod tests;
 mod udp;
 
+pub use midi::send::command as midi_clock;
+use midi::send::{Output, Pace, Score};
 pub use udp::ways;
 
 use crate::bun::helper;
@@ -72,6 +74,7 @@ enum Kind {
     Gamepad,
     Osc,
     MidiOut,
+    ClockOut,
     Serial,
     SerialOut,
     UdpOut,
@@ -109,8 +112,9 @@ fn place(control: &str) -> Option<(Kind, String)> {
 fn line(control: &str) -> Option<(Kind, String)> {
     let (scheme, name) = control.split_once(':')?;
     let kind = match scheme {
-        "midi" => Kind::Midi,
+        "midi" | "clock" => Kind::Midi,
         "to midi" => Kind::MidiOut,
+        "to clock" => Kind::ClockOut,
         "pad" => Kind::Gamepad,
         "serial" | "to serial" => return Some((Kind::Serial, serial::wire(name)?.0.to_owned())),
         "udp" => return Some((Kind::Osc, format!("{}{name}", osc::PORT))),
@@ -131,6 +135,8 @@ struct State {
     held: Vec<String>,
     pads: Option<Vec<String>>,
     outs: HashMap<String, midi::Out>,
+    readers: HashMap<String, (midi::send::Reservation, midi::Follow)>,
+    clocks: HashMap<String, Output>,
     sockets: BTreeMap<String, udp::Line>,
     saying: HashMap<String, Vec<(Vec<u8>, bool)>>,
     visit: Option<u64>,
@@ -334,6 +340,7 @@ impl State {
 
     fn rest(&mut self) {
         self.saying.clear();
+        self.clocks.clear();
         self.outs.values_mut().for_each(midi::Out::rest);
     }
 
@@ -640,6 +647,7 @@ impl Owner {
         if self.real {
             lights::listen(self.id, &self.shared, &mut state);
         }
+        state.clocks.clear();
         let outs = std::mem::take(&mut state.outs);
         drop(state);
         drop(outs);
@@ -717,6 +725,9 @@ impl Devices {
             }
             state.tell_all();
             if !playing {
+                for (_, reader) in state.readers.values_mut() {
+                    *reader = midi::Follow::default();
+                }
                 state.rest();
             }
         });
@@ -725,15 +736,67 @@ impl Devices {
     pub fn watch(&self, watched: Watched) {
         self.change(|state| {
             state.watched = watched.controls;
+            state.readers.retain(|line, _| state.watched.contains(line));
+            for line in state
+                .watched
+                .iter()
+                .filter(|line| line.starts_with(midi::CLOCK))
+            {
+                state.readers.entry(line.clone()).or_insert_with(|| {
+                    (
+                        midi::send::Reservation::new(&line[midi::CLOCK.len()..]),
+                        midi::Follow::default(),
+                    )
+                });
+            }
             let kept = |control: &String| {
                 state.watched.contains(control) && !watched.fresh.contains(control)
             };
             state.told.retain(|control, _| kept(control));
             let wanted = |address: &String| state.watched.contains(&towards(address));
             state.saying.retain(|address, _| wanted(address));
+            state.clocks.retain(|address, _| wanted(address));
             lights::keep(self.0.id, |name| wanted(&format!("{}{name}", lights::OUT)));
             state.tell_all();
         });
+    }
+
+    pub fn tempo(&self, said: &mut Vec<Said>, anchor: Instant, origin: f64, rate: f64) {
+        let Owner { shared, real, .. } = &*self.0;
+        let mut state = shared.state();
+        let pace = Pace {
+            anchor,
+            origin,
+            rate,
+        };
+        let mut latest = BTreeMap::new();
+        said.retain(|(address, messages, _)| {
+            if !address.starts_with(midi::CLOCK) {
+                return true;
+            }
+            if *real
+                && state.playing
+                && !state.closed
+                && state.watched.contains(&towards(address))
+                && let Some(beats) = messages
+                    .first()
+                    .and_then(|bytes| serde_json::from_slice(bytes).ok())
+            {
+                latest.insert(address.clone(), Score { beats, pace });
+            }
+            false
+        });
+        for (address, output) in &mut state.clocks {
+            output.update(latest.remove(address), pace);
+        }
+        for (address, score) in latest {
+            let name = &address[midi::CLOCK.len()..];
+            if let Some(output) = Output::start(shared, name, score) {
+                state.clocks.insert(address, output);
+            } else {
+                state.fault(Kind::ClockOut, name, Some(taken(name)));
+            }
+        }
     }
 
     pub fn say(&self, said: Vec<Said>) {
@@ -840,7 +903,26 @@ impl Devices {
     pub fn news(&self) -> Vec<News> {
         let mut state = self.0.shared.state();
         state.heaps.clear();
-        std::mem::take(&mut state.news)
+        let mut news = std::mem::take(&mut state.news);
+        if state.playing && !state.readers.is_empty() {
+            let now = Instant::now();
+            let State {
+                readers, troubles, ..
+            } = &mut *state;
+            for (line, (port, reader)) in readers {
+                if port.sending() {
+                    *reader = midi::Follow::default();
+                    news.push(News(line.clone(), json!({"state":"Sending"}), None));
+                    continue;
+                }
+                let mut value = reader.sample(now);
+                if let Some(error) = place(line).and_then(|key| troubles.get(&key)) {
+                    value["error"] = json!(error);
+                }
+                news.push(News(line.clone(), value, None));
+            }
+        }
+        news
     }
 
     pub fn sent(&self) -> BTreeSet<String> {

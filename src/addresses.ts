@@ -1,5 +1,5 @@
 import { cached, digest } from "../libraries/core/transfer.ts";
-import { fileFault, type ServiceCall, type ServiceReply } from "../libraries/core/internal.ts";
+import { fileFault, type MidiClock, type ServiceCall, type ServiceReply } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
 import audio from "./audio.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
@@ -10,6 +10,7 @@ interface Shape { readonly buttons?: readonly (string | { readonly pressed: bool
 interface Seen { readonly stamp: string; at: number; readonly since: number; readonly first: number }
 interface Pile { readonly spot?: Spot; list: unknown[]; size: number; full?: boolean }
 interface Entry extends Source {
+  clock?: MidiClock | null;
   every?: Map<string, number>;
   readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string; anew?: boolean; connection?: number;
   readonly lent: Map<string, { readonly from: Held; readonly value: unknown }>; readonly piles: Map<string, Pile>;
@@ -27,13 +28,14 @@ type Done =
 interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch" | "troubleOf">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
   readonly radio: Radio;
   readonly schemes: Schemes;
+  announce(id: string): void;
   again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
   const { closing, schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
-  const samples = audio(api.clocks, radio, !!api.inputs);
+  const samples = audio(api.clocks, radio, !!api.inputs, api.news);
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
   const { basename, dirname } = process.getBuiltinModule("node:path"), { hostname } = process.getBuiltinModule("node:os");
@@ -465,7 +467,7 @@ export default (api: Surroundings) => {
     return goal.ahead;
   }
 
-  const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && (!goal.down || !!goal.own));
+  const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && (!goal.down || !!goal.own || goal.name.startsWith("clock:")));
   function pass(goal: Goal, value: Value | null, more: boolean, spot?: Spot, mode?: Mode, by?: Errand<Doer>) {
     const { key, name, kind, socket } = goal, messages = value as readonly Message[];
     if (local(goal) && spot) {
@@ -910,7 +912,7 @@ export default (api: Surroundings) => {
       const { piles, loading, asked } = entry;
       for (const [own, { spot }] of piles) if (spot && !reads.get(spot[0])?.has(key)) piles.delete(own);
       if (refs.has(key)) entry.asked = wall();
-      else if (!loading && (entry.socket || entry.kind === "list" && key.startsWith("lights:") || wall() - asked >= HELD)) entries.delete(key);
+      else if (!loading && (entry.socket || entry.kind === "list" && (key.startsWith("lights:") || key.startsWith("clock:")) || wall() - asked >= HELD)) entries.delete(key);
     }
     for (const goal of changes) resend(goal, false);
     changes.clear();
@@ -928,14 +930,27 @@ export default (api: Surroundings) => {
     }
   }
 
+  function clockFor(id: string) {
+    const name = reads.get(id)?.keys().find(key => key.startsWith("clock:"));
+    return name ? entries.get(name)?.clock : undefined;
+  }
+
+  function* writers(goal: Goal) {
+    if (goal.writer) yield goal.writer;
+    if (goal.failed) yield* goal.failed;
+    if (goal.pending) yield* goal.pending;
+    for (const group of radio.claims(goal.key)) for (const { spot } of group.values()) yield spot[0];
+  }
+
   function came(news: Iterable<News>) {
     for (const [name, value, trouble] of news) {
       const entry = entries.get(name), goal = name.startsWith("to ") && goals.get(name.slice(3));
       if (goal) {
-        const { down } = goal;
+        const { down, fault, open } = goal;
         Object.assign(goal, { fault: trouble ?? null, open: value === true, down: !!trouble });
         if (down && !trouble && playing && !sight(goal)) resend(goal);
-        api.news();
+        if (!goal.name.startsWith("clock:")) api.news();
+        else if (fault !== goal.fault || open !== goal.open) for (const id of writers(goal)) api.announce(id);
       }
       if (!entry) continue;
       if (sight(entry)) {
@@ -944,7 +959,16 @@ export default (api: Surroundings) => {
         continue;
       }
       if (entry.kind === "list" || entry.kind === "page") {
-        if (name === "page:Area" && value) {
+        if (name.startsWith("clock:")) {
+          const sample = (value ?? { state: "Waiting", error: trouble }) as MidiClock;
+          pour(entry.queue ??= { list: [], size: 0 }, [sample]);
+          const { state, beats, duration, error } = sample;
+          const clock = { state, beats, duration, error };
+          if (sample.events?.length || !Bun.deepEquals(entry.clock, clock)) {
+            entry.clock = clock;
+            for (const id of readersOf(name)) api.announce(id);
+          }
+        } else if (name === "page:Area" && value) {
           const { density: scale = 1, ...area } = value as Record<string, number>;
           if (density !== scale) entry.stamp = "";
           density = scale;
@@ -977,7 +1001,12 @@ export default (api: Surroundings) => {
     change(entry, { fault: trouble });
   }
 
-  const stirs = ({ kind, queue, held, trouble, anew }: Entry) => anew || !!trouble || !!queue && (queue.list.length > 0 || (kind === "news" ? held.value !== NONE : turnedBy(held.value) !== 0));
+  function stirs({ kind, queue, held, trouble, anew }: Entry) {
+    if (anew || trouble || queue?.list.length) return true;
+    if (!queue) return false;
+    if (kind === "list") return !!(held.value as MidiClock | null)?.events?.length;
+    return kind === "news" ? held.value !== NONE : turnedBy(held.value) !== 0;
+  }
 
   function pressed(value: unknown) {
     if (Array.isArray(value)) return new Set<unknown>(value);
@@ -1002,6 +1031,11 @@ export default (api: Surroundings) => {
       return value;
     }
     if (queue) queue.size = 0;
+    if (kind === "list") {
+      const samples = list.splice(0) as MidiClock[];
+      const latest = samples.at(-1) ?? held.value as MidiClock;
+      return still({ ...latest, events: samples.flatMap(sample => sample.events ?? []) });
+    }
     return list.length ? Object.freeze(list.splice(0)) : NONE;
   }
 
@@ -1028,6 +1062,13 @@ export default (api: Surroundings) => {
     return woken;
   }
 
+  function clearClock(entry: Entry) {
+    entry.clock = null;
+    entry.queue = undefined;
+    change(entry, { value: null });
+    for (const id of readersOf(entry.key)) api.announce(id);
+  }
+
   function reset() {
     cancelRequests();
     samples.reset();
@@ -1041,6 +1082,7 @@ export default (api: Surroundings) => {
     }
     for (const [key, entry] of entries) {
       if (entry.loose) entries.delete(key);
+      if (entry.kind === "list" && entry.queue) clearClock(entry);
       if (entry.kind === "news" && entry.queue) Object.assign(entry, { queue: { list: [], size: 0 }, held: { value: NONE } });
     }
     turned = undefined;
@@ -1084,8 +1126,21 @@ export default (api: Surroundings) => {
       const entry = entries.get(key);
       return radio.is(key) ? !radio.fits(key, stamp) : samples.is(key) || !!entry && !local(entry);
     }) ?? false,
+    sendClock(device: string, schedule: object | null) {
+      if (api.mode() !== "live" || api.inputs || !watch.node?.draft || watch.node.draft.film) return;
+      const goal = parse(device, watch.node.id, "write", "live");
+      if (!goal?.name.startsWith("midi:")) return;
+      const name = goal.name.replace(/^midi:/, "clock:");
+      put(here(), { name, kind: "news" }, schedule && [Buffer.from(JSON.stringify(schedule))], false, "live");
+    },
+    midiClock(device: string) {
+      if (api.mode() !== "live" || api.inputs || watch.node?.draft?.film) return null;
+      api.clocks.note();
+      const { name } = parse(device, watch.node?.id ?? "", "read");
+      return name.startsWith("midi:") ? open({ name: name.replace(/^midi:/, "clock:"), kind: "list" }) : null;
+    },
     lightLevels: (protocol: string, universe: number) => open({ name: `lights:${protocol}:${universe}`, kind: "list" }),
-    connection: (address: string) => entries.get(address)?.connection ?? 0,
+    clockFor, connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode, request, cancelRequests,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     subscriptions: (plan: Plan) => radio.subscriptions(plan, reads),
@@ -1100,7 +1155,10 @@ export default (api: Surroundings) => {
     perform(plays: boolean) {
       const begins = plays && !playing;
       playing = plays;
-      if (!plays) samples.reset();
+      if (!plays) {
+        samples.reset();
+        for (const entry of entries.values()) if (entry.kind === "list" && entry.queue) clearClock(entry);
+      }
       if (begins) for (const entry of entries.values()) if (entry.socket) {
         entry.queue = entry.trouble = undefined;
         entry.anew = true;
@@ -1157,11 +1215,11 @@ export default (api: Surroundings) => {
     },
     busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length + later.length,
     fault(id: string) {
-      const held = samples.fault(id);
+      const held = samples.fault(id) ?? clockFor(id)?.error;
       if (held) return held;
       for (const goal of goals.values()) {
         const fault = goal.fault ?? trouble(goal.name);
-        if (fault && (goal.failed?.has(id) || goal.writer === id || goal.pending?.has(id) || radio.claims(goal.key).some(group => group.values().some(voice => voice.spot[0] === id)))) return fault;
+        if (fault && writers(goal).some(writer => writer === id)) return fault;
       }
     },
     sender, cameras: () => goals.values().filter(goal => goal.name.startsWith(CAMERA) && isShown(goal)).map(({ name }) => name).toArray(),

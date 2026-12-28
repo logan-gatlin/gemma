@@ -8,7 +8,8 @@ pub struct Inputs {
     latest: BTreeMap<String, Item>,
     dirty: BTreeSet<String>,
     sounds: Vec<Item>,
-    bytes: usize,
+    bytes: [usize; 2],
+    count: [usize; 2],
     audio: usize,
     history: BTreeMap<(String, bool), Version>,
     recent: VecDeque<((String, bool), Version)>,
@@ -30,7 +31,7 @@ impl Inputs {
 
     pub fn accept(&mut self, mut items: Vec<Item>) -> bool {
         let (mut bytes, mut audio, mut count, mut blocks) =
-            (self.bytes, self.audio, self.latest.len(), self.sounds.len());
+            (self.bytes, self.audio, self.count, self.sounds.len());
         items.retain(|item| {
             let stamp = item.version();
             if self
@@ -55,18 +56,22 @@ impl Inputs {
                     if last.version() >= stamp {
                         return false;
                     }
-                    bytes -= last.size();
-                } else {
-                    count += 1;
+                    bytes[usize::from(last.picture)] -= last.size();
+                    count[usize::from(last.picture)] -= 1;
                 }
-                bytes += item.size();
+                bytes[usize::from(item.picture)] += item.size();
+                count[usize::from(item.picture)] += 1;
             }
             true
         });
-        if bytes > LARGEST || audio > HEARD || count > COUNT || blocks > COUNT {
+        if bytes.iter().any(|&n| n > LARGEST)
+            || audio > HEARD
+            || count.iter().any(|&n| n > COUNT)
+            || blocks > COUNT
+        {
             return false;
         }
-        (self.bytes, self.audio) = (bytes, audio);
+        (self.bytes, self.audio, self.count) = (bytes, audio, count);
         for item in items {
             if item.heard {
                 self.remember(&item);
@@ -88,7 +93,8 @@ impl Inputs {
             };
             if item.origin.clear {
                 let item = self.latest.remove(&id).unwrap();
-                self.bytes -= item.size();
+                self.bytes[usize::from(item.picture)] -= item.size();
+                self.count[usize::from(item.picture)] -= 1;
                 self.remember(&item);
                 batch.push(item);
             } else {
@@ -111,7 +117,12 @@ impl Inputs {
         self.latest.retain(|_, item| keep(item));
         self.dirty.retain(|id| self.latest.contains_key(id));
         self.sounds.retain(|item| keep(item));
-        self.bytes = self.latest.values().map(Item::size).sum();
+        self.bytes = [0; 2];
+        self.count = [0; 2];
+        for item in self.latest.values() {
+            self.bytes[usize::from(item.picture)] += item.size();
+            self.count[usize::from(item.picture)] += 1;
+        }
         self.audio = self.sounds.iter().map(Item::size).sum();
     }
 }
@@ -130,9 +141,11 @@ mod tests {
                 generation: 1,
                 order,
                 clear: false,
+                waited: 0,
             },
             to: vec!["sink".into()],
             heard: false,
+            picture: false,
             data: Arc::new(vec![order as u8]),
         }
     }

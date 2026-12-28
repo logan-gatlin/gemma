@@ -17,7 +17,7 @@ interface Destination { readonly group: string; readonly names: Set<string> }
 interface Writer extends Queue { readonly pair: number; readonly spot: Spot; readonly owner?: { name: string; key: string }; readonly group: string; readonly name: string; state?: Conversion; active?: boolean; behind?: number }
 export interface Stream { readonly pairs: number; readonly device: string; readonly group: string; readonly start: number; readonly end: number }
 
-export default (clocks: Clocks, radio: Radio, page: boolean) => {
+export default (clocks: Clocks, radio: Radio, page: boolean, news: () => void) => {
   "use strict";
   const devices = new Map<string, Map<string, Feed>>(), writers = new Map<string, Writer>();
   const removed = new Map<string, { name: string; group: string; pair: number; end: Ending; spot: Spot }>();
@@ -36,8 +36,10 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
   };
 
   function heard(loss: Loss, lost: number, clean: number) {
+    const before = loss.lost;
     loss.clean = (lost ? 0 : loss.clean) + clean;
     loss.lost = loss.clean < forgiven ? loss.lost + lost : 0;
+    if (before !== loss.lost) news();
     return loss;
   }
 
@@ -97,6 +99,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
 
   function receive([parts, changes, dropped]: Intake, data: readonly Uint8Array[]) {
     if (parts.length || changes.length) version++;
+    if (changes.length) news();
     for (const [device, group, lost] of dropped) {
       const key = JSON.stringify(["sound:" + device, group]);
       losses.set(key, heard(losses.get(key) ?? { lost: 0, clean: 0 }, lost, 0));
@@ -155,7 +158,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
     }
     let root = draft;
     while (root.outer) root = root.outer;
-    if (!writing.has(root)) faults.delete(spot[0]);
+    if (!writing.has(root) && faults.delete(spot[0])) news();
     if (page) pair = 0;
     writing.set(root, (writing.get(root) ?? new Map()).set(name, pair));
     if (missing.has("to " + name)) {
@@ -173,6 +176,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
       const writer: Writer = writers.get(id) ?? { ...queue(), pair, name: page ? "sound:" : name, spot, group, owner: more ? undefined : { name, key } };
       if (writer.state && writer.state.source !== block.rate) flush(writer);
       if (writer.size + block.samples.length * standard / block.rate > room + 2) {
+        news();
         faults.set(spot[0], "More sound arrived than could be played at " + label(name));
         return;
       }
@@ -230,6 +234,7 @@ export default (clocks: Clocks, radio: Radio, page: boolean) => {
         writer.active = false;
         writer.behind = due - length;
         if (writer.size > limit) {
+          news();
           faults.set(writer.spot[0], "More sound arrived than could be played at " + label(name));
           writer.parts = [];
           writer.size = writer.offset = 0;

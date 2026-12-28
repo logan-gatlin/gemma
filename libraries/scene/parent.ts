@@ -1,5 +1,5 @@
-import { boolean, gp, input, node, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf } from "@gemma/core";
-import { spaces, vectors } from "@gemma/core/internal.ts";
+import { boolean, gp, input, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf } from "@gemma/core";
+import { node, spaces, vectors } from "@gemma/core/internal.ts";
 import { depths, finite, spread } from "./placing.ts";
 import { field, plate, travel } from "@gemma/ui";
 import { scope, type Point } from "./scope.ts";
@@ -8,9 +8,9 @@ interface Holding { readonly child: Transform | null; readonly parent: Transform
 const movedTo = (transform: Transform, place: (i: number) => number) => ({ ...transform, origin: transform.origin.map((_, i) => place(i)) }) as unknown as Transform;
 function hold({ child, parent, position, rotation, scale }: Holding) {
   if (!child || !parent || position === null || rotation === null || scale === null) return null;
-  const turn = spaces.rotation(parent), back = transforms.inverse(turn);
-  const linear = movedTo(parent, () => 0);
-  const carry = rotation && scale ? linear : rotation ? turn : scale && back ? transforms.join(back, linear) : null;
+  const turn = rotation !== scale ? spaces.rotation(parent) : null;
+  const linear = scale && movedTo(parent, () => 0), back = linear && turn && transforms.inverse(turn);
+  const carry = !linear ? turn : rotation ? linear : back && transforms.join(back, linear);
   const axes = carry ? transforms.join(carry, child) : child;
   const held = parent.origin.length > axes.origin.length ? spaces.solid(axes) : axes;
   const at = position ? spaces.point(parent, child.origin) : child.origin;
@@ -56,6 +56,7 @@ function linkage(parent: Transform | null, held: Transform | null | undefined, f
 const either = union(transform(2), transform(3)), follows = boolean({ names: ["Stays", "Follows"] });
 
 export default node({
+  whole: "each",
   name: "Parent",
   description: "Hold one transform by another and choose what it follows",
   tags: ["attachment", "transform", "attach", "child", "follow", "inherit", "constraint", "group", "chain", "2d", "space", "3d", "move together"],

@@ -1,5 +1,5 @@
-import { all, any, array, input, node, number, output, type Kind, type Numbers, typeOf, union } from "@gemma/core";
-import { itemOf } from "@gemma/core/internal.ts";
+import { all, any, array, input, number, output, type Kind, type Numbers, typeOf, union } from "@gemma/core";
+import { itemOf, node } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { belt, middle, row, tall, width } from "./belt.ts";
 import { chip, chipWidth, example } from "./lists.ts";
@@ -10,6 +10,7 @@ const vector = { type: "vector", items: number() } as Kind<Numbers>;
 const at = (list: List, position: number | null) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
 export default node({
+  whole: "each",
   name: "Item", accent: "#8fc7ff",
   description: "Take one item out of a list by its index",
   tags: ["element", "position", "pick", "select", "get", "nth", "lookup", "slice", "reorder", "choose", "shuffle", "blue", "array", "list", "red", "green", "rgb", "channel", "separate xyz", "first", "last", "index"],

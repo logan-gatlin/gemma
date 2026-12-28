@@ -6,4 +6,4 @@ export function depths(shape: Kind): (2 | 3)[] {
 }
 export const spread = <T>(all: readonly (2 | 3)[], shape: (dimensions: 2 | 3) => Kind<T>) => all.length > 1 ? union(...all.map(shape)) : shape(all[0]);
 
-export const finite = (value: object) => Object.values(value).flat().every(Number.isFinite);
+export const finite = (value: object) => Object.values(value).every(part => Array.isArray(part) ? part.every(Number.isFinite) : Number.isFinite(part));

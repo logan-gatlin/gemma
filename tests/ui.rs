@@ -1270,6 +1270,55 @@ fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
 }
 
 #[tokio::test]
+async fn tempo_shows_the_clock_between_steps_without_consuming_the_beat() {
+    let mut engine = editor();
+    engine
+        .register("tempo", common::library_node("tempo"))
+        .await
+        .unwrap();
+    let graph = common::every_ms(json!({
+        "t":{"kind":"tempo","settings":{"source":"MIDI In","receive":"midi:Desk"}}
+    }));
+    let mut live = engine.live(&graph).unwrap();
+    live.perform(true).unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let ids = Arc::<[String]>::from(["t".into()]);
+    let mut painter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut draw = |live: &mut gemma::LiveGraph| {
+        until(|| {
+            let frame =
+                live.prepare_changes(ids.clone(), None, false, Default::default(), basis.ticket())(
+                    &mut painter,
+                )
+                .unwrap();
+            assert!(basis.update(frame.basis.clone()));
+            if frame.late { Err("late") } else { Ok(frame) }
+        })
+    };
+    draw(&mut live);
+    assert!(draw(&mut live).displays.is_empty());
+    let event = |value, fault| gemma::devices::News("clock:Desk".into(), value, fault);
+    live.touch(&[event(Value::Null, Some("unplugged".into()))])
+        .unwrap();
+    assert_eq!(draw(&mut live).errors["t"], "unplugged");
+    let start = json!({"state":"Playing","beats":1.,"duration":0.5,
+        "events":[{"kind":"Beat","pulse":true,"at":0.001,"beats":1.}]});
+    live.touch(&[event(start, None)]).unwrap();
+    let frame = draw(&mut live);
+    assert!(frame.errors.is_empty());
+    let mut face = serde_json::from_str(frame.displays["t"].get()).unwrap();
+    complete(&mut face, &frame);
+    assert!(face.to_string().contains("Playing"));
+    for ms in [1, 2] {
+        let at = Duration::from_millis(ms);
+        live.advance_to(at, 1).unwrap();
+        live.refresh_at(&ids, at).unwrap();
+        assert_eq!(live.results()["t"]["pulse"], ms == 1);
+    }
+}
+
+#[tokio::test]
 async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
     let mut engine = editor();
     engine
@@ -1400,14 +1449,18 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         if let Some(last) = &last {
             let same = |id: &str| Arc::ptr_eq(&last.displays[id], &actual.displays[id]);
             assert!(!same("gauge"));
-            assert_eq!(same("lever"), frame % 4 != 0, "{frame}");
+            assert_eq!(same("lever"), stepped.is_ok() && frame % 4 != 0, "{frame}");
             let kept = last.parts.iter().filter(|(number, part)| {
                 actual
                     .parts
                     .get(number)
                     .is_some_and(|now| Arc::ptr_eq(now, part))
             });
-            assert!(kept.count() * 2 > actual.parts.iter().count());
+            if stepped.is_err() {
+                assert_eq!(kept.count(), 0);
+            } else {
+                assert!(kept.count() * 2 > actual.parts.iter().count());
+            }
             assert!(actual.parts.iter().count() < 400);
         }
         last = Some(actual);

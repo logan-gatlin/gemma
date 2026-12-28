@@ -66,6 +66,7 @@ export type Telling = ReturnType<typeof telling>;
 export type Values = ReturnType<typeof values>;
 
 export interface Files {
+  readonly "blocks.ts": typeof import("../libraries/graphics/blocks.ts");
   readonly "develop.ts": typeof import("../libraries/graphics/develop.ts");
   readonly "drawing.ts": typeof import("../libraries/graphics/drawing.ts");
   readonly "pass.ts": typeof import("../libraries/graphics/pass.ts");
@@ -207,7 +208,7 @@ export interface Def {
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
   execute(given: Results, last: Results): unknown;
   readonly display: ((given: Results, current: Results) => unknown) | null;
-  whole?(given: Results, preview: (others: number) => void): Table<Far | Float64Array | (boolean | null)[] | null> | null;
+  readonly whole?: "each" | ((given: Results, preview: (others: number) => void, ports: readonly string[]) => Table<Far | Float64Array | (boolean | null)[] | null> | "each" | null);
   readonly ahead?: string; readonly request: Registering;
   readonly plays: boolean | readonly string[]; readonly saves: boolean; readonly background: boolean; readonly generator: boolean;
 }
@@ -319,7 +320,7 @@ export type Parcel = { readonly extra?: unknown } & (
   | { readonly pieces: readonly Uint8Array[]; readonly sizes: readonly number[]; readonly whole: boolean; readonly weight: number; readonly list?: undefined }
   | { readonly list: Listed; readonly pieces?: undefined }
   | { readonly look: string; readonly list?: undefined; readonly pieces?: undefined }
-  | { readonly look?: undefined; readonly handle: Drawn | Built; readonly failed?: Fault; readonly readFault?: Fault; readonly data?: Pixels | Columns; readonly parcel?: Crate; readonly size?: number; readonly list?: undefined; readonly pieces?: undefined });
+  | { readonly look?: undefined; readonly handle: Drawn | Built; readonly failed?: Fault; readonly readFault?: Fault; readonly data?: Pixels | Columns; readonly parcel?: Crate; readonly blocks?: Uint8Array; readonly size?: number; readonly list?: undefined; readonly pieces?: undefined });
 export type Show = (given: Results, held: Results) => unknown;
 export interface Asking { readonly basis: readonly unknown[]; readonly tick: number; readonly handles: readonly object[]; since: number; readonly starved: () => number }
 export interface Distant { readonly number: string; asking?: Asking; answer?: Pick<Asking, "basis" | "tick"> & Pick<Reply, "value" | "error" | "timed" | "passing"> }
@@ -399,13 +400,13 @@ export type Order =
   | Call<"playPress", [id: string, value: number]>
   | Call<"reset", [picks: readonly number[]]>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
-  | Call<"offer", Taken<"offer">> | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
+  | Call<"offer", Taken<"offer">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
   | Call<"disable", [id: string, display: boolean, stops: number]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>
   | Call<"traceValues", [root: string]>
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
-  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"renew" | "borders"> | Call<"withdraw", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
+  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"renew" | "borders"> | Call<"thin", [ids: Readonly<Record<string, Readonly<Record<string, number>>>>]> | Call<"withdraw", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
   | Call<"previewPlan", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>

@@ -1262,6 +1262,7 @@ impl Engine {
             engine: self,
             share: Share::Whole,
             gifts: vec![],
+            thin: BTreeMap::new(),
             resolved,
             judging: true,
             retuned: false,
@@ -1313,6 +1314,8 @@ pub struct Gift {
     pub id: String,
     pub to: Vec<String>,
     pub heard: bool,
+    pub picture: bool,
+    pub waited: u8,
     pub data: Vec<u8>,
 }
 
@@ -1320,6 +1323,7 @@ pub struct LiveGraph {
     engine: Engine,
     share: Share,
     gifts: Vec<Gift>,
+    thin: BTreeMap<String, BTreeMap<String, u8>>,
     resolved: Resolved,
     judging: bool,
     retuned: bool,
@@ -1384,6 +1388,7 @@ pub struct AudioBlock {
     pub samples: Vec<[f32; 2]>,
 }
 
+type Delivery = (String, Vec<String>, bool, String, bool, bool, u8);
 type DeviceChange = (String, bool, Result<u16, String>);
 
 #[derive(Default)]
@@ -1415,7 +1420,7 @@ struct Advance {
     #[serde(default)]
     said: Vec<Said>,
     #[serde(default)]
-    gifts: Vec<(String, Vec<String>, bool, String, bool)>,
+    gifts: Vec<Delivery>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1820,6 +1825,16 @@ impl LiveGraph {
         joined.map(drop).map_err(Error::Execution)
     }
 
+    pub fn thin(&mut self, ids: BTreeMap<String, BTreeMap<String, u8>>) -> Result<(), Error> {
+        if self.thin != ids {
+            self.engine
+                .request(json!(["thin", ids]))
+                .map_err(Error::Execution)?;
+            self.thin = ids;
+        }
+        Ok(())
+    }
+
     pub fn renew(&mut self) -> Result<(), Error> {
         let renewed = self.engine.request(json!(["renew"]));
         renewed.map(drop).map_err(Error::Execution)
@@ -2101,15 +2116,20 @@ impl LiveGraph {
         }
         let data = blocks.split_off(audio.len());
         let gifts = gifts.into_iter().zip(data);
-        self.gifts
-            .extend(gifts.map(|((id, to, heard, owner, clear), data)| Gift {
-                owner,
-                clear,
-                id,
-                to,
-                heard,
-                data,
-            }));
+        self.gifts.extend(
+            gifts.map(
+                |((id, to, heard, owner, clear, picture, waited), data)| Gift {
+                    waited,
+                    picture,
+                    owner,
+                    clear,
+                    id,
+                    to,
+                    heard,
+                    data,
+                },
+            ),
+        );
         self.inputs = inputs;
         self.retry.extend(retry);
         for (mut block, bytes) in audio.into_iter().zip(blocks) {
@@ -2258,7 +2278,7 @@ impl LiveGraph {
         inspect: Option<&Connection>,
         layout: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
-        let draw = self.draw_frame(ids, inspect, layout, true, None);
+        let draw = self.draw_frame(ids.into(), inspect, layout, true, None);
         move |presenter| draw(presenter)?.try_into()
     }
 
@@ -2269,12 +2289,12 @@ impl LiveGraph {
         layout: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
-        self.draw_frame(ids, inspect, layout, false, None)
+        self.draw_frame(ids.into(), inspect, layout, false, None)
     }
 
     pub fn prepare_changes(
         &mut self,
-        ids: &[String],
+        ids: Arc<[String]>,
         inspect: Option<&Connection>,
         layout: bool,
         view: crate::PreviewView,
@@ -2286,7 +2306,7 @@ impl LiveGraph {
 
     fn draw_frame(
         &mut self,
-        ids: &[String],
+        ids: Arc<[String]>,
         inspect: Option<&Connection>,
         layout: bool,
         whole: bool,
@@ -2322,7 +2342,7 @@ impl LiveGraph {
     ) -> impl FnOnce(&str) -> Result<([DisplayFrame; 2], bool), Error> + Send + use<> {
         let asks = std::mem::take(&mut *self.asks.lock().unwrap());
         let runtime = &mut self.engine.runtime;
-        let snapshot = runtime.snapshot(ids, None, true, true, asks, None);
+        let snapshot = runtime.snapshot(ids.into(), None, true, true, asks, None);
         let asks = self.asks.clone();
         move |source| {
             let (mut old, mut new) = snapshot

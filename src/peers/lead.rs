@@ -380,9 +380,15 @@ impl Line {
             false
         };
         let changes = async {
+            let mut rates = BTreeMap::new();
             loop {
                 Timer::after(RETRY).await;
                 self.changed(ferry).await;
+                let next = self.port.rates();
+                if rates != next {
+                    rates = next;
+                    tell();
+                }
             }
         };
         let cards = async {
@@ -413,6 +419,7 @@ impl Line {
         let mut lit = BTreeSet::new();
         let mut rejected = None;
         let mut beat = None;
+        let mut quality = BTreeMap::new();
         loop {
             let ticket = self.port.ticket();
             let groups = self.wanted();
@@ -525,7 +532,15 @@ impl Line {
             if let Some(word) = joined.introduce() {
                 say(says, &word).await?;
             }
-            self.port.told.wait().await;
+            let next = ferry.downstream(&groups);
+            if next != quality {
+                quality = next;
+                say(says, &Word::Quality(quality.clone())).await?;
+            }
+            future::or(self.port.told.wait(), async {
+                Timer::after(RETRY).await;
+            })
+            .await;
         }
     }
 
@@ -655,6 +670,7 @@ pub struct Home {
     pub trouble: Option<String>,
     pub left: Option<String>,
     pub late: Option<Duration>,
+    pub pictures: Option<String>,
 }
 
 pub struct Known {
@@ -1129,6 +1145,7 @@ impl Fleet {
             trouble: None,
             left: left.map(|line| called(&line.key)),
             late: None,
+            pictures: None,
         };
         if let Some(line) = given.and_then(|key| yard.lines.get(key)) {
             let far = lock(&line.far);
@@ -1148,6 +1165,13 @@ impl Fleet {
             if line.port.choked() {
                 let trouble = "The line is too slow to keep up.";
                 home.trouble.get_or_insert_with(|| trouble.into());
+            }
+            if home.lamp == Lamp::On {
+                home.pictures = line
+                    .port
+                    .rates()
+                    .remove(group)
+                    .or_else(|| far.report.pictures.get(group).cloned());
             }
             home.late = line.port.late().filter(|_| far.lamp == Lamp::On);
         }

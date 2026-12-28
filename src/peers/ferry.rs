@@ -32,6 +32,7 @@ pub struct State {
     pub traffic: BTreeMap<u64, BTreeSet<(String, String)>>,
     pub sending: BTreeMap<String, (String, Vec<String>)>,
     pub revision: u64,
+    pub downstream: BTreeMap<String, BTreeMap<String, u8>>,
     serial: u64,
     withdrawn: BTreeSet<String>,
     regrouped: bool,
@@ -108,6 +109,7 @@ impl State {
             owner,
             generation,
             order: self.serial,
+            waited: 0,
             clear,
         })
     }
@@ -281,20 +283,39 @@ impl Ferry {
         }
     }
 
+    pub fn downstream(&self, groups: &BTreeSet<String>) -> BTreeMap<String, BTreeMap<String, u8>> {
+        let mut thin = BTreeMap::new();
+        for port in &self.state().ports {
+            port.downstream(&mut thin, groups);
+        }
+        thin
+    }
+
     pub fn pass(&self, live: &mut LiveGraph) -> Result<(), Error> {
         if !self.busy() {
             return Ok(());
         }
-        let (renews, came, removed) = {
+        let (renews, came, removed, thin) = {
             let mut state = self.state();
             state.woken = false;
             let came = state.inputs.drain();
+            let mut thin = state.downstream.clone();
+            for port in state
+                .ports
+                .iter()
+                .chain(state.homes.get(""))
+                .chain(state.mesh.ports())
+            {
+                port.thin(&mut thin);
+            }
             (
                 std::mem::take(&mut state.renews),
                 came,
                 std::mem::take(&mut state.withdrawn),
+                thin,
             )
         };
+        live.thin(thin)?;
         if !removed.is_empty() {
             live.withdraw(&removed)?;
         }
@@ -356,10 +377,14 @@ impl Ferry {
             .into_iter()
             .filter_map(|gift| {
                 Some(Item {
-                    origin: state.origin(gift.owner, gift.clear)?,
+                    origin: Origin {
+                        waited: gift.waited,
+                        ..state.origin(gift.owner, gift.clear)?
+                    },
                     id: gift.id,
                     to: gift.to,
                     heard: gift.heard,
+                    picture: gift.picture,
                     data: Arc::new(gift.data),
                 })
             })
@@ -384,11 +409,16 @@ impl Ferry {
             };
             for (id, port) in ports {
                 if Some(id) != from {
+                    let mut item = item.clone();
+                    if item.picture {
+                        item.to
+                            .retain(|to| state.routes.get(to).is_some_and(|p| p.id == id));
+                    }
                     batches
                         .entry(id)
                         .or_insert_with(|| (port.clone(), vec![]))
                         .1
-                        .push(item.clone());
+                        .push(item);
                 }
             }
         }

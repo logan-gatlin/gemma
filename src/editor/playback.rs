@@ -323,7 +323,10 @@ impl Playback {
             devices.watch(watched);
         }
         devices.play(self.performs());
-        devices.say(live.said());
+        let mut said = live.said();
+        let status = &self.status;
+        devices.tempo(&mut said, status.anchor, status.origin, status.rate);
+        devices.say(said);
         if let Some(visit) = self.visit() {
             devices.visit(visit);
         }

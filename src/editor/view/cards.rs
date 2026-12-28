@@ -655,7 +655,7 @@ pub(in crate::editor) struct Canvas {
     stale: HashMap<String, Instant>,
     touched: Vec<String>,
     pulse: Entity<Pulse>,
-    sampled: Vec<String>,
+    sampled: Arc<[String]>,
     pub(in crate::editor) due: bool,
     asking: bool,
     drawn: Option<Instant>,
@@ -712,7 +712,7 @@ impl Canvas {
             stale: HashMap::new(),
             touched: vec![],
             pulse: cx.new(|_| Pulse),
-            sampled: vec![],
+            sampled: Arc::default(),
             due: true,
             asking: false,
             drawn: None,
@@ -754,7 +754,7 @@ impl Canvas {
         self.sights = Sights::default();
         self.cards.clear();
         self.away = Away::default();
-        self.sampled.clear();
+        self.sampled = Arc::default();
         self.touched.clear();
         self.owed.clear();
         self.aged.clear();
@@ -766,7 +766,7 @@ impl Canvas {
         self.cards.contains_key(id)
     }
 
-    pub(super) fn sampled(&mut self) -> Vec<String> {
+    pub(super) fn sampled(&mut self) -> Arc<[String]> {
         std::mem::take(&mut self.sampled)
     }
 
@@ -1027,13 +1027,14 @@ impl Editor {
         let popup = self.plain_popup().and_then(Popup::opened);
         let popup = popup.or(self.near_popup.as_ref()).cloned();
         let seen = |id: &String| popup.as_ref().is_some_and(|popup| popup.node == *id);
-        let later = self.canvas.stale.keys().filter(|id| !seen(id));
+        let paused = !self.worker.status.running && self.drag.is_none() && self.shifts.idle();
+        let later = self.canvas.stale.keys().filter(|id| !paused && !seen(id));
         self.worker.later = later.cloned().collect();
-        let near = self.canvas.sampled.iter().filter(|id| seen(id));
+        let near = popup.iter().map(|target| &target.node);
         let held = self.canvas.touched.iter().chain(self.gripped());
         let near = near.chain(held.flat_map(|id| self.shown_by(id)));
         self.worker.pace.near = near.cloned().collect();
-        self.worker.pace.whole = self.film.is_some();
+        self.worker.pace.whole = self.film.is_some() || paused;
         self.worker.unfold(popup);
         let hand = self.drag.as_ref().and_then(Drag::control);
         let hand = hand.map(|target| target.node.clone());
@@ -1057,7 +1058,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn sample(&mut self, visible: Arc<[String]>, cx: &mut Context<Self>) {
         self.canvas.due = false;
         self.canvas.sampled = visible;
         if !self.hidden {
@@ -1554,6 +1555,10 @@ impl Editor {
             }
             spent += cost;
             due.insert(id);
+        }
+        if self.worker.pace.whole {
+            due.extend(self.canvas.stale.keys().cloned());
+            return due;
         }
         let turn = |(id, since): (&String, &Instant)| {
             Some(Turn {

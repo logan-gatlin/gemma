@@ -146,6 +146,14 @@ interface Indexed {
   take(rows: Uint32Array): readonly unknown[];
 }
 
+export interface MidiClock {
+  readonly beats?: number;
+  readonly duration?: number | null;
+  readonly state: string;
+  readonly error?: string;
+  readonly events?: readonly { kind: "Start" | "Stop" | "Continue" | "Jump" | "Beat"; at: number; beats: number; pulse: boolean }[];
+}
+
 interface Tools {
   reconnected(name: string): boolean;
   request(address: string, prepare?: () => ServiceCall): ServiceReply;
@@ -159,6 +167,8 @@ interface Tools {
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
   raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
+  sendClock(device: string, schedule: { zero: number; duration: number; bar: number; phase: string } | null): void;
+  midiClock(device: string): MidiClock | null;
   series(input: string): Float64Array | number | undefined;
   indexed(input: string): Indexed | null;
   indices(rows: Uint32Array): readonly number[];
@@ -211,6 +221,8 @@ export const forward = tool("forward");
 export const received = tool("received");
 export const column = tool("column");
 export const raw = tool("raw");
+export const sendClock = tool("sendClock");
+export const midiClock = tool("midiClock");
 export const series = tool("series");
 export const indexed = tool("indexed");
 export const indices = tool("indices");
@@ -321,7 +333,7 @@ export interface Spaces {
   matrix(t: Transform): number[];
 }
 export const { transforms, spaces } = (() => {
-  const { plus, times, dot, cross, unit } = vectors;
+  const { plus, dot, cross, unit } = vectors;
   type Way = Vector2 | Vector3;
   const isFlat = (t: Transform): t is Transform<2> => t.z === undefined;
   const lift = (v: Way): Vector3 => v.length === 2 ? [v[0], v[1], 0] : v;
@@ -356,13 +368,13 @@ export const { transforms, spaces } = (() => {
   function from({ position = [0, 0], rotation = 0, scale = 1, pivot = [0, 0] }: Placed = {}): Transform {
     if (typeof rotation === "number" && position.length === 2 && pivot.length === 2 && (typeof scale === "number" || scale.length === 2)) {
       const [across, up] = typeof scale === "number" ? [scale, scale] : scale, c = circle(rotation, 0), s = circle(rotation, 1);
-      const x = times([c, s], across), y = times([-s, c], up), held = level(plane(x, y, position), pivot);
-      return plane(x, y, [position[0] + pivot[0] - held[0], position[1] + pivot[1] - held[1]]);
+      const frame = plane([c * across, s * across], [-s * up, c * up], position), held = level(frame, pivot);
+      return { ...frame, origin: clean([position[0] + pivot[0] - held[0], position[1] + pivot[1] - held[1]] as Vector2) };
     }
     const [a, b, c, d, e, f, g, h, i] = typeof rotation === "number" ? axes(0, 0, rotation) : axes(...rotation), p = lift(position), v = lift(pivot);
     const [across, up, out = 1] = typeof scale === "number" ? [scale, scale, scale] : scale;
-    const x = times([a, b, c], across), y = times([d, e, f], up), z = times([g, h, i], out), held = deep(space(x, y, z, p), v);
-    return space(x, y, z, [p[0] + v[0] - held[0], p[1] + v[1] - held[1], p[2] + v[2] - held[2]]);
+    const frame = space([a * across, b * across, c * across], [d * up, e * up, f * up], [g * out, h * out, i * out], p), held = deep(frame, v);
+    return { ...frame, origin: clean([p[0] + v[0] - held[0], p[1] + v[1] - held[1], p[2] + v[2] - held[2]] as Vector3) };
   }
 
   function join(parent: Transform, child: Transform): Transform {
@@ -440,7 +452,7 @@ interface Inner<Given, Out> {
   readonly instead?: Table<readonly string[]>;
   readonly starts?: string;
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  whole?(given: Given, preview: (others: number) => void): { readonly [K in keyof Out]: object | null } | null;
+  readonly whole?: "each" | ((given: Given, preview: (others: number) => void, ports: readonly string[]) => { readonly [K in keyof Out]: object | null } | "each" | null);
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,

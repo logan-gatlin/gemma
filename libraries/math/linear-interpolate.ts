@@ -1,6 +1,6 @@
-import { array, input, node, number, output, struct, typeOf, union, vector, type Kind, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { array, input, number, output, struct, typeOf, union, vector, type Kind, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import type { Channels } from "@gemma/core/blocks.ts";
-import { keysOf, memo, plural, raw } from "@gemma/core/internal.ts";
+import { keysOf, memo, node, plural, raw } from "@gemma/core/internal.ts";
 import { handle } from "@gemma/graphics/board.ts";
 import { isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { between, type End } from "@gemma/scene/between.ts";
@@ -70,6 +70,7 @@ function journey(made: Settled, rests: readonly End[], view: Vector2) {
 }
 
 export default node({
+  whole: "each",
   name: "Linear Interpolate", accent: "#6cc9a7",
   description: "Go from one number, vector, set of places or sound to another as the progress goes from 0 to 1",
   tags: ["rescale", "range", "map", "fit", "linear", "convert", "scale", "fade", "reverse", "remap", "lerp", "interpolate", "linear interpolation",
@@ -85,8 +86,10 @@ export default node({
   }),
   outputs: () => ({ result: output(resultOf() as Kind<Value>, "What lies between the two ends.") }),
   execute(given, { channels }: { readonly channels?: Channels }) {
-    const { toLow, toHigh } = given, column = typeOf("progress")?.items && raw<Column>("progress")?.data, progress = isColumn(column) ? column : given.progress;
+    const { toLow, toHigh } = given, numeric = typeof toLow === "number" && typeof toHigh === "number";
+    const column = (!numeric || typeof given.progress !== "number") && typeOf("progress")?.items && raw<Column>("progress")?.data, progress = isColumn(column) ? column : given.progress;
     if (progress === null || toLow === null || toHigh === null) return { result: null };
+    if (numeric) return sure(step(toLow, toHigh, progress as number));
     if (isSound(toLow) || isSound(toHigh)) {
       const share = progress as number;
       return mix(channels, [[ends.toLow, toLow as Either, 1 - share, "toLow"], [ends.toHigh, toHigh as Either, share, "toHigh"]]);
@@ -96,7 +99,6 @@ export default node({
       return { result, strip: isColumn(progress) && (() => picked(progress, bars)), picture: ({ view }) => journey(result, rests, view) };
     }
     const share = progress as number;
-    if (typeof toLow === "number" && typeof toHigh === "number") return sure(step(toLow, toHigh, share));
     const [from, to] = [toLow, toHigh].map(value => lifted(value as number | Numbers)), long = [toLow, toHigh].some(isDeep) ? 3 : 2;
     return sure(from.slice(0, long).map((n, i) => step(n, to[i], share)));
   },

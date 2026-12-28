@@ -1,5 +1,5 @@
-import { any, array, color, input, node, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
-import { loose, mustMatch } from "@gemma/core/internal.ts";
+import { any, array, color, input, number, optional, output, setting, typeOf, type Color, type Kind, type Table, type Vector4 } from "@gemma/core";
+import { loose, mustMatch, node } from "@gemma/core/internal.ts";
 import { canvas, column, moved, plate, screen } from "@gemma/ui";
 import { boundedColor, tint } from "./stops.ts";
 
@@ -8,13 +8,25 @@ const width = 292, left = 76, span = 132, percent = number({ min: 0, max: 1, uni
 
 function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly string[], weights: Table<number>, wired?: readonly (number | null)[] | null) {
   if (wired) mustMatch(["Weights", "Color"], wired, colors);
-  const given = colors.map((color, i) => !color ? null : wired ? wired[i] : weights[names[i]] ?? 1);
-  const known = given.map(n => n === null ? null : max(0, min(1e300, n))), total = known.reduce<number>((sum, n) => sum + (n ?? 0), 0);
-  const even = 1 / known.filter(n => n !== null).length;
-  return known.map(n => n === null ? null : total ? n / total : even);
+  const shares = new Array<number | null>(colors.length);
+  let total = 0, count = 0;
+  for (let i = 0; i < colors.length; i++) {
+    const n = !colors[i] ? null : wired ? wired[i] : weights[names[i]] ?? 1;
+    const share = shares[i] = n === null ? null : max(0, min(1e300, n));
+    if (share !== null) {
+      total += share;
+      count++;
+    }
+  }
+  for (let i = 0; i < shares.length; i++) {
+    const n = shares[i];
+    if (n !== null) shares[i] = total ? n / total : 1 / count;
+  }
+  return shares;
 }
 
 export default node({
+  whole: "each",
   name: "Mix",
   settings: {
     faders: setting(any() as Kind<Table<number>>, {}, "", { check(weights) { if (!Object.values(weights).every(n => n >= 0 && n < Infinity)) throw "Every weight is at least 0"; } }),
@@ -29,14 +41,17 @@ export default node({
     if (weights === null) return null;
     const shares = sharesOf(colors, Object.keys(color), faders, weights);
     if (shares.every(share => share === null)) return null;
-    const sum = [0, 0, 0, 0];
-    shares.forEach((share, i) => {
-      const value = colors[i];
-      if (!share || !value) return;
-      const [r, g, b, a] = boundedColor(value), part = share * a;
-      [r, g, b, 1].forEach((n, k) => sum[k] += n * part);
-    });
-    const [r, g, b, alpha] = sum, whole = alpha || 1;
+    let r = 0, g = 0, b = 0, alpha = 0;
+    for (let i = 0; i < shares.length; i++) {
+      const share = shares[i], value = colors[i];
+      if (!share || !value) continue;
+      const color = boundedColor(value), part = share * color[3];
+      r += color[0] * part;
+      g += color[1] * part;
+      b += color[2] * part;
+      alpha += part;
+    }
+    const whole = alpha || 1;
     const mixed: Vector4 = [r / whole, g / whole, b / whole, alpha];
     return { mixed };
   },

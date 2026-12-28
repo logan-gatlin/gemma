@@ -1,5 +1,5 @@
-import { boolean, color, gp, input, node, number, output, rgba, setting, typeOf, type Pull, type Shade, type Vector2 } from "@gemma/core";
-import { loose, shades } from "@gemma/core/internal.ts";
+import { boolean, color, gp, input, number, output, rgba, setting, typeOf, type Pull, type Shade, type Vector2 } from "@gemma/core";
+import { loose, shades, node } from "@gemma/core/internal.ts";
 import { traced } from "./board.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 
@@ -11,6 +11,7 @@ const short = (n: number, places: number) => Number(n.toFixed(places));
 const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(value, 4) });
 
 export default node({
+  whole: "each",
   name: "Color",
   settings: ({ color: first }) => ({ color: setting(color(), rgba(1, 0.5, 0)), alpha: setting(boolean(), !!first && first[3] < 1) }),
   inputs({ color, alpha }) {

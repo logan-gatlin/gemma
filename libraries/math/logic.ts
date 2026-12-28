@@ -1,4 +1,5 @@
-import { boolean, choice, input, node, output, setting } from "@gemma/core";
+import { boolean, choice, input, output, setting } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const ops = ["AND", "OR", "XOR", "NOT"] as const;
@@ -42,6 +43,7 @@ function gate(a: Signal, b: Signal, result: Signal, op: typeof ops[number]) {
 }
 
 export default node({
+  whole: "each",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 4.5h4v9h-4M5.5 9h3"/><circle cx="12.7" cy="9" r="4.2" fill="currentColor" stroke="none"/>
   </svg>`,

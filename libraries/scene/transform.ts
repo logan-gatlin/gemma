@@ -1,5 +1,5 @@
-import { input, node, number, output, setting, transform, transforms, union, vector } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { input, number, output, setting, transform, transforms, union, vector } from "@gemma/core";
+import { node, vectors } from "@gemma/core/internal.ts";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { column, field, plate, row } from "@gemma/ui";
 import { finite } from "./placing.ts";
@@ -14,6 +14,7 @@ function pair(input: string, step = 1) {
 }
 
 export default node({
+  whole: "each",
   name: "Transform",
   description: "Move, turn and scale around a pivot",
   tags: ["move", "position", "translate", "rotate", "rotation", "2d", "scale", "pivot", "anchor", "turn", "null object", "spin"],

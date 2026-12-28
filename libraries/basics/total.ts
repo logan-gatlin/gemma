@@ -1,5 +1,5 @@
-import { array, choice, input, node, number, output, sound, string, struct, texture, union, vector, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
-import { itemOf, keysOf, lengthOf } from "@gemma/core/internal.ts";
+import { array, choice, input, number, output, sound, string, struct, texture, union, vector, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
+import { itemOf, keysOf, lengthOf, node } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel } from "@gemma/ui";
 import { example } from "./lists.ts";
 
@@ -18,16 +18,16 @@ type Measure = number | Numbers;
 type Step = (a: number, b: number) => number;
 const measured = (value: unknown): value is Measure => typeof value === "number" || Array.isArray(value);
 const measures = (shape: Kind): shape is Kind<Measure> => (shape.union ?? [shape]).every(({ type, items }) => type === "number" || items?.type === "number");
-const finite = (value: Measure) => [value].flat().every(Number.isFinite);
+const finite = (value: Measure) => typeof value === "number" ? Number.isFinite(value) : value.every(Number.isFinite);
 function each(a: Measure, b: Measure, of: Step): Measure {
   if (typeof a === "number" && typeof b === "number") return of(a, b);
   if (typeof a === "number" || typeof b === "number" || a.length !== b.length) throw "The items have different sizes";
   return a.map((n, i) => of(n, b[i]));
 }
 
-function add(list: readonly unknown[], way: Way, none: Measure = 0) {
+function add(list: readonly unknown[], way: Way, none?: () => Measure) {
   const soFar = new Array<Measure | null>(list.length), of: Step | null = ways[way];
-  let held: Measure | null = null, count = 0, last: Measure | null = way === "Count" ? 0 : way === "Sum" ? none : null;
+  let held: Measure | null = null, count = 0, last: Measure | null = way === "Count" ? 0 : null;
   for (let i = 0; i < list.length; i++) {
     const value = list[i];
     if (value === null) {
@@ -41,7 +41,7 @@ function add(list: readonly unknown[], way: Way, none: Measure = 0) {
     }
     soFar[i] = last = !of ? count : way === "Mean" && held !== null ? each(held, held, n => n / count) : held;
   }
-  return { value: last, soFar };
+  return { value: last === null && way === "Sum" ? none?.() ?? 0 : last, soFar };
 }
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
@@ -89,6 +89,7 @@ function graph(list: readonly unknown[] | null, soFar: SoFar | null, way: Way, p
 }
 
 export default node({
+  whole: "each",
   name: "Total", accent: "#8fc7ff",
   description: "Make one number from a list of numbers",
   tags: ["sum", "mean", "average", "min", "minimum", "max", "add", "least", "smallest", "greatest", "largest", "count", "how many items", "length", "size",
@@ -107,7 +108,10 @@ export default node({
   },
   execute({ list, way }) {
     if (!list) return null;
-    const { items, length } = itemOf(typeOf("list")), { value, soFar } = add(list, way, items && typeof length === "number" ? Array<number>(length).fill(0) : 0);
+    const { value, soFar } = add(list, way, () => {
+      const { items, length } = itemOf(typeOf("list"));
+      return items && typeof length === "number" ? Array<number>(length).fill(0) : 0;
+    });
     if (value !== null && !finite(value)) throw "The result is too large";
     return { value, soFar };
   },

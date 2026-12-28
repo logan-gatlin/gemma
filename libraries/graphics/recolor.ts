@@ -1,5 +1,5 @@
-import { any, color, input, node, number, optional, output, texture, typeOf, union, type Color, type Kind, type Picture, type Sets, type Table, type Vector4 } from "@gemma/core";
-import { clamp, kindsOf, oneOf } from "@gemma/core/internal.ts";
+import { any, color, input, number, optional, output, texture, typeOf, union, type Color, type Kind, type Picture, type Sets, type Table, type Vector4 } from "@gemma/core";
+import { clamp, kindsOf, node, oneOf } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row, screen } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { band, colorAt, fresh, handlesSetting, inked, ramp, ramped, opaque, stopsPort, type Listed, type Stop } from "./stops.ts";
@@ -18,6 +18,14 @@ const width = 266, height = 92, rim = 15, span = width - 2 * rim, bar = 58;
 const shaded = (color: Table<Color | null | undefined>, handles: Table<number>, stops: Listed, title?: string) => ramp(Object.values(color), Object.keys(color), handles, stops, { ends: true, title });
 const stopped = ({ stops, colors }: Pick<NonNullable<ReturnType<typeof ramp>>, "stops" | "colors">) => stops.map((at, i): Stop => [at, ...colors[i]]);
 
+let last: { color: Table<Color | null | undefined>; handles: Table<number>; stops: Listed; shade: ReturnType<typeof shaded>; ramp: readonly Stop[] } | undefined;
+function palette(color: Table<Color | null | undefined>, handles: Table<number>, stops: Listed) {
+  if (last && last.color === color && last.handles === handles && last.stops === stops) return last;
+  const shade = shaded(color, handles, stops, "Color"), found = { color, handles, stops, shade, ramp: shade ? stopped(shade) : [] };
+  if (Object.isFrozen(color)) last = found;
+  return found;
+}
+
 function resultOf() {
   const kinds = kindsOf(typeOf("value"));
   if (!kinds.length) return oneOf<Picture | Vector4>([texture(), color()]);
@@ -27,6 +35,7 @@ function resultOf() {
 }
 
 export default node({
+  whole: "each",
   name: "Recolor",
   description: "Turn dark to bright, or 0 to 1, into a row of colors",
   tags: ["gradient map", "tritone", "duotone", "colorama", "false color", "heat map", "lookup", "tint", "palette", "ramp", "black and white", "grayscale", "monochrome", "sepia", "vintage", "desaturate", "lut", "color lookup", "colour",
@@ -44,9 +53,9 @@ export default node({
   outputs: () => ({ result: output(resultOf(), "The recolored picture, or the color of the number.") }),
   execute({ value, color, stops, handles }) {
     foreseePass(() => tonesOf(colored).map(code));
-    const shade = shaded(color, handles, stops, "Color");
+    const { shade, ramp } = palette(color, handles, stops);
     if (!shade || value === null) return null;
-    if (!isPicture(value)) return { result: colorAt(stopped(shade), clamp(value)) };
+    if (!isPicture(value)) return { result: colorAt(ramp, clamp(value)) };
     return { result: later(value, [value], () => pass(code(toneOf(value, colored)), { image: value, ...inked(shade.colors, shade.stops) }).image) };
   },
   display({ value, color, stops, handles }, { result }) {

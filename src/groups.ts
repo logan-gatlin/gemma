@@ -21,6 +21,7 @@ interface Group {
 interface Surroundings extends Pick<Given, "clocks" | "watch">, Pick<Values, "sameValue" | "emptyOutputs"> {
   readonly ferry: ReturnType<typeof ferry>;
   radio(): ReturnType<typeof radio>;
+  announce(id: string): void;
   subscriptions(plan: Plan): string[];
   readonly Simulation: new (plan: Plan, hz: number, prior?: Simulation) => Simulation;
   waiting(id: string): boolean; live(): Simulation;
@@ -73,7 +74,7 @@ export default (api: Surroundings) => {
         path?.forEach(([owner, late], i, via) => {
           const source = previous?.owner ?? plan.get(wire.node)?.entry.owner ?? "";
           const key = JSON.stringify([id, input, wire.node, wire.port, source, via.slice(0, i + 1)]);
-          const crossing = { wire, key, previous, id: previous?.key ?? JSON.stringify([wire.node, wire.port]), from: source, to: owner, reader: id, stream: streams.get(key) ?? new Stream(), last: i === via.length - 1, late };
+          const crossing = { wire, key, previous, id: previous?.key ?? JSON.stringify([wire.node, wire.port]), from: source, to: owner, reader: id, stream: streams.get(key) ?? new Stream(() => api.announce(id)), last: i === via.length - 1, late };
           group(owner).imports.push(crossing);
           group(source).exports.push(crossing);
           previous = { owner, key };
@@ -126,6 +127,7 @@ export default (api: Surroundings) => {
   function show(id: string, value: unknown) {
     const [node, port, ...more] = JSON.parse(id) as string[], { state, plan } = live(), step = plan.get(node);
     if (more.length || !step || !Object.hasOwn(step.outputs, port)) return;
+    api.announce(node);
     for (const samples of [state.samples, state.previews, state.observed]) {
       const last = samples?.get(node) ?? { value: emptyOutputs(step.outputs), previous: null };
       samples?.set(node, { ...last, value: Object.freeze({ ...last.value, [port]: value }) });
@@ -192,20 +194,19 @@ export default (api: Surroundings) => {
   }
 
   function arrive(items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], data: readonly Uint8Array[]) {
-    let deliveries;
     let wants: ReturnType<typeof listening> | undefined;
-    try {
-      deliveries = items.map(([id, heard, generation, order], i) => {
+    const deliveries = items.map(([id, heard, generation, order], i) => {
+      try {
         const key = wanted.has(id) ? undefined : JSON.parse(id) as string[];
         if (key && (key.length !== 3 || !away.size)) return;
         const delivery = ferry.opened(data[i]);
         if (generation !== undefined && order !== undefined) Object.assign(delivery, { session: generation, order });
         if (key?.[0] === "channel" && delivery.value !== null && !(wants ??= listening())(key[2])) return;
         return { id, key, heard, ...delivery };
-      });
-    } catch {
-      return;
-    }
+      } catch {
+        return;
+      }
+    });
     for (const delivery of deliveries) {
       if (!delivery) continue;
       const { id, key, heard, value } = delivery;
@@ -308,7 +309,10 @@ export default (api: Surroundings) => {
     const late = new Map(visible.late), next = new Map(visible.next);
     for (const id of group.plan.keys()) {
       const sample = state.samples.get(id);
-      if (sample) visible.samples.set(id, tick.dirty.has(id) ? { ...sample, raw: undefined, timed: 1 } : sample);
+      if (sample && (sample !== visible.samples.get(id) || tick.dirty.has(id))) {
+        visible.changed?.add(id);
+        visible.samples.set(id, tick.dirty.has(id) ? { ...sample, raw: undefined, timed: 1 } : sample);
+      }
       if (state.retry?.has(id)) retry.add(id); else retry.delete(id);
       if (state.late.has(id)) late.set(id, state.late.get(id));
       if (state.next.has(id)) next.set(id, state.next.get(id));

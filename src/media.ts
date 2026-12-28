@@ -6,7 +6,7 @@ import type { Built, Columnar, Columns, Derived, Drawn, Fail, Far, Kinds, List, 
 
 type Shaped = Pick<Partial<Mesh>, "faces" | "box" | "closed">;
 type Find = (place: bigint) => unknown;
-interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean; readonly numberOf?: (look: Show) => string }
+interface Lend { readonly across?: number; readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean; readonly numberOf?: (look: Show) => string }
 
 export default (api: Shared & Values & Kinds) => {
   "use strict";
@@ -285,19 +285,35 @@ export default (api: Shared & Values & Kinds) => {
     return pictures.turn(data, pictures.formatFor(data, width * height) ?? fail("texture", "expected packed data"), format);
   }
 
-  function lend(given: Picture | Mesh, sends: boolean): Parcel {
+  const encoded = new WeakMap<object, Uint8Array>();
+
+  function lend(given: Picture | Mesh, sends: boolean, across?: number): Parcel | null {
     if (!pictures.isPicture(given)) {
       const held = buffers.get(given);
       return { handle: about.get(given), data: columnsOf(contents(held)), size: isLate(held) ? held.size : undefined };
     }
-    const part = prepare(() => sent(given, sends)), held = buffers.get(given);
+    const part = prepare(() => sent(given, sends, across)), held = buffers.get(given);
     const readFault = isLate(held) ? held.readFault : undefined;
     if (part instanceof Retold) return { handle: about.get(given), failed: { by: part.by, message: part.message }, readFault };
-    return readFault ? { ...part, readFault } : part;
+    return part && readFault ? { ...part, readFault } : part;
   }
 
-  function sent(given: Picture, sends: boolean) {
+  function sent(given: Picture, sends: boolean, across?: number) {
     const item = pictures.real(given), handle = about.get(item), held = buffers.get(item), late = isLate(held) ? held : null, parcel = sends && late && !late.samples && late.send();
+    if (across !== undefined) {
+      const carried = held && encoded.get(held);
+      if (carried) return { handle, blocks: carried };
+      if (across && !late?.readFault) {
+        try {
+          const blocks = api.graphics("blocks.ts").compress(item, handle.texture.format, pictures.enlist, across);
+          if (blocks === null) return null;
+          if (blocks) return { handle, blocks };
+        } catch (error) {
+          if (troubleOf(error).passing === "late") return null;
+        }
+      }
+      if (late && !late.samples && late.remote && !late.remote.ready()) return null;
+    }
     if (late && parcel) return { handle, parcel, size: late.size };
     return { handle, data: contents(held), size: late?.size };
   }
@@ -392,9 +408,10 @@ export default (api: Shared & Values & Kinds) => {
     return Object.freeze(item);
   }
 
-  function pack(root: unknown, { known = [], sends = false, cuts = false, numberOf }: Lend = {}) {
+  function pack(root: unknown, { known = [], across, sends = false, cuts = false, numberOf }: Lend = {}) {
     const places = new Map<unknown, bigint>(known.map((item, place) => [item, BigInt(place)])), media: Parcel[] = [];
     if (!cuts && pictures.isPlain(root)) return { value: root, media, handles: known };
+    let pending = false;
     const copy = (given: unknown): unknown => {
       if (typeof given === "function" && numberOf) {
         if (!places.has(given)) {
@@ -419,11 +436,21 @@ export default (api: Shared & Values & Kinds) => {
         if (!list && !bulk(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
-        media.push(list ? { extra, list: { ...list, columns: list.columns.map(column => isFar(column) ? lists.numbersOf(column, 0) : cuts && Array.isArray(column) ? spell(column) : column) } } : { ...lend(item as Picture | Mesh, sends), extra });
+        if (list) media.push({ extra, list: { ...list, columns: list.columns.map(column => isFar(column) ? lists.numbersOf(column, 0) : cuts && Array.isArray(column) ? spell(column) : column) } });
+        else {
+          const part = lend(item as Picture | Mesh, sends, across);
+          if (part) media.push({ ...part, extra });
+          else pending = true;
+        }
       }
       return places.get(item);
     };
-    return { value: copy(root), media, handles: places.keys().toArray() as object[] };
+    const value = copy(root);
+    if (pending) {
+      pictures.flush();
+      throw pictures.card.trouble("late");
+    }
+    return { value, media, handles: places.keys().toArray() as object[] };
   }
 
   function* opening({ value, media = [] }: Pick<Reply, "value" | "media">, known: readonly object[] = [], before: readonly unknown[] = [], lookOf?: (look: string) => Show | undefined): Generator<undefined, Opened> {
@@ -438,6 +465,13 @@ export default (api: Shared & Values & Kinds) => {
       }
       if (part.look !== undefined) {
         handles.push(lookOf?.(part.look) as Show);
+        continue;
+      }
+      if (part.blocks && "texture" in part.handle) {
+        const pixels = api.graphics("blocks.ts").expand(part.handle.texture, part.blocks);
+        const picture = ArrayBuffer.isView(pixels) ? resource(part.handle, pixels) : pixels;
+        encoded.set(buffers.get(picture)!, part.blocks);
+        handles.push(withFields(picture, extra));
         continue;
       }
       if (part.failed && "texture" in part.handle) {

@@ -116,6 +116,13 @@ fn main() {
     let mut words = std::env::args();
     let called = words.next().unwrap_or_default();
     let first = words.next();
+    if first.as_deref() == Some("midi-clock") {
+        process::exit(
+            words
+                .next()
+                .map_or(1, |name| gemma::devices::midi_clock(&name)),
+        );
+    }
     if first.as_deref() == Some("inspect-folder") {
         exit(i32::from(editor::inspect().is_err()));
     }

@@ -88,8 +88,18 @@ mod tests {
             Form::Project,
         )
         .unwrap();
-        let vary =
-            |sheet: &Sheet, id: &str, change| sheet.vary(id, change, &Default::default()).unwrap();
+        let vary = |sheet: &Sheet, id: &str, change| {
+            let mut fresh = |_: &str| "copy".into();
+            sheet
+                .vary(
+                    id,
+                    change,
+                    &Default::default(),
+                    &mut fresh,
+                    || unreachable!(),
+                )
+                .unwrap()
+        };
         let home = sheet
             .setup(Change::New("Studio".into()), || "studio".into())
             .unwrap();

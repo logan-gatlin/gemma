@@ -4,7 +4,7 @@ import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Item
 interface Task extends Sent, Pick<Draft, "required" | "ticking" | "scope">, Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "clock" | "value" | "media" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean; readonly closing?: boolean }
 interface Look extends Pick<Reply, "value" | "media"> { readonly clock: Clock; readonly look: string; readonly turn?: number }
 interface Surroundings extends Pick<Values, "emptyOutputs" | "kept" | "sameValue" | "trace" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
-  plan(): Plan; readonly addresses: Addresses; readonly items: Items; again(id: string): void; requested(id: string): boolean; readonly freezeTree: Given["lists"]["freezeTree"];
+  changed(id: string): void; plan(): Plan; readonly addresses: Addresses; readonly items: Items; again(id: string): void; requested(id: string): boolean; readonly freezeTree: Given["lists"]["freezeTree"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
   readonly stopped: Steps["stopped"]; readonly tries: number; draw(step: Step, show: Show, given: Looked, clock: Clock, heard: () => void): unknown;
 }
@@ -83,6 +83,7 @@ export default (api: Surroundings) => {
     const { basis, tick, handles } = asking;
     far.asking = undefined;
     far.answer = { basis, tick, error, passing, timed, value: error || passing ? far.answer?.value : unpack(parcel, handles).value };
+    api.changed(thread.id);
     reported = true;
   }
 
@@ -130,7 +131,7 @@ export default (api: Surroundings) => {
       if (threads.get(id) === thread && data.look !== undefined) return answered(thread, data);
       if (threads.get(id) !== thread || !run) return;
       if (data.late !== undefined) {
-        if (!run.cancelled) run.late = data.late;
+        if (!run.cancelled) { run.late = data.late; api.changed(id); }
         watch.ready?.();
         return;
       }
@@ -158,6 +159,7 @@ export default (api: Surroundings) => {
       if (data.read !== undefined) { hears(run, [data.read]); return check(run); }
       if ("report" in data) {
         run.report = unpack(data, run.handles).value as Results;
+        if (!run.cancelled) api.changed(id);
         reported ||= !run.cancelled;
         return;
       }
@@ -243,7 +245,7 @@ export default (api: Surroundings) => {
   }
 
   function conclude(run: Errand | undefined, reply: Reply) {
-    if (run) run.reply = reply;
+    if (run) { run.reply = reply; api.changed(run.step.id); }
     pump();
     if (run?.draft.plan && !jobs.values().some(job => job.draft.scope === run.draft.scope && !job.reply)) watch.ready?.();
   }
@@ -342,6 +344,7 @@ export default (api: Surroundings) => {
       if (!step || step.entry.owner !== run.step.entry?.owner || step.def.request !== run.step.def.request || !sameValue(step.outputs, run.step.outputs)) {
         if (!run.cancelled) cancel(run);
         jobs.delete(run.step.id);
+        api.changed(run.step.id);
       } else check(run);
     }
     for (const thread of threads.values()) if (!thread.run) {
@@ -359,6 +362,7 @@ export default (api: Surroundings) => {
   function resume() {
     for (const run of jobs.values()) if (run.late !== undefined && !run.reply && !run.cancelled) {
       run.late = undefined;
+      api.changed(run.step.id);
       run.thread!.port.postMessage("retry");
     }
   }
@@ -377,10 +381,11 @@ export default (api: Surroundings) => {
     };
     addresses.begun(id);
     jobs.set(id, run);
+    api.changed(id);
     pictures.flush();
     pump();
     return () => {
-      if (jobs.get(id) === run) jobs.delete(id);
+      if (jobs.get(id) === run) { jobs.delete(id); api.changed(id); }
       addresses.over(id, run.number);
       if (run.cancelled) return;
       const reply = run.reply!;
