@@ -4,6 +4,17 @@
     "total": { "kind": "@gemma/motion#accumulate", "at": [0, 0] },
     "rest": { "kind": "@gemma/math#math", "at": [420, 0], "inputs": { "a": "total.total" }, "settings": { "op": "Mod", "b": 4 } },
     "save": { "kind": "@gemma/math#compare", "at": [860, 0], "inputs": { "a": "rest.result" }, "settings": { "b": 2 } },
+    "swing": {
+      "name": "Swing",
+      "at": [1740, 0],
+      "inputs": { "Turn": "total.total" },
+      "outputs": { "Height": "wave.result" },
+      "ends": [[-480, 0], [960, 0]],
+      "nodes": {
+        "half": { "kind": "@gemma/math#math", "at": [0, 0], "inputs": { "a": "in.Turn" }, "settings": { "op": "Multiply", "b": 0.5 } },
+        "wave": { "kind": "@gemma/math#math", "at": [480, 0], "inputs": { "a": "half.result" }, "settings": { "op": "Mod", "b": 1 } }
+      }
+    },
     "film": { "kind": "@gemma/graphics#video", "at": [0, 460], "settings": { "file": "assets/clip.webm" } },
     "blur": { "kind": "@gemma/graphics#blur", "at": [420, 460], "inputs": { "image": "film.image" } },
     "tune": { "kind": "@gemma/sound#sound", "at": [0, 860], "settings": { "file": "assets/beat.flac" } },

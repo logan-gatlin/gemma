@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, stat
 import { join } from "node:path";
 
 const [, , heard, project, patience, ...pictured] = process.argv;
-const { nodes } = await Bun.file(join(project, "workspace.json")).json(), kinds = new Set(Object.values(nodes).map(({ kind }) => kind)), engines = new Map(), media = new Map();
+const placed = await Bun.file(join(project, "workspace.json")).json(), nodes = Object.entries(placed.nodes).filter(([, { kind }]) => kind), kinds = new Set(nodes.map(([, { kind }]) => kind)), engines = new Map(), media = new Map();
 let turn = 0;
 
 function fresh(file, from) {
@@ -51,7 +51,7 @@ const newest = (engines, side, id) => engines.filter(engine => engine[side][id])
 function troubles() {
   for (const name of readdirSync(heard)) listen(name);
   const all = [...engines.values()].sort((a, b) => b.wrote - a.wrote), living = [...engines].filter(([name, { over }]) => !over && existsSync("/proc/" + name)).map(([, engine]) => engine);
-  return Object.entries(nodes).flatMap(([id, { kind }]) => {
+  return nodes.flatMap(([id, { kind }]) => {
     const runs = newest(living, "rows", id), draws = newest(living, "faces", id), face = draws?.faces[id].face;
     const [, , , , , , error, waits] = runs?.rows[id].row ?? [], refused = all.find(({ verdicts }) => verdicts[kind])?.verdicts[kind].error;
     const said = refused ?? runs?.errors[id] ?? error ?? face?.error ?? face?.media_error;

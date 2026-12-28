@@ -56,6 +56,8 @@ begun=$(starts); sleep 5
 shown 30
 import -window root "$out/shipped.png"
 [ "$(starts)" = "$begun" ] || fail "the engine starts again and again"
+for _ in 1 2 3 4 5 6; do timeout 10 xdotool key space || true; sleep 0.7; done
+shown 30
 shut
 cp -r release/projects/Own "$projects/"
 edit "$own"

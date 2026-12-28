@@ -1591,7 +1591,8 @@ impl Editor {
             due.insert(id);
         }
         if self.worker.pace.whole {
-            due.extend(self.canvas.stale.keys().cloned());
+            let stale = self.canvas.stale.keys();
+            due.extend(stale.filter(|id| cards.contains_key(*id)).cloned());
             return due;
         }
         let turn = |(id, since): (&String, &Instant)| {
