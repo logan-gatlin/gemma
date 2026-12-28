@@ -47,7 +47,7 @@ export const onlyAsDots = ({ length }: { readonly length: number }) => length > 
 const thicknessOf = (thing: Solid) => "links" in thing ? linesOf(thing).thickness : "length" in thing && thing.length ? dotsOf(thing).thickness : 0;
 const closestTo = (things: readonly Solid[]) => calm * min(breadth, ...things.map(thicknessOf));
 
-export function portrait(things: readonly Solid[], view: Vector2, options?: Partial<Pane> & { readonly box?: Bounds | null }) {
+export function studio(things: readonly Solid[], view: Vector2, options?: Partial<Pane> & { readonly box?: Bounds | null }) {
   const { box = reachOf(things), ...room } = { ...pane, ...options };
   if (!isSeen(box)) return null;
   const eye = orbit(view), frame = frameOf(box, eye, room, closestTo(things)), { center, half, scale } = frame, reach = 2 * hypot(...half) || 1;
@@ -56,6 +56,13 @@ export function portrait(things: readonly Solid[], view: Vector2, options?: Part
   }));
   const [a, b, c] = light, toward = plus(plus(times(eye.right, a), eye.up, b), eye.toward, c);
   const lamps = [lights.from({ toward, intensity: 0.75 }), lights.from({ intensity: 0.2 })];
-  const { image } = paint(camera, sized(room), things.map(thing => seen(thing, scale)), lamps, standard);
+  return { camera, lamps, frame, room };
+}
+
+export function portrait(things: readonly Solid[], view: Vector2, options?: Partial<Pane> & { readonly box?: Bounds | null }) {
+  const pose = studio(things, view, options);
+  if (!pose) return null;
+  const { camera, lamps, frame, room } = pose;
+  const { image } = paint(camera, sized(room), things.map(thing => seen(thing, frame.scale)), lamps, standard);
   return { picture: image, view, ...frame };
 }

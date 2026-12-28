@@ -172,6 +172,7 @@ impl Own {
 }
 
 pub fn confirmed(line: &Connection) {
+    line.set_max_concurrent_bi_streams(2u32.into());
     line.set_receive_window((2 * WINDOW).into());
     line.set_max_concurrent_uni_streams(4u32.into());
 }

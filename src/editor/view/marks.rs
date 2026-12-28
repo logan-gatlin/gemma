@@ -206,7 +206,7 @@ pub(in crate::editor) enum Outline {
     Polygon(Vec<Pos>),
     Ribbon([Vec<Pos>; 2]),
     Bars(Vec<[Pos; 4]>),
-    Within(Box<Outline>, Rc<[Pos]>),
+    Within(Box<Outline>, Arc<[Pos]>),
 }
 
 impl Outline {
@@ -335,7 +335,7 @@ impl Shape {
         Bounds::from_corners(low, high).dilate(px(width))
     }
 
-    fn cut(&self, scale: f32, pixels: f32) -> Option<CutPath> {
+    fn cut(&self, scale: f32, pixels: f32) -> Option<gpui::PreparedPath> {
         let style = match self.stroke {
             Some(stroke) => {
                 let line_width = stroke.line_width * scale;
@@ -367,7 +367,7 @@ impl Shape {
             }
             _ => path,
         };
-        Some(path.cut(pixels))
+        Some(path.prepare(pixels))
     }
 }
 
@@ -480,22 +480,33 @@ impl Cuts {
             } else {
                 (scale, self.phase() * 0.5 + 0.5)
             };
-            let [least, most] = Self::FITS.map(|growth| scale * growth.powf(part));
-            let made = Made {
-                shape: shape.clone(),
-                key: self.key,
-                pixels,
-                scale,
-                fits: least..=most,
-                cut: shape.cut(scale, pixels),
-            };
-            made.keep()
+            self.make(shape, scale, pixels, part, shape.cut(scale, pixels))
         });
         older.extend(last.replace(made));
         if older.len() > Self::OLDER {
             older.remove(0);
         }
         true
+    }
+
+    fn make(
+        &self,
+        shape: &Rc<Shape>,
+        scale: f32,
+        pixels: f32,
+        part: f32,
+        cut: Option<gpui::PreparedPath>,
+    ) -> Rc<Made> {
+        let [least, most] = Self::FITS.map(|growth| scale * growth.powf(part));
+        Made {
+            shape: shape.clone(),
+            key: self.key,
+            pixels,
+            scale,
+            fits: least..=most,
+            cut: cut.map(Into::into),
+        }
+        .keep()
     }
 
     fn weight(&self) -> usize {
@@ -863,6 +874,36 @@ impl Sheet {
             window,
             cx,
         );
+    }
+
+    pub(super) fn prepare<'a>(sheets: impl Iterator<Item = (&'a Sheet, f32)>, pixels: f32) {
+        use rayon::prelude::*;
+
+        let mut jobs = vec![];
+        let mut shapes = vec![];
+        for (sheet, scale) in sheets {
+            for mark in sheet.layers.iter().flat_map(|layer| &layer.marks) {
+                if let Stamp::Shape(shape, cuts) = &mark.stamp
+                    && cuts.last.borrow().is_none()
+                {
+                    jobs.push((&**shape, scale));
+                    shapes.push((cuts, shape, scale));
+                }
+            }
+        }
+        if jobs.len() < 8 {
+            return;
+        }
+        let batch = jobs.len() / 4;
+        let prepared: Vec<_> = jobs
+            .into_par_iter()
+            .with_min_len(batch)
+            .map(|(shape, scale)| shape.cut(scale, pixels))
+            .collect();
+        for ((cuts, shape, scale), cut) in shapes.into_iter().zip(prepared) {
+            let made = cuts.make(shape, scale, pixels, cuts.phase() * 0.5 + 0.5, cut);
+            cuts.last.replace(Some(made));
+        }
     }
 
     pub(super) fn fit(&self, scale: f32, window: &mut Window) -> &Cutout {

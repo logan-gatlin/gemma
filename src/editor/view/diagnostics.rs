@@ -92,7 +92,6 @@ impl Editor {
             ..failure(trace, None)
         });
         let ran = self.worker.previews.errors.get(id);
-        let ran = ran.or_else(|| self.worker.faults.get(id));
         let refused = self.left_out(id).filter(|_| ran.is_none());
         let refused = refused.map(|load| Issue {
             badge: VALIDATION,

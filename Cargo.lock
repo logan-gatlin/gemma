@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2129,6 +2129,7 @@ dependencies = [
  "quinn",
  "quinn-proto",
  "raw-window-handle",
+ "rayon",
  "regex",
  "resvg 0.51.0",
  "rust-embed",

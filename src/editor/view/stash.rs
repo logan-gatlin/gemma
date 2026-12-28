@@ -67,6 +67,9 @@ impl Editor {
                 if !same {
                     stash.stop_seeing();
                     stash.seen = false;
+                    let paths: HashSet<_> =
+                        found.iter().map(|saved| saved.path.as_path()).collect();
+                    stash.photos.retain(|path| paths.contains(path));
                     stash.list = found;
                     this.showroom.outdate();
                     this.foresee(true, cx);

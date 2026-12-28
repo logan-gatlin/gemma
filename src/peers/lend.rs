@@ -7,7 +7,7 @@ use super::{
     lead::within,
     pair::{Guard, Meeting, Side, spoken},
     pump::Port,
-    wire::{Beat, Refusal, Report, Word, build, greeting, hear, name, plain, say, stamp},
+    wire::{Beat, Owners, Refusal, Report, Word, build, greeting, hear, name, plain, say, stamp},
 };
 use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream};
 use smol::{
@@ -30,12 +30,14 @@ const PINGS: (u32, Duration, Duration) =
     (16, Duration::from_millis(50), Duration::from_millis(250));
 
 pub struct Update {
+    pub owners: Owners,
     pub groups: BTreeSet<String>,
     pub beat: Beat,
     pub applied: Sender<Result<(), String>>,
 }
 
 pub enum Order {
+    Look(Box<dyn FnOnce(&mut gemma::LiveGraph) + Send>),
     Ask {
         name: String,
         digits: String,
@@ -66,6 +68,7 @@ struct Lease {
 }
 
 struct Shared {
+    endpoint: Endpoint,
     own: &'static Own,
     name: String,
     ferry: Ferry,
@@ -111,6 +114,7 @@ impl Lender {
         let endpoint = Endpoint::server(answers, on).map_err(taken)?;
         let on = endpoint.local_addr().map_err(taken)?;
         let lender = Self(Arc::new(Shared {
+            endpoint: endpoint.clone(),
             own,
             name: name(),
             ferry,
@@ -181,13 +185,21 @@ impl Lender {
             return None;
         }
         let (says, mut hears) = within(PATIENCE, line.accept_bi()).await?.ok()?;
+        let hello = within(PATIENCE, greeting(&mut hears)).await??;
+        if matches!(hello, Word::Across { .. }) {
+            return self
+                .0
+                .ferry
+                .answer(self.0.own.key, hello, line, says, hears)
+                .await;
+        }
         let Word::Hello {
             build: theirs,
             name,
             project,
             title,
             meets,
-        } = within(PATIENCE, greeting(&mut hears)).await??
+        } = hello
         else {
             return None;
         };
@@ -379,10 +391,25 @@ impl Lender {
                     .await;
                 false
             };
-            future::or(future::or(talks, hears), future::or(asks, pumps)).await
+            let cards = async {
+                super::cards::send(&line, |order| (self.0.tell)(order)).await;
+                future::pending().await
+            };
+            let stop = async {
+                port.stop.wait().await;
+                true
+            };
+            future::or(
+                future::or(talks, future::or(hears, stop)),
+                future::or(asks, future::or(pumps, cards)),
+            )
+            .await
         } else {
             false
         };
+        self.0
+            .ferry
+            .introduce(&self.0.endpoint, self.0.own, [0; 32], vec![]);
         if ended && self.end(line.stable_id(), false).await {
             let _ = say(&mut says, &Word::Ended).await;
             finish(&line, says).await;
@@ -411,6 +438,16 @@ impl Lender {
                 say(says, &word).await?;
             }
             let mut report = lock(&self.0.report).clone();
+            report.traffic = self
+                .0
+                .ferry
+                .state()
+                .sending
+                .values()
+                .flat_map(|(from, targets)| {
+                    targets.iter().map(move |to| (from.clone(), to.clone()))
+                })
+                .collect();
             if port.choked() && report.trouble.is_none() {
                 report.trouble = Some("The line is too slow to keep up.".into());
             }
@@ -445,6 +482,7 @@ impl Lender {
             }
             match word {
                 Some(Word::Graph {
+                    owners,
                     beat,
                     title,
                     file,
@@ -501,6 +539,7 @@ impl Lender {
                             text,
                             anew,
                             update: Update {
+                                owners,
                                 applied,
                                 groups,
                                 beat,
@@ -516,8 +555,18 @@ impl Lender {
                         Err(_) => return false,
                     }
                 }
+                Some(Word::Peers {
+                    session,
+                    peers,
+                    owners,
+                }) => {
+                    self.0.ferry.state().install(owners);
+                    self.0.ferry.renew();
+                    self.0
+                        .ferry
+                        .introduce(&self.0.endpoint, self.0.own, session, peers)
+                }
                 Some(Word::Beat(beat)) => self.0.ferry.beat(beat),
-                Some(Word::End) => return true,
                 _ => return false,
             }
         }

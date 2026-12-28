@@ -218,6 +218,14 @@ impl Editor {
                 });
             }
         }
+        if dropping && self.offers(true) {
+            for &(index, rect) in &layout.additions {
+                targets.items.push(Target {
+                    bounds: scaled(rect, card.scale),
+                    kind: Kind::Port(true, index),
+                });
+            }
+        }
         targets
     }
 

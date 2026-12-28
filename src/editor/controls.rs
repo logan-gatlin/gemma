@@ -787,6 +787,7 @@ pub enum Gesture {
 pub struct ControlDrag {
     pub(super) travel: wrap::Travel,
     pub(super) last: (Pos, bool),
+    pub(super) shown: std::sync::Weak<Display>,
     pub gesture: Gesture,
     pub bounds: Bounds<Pixels>,
 }

@@ -13,7 +13,7 @@ interface Data {
   text?: string;
   image?: Size & ({ readonly markup: string } | { readonly columns: number; readonly rows: number; readonly pixels: Print });
   canvas?: Size & { readonly commands: readonly Command[]; readonly open?: number; readonly clip?: Numbers };
-  anchors?: Ends[];
+  anchors?: (Ends & Brought)[];
   port?: { readonly name: string; readonly input: boolean; readonly toward: Toward };
   words?: { readonly binding: string; readonly label?: string; readonly language?: string; readonly help?: unknown; readonly page?: object };
   shows?: { readonly what: "title" | "state" | "icon" | "words"; readonly port?: string; readonly input?: boolean };
@@ -143,7 +143,7 @@ interface Seating { readonly gauge?: Gauge; readonly width: number; readonly lea
 const seats = new WeakMap<Data, Seating>();
 interface Button { readonly port: string; readonly make: (width: number) => Made }
 const buttons = new WeakMap<Data, Button>();
-interface Brought { readonly input?: string; readonly output?: string }
+interface Brought { readonly input?: string; readonly output?: string; readonly add?: boolean }
 function moored(data: Data, brings: Brought = {}) {
   const { ends } = currentCard();
   for (const anchor of data.anchors ?? []) for (const side of ["input", "output"] as const) {
@@ -157,7 +157,7 @@ function moored(data: Data, brings: Brought = {}) {
     const key = brings[side], name = side + ":" + key;
     if (key === undefined || ends.has(name)) continue;
     ends.set(name, data);
-    data.anchors = [...data.anchors ?? [], { [side]: key }];
+    data.anchors = [...data.anchors ?? [], { [side]: key, ...brings.add && { add: true } }];
   }
 }
 const portsIn = (names: readonly string[]) => names.filter(name => Object.hasOwn(currentCard().inputs, name));
@@ -206,7 +206,8 @@ class Element implements Box {
     return this;
   }
   ports(ports: Ends) {
-    (this.data.anchors ??= []).push(given(ports));
+    const { input, output, at } = ports;
+    (this.data.anchors ??= []).push(given({ input, output, at }));
     return this;
   }
   port(name: string, toward?: Toward) {

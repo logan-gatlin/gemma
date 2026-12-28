@@ -1,10 +1,14 @@
+mod inputs;
+
 use super::{
     book::Claim,
     clock::Offset,
+    direct::{Company, Mesh},
     pump::Port,
-    wire::{Beat, COUNT, HEARD, Item, LARGEST, instant, stamp},
+    wire::{Beat, Item, Origin, Owners, instant, stamp},
 };
 use gemma::{Error, Graph, LiveGraph, Share};
+use inputs::Inputs;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
@@ -13,99 +17,6 @@ use std::{
     },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-
-#[derive(Default)]
-struct Inputs {
-    latest: BTreeMap<String, (u64, Item)>,
-    dirty: BTreeSet<String>,
-    sounds: Vec<(u64, Item)>,
-    bytes: usize,
-    audio: usize,
-}
-
-impl Inputs {
-    fn accept(&mut self, from: u64, items: Vec<Item>) -> bool {
-        let (mut bytes, mut audio, mut count, mut blocks) =
-            (self.bytes, self.audio, self.latest.len(), self.sounds.len());
-        for item in &items {
-            if item.heard {
-                audio += item.size();
-                blocks += 1;
-            } else {
-                if let Some((_, last)) = self.latest.get(&item.id) {
-                    bytes = bytes.saturating_sub(last.size());
-                } else {
-                    count += 1;
-                }
-                bytes += item.size();
-            }
-        }
-        if bytes > LARGEST || audio > HEARD || count > COUNT || blocks > COUNT {
-            return false;
-        }
-        (self.bytes, self.audio) = (bytes, audio);
-        for item in items {
-            if item.heard {
-                self.sounds.push((from, item));
-            } else {
-                self.dirty.insert(item.id.clone());
-                self.latest.insert(item.id.clone(), (from, item));
-            }
-        }
-        true
-    }
-
-    fn drain(&mut self) -> Vec<(u64, Item)> {
-        self.audio = 0;
-        let changed = std::mem::take(&mut self.dirty);
-        changed
-            .into_iter()
-            .filter_map(|id| self.latest.get(&id).cloned())
-            .chain(std::mem::take(&mut self.sounds))
-            .collect()
-    }
-
-    fn retain(&mut self, graph: &Graph, homes: &BTreeMap<String, Arc<Port>>, follows: bool) {
-        let sources: BTreeSet<_> = graph
-            .connections
-            .iter()
-            .map(|wire| (wire.from.node.as_str(), wire.from.port.as_str()))
-            .collect();
-        let sinks: BTreeSet<_> = graph
-            .connections
-            .iter()
-            .map(|wire| (wire.to.node.as_str(), wire.to.port.as_str()))
-            .collect();
-        let keep = |from: u64, item: &Item| {
-            if !follows && !homes.values().any(|port| port.id == from) {
-                return false;
-            }
-            let Ok(key) = serde_json::from_str::<Vec<serde_json::Value>>(&item.id) else {
-                return false;
-            };
-            let place = |i: usize| Some((key.get(i)?.as_str()?, key.get(i + 1)?.as_str()?));
-            match key.len() {
-                2 => place(0).is_some_and(|pair| sources.contains(&pair)),
-                3 => {
-                    follows
-                        || key[1]
-                            .as_str()
-                            .is_some_and(|id| homes.get(id).is_some_and(|home| home.id == from))
-                }
-                6 => {
-                    place(0).is_some_and(|pair| sinks.contains(&pair))
-                        && place(2).is_some_and(|pair| sources.contains(&pair))
-                }
-                _ => false,
-            }
-        };
-        self.latest.retain(|_, (from, item)| keep(*from, item));
-        self.dirty.retain(|id| self.latest.contains_key(id));
-        self.sounds.retain(|(from, item)| keep(*from, item));
-        self.bytes = self.latest.values().map(|(_, item)| item.size()).sum();
-        self.audio = self.sounds.iter().map(|(_, item)| item.size()).sum();
-    }
-}
 
 type Wake = Box<dyn Fn() + Send>;
 
@@ -117,13 +28,21 @@ pub struct State {
     pub offset: Offset,
     pub homes: BTreeMap<String, Arc<Port>>,
     pub own: BTreeSet<String>,
+    pub owners: Owners,
+    pub traffic: BTreeMap<u64, BTreeSet<(String, String)>>,
+    pub sending: BTreeMap<String, (String, Vec<String>)>,
+    pub revision: u64,
+    serial: u64,
+    withdrawn: BTreeSet<String>,
     regrouped: bool,
     ports: Vec<Arc<Port>>,
-    routes: HashMap<String, Arc<Port>>,
+    pub routes: HashMap<String, Arc<Port>>,
+    pub company: Company,
+    pub mesh: Mesh,
     inputs: Inputs,
     early: Inputs,
     ahead: u64,
-    renews: bool,
+    pub renews: bool,
     woken: bool,
     wake: Option<Wake>,
 }
@@ -154,6 +73,54 @@ impl Lead {
 }
 
 impl State {
+    pub fn install(&mut self, owners: Owners) {
+        if self.owners == owners {
+            return;
+        }
+        for owner in self.owners.keys() {
+            if !owners.contains_key(owner) {
+                self.withdrawn.insert(owner.clone());
+            }
+        }
+        self.sending.retain(|_, (from, targets)| {
+            targets.retain(|to| owners.contains_key(to));
+            self.owners.get(from) == owners.get(from) && !targets.is_empty()
+        });
+        self.owners = owners;
+        self.prune();
+        self.refresh();
+    }
+
+    pub fn refresh(&mut self) {
+        self.revision += 1;
+        self.renews = true;
+        self.nudge();
+        self.notify();
+    }
+
+    pub fn origin(&mut self, owner: String, clear: bool) -> Option<Origin> {
+        if !self.own.contains(&owner) {
+            return None;
+        }
+        let generation = *self.owners.get(&owner)?;
+        self.serial += 1;
+        Some(Origin {
+            owner,
+            generation,
+            order: self.serial,
+            clear,
+        })
+    }
+
+    fn prune(&mut self) {
+        let keep = |item: &Item| {
+            self.owners.get(&item.origin.owner) == Some(&item.origin.generation)
+                && !self.own.contains(&item.origin.owner)
+        };
+        self.inputs.retain(keep);
+        self.early.retain(keep);
+    }
+
     pub fn nudge(&mut self) {
         if let Some(wake) = self.wake.as_ref().filter(|_| !self.woken) {
             self.woken = true;
@@ -209,12 +176,13 @@ impl Ferry {
         self.0.busy.store(true, Ordering::Relaxed);
     }
 
-    pub fn follow(&self, own: BTreeSet<String>) {
+    pub fn follow(&self, own: BTreeSet<String>, owners: Owners) {
         let mut state = self.state();
         if state.own != own {
             state.own = own;
             self.regroup(&mut state);
         }
+        state.install(owners);
     }
 
     fn regroup(&self, state: &mut State) {
@@ -228,13 +196,6 @@ impl Ferry {
         let routes = live.routes();
         let mut state = self.state();
         state.regrouped = false;
-        let State {
-            inputs,
-            homes,
-            follows,
-            ..
-        } = &mut *state;
-        inputs.retain(graph, homes, *follows);
         if state.follows {
             return Share::Only(state.own.clone());
         }
@@ -277,7 +238,7 @@ impl Ferry {
             next.push((port.clone(), work));
         }
         all.extend(held.iter().cloned());
-        state.routes.clear();
+        let previous = std::mem::take(&mut state.routes);
         for (port, mut work) in next {
             work.groups.retain(|id| !held.contains(id));
             work.nodes
@@ -289,6 +250,27 @@ impl Ferry {
             );
             port.run(work);
         }
+        let mut owners = Owners::new();
+        let mut local = BTreeSet::new();
+        for group in independent.into_iter().chain([""]) {
+            if held.contains(group) {
+                continue;
+            }
+            let port = state.routes.get(group).map(|p| p.id);
+            if port.is_none() {
+                local.insert(group.to_owned());
+            }
+            let same = previous.get(group).map(|p| p.id) == port;
+            let generation = state
+                .owners
+                .get(group)
+                .copied()
+                .filter(|_| same)
+                .unwrap_or_else(generation);
+            owners.insert(group.to_owned(), generation);
+        }
+        state.own = local;
+        state.install(owners);
         if state.homes.is_empty() && held.is_empty() {
             self.0.busy.store(false, Ordering::Relaxed);
             (state.run, state.beat) = (0, None);
@@ -303,21 +285,56 @@ impl Ferry {
         if !self.busy() {
             return Ok(());
         }
-        let (renews, came) = {
+        let (renews, came, removed) = {
             let mut state = self.state();
             state.woken = false;
             let came = state.inputs.drain();
-            (std::mem::take(&mut state.renews), came)
+            (
+                std::mem::take(&mut state.renews),
+                came,
+                std::mem::take(&mut state.withdrawn),
+            )
         };
+        if !removed.is_empty() {
+            live.withdraw(&removed)?;
+        }
         if renews {
             live.renew()?;
         }
         if came.is_empty() {
             return Ok(());
         }
-        let items = came.iter().map(|(_, item)| (&*item.id, item.heard));
-        let data = came.iter().map(|(_, item)| &**item.data);
+        let items = came.iter().map(|item| {
+            (
+                &*item.id,
+                item.heard,
+                item.origin.generation,
+                item.origin.order,
+            )
+        });
+        let data = came.iter().map(|item| &**item.data);
         live.arrive(&items.collect::<Vec<_>>(), &data.collect::<Vec<_>>())
+    }
+
+    pub fn borders(&self, live: &mut LiveGraph) {
+        let borders = live.borders().unwrap_or_default();
+        let mut state = self.state();
+        state.mesh.cables.clear();
+        for (id, from, to) in borders.cables {
+            state.mesh.cables.entry(id).or_default().insert(to, from);
+        }
+        state.mesh.listens = borders.listens;
+        let State {
+            mesh,
+            own,
+            inputs,
+            early,
+            ..
+        } = &mut *state;
+        let wanted = |item: &Item| mesh.wanted(own, item);
+        inputs.retain(wanted);
+        early.retain(wanted);
+        state.notify();
     }
 
     pub fn collect(&self, live: &mut LiveGraph) {
@@ -328,26 +345,38 @@ impl Ferry {
         if gifts.is_empty() {
             return;
         }
+        if gifts.iter().any(|gift| gift.id.starts_with("[\"listen\",")) {
+            self.borders(live);
+        }
         let mut state = self.state();
         if !state.follows && state.run == 0 {
             state.run = fresh(0);
         }
         let gifts = gifts
             .into_iter()
-            .map(|gift| Item {
-                id: gift.id,
-                to: gift.to,
-                heard: gift.heard,
-                data: Arc::new(gift.data),
+            .filter_map(|gift| {
+                Some(Item {
+                    origin: state.origin(gift.owner, gift.clear)?,
+                    id: gift.id,
+                    to: gift.to,
+                    heard: gift.heard,
+                    data: Arc::new(gift.data),
+                })
             })
             .collect::<Vec<_>>();
-        Self::route(&state, None, &gifts);
+        if state.follows {
+            state.send(gifts);
+        } else {
+            for (port, batch) in Self::batches(&state, None, &gifts) {
+                port.put(state.run, batch);
+            }
+        }
     }
 
-    fn route(state: &State, from: Option<u64>, items: &[Item]) {
+    fn batches(state: &State, from: Option<u64>, items: &[Item]) -> Vec<(Arc<Port>, Vec<Item>)> {
         let mut batches = BTreeMap::new();
         for item in items {
-            let ports: BTreeMap<_, _> = if state.follows {
+            let ports: BTreeMap<_, _> = if item.listens() {
                 state.homes.values().map(|port| (port.id, port)).collect()
             } else {
                 let to = item.to.iter().filter_map(|to| state.routes.get(to));
@@ -357,56 +386,101 @@ impl Ferry {
                 if Some(id) != from {
                     batches
                         .entry(id)
-                        .or_insert_with(|| (port, vec![]))
+                        .or_insert_with(|| (port.clone(), vec![]))
                         .1
                         .push(item.clone());
                 }
             }
         }
-        for (port, items) in batches.into_values() {
-            port.put(state.run, items);
-        }
+        batches.into_values().collect()
     }
 
-    pub fn renew(&self, port: &Port) {
+    pub fn renew(&self) {
         let mut state = self.state();
         state.renews = true;
-        let latest = state.inputs.latest.values();
-        let values = latest.filter(|(from, item)| {
-            *from != port.id
-                && item
-                    .to
-                    .iter()
-                    .any(|to| state.routes.get(to).is_some_and(|home| home.id == port.id))
-        });
-        port.put(state.run, values.map(|(_, item)| item.clone()).collect());
         state.nudge();
     }
 
-    pub fn arrive(&self, port: u64, run: u64, items: Vec<Item>) {
+    pub fn arrive(&self, port: u64, run: u64, items: &[Item]) -> bool {
         let mut state = self.state();
-        if !state.known(port) || run < state.run || (!state.follows && run != state.run) {
-            return;
+        let direct = !state.known(port);
+        if run < state.run || (run != state.run && (direct || !state.follows)) {
+            return true;
         }
-        let fits = if run > state.run {
-            if run < state.ahead {
-                return;
-            }
-            if run > state.ahead {
-                state.ahead = run;
-                state.early = Inputs::default();
-            }
-            state.early.accept(port, items)
-        } else {
-            if !state.follows {
-                Self::route(&state, Some(port), &items);
-            }
-            state.inputs.accept(port, items)
+        let Some(source) = (!direct)
+            .then_some(None)
+            .or_else(|| state.mesh.sender(port, run).map(Some))
+        else {
+            return true;
         };
-        if !fits && let Some(port) = state.homes.values().find(|p| p.id == port) {
-            port.choke();
+        let mut accepted = Vec::new();
+        let mut forward = Vec::new();
+        for item in items {
+            let owner = &item.origin.owner;
+            if state.owners.get(owner) != Some(&item.origin.generation) || state.own.contains(owner)
+            {
+                continue;
+            }
+            if let Some(groups) = source {
+                if !groups.contains(owner) || item.listens() {
+                    continue;
+                }
+            } else if !state.follows {
+                if state.routes.get(owner).is_none_or(|home| home.id != port) {
+                    continue;
+                }
+                forward.push(item.clone());
+            }
+            if !matches!(item.signal(), Some(("handoff", ..)))
+                && state.mesh.wanted(&state.own, item)
+            {
+                accepted.push(item.clone());
+            }
         }
-        state.nudge();
+        let ahead = run > state.run;
+        if ahead && run < state.ahead {
+            return true;
+        }
+        if ahead && run > state.ahead {
+            state.ahead = run;
+            state.early = Inputs::default();
+        }
+        let sounds = items.first().is_some_and(|item| item.heard);
+        let batches = Self::batches(&state, Some(port), &forward);
+        if sounds && batches.iter().any(|(port, batch)| !port.room(run, batch)) {
+            return false;
+        }
+        let wake = !accepted.is_empty();
+        let queue = if ahead {
+            &mut state.early
+        } else {
+            &mut state.inputs
+        };
+        if !queue.accept(accepted) {
+            if sounds {
+                return false;
+            }
+            if let Some(port) = state.homes.values().find(|p| p.id == port) {
+                port.choke();
+            }
+        }
+        if direct && sounds {
+            state.mesh.received(port, items.len());
+        } else if !state.follows {
+            for (port, batch) in batches {
+                port.put(run, batch);
+            }
+        } else if !direct {
+            for item in items {
+                if state.owners.get(&item.origin.owner) == Some(&item.origin.generation) {
+                    state.mesh.mark(item);
+                }
+            }
+        }
+        if wake {
+            state.nudge();
+        }
+        true
     }
 
     pub fn stamp(&self) -> Option<i64> {
@@ -460,13 +534,15 @@ impl Ferry {
             return;
         }
         let mut state = self.state();
-        state.inputs.dirty = state.inputs.latest.keys().cloned().collect();
+        state.inputs.refresh();
     }
 
     pub fn joined(&self, run: u64) {
         let mut state = self.state();
         if state.run != run {
             state.run = run;
+            state.mesh.restart();
+            state.sending.clear();
             state.inputs = if state.ahead == run {
                 std::mem::take(&mut state.early)
             } else {
@@ -513,4 +589,9 @@ fn fresh(last: u64) -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| now.as_micros() as u64);
     now.max(last + 1)
+}
+
+pub fn generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }

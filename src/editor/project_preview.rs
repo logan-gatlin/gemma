@@ -78,7 +78,7 @@ pub(super) fn plan(project: &Path, faces: &Faces) -> Option<Arc<Plan>> {
         return shipped(workspace, mark, faces, false);
     }
     kept.hash(&mut mark);
-    sketched(workspace, (Library::new(), cards), &mark, faces, false)
+    sketched(workspace, (Library::new(), cards), mark, faces, false)
 }
 
 pub(super) fn group(folder: &Path, faces: &Faces) -> Option<Arc<Plan>> {
@@ -90,20 +90,18 @@ pub(super) fn group(folder: &Path, faces: &Faces) -> Option<Arc<Plan>> {
 
 fn shipped(
     workspace: Workspace,
-    mut mark: DefaultHasher,
+    mark: DefaultHasher,
     faces: &Faces,
     whole: bool,
 ) -> Option<Arc<Plan>> {
     let library = faces.shipped(&workspace.graph)?;
-    let sources = library.iter().map(|(kind, own)| (kind, &own.source));
-    sources.for_each(|own| own.hash(&mut mark));
-    sketched(workspace, (library, None), &mark, faces, whole)
+    sketched(workspace, (library, None), mark, faces, whole)
 }
 
 fn sketched(
     workspace: Workspace,
     (library, cards): (Library, Option<Cards>),
-    mark: &DefaultHasher,
+    mut mark: DefaultHasher,
     faces: &Faces,
     whole: bool,
 ) -> Option<Arc<Plan>> {
@@ -113,7 +111,12 @@ fn sketched(
         project: Arc::default(),
         cards: cards.map(Arc::new),
     };
-    Plan::of(mark.finish(), || Matter::of(workspace, kinds, faces, whole))
+    let revisions = faces.revisions(&workspace.graph);
+    revisions.hash(&mut mark);
+    whole.hash(&mut mark);
+    Plan::of(mark.finish(), revisions, whole, || {
+        Matter::of(workspace, kinds, faces)
+    })
 }
 
 fn pictured(shape: &Shape) -> bool {

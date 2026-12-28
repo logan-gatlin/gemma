@@ -456,9 +456,12 @@ impl WirePath {
         };
         let mut spine = vec![line[0]];
         let mut from = 0;
+        let mut end = 0;
         while from < last {
             let (mut to, mut step, mut control) = (from, 1, None);
-            let end = (from..last).find(long).unwrap_or(last).max(from + 1);
+            if from == end {
+                end = (from..last).find(long).unwrap_or(last).max(from + 1);
+            }
             while step > 0 {
                 let further = (to + step <= end).then(|| bend(from, to + step));
                 if let Some(further) = further.flatten() {

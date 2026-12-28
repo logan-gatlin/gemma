@@ -223,6 +223,13 @@ impl CardLayout {
         for (input, index, name) in to.sockets() {
             let port = (input, name.clone());
             let drift = drift(&shown.strips, &to.strips, &port);
+            if input {
+                for (i, rect) in &mut shown.ports.additions {
+                    if *i == index {
+                        rect.origin.y += px(drift);
+                    }
+                }
+            }
             if to.ports.is_placed(input, index) {
                 shown.ports.shift(input, index, drift);
             } else if let Some(y) = to.socket(input, name) {

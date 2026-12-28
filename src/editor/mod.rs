@@ -653,9 +653,10 @@ impl Editor {
                         let setting = matches!(&reply,
                             Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
                         );
+                        let drawing = matches!(&reply, Reply::Edited(Edited { drawing: true, .. }));
                         let change = editor.receive(reply, cx);
                         let more = editor.worker.dispatch_controls();
-                        editor.show(change, setting && more, window, cx);
+                        editor.show(change, drawing || setting && more, window, cx);
                         editor.finish_edits(cx);
                         if editor.files.running.is_none() {
                             editor.worker.sleep();
@@ -1888,12 +1889,32 @@ impl Editor {
                 } else {
                     e.position
                 };
+                if drag.last.0 == pointer {
+                    self.drag = Some(Drag::Control(drag));
+                    return;
+                }
                 let typing = self.controls.entry.is_some();
+                let before = self.worker.deeds();
                 self.update_control(&mut drag, pointer, e.modifiers.shift);
-                let node = drag.gesture.target().node.clone();
+                let changed = typing != self.controls.entry.is_some();
+                let node = &drag.gesture.target().node;
+                if changed {
+                    self.canvas.owe([node.clone()]);
+                }
+                if !changed && before == self.worker.deeds() {
+                    self.drag = Some(Drag::Control(drag));
+                    return;
+                }
+                let display = self.worker.previews.displays.get(node);
+                let same = display.is_some_and(|face| drag.shown.as_ptr() == Arc::as_ptr(face));
+                if !same && let Some(face) = display {
+                    drag.shown = Arc::downgrade(face);
+                }
                 self.drag = Some(Drag::Control(drag));
-                if typing == self.controls.entry.is_some() {
-                    self.canvas.owe([node]);
+                if self.canvas.due {
+                    return;
+                }
+                if same && !changed {
                     self.ask(window, cx);
                     return;
                 }

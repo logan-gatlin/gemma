@@ -113,7 +113,7 @@ impl Node {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Connection {
     pub from: Endpoint,
     pub to: Endpoint,

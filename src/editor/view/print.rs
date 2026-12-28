@@ -624,7 +624,7 @@ impl<K: PartialEq> Keep<K> {
 }
 
 pub(super) struct Print {
-    sheet: Sheet,
+    pub(super) sheet: Sheet,
     cost: Duration,
 }
 

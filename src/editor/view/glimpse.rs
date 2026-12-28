@@ -5,7 +5,11 @@ use super::{
 };
 use crate::editor::catalog::{Library, NodeKind};
 use gpui::RenderImage;
-use std::sync::{Arc, LazyLock};
+use std::{
+    collections::BTreeMap,
+    hash::{Hash, Hasher},
+    sync::{Arc, LazyLock, Weak},
+};
 use svgtypes::SimplePathSegment as Segment;
 
 const BADGE: f32 = 56.;
@@ -33,7 +37,45 @@ impl PartialEq for Face {
 #[derive(Clone, Default)]
 pub(in crate::editor) struct Faces(HashMap<String, Face>);
 
+struct Revision {
+    kind: Weak<NodeKind>,
+    size: gpui::Size<Pixels>,
+}
+
+impl Hash for Revision {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.kind.as_ptr().hash(state);
+        self.size.hash(state);
+    }
+}
+
+#[derive(Hash)]
+pub(in crate::editor) struct Revisions(BTreeMap<String, Option<Revision>>);
+
+impl Revisions {
+    pub(super) fn current(&self, faces: &Faces) -> bool {
+        self.0.iter().all(|(name, old)| {
+            let old = old.as_ref().map(|r| (r.kind.as_ptr(), r.size));
+            let now = faces.0.get(name).map(|f| (Arc::as_ptr(&f.kind), f.size));
+            old == now
+        })
+    }
+}
+
 impl Faces {
+    pub fn revisions(&self, graph: &gemma::Graph) -> Revisions {
+        let mut used = BTreeMap::new();
+        for node in &graph.nodes {
+            used.entry(node.kind.clone()).or_insert_with(|| {
+                self.0.get(&node.kind).map(|face| Revision {
+                    kind: Arc::downgrade(&face.kind),
+                    size: face.size,
+                })
+            });
+        }
+        Revisions(used)
+    }
+
     pub fn known(&self) -> bool {
         !self.0.is_empty()
     }

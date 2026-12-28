@@ -22,7 +22,7 @@ pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
     Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView,
-    Starved, bun_command, helper, program, rehearse, stay,
+    RemoteCards, Starved, bun_command, helper, program, rehearse, stay,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use bun::{force, script};
@@ -38,9 +38,9 @@ pub use graph::{
     Share, Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
 };
 pub use runtime::{
-    Aimed, AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds,
-    Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress, Pull,
-    Rehearsal, Verdict, ui_metrics,
+    Aimed, AudioBlock, Borders, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error,
+    Feeds, Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress,
+    Pull, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

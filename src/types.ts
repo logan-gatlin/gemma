@@ -389,12 +389,12 @@ export type Order =
   | Call<"finish", [whole: boolean]>
   | Call<"reset", [picks: readonly number[]]>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]> | Call<"check", Taken<"checked">>
-  | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
+  | Call<"offer", Taken<"offer">> | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
   | Call<"disable", [id: string, display: boolean, stops: number]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
-  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"renew"> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean])[], blocks: readonly Uint8Array[]]>
+  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"renew" | "borders"> | Call<"withdraw", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
   | Call<"previewPlan", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>

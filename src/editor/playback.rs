@@ -130,7 +130,6 @@ fn whole(seconds: f64) -> u64 {
 }
 
 const SUSTAINED: Duration = Duration::from_secs(3);
-const OFTEN: Duration = Duration::from_millis(250);
 const RESULTS: Duration = Duration::from_millis(16);
 const AGAIN: Duration = Duration::from_secs(1);
 const STEADY: Duration = Duration::from_secs(10);
@@ -153,8 +152,7 @@ pub(super) struct Playback {
     pub ferry: Ferry,
     pub fleet: Option<Fleet>,
     pub lender: Option<Lender>,
-    pub own: Vec<String>,
-    told: (Option<Instant>, u64, Option<String>),
+    told: Option<(bool, Option<String>)>,
     run: Option<u64>,
     applying: Option<smol::channel::Sender<Result<(), String>>>,
     pub walked: Arc<AtomicU64>,
@@ -202,7 +200,6 @@ impl Playback {
             ferry: Ferry::default(),
             fleet: None,
             lender: None,
-            own: vec![],
             told: Default::default(),
             run: None,
             applying: None,
@@ -265,13 +262,13 @@ impl Playback {
     }
 
     pub fn apply(&mut self, update: Update) {
-        self.ferry.follow(update.groups);
+        self.ferry.follow(update.groups, update.owners);
         self.ferry.beat(update.beat);
         self.applying = Some(update.applied);
         self.told = Default::default();
     }
 
-    pub fn account(&mut self, live: &mut LiveGraph) -> Option<Duration> {
+    pub fn account(&mut self) {
         if self.applying.is_some()
             && (self.status.fault.is_some()
                 || self.run.is_some() && self.progress.tick.is_some() && !self.progress.pending)
@@ -279,27 +276,22 @@ impl Playback {
             let result = self.status.fault.clone().map_or(Ok(()), Err);
             let _ = self.applying.take().unwrap().try_send(result);
         }
-        let lender = self.lender.as_ref()?;
-        let (at, walked, fault) = &self.told;
-        let now = self.walked.load(Ordering::Relaxed);
-        if at.is_some() && *walked == now && *fault == self.status.fault {
-            return None;
+        let Some(lender) = &self.lender else { return };
+        let runs =
+            self.applying.is_none() && self.status.fault.is_none() && self.progress.tick.is_some();
+        if self
+            .told
+            .as_ref()
+            .is_some_and(|(was, fault)| *was == runs && *fault == self.status.fault)
+        {
+            return;
         }
-        let since = at.map_or(OFTEN, |at| at.elapsed());
-        if since < OFTEN {
-            return Some(OFTEN - since);
-        }
-        self.told = (Some(Instant::now()), now, self.status.fault.clone());
-        let _ = live.refresh(&self.own);
+        self.told = Some((runs, self.status.fault.clone()));
         lender.report(|report| {
-            report.runs = self.applying.is_none()
-                && self.status.fault.is_none()
-                && self.progress.tick.is_some();
+            report.runs = runs;
             report.groups = lender.groups();
             report.trouble.clone_from(&self.status.fault);
-            report.nodes = live.errors().clone();
         });
-        None
     }
 
     pub fn heed(&mut self, live: &mut LiveGraph) -> Result<bool, String> {

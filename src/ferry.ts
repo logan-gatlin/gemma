@@ -1,7 +1,7 @@
 import type { Given, Media, Values } from "./types.ts";
 
-export type Gift = readonly [id: string, to: readonly string[], heard: boolean];
-interface Load { readonly order: number; readonly value: unknown; readonly to: ReadonlySet<string>; bytes?: Uint8Array }
+export type Gift = readonly [id: string, to: readonly string[], heard: boolean, owner: string, clear: boolean];
+interface Load { readonly owner: string; readonly order: number; readonly value: unknown; readonly to: ReadonlySet<string>; bytes?: Uint8Array }
 interface Surroundings extends Pick<Media, "pack" | "unpack">, Pick<Values, "sameValue">, Pick<Given, "serialize" | "deserialize" | "troubleOf"> {}
 
 export default (api: Surroundings) => {
@@ -31,18 +31,19 @@ export default (api: Surroundings) => {
       if (troubleOf(error).passing !== "late") loading = undefined;
       return [];
     }
-    const loads = loading.entries().map(([id, { to, bytes }]): [Gift, Uint8Array] => [[id, [...to], false], bytes!]).toArray();
+    const loads = loading.entries().map(([id, { to, bytes, owner, value }]): [Gift, Uint8Array] => [[id, [...to], false, owner, value === null && id.startsWith('["channel",')], bytes!]).toArray();
     loading = undefined;
     return loads;
   }
 
   return {
-    give(id: string, value: unknown, to: ReadonlySet<string>, heard: boolean, current = true) {
-      const item = { value, to, order: ++serial }, last = given.get(id);
-      if (heard) sounds.push([[id, [...to], true], packed(value, item.order, current)]);
+    give(id: string, value: unknown, to: ReadonlySet<string>, heard: boolean, owner: string) {
+      const item = { value, to, owner, order: ++serial }, last = given.get(id);
+      if (heard) sounds.push([[id, [...to], true, owner, false], packed(value, item.order)]);
       else if (last && alike(last, item)) return;
       else waits.set(id, item);
-      if (current) given.set(id, item);
+      if (value === null && id.startsWith('["channel",')) given.delete(id);
+      else given.set(id, item);
     },
     take() {
       const loads = [...load(), ...sounds.splice(0)];
@@ -55,6 +56,7 @@ export default (api: Surroundings) => {
     },
     accept(id: string, heard: boolean, { order, session, update }: { order: number; session: number; update: boolean }) {
       let last = received.get(id);
+      if (last && last.session > session) return { current: false, sound: false };
       if (!last || last.session !== session) received.set(id, last = { session, current: 0, sound: 0 });
       const current = update && order > last.current, sound = heard && order > last.sound;
       if (current) last.current = order;
@@ -62,7 +64,12 @@ export default (api: Surroundings) => {
       return { current, sound };
     },
     forget: (id: string) => received.delete(id),
-    unsend: (id: string) => given.delete(id),
+    unsend(id: string) {
+      const last = given.get(id);
+      if (!last) return;
+      given.delete(id);
+      waits.set(id, { owner: last.owner, to: last.to, order: ++serial, value: null });
+    },
     keep(ids: ReadonlySet<string>) {
       for (const loads of [given, waits, loading]) {
         if (loads) for (const id of loads.keys()) if (!ids.has(id)) loads.delete(id);

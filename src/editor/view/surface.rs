@@ -721,11 +721,14 @@ impl Editor {
                 }
             }
         }
+        let mut cast_resized = false;
         for cast in self.stash.casts() {
-            resized |= cast.measure(&mut settle);
+            cast_resized |= cast.measure(&mut settle);
         }
         if resized {
             self.meet_faces();
+        }
+        if resized || cast_resized {
             self.showroom.restale();
         }
         for (kind, places) in open {
@@ -764,7 +767,7 @@ fn corners_of(room: Bounds<Pixels>) -> Vec<Pos> {
     vec![from, point(to.x, from.y), to, point(from.x, to.y)]
 }
 
-fn rounded(room: Bounds<Pixels>, radius: f32) -> Option<Rc<[Pos]>> {
+fn rounded(room: Bounds<Pixels>, radius: f32) -> Option<Arc<[Pos]>> {
     const PARTS: usize = 12;
     let radius = radius.min(f32::from(room.size.width.min(room.size.height)) / 2.);
     (radius > 0.5).then(|| {
@@ -824,7 +827,7 @@ impl Drawing {
         }
     }
 
-    fn strokes(&self, b: Bounds<Pixels>, rim: Option<&Rc<[Pos]>>, pen: &mut Pen) {
+    fn strokes(&self, b: Bounds<Pixels>, rim: Option<&Arc<[Pos]>>, pen: &mut Pen) {
         let sx = f32::from(b.size.width) / self.width;
         let sy = f32::from(b.size.height) / self.height;
         let scale = sx.min(sy);

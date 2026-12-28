@@ -641,7 +641,7 @@ pub(in crate::editor) struct Canvas {
     touched: Vec<String>,
     pulse: Entity<Pulse>,
     sampled: Vec<String>,
-    due: bool,
+    pub(in crate::editor) due: bool,
     asking: bool,
     drawn: Option<Instant>,
     travel: Travel,

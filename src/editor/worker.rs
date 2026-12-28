@@ -343,6 +343,7 @@ impl Edit {
 
 #[derive(Clone, PartialEq)]
 struct FrameRequest {
+    view: u64,
     channels: Vec<String>,
     visible: Vec<String>,
     picks: Vec<usize>,
@@ -412,7 +413,7 @@ enum Job {
         Vec<(String, Values)>,
         mpsc::Receiver<()>,
     ),
-    Edit(Instant, Edit, Option<Starting>),
+    Edit(Instant, Edit, Option<Starting>, Option<Vec<String>>),
     Layout(Option<Vec<String>>),
     Frame(FrameRequest, gemma::PreviewTicket),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
@@ -468,6 +469,7 @@ pub struct Edited {
     pub layout: Option<(Layout, Box<Previews>)>,
     pub checked: Vec<String>,
     pub idle: bool,
+    pub(super) drawing: bool,
     pub replacement: Option<Replacement>,
     pub library: Option<Library>,
     pub moved: Option<Box<(PathBuf, PathBuf)>>,
@@ -1247,6 +1249,15 @@ fn serve(
     }
     type Paint = Box<dyn FnOnce(&mut Painter) -> Option<Reply> + Send>;
     let (paint, frames) = mpsc::channel::<Paint>();
+    let draw_layout = |doc: &mut Document, ids, sampled| {
+        let pending = layouts(doc, ids);
+        paint.send(Box::new(move |painter| {
+            Some(Reply::Layout {
+                result: pending(painter),
+                sampled,
+            })
+        }))
+    };
     let decoded = replies.clone();
     let easel = thread::Builder::new()
         .name("gemma-preview".into())
@@ -1344,10 +1355,8 @@ fn serve(
             if let Some(fleet) = &clock.fleet {
                 fleet.load(|file, groups, nodes| cargo(file, groups, nodes, &mut doc, &catalog));
             }
+            clock.ferry.borders(&mut doc.live);
             if let Some(lender) = clock.lender.clone() {
-                let nodes = doc.graph.nodes.iter().map(|node| &node.id);
-                let own = nodes.filter(|id| doc.live.runs(id));
-                clock.own = own.cloned().collect();
                 let screens = doc.monitors().into_iter();
                 let screens = screens.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
                 doc.windows.stage(screens.collect(), move |end| {
@@ -1411,8 +1420,8 @@ fn serve(
         let room = wait.into_iter().chain(look).chain(shows).min();
         let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
         let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
-        let account = clock.account(&mut doc.live);
-        let wait = room.into_iter().chain(developing).chain(account).min();
+        clock.account();
+        let wait = room.into_iter().chain(developing).min();
         let job = if let Some(job) = later.pop_front() {
             job
         } else if let Some(wait) = wait {
@@ -1447,6 +1456,7 @@ fn serve(
         };
         let frame = matches!(job, Job::Frame(..));
         let at = match &job {
+            Job::Ask(_) if clock.lender.is_some() => Some(Instant::now()),
             Job::Take(_)
             | Job::StartAhead(_)
             | Job::Picture(..)
@@ -1466,7 +1476,7 @@ fn serve(
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Rehearse { .. } | Command::Overflow),
-                _,
+                ..,
             ) => None,
             Job::Edit(at, ..) => Some(*at),
             _ => Some(Instant::now()),
@@ -1575,7 +1585,7 @@ fn serve(
             }
             notified = true;
             continue;
-        } else if let Job::Edit(at, Edit::Transport(command), _) = job {
+        } else if let Job::Edit(at, Edit::Transport(command), ..) = job {
             let late = clock.command(&mut doc.live, command, at);
             let late = late.unwrap_or_else(|error| {
                 clock.fault(error);
@@ -1586,6 +1596,17 @@ fn serve(
         } else if let Job::Frame(request, ticket) = job {
             notified = false;
             structural_layout = false;
+            if clock.ferry.busy()
+                && let Some(fleet) = &clock.fleet
+            {
+                fleet.look(
+                    &mut doc.live,
+                    request.view,
+                    &request.visible,
+                    request.inspect.as_ref(),
+                    &request.picks,
+                );
+            }
             doc.live.pick(request.picks);
             doc.live.show_channels(request.channels);
             doc.live.leave(request.later);
@@ -1775,22 +1796,12 @@ fn serve(
                 Err(e) => refused(&files, e.to_string()),
             }
         } else if let Job::Layout(ids) = job {
-            let pending = layouts(&mut doc, ids);
-            let sampled = !structural_layout;
-            if paint
-                .send(Box::new(move |painter| {
-                    Some(Reply::Layout {
-                        result: pending(painter),
-                        sampled,
-                    })
-                }))
-                .is_err()
-            {
+            if draw_layout(&mut doc, ids, !structural_layout).is_err() {
                 break;
             }
             continue;
         } else {
-            let Job::Edit(at, edit, start) = job else {
+            let Job::Edit(at, edit, start, draw) = job else {
                 unreachable!()
             };
             let travel = matches!(edit, Edit::Travel(..));
@@ -1801,7 +1812,7 @@ fn serve(
             let known = ports(&doc);
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
-            let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit, start));
+            let mut reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit, start));
             doc.tend_windows();
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
@@ -1822,6 +1833,20 @@ fn serve(
                 _ => &[],
             };
             other.retain(|id, ports| known.get(id) != Some(ports) || again.contains(id));
+            if other.is_empty()
+                && let Some(ids) = draw
+                && let Reply::Edited(edited) = &mut reply
+                && edited.error.is_none()
+                && edited.checked.iter().all(|id| ids.contains(id))
+            {
+                edited.drawing = true;
+                if replies.unbounded_send(reply).is_err()
+                    || draw_layout(&mut doc, Some(ids), !structural_layout).is_err()
+                {
+                    break;
+                }
+                continue;
+            }
             if !other.is_empty() {
                 let pending = layouts(&mut doc, Some(other.into_keys().collect()));
                 let reply = Arc::new(Mutex::new(Some(reply)));
@@ -2004,7 +2029,6 @@ pub struct Worker {
     pub(super) devices: Devices,
     pub(super) windows: Windows,
     pub(super) fleet: Fleet,
-    pub(super) faults: std::collections::BTreeMap<String, String>,
     walked: Arc<AtomicU64>,
     visits: Arc<AtomicU64>,
     asleep: bool,
@@ -2190,7 +2214,6 @@ impl Worker {
                 devices,
                 windows,
                 fleet,
-                faults: Default::default(),
                 walked,
                 visits,
                 asleep: false,
@@ -2406,6 +2429,9 @@ impl Worker {
     }
 
     pub fn retire(&self) {
+        if self.fleet.used() {
+            self.fleet.retire();
+        }
         self.visits.fetch_or(1, Ordering::Relaxed);
     }
 
@@ -2982,6 +3008,7 @@ impl Worker {
         self.paint_due = held && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
+            view: self.fleet.view(),
             channels: self.channels.clone(),
             visible,
             picks: self.picks.clone(),
@@ -2998,6 +3025,7 @@ impl Worker {
 
     fn request(&mut self, visible: Vec<String>, inspect: Option<Connection>) {
         self.request_frame(FrameRequest {
+            view: self.fleet.view(),
             channels: self.channels.clone(),
             visible,
             picks: self.picks.clone(),
@@ -3076,7 +3104,18 @@ impl Worker {
             if start.is_some() {
                 trace = Trace::Drag(step);
             }
-            Job::Edit(at, edit, start.cloned())
+            let draw = self.hand.as_ref().filter(|id| {
+                start.is_some()
+                    && Some(*id) == self.making.as_ref()
+                    && !self.needs_layout
+                    && !self.stale_preview
+            });
+            let draw = draw.map(|id| {
+                self.reached(&HashSet::from([id.clone()]))
+                    .into_iter()
+                    .collect()
+            });
+            Job::Edit(at, edit, start.cloned(), draw)
         } else if let Some(checks) = self.dirty.take() {
             self.state = State::Reloading;
             Job::Reload(checks)
@@ -3252,7 +3291,7 @@ impl Worker {
             return Ok(());
         }
         if matches!(reply, Reply::Lent) {
-            self.faults = self.fleet.troubles();
+            self.idle_frame = None;
         }
         if matches!(reply, Reply::Nudge | Reply::Lent) {
             return Ok(());
@@ -3363,6 +3402,7 @@ impl Worker {
             }
             Reply::Edited(Edited {
                 start,
+                drawing,
                 package,
                 layout,
                 checked,
@@ -3443,7 +3483,17 @@ impl Worker {
                     .then(|| checked.into_iter().collect());
                 self.reconcile_config();
                 self.idle_frame = None;
-                if restored {
+                if drawing {
+                    self.state = State::Rendering;
+                    self.paint_due = false;
+                    self.painting = touched;
+                    if rewired {
+                        self.needs_layout = true;
+                        self.owe_faces(None);
+                    }
+                    self.refresh.ask(false);
+                    self.moving = self.making.iter().cloned().collect();
+                } else if restored {
                     self.needs_layout = error.is_some();
                     self.touched = error.is_none().then(HashSet::new);
                 } else if !same_scene {
@@ -6038,6 +6088,20 @@ mod tests {
         assert_eq!(config["runs"], 4);
         assert_eq!(config["from"], 0.5);
         assert_eq!(config["at"], 0.875);
+
+        let display = &worker.previews.displays["n"];
+        let root = &display.card.as_ref().unwrap().root;
+        let Some(crate::editor::surface::Drag::Hand { name, .. }) = &root.drag else {
+            panic!()
+        };
+        let (name, source) = (name.clone(), display.source.clone());
+        worker.begin_drag("n");
+        worker.act("n", &name, event(0.25, true), &source);
+        worker.receive(next(&mut events).await).unwrap();
+        assert!(worker.state == State::Rendering);
+        worker.receive(next(&mut events).await).unwrap();
+        assert_eq!(readout(&worker, "n"), "at 0.25");
+        assert_eq!(worker.snapshot.interfaces["n"].config["runs"], 5);
     }
 
     #[tokio::test]

@@ -181,6 +181,11 @@ fn run(on: SocketAddr) -> Result<(), String> {
     let mut asked: Option<Sender<bool>> = None;
     for event in news {
         match event {
+            Event::Order(Order::Look(ask)) => {
+                if let Some(show) = &stage.show {
+                    let _ = show.jobs.send(Job::Ask(ask));
+                }
+            }
             Event::Order(Order::Ask {
                 name,
                 digits,

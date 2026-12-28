@@ -25,7 +25,17 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     return screenOf(value) ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
   }
   function fitting(kinds: readonly Kind[], value: unknown) {
-    const fit = kinds.filter(({ type, length }) => Array.isArray(value) ? type === "vector" && length === value.length : type === typeof value);
+    if (kinds.length < 2) return kinds;
+    const fit = kinds.filter(({ type, length, fields }) => {
+      if (Array.isArray(value)) return type === "vector" && length === value.length;
+      if (!fields || !value || typeof value !== "object") return type === typeof value;
+      return Object.entries(fields).every(([key, field]) => {
+        if (!Object.hasOwn(value, key)) return !!field.optional;
+        if (field.type !== "vector" || field.length === undefined) return true;
+        const part = Reflect.get(value, key);
+        return Array.isArray(part) && part.length === field.length;
+      });
+    });
     return fit.length ? fit : kinds;
   }
   function spotOf(name: string) {
@@ -145,11 +155,12 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       return part;
     }
     const { members: keys, min = 0, shape } = card.group(name), rows = keys.map(member => row(member, options, keys.length > min));
+    const add = sortOf(members(shape), null) === "color";
     if (!card.vacant.includes(name)) rows.push(elastic(usual, (width, height = line) => {
       const root = new Element().sizeFull();
-      if (sortOf(members(shape), null) === "color") root.onPress(press("add", { name }));
+      if (add) root.onPress(press("add", { name }));
       return { width, height, root };
-    }, { brings: { input: name } }));
+    }, { brings: { input: name, add } }));
     return kit.column(...rows) as Element;
   }
 

@@ -15,7 +15,7 @@ use std::{
     collections::HashMap,
     io::Cursor,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::{Duration, Instant},
 };
 
@@ -91,13 +91,30 @@ pub fn group(folder: &Path, faces: &Faces, room: Extent) -> Option<Likeness> {
 struct Print<V> {
     likeness: Option<Likeness>,
     room: Extent,
-    faces: Arc<Faces>,
+    faces: Weak<Faces>,
     version: V,
     since: Instant,
 }
 
+impl<V> Print<V> {
+    fn current(&mut self, faces: &Arc<Faces>) -> bool {
+        if self.faces.as_ptr() == Arc::as_ptr(faces) {
+            return true;
+        }
+        match &self.likeness {
+            Some(Likeness::Picture(_)) => true,
+            Some(Likeness::Drawn(plan)) if plan.revisions.current(faces) => {
+                self.faces = Arc::downgrade(faces);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 pub struct Pictures<V> {
     prints: HashMap<PathBuf, Print<V>>,
+    groups: usize,
     coming: HashMap<PathBuf, Coming>,
 }
 
@@ -110,6 +127,7 @@ impl<V> Default for Pictures<V> {
     fn default() -> Self {
         Self {
             prints: HashMap::new(),
+            groups: 0,
             coming: HashMap::new(),
         }
     }
@@ -155,19 +173,31 @@ impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
             Print {
                 likeness,
                 room,
-                faces,
+                faces: Arc::downgrade(&faces),
                 version,
                 since,
             },
         );
     }
 
+    pub fn retain(&mut self, kept: impl Fn(&Path) -> bool) {
+        self.prints.retain(|path, _| kept(path));
+        self.coming.retain(|path, _| kept(path));
+        self.groups = 0;
+    }
+
     fn forget(&mut self, wanted: &[(PathBuf, V, Extent)]) {
-        if self.prints.len() <= KEPT + wanted.len() {
+        if self.prints.len() <= KEPT + wanted.len() + self.groups {
             return;
         }
-        self.prints
-            .retain(|path, _| wanted.iter().any(|(near, ..)| near == path));
+        self.groups = 0;
+        self.prints.retain(|path, print| {
+            if matches!(&print.likeness, Some(Likeness::Drawn(plan)) if plan.group) {
+                self.groups += 1;
+                return true;
+            }
+            wanted.iter().any(|(near, ..)| near == path)
+        });
     }
 
     pub fn develop<T: 'static>(
@@ -184,10 +214,8 @@ impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
             if self.coming.values().filter(|coming| !coming.late).count() >= AT_ONCE {
                 return;
             }
-            let known = self.prints.get(path).is_some_and(|print| {
-                let same = print.room == room && print.version == *version;
-                let own = matches!(print.likeness, Some(Likeness::Picture(_)));
-                same && (own || Arc::ptr_eq(&print.faces, faces))
+            let known = self.prints.get_mut(path).is_some_and(|print| {
+                print.room == room && print.version == *version && print.current(faces)
             });
             if known || self.coming.contains_key(path) {
                 continue;

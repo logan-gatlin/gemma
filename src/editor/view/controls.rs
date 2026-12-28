@@ -60,6 +60,7 @@ pub(super) fn draggable(
         }
         let mut drag = ControlDrag {
             travel: Default::default(),
+            shown: Default::default(),
             gesture: gesture.clone(),
             last: (e.position, e.modifiers.shift),
             bounds,
@@ -423,6 +424,7 @@ impl Editor {
                 if numeric {
                     this.worker.begin_drag(&field.target.node);
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {
+                        shown: Default::default(),
                         last: (e.position, e.modifiers.shift),
                         travel: this.cursor.begin(window, cx),
                         gesture: Gesture::Draw {

@@ -105,7 +105,7 @@ pub(super) struct Course {
     pub print: Rc<RefCell<Option<view::Cable>>>,
     pub first: Rc<WirePath>,
     path: Rc<OnceCell<Rc<WirePath>>>,
-    trace: Rc<OnceCell<Rc<lights::Trace>>>,
+    trace: Rc<OnceCell<Arc<lights::Trace>>>,
     start: Pos,
     pub scale: f32,
     pub legs: [Option<Rc<WirePath>>; 2],
@@ -161,9 +161,9 @@ impl Course {
         })
     }
 
-    fn trace(&self) -> &Rc<lights::Trace> {
+    fn trace(&self) -> &Arc<lights::Trace> {
         self.trace
-            .get_or_init(|| Rc::new(lights::Trace::new(&self.first)))
+            .get_or_init(|| Arc::new(lights::Trace::new(&self.first)))
     }
 
     pub fn joins(&self, other: &Self) -> bool {

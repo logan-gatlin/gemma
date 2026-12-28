@@ -1,4 +1,4 @@
-use super::pair::Secret;
+use super::{direct::Peer, pair::Secret};
 use quinn::SendStream;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -12,6 +12,8 @@ use std::{
 pub const VALUES: u8 = 0;
 pub const SOUNDS: u8 = 1;
 pub const GOOD: u8 = 2;
+pub const STOP: u8 = 3;
+pub type Owners = BTreeMap<String, u64>;
 const GREETING: usize = 4096;
 const LONGEST: usize = 16 << 20;
 const HEADER: usize = 1 << 20;
@@ -55,10 +57,10 @@ pub struct Good {
 #[serde(deny_unknown_fields)]
 pub struct Report {
     pub runs: bool,
+    pub traffic: BTreeSet<(String, String)>,
     pub groups: BTreeSet<String>,
     pub trouble: Option<String>,
     pub screen: Option<String>,
-    pub nodes: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -80,10 +82,22 @@ pub enum Word {
     Welcome {
         name: String,
     },
+    Peers {
+        owners: Owners,
+        session: [u8; 32],
+        peers: Vec<Peer>,
+    },
+    Across {
+        from: [u8; 32],
+        to: [u8; 32],
+        marker: u64,
+    },
+    Ready,
     Applied,
     Failed(String),
     Want(Vec<Hash>),
     Graph {
+        owners: Owners,
         beat: Beat,
         title: String,
         list: Vec<Good>,
@@ -93,7 +107,6 @@ pub enum Word {
     },
     Beat(Beat),
     Report(Report),
-    End,
     Ended,
 }
 
@@ -102,11 +115,21 @@ pub enum Word {
 pub struct Bill {
     pub run: u64,
     pub when: Option<i64>,
-    pub items: Vec<(String, Vec<String>, usize)>,
+    pub items: Vec<(String, Vec<String>, usize, Origin)>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Origin {
+    pub owner: String,
+    pub generation: u64,
+    pub order: u64,
+    pub clear: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct Item {
+    pub origin: Origin,
     pub id: String,
     pub to: Vec<String>,
     pub heard: bool,
@@ -114,13 +137,31 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn version(&self) -> (u64, u64) {
+        (self.origin.generation, self.origin.order)
+    }
+
+    pub fn signal(&self) -> Option<(&str, String, serde_json::Value)> {
+        if self.id.starts_with("[\"listen\",")
+            || self.id.starts_with("[\"channel\",")
+            || self.id.starts_with("[\"handoff\",")
+        {
+            return serde_json::from_str(&self.id).ok();
+        }
+        None
+    }
+
+    pub fn listens(&self) -> bool {
+        self.id.starts_with("[\"listen\",") && self.signal().is_some()
+    }
+
     pub fn size(&self) -> usize {
         let addresses = self
             .to
             .iter()
             .map(|to| size_of::<String>() + to.len())
             .sum::<usize>();
-        self.data.len() + 2 * self.id.len() + addresses
+        self.data.len() + 2 * self.id.len() + self.origin.owner.len() + addresses
     }
 }
 
@@ -186,6 +227,8 @@ pub async fn greeting(stream: &mut (impl AsyncRead + Unpin)) -> Option<Word> {
     match read(stream, GREETING).await? {
         word @ (Word::Hello { .. }
         | Word::Meet { .. }
+        | Word::Across { .. }
+        | Word::Ready
         | Word::Open(_)
         | Word::Welcome { .. }
         | Word::Refuse(_)) => Some(word),
@@ -204,7 +247,7 @@ pub async fn hear(stream: &mut (impl AsyncRead + Unpin)) -> Option<Word> {
     }
 }
 
-async fn read<T: DeserializeOwned>(
+pub async fn read<T: DeserializeOwned>(
     stream: &mut (impl AsyncRead + Unpin),
     limit: usize,
 ) -> Option<T> {
@@ -218,7 +261,7 @@ async fn read<T: DeserializeOwned>(
     serde_json::from_slice(&text).ok()
 }
 
-async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Option<Vec<u8>> {
+pub async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Option<Vec<u8>> {
     let mut data = Vec::with_capacity(length.min(TOGETHER));
     while data.len() < length {
         let start = data.len();
@@ -264,13 +307,14 @@ pub async fn receive(
     }
     let mut left = if heard { HEARD } else { LARGEST };
     let mut unique = BTreeSet::new();
-    for (id, to, length) in &bill.items {
+    for (id, to, length, origin) in &bill.items {
         if !heard && !unique.insert(id) {
             return None;
         }
         let key: Vec<serde_json::Value> = serde_json::from_str(id).ok()?;
         let valid = match &key[..] {
             [node, port] => node.is_string() && port.is_string(),
+            [kind, group, mark] if kind == "handoff" => group.is_string() && mark.is_u64() && *length == 1,
             [kind, owner, name] => matches!(kind.as_str(), Some("listen" | "channel"))
                 && owner.is_string() && name.as_str().is_some_and(|name| name.starts_with("channel:")),
             [reader, input, node, port, source, via] => {
@@ -281,15 +325,23 @@ pub async fn receive(
             }
             _ => false,
         };
-        if *length == 0 || !valid || to.is_empty() {
+        if *length == 0
+            || !valid
+            || to.is_empty()
+            || origin.generation == 0
+            || origin.clear
+                && (heard || !matches!(&key[..], [kind, ..] if kind == "channel") || key.len() != 3)
+            || key.len() == 3 && key[1] != origin.owner
+        {
             return None;
         }
         left = left.checked_sub(*length)?;
     }
     let mut items = Vec::with_capacity(bill.items.len());
-    for (id, to, length) in std::mem::take(&mut bill.items) {
+    for (id, to, length, origin) in std::mem::take(&mut bill.items) {
         let data = Arc::new(take(stream, length).await?);
         items.push(Item {
+            origin,
             id,
             to,
             heard,
@@ -321,7 +373,7 @@ mod tests {
         let mut bytes = &long[..];
         assert!(block_on(greeting(&mut bytes)).is_none());
         assert_eq!(bytes.len(), long.len() - 4);
-        assert!(block_on(greeting(&mut &frame(json!("End"))[..])).is_none());
+        assert!(block_on(greeting(&mut &frame(json!("Ended"))[..])).is_none());
     }
 
     #[test]
@@ -342,14 +394,18 @@ mod tests {
     fn a_batch_must_fit_and_arrive_in_full() {
         let id = r#"["n","value"]"#;
         let other = r#"["n","second"]"#;
+        let stamp = Origin {
+            generation: 1,
+            ..Default::default()
+        };
         for tail in [
-            json!([other, [""], LARGEST]),
-            json!([other, [""], usize::MAX]),
-            json!(["x", [""], 1]),
-            json!([other, [""], 2]),
-            json!([id, [""], 1]),
+            json!([other, [""], LARGEST, stamp]),
+            json!([other, [""], usize::MAX, stamp]),
+            json!(["x", [""], 1, stamp]),
+            json!([other, [""], 2, stamp]),
+            json!([id, [""], 1, stamp]),
         ] {
-            let mut bytes = frame(json!({"run":1,"when":1,"items":[[id,[""],1],tail]}));
+            let mut bytes = frame(json!({"run":1,"when":1,"items":[[id,[""],1,stamp],tail]}));
             bytes.extend([1, 2]);
             assert!(block_on(receive(&mut &bytes[..], false)).is_none());
         }

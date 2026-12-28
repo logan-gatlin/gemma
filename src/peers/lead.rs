@@ -1,5 +1,6 @@
 use super::{
     book::{Assignment, Book, Claim, Machine},
+    cards::Lens,
     ferry::Ferry,
     find::{self, Found},
     goods::Goods,
@@ -20,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -157,6 +158,7 @@ struct Line {
     project: Mutex<String>,
     identity: String,
     port: Arc<Port>,
+    lens: Lens,
     far: Mutex<Far>,
     kept: AtomicBool,
 }
@@ -182,6 +184,7 @@ impl Line {
             project: Mutex::new(project.to_owned()),
             identity: Book::read().identity(project),
             port,
+            lens: Lens::default(),
             far: Mutex::new(far),
             kept: AtomicBool::new(false),
         })
@@ -195,6 +198,7 @@ impl Line {
     }
 
     fn end(&self) {
+        self.lens.hide();
         {
             let mut far = lock(&self.far);
             far.ends = true;
@@ -334,11 +338,31 @@ impl Line {
         let (sent, replies) = bounded(2);
         let closing = AtomicBool::new(false);
         let talks = async {
-            self.talk(ferry, &line.0, &mut says, &replies, &closing)
-                .await;
+            let release = async {
+                while !self.wanted().is_empty() && !self.port.releasing() {
+                    self.port.release.wait().await;
+                }
+                true
+            };
+            let exchange = async {
+                self.talk(ferry, &line.0, &mut says, &replies).await;
+                false
+            };
+            if future::or(release, exchange).await {
+                self.lens.hide();
+                closing.store(true, Ordering::Release);
+                let end = async {
+                    let mut stop = line.0.open_uni().await.ok()?;
+                    stop.set_priority(2).ok()?;
+                    stop.write_all(&[super::wire::STOP]).await.ok()?;
+                    stop.finish().ok()?;
+                    future::pending::<Option<()>>().await
+                };
+                within(PATIENCE, end).await;
+            }
             false
         };
-        let hears = self.hear(&mut hears, &sent, tell, &closing);
+        let hears = self.hear(ferry, &mut hears, &sent, tell, &closing);
         let echoes = async {
             echo(&line.0).await;
             false
@@ -356,9 +380,13 @@ impl Line {
                 self.changed(ferry).await;
             }
         };
+        let cards = async {
+            self.lens.watch(&line.0, || tell()).await;
+            future::pending().await
+        };
         let done = future::or(
             future::or(talks, hears),
-            future::or(changes, future::or(echoes, pumps)),
+            future::or(changes, future::or(echoes, future::or(pumps, cards))),
         )
         .await;
         match done {
@@ -373,17 +401,16 @@ impl Line {
         line: &Connection,
         says: &mut SendStream,
         replies: &Receiver<Word>,
-        closing: &AtomicBool,
     ) -> Option<()> {
+        let mut joined = super::direct::Joined::new(ferry, &self.port, self.key, line);
         let mut shown: Option<Delivery> = None;
+        let mut reopen = true;
         let mut beat = None;
         loop {
             let ticket = self.port.ticket();
             let groups = self.wanted();
             if groups.is_empty() || self.port.releasing() {
-                closing.store(true, Ordering::Release);
-                say(says, &Word::End).await?;
-                future::pending::<()>().await;
+                return future::pending().await;
             }
             let now = ferry.state().beat;
             let (next, queued) = {
@@ -414,7 +441,12 @@ impl Line {
                         }
                     }
                     self.owe();
+                    let replace = reopen
+                        || shown.as_ref().is_none_or(|last| {
+                            last.goods.list != next.list || last.goods.file != next.file
+                        });
                     let word = Word::Graph {
+                        owners: joined.prepare(&groups, replace),
                         beat: now,
                         title: title(&lock(&self.project)),
                         file: next.file.clone(),
@@ -430,8 +462,13 @@ impl Line {
                         next.send(line, &hash).await?;
                     }
                     match replies.recv().await.ok()? {
-                        Word::Applied => beat = Some(now),
+                        Word::Applied => {
+                            beat = Some(now);
+                            reopen = false;
+                            joined.applied(&groups, replace);
+                        }
                         Word::Failed(_) => {
+                            reopen = true;
                             if !queued {
                                 self.port.told.wait().await;
                             }
@@ -452,12 +489,16 @@ impl Line {
                     beat = Some(now);
                 }
             }
+            if let Some(word) = joined.introduce() {
+                say(says, &word).await?;
+            }
             self.port.told.wait().await;
         }
     }
 
     async fn hear(
         &self,
+        ferry: &Ferry,
         hears: &mut RecvStream,
         sent: &Sender<Word>,
         tell: &Tell,
@@ -481,7 +522,16 @@ impl Line {
                         return false;
                     }
                 }
-                Some(Word::Report(report)) => {
+                Some(Word::Report(mut report)) => {
+                    {
+                        let mut state = ferry.state();
+                        if state.traffic.get(&self.port.id) != Some(&report.traffic) {
+                            state
+                                .traffic
+                                .insert(self.port.id, std::mem::take(&mut report.traffic));
+                            state.notify();
+                        }
+                    }
                     {
                         let mut far = lock(&self.far);
                         far.lamp = match report.runs {
@@ -528,6 +578,9 @@ pub struct Encounter {
 
 #[derive(Default)]
 struct Yard {
+    retired: bool,
+    visible: BTreeSet<String>,
+    inside: BTreeSet<String>,
     file: Option<String>,
     machines: BTreeMap<Key, Machine>,
     given: BTreeMap<String, Assignment>,
@@ -544,6 +597,7 @@ struct Yard {
 struct Shared {
     ferry: Ferry,
     used: AtomicBool,
+    view: AtomicU64,
     yard: Mutex<Yard>,
     tell: Mutex<Option<Tell>>,
 }
@@ -580,6 +634,7 @@ impl Fleet {
         Self(Arc::new(Shared {
             ferry,
             used: AtomicBool::new(false),
+            view: AtomicU64::default(),
             yard: Mutex::default(),
             tell: Mutex::default(),
         }))
@@ -720,6 +775,7 @@ impl Fleet {
             line.end();
         }
         *yard = Yard::default();
+        self.0.view.fetch_add(1, Ordering::Release);
         self.0.used.store(false, Ordering::Release);
         self.0.ferry.assign(BTreeMap::new(), vec![]);
     }
@@ -917,15 +973,73 @@ impl Fleet {
         self.0.used.load(Ordering::Acquire)
     }
 
-    pub fn troubles(&self) -> BTreeMap<String, String> {
-        if !self.0.used.load(Ordering::Acquire) {
-            return BTreeMap::new();
+    pub fn view(&self) -> u64 {
+        self.0.view.load(Ordering::Acquire)
+    }
+
+    pub fn retire(&self) {
+        let mut yard = lock(&self.0.yard);
+        yard.retired = true;
+        yard.visible.clear();
+        yard.inside.clear();
+        self.0.view.fetch_add(1, Ordering::Release);
+        for line in yard.lines.values() {
+            line.lens.hide();
         }
+    }
+
+    pub fn see(&self, visible: &[String], inside: BTreeSet<String>) {
+        let mut yard = lock(&self.0.yard);
+        let shown = visible.iter().cloned().collect();
+        if !yard.retired && yard.visible == shown && yard.inside == inside {
+            return;
+        }
+        yard.retired = false;
+        self.0.view.fetch_add(1, Ordering::Release);
+        yard.visible = shown;
+        yard.inside = inside;
+        if visible.is_empty() && yard.inside.is_empty() {
+            for line in yard.lines.values() {
+                line.lens.hide();
+            }
+        }
+        if !yard.lines.is_empty() {
+            self.tell()();
+        }
+    }
+
+    pub fn look(
+        &self,
+        live: &mut gemma::LiveGraph,
+        view: u64,
+        ids: &[String],
+        inspect: Option<&gemma::Connection>,
+        picks: &[usize],
+    ) {
+        let mut cards = gemma::RemoteCards::default();
         let yard = lock(&self.0.yard);
-        let lines = yard.lines.values();
-        let on = lines.filter(|line| lock(&line.far).lamp == Lamp::On);
-        on.flat_map(|line| lock(&line.far).report.nodes.clone())
-            .collect()
+        if yard.retired || view != self.view() {
+            return;
+        }
+        for line in yard.lines.values() {
+            if lock(&line.far).ends || line.port.releasing() {
+                line.lens.hide();
+                continue;
+            }
+            let claim = line.port.wants();
+            let visible = ids
+                .iter()
+                .filter(|id| yard.visible.contains(*id) && claim.nodes.contains(*id))
+                .cloned()
+                .collect();
+            let wire = inspect
+                .filter(|wire| claim.nodes.contains(&wire.from.node))
+                .cloned();
+            let inside = yard.inside.intersection(&claim.nodes).cloned().collect();
+            line.lens
+                .look(live, visible, inside, wire, picks, &mut cards);
+        }
+        live.borrow_cards(cards);
     }
 
     pub fn seek(&self) {

@@ -2447,7 +2447,10 @@ async fn a_box_can_align_both_ports() {
             r#"
         export default {
           inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
-          display: (_, {x}) => gp.text(x).ports({ input: "x", output: "x" }),
+          display: (_, {x}) => {
+            const ends = { input: "x", output: "x", at: 0.25, add: true };
+            return gp.text(x).ports(ends);
+          },
           execute: () => ({ x: [1, 2] })
         }"#,
         )
@@ -2458,8 +2461,10 @@ async fn a_box_can_align_both_ports() {
     let frame = look(&mut live, &["n".into()], None);
     let display = &frame.displays["n"];
     let root = &display["card"]["root"];
-    assert_eq!(root["anchors"][0]["input"], "x");
-    assert_eq!(root["anchors"][0]["output"], "x");
+    assert_eq!(
+        root["anchors"],
+        json!([{"input":"x","output":"x","at":0.25}])
+    );
 }
 
 #[tokio::test]

@@ -1234,7 +1234,15 @@ impl Engine {
     }
 }
 
+#[derive(serde::Deserialize, Default)]
+pub struct Borders {
+    pub cables: Vec<(String, String, String)>,
+    pub listens: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+}
+
 pub struct Gift {
+    pub owner: String,
+    pub clear: bool,
     pub id: String,
     pub to: Vec<String>,
     pub heard: bool,
@@ -1340,7 +1348,7 @@ struct Advance {
     #[serde(default)]
     said: Vec<Said>,
     #[serde(default)]
-    gifts: Vec<(String, Vec<String>, bool)>,
+    gifts: Vec<(String, Vec<String>, bool, String, bool)>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1446,6 +1454,12 @@ impl LiveGraph {
         name: &str,
         event: &serde_json::Value,
     ) -> Result<Deed, Error> {
+        if !self.runs(id) {
+            self.engine
+                .runtime
+                .prepare_hand(name)
+                .map_err(Error::Execution)?;
+        }
         let offered = self.engine.runtime.offered(name);
         let facts = offered.map(|(_, facts)| facts);
         let request = json!(["uiAction", id, name, event, facts]);
@@ -1459,6 +1473,14 @@ impl LiveGraph {
         aim: &serde_json::Value,
         hand: Option<&str>,
     ) -> Result<Aimed, Error> {
+        if !self.runs(id)
+            && let Some(name) = hand
+        {
+            self.engine
+                .runtime
+                .prepare_hand(name)
+                .map_err(Error::Execution)?;
+        }
         let offered = hand.and_then(|hand| self.engine.runtime.offered(hand));
         let facts = offered.map(|(_, facts)| facts);
         let request = json!(["aim", id, key, aim, facts]);
@@ -1687,6 +1709,7 @@ impl LiveGraph {
             .runtime
             .part(share.away(graph))
             .map_err(Error::Runtime)?;
+        self.engine.runtime.borrow_cards(Default::default());
         self.share = share;
         self.idle_requests = None;
         Ok(true)
@@ -1711,11 +1734,26 @@ impl LiveGraph {
         renewed.map(drop).map_err(Error::Execution)
     }
 
-    pub fn arrive(&mut self, items: &[(&str, bool)], data: &[&[u8]]) -> Result<(), Error> {
+    pub fn withdraw(&mut self, owners: &std::collections::BTreeSet<String>) -> Result<(), Error> {
+        self.engine
+            .request(json!(["withdraw", owners]))
+            .map(drop)
+            .map_err(Error::Execution)
+    }
+
+    pub fn arrive(&mut self, items: &[impl serde::Serialize], data: &[&[u8]]) -> Result<(), Error> {
         let runtime = &mut self.engine.runtime;
         let arrived = runtime.request_with(&json!(["arrive", items]), data);
         self.idle_requests = None;
         arrived.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn borders(&mut self) -> Result<Borders, Error> {
+        decode(
+            self.engine
+                .request(json!(["borders"]))
+                .map_err(Error::Execution)?,
+        )
     }
 
     pub fn gifts(&mut self) -> Vec<Gift> {
@@ -1972,12 +2010,15 @@ impl LiveGraph {
         }
         let data = blocks.split_off(audio.len());
         let gifts = gifts.into_iter().zip(data);
-        self.gifts.extend(gifts.map(|((id, to, heard), data)| Gift {
-            id,
-            to,
-            heard,
-            data,
-        }));
+        self.gifts
+            .extend(gifts.map(|((id, to, heard, owner, clear), data)| Gift {
+                owner,
+                clear,
+                id,
+                to,
+                heard,
+                data,
+            }));
         self.inputs = inputs;
         self.retry.extend(retry);
         for (mut block, bytes) in audio.into_iter().zip(blocks) {
@@ -2076,6 +2117,36 @@ impl LiveGraph {
         self.results.clear();
         self.errors.clear();
         Ok(())
+    }
+
+    pub fn send_cards(
+        &mut self,
+        ids: &[String],
+        inside: &std::collections::BTreeSet<String>,
+        inspect: Option<&Connection>,
+        asks: crate::bun::Asks,
+        last: u64,
+    ) -> Option<crate::RemoteCards> {
+        if ids
+            .iter()
+            .chain(inside)
+            .any(|id| !self.runs(id) || !self.interfaces().contains_key(id))
+            || inspect.is_some_and(|wire| !self.runs(&wire.from.node))
+        {
+            return None;
+        }
+        self.engine
+            .runtime
+            .send_cards(ids, inside, inspect, asks, last)
+            .ok()
+    }
+
+    pub fn card_requests(&self) -> crate::bun::Asks {
+        self.asks.lock().unwrap().clone()
+    }
+
+    pub fn borrow_cards(&mut self, cards: crate::RemoteCards) {
+        self.engine.runtime.borrow_cards(cards);
     }
 
     pub fn pick(&mut self, items: Vec<usize>) {

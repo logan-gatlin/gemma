@@ -5,7 +5,7 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.16"
+version = "0.0.17"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -42,6 +42,7 @@ png = "0.18"
 pollster = "1"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-smol", "rustls-ring", "futures-io"] }
 quinn-proto = { version = "0.11.19", default-features = false }
+rayon = "1"
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }

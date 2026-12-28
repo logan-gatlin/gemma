@@ -1,5 +1,5 @@
 import { points, vector, type Numbers, type Picture, type Size, type Vector2, type Vector3 } from "@gemma/core";
-import { exporting } from "@gemma/core/internal.ts";
+import { exporting, soon } from "@gemma/core/internal.ts";
 import { missing, parts, type Net } from "./onnx-runtime.ts";
 import { follow, nothing, settled, visible, type State, type Steps } from "./tracked-follow.ts";
 import { fromRecord } from "./pass.ts";
@@ -37,5 +37,6 @@ export async function tracked<More>({ image, count }: Tracking, last: Followed<M
   const fresh = mark !== known?.mark || count !== known.count;
   if (!fresh && settled(known)) return { state: known, seen: visible(known, 0) };
   const at = performance.now() / 1000, all = follow(known ?? nothing, { view: () => view, fresh, now: at, most: max(0, floor(count)), thorough }, steps);
+  if (!settled(all)) soon();
   return { state: { ...all, width, height, mark, count }, seen: visible(all, at) };
 }

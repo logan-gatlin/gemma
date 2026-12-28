@@ -1,5 +1,6 @@
 use super::{
     cables::strung,
+    glimpse::Revisions,
     marks::{Pose, Sheet},
     print::Print,
     *,
@@ -11,7 +12,7 @@ use gpui::{App, ContentMask, Entity};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak},
 };
 
 const RATIO: f32 = 1.5;
@@ -29,11 +30,13 @@ pub struct Matter {
     cast: Cast,
     cards: Vec<(String, Bounds<Pixels>)>,
     best: Vec<usize>,
-    whole: bool,
 }
 
 pub struct Plan {
+    pub(super) group: bool,
+    pub(super) revisions: Revisions,
     mark: u64,
+    ready: OnceLock<bool>,
     matter: Mutex<Option<Matter>>,
 }
 
@@ -52,26 +55,38 @@ fn plans() -> MutexGuard<'static, Plans> {
 }
 
 impl Plans {
-    fn find(&self, mark: u64) -> Option<Arc<Plan>> {
-        self.known.get(&mark)?.upgrade()
+    fn reserve(&mut self, mark: u64, revisions: Revisions, group: bool) -> Arc<Plan> {
+        if let Some(plan) = self.known.get(&mark).and_then(Weak::upgrade) {
+            return plan;
+        }
+        let plan = Arc::new(Plan {
+            group,
+            revisions,
+            mark,
+            ready: OnceLock::new(),
+            matter: Mutex::new(None),
+        });
+        self.known.retain(|_, plan| plan.strong_count() > 0);
+        self.known.insert(mark, Arc::downgrade(&plan));
+        plan
     }
 }
 
 impl Plan {
-    pub fn of(mark: u64, matter: impl FnOnce() -> Option<Matter>) -> Option<Arc<Self>> {
-        let known = plans().find(mark);
-        if known.is_some() {
-            return known;
-        }
-        let matter = Mutex::new(Some(matter()?));
-        let mut plans = plans();
-        plans.find(mark).or_else(|| {
-            let plan = Arc::new(Self { mark, matter });
-            plans.known.retain(|_, plan| plan.strong_count() > 0);
-            plans.known.insert(mark, Arc::downgrade(&plan));
-            plans.asked.push_back(Arc::downgrade(&plan));
-            Some(plan)
-        })
+    pub fn of(
+        mark: u64,
+        revisions: Revisions,
+        group: bool,
+        matter: impl FnOnce() -> Option<Matter>,
+    ) -> Option<Arc<Self>> {
+        let plan = plans().reserve(mark, revisions, group);
+        let ready = plan.ready.get_or_init(|| {
+            let Some(matter) = matter() else { return false };
+            *plan.matter.lock().unwrap() = Some(matter);
+            plans().asked.push_back(Arc::downgrade(&plan));
+            true
+        });
+        ready.then_some(plan)
     }
 }
 
@@ -80,7 +95,7 @@ fn area(bounds: Bounds<Pixels>) -> f32 {
 }
 
 impl Matter {
-    pub fn of(workspace: Workspace, kinds: Kinds, faces: &Faces, whole: bool) -> Option<Self> {
+    pub fn of(workspace: Workspace, kinds: Kinds, faces: &Faces) -> Option<Self> {
         let cast = Cast::sketch(workspace, kinds)?;
         let snapshot = cast.snapshot();
         let mut level = cast.level(None);
@@ -103,12 +118,7 @@ impl Matter {
         let mut best: Vec<_> = (0..cards.len()).filter(|at| behind[*at] == most).collect();
         best.sort_by(|a, b| area(cards[*b].1).total_cmp(&area(cards[*a].1)));
         best.truncate(MOST);
-        Some(Self {
-            cast,
-            cards,
-            best,
-            whole,
-        })
+        Some(Self { cast, cards, best })
     }
 }
 
@@ -130,6 +140,7 @@ struct Place {
 struct Making {
     plan: Weak<Plan>,
     mark: u64,
+    whole: bool,
     matter: Matter,
     weighed: HashSet<usize>,
     unweighed: Vec<usize>,
@@ -162,7 +173,7 @@ thread_local! {
 pub(super) fn drawn(plan: &Plan) -> Option<(Rc<Sketch>, Instant)> {
     SKETCHES.with_borrow(|all| {
         let drawn = all.drawn.get(&plan.mark)?;
-        Some((drawn.sketch.clone(), drawn.since))
+        std::ptr::eq(drawn.plan.as_ptr(), plan).then(|| (drawn.sketch.clone(), drawn.since))
     })
 }
 
@@ -227,6 +238,7 @@ impl Making {
             return Some(Self {
                 plan,
                 mark: own.mark,
+                whole: own.group,
                 weighed: HashSet::new(),
                 unweighed: matter.best.clone(),
                 near: None,
@@ -276,7 +288,7 @@ impl Making {
         let cards = self.matter.cards.iter().map(|(_, bounds)| *bounds);
         let main = self.matter.cards[self.main].1;
         let all = cards.reduce(|a, b| a.union(&b)).unwrap_or(main);
-        framed(main, all, if self.matter.whole { 0. } else { LEGIBLE })
+        framed(main, all, if self.whole { 0. } else { LEGIBLE })
     }
 
     fn choose(&mut self) {
@@ -284,7 +296,7 @@ impl Making {
         let larger = |a: &&usize, b: &&usize| area(cards[**a].1).total_cmp(&area(cards[**b].1));
         self.main = best.iter().max_by(larger).copied().unwrap_or(0);
         let room = around(self.frame());
-        let most = if self.matter.whole { CABLES } else { MOST };
+        let most = if self.whole { CABLES } else { MOST };
         let few = cards.len() <= most;
         let near = (0..cards.len()).filter(|card| few || cards[*card].1.intersects(&room));
         let mut near: Vec<_> = near.collect();

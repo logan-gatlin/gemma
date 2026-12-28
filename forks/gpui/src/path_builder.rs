@@ -460,9 +460,27 @@ impl Path {
     }
 
     pub fn cut(&self, scale: f32) -> CutPath {
-        CutPath {
-            tiles: Rc::new(self.bin(scale)),
+        self.prepare(scale).into()
+    }
+
+    pub fn prepare(&self, scale: f32) -> PreparedPath {
+        PreparedPath {
+            tiles: self.bin(scale),
             even_odd: self.even_odd,
+        }
+    }
+}
+
+pub struct PreparedPath {
+    tiles: PathTiles,
+    even_odd: bool,
+}
+
+impl From<PreparedPath> for CutPath {
+    fn from(prepared: PreparedPath) -> Self {
+        Self {
+            tiles: Rc::new(prepared.tiles),
+            even_odd: prepared.even_odd,
         }
     }
 }

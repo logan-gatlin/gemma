@@ -1,5 +1,7 @@
+mod remote;
 use super::{Bun, Disabled, Interrupt, Plan, Response, Scripts, Session};
 use crate::{Connection, Endpoint};
+pub use remote::RemoteCards;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 use std::{
@@ -15,6 +17,7 @@ use std::{
 };
 
 struct Row {
+    remote: bool,
     values: Box<RawValue>,
     media: Vec<Arc<Medium>>,
     plain: bool,
@@ -73,6 +76,8 @@ struct Watching {
 
 #[derive(Default)]
 pub(super) struct Samples {
+    checks: Option<std::collections::BTreeSet<String>>,
+    remote: Option<Box<RemoteCards>>,
     watching: Option<Watching>,
     rows: Rows,
     flowing: Arc<HashSet<Endpoint>>,
@@ -84,12 +89,14 @@ pub(super) struct Samples {
 
 #[derive(Default)]
 struct Actions {
+    remote: HashMap<u64, (String, Arc<Row>)>,
     screens: HashMap<u64, (Vec<Weak<RawValue>>, Value)>,
     released: Vec<u64>,
 }
 
 #[derive(Default)]
 struct Offered {
+    remote: bool,
     first: u64,
     count: u64,
     actions: Arc<Mutex<Actions>>,
@@ -161,6 +168,7 @@ impl Samples {
                 .filter_map(|number| known.get(&number).cloned())
                 .collect();
             let row = Row {
+                remote: false,
                 values,
                 media,
                 plain,
@@ -239,6 +247,7 @@ impl Bun {
         let starts = self.starts;
         self.request(&json!(["draw", now, self.picks, whole, asks, again]))?;
         let mut offered = Offered {
+            remote: self.samples.remote.is_some(),
             first: self.samples.next + 1,
             count: 0,
             actions: self.samples.actions.clone(),
@@ -254,10 +263,14 @@ impl Bun {
                 }
                 !displays.is_empty()
             });
+            for key in &released {
+                actions.remote.remove(key);
+            }
             released
         };
         let channels = std::mem::take(&mut self.channels);
         let response = self.request(&json!(["snapshot", {
+            "checks":self.samples.checks,
             "channels": channels,
             "first": offered.first, "released": released,
             "visible": (!repeat).then_some(visible), "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
@@ -283,9 +296,33 @@ impl Bun {
         let ids = selected.as_deref().unwrap_or(visible);
         offered.count = now.as_ref().map_or(ids.len(), Vec::len) as u64;
         self.samples.accept(&mut report, blocks);
+        let remote = self.samples.remote.as_deref();
+        let mut flowing = self.samples.flowing.clone();
+        if let Some(remote) = remote {
+            report.errors.retain(|id, _| !remote.rows.contains_key(id));
+            report.errors.extend(remote.errors.clone());
+            if let Some((wire, sample)) = &remote.sample
+                && Some(wire) == inspect
+            {
+                report.sample = Some(sample.clone());
+            }
+            if !layout {
+                let flowing = Arc::make_mut(&mut flowing);
+                flowing.retain(|end| !remote.rows.contains_key(&end.node));
+                flowing.extend(remote.flowing.iter().cloned());
+            }
+        }
         let rows = ids
             .iter()
-            .map(|id| Some((id.clone(), self.samples.rows.get(id)?.clone())))
+            .map(|id| {
+                Some((
+                    id.clone(),
+                    remote
+                        .and_then(|r| r.rows.get(id))
+                        .or_else(|| self.samples.rows.get(id))?
+                        .clone(),
+                ))
+            })
             .collect::<Option<_>>()
             .ok_or("Incomplete display snapshot")?;
         self.samples.lost = parent.is_none() && crowded(&self.samples.rows, visible.iter());
@@ -311,11 +348,7 @@ impl Bun {
             resets: self.resets,
             setup: self.setup.clone(),
             plan: self.plan.as_ref().ok_or("No live plan")?.1.clone(),
-            flowing: if layout {
-                Arc::default()
-            } else {
-                self.samples.flowing.clone()
-            },
+            flowing: if layout { Arc::default() } else { flowing },
             later,
             rows,
             offered,
@@ -1028,6 +1061,12 @@ impl Easel {
                             "opened": look.popup.get("key").filter(|_| look.popup["node"] == id),
                             "asked": look.faces.get(&id),
                         });
+                        if snapshot.offered.remote
+                            && let Some((_, row)) =
+                                share.iter().find(|(node, row)| node == &id && row.remote)
+                        {
+                            actions.remote.insert(key, (id.clone(), row.clone()));
+                        }
                         let screen = actions.screens.entry(key).or_default();
                         screen.0.push(Arc::downgrade(display));
                         screen.1 = facts;

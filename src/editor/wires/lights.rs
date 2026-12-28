@@ -1,5 +1,6 @@
 use super::*;
 use lyon_geom::{Box2D, Vector};
+use rayon::prelude::*;
 
 const BATCH: usize = 8;
 const ERROR: f32 = 0.02;
@@ -18,7 +19,7 @@ pub(in crate::editor) struct Trace {
     whole: Box2D<f32>,
     shade: f32,
     gaps: Spans,
-    points: Rc<[(f32, Pos)]>,
+    points: Arc<[(f32, Pos)]>,
 }
 
 impl Trace {
@@ -118,7 +119,10 @@ impl Trace {
     }
 
     pub fn trail(&self, covers: &[Cover]) -> Trail {
-        let hidden = covers.iter().flat_map(|cover| &*cover.hidden);
+        let hidden = covers
+            .iter()
+            .filter_map(|cover| cover.hidden.as_deref())
+            .flatten();
         let mut hidden: Vec<_> = self.gaps.iter().chain(hidden).copied().collect();
         hidden.sort_by(|a, b| a.0.total_cmp(&b.0));
         let length = self.points.last().map_or(0., |last| last.0);
@@ -138,7 +142,7 @@ impl Trace {
 }
 
 pub(super) struct Trail {
-    points: Rc<[(f32, Pos)]>,
+    points: Arc<[(f32, Pos)]>,
     pub shown: Spans,
 }
 
@@ -158,18 +162,18 @@ impl Trail {
 }
 
 pub(super) struct Cover {
-    trace: Rc<Trace>,
+    trace: Arc<Trace>,
     by: Pos,
-    hidden: Rc<Spans>,
+    hidden: Option<Arc<Spans>>,
 }
 
 struct Lit {
     covers: Vec<Cover>,
-    trail: Rc<Trail>,
+    trail: Arc<Trail>,
 }
 
 struct Known {
-    trace: Rc<Trace>,
+    trace: Arc<Trace>,
     start: Pos,
     lit: Option<Lit>,
 }
@@ -177,7 +181,6 @@ struct Known {
 #[derive(Default)]
 pub(in crate::editor) struct Lights {
     known: Vec<Known>,
-    clear: Rc<Spans>,
 }
 
 impl Lights {
@@ -192,51 +195,68 @@ impl Lights {
         let known = self.known.len() == courses.len();
         let mut pairs = self.known.iter().zip(courses.clone());
         let same = |(old, (course, lit)): (&Known, (&Course, bool))| {
-            Rc::ptr_eq(&old.trace, course.trace())
+            Arc::ptr_eq(&old.trace, course.trace())
                 && old.start == course.start
                 && old.lit.is_some() == lit
         };
         if known && pairs.all(same) {
             return;
         }
-        let old = std::mem::take(&mut self.known).into_iter();
-        let old = old.filter_map(|old| Some((Rc::as_ptr(&old.trace), (old.trace, old.lit?))));
-        let mut old: HashMap<_, _> = old.collect();
-        let places = courses.map(|(course, lit)| {
-            let start = lyon_geom::Point::from(course.start).to_vector();
-            (course, lit, course.trace().whole.translate(start))
-        });
-        let places: Vec<_> = places.collect();
-        for (above, (course, lit, own)) in (1..).zip(&places) {
-            let trace = course.trace();
+        let old = std::mem::take(&mut self.known);
+        let old: HashMap<_, _> = old
+            .iter()
+            .filter_map(|known| Some((Arc::as_ptr(&known.trace) as usize, known.lit.as_ref()?)))
+            .collect();
+        let places: Vec<_> = courses
+            .map(|(course, lit)| {
+                let start = lyon_geom::Point::from(course.start).to_vector();
+                let trace = course.trace();
+                let area = trace.whole.translate(start);
+                (trace, course.start, lit, area)
+            })
+            .collect();
+        let covers = |i: usize| {
+            let own = places[i].3;
+            places[i + 1..].iter().filter(move |(cover, _, _, area)| {
+                area.inflate(cover.shade, cover.shade).intersects(&own)
+            })
+        };
+        let light = |i: usize| {
+            let (trace, start, lit, _) = places[i];
             let lit = lit.then(|| {
-                let old = old.remove(&Rc::as_ptr(trace)).map(|(_, lit)| lit);
-                let over = places[above..].iter().filter(|(cover, _, area)| {
-                    let shade = cover.trace().shade;
-                    area.inflate(shade, shade).intersects(own)
-                });
-                let over =
-                    over.map(|(cover, ..)| (cover.trace(), near(cover.start - course.start)));
-                self.lit(trace, over, old)
+                let previous = old.get(&(Arc::as_ptr(trace) as usize)).copied();
+                let over = covers(i).map(|(cover, at, ..)| (*cover, near(*at - start)));
+                Self::lit(trace, over, previous)
             });
-            self.known.push(Known {
+            Known {
                 trace: trace.clone(),
-                start: course.start,
+                start,
                 lit,
-            });
-        }
+            }
+        };
+        let all = 0..places.len();
+        let lit = all.clone().filter(|&i| places[i].2);
+        let possible = lit.clone().map(|i| places.len() - i - 1).sum::<usize>();
+        let dense = possible >= 1024 && lit.flat_map(covers).nth(1023).is_some();
+        self.known = if !dense {
+            all.map(light).collect()
+        } else {
+            all.into_par_iter()
+                .with_min_len(places.len() / 8)
+                .map(light)
+                .collect()
+        };
     }
 
     fn lit<'a>(
-        &self,
         trace: &Trace,
-        over: impl Iterator<Item = (&'a Rc<Trace>, Pos)>,
-        old: Option<Lit>,
+        over: impl Iterator<Item = (&'a Arc<Trace>, Pos)>,
+        old: Option<&Lit>,
     ) -> Lit {
-        let mut rest = old.as_ref().map_or(&[][..], |old| &old.covers);
+        let mut rest = old.map_or(&[][..], |old| &old.covers);
         let mut index = None;
         let covers = over.map(|(cover, by)| {
-            let same = |old: &Cover| Rc::ptr_eq(&old.trace, cover);
+            let same = |old: &Cover| Arc::ptr_eq(&old.trace, cover);
             let previous =
                 if let Some((first, tail)) = rest.split_first().filter(|(first, _)| same(first)) {
                     rest = tail;
@@ -246,19 +266,16 @@ impl Lights {
                 } else {
                     let index = index.get_or_insert_with(|| {
                         rest.iter()
-                            .map(|old| (Rc::as_ptr(&old.trace), old))
+                            .map(|old| (Arc::as_ptr(&old.trace), old))
                             .collect::<HashMap<_, _>>()
                     });
-                    index.get(&Rc::as_ptr(cover)).copied()
+                    index.get(&Arc::as_ptr(cover)).copied()
                 };
             let hidden = if let Some(old) = previous.filter(|old| old.by == by) {
                 old.hidden.clone()
             } else {
                 let hidden = trace.hidden(cover, lyon_geom::Point::from(by).to_vector());
-                match hidden.is_empty() {
-                    true => self.clear.clone(),
-                    false => Rc::new(hidden),
-                }
+                (!hidden.is_empty()).then(|| Arc::new(hidden))
             };
             Cover {
                 trace: cover.clone(),
@@ -267,19 +284,18 @@ impl Lights {
             }
         });
         let covers: Vec<_> = covers.collect();
-        let parts = |covers: &[Cover]| {
-            let hidden = covers.iter().map(|cover| Rc::as_ptr(&cover.hidden));
-            hidden
-                .filter(|part| *part != Rc::as_ptr(&self.clear))
-                .collect::<Vec<_>>()
-        };
-        let trail = old.filter(|old| parts(&old.covers) == parts(&covers));
-        let trail = trail.map_or_else(|| Rc::new(trace.trail(&covers)), |old| old.trail);
+        fn parts(covers: &[Cover]) -> impl Iterator<Item = *const Spans> {
+            covers
+                .iter()
+                .filter_map(|cover| cover.hidden.as_ref().map(Arc::as_ptr))
+        }
+        let trail = old.filter(|old| parts(&old.covers).eq(parts(&covers)));
+        let trail = trail.map_or_else(|| Arc::new(trace.trail(&covers)), |old| old.trail.clone());
         Lit { covers, trail }
     }
 
     #[cfg(test)]
-    pub(super) fn trail(&self, wire: usize) -> Rc<Trail> {
+    pub(super) fn trail(&self, wire: usize) -> Arc<Trail> {
         self.known[wire].lit.as_ref().unwrap().trail.clone()
     }
 
@@ -297,7 +313,7 @@ impl Lights {
 
 pub(in crate::editor) struct Light {
     flow: Flow,
-    trail: Rc<Trail>,
+    trail: Arc<Trail>,
     corner: Pos,
     scale: f32,
     width: f32,
@@ -333,6 +349,7 @@ impl Light {
         });
         let lights: Vec<_> = lights.filter(|(_, tint)| tint.a > 0.).collect();
         let mut walk = trail.walk();
+        let mut spans = trail.shown.as_slice();
         for turn in -1.. {
             let middle = self.flow.phase + turn as f32 * Flow::PERIOD;
             if middle - Flow::TAIL > *end {
@@ -341,9 +358,13 @@ impl Light {
             for (place, tint) in &lights {
                 let place = middle + place;
                 let (from, to) = (place - reach, place + reach);
-                let shown = trail.shown.iter().skip_while(|part| part.1 <= from);
-                let mut shown = shown.take_while(|part| part.0 < to).peekable();
-                if shown.peek().is_none() {
+                while spans.first().is_some_and(|part| part.1 <= from) {
+                    spans = &spans[1..];
+                }
+                let Some(first) = spans.first() else {
+                    return;
+                };
+                if first.0 >= to {
                     continue;
                 }
                 let [before, at, after] = [-0.5, 0., 0.5].map(|by| walk(place + by * reach));
@@ -362,7 +383,7 @@ impl Light {
                         f32::from(at.y) - y * along * length * 0.5 - x * across * width * 0.5,
                     ],
                 };
-                for (start, end) in shown {
+                for (start, end) in spans.iter().take_while(|part| part.0 < to) {
                     let [start, end] = [start, end]
                         .map(|at| ((at - from) / grain).round().clamp(1., length - 1.) as i32);
                     if start < end {

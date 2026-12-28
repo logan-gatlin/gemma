@@ -37,6 +37,7 @@ export default (api: Surroundings) => {
   let joining: number | undefined;
   const arrived = new Map<string, unknown>();
   const listeners = new Map<string, Set<string>>();
+  const subscriptions = new Map<string, string[]>();
   const channels = new Map<string, Map<string, Broadcast>>();
   const here = () => groups.values().filter(({ id }) => !away.has(id));
 
@@ -64,7 +65,12 @@ export default (api: Surroundings) => {
       group(step.entry.owner ?? "").plan.set(id, step);
       for (const [input, wire] of step.wires) {
         let previous: Crossing["previous"];
-        wire.via?.forEach(([owner, late], i, via) => {
+        let path = wire.via;
+        if (away.size && path?.length === 2 && !path[0][0] && !path[0][1]) {
+          const from = plan.get(wire.node)?.entry.owner, to = path[1][0];
+          if (from && to && from !== to) path = path.slice(1);
+        }
+        path?.forEach(([owner, late], i, via) => {
           const source = previous?.owner ?? plan.get(wire.node)?.entry.owner ?? "";
           const key = JSON.stringify([id, input, wire.node, wire.port, source, via.slice(0, i + 1)]);
           const crossing = { wire, key, previous, id: previous?.key ?? JSON.stringify([wire.node, wire.port]), from: source, to: owner, reader: id, stream: streams.get(key) ?? new Stream(), last: i === via.length - 1, late };
@@ -76,18 +82,19 @@ export default (api: Surroundings) => {
     }
     for (const { id, tick } of old.values()) if (tick && !groups.get(id)?.tick) api.radio().finish(id);
     wanted.clear();
+    subscriptions.clear();
     const sends = new Set<string>();
-    for (const owner of listeners.keys()) if (reset || !away.has(owner)) {
+    for (const owner of listeners.keys()) if (reset || !remote(owner)) {
       listeners.delete(owner);
       ferry.forget(listen(owner));
     }
     for (const [owner, names] of channels) {
-      const remote = before.has(owner) || before.has("") && !old.has(owner);
-      const stays = remote ? away.has(owner) || away.has("") && !groups.has(owner) : groups.has(owner) && !away.has(owner);
+      const wasRemote = before.has(owner) || before.has("") && !old.has(owner);
+      const stays = wasRemote ? remote(owner) : groups.has(owner) && !away.has(owner);
       for (const [name, packet] of names) {
-        if (!reset && stays && (!remote || away.has("") || plan.get(packet.node)?.entry.owner === owner)) continue;
-        if (remote) api.radio().receive(owner, name, null, true, false);
-        if (!reset && away.size) {
+        if (!reset && stays && (!wasRemote || away.has("") || plan.get(packet.node)?.entry.owner === owner)) continue;
+        if (wasRemote) api.radio().receive(owner, name, null, true, false);
+        if (!reset && away.size && (!wasRemote || !away.has(""))) {
           transmit(owner, name, null);
           sends.add(channel(owner, name));
         }
@@ -128,21 +135,40 @@ export default (api: Surroundings) => {
   const channel = (owner: string, name: string) => JSON.stringify(["channel", owner, name]);
   const listen = (owner: string) => JSON.stringify(["listen", owner, "channel:"]);
   const editor = new Set([""]);
+  const remote = (owner: string) => away.has(owner) || away.has("") && !groups.has(owner);
 
-  function transmit(owner: string, name: string, packet: Broadcast | null, sound = false, current = true) {
-    const to = away.has("") ? editor : new Set(listeners.keys().filter(id => {
+  function listening() {
+    const names = new Set(here().flatMap(({ plan }) => api.subscriptions(plan)));
+    return (name: string) => names.has(name) || names.has("channel:");
+  }
+
+  function transmit(owner: string, name: string, packet: Broadcast | null, sound = false) {
+    const to = new Set(listeners.keys().filter(id => {
       const names = listeners.get(id)!;
       return id !== owner && (names.has(name) || names.has("channel:"));
     }));
     const id = channel(owner, name);
-    if (to.size) ferry.give(id, packet, to, sound, current);
+    if (to.size) ferry.give(id, packet, to, sound, owner);
     else ferry.unsend(id);
   }
 
   function broadcast(group: Group, offered?: ReadonlyMap<string, Set<string>>) {
     if (!away.size) return;
     const { id, plan, clock } = group;
-    if (away.has("")) ferry.give(listen(id), api.subscriptions(plan), editor, false);
+    const reads = api.subscriptions(plan);
+    if (!sameValue(reads, subscriptions.get(id))) {
+      subscriptions.set(id, reads);
+      const wants = listening();
+      for (const [from, names] of channels) if (remote(from)) {
+        for (const name of names.keys()) if (!wants(name)) {
+          api.radio().receive(from, name, null, true, false);
+          ferry.forget(channel(from, name));
+          names.delete(name);
+        }
+        if (!names.size) channels.delete(from);
+      }
+    }
+    ferry.give(listen(id), reads, editor, false, id);
     const sent = api.radio().broadcasts(id, offered), next = new Map<string, Broadcast>();
     for (const [name, { packet, offered }] of sent) {
       next.set(name, packet);
@@ -153,13 +179,29 @@ export default (api: Surroundings) => {
     channels.set(id, next);
   }
 
-  function arrive(items: readonly (readonly [id: string, heard: boolean])[], data: readonly Uint8Array[]) {
+  function withdraw(owners: readonly string[]) {
+    for (const owner of owners) {
+      listeners.delete(owner);
+      ferry.forget(listen(owner));
+      for (const name of channels.get(owner)?.keys() ?? []) {
+        api.radio().receive(owner, name, null, true, false);
+        ferry.forget(channel(owner, name));
+      }
+      channels.delete(owner);
+    }
+  }
+
+  function arrive(items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], data: readonly Uint8Array[]) {
     let deliveries;
+    let wants: ReturnType<typeof listening> | undefined;
     try {
-      deliveries = items.map(([id, heard], i) => {
+      deliveries = items.map(([id, heard, generation, order], i) => {
         const key = wanted.has(id) ? undefined : JSON.parse(id) as string[];
         if (key && (key.length !== 3 || !away.size)) return;
-        return { id, key, heard, ...ferry.opened(data[i]) };
+        const delivery = ferry.opened(data[i]);
+        if (generation !== undefined && order !== undefined) Object.assign(delivery, { session: generation, order });
+        if (key?.[0] === "channel" && delivery.value !== null && !(wants ??= listening())(key[2])) return;
+        return { id, key, heard, ...delivery };
       });
     } catch {
       return;
@@ -171,21 +213,24 @@ export default (api: Surroundings) => {
       if (!current && !sound) continue;
       if (key) {
         const [kind, owner, name] = key;
-        if (kind === "listen" && current && !away.has("") && away.has(owner) && Array.isArray(value)) {
+        if (kind === "listen" && current && remote(owner) && Array.isArray(value)) {
           listeners.set(owner, new Set(value));
-          for (const [from, names] of channels) for (const [name, packet] of names) transmit(from, name, packet);
+          for (const [from, names] of channels) if (!remote(from)) for (const [name, packet] of names) transmit(from, name, packet);
         }
-        if (kind !== "channel" || !(away.has(owner) || away.has("") && !groups.has(owner))) continue;
+        if (kind !== "channel" || !remote(owner)) continue;
         const packet = value as Broadcast | null;
         if (packet && !away.has("") && live().plan.get(packet.node)?.entry.owner !== owner) continue;
         api.radio().receive(owner, name, packet, current, sound);
         if (current) {
           const names = channels.get(owner) ?? new Map<string, Broadcast>();
           if (packet) names.set(name, packet);
-          else names.delete(name);
-          channels.set(owner, names);
+          else {
+            names.delete(name);
+            ferry.forget(id);
+          }
+          if (names.size) channels.set(owner, names);
+          else channels.delete(owner);
         }
-        if (!away.has("")) transmit(owner, name, packet, sound, current);
         continue;
       }
       if (sound) for (const { imports } of here()) for (const crossing of imports) if (crossing.id === id && away.has(crossing.from)) crossing.stream.take(value);
@@ -211,8 +256,8 @@ export default (api: Surroundings) => {
       }
     }
     for (const [id, { value, offered, to }] of loads) {
-      if (!heard(value)) ferry.give(id, value, to, false);
-      else if (offered && (clock?.delta || !plainSound(value))) ferry.give(id, value, to, true);
+      if (!heard(value)) ferry.give(id, value, to, false, group.id);
+      else if (offered && (clock?.delta || !plainSound(value))) ferry.give(id, value, to, true, group.id);
     }
   }
 
@@ -340,7 +385,7 @@ export default (api: Surroundings) => {
 
   return {
     clock: (owner = "") => !away.has(owner) && groups.get(owner)?.clock || live().state.clock,
-    moments: () => groups.size ? Object.fromEntries(groups.values().map(({ id, clock }) => [id, clock])) : undefined,
+    moments: () => groups.size ? Object.fromEntries(here().map(({ id, clock }) => [id, clock])) : undefined,
     join(time: number) {
       joining = time;
       if (!time) return;
@@ -348,7 +393,12 @@ export default (api: Surroundings) => {
       const prior = clocks.fixed(tick, hz, undefined, undefined, time - 1 / hz);
       state.clock = { ...prior, ms: time * 1000, elapsed: { tick, time, from: time, steps: 0, lead: 0 } };
     },
-    install, play, arrive, enabled: () => marked, away: (owner = "") => away.has(owner), parted: () => away.size > 0,
+    borders() {
+      const cables = groups.values().flatMap(group => group.imports.map(({ id, from, to }) => [id, from, to])).toArray();
+      const listens = Object.fromEntries(here().map(group => [group.id, api.subscriptions(group.plan)]));
+      return { cables, listens };
+    },
+    install, play, arrive, withdraw, enabled: () => marked, away: (owner = "") => away.has(owner), parted: () => away.size > 0,
     renew() {
       ferry.renew();
       share();

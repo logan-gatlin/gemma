@@ -94,6 +94,26 @@ impl Grade {
     }
 }
 
+fn mentions(output: &str, input: &str) -> bool {
+    let mut parts = input.split_whitespace();
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let mut words = output.split_whitespace();
+    while let Some(word) = words.next() {
+        if word.eq_ignore_ascii_case(first) {
+            let mut rest = words.clone();
+            if parts.clone().all(|part| {
+                rest.next()
+                    .is_some_and(|next| part.eq_ignore_ascii_case(next))
+            }) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn members(shape: &Shape) -> Vec<&Shape> {
     match shape {
         Shape::Union { union } => union.iter().flat_map(members).collect(),
@@ -435,7 +455,7 @@ impl Want {
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
         let ((grade, row, _), port) = *self.seats(spec).first()?;
         let bare = members(&self.shape).into_iter().all(is_bare);
-        let namesake = self.is_namesake(spec, port, row);
+        let namesake = self.is_namesake(&spec.name(!self.input, port), row);
         let grade = match grade {
             Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
             _ => grade,
@@ -612,14 +632,13 @@ impl Want {
         shape.is_some_and(|shape| seats(shape, &self.shape))
     }
 
-    fn is_namesake(&self, spec: &Interface, port: &str, row: usize) -> bool {
+    fn is_namesake(&self, other: &str, row: usize) -> bool {
         let Some(name) = &self.name else {
             return false;
         };
-        let other = &spec.name(!self.input, port);
         let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
         if let Some(own) = members(&self.shape).into_iter().find(|shape| media(shape)) {
-            let [name, other] = [name, other].map(|name| name.trim_end_matches(" map"));
+            let [name, other] = [name.as_str(), other].map(|name| name.trim_end_matches(" map"));
             return same(name, other) && !kind(own).starts_with(&name.to_lowercase());
         }
         row == 0
@@ -700,7 +719,8 @@ impl Want {
                     None => role != Role::Optional || !self.is_media(),
                 };
                 let subject = needy.is_none() && row == 0;
-                let namesake = self.is_namesake(spec, name, row);
+                let other = spec.name(!self.input, name);
+                let namesake = self.is_namesake(&other, row);
                 let side = side && !(namesake || subject && matches!(fit, Fit::Each));
                 let breadth = members(shape).len();
                 let fit = match exit {
@@ -712,10 +732,13 @@ impl Want {
                 let grade = Grade::new(fit, side);
                 let first = made || namesake && grade.sure();
                 let away = [!first, !(grade.sure() || grade == Grade::Form)];
-                Some((away, ((grade, row, breadth), name.as_str())))
+                let named =
+                    !self.input && self.name.as_ref().is_some_and(|own| mentions(own, &other));
+                let order = (away, grade, !named, row, breadth);
+                Some((order, ((grade, row, breadth), name.as_str())))
             })
             .collect();
-        seats.sort_by_key(|(away, (seat, _))| (*away, *seat));
+        seats.sort_by_key(|(order, _)| *order);
         seats.into_iter().map(|(_, seat)| seat).collect()
     }
 }
@@ -936,9 +959,13 @@ mod tests {
         }
 
         let picture = json!({"type": "texture"});
-        let inputs = json!({ "image": picture, "mask": picture });
+        let inputs = json!({ "image": picture, "mask": picture, "map": picture });
         let node = self::node(inputs, json!({}), json!({}));
-        for (name, port) in [("Image", "image"), ("Mask map", "mask")] {
+        for (name, port) in [
+            ("Image", "image"),
+            ("Mask map", "mask"),
+            ("Motion map", "map"),
+        ] {
             let name = Some(name.into());
             let want = want(picture.clone(), false);
             let seats = Want { name, ..want }.seats(&node);
@@ -949,11 +976,15 @@ mod tests {
     #[test]
     fn a_cable_leaves_the_cables_of_a_ready_made_set_alone() {
         let picture = json!({"type": "texture"});
-        let first = node(
+        let mut first = node(
             json!({ "image": picture }),
             json!({}),
             json!({ "whole": picture }),
         );
+        first
+            .labels
+            .outputs
+            .insert("whole".into(), "Whole frame".into());
         let last = node(
             json!({ "image": picture }),
             json!({}),
@@ -969,6 +1000,11 @@ mod tests {
         let whole = Whole::of(&graph, &specs.into(), "last", &["first"]);
         let best = |input| whole.places(&want(picture.clone(), input))[0].node.as_str();
         assert_eq!([best(false), best(true)], ["first", "last"]);
+        let frame = Want {
+            name: Some("Frame".into()),
+            ..want(picture, true)
+        };
+        assert_eq!(whole.places(&frame)[0].node, "last");
     }
 
     #[test]

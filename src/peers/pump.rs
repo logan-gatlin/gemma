@@ -1,7 +1,7 @@
 use super::{
     book::Claim,
     ferry::Ferry,
-    wire::{Bill, COUNT, GOOD, HEARD, Item, LARGEST, SOUNDS, VALUES, receive, send},
+    wire::{Bill, COUNT, GOOD, HEARD, Item, LARGEST, SOUNDS, STOP, VALUES, receive, send},
 };
 use futures::{TryStreamExt as _, stream};
 use quinn::{Connection, RecvStream};
@@ -10,7 +10,7 @@ use smol::{
     future,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -44,8 +44,46 @@ struct Out {
     open: bool,
     run: u64,
     values: BTreeMap<String, Item>,
-    sounds: Vec<Item>,
+    retained: VecDeque<Item>,
+    sounds: VecDeque<Item>,
+    audio: usize,
     choked: Option<Instant>,
+}
+
+impl Out {
+    fn begin(&mut self, run: u64) -> bool {
+        if !self.open || run == 0 || run < self.run {
+            return false;
+        }
+        if self.run != run {
+            self.values.clear();
+            self.retained.clear();
+            self.sounds.clear();
+            self.audio = 0;
+            self.run = run;
+        }
+        true
+    }
+
+    fn audio_batch(&mut self) -> Vec<Item> {
+        if self.retained.is_empty() {
+            self.audio = 0;
+            return self.sounds.drain(..).collect();
+        }
+        let mut left = HEARD;
+        let mut batch = Vec::new();
+        while batch.len() < COUNT
+            && let Some(item) = self.retained.front()
+        {
+            let size = item.size();
+            if !batch.is_empty() && size > left {
+                break;
+            }
+            left = left.saturating_sub(size);
+            batch.push(self.retained.pop_front().unwrap());
+        }
+        batch
+    }
 }
 
 #[derive(Default)]
@@ -58,6 +96,8 @@ struct Work {
 pub struct Port {
     pub id: u64,
     pub told: Bell,
+    pub release: Bell,
+    pub stop: Bell,
     values: Bell,
     sounds: Bell,
     out: Mutex<Out>,
@@ -83,6 +123,8 @@ impl Default for Port {
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             told: Bell::default(),
+            release: Bell::default(),
+            stop: Bell::default(),
             values: Bell::default(),
             sounds: Bell::default(),
             out: Mutex::default(),
@@ -96,6 +138,9 @@ impl Port {
     pub fn run(&self, next: Claim) {
         let mut work = lock(&self.work);
         if work.wanted != next || work.ticket == 0 {
+            if next.groups.is_empty() || !next.covers(&work.given) {
+                self.release.ring();
+            }
             work.wanted = next;
             work.ticket += 1;
             self.told.ring();
@@ -116,6 +161,7 @@ impl Port {
 
     pub fn invalidate(&self) {
         lock(&self.work).ticket += 1;
+        self.release.ring();
     }
 
     pub fn claim(&self) -> Claim {
@@ -156,19 +202,48 @@ impl Port {
         self.told.ring();
     }
 
-    pub fn put(&self, run: u64, items: Vec<Item>) {
+    pub fn replay(&self, run: u64, batch: impl IntoIterator<Item = Item>) {
         let mut out = lock(&self.out);
-        if !out.open || run == 0 || run < out.run {
+        if !out.begin(run) {
             return;
         }
-        if out.run != run {
-            out.values.clear();
-            out.sounds.clear();
-            out.run = run;
+        let Out {
+            sounds, retained, ..
+        } = &mut *out;
+        retained.append(sounds);
+        retained.extend(batch);
+        out.audio = 0;
+        self.sounds.ring();
+    }
+
+    pub fn catching_up(&self) -> bool {
+        !lock(&self.out).retained.is_empty()
+    }
+
+    pub fn room(&self, run: u64, sounds: &[Item]) -> bool {
+        let out = lock(&self.out);
+        !out.open
+            || out.run != run
+            || out.sounds.is_empty()
+            || out.sounds.len() + sounds.len() <= COUNT
+                && out.audio + sounds.iter().map(Item::size).sum::<usize>() <= HEARD
+    }
+
+    pub fn put(&self, run: u64, mut items: Vec<Item>) -> bool {
+        let mut out = lock(&self.out);
+        if !out.begin(run) {
+            return false;
         }
-        let mut sizes = [0usize; 2];
-        let mut counts = [0usize; 2];
-        for item in out.values.values().chain(&out.sounds) {
+        items.retain(|item| {
+            item.heard
+                || out
+                    .values
+                    .get(&item.id)
+                    .is_none_or(|previous| previous.version() < item.version())
+        });
+        let mut sizes = [0, out.audio];
+        let mut counts = [0, out.sounds.len()];
+        for item in out.values.values() {
             sizes[item.heard as usize] += item.size();
             counts[item.heard as usize] += 1;
         }
@@ -183,20 +258,26 @@ impl Port {
             }
             sizes[kind] += item.size();
         }
-        if sizes[0] > LARGEST || sizes[1] > HEARD || counts.into_iter().any(|n| n > COUNT) {
+        if sizes[0] > LARGEST || counts[0] > COUNT || sizes[1] > HEARD || counts[1] > COUNT {
             out.choked = Some(Instant::now());
             self.told.ring();
-            return;
+            return false;
         }
         for item in items {
             if item.heard {
-                out.sounds.push(item);
+                out.audio += item.size();
+                out.sounds.push_back(item);
                 self.sounds.ring();
             } else {
                 out.values.insert(item.id.clone(), item);
                 self.values.ring();
             }
         }
+        true
+    }
+
+    pub fn open(&self) {
+        lock(&self.out).open = true;
     }
 
     pub async fn pump<F: Future<Output = Option<()>>>(
@@ -207,8 +288,8 @@ impl Port {
     ) {
         let _shut = Shut(self);
         self.late.store(0, Ordering::Relaxed);
-        lock(&self.out).open = true;
-        ferry.renew(self);
+        self.open();
+        ferry.renew();
         let sends = future::or(self.send(ferry, line, false), self.send(ferry, line, true));
         let (values, sounds) = (AtomicBool::new(false), AtomicBool::new(false));
         let incoming = stream::try_unfold((), |()| async {
@@ -218,6 +299,10 @@ impl Port {
             let mut kind = [0];
             stream.read_exact(&mut kind).await.map_err(|_| ())?;
             let heard = match kind[0] {
+                STOP => {
+                    self.stop.ring();
+                    return future::pending().await;
+                }
                 GOOD => return goods(stream).await.ok_or(()),
                 VALUES if !values.swap(true, Ordering::Relaxed) => false,
                 SOUNDS if !sounds.swap(true, Ordering::Relaxed) => true,
@@ -227,7 +312,9 @@ impl Port {
                 if let Some(when) = bill.when {
                     self.came(ferry, when);
                 }
-                ferry.arrive(self.id, bill.run, items);
+                while !ferry.arrive(self.id, bill.run, &items) {
+                    smol::Timer::after(Duration::from_millis(2)).await;
+                }
             }
             Err(())
         });
@@ -248,7 +335,11 @@ impl Port {
             let (run, items) = {
                 let mut out = lock(&self.out);
                 let items = if heard {
-                    std::mem::take(&mut out.sounds)
+                    let batch = out.audio_batch();
+                    if !out.retained.is_empty() || !out.sounds.is_empty() {
+                        self.sounds.ring();
+                    }
+                    batch
                 } else {
                     std::mem::take(&mut out.values).into_values().collect()
                 };
@@ -262,7 +353,14 @@ impl Port {
                 when: ferry.stamp(),
                 items: items
                     .iter()
-                    .map(|item| (item.id.clone(), item.to.clone(), item.data.len()))
+                    .map(|item| {
+                        (
+                            item.id.clone(),
+                            item.to.clone(),
+                            item.data.len(),
+                            item.origin.clone(),
+                        )
+                    })
                     .collect(),
             };
             send(&mut stream, &[], &bill, &items).await?;

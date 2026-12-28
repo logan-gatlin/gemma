@@ -43,6 +43,8 @@ pub enum Holds {
 
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Anchor {
+    #[serde(default)]
+    pub add: bool,
     pub input: Option<String>,
     pub output: Option<String>,
     pub at: Option<f32>,
@@ -345,6 +347,14 @@ impl CardLayout {
         }
         let mut ringed = |part: &Primitive, path: &str| {
             part.walk(path, &mut |part, path| {
+                for anchor in part.anchors.iter().filter(|anchor| anchor.add) {
+                    if let Some(name) = &anchor.input
+                        && let Some(index) = row_of(spec, name, true)
+                        && let Some(rect) = found.rects.get(path)
+                    {
+                        self.ports.additions.push((index, *rect));
+                    }
+                }
                 if let Some(port) = &part.port
                     && let Some(index) = row_of(spec, &port.name, port.input)
                     && let Some(rect) = found.rects.get(path)

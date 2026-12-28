@@ -79,6 +79,8 @@ impl Editor {
         });
         let paper = backdrop.show(same, false);
         let mut decks = [vec![], vec![], vec![]];
+        let mut fresh = vec![];
+        let mut length = 0.;
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
         for wire in wires.iter().filter(|wire| wire.seen.get()) {
             let Wire { course, look, .. } = &**wire;
@@ -104,6 +106,10 @@ impl Editor {
                         spent += start.elapsed();
                     }
                     let print = Rc::new(print);
+                    if !inner && wire.sway.is_none() {
+                        length += path.length() * course.scale;
+                        fresh.push((print.clone(), finest));
+                    }
                     *kept = Some(Cable {
                         path: path.clone(),
                         look: *look,
@@ -126,6 +132,10 @@ impl Editor {
             let corner = pan + sway.view.pan + corner * sway.view.scale();
             let print = (print, corner, pose, sway.fade);
             decks[wire.deck()].push(print);
+        }
+        if length * window.scale_factor() > 32_768. {
+            let sheets = fresh.iter().map(|(print, scale)| (&print.sheet, *scale));
+            Sheet::prepare(sheets, window.scale_factor());
         }
         self.canvas.blank |= blank;
         self.canvas.spent = spent;

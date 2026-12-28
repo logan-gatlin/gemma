@@ -30,7 +30,9 @@ use pipes::Pipes;
 #[cfg(not(target_family = "wasm"))]
 pub use pipes::force;
 pub(crate) use preview::Asks;
-pub use preview::{Ahead, Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView};
+pub use preview::{
+    Ahead, Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView, RemoteCards,
+};
 pub use starved::Starved;
 use starved::this_thread;
 

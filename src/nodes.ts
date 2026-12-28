@@ -1034,6 +1034,7 @@ export default (given: Given) => {
       case "snapshot":
         pace.shown(graph.live.state.clock.tick);
         return previewSnapshot(arg);
+      case "offer": return cards.offer(arg, config, values, extra);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
       case "live": {
         exposed.clear();
@@ -1093,6 +1094,8 @@ export default (given: Given) => {
         exposed.clear();
         return;
       case "touch": return addresses.came(arg);
+      case "borders": return JSON.stringify(groups.borders());
+      case "withdraw": return groups.withdraw(arg);
       case "arrive": return groups.arrive(arg, config);
       case "renew": return groups.renew();
       case "join": return groups.join(arg);

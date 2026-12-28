@@ -7,21 +7,33 @@ import { drawn, none, sceneView } from "./shadows.ts";
 import { placeIn, sizesOf, standard, thingsOf, type Wired } from "./shapes.ts";
 import { arrange, type Objects } from "./things.ts";
 import { scaleAt, unproject, type View } from "./view.ts";
-import { picking } from "./wgsl.ts";
+import { landmarks, picking } from "./wgsl.ts";
 
 interface Aim extends Size { readonly share: number; readonly area?: Vector4; readonly called?: (index: number) => string }
 export type Pick = ReturnType<typeof pick>;
 export interface Hit { readonly objectNumber: number; readonly item: number; readonly copy: number; readonly position: Vector3; readonly over: true }
 const { max, min } = Math, looks = past as { last?: Objects };
 
-function traced(camera: View, things: Objects, last: Objects | null | undefined, { width, height, share, area, called }: Aim) {
+function aimed(camera: View, things: Objects, last: Objects | null | undefined, { width, height, share, area, called }: Aim, corners = false) {
   const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth), { called });
+  if (corners) scene.parts = scene.parts.map(part => part.soup ? { ...part, ...part.soup, levels: undefined } : part);
   const views = [{ area, values: sceneView(matrixOf(camera, scene), camera, 0, { width: w, height: h }, min(camera.far, farthest)) }], seen = seenIn(scene, views);
-  return draw({
-    width, height, targets: { depth: "r32f", which: "rg32f" }, codes: [picking], tables: [scene.things, none, none], sheet: null, samples: 1, clear: [0, 0],
+  return {
+    width, height, tables: [scene.things, none, none], sheet: null, samples: 1,
     images: scene.parts.map(({ art }) => art),
     views, picks: seen.picks,
     parts: scene.parts.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: stageOf(part, "gemmaPick") })),
+  };
+}
+
+function traced(camera: View, things: Objects, last: Objects | null | undefined, aim: Aim) {
+  return draw({ ...aimed(camera, things, last, aim), targets: { depth: "r32f", which: "rg32f" }, codes: [picking], clear: [0, 0] });
+}
+
+export function landmarkMap(camera: View, things: Objects, size: Size) {
+  return draw({
+    ...aimed(camera, arrived(things), null, { ...size, share: size.height / camera.frame[1] }, true),
+    targets: { depth: "r32f", which: "rg32f", slope: "rg32f", corner: "rg32f" }, codes: [landmarks], clear: [0, 0, 0, -1],
   });
 }
 
