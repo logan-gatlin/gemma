@@ -189,6 +189,37 @@
         }
       }
     },
+    "sacn": {
+      "inputs": { "levels": "list.value" },
+      "settings": { "protocol": "sACN" },
+      "nodes": {
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
+        },
+        "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } }
+      }
+    },
+    "sacn-box": { "settings": { "protocol": "sACN", "sendTo": "10.0.0.40", "universe": 7 } },
+    "beyond": {
+      "inputs": { "levels": "stagger.progress" },
+      "settings": { "protocol": "sACN", "universe": 63999 },
+      "error": "The last universe is 63999",
+      "nodes": {
+        "stagger": {
+          "kind": "@gemma/motion#stagger",
+          "inputs": { "time": "time.value", "list": "distribute.places" },
+          "settings": { "each": 2 }
+        },
+        "time": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+        "distribute": {
+          "kind": "@gemma/scene#distribute",
+          "settings": { "layout": "Line", "count": 600 }
+        }
+      }
+    },
     "wired": {
       "inputs": { "sendTo": "sendTo.text", "universe": "universe.value" },
       "nodes": {
@@ -227,5 +258,26 @@
     }
   },
   "scroll": { "middle": { "settings": { "page": 0.42 } } },
-  "visitor-preferences": { "dark": { "settings": { "colors": "Dark", "motion": "Reduced" } } }
+  "visitor-preferences": { "dark": { "settings": { "colors": "Dark", "motion": "Reduced" } } },
+  "websocket": {
+    "chat": { "settings": { "address": "homeassistant.local:8123/api" } },
+    "talking": {
+      "inputs": { "message": "text.text" },
+      "settings": { "address": "ws://gemma:secret@10.0.0.7:4455/" },
+      "nodes": { "text": { "kind": "@gemma/basics#text", "settings": { "text": "Good evening" } } }
+    },
+    "bytes": { "settings": { "address": "10.0.0.7:9000" } },
+    "nobody": {
+      "inputs": { "message": "text.text" },
+      "settings": { "address": "10.0.0.7:4455" },
+      "nodes": { "text": { "kind": "@gemma/basics#text", "settings": { "text": "Good evening" } } }
+    },
+    "wired": {
+      "inputs": { "address": "text.text" },
+      "nodes": {
+        "text": { "kind": "@gemma/basics#text", "settings": { "text": "wss://example.com/chat?token=abc" } }
+      }
+    },
+    "wrong": { "settings": { "address": "mailto:me" }, "error": "An address looks like" }
+  }
 }

@@ -1,4 +1,4 @@
-const { painted, inWords } = (() => {
+const { painted, inWords, isColored } = (() => {
   const { linear } = gp, { min, max } = Math, { ivory, ink, legend, mint, amber, red, low, dim, axisInk, axisGlow } = instruments;
   const paper = { bright: ink, quiet: legend, faint: "#aca892", hand: "#b04e00", cable: "#0c7468", fault: "#b3261e", x: axisInk[0], y: axisInk[1], z: axisInk[2] };
   const tones: Record<Ground, Table<string>> = {
@@ -373,7 +373,7 @@ const { painted, inWords } = (() => {
     paint(pen);
     pen.finish();
   }).size(width, height).shrink(0) as Element;
-  return { painted, inWords };
+  return { painted, inWords, isColored };
 })();
 
 function grid(p: Pen, left: number, top: number, right: number, bottom: number, columns = 8, rows = 4) {

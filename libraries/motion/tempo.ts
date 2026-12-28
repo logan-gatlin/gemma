@@ -5,7 +5,6 @@ import { clamp, rises, wrapped } from "@gemma/core/internal.ts";
 
 const width = 236, height = 154, left = 14, span = width - 2 * left, crest = 44, foot = 102, shelf = 115;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
-const wrap = (n: number, size: number) => wrapped(Math.round(n * 1e9) / 1e9, size);
 
 function measure(beat: number | null, bar: number | null, length: number | null, beats: number | null) {
   return canvas(width, height, p => {
@@ -65,14 +64,16 @@ export default node({
     beatPhase: output(number(), "How far the present beat has come, from 0 to 1."),
     barPosition: output(number(), "How far the present bar has come, counted in beats."),
     beatDuration: output(number(), "How long a beat lasts, in seconds."),
+    beats: output(number(), "How many beats have passed since the first beat, including the part of the current beat."),
   },
   execute({ tempo, beat, beatsPerBar, first }, { since, ...last }: { readonly beat?: boolean | null; readonly since?: { readonly first: number; readonly tempo: number; readonly at: number; readonly count: number } }) {
     if (tempo === null || beatsPerBar === null) return null;
     const at = performance.now() / 1000, known = since?.first === first;
     const free = known ? since.count + (at - since.at) * since.tempo / 60 : (at - first) * tempo / 60, near = Math.round(free);
     const count = rises({ beat }, last, "beat") ? clamp(free, near, near + delta() * tempo / 60) : free;
+    const beats = Math.round(count * 1e9) / 1e9;
     return {
-      beatPhase: wrap(count, 1), barPosition: wrap(count, Math.floor(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null,
+      beatPhase: wrapped(beats, 1), barPosition: wrapped(beats, Math.floor(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null, beats,
       since: known && since.tempo === tempo && count === free ? since : { first, tempo, at, count },
     };
   },
@@ -92,7 +93,7 @@ export default node({
     };
     return plate(
       measure(beatPhase, barPosition, beatDuration, beatsPerBar && Math.floor(beatsPerBar)),
-      pad(beatPhase).id("tap").cursor("pointer").onPress({ first: () => tap().first, taps: () => tap().taps, tempo: () => tap().tempo }, { joins: pause }).ports({ input: "beat" }),
+      pad(beatPhase).id("tap").cursor("pointer").onPress({ first: () => tap().first, taps: () => tap().taps, tempo: () => tap().tempo }, { joins: pause }).ports({ input: "beat", output: "beats" }),
       dial("tempo", set, [slowest, fastest], 1, width),
       field("beatsPerBar"),
     );

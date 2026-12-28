@@ -55,7 +55,7 @@ struct Staged {
     monitors: Vec<Monitor>,
     open: Option<String>,
     #[serde(skip)]
-    card: Option<&'static str>,
+    card: Option<(String, String)>,
 }
 
 type Stage = IndexMap<String, IndexMap<String, Staged>>;
@@ -74,6 +74,12 @@ struct Entry {
 pub struct Film {
     pub file: PathBuf,
     pub package: Option<String>,
+}
+
+impl Film {
+    fn is_group(&self) -> bool {
+        self.file.iter().any(|part| part == "groups")
+    }
 }
 
 pub struct Showcase {
@@ -125,6 +131,58 @@ fn variants(project: &Project) -> BTreeMap<String, Film> {
         })
     });
     all.collect()
+}
+
+fn shipped(name: &str, film: &Film) -> Result<Entry, String> {
+    let (mut states, mut staged) = (States::default(), IndexMap::new());
+    let mut ports = None;
+    for (state, file, form) in [
+        (DEFAULT, "setup.json", Form::Setup),
+        ("demo", "demo.json", Form::Demo),
+    ] {
+        let file = film.file.with_file_name(file);
+        let wrong = |why: String| format!("{}: {why}", file.display());
+        let text = fs::read_to_string(&file).map_err(|error| wrong(error.to_string()))?;
+        let mut sheet = Sheet::read(&text, form).map_err(wrong)?;
+        if let Some(package) = &film.package {
+            sheet.graph.belong(package);
+        }
+        let groups = sheet.graph.groups.iter();
+        let mut sides =
+            groups.map(|group| (&group.id, [group.inputs.clone(), group.outputs.clone()]));
+        let group = sides.find(|(id, sides)| match &ports {
+            Some(ports) => sides == ports,
+            None => sheet.main.as_ref() == Some(id),
+        });
+        let Some((id, sides)) = group else {
+            continue;
+        };
+        let id = id.clone();
+        ports = Some(sides);
+        let Sheet { graph, places, .. } = sheet;
+        let mut sheet = Sheet {
+            graph,
+            places,
+            ..Sheet::default()
+        };
+        sheet.places.entry(id.clone()).or_insert([0., 0.]);
+        seat(&mut sheet, &id);
+        let card = Staged {
+            card: Some((id, sheet.text())),
+            ..Staged::default()
+        };
+        states.all.insert(state.into(), Item::default());
+        staged.insert(state.into(), card);
+    }
+    Ok(Entry {
+        own: false,
+        kind: name.into(),
+        demo: film.clone(),
+        label: name.into(),
+        title: None,
+        states,
+        staged,
+    })
 }
 
 fn read_states(path: &Path) -> Result<IndexMap<String, States>, String> {
@@ -211,7 +269,7 @@ impl Showcase {
             let staged = GROUP_CARDS.map(|(name, card)| {
                 states.all.insert(name.to_owned(), Item::default());
                 let card = Staged {
-                    card: Some(card),
+                    card: Some((card.into(), GROUPS.into())),
                     ..Staged::default()
                 };
                 (name.to_owned(), card)
@@ -227,6 +285,11 @@ impl Showcase {
             });
         }
 
+        let variants = variants(&project);
+        for (name, film) in variants.iter().filter(|(_, film)| film.is_group()) {
+            entries.push(shipped(name, film)?);
+        }
+
         entries.sort_by_key(|entry| !entry.own);
         let labels: Vec<_> = entries.iter().map(|e| (e.own, e.label.clone())).collect();
         for entry in &mut entries {
@@ -236,7 +299,7 @@ impl Showcase {
             }
         }
         Ok(Self {
-            variants: variants(&project),
+            variants,
             root: project.root,
             entries,
         })
@@ -329,7 +392,7 @@ impl Showcase {
                     None => &entry.kind,
                 };
                 let (subject, workspace) = match staged.card {
-                    Some(card) => (card.to_owned(), GROUPS.to_owned()),
+                    Some(card) => card,
                     None => entry
                         .workspace(kind, state)
                         .map_err(|e| format!("{name}: {e}"))?,
@@ -353,7 +416,7 @@ impl Showcase {
                 Ok(())
             };
             if let Some(custom) = &options.custom {
-                if entry.kind == GROUP {
+                if entry.staged.values().any(|staged| staged.card.is_some()) {
                     return Err("--set and --input need a node of a library".into());
                 }
                 add("custom", custom)?;

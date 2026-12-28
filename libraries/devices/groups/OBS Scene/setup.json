@@ -1,0 +1,134 @@
+{
+  "main": "obs-scene",
+  "description": "Change the scene in OBS Studio, whose WebSocket password must be turned off",
+  "tags": [
+    "streaming",
+    "live stream",
+    "broadcast",
+    "twitch",
+    "youtube",
+    "camera",
+    "cut",
+    "obs-websocket",
+    "remote control",
+    "recording"
+  ],
+  "nodes": {
+    "obs-scene": {
+      "name": "OBS Scene",
+      "inputs": {
+        "Scene": null,
+        "Address": null
+      },
+      "outputs": {
+        "Connected": "line.connected"
+      },
+      "ends": [
+        [-480, 320],
+        [2400, 300]
+      ],
+      "nodes": {
+        "heard": {
+          "kind": "@gemma/data#parse",
+          "at": [0, -420],
+          "inputs": {
+            "text": "line.message"
+          }
+        },
+        "op": {
+          "kind": "@gemma/data#pick",
+          "at": [460, -420],
+          "settings": {
+            "picks": [
+              {
+                "port": "op",
+                "path": [
+                  "op"
+                ],
+                "type": "number",
+                "lists": 0
+              }
+            ]
+          },
+          "inputs": {
+            "data": "heard.data"
+          }
+        },
+        "known": {
+          "kind": "@gemma/math#compare",
+          "at": [920, -420],
+          "settings": {
+            "op": ">",
+            "b": 0
+          },
+          "inputs": {
+            "a": "op.op"
+          }
+        },
+        "hello": {
+          "kind": "@gemma/basics#text",
+          "at": [920, -60],
+          "settings": {
+            "text": "{\"op\": 1, \"d\": {\"rpcVersion\": 1, \"eventSubscriptions\": 0}}"
+          }
+        },
+        "which": {
+          "kind": "@gemma/data#record",
+          "at": [0, 260],
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "sceneName", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field0": "in.Scene"
+          }
+        },
+        "cut": {
+          "kind": "@gemma/data#record",
+          "at": [460, 260],
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "requestType", "text": "SetCurrentProgramScene" },
+              { "id": 1, "name": "requestId", "text": "cut" },
+              { "id": 2, "name": "requestData", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field2": "which.record"
+          }
+        },
+        "order": {
+          "kind": "@gemma/data#record",
+          "at": [920, 260],
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "op", "text": "6" },
+              { "id": 1, "name": "d", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field1": "cut.record"
+          }
+        },
+        "say": {
+          "kind": "@gemma/signals#switch",
+          "at": [1380, 0],
+          "inputs": {
+            "index": "known.result",
+            "case0": "hello.text",
+            "case1": "order.record"
+          }
+        },
+        "line": {
+          "kind": "websocket",
+          "at": [1860, 120],
+          "inputs": {
+            "message": "say.selected",
+            "address": "in.Address"
+          }
+        }
+      }
+    }
+  }
+}

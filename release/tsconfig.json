@@ -1,0 +1,5 @@
+{
+  "extends": "../libraries/tsconfig.json",
+  "compilerOptions": { "paths": { "@gemma/*": ["../libraries/*"] } },
+  "include": ["projects"]
+}

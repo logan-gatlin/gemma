@@ -71,7 +71,7 @@ export function transform<N extends 2 | 3>(dimensions: N) {
   const names = ["x", "y", "z"].slice(0, dimensions);
   return kindOf<Transform<N>>({ ...struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"), type: "transform" });
 }
-export function optional<T>(type: Kind<T>) {
+export function optional<T>(type: Kind<T>): Kind<T | undefined> & { readonly optional: Kind<T> } {
   return { ...kindOf<T | undefined>({ type: "optional" }), optional: type };
 }
 export function union<K extends readonly Kind[]>(...types: K) {

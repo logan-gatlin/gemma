@@ -88,13 +88,15 @@ function goods() {
       draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: gp.fade("#ffffff", 0.45 * opacity), strokeWidth: 1 });
     };
 
-    const wave: Tools["wave"] = ({ samples }, x, y, width, height, color, fault = instruments.red) => {
+    const wave: Tools["wave"] = ({ samples }, x, y, width, height, color, fault = instruments.red, line = false) => {
       if (width < 4 || height < 4) return;
-      const weight = 1.6, note = width > 60 && height > 12 ? 14 : 0;
+      const weight = 1.6, note = !line && width > 60 && height > 12 ? 14 : 0;
       if (note) p.text("♪", x, y + 5, color, 14, "start");
       x += note;
       width -= note;
+      if (line) p.path(`M${x} ${y}h${width}`, color, weight);
       if (!samples.length) {
+        if (line) return;
         const dash = Math.min(10, width / 2);
         return p.path(`M${x + (width - dash) / 2} ${y}h${dash}`, color, weight);
       }

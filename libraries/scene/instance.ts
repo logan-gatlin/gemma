@@ -74,14 +74,14 @@ export default node({
     },
   }),
   display({ original, places, held }, { picture, error, copies }) {
-    const veiled = !typeOf("original") && !typeOf("places"), own = original && isFlat(original) ? original : null;
+    const loose = !typeOf("places"), own = original && isFlat(original) ? original : null;
     const drawing = own && ("layers" in own ? dense(own) : together(own));
     const flat = own && !error && places && copies ? flatCopies(own, places, held) : null;
     const count = places && (isFrames(places) ? plural(present(places).length, "transform") : plural(withoutGaps(places).length, "place"));
     return plate(
       readout(original && kindOf(original), { color: "cable" }).ports({ input: "original" }),
-      readout(count, { color: "cable" }).ports({ input: "places" }),
-      (drawing ? flatScreen(flat?.copies ?? (error ? null : drawing), flat?.extent ?? boxOf(drawing)) : preview(picture, veiled, error)).ports({ output: "copies" }),
+      (loose && typeOf("original") ? readout("Connect places", { color: "hand" }) : readout(count, { color: "cable" })).ports({ input: "places" }),
+      (drawing ? flatScreen(flat?.copies ?? (error ? null : drawing), flat?.extent ?? boxOf(drawing), loose) : preview(picture, loose, error)).ports({ output: "copies" }),
       field("held", { label: "Held at" }),
     );
   },

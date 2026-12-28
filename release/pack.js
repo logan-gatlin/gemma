@@ -46,6 +46,9 @@ for (const path of readdirSync(modules, { recursive: true })) {
 for (const other of readdirSync(`${modules}/webgpu/dist`)) {
   if (other !== graphics) rmSync(`${modules}/webgpu/dist/${other}`, { recursive: true });
 }
+const typing = `${work}/typing`, types = `${program}/types`;
+cpSync("libraries", `${typing}/libraries`, { recursive: true, filter: path => basename(path) !== "node_modules" });
+await $`${process.execPath} release/types.js ${typing} ${types}`;
 
 const shelf = (title, text) => writeFileSync(`${licenses}/${title}.txt`, `${text}\n`);
 const texts = place => readdirSync(place)
@@ -66,9 +69,11 @@ const found = `The complete source, with the script that builds it: https://gemm
 shelf("FFmpeg libraries", [`The files in ${mac ? "Frameworks" : "lib"} are FFmpeg under the LGPL. You may replace them with your own.\n${found}`, read(`${part("ffmpeg")}/COPYING.LGPLv2.1`), "dav1d", read(`${part("dav1d")}/COPYING`), "libvpx", ...texts(part("libvpx")), read(`${part("libvpx")}/PATENTS`), "nv-codec-headers", nvidia].join(rule));
 shelf("ffmpeg program", [`The program ffmpeg is FFmpeg with x264 under the GPL. Gemma starts it as a program of its own.\n${found}`, read(`${part("ffmpeg")}/COPYING.GPLv2`), "dav1d", read(`${part("dav1d")}/COPYING`), "nv-codec-headers", nvidia].join(rule));
 
-const packages = readdirSync(modules).flatMap(name => name.startsWith("@") ? readdirSync(`${modules}/${name}`).map(inner => `${name}/${inner}`) : [name]);
-shelf("JavaScript packages", packages.sort().map(name => {
-  const manifest = JSON.parse(read(`${modules}/${name}/package.json`)), said = texts(`${modules}/${name}`);
+const packages = [modules, `${types}/node_modules`].flatMap(modules => readdirSync(modules)
+  .flatMap(name => name.startsWith("@") ? readdirSync(`${modules}/${name}`).map(inner => `${name}/${inner}`) : [name])
+  .map(name => [name, `${modules}/${name}`]));
+shelf("JavaScript packages", packages.sort().map(([name, folder]) => {
+  const manifest = JSON.parse(read(`${folder}/package.json`)), said = texts(folder);
   return [`${name} ${manifest.version} (${manifest.license})\nhttps://www.npmjs.com/package/${name}`, ...said].join("\n\n");
 }).join(rule));
 

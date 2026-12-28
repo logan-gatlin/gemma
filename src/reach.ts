@@ -1,6 +1,6 @@
 import type { Kind, Picker } from "./schemes.ts";
 
-export type Scheme = { readonly kind?: Kind; readonly read: Picker; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean } & ({ readonly page: true } | { readonly noun: string });
+export type Scheme = { readonly kind?: Kind; readonly read: Picker | null; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean; readonly own?: boolean } & ({ readonly page: true } | { readonly noun: string });
 
 const all = {
   "http:": { kind: "web", read: "line", write: null, page: true },
@@ -8,6 +8,7 @@ const all = {
   "midi:": { kind: "news", read: "midiInput", write: "midi", noun: "a MIDI input" },
   "serial:": { kind: "news", read: "serial", write: "serial", speed: 9600, noun: "a serial port" },
   "udp:": { kind: "news", read: "line", write: "line", most: 65_507, noun: "a UDP port" },
+  "lights:": { kind: "news", read: null, write: "single", own: true, noun: "stage lights" },
   "ws:": { kind: "news", read: "line", write: "line", socket: true, noun: "a WebSocket" },
   "wss:": { kind: "news", read: "line", write: "line", socket: true, noun: "a WebSocket" },
   "pad:": { kind: "state", read: "pad", write: null, noun: "a gamepad" },

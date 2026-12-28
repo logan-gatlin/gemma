@@ -1700,7 +1700,7 @@ fn only_a_key_that_a_card_draws_is_a_key_in_the_row_of_a_group() {
 }
 
 #[test]
-fn a_node_hands_its_group_the_picture_it_makes_and_the_key_it_waits_for() {
+fn a_node_hands_its_group_the_values_it_makes_and_the_key_it_waits_for() {
     let mut engine = editor();
     let source = r#"import { wish } from "@gemma/core/internal.ts"; import { canvas, plate } from "@gemma/ui"; export default {
         outputs: { count: number(), image: texture() },
@@ -1733,9 +1733,9 @@ fn a_node_hands_its_group_the_picture_it_makes_and_the_key_it_waits_for() {
     live.refresh(&ids).unwrap();
     let display = &look(&mut live, &ids, None).displays["n"];
     let ports = [0, 1, 2].map(|i| &display["lines"][i]["port"]);
-    assert_eq!(ports, [&json!(">image"), &json!("?"), &json!(null)]);
+    assert_eq!(ports, [&json!("=count"), &json!(">image"), &json!("?")]);
     assert!(
-        display["lines"][1]
+        display["lines"][2]
             .to_string()
             .contains("$gemma.hand press ?")
     );

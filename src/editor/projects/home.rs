@@ -8,9 +8,7 @@ use crate::{
         workspace::{EMPTY, Workspace},
     },
     naming::flaw,
-    release::version_in,
 };
-use gemma::project::{SHARED, libraries};
 use gemma_shared::{Real as _, Stamp, publish_folder, system};
 use std::{
     collections::HashSet,
@@ -18,7 +16,6 @@ use std::{
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
     sync::{Mutex, PoisonError},
-    thread,
 };
 
 const MARKS: [&str; 3] = ["package.json", "nodes", USUAL];
@@ -55,51 +52,6 @@ pub fn beside(name: &str) -> Option<PathBuf> {
     let own = folder()?.with_file_name(name);
     fs::create_dir_all(&own).ok()?;
     Some(own)
-}
-
-pub fn share() {
-    if cfg!(test) {
-        return;
-    }
-    thread::spawn(|| {
-        let folder = folder().filter(|folder| folder.is_dir())?;
-        link_at(&folder.with_file_name(SHARED), libraries()?).ok()
-    });
-}
-
-pub fn unshare(gemma: &Path) {
-    let link = folder().map(|folder| folder.with_file_name(SHARED));
-    let _ = link.map(|link| unlink_at(&link, gemma));
-}
-
-fn unlink_at(link: &Path, gemma: &Path) -> io::Result<()> {
-    if fs::read_link(link)?.starts_with(gemma.real()?) {
-        system::unlink_folder(link)?;
-        link.parent().map_or(Ok(()), fs::remove_dir)?;
-    }
-    Ok(())
-}
-
-fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
-    let gemmas = |old: &Path| {
-        let near = old.parent().is_some_and(|version| {
-            version
-                .file_name()
-                .and_then(|v| v.to_str())
-                .is_some_and(|name| version_in(name).is_some())
-                && version.parent() == libraries.parent().and_then(Path::parent)
-        });
-        old.ends_with("libraries") && (near || old.join("core/package.json").is_file())
-    };
-    match fs::read_link(link) {
-        Ok(old) if old == libraries || !gemmas(&old) => return Ok(()),
-        Ok(_) => system::unlink_folder(link)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            link.parent().map_or(Ok(()), fs::create_dir_all)?;
-        }
-        Err(error) => return Err(error),
-    }
-    system::link_folder(libraries, link)
 }
 
 pub fn root(file: &Path) -> Option<PathBuf> {
@@ -616,38 +568,6 @@ pub(in crate::editor) mod tests {
         assert_eq!(within("/p/night/assets/a b.jpg"), "assets/a b.jpg");
         assert_eq!(within("/p/night-2/a.jpg"), "/p/night-2/a.jpg");
         assert_eq!(within("/p/night"), ".");
-    }
-
-    #[test]
-    fn the_link_for_code_editors_follows_gemma_and_spares_what_is_not_hers() {
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().real().unwrap();
-        let [old, new, other] =
-            ["v1.0.0-a/libraries", "new/libraries", "other/libraries"].map(|dir| top.join(dir));
-        for dir in [&old, &new] {
-            put(dir.join("core/package.json"), "{}");
-        }
-        let link = top.join(SHARED);
-        let leads = || fs::read_link(&link).ok();
-        link_at(&link, &old).unwrap();
-        assert_eq!(leads(), Some(old.clone()));
-        fs::remove_dir_all(old.parent().unwrap()).unwrap();
-        link_at(&link, &new).unwrap();
-        assert_eq!(leads(), Some(new.clone()));
-        assert_eq!(
-            gemma::project::linked(&top.join("Projects/song")),
-            Some(new.clone())
-        );
-
-        unlink_at(&link, &top.join("new")).unwrap();
-        assert!(!link.parent().unwrap().exists());
-        link_at(&link, &other).unwrap();
-        link_at(&link, &new).unwrap();
-        unlink_at(&link, &top.join("new")).unwrap();
-        assert_eq!(leads(), Some(other));
-        system::unlink_folder(&link).unwrap();
-        fs::create_dir(&link).unwrap();
-        assert!(link_at(&link, &new).is_err() && link.is_dir() && leads().is_none());
     }
 
     #[test]

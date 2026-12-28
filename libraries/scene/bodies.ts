@@ -5,7 +5,7 @@ import { columnOf } from "./internal.ts";
 import { copiesAt, geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { breadth, namedDots } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { anglesOf, axesOf, isTable, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
+import { anglesOf, axesOf, isTable, maybe, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
 import { row } from "./on-card.ts";
 import { product, rowOf, rowsOf, still, transformAt } from "./recipe.ts";
 import { objects as bodies, sizesOf, type Lines, type Thing, type Wired } from "./shapes.ts";
@@ -25,7 +25,7 @@ interface Part {
 const { hypot } = Math, most = 10_000;
 export const wide = 14, asleep = 13;
 
-export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: optional(color()), opacity: optional(number()) }, standing = points(places);
+export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: maybe(color()), opacity: maybe(number()) }, standing = points(places);
 const names = ["start", "stretch", "form", "id", "part"] as const, asked = points({ start: vector(7), stretch: vector(9), form: number(), id: number(), part: number() });
 const looking = points({ scale: whole.scale, color: optional(whole.color), opacity: optional(whole.opacity) });
 

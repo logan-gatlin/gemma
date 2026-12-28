@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::mpsc;
+use std::{net::UdpSocket, sync::mpsc};
 
 fn watched(all: &[&str], fresh: &[&str]) -> Watched {
     let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
@@ -240,6 +240,114 @@ fn packets_come_in_and_go_out() {
     hears(&near, json!(b"two"), None);
     let trouble = "nowhere.invalid can't be reached.";
     hears(&lost, Value::Null, Some(trouble));
+}
+
+fn uuid(id: u128) -> String {
+    let digits = format!("{id:032x}");
+    [
+        &digits[..8],
+        &digits[8..12],
+        &digits[12..16],
+        &digits[16..20],
+        &digits[20..],
+    ]
+    .join("-")
+}
+
+#[test]
+fn lights_count_repeat_and_say_when_they_end() {
+    let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+    far.set_read_timeout(Some(crate::patience::LONG)).unwrap();
+    let place = json!({
+        "protocol":"sACN","host":"127.0.0.1","port":far.local_addr().unwrap().port(),"universe":7
+    });
+    let ids = [0x1111_u128, 0x2222].map(uuid);
+    let names = ids.map(|id| format!("lights:{id}"));
+    let lines = [&*towards(&names[0]), &*towards(&names[1])];
+    let devices = Devices::new(true);
+    devices.watch(watched(&lines, &lines));
+    let look = |name: &str, levels: &[&[u8]]| {
+        let place = place.to_string();
+        let messages = [place.as_bytes()].into_iter().chain(levels.iter().copied());
+        let messages = messages.map(<[u8]>::to_vec).collect();
+        (name.to_owned(), messages, false)
+    };
+    let hear = |count: usize| {
+        let mut heard = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for _ in 0..count {
+            let mut bytes = [0; 638];
+            let size = far.recv(&mut bytes).unwrap();
+            let id = u128::from_be_bytes(*bytes[22..].first_chunk().unwrap());
+            let universe = u16::from_be_bytes([bytes[113], bytes[114]]);
+            let told = (bytes[111], bytes[112], bytes[126..size].to_vec());
+            heard.entry((id, universe)).or_default().push(told);
+        }
+        heard
+    };
+    let runs = |from: u8, options: u8, levels: &[u8]| -> Vec<_> {
+        (from..from + 3)
+            .map(|number| (number, options, levels.to_vec()))
+            .collect()
+    };
+    devices.say(vec![
+        look(&names[0], &[&[1], &[2]]),
+        look(&names[1], &[&[3]]),
+    ]);
+    let heard = hear(9);
+    assert_eq!(heard[&(0x1111, 7)], runs(0, 0, &[1]));
+    assert_eq!(heard[&(0x1111, 8)], runs(0, 0, &[2]));
+    assert_eq!(heard[&(0x2222, 7)], runs(0, 0, &[3]));
+    devices.say(vec![look(&names[0], &[&[1]])]);
+    assert_eq!(hear(3)[&(0x1111, 8)], runs(3, 0x40, &[2]));
+    let again = hear(2);
+    assert_eq!(again[&(0x1111, 7)], [(3, 0, vec![1])]);
+    devices.watch(watched(&lines[..1], &[]));
+    assert_eq!(hear(3)[&(0x2222, 7)], runs(4, 0x40, &[3]));
+    drop(devices);
+    assert_eq!(hear(3)[&(0x1111, 7)], runs(4, 0x40, &[1]));
+}
+
+#[test]
+fn one_project_at_a_time_lights_a_universe() {
+    let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+    far.set_read_timeout(Some(crate::patience::LONG)).unwrap();
+    let port = far.local_addr().unwrap().port();
+    let name = format!("lights:{}", uuid(0x3333));
+    let line = towards(&name);
+    let project = || {
+        let devices = Devices::new(true);
+        devices.watch(watched(&[&line], &[&line]));
+        devices.play(true);
+        devices
+    };
+    let light = |devices: &Devices, levels: [u8; 2]| {
+        let place = json!({"protocol":"sACN","host":"127.0.0.1","port":port,"universe":1});
+        let universes = levels.map(|level| vec![level]);
+        let messages = [place.to_string().into_bytes()];
+        let messages = messages.into_iter().chain(universes).collect();
+        devices.say(vec![(name.clone(), messages, false)]);
+    };
+    let hears = |universe: u8, options: u8, level: u8| {
+        let mut bytes = [0; 638];
+        crate::patience::until(|| {
+            far.recv(&mut bytes).unwrap();
+            (bytes[114], bytes[112], bytes[126]) == (universe, options, level)
+        });
+    };
+    let (first, second) = (project(), project());
+    light(&first, [10, 11]);
+    hears(2, 0, 11);
+    first.play(false);
+    second.watch(watched(&[&line], &[]));
+    light(&second, [20, 21]);
+    hears(2, 0x40, 11);
+    hears(1, 0, 20);
+    light(&first, [30, 31]);
+    second.watch(Watched::default());
+    hears(2, 0x40, 21);
+    first.play(true);
+    first.visit(2);
+    hears(1, 0, 30);
 }
 
 #[cfg(unix)]

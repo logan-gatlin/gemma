@@ -744,8 +744,9 @@ export default (api: Surroundings) => {
     return read;
   }
 
+  const isShort = (item: readonly Turn[]) => item.reduce((count, [, own]) => count * own, 1) <= 12;
   function everything(step: Step, inputs: Results, value: Results | null, item: readonly Turn[], node: Kept | undefined, wants: Wants): Everything | undefined {
-    const names = (side: "inputs" | "outputs") => Object.keys(step[side === "inputs" ? "wants" : side]).filter(name => wants.has(`${side}.${name} all`)), [taken, given] = [names("inputs"), names("outputs")], held = [...wants].filter(name => name.startsWith("memory.") && name.endsWith(" all")).map(name => name.slice(7, -4));
+    const names = (side: "inputs" | "outputs") => Object.keys(step[side === "inputs" ? "wants" : side]).filter(name => wants.has(`${side}.${name} all`) || isShort(item) && wants.has(`${side}.${name} all of ${step.id}`)), [taken, given] = [names("inputs"), names("outputs")], held = [...wants].filter(name => name.startsWith("memory.") && name.endsWith(" all")).map(name => name.slice(7, -4));
     if (!taken.length && !given.length && !held.length) return;
     const root = node?.state as Held | null, flat = root && node ? ranges(node) : [{ first: 0, count: item[0][1], inputs, path: [], states: null }];
     const all = { at: position(root, item.map(([at]) => at)), inputs: {} as Record<string, List>, outputs: {} as Record<string, List>, memory: {} as Record<string, List> };
@@ -786,7 +787,7 @@ export default (api: Surroundings) => {
   }
 
   return {
-    check, single, spread, both, receive, shown, mend, admitList, untilOf, memoryOf, selected,
+    check, single, spread, both, receive, shown, mend, admitList, untilOf, memoryOf, selected, isShort,
     get picks() { return picks; },
     pick(next: readonly number[] = []) { if (!sameValue(next, picks)) picks = next; },
   };

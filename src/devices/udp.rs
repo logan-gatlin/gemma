@@ -1,27 +1,113 @@
 use super::{Kind, LOOK, Shared};
+use socket2::SockRef;
 use std::{
     io::{Error, ErrorKind},
-    net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     sync::Arc,
 };
 
 pub const OUT: &str = "udp:";
 
-fn connect(goal: &str) -> Result<UdpSocket, Error> {
-    let goal = goal.to_socket_addrs()?.min_by_key(SocketAddr::is_ipv6);
-    let goal = goal.ok_or(ErrorKind::NotFound)?;
-    let socket = if goal.is_ipv6() {
-        UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
-    } else {
-        UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
-    };
+pub struct Line {
+    sockets: Vec<UdpSocket>,
+    networks: Vec<Ipv4Addr>,
+}
+
+impl Line {
+    pub fn wide(&self) -> bool {
+        !self.networks.is_empty()
+    }
+
+    pub fn fits(&self, ways: &[Ipv4Addr]) -> bool {
+        !self.wide() || self.networks == ways
+    }
+}
+
+#[cfg(unix)]
+fn networks() -> Vec<Ipv4Addr> {
+    let mut found = vec![];
+    let mut first = std::ptr::null_mut();
+    unsafe {
+        if libc::getifaddrs(&raw mut first) != 0 {
+            return found;
+        }
+        let mut next = first;
+        while let Some(network) = next.as_ref() {
+            let up = network.ifa_flags & libc::IFF_UP as libc::c_uint != 0;
+            if up
+                && let Some(address) = network.ifa_addr.as_ref()
+                && i32::from(address.sa_family) == libc::AF_INET
+            {
+                let address = network.ifa_addr.cast::<libc::sockaddr_in>();
+                let address = address.read_unaligned().sin_addr.s_addr;
+                found.push(Ipv4Addr::from(u32::from_be(address)));
+            }
+            next = network.ifa_next;
+        }
+        libc::freeifaddrs(first);
+    }
+    found
+}
+
+#[cfg(windows)]
+fn networks() -> Vec<Ipv4Addr> {
+    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let found = (name, 0).to_socket_addrs().into_iter().flatten();
+    found
+        .filter_map(|address| match address.ip() {
+            IpAddr::V4(address) => Some(address),
+            IpAddr::V6(_) => None,
+        })
+        .collect()
+}
+
+pub fn ways() -> Vec<Ipv4Addr> {
+    let mut found = networks();
+    if found.iter().any(|address| !address.is_loopback()) {
+        found.retain(|address| !address.is_loopback());
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+fn open(goal: SocketAddr, from: IpAddr) -> Result<UdpSocket, Error> {
+    let socket = UdpSocket::bind((from, 0))?;
     socket.set_broadcast(true)?;
     socket.set_nonblocking(true)?;
+    if let IpAddr::V4(from) = from
+        && goal.ip().is_multicast()
+    {
+        SockRef::from(&socket).set_multicast_if_v4(&from)?;
+    }
     socket.connect(goal)?;
     Ok(socket)
 }
 
-pub fn send(socket: &UdpSocket, packets: &[Vec<u8>]) -> bool {
+pub fn connect(goal: &str) -> Result<Line, Error> {
+    let goal = goal.to_socket_addrs()?.min_by_key(SocketAddr::is_ipv6);
+    let goal = goal.ok_or(ErrorKind::NotFound)?;
+    if goal.is_ipv4() && goal.ip().is_multicast() {
+        let networks = ways();
+        let open = |from: &Ipv4Addr| open(goal, (*from).into()).ok();
+        let sockets: Vec<_> = networks.iter().filter_map(open).collect();
+        if sockets.is_empty() {
+            return Err(ErrorKind::NetworkUnreachable.into());
+        }
+        return Ok(Line { sockets, networks });
+    }
+    let from = if goal.is_ipv6() {
+        Ipv6Addr::UNSPECIFIED.into()
+    } else {
+        Ipv4Addr::UNSPECIFIED.into()
+    };
+    Ok(Line {
+        sockets: vec![open(goal, from)?],
+        networks: vec![],
+    })
+}
+
+fn pass(socket: &UdpSocket, packets: &[Vec<u8>]) -> bool {
     let refused = |error: &Error| error.kind() == ErrorKind::ConnectionRefused;
     packets.iter().all(|packet| {
         let sent = socket.send(packet);
@@ -37,18 +123,27 @@ pub fn send(socket: &UdpSocket, packets: &[Vec<u8>]) -> bool {
     })
 }
 
+pub fn send(line: &Line, packets: &[Vec<u8>]) -> bool {
+    let passed = line.sockets.iter().filter(|socket| pass(socket, packets));
+    passed.count() > 0
+}
+
 pub fn serve(shared: Arc<Shared>) {
     for need in shared.requests(Kind::UdpOut, LOOK) {
-        let missing = need.missing(&mut shared.state().sockets, |_, _| true, |_, _| {});
+        let mut state = shared.state();
+        let now = state.sockets.values().any(Line::wide).then(ways);
+        let same = |_: &str, line: &Line| now.as_ref().is_none_or(|now| line.fits(now));
+        let missing = need.missing(&mut state.sockets, same, |_, _| {});
+        drop(state);
         for goal in missing {
-            let socket = connect(&goal).map_err(|_| {
+            let line = connect(&goal).map_err(|_| {
                 let host = goal.rsplit_once(':').map_or(&*goal, |(host, _)| host);
                 format!("{host} can't be reached.")
             });
-            if let Some(socket) = shared.opened(Kind::UdpOut, &goal, socket) {
+            if let Some(line) = shared.opened(Kind::UdpOut, &goal, line) {
                 let mut state = shared.state();
                 let address = format!("{OUT}{goal}");
-                state.sockets.insert(goal, socket);
+                state.sockets.insert(goal, line);
                 state.flush(address);
             }
         }

@@ -473,6 +473,33 @@ async fn a_variant_or_factory_settings_are_one_step_inside_a_group_too() {
 }
 
 #[tokio::test]
+async fn a_group_lands_on_the_end_of_a_cable() {
+    let mut desk = Desk::new().await;
+    let shelf = desk.folder.path().join("shelf");
+    let place = shelf.join("Groups/Shade");
+    let saved = json!({"main":"g", "nodes":{"g":{
+        "name":"Shade", "inputs":{"Light":null}, "nodes":{
+            "m":{"kind":"mix", "inputs":{"color0":"in.Light"}}
+        }
+    }}});
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(place.join("setup.json"), saved.to_string()).unwrap();
+    let saved = stash::list(&shelf, &[], &[]).remove(0);
+    let goal = Goal::Add {
+        canvas: None,
+        kind: String::new(),
+        at: Default::default(),
+    };
+    let fit = Edit::Fit(Box::new(Fit { saved, goal }));
+    let from = port("color-2", "color");
+    let from = WireSource::Output(from);
+    desk.press([Edit::Plug(Box::new(fit), vec![from])]).await;
+    let graph = &desk.worker.snapshot.graph;
+    let end = port(&graph.groups[0].id, "Light");
+    assert!(graph.connections.iter().any(|wire| wire.to == end));
+}
+
+#[tokio::test]
 async fn undo_brings_back_which_card_lies_on_top() {
     let mut desk = Desk::new().await;
     let order = desk.order.clone();

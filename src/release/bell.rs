@@ -49,6 +49,7 @@ pub fn hang() -> io::Result<()> {
         crash::end();
         let _ = tell.send(());
         sleep(PATIENCE);
+        gemma::devices::end();
         crash::begin();
         unsafe { libc::_exit(1) }
     });

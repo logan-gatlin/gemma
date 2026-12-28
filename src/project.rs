@@ -11,7 +11,7 @@ use std::{
 };
 
 pub const SHIPPED: bool = cfg!(feature = "shipped");
-pub const SHARED: &str = "node_modules/@gemma";
+const SHARED: &str = "node_modules/@gemma";
 
 pub fn libraries() -> Option<&'static Path> {
     static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| {

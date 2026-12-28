@@ -235,6 +235,9 @@ impl Playback {
         }
         devices.play(self.performs());
         devices.say(live.said());
+        if let Some(visit) = self.visit() {
+            devices.visit(visit);
+        }
     }
 
     fn speak(&mut self, live: &mut LiveGraph) {
@@ -555,16 +558,16 @@ impl Playback {
         if progress.restarted {
             self.devices.iter().for_each(Devices::rest);
         }
-        if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
-            let again = live.play_to(Duration::from_secs_f64(progress.time));
-            self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
-        }
-        if progress.tick.is_some()
-            && std::mem::take(&mut self.opening)
-            && live.listens().map_err(|e| e.to_string())?
-        {
+        let opened = progress.tick.is_some() && std::mem::take(&mut self.opening);
+        if opened && live.listens().map_err(|e| e.to_string())? {
             self.status.running = false;
             self.anchor(Instant::now(), progress.time);
+        }
+        if (opened || progress.restarted)
+            && live.perform(self.performs()).map_err(|e| e.to_string())?
+        {
+            let again = live.play_to(Duration::from_secs_f64(progress.time));
+            self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
         }
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)

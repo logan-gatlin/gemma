@@ -7,7 +7,7 @@ import { surfacePoints } from "./surface.ts";
 import type { Contour, Matrix, Path } from "@gemma/graphics/knots.ts";
 import type { Built } from "@gemma/graphics/pass.ts";
 
-export type Faces = Built["faces"];
+export interface Faces extends ReadonlyArray<Built["faces"][number]> {}
 export interface Spot { readonly cell: number; readonly point: Vector2; readonly turn: Vector4; readonly lost?: boolean }
 export type Seat = NonNullable<ReturnType<typeof locate>>;
 export type Turned = Pick<Spot, "turn">;

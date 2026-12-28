@@ -2,12 +2,14 @@ use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
     instruments::{CONTROL_RADIUS, IVORY, MINT, RED, ramp},
-    palette::{CREASE, FADED, INK, INSIDE},
+    palette::{CREASE, FADED, HAZE, INK, INSIDE},
     *,
 };
 use crate::editor::{
     controls::{Input, Target},
-    layout::VALUE_PAD,
+    display::{Surface, single_line},
+    groups::Sight,
+    layout::{Type, VALUE_PAD},
     plan::Placed,
 };
 use gemma::{NodeGroup, Place};
@@ -144,12 +146,13 @@ impl Editor {
         let scale = self.camera.scale();
         let u = move |n| px(n * scale);
         let opening = data.layout.window();
-        let glimpse = self.look_into(group, troubles);
+        let sight = self.window_shows(group);
+        let clear = !matches!(sight, Sight::Values(_));
+        let glimpse = clear.then(|| self.look_into(group, troubles)).flatten();
         let shift = opening.origin * scale;
-        let faint = if self.window_shows(group).is_some() {
-            0.3
-        } else {
-            1.
+        let faint = match sight {
+            Sight::Picture(..) => 0.3,
+            _ => 1.,
         };
         let quiet = self.drag.is_none() && self.wire_source.is_none() && self.popup.is_none();
         cards::place(div(), scaled(opening, scale))
@@ -308,26 +311,92 @@ impl Editor {
             ))
         });
         let lines = div().absolute().inset_0().children(lines);
-        let lines = lines.children(self.print(data, cx));
+        let lines = lines.children(self.prints(data, cx));
         written(lines, data.scale)
     }
 
-    fn print(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Option<Div> {
-        let group = self.worker.snapshot.graph.group(data.id)?;
-        let (node, surface) = self.window_shows(group)?;
-        let room = data.layout.window().inset(px(6.));
-        let sides = size(px(surface.width), px(surface.height));
-        let share = (room.size.width / sides.width).min(room.size.height / sides.height);
-        let share = share.min(1.);
-        let bounds = Bounds::centered_at(room.center(), sides.map(|side| side * share));
-        let whole = Bounds::new(bounds.origin.map(|at| at / share), sides);
+    fn print(
+        &self,
+        data: CardData<'_>,
+        (node, surface): (&str, &Surface),
+        share: f32,
+        corner: Pos,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let whole = Bounds::new(
+            corner.map(|at| at / share),
+            size(px(surface.width), px(surface.height)),
+        );
         let own = CardData {
             sign: data.sign,
             scale: data.scale * share,
             ..self.card_data(node)
         };
-        let path = format!("{}.window", self.spot(data.id));
-        Some(self.surface_part(own, surface, &whole, &path, cx))
+        let path = format!("{}.window{}", self.spot(data.id), f32::from(corner.y));
+        self.surface_part(own, surface, &whole, &path, cx)
+    }
+
+    fn prints(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Vec<Div> {
+        let Some(group) = self.worker.snapshot.graph.group(data.id) else {
+            return vec![];
+        };
+        let room = data.layout.window();
+        let values = match self.window_shows(group) {
+            Sight::Inside => return vec![],
+            Sight::Picture(node, surface) => {
+                let room = room.inset(px(6.));
+                let sides = size(px(surface.width), px(surface.height));
+                let share = room.size.width / sides.width;
+                let share = share.min(room.size.height / sides.height).min(1.);
+                let shown = Bounds::centered_at(room.center(), sides.map(|side| side * share));
+                return vec![self.print(data, (node, surface), share, shown.origin, cx)];
+            }
+            Sight::Values(values) => values,
+        };
+        let level = data.layout.level_rows();
+        let seen = group.outputs.iter().zip(values);
+        let seen: Vec<_> = if let Some(rows) = &level {
+            seen.zip(rows.iter().copied()).collect()
+        } else {
+            let seen: Vec<_> = seen.filter(|(_, value)| value.is_some()).collect();
+            let rows = data.layout.rows(seen.len());
+            seen.into_iter().zip(rows).collect()
+        };
+        let edge = px(12.);
+        let whole = room.size.width - edge * 2.;
+        let names = seen.iter().filter(|_| level.is_none());
+        let widths = names.map(|((name, _), _)| {
+            let name = single_line(name);
+            self.typography.width(&name, Type::Port) + px(8.)
+        });
+        let aside = widths.fold(px(0.), Pixels::max).min(whole * 0.45);
+        let mut parts = vec![];
+        for ((name, value), line) in seen {
+            if level.is_none() {
+                let at = point(line.left() + edge, line.top());
+                let place = Bounds::new(at, size(aside - px(7.), line.size.height));
+                let name = one_line(div()).child(single_line(name).into_owned());
+                let name = cards::place(row().child(name), scaled(place, data.scale));
+                let print = &layout::PRINT;
+                parts.push(
+                    name.text_size(px(print.size * data.scale))
+                        .font_weight(FontWeight(print.weight))
+                        .text_color(rgb(HAZE)),
+                );
+            }
+            let Some(value) = value else {
+                continue;
+            };
+            let sides = size(px(value.1.width), px(value.1.height));
+            let share = (line.size.height / sides.height)
+                .min((whole - aside) / sides.width)
+                .min(1.);
+            let sides = sides.map(|side| side * share);
+            let right = line.right() - edge - sides.width;
+            let corner = point(right, line.center().y - sides.height * 0.5);
+            parts.push(self.print(data, value, share, corner, cx));
+        }
+        parts
     }
 
     pub(super) fn end_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {

@@ -3,6 +3,7 @@ use super::{
     disk::{blank, rights, stage},
     sources::{Sources, split},
     stash::{self, Manifest, Trashed, nodes},
+    types::PRIVATE,
 };
 use crate::naming::flaw;
 use gemma::{
@@ -197,6 +198,7 @@ pub(super) fn copy_package(src: &Path, dst: &Path) -> io::Result<()> {
         let name = entry.file_name();
         if name == "node_modules"
             || name == ".git"
+            || name == PRIVATE
             || name == ".npmrc"
             || name.to_string_lossy().starts_with(".env")
         {

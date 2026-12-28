@@ -1,9 +1,9 @@
-import { dense, any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { dense, any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Gappy, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
 import { memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { column, field, moved, plate, readout, row } from "@gemma/ui";
+import { canvas, column, field, moved, plate, readout, row } from "@gemma/ui";
 import { fitBoard, handle, outline, pitch, plot, scaleFor, scaleHeight, squareRule, view } from "@gemma/graphics/board.ts";
-import { copied, isMesh, reachOf, type Solid } from "./copies.ts";
+import { copied, reachOf, type Solid } from "./copies.ts";
 import { preview } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
 import { marker } from "./marker.ts";
@@ -13,6 +13,8 @@ import { areasOf, isFlat, solidsOf, type Guide } from "./scatter.ts";
 import { geometry, materials, objects, objectShape } from "./shapes.ts";
 import { around } from "./surface.ts";
 import type { Listed } from "./places.ts";
+import type { Drawing as Drawn } from "@gemma/graphics/drawing.ts";
+import type { Path } from "@gemma/graphics/knots.ts";
 
 type Extent = readonly Vector2[];
 interface Spots { readonly count: number; readonly x: Float64Array; readonly y: Float64Array }
@@ -156,9 +158,17 @@ function studs({ draw }: { draw: Drawing }, spots: Spots, tipOf: (i: number) => 
   return r;
 }
 
-const guidedBy = ["Path", "Scatter"];
+const guidedBy = choice("Path", "Scatter"), isGuided = (layout: Layout) => layout === "Path" || layout === "Scatter";
 const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
-const nameOf = (guide: Guide) => isMesh(guide) ? "Mesh" : !isFlat(guide) ? plural([guide].flat().length, "object") : "layers" in guide ? "Drawing" : "Path";
+const isShape = ({ mesh, fields }: Kind) => !!(mesh || fields?.geometry || fields?.contours || fields?.layers);
+const isLone = (kind?: Kind) => kindsOf(kind).some(one => isShape(one) || one.type === "array" && one.length === 1 && kindsOf(one.items).some(isShape));
+function laidOut(layout: Layout, guide?: Guide | null): Layout {
+  const kind = typeOf("guide");
+  if (!kind || isGuided(layout)) return layout;
+  return kindsOf(kind).every(isSolid) || guide && !isFlat(guide) ? "Scatter" : "Path";
+}
+const filled = (given?: Gappy<Path> | Gappy<Drawn> | Exclude<Guide, Path | Drawn> | null) => given && ("layers" in given || "contours" in given) ? dense(given) : given;
+const shapes = union(path(), drawing(), geometry, objectShape, array(objectShape));
 
 function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Listed | null, view: Vector2) {
   const things = solids.map(({ mesh, placement }): Solid => objects.from({ geometry: mesh, placement, material: materials.from({ tint: [0.13, 0.27, 0.26, 1] }) })), box = reachOf(things);
@@ -185,42 +195,46 @@ export default node({
     square: setting(number(), null, "", { check: squareRule }),
     view: viewSetting,
   },
-  inputs: ({ layout }) => ({
-    ...guidedBy.includes(layout) && { guide: input(union(path(), drawing(), geometry, objectShape, array(objectShape)), null, "The path to follow, or the shape to fill.") },
-    items: input(optional(array(any())), null, "Makes one place for each item of this list, instead of a set number."),
-    ...(layout === "Grid" || typeOf("items") === undefined) && { count: input(number({ min: 0, step: 1 }), 5, "How many places there are, or how many in each row of a grid.", { label: layout === "Grid" ? "Columns" : "Count" }) },
-    ...layout === "Grid" && typeOf("items") === undefined && { rows: input(number({ min: 0, step: 1 }), 5, "How many rows the grid has.") },
-    ...layout === "Ring" && { radius: input(number(), 200, "How large the ring is.") },
-    ...!guidedBy.includes(layout) && { rotation: input(number({ unit: "°" }), 0, "How far the whole pattern is turned, in degrees.") },
-    ...["Line", "Grid"].includes(layout) && { spacing: input(union(number(), vector(2)), [120, 120], "How far apart the places are.") },
-    ...!guidedBy.includes(layout) && { position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies.") },
-    ...layout === "Scatter" && { seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern.") },
-  }),
+  inputs({ layout: chosen }) {
+    const layout = laidOut(chosen), guided = isGuided(layout);
+    return {
+      guide: input(guided ? shapes : optional(shapes), null, "The path to follow, or the shape to fill."),
+      items: input(optional(array(any())), null, "Makes one place for each item of this list, instead of a set number."),
+      ...(layout === "Grid" || typeOf("items") === undefined) && { count: input(number({ min: 0, step: 1 }), 5, "How many places there are, or how many in each row of a grid.", { label: layout === "Grid" ? "Columns" : "Count" }) },
+      ...layout === "Grid" && typeOf("items") === undefined && { rows: input(number({ min: 0, step: 1 }), 5, "How many rows the grid has.") },
+      ...layout === "Ring" && { radius: input(number(), 200, "How large the ring is.") },
+      ...!guided && { rotation: input(number({ unit: "°" }), 0, "How far the whole pattern is turned, in degrees.") },
+      ...["Line", "Grid"].includes(layout) && { spacing: input(union(number(), vector(2)), [120, 120], "How far apart the places are.") },
+      ...!guided && { position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies.") },
+      ...layout === "Scatter" && { seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern.") },
+    };
+  },
   outputs(config) {
-    const known = !guidedBy.includes(config.layout) && ["items", "count", "rows"].every(key => typeOf(key) === undefined);
-    const count = known ? total(config.layout, config) : Infinity;
+    const layout = laidOut(config.layout), known = !isGuided(layout) && ["items", "count", "rows"].every(key => typeOf(key) === undefined);
+    const count = known ? total(layout, config) : Infinity;
     return { places: output(points(fields, "place", count > limit ? undefined : count), "The places in order.") };
   },
-  execute: given => ({
-    places: arrange({
-      layout: given.layout, plane: given.plane, turn: given.turn, guide: given.guide && ("layers" in given.guide || "contours" in given.guide) ? dense(given.guide) : given.guide, items: given.items, count: given.count, rows: given.rows,
-      spacing: given.spacing, radius: given.radius, rotation: given.rotation, position: given.position, seed: given.seed,
-    }),
-    picture: ({ guide, layout, view }, { places }) => {
-      const solids = layout === "Scatter" && guide && !("layers" in guide || "contours" in guide) && solidsOf(guide);
-      return solids ? covered(solids, places, view) : null;
-    },
-  }),
+  execute({ layout: chosen, guide: given, ...others }) {
+    if (isLone(typeOf("items"))) throw "Connect this to Guide";
+    const guide = filled(given), layout = laidOut(chosen, guide);
+    return {
+      places: arrange({ ...others, layout, guide }),
+      picture: ({ view }, { places }) => {
+        const solids = layout === "Scatter" && guide && solidsOf(guide);
+        return solids ? covered(solids, places, view) : null;
+      },
+    };
+  },
   display(given, { picture, error, places: made }) {
-    const { layout, plane, turn, items, count: columns, rows, spacing, radius, rotation, position, seed } = given;
-    const grid = layout === "Grid", guided = guidedBy.includes(layout), scattered = layout === "Scatter", listed = !!typeOf("items");
+    const { plane, turn, items, count: columns, rows, spacing, radius, rotation, position, seed } = given, wired = typeOf("guide");
+    const guide = filled(given.guide), layout = laidOut(given.layout, guide);
+    const grid = layout === "Grid", guided = isGuided(layout), scattered = layout === "Scatter", listed = !!typeOf("items");
     const own = {
       count: columns ?? 0, rows: rows ?? 0, spacing: spacing ?? 0, radius: radius ?? 0, rotation: rotation ?? 0,
       position: position ?? [0, 0, 0] as const, seed: seed ?? 0, items: items ?? undefined,
     };
     const values = made ? { ...own, ...sized(layout, own), layout, plane, turn } : null;
-    const guide = given.guide && ("layers" in given.guide || "contours" in given.guide) ? dense(given.guide) : given.guide;
-    const kind = typeOf("guide"), solid = scattered && (guide ? !!solidsOf(guide) : kind && kindsOf(kind).every(isSolid));
+    const solid = scattered && (guide ? !!solidsOf(guide) : wired && kindsOf(wired).every(isSolid));
     const flat = flatten[plane], places = spotsOf(solid ? null : made ?? null, plane), { count } = places;
     const box = guide && isFlat(guide) ? bounds(guide) : null, sides: Extent | null = box && [[box[0], box[2]], [box[1], box[3]]];
     const extent = around([sides, count ? extentOf(places) : null]);
@@ -296,8 +310,7 @@ export default node({
     const stepped = { step: 1 };
     return plate(row(
       column(
-        field("layout", { label: "" }).width(264),
-        guided && readout(guide && nameOf(guide), { color: "cable" }).ports({ input: "guide" }),
+        (wired ? canvas(264, 34, p => p.show(layout, 0, 0, 264, 34, { type: guidedBy, id: "layout", onPress: { layout: ({ value }) => value } })) : field("layout", { label: "" }).width(264)).ports({ input: "guide" }),
         readout(items && plural(items.length, "item") + (made ? " → " + plural(made.length, "place") : ""), { color: "cable" }).ports({ input: "items" }),
         (grid || !listed) && field("count", { max: limit }),
         grid && !listed && field("rows", { max: limit }),

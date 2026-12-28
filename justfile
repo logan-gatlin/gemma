@@ -10,6 +10,9 @@ default:
 editor:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ ! -f target/types/tsconfig.json || -n $(find libraries package.json release/types.js -name node_modules -prune -o -newer target/types/tsconfig.json -print -quit) ]]; then
+      bun release/types.js . target/types || echo "Other code editors will not know the newest libraries" >&2
+    fi
     dir=target/editor
     mkdir -p "$dir"
     stamp=$(
@@ -86,11 +89,12 @@ test:
       cargo fmt --all --check
       bash ui/join.sh
       bunx --bun oxlint@1.99.0 src page libraries release website docs
-      bunx --bun tsc -p libraries
+      bunx --bun tsc -p libraries --declaration
       bunx --bun tsc -p ui
       bunx --bun tsc -p src
       bunx --bun tsc -p page
       bunx --bun tsc -p website
+      bunx --bun tsc -p release
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
       bash website/make/engine.sh

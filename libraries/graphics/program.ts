@@ -12,7 +12,7 @@ interface Sort {
   readonly start?: RegExp; readonly range?: RegExp; readonly example: string; readonly port: Kind<Fed>; readonly means: string; readonly holds: string;
   read?(text: string): Worth; readonly none?: Worth; readonly parts?: readonly string[]; give?(value: unknown): Numbers | null; readonly list?: List;
 }
-interface Named { readonly name: string; readonly type: string; readonly words: string | undefined; readonly place: Vector2 }
+export interface Named { readonly name: string; readonly type: string; readonly words: string | undefined; readonly place: Vector2 }
 interface Told { readonly value: Worth | undefined; readonly limits: Vector2 | null; readonly unit: string | undefined }
 export interface Entry extends Named, Told { readonly options: Limits & { readonly span?: Vector2 } }
 type Results = Table<{ readonly format: Stored; readonly holds: string; readonly room: number; value(name: string): string }>;

@@ -21,9 +21,14 @@ pub mod words;
 #[cfg(not(target_family = "wasm"))]
 pub use bun::script;
 pub use bun::{
-    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, left,
-    program, rehearse, stay,
+    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, Starved, bun_command, program,
+    rehearse, stay,
 };
+
+pub fn left() {
+    devices::end();
+    bun::left();
+}
 
 pub use graph::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Freight, Graph, GraphError,

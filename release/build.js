@@ -147,10 +147,12 @@ async function prepare() {
 
 if (!readdirSync("bundle").includes(`bun-${Bun.version}.sha256`)) throw new Error(`Bun ${Bun.version} is not the one that Gemma ships`);
 if (!existsSync(`${root}/${mark}`)) await (mac ? prepareMac : prepare)();
-const modules = `${place}/modules`;
-rmSync(modules, { recursive: true, force: true });
-for (const file of ["package.json", "bun.lock", ...new Bun.Glob("libraries/*/package.json").scanSync()]) cpSync(file, `${modules}/${file}`);
-run([process.execPath, "install", "--production", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--linker=hoisted", `--cache-dir=${resolve(place)}/npm`], { cwd: modules });
+for (const [folder, more] of [["modules", ["--production"]], ["typing", []]]) {
+  const modules = `${place}/${folder}`;
+  rmSync(modules, { recursive: true, force: true });
+  for (const file of ["package.json", "bun.lock", ...new Bun.Glob("libraries/*/package.json").scanSync()]) cpSync(file, `${modules}/${file}`);
+  run([process.execPath, "install", ...more, "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--linker=hoisted", `--cache-dir=${resolve(place)}/npm`], { cwd: modules });
+}
 const targets = mac ? { macos: "aarch64-apple-darwin" } : { linux: "x86_64-unknown-linux-gnu", windows: "x86_64-pc-windows-gnullvm" };
 within(root, true, "cargo", "fetch", "--locked", "--target", "wasm32-unknown-unknown", ...Object.values(targets).flatMap(target => ["--target", target]));
 within(root, false, "bash", "release/inside.sh", date, system, place, targets[system]);

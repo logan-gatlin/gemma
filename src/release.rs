@@ -11,7 +11,6 @@ pub use crash::{Crash, begin, end};
 pub use follow::{Way, follow, judged, notes, opened, restart, resumes, way};
 pub use home::{Removal, hold, install, licenses, remove};
 pub use needs::{Note, explain};
-pub use record::version_in;
 pub use update::{News, start};
 
 use semver::Version;

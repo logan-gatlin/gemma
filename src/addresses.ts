@@ -11,7 +11,7 @@ interface Seen { readonly stamp: string; at: number; readonly since: number; rea
 interface Pile { readonly spot?: Spot; list: unknown[]; size: number; full?: boolean }
 interface Entry extends Source {
   every?: Map<string, number>;
-  readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string;
+  readonly key: string; held: Held; stamp: string; disk: string; from: number; asked: number; loading: boolean; loose?: boolean; tries: number; tags?: Record<string, string>; queue?: Pile; trouble?: string; anew?: boolean;
   readonly lent: Map<string, { readonly from: Held; readonly value: unknown }>; readonly piles: Map<string, Pile>;
 }
 interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
@@ -23,7 +23,7 @@ interface Loaded { readonly charset?: string; readonly status?: number; readonly
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
 type Done =
-  | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", ...News] | readonly ["fetched", address: string, answer: Fetched];
+  | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", name: string, id: number, value: unknown, trouble?: string | null] | readonly ["fetched", address: string, answer: Fetched];
 interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
   readonly radio: Radio;
   readonly schemes: Schemes;
@@ -36,7 +36,7 @@ export default (api: Surroundings) => {
   const samples = audio(api.clocks, radio, !!api.inputs);
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
-  const { basename, dirname } = process.getBuiltinModule("node:path");
+  const { basename, dirname } = process.getBuiltinModule("node:path"), { hostname } = process.getBuiltinModule("node:os");
   const ROUND = 1000, SETTLED = 100, RESTLESS = 2000, GLANCE = 20, BATCH = 64, HELD = 3000, PATIENCE = 500, SOON = 5000, LATER = 600_000, LARGE = 1e7, MOST = 64e6, MOVED = "moved";
   const SCREEN = "screen:", CAMERA = "camera:", NONE: readonly unknown[] = Object.freeze([]);
 
@@ -44,8 +44,9 @@ export default (api: Surroundings) => {
   const captures = new Map<string, Set<string>>(), displays = new Map<string, Set<string>>(), speakers = new Set<string>();
   const presents = () => displays.size > 0 || speakers.size > 0;
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
-  let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, moves = false, later: (() => boolean)[] = [];
-  let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told = "", playing = false, turned: number | undefined;
+  interface Tuned { readonly id: number; turns: number }
+  let tuned = new Map<string, Tuned>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, moves = false, later: (() => boolean)[] = [];
+  let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told: string | undefined, home: string | undefined, playing = false, turned: number | undefined;
 
   let density = 1;
   const sent = new Set<string>();
@@ -131,7 +132,7 @@ export default (api: Surroundings) => {
     return !pile.full;
   }
 
-  const tooMuch = ({ name }: Source) => `More came from ${name} than Gemma could keep`;
+  const tooMuch = ({ name, socket }: Source) => `More came from ${socket ? new URL(name).host : name} than Gemma could keep`;
   const turnedBy = (value: unknown) => (value as Shape | null | undefined)?.wheel ?? 0;
 
   function renew(entry: Entry, held: Held) {
@@ -216,7 +217,7 @@ export default (api: Surroundings) => {
     return entry;
   }
 
-  const stands = ({ kind, held }: Entry): Held => ({ value: kind === "news" ? NONE : held.value ?? null });
+  const stands = ({ kind, held, socket }: Entry): Held => ({ value: socket ? null : kind === "news" ? NONE : held.value ?? null });
 
   const tunedTo = new WeakMap<Step, { address: string; source: Source }>();
   function channel(name: string, spot: Spot, draft?: Draft, item?: Active) {
@@ -312,7 +313,9 @@ export default (api: Surroundings) => {
         const entry = entries.get(name);
         if (entry) loaded(entry, done[2]);
       } else {
-        const [, , value, trouble] = done;
+        const [, , id, value, trouble] = done, line = tuned.get(name);
+        if (line?.id !== id) continue;
+        if (trouble || value === true) line.turns++;
         came([[name, value, trouble]]);
         if (value !== null && value !== true) post("heard", name, weigh(value));
         if (trouble || value === true) came([["to " + name, null, trouble]]);
@@ -343,7 +346,9 @@ export default (api: Surroundings) => {
     };
     for (const entry of entries.values()) if (line(entry)) add(entry);
     for (const goal of goals.values()) if (line(goal) || goal.name.startsWith(SCREEN) && isShown(goal) && !manual(goal)) add(goal, "to ");
-    if (names.size !== tuned.size || !names.isSubsetOf(tuned)) post("listen", tuned = names);
+    if (names.size === tuned.size && names.isSubsetOf(tuned)) return;
+    tuned = new Map(Array.from(names, name => [name, tuned.get(name) ?? { id: ++orders, turns: 0 }]));
+    post("listen", new Map(tuned.entries().map(([name, { id }]) => [name, id])));
   }
 
   function track() {
@@ -358,7 +363,7 @@ export default (api: Surroundings) => {
     gather();
     tune();
     track();
-    const paths = new Set(refs.values().filter(key => !entries.has(key))), waits = tuned.size || working() ? [GLANCE] : [];
+    const paths = new Set(refs.values().filter(key => !entries.has(key))), waits = working() ? [GLANCE] : [];
     for (const entry of entries.values()) {
       const { key, disk, from, kind, loading, loose, tries } = entry;
       if (kind === "web") {
@@ -388,7 +393,7 @@ export default (api: Surroundings) => {
     return goal.ahead;
   }
 
-  const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && !goal.down);
+  const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && (!goal.down || !!goal.own));
   function pass(goal: Goal, value: Value | null, more: boolean, spot?: Spot, mode?: Mode, by?: Errand<Doer>) {
     const { key, name, kind, socket } = goal, messages = value as readonly Message[];
     if (local(goal) && spot) {
@@ -402,7 +407,7 @@ export default (api: Surroundings) => {
       post("write", key, orders, value, more, kind === "kept");
     } else if (socket) {
       if (!tuned.has(name)) tune();
-      post("send", name, messages, more);
+      post("send", name, tuned.get(name), messages, more);
     } else if (!sight(goal)) says.push([name, messages.map(message => [...message as Buffer]), more]);
   }
 
@@ -512,13 +517,15 @@ export default (api: Surroundings) => {
     if (stamp) goal.stamp = stamp;
     if (!loose && !local(goal) && more) event(goal, spot[0], value!);
     else if (!loose) pass(goal, value, more, spot, mode, run);
-    if (goal.name.startsWith("udp:")) sent.add(spot[0]);
+    if (goal.socket || goal.name.startsWith("udp:")) sent.add(spot[0]);
   }
 
   const crowded = (goal?: Goal) => !!goal && goal.waits.reduce((size, write) => size + write.size, 0) > MOST;
 
+  const ownOf = (source: Source, spot: Spot): Source => ({ ...source, name: source.name + Bun.randomUUIDv5(JSON.stringify([hostname(), home ??= api.resolve("."), ...spot]), "url") });
   function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand<Doer>) {
-    const draft = run?.draft ?? watch.node?.draft;
+    const draft = run?.draft ?? watch.node?.draft, { own: apart } = source;
+    if (apart) source = ownOf(source, spot);
     if (source.kind === "sound") {
       known.add(spot[0]);
       speakers.add(spot[0]);
@@ -547,6 +554,7 @@ export default (api: Surroundings) => {
       if (value === null) return false;
       if (!own) {
         const sends = opens(goal) && won;
+        if (sends && apart) note(() => { sent.add(spot[0]); });
         return name.startsWith(SCREEN) ? isOpen(goal) : sends;
       }
       if (!owns(spot, radio.winner(key)?.spot)) return false;
@@ -823,7 +831,7 @@ export default (api: Surroundings) => {
       const { piles, loading, asked } = entry;
       for (const [own, { spot }] of piles) if (spot && !reads.get(spot[0])?.has(key)) piles.delete(own);
       if (refs.has(key)) entry.asked = wall();
-      else if (!loading && wall() - asked >= HELD) entries.delete(key);
+      else if (!loading && (entry.socket || wall() - asked >= HELD)) entries.delete(key);
     }
     for (const goal of changes) resend(goal, false);
     changes.clear();
@@ -866,6 +874,7 @@ export default (api: Surroundings) => {
         continue;
       }
       if (trouble || value !== null) entry.trouble = trouble ?? undefined;
+      if (entry.socket && value === true) Object.assign(entry, { queue: { list: [], size: 0 }, anew: true });
       if (trouble) quit(entry);
       else if (value !== null) receive(entry, entry.queue ??= { list: [], size: 0 }, value);
     }
@@ -886,7 +895,7 @@ export default (api: Surroundings) => {
     change(entry, { fault: trouble });
   }
 
-  const stirs = ({ kind, queue, held, trouble }: Entry) => !!trouble || !!queue && (queue.list.length > 0 || (kind === "news" ? held.value !== NONE : turnedBy(held.value) !== 0));
+  const stirs = ({ kind, queue, held, trouble, anew }: Entry) => anew || !!trouble || !!queue && (queue.list.length > 0 || (kind === "news" ? held.value !== NONE : turnedBy(held.value) !== 0));
 
   function pressed(value: unknown) {
     if (Array.isArray(value)) return new Set<unknown>(value);
@@ -918,6 +927,11 @@ export default (api: Surroundings) => {
     const woken = new Set<string>();
     gather();
     if (tick !== turned) for (const entry of entries.values().filter(stirs)) {
+      if (entry.anew) {
+        entry.anew = false;
+        for (const id of renew(entry, { value: null })) woken.add(id);
+        continue;
+      }
       if (entry.trouble) {
         quit(entry);
         if (!entry.queue) continue;
@@ -994,6 +1008,10 @@ export default (api: Surroundings) => {
       const begins = plays && !playing;
       playing = plays;
       if (!plays) samples.reset();
+      if (begins) for (const entry of entries.values()) if (entry.socket) {
+        entry.queue = entry.trouble = undefined;
+        entry.anew = true;
+      }
       tune();
       if (begins) for (const goal of goals.values()) if (opens(goal) && line(goal)) resend(goal);
       return says.length > 0;
@@ -1022,6 +1040,7 @@ export default (api: Surroundings) => {
       moves = true;
     },
     move(place: (path: string) => string) {
+      if (!goals.values().some(({ key, own }) => own && radio.winner(key))) home = undefined;
       radio.move(place);
       for (const [key, entry] of entries) if (local(entry) && key !== place(key)) entries.delete(key);
       for (const [key, goal] of [...goals]) if (local(goal) && key !== place(key)) {

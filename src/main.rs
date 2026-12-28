@@ -100,13 +100,11 @@ fn bare() -> bool {
 
 fn begin() -> Shown {
     let way = if bare() { Way::Own } else { release::way() };
-    let shown = match way {
+    match way {
         Way::Own => Shown::Tabs,
         Way::Gone => exit(0),
         Way::Crashed(crash) => Shown::Crash(crash),
-    };
-    editor::share();
-    shown
+    }
 }
 
 fn main() {

@@ -1261,7 +1261,7 @@ fn a_lamp_gets_three_channels_for_a_color_and_each_number_of_a_plain_list() {
         live.0.perform(true).unwrap();
         live.now("lights");
         let said = live.0.said();
-        assert_eq!(said[0].1[0][18..], channels, "{port}");
+        assert_eq!(said[0].1[1], channels, "{port}");
     }
 }
 
@@ -1270,7 +1270,7 @@ fn a_color_never_lies_across_two_groups_of_channels() {
     let place = Place::new();
     let source = "outputs: { colors: array(color()), numbers: array(number()) }, execute: () => ({
         colors: Array(171).fill([1, 0.2, 0, 1]), numbers: Array(513).fill(1) })";
-    for (port, sizes) in [("colors", [510, 4]), ("numbers", [512, 2])] {
+    for (port, sizes) in [("colors", [510, 3]), ("numbers", [512, 1])] {
         let mut engine = place.engine(&[("source", source)]);
         let lights = library_node("lights");
         engine.register_at("lights", &lights, None).unwrap();
@@ -1282,7 +1282,96 @@ fn a_color_never_lies_across_two_groups_of_channels() {
         live.0.perform(true).unwrap();
         live.now("lights");
         let said = live.0.said();
-        let sent = said[0].1.iter().map(|packet| packet.len() - 18);
+        let sent = said[0].1[1..].iter().map(Vec::len);
         assert_eq!(sent.collect::<Vec<_>>(), sizes, "{port}");
+    }
+}
+
+#[test]
+fn each_card_of_lights_is_a_source_of_its_own_that_ends_when_nothing_is_shown() {
+    let place = Place::new();
+    let mut engine = place.engine(&[(
+        "source",
+        "outputs: { levels: array(number()) }, execute: () => ({ levels: [1, 0.5] })",
+    )]);
+    engine
+        .register_at("lights", &library_node("lights"), None)
+        .unwrap();
+    let card = |universe: u32| {
+        let settings = json!({"protocol":"sACN","universe":universe});
+        json!({"kind":"lights","settings":settings,"inputs":{"levels":"source.levels"}})
+    };
+    let graph = plan(json!({"source":{"kind":"source"},"a":card(5),"b":card(5)}));
+    let mut live = Live(engine.live(&graph).unwrap(), 0);
+    live.0.perform(true).unwrap();
+    live.now("a");
+    let said = live.0.said();
+    let names: Vec<_> = said.iter().map(|(name, ..)| name.clone()).collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    let place = json!({"protocol":"sACN","host":"","port":5568,"universe":5});
+    for (_, messages, _) in &said {
+        let told: Value = serde_json::from_slice(&messages[0]).unwrap();
+        assert_eq!((told, &*messages[1]), (place.clone(), &[255, 128][..]));
+    }
+    live.update(json!({"source":{"kind":"source"},"a":card(6)}));
+    live.now("a");
+    let said = live.0.said();
+    assert_eq!((said.len(), &said[0].0), (1, &names[0]));
+    let controls = live.0.watched().unwrap().controls;
+    assert_eq!(
+        controls.into_iter().collect::<Vec<_>>(),
+        [format!("to {}", names[0])]
+    );
+}
+
+#[test]
+fn a_web_socket_counts_equal_messages_and_speaks_anew_on_each_connection() {
+    let place = Place::new();
+    let free = TcpListener::bind("127.0.0.1:0").and_then(|line| line.local_addr());
+    let port = free.unwrap().port();
+    let server =
+        "settings: { port: setting(number(), 0) }, outputs: { heard: any() }, execute({ port }) {
+        performance.now();
+        globalThis.heard ??= [];
+        globalThis.server ??= Bun.serve({
+            port, hostname: '127.0.0.1',
+            fetch(request, server) { server.upgrade(request); },
+            websocket: {
+                open(line) { for (const text of ['a', 'a', 'a']) line.send(text); },
+                message(line, text) { heard.push(text); if (heard.length === 1) line.close(); },
+            },
+        });
+        return { heard: [...heard] };
+    }";
+    let mut engine = place.engine(&[("server", server)]);
+    let node = library_node("websocket");
+    engine.register_at("websocket", &node, None).unwrap();
+    let graph = plan(json!({
+        "server":{"kind":"server","settings":{"port":port}},
+        "socket":{"kind":"websocket","settings":{"message":{"on":true},"address":format!("localhost:{port}")}}
+    }));
+    let mut live = Live(engine.live(&graph).unwrap(), 0);
+    let mut count = 0;
+    for connections in [2, 3] {
+        live.0.perform(true).unwrap();
+        until(|| {
+            live.1 += 1;
+            let time = Duration::from_millis(live.1);
+            live.0.advance_to(time, 1).unwrap();
+            live.0
+                .refresh_at(&["socket".into(), "server".into()], time)
+                .unwrap();
+            let results = live.0.results();
+            let (now, heard) = (json!(results["socket"]), json!(results["server"]["heard"]));
+            count += now["arrived"].as_array().map_or(0, Vec::len);
+            let all = heard == json!(vec!["{\"on\":true}"; connections]);
+            if all && count == 3 * connections {
+                Ok(())
+            } else {
+                Err(json!([now, heard, count]))
+            }
+        });
+        live.0.perform(false).unwrap();
     }
 }

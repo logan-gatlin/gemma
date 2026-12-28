@@ -63,8 +63,8 @@ export default node({
       camera: cameraAt(distance, size, frame), ...told,
     };
   },
-  display: ({ object, light, screen, eye, size }, { last, counts, footprints }) => plate(
-    room(eye ?? last ?? start, size, frameOf(screen ?? upright), footprints ?? [])
+  display: ({ object, light, screen, eye, size }, { last, counts, footprints, error }) => plate(
+    room(eye ?? last ?? start, size, frameOf(screen ?? upright), footprints ?? [], !!error)
       .ports({ input: "object", output: "objects", at: 0.13 }).ports({ input: "light", output: "lights", at: 0.36 }).ports({ input: "screen", at: 0.585 }).ports({ input: "eye", output: "camera", at: 0.81 }),
     field("eye", { label: "", step: 1 }),
     field("size"),

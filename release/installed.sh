@@ -57,6 +57,8 @@ cards Own 180
 soon 180 test -s "$own/proof.txt" || { cards Own 0; fail "an own node gets no value"; }
 cards Own 30
 import -window root "$out/own.png"
+soon 20 test -s "$own/tsconfig.json" || fail "an own node brings no tsconfig.json"
+bun node_modules/typescript/bin/tsc -p "$own" > "$out/types.log" || fail "a code editor does not know the types of an own node: $(head -n 1 "$out/types.log")"
 shut
 mv "$program/engine" "$program/gemma-engine"
 

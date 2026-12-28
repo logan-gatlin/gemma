@@ -2,6 +2,7 @@ use super::{Goods, Hold, Lacking, Own};
 use crate::editor::{
     projects::{self, USUAL, another, apart, home},
     sources::Paths,
+    types,
     workspace::{Pick, neighbors},
 };
 use gemma::{FileRole, Graph, Project, project::SCRIPTS};
@@ -225,7 +226,7 @@ impl Files {
                 let near = path.parent() == Some(&*self.root);
                 let lock = near && matches!(&*name, "bun.lock" | "bunfig.toml");
                 let other = name == USUAL || near && name.ends_with(".json") && another(path);
-                !apart(&name) && !lock && !other && !self.is_made(path)
+                !apart(&name) && !lock && !other && !self.is_made(path) && !types::made(path)
             };
             walk(&self.root, "", &take, &mut |to, path| {
                 if File::open(&path).is_ok_and(|file| Show::read(&file).is_ok()) {
@@ -295,6 +296,8 @@ mod tests {
             "newmtl green\nmap_Kd -s 1 1 skins/b c.png\nnorm ../one/private.txt\nmap_Bump skins/../a.obj\n",
         )
         .unwrap();
+        let config = "{ \"extends\": \"./.gemma/jsconfig.json\" }";
+        fs::write(top.join("own/jsconfig.json"), config).unwrap();
         let mut shown = File::create(top.join("own/show")).unwrap();
         let starter = top.join("own/nodes/a.js");
         gemma_start::pack(&starter, ["show"; 2], 1, &[], &[], &mut shown, |_| true).unwrap();

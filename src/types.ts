@@ -345,10 +345,11 @@ export interface Drawing {
   readonly moving?: boolean; readonly until?: number;
   readonly reads: readonly (readonly [string, unknown])[]; readonly results: readonly (readonly [string, unknown])[]; readonly recalls: readonly (readonly [string, unknown])[]; readonly wholes: readonly (readonly [keyof Omit<Everything, "at">, string, unknown])[];
 }
+interface Many { readonly value: unknown; readonly kind: Kind }
 export interface Toolkit {
   readonly gp: unknown; readonly settingActions: Table<(event: object) => unknown>;
   press(type: string, more: object): object; portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(element: Body, config: Config, refused: Table<Refused>): void;
-  standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string): Card; showing(value: unknown): Card | null;
+  standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string, many: () => Many | undefined): Card & { readonly plain?: undefined }; showing(port: string, value: unknown, many: () => Many | undefined): Card & { readonly plain?: boolean } | null;
 }
 export interface Makes {
   readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;

@@ -1,0 +1,472 @@
+{
+  "main": "render",
+  "film": {
+    "from": 8,
+    "seconds": 8,
+    "opens": 2
+  },
+  "nodes": {
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "camera.camera",
+        "light0": "spot.light",
+        "light1": "night.light",
+        "object0": "ground.object",
+        "object1": "seen.object",
+        "object2": "visitor.copies",
+        "object3": "bulb.copies"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": {
+        "lens": "lens.lens"
+      },
+      "settings": {
+        "position": [
+          0,
+          900,
+          1330
+        ],
+        "target": [
+          80,
+          180,
+          20
+        ]
+      }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": {
+        "viewAngle": 35,
+        "size": [
+          1020,
+          680
+        ]
+      }
+    },
+    "clock": {
+      "kind": "@gemma/motion#clock"
+    },
+    "pace": {
+      "kind": "@gemma/math#math",
+      "inputs": {
+        "a": "clock.elapsed"
+      },
+      "settings": {
+        "op": "Divide",
+        "b": 8
+      }
+    },
+    "road": {
+      "kind": "@gemma/graphics#path",
+      "settings": {
+        "points": [
+          [
+            -210,
+            -40
+          ],
+          [
+            -60,
+            110
+          ],
+          [
+            120,
+            60
+          ],
+          [
+            250,
+            20
+          ],
+          [
+            400,
+            40
+          ],
+          [
+            400,
+            -100
+          ],
+          [
+            230,
+            -110
+          ],
+          [
+            40,
+            -60
+          ],
+          [
+            -120,
+            -130
+          ]
+        ],
+        "ends": "Closed"
+      }
+    },
+    "walk": {
+      "kind": "@gemma/graphics#point-on-path",
+      "inputs": {
+        "path": "road.path",
+        "progress": "pace.result"
+      }
+    },
+    "head": {
+      "kind": "@gemma/graphics#shape",
+      "inputs": {
+        "position": "walk.position"
+      },
+      "settings": {
+        "shape": "Ellipse",
+        "width": 46,
+        "height": 46
+      }
+    },
+    "white": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": {
+        "path": "head.path"
+      },
+      "settings": {
+        "fill0": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "ceiling": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": {
+        "drawing0": "white.drawing"
+      },
+      "settings": {
+        "size": [
+          640,
+          360
+        ]
+      }
+    },
+    "people": {
+      "kind": "@gemma/graphics#find-blobs",
+      "inputs": {
+        "image": "ceiling.image"
+      }
+    },
+    "floor": {
+      "kind": "transform-3d",
+      "settings": {
+        "rotation": [
+          -90,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.5,
+          1
+        ]
+      }
+    },
+    "follow": {
+      "name": "Follow a Visitor",
+      "inputs": {
+        "People": "people.blobs",
+        "Floor": "above.transform",
+        "Calm": null
+      },
+      "outputs": {
+        "Position": "calm.result"
+      },
+      "nodes": {
+        "first": {
+          "kind": "@gemma/data#pick",
+          "inputs": {
+            "data": "in.People"
+          },
+          "settings": {
+            "picks": [
+              {
+                "port": "x",
+                "path": [
+                  0,
+                  "position",
+                  0
+                ],
+                "type": "number",
+                "lists": 0
+              },
+              {
+                "port": "y",
+                "path": [
+                  0,
+                  "position",
+                  1
+                ],
+                "type": "number",
+                "lists": 0
+              }
+            ]
+          }
+        },
+        "point": {
+          "kind": "@gemma/basics#list",
+          "inputs": {
+            "in0": "first.x",
+            "in1": "first.y"
+          },
+          "settings": {
+            "kind": "Vector"
+          }
+        },
+        "middle": {
+          "kind": "@gemma/basics#list",
+          "settings": {
+            "kind": "Vector",
+            "in0": 0,
+            "in1": 0
+          }
+        },
+        "last": {
+          "kind": "@gemma/signals#switch",
+          "inputs": {
+            "case0": "point.value",
+            "case1": "~last.selected",
+            "case2": "middle.value"
+          }
+        },
+        "room": {
+          "kind": "apply-transform",
+          "inputs": {
+            "point": "last.selected",
+            "transform": "in.Floor"
+          }
+        },
+        "calm": {
+          "kind": "@gemma/motion#smooth",
+          "inputs": {
+            "value": "room.result",
+            "rise": "in.Calm",
+            "fall": "in.Calm"
+          },
+          "settings": {
+            "rise": 0.25,
+            "fall": 0.25
+          }
+        }
+      }
+    },
+    "above": {
+      "kind": "transform-3d",
+      "settings": {
+        "position": [
+          0,
+          460,
+          0
+        ],
+        "rotation": [
+          -90,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.5,
+          1
+        ]
+      }
+    },
+    "spot": {
+      "kind": "lamp",
+      "inputs": {
+        "position": "follow.Position"
+      },
+      "settings": {
+        "intensity": 2.4,
+        "cone": 52,
+        "tilt": 90,
+        "rotation": 0,
+        "size": 24,
+        "color": [
+          1,
+          0.86,
+          0.6,
+          1
+        ]
+      }
+    },
+    "bulb-mesh": {
+      "kind": "mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 80,
+        "height": 80,
+        "depth": 80,
+        "divisions": 32
+      }
+    },
+    "glow": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Glow;\n\nfn shade(s: Surface) -> vec3f { return s.color; }"
+      }
+    },
+    "bulb-look": {
+      "kind": "material",
+      "inputs": {
+        "shader": "glow.shader"
+      },
+      "settings": {
+        "tint": [
+          1,
+          0.773,
+          0.18,
+          1
+        ]
+      }
+    },
+    "bulb-one": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "bulb-mesh.mesh",
+        "material": "bulb-look.material"
+      }
+    },
+    "bulb-place": {
+      "kind": "pose",
+      "inputs": {
+        "items": "follow.Position"
+      },
+      "settings": {
+        "move": [
+          0,
+          46,
+          0
+        ]
+      }
+    },
+    "bulb": {
+      "kind": "instance",
+      "inputs": {
+        "original": "bulb-one.object",
+        "places": "bulb-place.items"
+      }
+    },
+    "night": {
+      "kind": "ambient-light",
+      "settings": {
+        "intensity": 0.85,
+        "color": [
+          0.9,
+          0.94,
+          1,
+          1
+        ]
+      }
+    },
+    "ground-mesh": {
+      "kind": "mesh",
+      "settings": {
+        "shape": "Plane",
+        "width": 9000,
+        "height": 9000,
+        "divisions": 1
+      }
+    },
+    "ground-place": {
+      "kind": "transform-3d",
+      "settings": {
+        "position": [
+          0,
+          -2,
+          0
+        ],
+        "rotation": [
+          -90,
+          0,
+          0
+        ]
+      }
+    },
+    "ground-look": {
+      "kind": "material",
+      "settings": {
+        "tint": [
+          0.075,
+          0.17,
+          0.31,
+          1
+        ]
+      }
+    },
+    "ground": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "ground-mesh.mesh",
+        "material": "ground-look.material",
+        "transform": "ground-place.transform"
+      }
+    },
+    "seen-mesh": {
+      "kind": "mesh",
+      "settings": {
+        "shape": "Plane",
+        "width": 640,
+        "height": 360,
+        "divisions": 1
+      }
+    },
+    "seen-look": {
+      "kind": "material",
+      "settings": {
+        "tint": [
+          0.16,
+          0.33,
+          0.57,
+          1
+        ]
+      }
+    },
+    "seen": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "seen-mesh.mesh",
+        "material": "seen-look.material",
+        "transform": "floor.transform"
+      }
+    },
+    "where": {
+      "kind": "apply-transform",
+      "inputs": {
+        "point": "walk.position",
+        "transform": "floor.transform"
+      }
+    },
+    "figure": {
+      "kind": "model",
+      "settings": {
+        "file": "libraries/scene/variants/instance/The Crowd Turns/files/figure.glb"
+      }
+    },
+    "big": {
+      "kind": "pose",
+      "inputs": {
+        "items": "where.result"
+      },
+      "settings": {
+        "scale": [
+          1.9,
+          1.9,
+          1.9
+        ]
+      }
+    },
+    "visitor": {
+      "kind": "instance",
+      "inputs": {
+        "original": "figure.objects",
+        "places": "big.items"
+      }
+    }
+  }
+}

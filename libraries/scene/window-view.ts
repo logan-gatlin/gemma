@@ -41,7 +41,7 @@ function pupil(p: Pen, x: number, y: number, r: number, stroke: string) {
   p.circle(x, y, r * 0.32, stroke);
 }
 
-export function room(eye: Vector3, size: Vector2 | null, frame: Transform<3>, things: readonly (readonly Vector2[])[]) {
+export function room(eye: Vector3, size: Vector2 | null, frame: Transform<3>, things: readonly (readonly Vector2[])[], fault: boolean) {
   const [x, y, z] = spaces.point(transforms.inverse(frame)!, eye), [wide, high] = size ?? [0, 0], driven = !!typeOf("eye"), ink = driven ? "cable" : "bright";
   const need = max(abs(x) / (center - 14), wide / 2 / (center - 14), z / (height - wall - 14), abs(y) / (level - 14), high / 2 / (level - 14));
   const square = steady(roundUp(max(1e-6, need * pitch))), unit = travel("square", square) / pitch;
@@ -54,6 +54,7 @@ export function room(eye: Vector3, size: Vector2 | null, frame: Transform<3>, th
   return canvas(width, height, p => {
     p.rect(0, 0, plan, wall, "glass");
     p.rect(3, 3, plan - 6, wall - 3, "#00000000", () => {
+      if (fault) return void p.show(null, 4, 0, plan - 14, wall - 6);
       grid(p, 0, 0, plan, wall, "#2c4746");
       const far = (side: number): Vector2 => vectors.plus(spot, vectors.minus([center + side * half, wall], spot), 40);
       if (half) p.path(gp.trail([[center - half, wall], far(-1), far(1), [center + half, wall]], true), "#6ff0cd24");

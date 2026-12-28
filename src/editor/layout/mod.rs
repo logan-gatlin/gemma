@@ -62,6 +62,7 @@ pub(super) struct CardLayout {
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
     pub doors: Vec<gemma::Endpoint>,
+    opening: Pixels,
     pending: Option<(Card, PortLayout)>,
 }
 
@@ -142,6 +143,7 @@ impl CardLayout {
             text_fields,
             legends,
             doors: vec![],
+            opening: px(0.),
         };
         card.cut_to(size(px(FALLBACK_WIDTH), px(FALLBACK_WIDTH)));
         card.ports.put_rest(card.bounds.size);

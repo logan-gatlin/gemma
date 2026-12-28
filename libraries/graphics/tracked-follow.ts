@@ -7,7 +7,7 @@ const calm = 0.05, lively = 80, change = 1;
 const hold = 0.2, memory = 1, often = 0.1, seldom = 0.3, polish = 2, sure = 0.5, still = 1 / 32;
 
 interface Found { readonly sure: number; readonly places: readonly Vector3[] }
-interface Kept extends Found { readonly box: Spot; readonly speeds: readonly Vector3[]; readonly seen: number; readonly there: boolean }
+export interface Kept extends Found { readonly box: Spot; readonly speeds: readonly Vector3[]; readonly seen: number; readonly there: boolean }
 export interface State<More = object> { readonly sought: number | null; readonly open: boolean; readonly again: boolean; readonly all: readonly (Kept & More | null)[] }
 interface Moment { view(): Look; readonly fresh: boolean; readonly now: number; readonly most: number; readonly thorough: boolean }
 export interface Steps<More = object> {

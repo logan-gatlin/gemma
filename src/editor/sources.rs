@@ -5,6 +5,7 @@ use super::{
     packages::{self, Written},
     projects,
     stash::{self, nodes},
+    types,
 };
 use gemma::{
     Kit, Project, Scripts,
@@ -521,7 +522,9 @@ impl Paths {
             .chain(own.map(|dir| dir.join("tsconfig.json")));
         let mut shared = Code::new();
         for path in files {
-            if let Ok(text) = fs::read(&path) {
+            if let Ok(text) = fs::read(&path)
+                && !types::made(&path)
+            {
                 shared.insert(path.clone(), text);
             }
             used.insert(path);

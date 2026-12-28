@@ -1,0 +1,47 @@
+{
+  "main": "shader",
+  "film": { "from": 3, "seconds": 3 },
+  "nodes": {
+    "feedback": {
+      "name": "Feedback",
+      "inputs": { "Image": "orbit.image", "Zoom": null, "Turn": null, "Hue": null, "Keep": null },
+      "outputs": { "Image": "shader.image" },
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "inputs": {
+            "image": "in.Image",
+            "carried": "~shader.trail",
+            "time": "clock.elapsed",
+            "before": "previous.selected",
+            "zoom": "in.Zoom",
+            "turn": "in.Turn",
+            "hue": "in.Hue",
+            "keep": "in.Keep"
+          },
+          "settings": {
+            "source": "name Trails;\ninput image: texture, \"The new picture.\";\ninput carried: texture, \"The trail saved at the last step.\";\ninput time: f32, \"The time in seconds.\";\ninput before: f32, \"The clock reading one frame ago.\";\ninput zoom: f32 = 1.6, 0.1 to 10 x, \"How large the trail grows in a second, where 1 keeps its size.\";\ninput turn: f32 = 20 °, \"How far the trail turns clockwise in a second, in degrees.\";\ninput hue: f32 = 60 °, \"How far the colors turn in a second, in degrees.\";\ninput keep: f32 = 0.3, 0 to 1 %, \"How much of the picture remains after a second.\";\noutput trail: texture, \"The trail to carry into the next frame.\";\n\nfn advance(at: vec2f, dt: f32) -> vec4f {\n  let a = radians(turn) * dt;\n  let p = (at - size / 2) / pow(zoom, dt);\n  let old = look(carried, size / 2 + mat2x2f(cos(a), -sin(a), sin(a), cos(a)) * p);\n  let h = radians(hue) * dt;\n  let axis = vec3f(0.57735027);\n  let rgb = old.rgb * cos(h) + cross(axis, old.rgb) * sin(h) + axis * dot(axis, old.rgb) * (1 - cos(h));\n  return vec4f(max(rgb, vec3f(0)), old.a) * pow(keep, dt);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let fresh = look(image, at);\n  if (keep == 0 || time <= before || any(textureDimensions(carried) != vec2u(size))) {\n    trail = fresh;\n    return fresh;\n  }\n\n  let rate = 30.0;\n  let now = time * rate;\n  let last = floor(before * rate + 0.001);\n  let step = floor(now + 0.001);\n  if (step > last) {\n    trail = max(fresh, advance(at, (step - last) / rate));\n    if (now - step < 0.001) { return trail; }\n  } else {\n    trail = textureLoad(carried, vec2i(at), 0);\n  }\n  return max(fresh, advance(at, (now - last) / rate));\n}",
+            "zoom": 1.85,
+            "turn": 32,
+            "hue": 145,
+            "keep": 0.23
+          }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "previous": {
+          "kind": "@gemma/signals#switch",
+          "inputs": { "case0": "~clock.elapsed", "case1": "clock.elapsed" }
+        }
+      }
+    },
+    "timer": { "kind": "@gemma/motion#clock" },
+    "orbit": {
+      "kind": "shader",
+      "inputs": { "time": "timer.elapsed" },
+      "settings": {
+        "source": "name Orbit;\ninput time: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at);\n  let angle = 2.0943951 * time;\n  let q = mat2x2f(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;\n  let d = abs(q - vec2f(sign(q.x) * 162, 0));\n  let hex = max(dot(d, vec2f(0.5, 0.8660254)), d.x);\n  let ink = select(vec3f(1, 0.337, 0.22), vec3f(0.1, 0.69, 0.98), q.x < 0);\n  let c = mix(vec3f(0.035, 0.082, 0.16), ink, smoothstep(9, 7, abs(hex - 51)));\n  return toLight(vec4f(c, 1));\n}",
+        "size": [1020, 680]
+      }
+    }
+  }
+}

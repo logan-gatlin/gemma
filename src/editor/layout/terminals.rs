@@ -1,6 +1,8 @@
 use super::*;
 
 const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
+const LEAST_ROW: f32 = 16.;
+const AIR: f32 = 5.;
 
 pub(in crate::editor) struct Door<'a> {
     pub input: &'a str,
@@ -16,13 +18,26 @@ impl CardLayout {
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
         let mut card = Self::terminals(spec, title, Some(WINDOW), None, width);
+        let outputs: Vec<_> = (0..card.ports.outputs.len()).collect();
+        let column = card.ports.fill(false, &outputs, BODY_TOP) - BODY_TOP;
         if doors.is_empty() {
+            card.opening = card.bounds.size.height - px(BODY_TOP + BODY_MARGIN);
+            card.level_outputs();
             return card;
+        }
+        let taken = doors.iter().map(|door| door.surface.height + GAP);
+        let taken = taken.sum::<f32>() - GAP + SECTION_GAP;
+        let least = LEAST_ROW * outputs.len() as f32;
+        card.opening = WINDOW.height.max(px(least.max(column - taken)));
+        let last = outputs.last().map(|last| card.ports.foot(false, *last));
+        let level = px(column - last.unwrap_or_default() + PORT_RADIUS + 2. * AIR);
+        if level - card.opening <= px(PORT_STEP) {
+            card.opening = card.opening.max(level);
         }
         let mut ports = PortLayout::new(card.bounds.size.width.into(), feet(&card.legends));
         let left = card.inner(true);
         let body = card.bounds.size.width - left - card.inner(false);
-        let mut top = px(BODY_TOP) + WINDOW.height;
+        let mut top = px(BODY_TOP) + card.opening;
         let mut bottom = px(0.);
         for door in doors {
             let Some(index) = row_of(spec, door.input, true) else {
@@ -44,9 +59,54 @@ impl CardLayout {
             ));
             card.doors.push(door.end);
         }
-        card.bounds.size.height = px(ports.finish(f32::from(top) + BODY_MARGIN));
         card.ports = ports;
+        card.level_outputs();
+        let height = card.ports.finish(f32::from(top) + BODY_MARGIN);
+        card.bounds.size.height = px(height);
         card
+    }
+
+    fn level_outputs(&mut self) {
+        let height = self.window().size.height;
+        let rows = self.rows(self.ports.outputs.len());
+        let ports = &mut self.ports;
+        let mut feet = (0..rows.len()).map(|index| ports.foot(false, index));
+        if feet.all(|foot| rows[0].size.height >= px(PORT_RADIUS + foot)) {
+            for (index, row) in rows.iter().enumerate() {
+                ports.wish(false, index, row.center().y.into());
+            }
+        } else {
+            let all: Vec<_> = (0..rows.len()).collect();
+            let end = ports.fill(false, &all, BODY_TOP) - BODY_TOP;
+            let last = end - ports.foot(false, rows.len() - 1) + PORT_RADIUS;
+            let spare = (f32::from(height) - last) * 0.5;
+            ports.fill(false, &all, BODY_TOP + spare.clamp(0., AIR));
+        }
+    }
+
+    pub fn rows(&self, count: usize) -> Vec<Bounds<Pixels>> {
+        let window = self.window();
+        let height = window.size.height / count.max(1) as f32;
+        let row = |index| {
+            let top = window.top() + height * index as f32;
+            Bounds::new(point(window.left(), top), size(window.size.width, height))
+        };
+        (0..count).map(row).collect()
+    }
+
+    pub fn level_rows(&self) -> Option<Vec<Bounds<Pixels>>> {
+        let window = self.window();
+        let ports = 0..self.ports.outputs.len();
+        let ports: Vec<_> = ports.map(|i| self.ports.offset(false, i).y).collect();
+        let edges = ports.iter();
+        let edges = edges.map(|y| (*y - window.top()).min(window.bottom() - *y));
+        let gaps = ports.windows(2).map(|pair| (pair[1] - pair[0]) * 0.5);
+        let half = edges.chain(gaps).fold(window.size.height, Pixels::min);
+        let row = |y: Pixels| {
+            let corner = point(window.left(), y - half);
+            Bounds::new(corner, size(window.size.width, half * 2.))
+        };
+        (half >= px(PORT_RADIUS - 1.)).then(|| ports.into_iter().map(row).collect())
     }
 
     pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &Bounds<Pixels>)> {
@@ -74,6 +134,7 @@ impl CardLayout {
             text_fields: vec![],
             legends,
             doors: vec![],
+            opening: px(0.),
             pending: None,
             title: String::new(),
             riders: HashMap::new(),
@@ -122,7 +183,7 @@ impl CardLayout {
         let height = if self.doors.is_empty() {
             self.bounds.size.height - px(BODY_TOP + BODY_MARGIN)
         } else {
-            WINDOW.height
+            self.opening
         };
         let width = self.bounds.size.width - left - right;
         Bounds::new(point(left, px(BODY_TOP)), size(width, height))

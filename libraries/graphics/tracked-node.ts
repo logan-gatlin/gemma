@@ -18,7 +18,7 @@ interface Tracker<More> {
 }
 
 interface Given extends Tracking { readonly picks: readonly (string | null)[] }
-interface Run { execute(given: Given, last: Remembered): Promise<Table<unknown> | null>; display(given: Given, last: Remembered): Box }
+export interface Run { execute(given: Given, last: Remembered): Promise<Table<unknown> | null>; display(given: Given, last: Remembered): Box }
 
 export const tracker = <More>(model: Model<More>, { name, description, tags, icon, image: whole, count: [usual, about], picks: all, pick = "joint", outputs, jacks, height, chains, kindOf, foresee, find, place, figures, dolls }: Tracker<More>) => node({
   name, description, tags, icon, accent: "#ffd166",

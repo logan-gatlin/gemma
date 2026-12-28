@@ -3,11 +3,11 @@ import { clamp, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { handle } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
-import { faced, type Shares, type Stand } from "./facing.ts";
+import { faced, isThere, nearest, type Shares, type Stand } from "./facing.ts";
 import { axisGlow, front, orbit, shade, spin } from "./orbit.ts";
 
-interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly strength: Shares; readonly sides?: Float64Array | null; readonly view: Vector2; readonly target: Vector2 | Vector3 | null }
-interface Dart { readonly at: Vector3; readonly ahead: Vector3; readonly up: Vector3; readonly share: number }
+interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly strength: Shares; readonly each: boolean; readonly sides?: Float64Array | null; readonly view: Vector2; readonly target: Vector2 | Vector3 | null }
+interface Dart { readonly at: Vector3; readonly ahead: Vector3; readonly up: Vector3; readonly share: number; readonly goal: Vector3 | null }
 export const width = 300;
 const height = 232, middle: Vector2 = [width / 2, height / 2], pitch = 20, rim = 26, most = 200, modes = choice("Flat", "Space");
 const { abs, hypot, max, min, round } = Math, { cross, dot, minus, plus, times, unit } = vectors;
@@ -21,14 +21,16 @@ function spreadOver(all: readonly number[]) {
   return Array.from({ length: most }, (_, i) => all[i * step % length]);
 }
 
-function dartsOf({ stand, targets, deep, strength, sides }: Scene): Dart[] {
+const goalAt = (targets: Float64Array, i: number, deep: boolean): Vector3 => [targets[3 * i], targets[3 * i + 1], deep ? targets[3 * i + 2] : 0];
+function dartsOf({ stand, targets, deep, strength, each, sides }: Scene): Dart[] {
   const there = Array.from({ length: stand.length }, (_, i) => i).filter(i => !Number.isNaN(stand.origin[3 * i])), rows = spreadOver(there);
-  const { x, y, z = x, origin } = faced(stand, { targets, deep, solid: true, strength, sides, rows });
+  const { x, y, z = x, origin } = faced(stand, { targets, deep, solid: true, strength, each, sides, rows });
   return rows.flatMap((i, n) => {
     const read = (axis: Float64Array): Vector3 => [axis[3 * n], axis[3 * n + 1], axis[3 * n + 2]];
     const ahead = unit<Vector3>(deep ? read(z) : [x[3 * n], x[3 * n + 1], 0]);
     const up: Vector3 = deep ? read(y) : [0, 0, 1], high = ahead && unit(plus(up, ahead, -dot(up, ahead)));
-    return ahead && high ? { at: read(origin), ahead, up: high, share: typeof strength === "number" ? strength : strength[i] ?? 0 } : [];
+    const at = read(origin), goal = each ? i : nearest(targets, ...at, deep) / 3;
+    return ahead && high ? { at, ahead, up: high, share: typeof strength === "number" ? strength : strength[i] ?? 0, goal: isThere(targets, goal) ? goalAt(targets, goal, deep) : null } : [];
   });
 }
 
@@ -62,8 +64,8 @@ export function scene(given: Scene | null) {
     p.rect(0, 0, width, height, "glass");
     p.show(null, 8, 8, width - 16, height - 16);
   });
-  const { targets, deep, view, target } = given, wired = !!typeOf("target"), eye = deep ? orbit(view) : front, darts = dartsOf(given);
-  const goals = Array.from({ length: targets.length / 3 }, (_, i): Vector3 => [targets[3 * i], targets[3 * i + 1], deep ? targets[3 * i + 2] : 0]);
+  const { targets, deep, each, view, target } = given, wired = !!typeOf("target"), eye = deep ? orbit(view) : front, darts = dartsOf(given);
+  const goals = each ? darts.flatMap(({ goal }) => goal ? [goal] : []) : Array.from({ length: targets.length / 3 }, (_, i) => goalAt(targets, i, deep));
   const box = three(k => darts.length ? rangeOf(darts.map(({ at }) => at[k])) : [0, 0] as const), low = box[1][0], high = box[1][1];
   const base = three(k => (box[k][0] + box[k][1]) / 2), level = max(low, min(high, 0)), needs = (points: readonly Vector3[], round = 0) => points.reduce((n, at) => {
     const away = minus(at, base);
@@ -91,17 +93,17 @@ export function scene(given: Scene | null) {
         for (let v = middle[1] % pitch + (y - middle[1]) % pitch; v < height; v += pitch) grid += `M2 ${v}H${width - 2}`;
         p.path(grid, { stroke: "#2c4746", width: 0.8 });
       }
-      if (goals.length && darts.length <= 24) for (const { at, ahead, share } of darts) if (share) {
-        const goal = goals.reduce((best, one) => hypot(...minus(one, at)) < hypot(...minus(best, at)) ? one : best);
+      if (each || darts.length <= 24) for (const { at, ahead, share, goal } of darts) if (share && goal) {
         const from = place(plus(at, ahead, 1.5 * r / scale)), to = place(goal), way = unit(minus(to, from));
-        if (way && hypot(...minus(to, from)) > 16) p.path([from, plus(to, way, -14)], { stroke: "cable", width: 1, opacity: 0.22 * share });
+        if (way && hypot(...minus(to, from)) > 16) p.path([from, plus(to, way, each ? 0 : -14)], { stroke: "cable", width: 1, opacity: (each ? 0.45 : 0.22) * share });
       }
       for (const one of darts.toSorted((a, b) => dot(a.at, eye.toward) - dot(b.at, eye.toward))) dart(p, one, r, eye, place, scale);
-      const small = goals.length > 12;
+      const small = each || goals.length > 12;
       for (const goal of goals) {
         const spot = seen(place(goal)), foot = place([goal[0], level, goal[2]]);
         if (deep && !small && foot[1] < height - 4) p.path([foot, spot], { stroke: "steel", width: wired ? 1.6 : 3, opacity: wired ? 0.6 : 1 });
-        ring(p, spot, wired, small);
+        if (each) p.circle(...spot, 2.6, "cable");
+        else ring(p, spot, wired, small);
       }
       p.path(`M12 ${height - 15}v4h${pitch}v-4`, { stroke: "quiet", width: 1.3 });
       p.show(square, 38, height - 22, 68, 17, { color: "quiet", align: "start", size: 11 });

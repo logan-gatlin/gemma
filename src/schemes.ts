@@ -11,7 +11,7 @@ export type Message = Buffer | string;
 export type Value = Buffer | readonly Message[] | Picture | Sound;
 export type Piece = readonly [value: Uint8Array | null, more: boolean];
 export type Raw = Uint8Array | readonly Dirent[];
-export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean }
+export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean; readonly own?: boolean }
 export interface Held { readonly issue?: string; readonly charset?: string; readonly value?: unknown; readonly fault?: string }
 type Parsed = Source & { readonly more: boolean };
 export type Picker = Outlet | "channel" | "line" | "single";
@@ -25,7 +25,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
 
   function picker(address: string, save = false, path = "address") {
     const scheme = schemes[address] ?? fail(path, 'unknown address beginning "' + address + '"');
-    return save ? scheme.write ?? fail(path, address + " can only be read") : scheme.read;
+    return (save ? scheme.write : scheme.read) ?? fail(path, address + " can only be " + (save ? "read" : "written"));
   }
 
   function entered(prefix: string, text: string) {
@@ -59,11 +59,11 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   function parse(address: unknown, id: string, what: "read" | "write", mode?: Mode): Parsed | null {
     if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
     const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
-    const { kind, write, speed, most, socket } = known ?? {}, alone = known?.read === "single";
+    const { kind, read, write, speed, most, socket, own } = known ?? {}, alone = (read ?? write) === "single";
     if (known) api.addressed?.(id, begin, writes ? address : undefined);
     if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && kind !== "sound" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
-    if (known && !write && writes) throw `This address can only be read: ${address.trim()}`;
+    if (known && !(writes ? write : read)) throw `This address can only be ${writes ? "read" : "written"}: ${address.trim()}`;
     if (kind && (kind === "web" || socket)) {
       const plain = writes ? address.trim().replace(/[?&]append$/, "") : address.trim(), name = URL.parse(plain)?.href.split("#")[0];
       if (!name) throw `This is no web address: ${plain}`;
@@ -83,7 +83,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
     const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && !folder && carried?.[digest(name)];
-    return { name: inside || name, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
+    return { name: inside || name, whole: !!speed, most, own, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
   }
 
   function cast(source: Source, value: unknown): Value | null {

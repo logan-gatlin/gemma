@@ -1,0 +1,160 @@
+{
+  "main": "stage",
+  "film": {
+    "from": 0,
+    "seconds": 3,
+    "opens": 0.5
+  },
+  "nodes": {
+    "stage": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": {
+        "game": "later.result"
+      },
+      "settings": {
+        "source": "name Stage;\ninput game: bool = false;\n\nfn camera(p: vec2f) -> vec3f {\n  var c = yellow;\n  c = over(c, navy, box(p, vec2f(-150, 90), vec2f(150, 420), 90));\n  c = over(c, cream, ball(p, vec2f(0, -20), 88));\n  c = over(c, coral, max(ball(p, vec2f(0, -30), 98), p.y + 60));\n  return c;\n}\nfn level(p: vec2f) -> vec3f {\n  var c = pale;\n  c = over(c, white, ball(p, vec2f(190, -110), 42));\n  c = over(c, blue, wedge(p, vec2f(-150, -90), vec2f(120, 190), vec2f(-420, 190)));\n  c = over(c, coral, box(p, vec2f(-500, 130), vec2f(500, 400), 0));\n  c = over(c, navy, box(p, vec2f(20, 50), vec2f(100, 130), 14));\n  for (var i = 0; i < 3; i++) { c = over(c, yellow, ball(p, vec2f(100 + 70 * f32(i), 20), 18)); }\n  return c;\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = coral;\n  for (var i = 0; i < 2; i++) {\n    let middle = vec2f(175, 225 + 230 * f32(i));\n    let frame = box(p, middle - vec2f(125, 90), middle + vec2f(125, 90), 24);\n    c = over(c, select(navy, white, (i == 1) == game), frame);\n    let small = (p - middle) / 0.36;\n    c = mix(c, select(camera(small), level(small), i == 1), edge(box(p, middle - vec2f(109, 74), middle + vec2f(109, 74), 12)));\n  }\n  c = over(c, navy, box(p, vec2f(620, 480), vec2f(700, 600), 0));\n  c = over(c, navy, box(p, vec2f(540, 580), vec2f(780, 612), 12));\n  c = over(c, navy, box(p, vec2f(350, 100), vec2f(970, 514), 28));\n  let q = p - vec2f(660, 307);\n  c = mix(c, select(camera(q), level(q), game), edge(box(p, vec2f(374, 124), vec2f(946, 490), 14)));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "obs": {
+      "name": "OBS Scene",
+      "inputs": {
+        "Scene": "name.selected",
+        "Address": null
+      },
+      "outputs": {
+        "Connected": "line.connected"
+      },
+      "nodes": {
+        "heard": {
+          "kind": "@gemma/data#parse",
+          "inputs": {
+            "text": "line.message"
+          }
+        },
+        "op": {
+          "kind": "@gemma/data#pick",
+          "settings": {
+            "picks": [
+              {
+                "port": "op",
+                "path": [
+                  "op"
+                ],
+                "type": "number",
+                "lists": 0
+              }
+            ]
+          },
+          "inputs": {
+            "data": "heard.data"
+          }
+        },
+        "known": {
+          "kind": "@gemma/math#compare",
+          "settings": {
+            "op": ">",
+            "b": 0
+          },
+          "inputs": {
+            "a": "op.op"
+          }
+        },
+        "hello": {
+          "kind": "@gemma/basics#text",
+          "settings": {
+            "text": "{\"op\": 1, \"d\": {\"rpcVersion\": 1, \"eventSubscriptions\": 0}}"
+          }
+        },
+        "which": {
+          "kind": "@gemma/data#record",
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "sceneName", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field0": "in.Scene"
+          }
+        },
+        "cut": {
+          "kind": "@gemma/data#record",
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "requestType", "text": "SetCurrentProgramScene" },
+              { "id": 1, "name": "requestId", "text": "cut" },
+              { "id": 2, "name": "requestData", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field2": "which.record"
+          }
+        },
+        "order": {
+          "kind": "@gemma/data#record",
+          "settings": {
+            "fields": [
+              { "id": 0, "name": "op", "text": "6" },
+              { "id": 1, "name": "d", "text": "" }
+            ]
+          },
+          "inputs": {
+            "field1": "cut.record"
+          }
+        },
+        "say": {
+          "kind": "@gemma/signals#switch",
+          "inputs": {
+            "index": "known.result",
+            "case0": "hello.text",
+            "case1": "order.record"
+          }
+        },
+        "line": {
+          "kind": "websocket",
+          "inputs": {
+            "message": "say.selected",
+            "address": "in.Address"
+          }
+        }
+      }
+    },
+    "name": {
+      "kind": "@gemma/signals#switch",
+      "inputs": {
+        "index": "later.result",
+        "case0": "camera.text",
+        "case1": "game.text"
+      }
+    },
+    "camera": {
+      "kind": "@gemma/basics#text",
+      "settings": {
+        "text": "Camera"
+      }
+    },
+    "game": {
+      "kind": "@gemma/basics#text",
+      "settings": {
+        "text": "Game"
+      }
+    },
+    "turn": {
+      "kind": "@gemma/motion#oscillator",
+      "settings": {
+        "rate": 0.3333333333
+      }
+    },
+    "later": {
+      "kind": "@gemma/math#compare",
+      "settings": {
+        "op": "≥",
+        "b": 0.5
+      },
+      "inputs": {
+        "a": "turn.value"
+      }
+    }
+  }
+}

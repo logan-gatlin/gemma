@@ -2,7 +2,7 @@ import type { Vector2, Vector4 } from "@gemma/core";
 import { three } from "@gemma/graphics/matrices.ts";
 import { stopAt, type Track } from "./trace.ts";
 
-interface Ring { readonly x: number; readonly y: number; readonly v: number; readonly left: Vector2; readonly right: Vector2 }
+export interface Ring { readonly x: number; readonly y: number; readonly v: number; readonly left: Vector2; readonly right: Vector2 }
 type Lean = readonly [from: Vector2, to: Vector2, sharp: number];
 export interface Band { readonly left: Lean; readonly right: Lean; readonly inner: number; bend: number }
 export interface Rail { readonly rings: readonly Ring[]; readonly bands: readonly Band[]; readonly length: number; readonly closed: boolean; readonly room: Vector2 }

@@ -49,6 +49,7 @@ struct State {
     starting: bool,
     unwatched: bool,
     ready: Option<Box<dyn Fn() + Send>>,
+    unheard: bool,
     validation: Option<Interrupt>,
     stuck: Option<usize>,
 }
@@ -140,13 +141,19 @@ pub struct Interrupt(Arc<Shared>);
 
 impl Interrupt {
     pub fn on_ready(&self, notify: impl Fn() + Send + 'static) {
-        self.0.0.lock().unwrap().ready = Some(Box::new(notify));
+        let mut state = self.0.0.lock().unwrap();
+        if std::mem::take(&mut state.unheard) {
+            notify();
+        }
+        state.ready = Some(Box::new(notify));
     }
 
     #[cfg(not(target_family = "wasm"))]
     fn ready(&self) {
-        if let Some(notify) = &self.0.0.lock().unwrap().ready {
-            notify();
+        let mut state = self.0.0.lock().unwrap();
+        match &state.ready {
+            Some(notify) => notify(),
+            None => state.unheard = true,
         }
     }
 

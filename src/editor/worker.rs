@@ -49,7 +49,7 @@ use super::{
     sources::{Code, Paths, Sources},
     stash::{Cast, Cue, Fit, Fitted, Goal, Note, Saved},
     surface::Drawing,
-    trace,
+    trace, types,
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
@@ -735,12 +735,11 @@ fn evaluate(
             }
         });
         let tuned = |id: &str| doc.live.interfaces()[id].tuned().next().is_some();
-        if let Some(card) = card.filter(|card| seated.is_some() && !tuned(card))
-            && doc
-                .graph
-                .nodes
-                .iter()
-                .any(|node| node.id == *card && node.kind == gemma::TRANSMITTER)
+        let sends = |id: &str| {
+            let mut nodes = doc.graph.nodes.iter();
+            nodes.any(|node| node.id == id && node.kind == gemma::TRANSMITTER)
+        };
+        if let Some(card) = card.filter(|card| seated.is_some() && sends(card) && !tuned(card))
             && let Some((key, true)) = doc.live.interfaces()[card].wave()
         {
             _ = doc.new_channel(Some(&Target::new(card, key)));
@@ -938,7 +937,9 @@ fn watch(
     let (events, paths, visits) = (replies.clone(), paths.clone(), visits.clone());
     let watch = move || {
         let away = || visits.load(Ordering::Relaxed) % 2 == 1;
+        types::offer(&initial, true);
         paths.watch(Ok(initial), stop, away, |old, new| {
+            new.into_iter().for_each(|new| types::offer(new, false));
             let checks = new
                 .map(|files| Catalog::check_changes(old, files))
                 .unwrap_or_default();
@@ -1075,17 +1076,22 @@ fn line() -> (Arc<mpsc::Sender<Job>>, mpsc::Receiver<Job>) {
     (Arc::new(jobs), requests)
 }
 
-fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
-    let wake = |job: fn() -> Job| {
-        let jobs = Arc::downgrade(jobs);
-        move || {
-            if let Some(jobs) = jobs.upgrade() {
-                let _ = jobs.send(job());
-            }
+fn wake(jobs: &Arc<mpsc::Sender<Job>>, job: fn() -> Job) -> impl Fn() + Send + use<> {
+    let jobs = Arc::downgrade(jobs);
+    move || {
+        if let Some(jobs) = jobs.upgrade() {
+            let _ = jobs.send(job());
         }
-    };
-    devices.on_news(wake(|| Job::News));
-    windows.on_news(wake(|| Job::Windows));
+    }
+}
+
+fn listen(interrupt: &gemma::Interrupt, jobs: &Arc<mpsc::Sender<Job>>) {
+    interrupt.on_ready(wake(jobs, || Job::News));
+}
+
+fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
+    devices.on_news(wake(jobs, || Job::News));
+    windows.on_news(wake(jobs, || Job::Windows));
     let devices = devices.clone();
     windows.on_pointer(move |at, buttons, size, wheel| {
         devices.point(at, buttons, size);
@@ -1420,6 +1426,7 @@ fn serve(
             continue;
         } else if let Job::Wake = job {
             tired = false;
+            clock.tend(&mut doc.live);
             continue;
         } else if let Job::News | Job::Windows = job {
             let changed = clock.progress.next.is_none() && {
@@ -2620,12 +2627,7 @@ impl Worker {
     }
 
     fn listen(&mut self, interrupt: gemma::Interrupt) {
-        let jobs = Arc::downgrade(&self.jobs);
-        interrupt.on_ready(move || {
-            if let Some(jobs) = jobs.upgrade() {
-                let _ = jobs.send(Job::News);
-            }
-        });
+        listen(&interrupt, &self.jobs);
         self.interrupt = Some(interrupt);
     }
 
@@ -3949,6 +3951,24 @@ mod tests {
             drain(&mut worker, &mut events, &ids).await;
             assert!(worker.status.running);
         }
+    }
+
+    #[tokio::test]
+    async fn a_socket_is_heard_where_nothing_moves() {
+        let line = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let source = format!(
+            "import {{read}} from '@gemma/core'; export default {{outputs:{{on:boolean()}},execute:()=>({{on:read('ws://{}')!==null}}),display:()=>gp.div()}}",
+            line.local_addr().unwrap()
+        );
+        let (folder, paths) = Paths::fixture();
+        std::fs::write(folder.path().join("nodes/ear.js"), source).unwrap();
+        let saved = serde_json::json!({"nodes":{"n":{"kind":"ear"}}});
+        std::fs::write(folder.path().join("workspace.json"), saved.to_string()).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        let dialled = std::thread::spawn(move || line.accept().is_ok());
+        worker.request(vec!["n".into()], None);
+        patience::until(|| dialled.is_finished());
     }
 
     #[tokio::test]

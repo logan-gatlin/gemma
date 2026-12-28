@@ -1,4 +1,4 @@
-use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
+use super::{Catalog, Document, Opened, Painter, heed, line, listen, open, serve};
 use crate::editor::{
     playback::Playback,
     projects::title,
@@ -9,7 +9,7 @@ use crate::editor::{
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
-use std::{error::Error, path::PathBuf, sync::mpsc, thread, time::Instant};
+use std::{error::Error, path::PathBuf, process, sync::mpsc, thread, time::Instant};
 
 struct Show {
     doc: Document,
@@ -61,6 +61,7 @@ impl Show {
         let (jobs, requests) = line();
         let (devices, windows) = (Devices::new(true), Windows::new(true));
         heed(&devices, &windows, &jobs);
+        listen(&doc.live.interrupt_handle(), &jobs);
         let nodes = doc.monitors().into_iter();
         let nodes = nodes.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
         let (ended, end) = mpsc::channel();
@@ -99,6 +100,19 @@ fn told(name: &str, error: &str) -> Option<[String; 2]> {
         .then(|| [name, error].map(str::to_owned))
 }
 
+fn heed_signs() {
+    let _ = crate::release::hang();
+    if let Some(rung) = crate::release::rung() {
+        thread::spawn(move || {
+            if block_on(rung).is_ok() {
+                release();
+                gemma::left();
+                process::exit(1);
+            }
+        });
+    }
+}
+
 pub fn command(mut words: impl Iterator<Item = String>) -> Ended {
     let (Some(file), None) = (words.next(), words.next()) else {
         eprintln!("Usage: gemma play PROJECT");
@@ -108,6 +122,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Ended {
         };
     };
     remember();
+    heed_signs();
     let file = PathBuf::from(file);
     let name = title(&file);
     let _stage = gemma_shared::perform();

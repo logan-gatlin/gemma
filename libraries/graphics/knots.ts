@@ -1,7 +1,7 @@
 import { array, boolean, struct, vector, type Numbers, type ValueOf, type Vector, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 
-const type = { ...struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path"), type: "path" } as const;
+const shape = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path"), type: typeof shape = { ...shape, type: "path" };
 export const path = () => type;
 export type Path = ValueOf<typeof type>;
 export type Contour = Path["contours"][number];

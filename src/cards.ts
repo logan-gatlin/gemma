@@ -916,7 +916,7 @@ export default (api: Surroundings) => {
     const busy = cache?.busy ?? works(step, cache);
     const facts: Results & Pick<Seen, "error" | "busy"> = {
       busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late,
-      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
+      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened, turns: cache?.item?.map(([, count]) => count),
     };
     const popup: Described["popup"] = opened === null ? undefined : { name: opened };
     const input = (name: string) => cache?.inputs?.[name] ?? null;
@@ -957,8 +957,8 @@ export default (api: Surroundings) => {
           results.set(key, value);
           return noted(hand(step.outputs[key], value), key, true);
         };
-        const everyItem = (side: keyof Omit<Everything, "at">, key: string) => {
-          if (cache?.item && !cache.all?.[side][key]) unmet.add(`${side}.${key} all`);
+        const everyItem = (side: keyof Omit<Everything, "at">, key: string, only = "") => {
+          if (cache?.item && !cache.all?.[side][key]) unmet.add(`${side}.${key} all${only}`);
           const value = whole(side, key);
           wholes.push([side, key, value]);
           return lists.open(value);
@@ -1125,14 +1125,21 @@ export default (api: Surroundings) => {
           element.children?.forEach(openEdits);
         };
         const { wish } = cardNow as { readonly wish?: { readonly port: string; make(): Card } };
+        const manyOf = (side: "inputs" | "outputs", key: string) => {
+          told.turns = facts.turns;
+          if (!cache?.item || side === "inputs" && !step.parts.has(key)) return;
+          const { node, port } = step.entry.sources[key] ?? {}, source = side === "inputs" ? graph.live.plan.get(node) : undefined, kind = source && saidKind(source, port, true);
+          const count = cache.item.reduce((count, [, own]) => count * own, 1), value = items.isShort(cache.item) ? everyItem(side, key, " of " + step.id) : Array<unknown>(count);
+          return { value, kind: kind?.type === "vector" && kind.length === count ? kind : { type: "array", items: saidKind(step, key, side === "outputs") } as Kind };
+        };
         const lines = editorUi && (step.doors.length || wish) ? apart(frame, () => step.doors.flatMap((port, i) => {
           const output = port.startsWith(">"), key = output ? port.slice(1) : port;
           if (!Object.hasOwn(output ? outputs : shapes, key)) return [];
-          const line = output ? toolkit.showing(one(key)) : toolkit.lineIn(made, key);
+          const many = () => manyOf(output ? "outputs" : "inputs", key), line = output ? toolkit.showing(key, one(key), many) : toolkit.lineIn(made, key, many);
           if (!line) return [];
-          const copy = snapshot(line, "display", false, was?.lines?.[i]?.surface);
+          const { plain = false, ...surface } = line, copy = snapshot(surface, "display", false, was?.lines?.[i]?.surface);
           openEdits(copy.root);
-          return [{ port, surface: copy }];
+          return [{ port: plain ? "=" + key : port, surface: copy }];
         }).concat(wish ? [{ port: wish.port, surface: snapshot(wish.make(), "display", false, was?.lines?.[step.doors.length]?.surface) }] : [])) : undefined;
         if (surface) collectElement(surface.root);
         step.layout = { serial: stamp, hands, card, surface, asked, lines, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, reads: [...reads], results: [...results], recalls: [...recalls], wholes };

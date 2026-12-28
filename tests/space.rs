@@ -319,6 +319,18 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
     let nearest = run(json!({"places": places, "target": [[-50, 0], [0, -4]]}));
     close(&nearest[0]["x"], json!([0, -1]));
     assert_eq!(nearest[1], Value::Null);
+
+    let places = json!([0, 1, 2, 3].map(|_| own(0., 1.)));
+    let mut aimed = |targets: Value| {
+        let given = values(json!({"places": places, "target": targets}));
+        engine.execute("look-at", &values(json!({"aim": "One each"})), &given)
+    };
+    let each = aimed(json!([[0, 5], null, [0, -5], [5, 0]])).unwrap()["transforms"].clone();
+    close(&each[0]["x"], json!([0, 1]));
+    close(&each[1]["x"], json!([1, 0]));
+    close(&each[2]["x"], json!([0, -1]));
+    let refused = aimed(json!([[0, 5], [1, 1]])).unwrap_err().to_string();
+    assert!(refused.contains("Target has 2 items, but Places has 4"));
 }
 
 #[tokio::test]

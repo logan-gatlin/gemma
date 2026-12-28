@@ -66,9 +66,9 @@ export function preview(told: Told | null | undefined, veiled = false, error?: s
   }).absolute().inset(0));
 }
 
-export function flatScreen(copies: Drawing | null, extent?: Bounds | null) {
+export function flatScreen(copies: Drawing | null, extent?: Bounds | null, veiled = false) {
   const { center, scale } = frameOf(extent, front);
-  return plot({ width, height, sheet: glass, picture: copies && picture([copies], { width, height }, { scale, center: [center[0], center[1]] }) }, p => {
+  return plot({ width, height, sheet: glass, picture: copies && picture([copies], { width, height }, { scale, center: [center[0], center[1]] }).opacity(veiled ? 0.48 : 1) }, p => {
     if (!copies?.layers.length) return void p.show(null, 0, 0, width, height);
     measures(p, width, height, scale, null, "#101c20");
   });

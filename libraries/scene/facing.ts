@@ -1,5 +1,5 @@
 import type { Kind, Vector2, Vector3 } from "@gemma/core";
-import { atMost, kindsOf, memo, spaces, vectors } from "@gemma/core/internal.ts";
+import { atMost, kindsOf, memo, plural, spaces, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { positionOf } from "@gemma/motion/elements.ts";
 import { limit } from "./layouts.ts";
@@ -10,11 +10,11 @@ import { depths } from "./placing.ts";
 export interface Stand { readonly length: number; readonly origin: Float64Array; readonly axes: Float64Array; readonly own: Float64Array }
 export type Shares = number | readonly (number | null)[];
 export interface Faced { readonly length: number; readonly x: Float64Array; readonly y: Float64Array; readonly z?: Float64Array; readonly origin: Float64Array; readonly sides?: Float64Array }
-interface Asked { readonly targets: Float64Array; readonly deep: boolean; readonly solid: boolean; readonly strength: Shares; readonly sides?: Float64Array | null; readonly rows?: readonly number[] }
+interface Asked { readonly targets: Float64Array; readonly deep: boolean; readonly solid: boolean; readonly strength: Shares; readonly each: boolean; readonly sides?: Float64Array | null; readonly rows?: readonly number[] }
 type Several = Places | Frames;
 type Point = Vector2 | Vector3 | { readonly position: Vector2 | Vector3 };
 export type Targets = Point | Listed | readonly (Point | null)[];
-const { atan2, cos, hypot, max, sin } = Math, { cross, dot, plus, unit } = vectors, mostTargets = 1000;
+const { atan2, cos, floor, hypot, max, sin } = Math, { cross, dot, plus, unit } = vectors, mostTargets = 1000;
 
 export function depthsOf(kind?: Kind): (2 | 3)[] {
   return [...new Set(kindsOf(kind).flatMap((one): (2 | 3)[] => {
@@ -85,18 +85,30 @@ export const standOf = memo((elements: Several) => {
   return stand;
 });
 
-export function pointsOf(given: Targets) {
-  const found: number[] = [], add = (at: Vector3 | null) => at && found.push(...at);
+export const isSeveral = (given: Targets): given is Listed | readonly (Point | null)[] => isTable(given) || Array.isArray(given) && typeof given[0] !== "number";
+function placed(given: Targets): Float64Array {
   if (isTable(given)) {
-    const position = numbersOf(given, "position"), wide = position.length / max(1, given.length);
-    for (let i = 0; i < position.length; i += wide) add(positionOf(Array.from(position.subarray(i, i + wide))));
-  } else if (!Array.isArray(given) || typeof given[0] === "number") add(positionOf(given));
-  else for (const one of given) add(positionOf(one));
-  atMost(found.length / 3, mostTargets, "targets");
-  return bounded({ position: Float64Array.from(found) }).position;
+    const position = numbersOf(given, "position"), wide = position.length / max(1, given.length), found = new Float64Array(3 * given.length);
+    for (let i = 0; i < found.length; i++) found[i] = i % 3 < wide ? position[wide * floor(i / 3) + i % 3] : 0;
+    return found;
+  }
+  const list = isSeveral(given) ? given : [given], found = new Float64Array(3 * list.length);
+  list.forEach((one, i) => found.set(positionOf(one) ?? [NaN, NaN, NaN], 3 * i));
+  return found;
+}
+export const isThere = (points: Float64Array, i: number) => Number.isFinite(points[3 * i] + points[3 * i + 1] + points[3 * i + 2]);
+export function pointsOf(given: Targets, places: number | null) {
+  const points = placed(given), count = points.length / 3;
+  if (places === null) {
+    const found = points.filter((_, i) => isThere(points, floor(i / 3)));
+    atMost(found.length / 3, mostTargets, "targets");
+    return bounded({ position: found }).position;
+  }
+  if (count && count < places) throw `Target has ${plural(count, "item")}, but Places has ${places.toLocaleString("en")}`;
+  return bounded({ position: points }).position;
 }
 
-function nearest(targets: Float64Array, x: number, y: number, z: number, deep: boolean) {
+export function nearest(targets: Float64Array, x: number, y: number, z: number, deep: boolean) {
   let best = 0, least = Infinity;
   for (let at = 0; at < targets.length; at += 3) {
     const a = targets[at] - x, b = targets[at + 1] - y, c = deep ? targets[at + 2] - z : 0, far = a * a + b * b + c * c;
@@ -166,7 +178,7 @@ function ahead(own: Float64Array, i: number, sides: Float64Array, k: number, dx:
   return true;
 }
 
-export function faced({ length: all, origin, axes, own }: Stand, { targets, deep, solid, strength, sides: before, rows }: Asked): Faced {
+export function faced({ length: all, origin, axes, own }: Stand, { targets, deep, solid, strength, each, sides: before, rows }: Asked): Faced {
   const length = rows?.length ?? all, wide = solid ? 3 : 2, one = typeof strength === "number", none = !targets.length;
   const [x, y, z, at] = [0, 1, 2, 3].map(() => new Float64Array(wide * length));
   const sides = new Float64Array(deep ? 3 * length : 0);
@@ -178,8 +190,8 @@ export function faced({ length: all, origin, axes, own }: Stand, { targets, deep
       continue;
     }
     if (deep) for (let m = 0; m < 3; m++) sides[3 * n + m] = before?.length === 3 * all ? before[o + m] : own[k + m];
-    const share = one ? strength : strength[i] || 0, t = nearest(targets, u, v, w, deep);
-    const turned = !none && share !== 0 && (deep ? ahead(own, k, sides, 3 * n, targets[t] - u, targets[t + 1] - v, targets[t + 2] - w, share) : level(axes, k, targets[t] - u, targets[t + 1] - v, share));
+    const share = one ? strength : strength[i] || 0, t = none || !share ? 0 : each ? 3 * i : nearest(targets, u, v, w, deep);
+    const turned = !none && share !== 0 && isThere(targets, t / 3) && (deep ? ahead(own, k, sides, 3 * n, targets[t] - u, targets[t + 1] - v, targets[t + 2] - w, share) : level(axes, k, targets[t] - u, targets[t + 1] - v, share));
     for (let m = 0; m < wide; m++) {
       at[to + m] = origin[o + m];
       if (turned) {

@@ -357,6 +357,40 @@ async fn a_layout_without_an_answer_says_why() {
 }
 
 #[tokio::test]
+async fn a_guide_decides_a_layout_that_takes_none() {
+    let mut engine = library("distribute").await;
+    let guides = format!(
+        r#"import {{ path, polyline }} from "{ROOT}/libraries/graphics/index.ts";
+        import {{ geometry }} from "{ROOT}/libraries/scene/shapes.ts";
+        import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
+        export default {{
+            outputs: {{ line: path(), ball: geometry }},
+            execute: () => ({{ line: polyline([[0, 5], [20, 5]]), ball: surfaceOf("Sphere", [2, 2, 2], 16) }}),
+        }};"#
+    );
+    engine.register("guides", guides).await.unwrap();
+    let mut live = engine
+        .live(&graph(json!({
+            "guides":{"kind":"guides"},
+            "along":{"kind":"distribute","settings":{"count":3},"inputs":{"guide":"guides.line"}},
+            "over":{"kind":"distribute","settings":{"count":40},"inputs":{"guide":"guides.ball"}},
+        })))
+        .unwrap();
+    live.refresh(&["along", "over"].map(String::from)).unwrap();
+    let results = live.results();
+    let along = each(&results["along"]["places"], "position");
+    close(&along, &json!([[0, 5, 0], [10, 5, 0], [20, 5, 0]]), 1e-9);
+    let over = each(&results["over"]["places"], "position");
+    assert_eq!(over.as_array().unwrap().len(), 40);
+    for place in over.as_array().unwrap() {
+        let far = (0..3)
+            .map(|i| place[i].as_f64().unwrap().powi(2))
+            .sum::<f64>();
+        assert!(far > 0.9 && far < 1.001, "{place}");
+    }
+}
+
+#[tokio::test]
 async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
     probe(
         "", r#"

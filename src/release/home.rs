@@ -3,7 +3,7 @@ use super::{
     needs::{Note, missing, told},
     record::{Folder, Record, own, version_in},
 };
-use crate::{editor::unshare, keeping::recordings};
+use crate::keeping::recordings;
 use gemma::SHIPPED;
 use gemma_shared::{Real as _, system};
 use gemma_start::{PROGRAM, SHOWS, running};
@@ -197,7 +197,6 @@ impl Home {
             let folder = folder.map(|folder| folder.join("gemma"));
             folder.map_or(Ok(()), |folder| gone(fs::remove_dir_all(folder)))?;
         }
-        unshare(&self.folder);
         for file in [CURRENT, RECORD, FRESH_LINK, FRESH_RECORD, LOCK] {
             gone(fs::remove_file(self.folder.join(file)))?;
         }

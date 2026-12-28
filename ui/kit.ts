@@ -173,8 +173,9 @@ const { kit, whole, standard } = (() => {
     } satisfies Kit),
   };
 })();
-function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string): Surface {
-  const { hands } = currentCard();
+interface Many { readonly value: unknown; readonly kind: Kind }
+function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string, many: () => Many | undefined): Surface {
+  const now = currentCard(), { hands, value, kind } = now;
   const all = (data: Data): Data[] => [data, ...(data.children ?? []).flatMap(all)];
   const actsOf = ({ press, rightPress, drag, edit, words }: Data) => [press, rightPress, drag, edit, words].filter(act => act !== undefined) as Partial<Act>[];
   const settingsOf = ({ action, binding, name = "", data }: Partial<Act>) => {
@@ -195,12 +196,39 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
   }
   const face = card.face ?? card.root, button = all(face).map(data => buttons.get(data)).find(button => button?.port === port);
   const found = controls(face), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
-  const { width, height, root } = (button ?? (seat?.lines ? seat : lineOf(port))).make(fieldSize.width, fieldSize.height, "none");
-  return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
+  const built = ({ make }: Pick<NonNullable<Element["seat"]>, "make">): Surface => {
+    const { width, height, root } = make(fieldSize.width, fieldSize.height, "none");
+    return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
+  };
+  const whole = button || !now.wired(port) || screenOf(value(port)) ? undefined : many();
+  if (!whole) return built(button ?? (seat?.lines ? seat : lineOf(port)));
+  Object.assign(now, { value: () => whole.value, kind: () => whole.kind });
+  try {
+    return built(lineOf(port));
+  } finally {
+    Object.assign(now, { value, kind });
+  }
 }
-function showing(value: unknown): Surface | null {
+function printed(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain: true } | null {
+  const own = currentCard().kind(port, true), sound = screenOf(value) === "sound" ? value as Sound : undefined;
+  const whole = sound || value && typeof value === "object" && screenOf(value) ? undefined : many(), shown = whole ? whole.value : value, shape = whole?.kind ?? own;
+  const list = Array.isArray(shown) && shown.length < 13 && shown.every(item => typeof item !== "object") && shown.some(item => item !== undefined);
+  if (!sound && !list && !isNumber(shown) && typeof shown !== "boolean" && !(typeof shown === "string" && shown.trim()) && !isColored(shown, shape)) return null;
+  const width = 188, height = sound ? 48 : 34, size = 26, { unit } = members(own).find(({ type }) => type === "number") ?? {}, format = formatFor(unit), look = { key: "=" + port, y: height / 2, width, size };
+  const words = list && !isColored(shown, shape) ? instruments.caption(shown, { letters: 48, digits: 5, shape }) : shown;
+  const long = typeof shown === "string" && 16 * instruments.measure(shown) > width;
+  const face = long ? painted(width, height, p => p.show(shown, 0, 0, width, height, { size: 13, align: "end", color: instruments.mint })) : instruments.face(width, height, p => {
+    if (sound) p.wave(sound, 0, height / 2, width, height, instruments.mint, undefined, true);
+    else if (typeof shown === "boolean") p.lamp(shown, width - 14, height / 2, 11);
+    else if (isNumber(shown)) p.number(shown, { ...look, ...given({ unit: format ? undefined : unit, format }) });
+    else p.value(words, { ...look, x: 0, height, ...given({ shape }) });
+  }) as Element;
+  return { width, height, plain: true, root: face.size(width, height).build(undefined, undefined, 1, "=" + port) };
+}
+function showing(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain?: boolean } | null {
   const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);
-  if (!sort || sort === "sound" || fault) return null;
+  if (!sort || sort === "sound") return printed(port, value, many);
+  if (fault) return null;
   const drawing = sort === "drawing" ? media().sketch(value) : null, picture = sort === "mesh" ? media().model(value as Mesh) : value as Picture;
   if (drawing && !(drawing.width > 0 || drawing.height > 0)) return null;
   const [width, height] = (drawing || !picture ? [sheet.width, sheet.height] : gp.fit(picture, sheet).box.slice(2)).map(Math.ceil), rim = drawing ? 12 : 0;

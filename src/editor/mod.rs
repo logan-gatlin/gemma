@@ -43,6 +43,7 @@ mod stash;
 mod surface;
 mod tabs;
 mod trace;
+mod types;
 mod typing;
 mod view;
 mod ways;
@@ -61,7 +62,7 @@ pub use parcel::amount;
 use placement::Placement;
 use plan::{Plan, Tracked};
 use ports::*;
-pub use projects::home::{folder as projects, share, unshare};
+pub use projects::home::folder as projects;
 pub(crate) use projects::stem as project_name;
 use view::Change;
 pub(crate) use view::files::inspect;
@@ -606,6 +607,7 @@ impl Editor {
             this.cursor = Default::default();
             gemma::sound::end();
             this.worker.devices.play(false);
+            gemma::devices::end();
             async {}
         })
         .detach();

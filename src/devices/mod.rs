@@ -1,4 +1,5 @@
 mod gamepad;
+mod lights;
 mod midi;
 mod osc;
 mod serial;
@@ -11,9 +12,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    net::UdpSocket,
     process::Command,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -23,6 +26,7 @@ const MOST: usize = 1 << 24;
 const SURE: f64 = 0.05;
 const PRESSES: usize = 3;
 const QUICK: Duration = Duration::from_millis(100);
+const PARTING: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Watched {
@@ -70,6 +74,7 @@ enum Kind {
     Serial,
     SerialOut,
     UdpOut,
+    Lights,
 }
 
 type Serve = fn(Arc<Shared>);
@@ -109,6 +114,7 @@ fn line(control: &str) -> Option<(Kind, String)> {
         "serial" | "to serial" => return Some((Kind::Serial, serial::wire(name)?.0.to_owned())),
         "udp" => return Some((Kind::Osc, format!("{}{name}", osc::PORT))),
         "to udp" => Kind::UdpOut,
+        "to lights" => Kind::Lights,
         _ => return None,
     };
     Some((kind, name.to_owned()))
@@ -124,8 +130,9 @@ struct State {
     held: Vec<String>,
     pads: Option<Vec<String>>,
     outs: HashMap<String, midi::Out>,
-    sockets: BTreeMap<String, UdpSocket>,
+    sockets: BTreeMap<String, udp::Line>,
     saying: HashMap<String, Vec<(Vec<u8>, bool)>>,
+    visit: Option<u64>,
     heaps: HashMap<String, usize>,
     troubles: HashMap<(Kind, String), String>,
     told: HashMap<String, (Value, Option<String>)>,
@@ -144,6 +151,7 @@ struct Shared {
 struct Owner {
     shared: Arc<Shared>,
     real: bool,
+    id: u64,
 }
 
 #[derive(Clone)]
@@ -292,8 +300,8 @@ impl State {
                     self.sent(format!("{} to {}", midi::part_of(message), name(midi::IN)));
                 }
             }
-        } else if let Some(socket) = self.sockets.get(name(udp::OUT)) {
-            if !udp::send(socket, &messages) {
+        } else if let Some(line) = self.sockets.get(name(udp::OUT)) {
+            if !udp::send(line, &messages) {
                 self.sockets.remove(name(udp::OUT));
             }
         } else {
@@ -570,6 +578,10 @@ fn unlike(name: String, taken: impl Fn(&str) -> bool) -> String {
     names.into_iter().find(|name| !taken(name)).unwrap_or(name)
 }
 
+pub fn end() {
+    lights::end();
+}
+
 pub fn midi_inputs() -> Vec<String> {
     midi::inputs()
 }
@@ -619,6 +631,7 @@ impl Drop for Owner {
         drop(state);
         drop(outs);
         self.shared.turned.notify_all();
+        lights::leave(self.id);
     }
 }
 
@@ -629,7 +642,9 @@ impl Devices {
     pub fn new(real: bool) -> Self {
         let shared: Arc<Shared> = Arc::default();
         shared.state().set(KEYS, Some(json!([])));
-        Self(Arc::new(Owner { shared, real }))
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let id = COUNT.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::new(Owner { shared, real, id }))
     }
 
     pub fn shared(&self, address: &str) {
@@ -649,7 +664,7 @@ impl Devices {
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
-        let Owner { shared, real } = &*self.0;
+        let Owner { shared, real, .. } = &*self.0;
         let mut state = shared.state();
         let result = change(&mut state);
         for (kind, serve) in KINDS {
@@ -700,13 +715,30 @@ impl Devices {
             state.told.retain(|control, _| kept(control));
             let wanted = |address: &String| state.watched.contains(&towards(address));
             state.saying.retain(|address, _| wanted(address));
+            lights::keep(self.0.id, |name| wanted(&format!("{}{name}", lights::OUT)));
             state.tell_all();
         });
     }
 
     pub fn say(&self, said: Vec<Said>) {
+        let Owner { shared, real, id } = &*self.0;
+        let mut state = shared.state();
+        for (address, messages, more) in said {
+            let Some(name) = address.strip_prefix(lights::OUT) else {
+                state.say((address, messages, more));
+                continue;
+            };
+            if *real && state.watched.contains(&towards(&address)) {
+                lights::say(*id, Arc::downgrade(shared), name, messages, state.playing);
+            }
+        }
+    }
+
+    pub fn visit(&self, visit: u64) {
         let mut state = self.0.shared.state();
-        said.into_iter().for_each(|said| state.say(said));
+        if state.playing && state.visit.replace(visit) != Some(visit) {
+            lights::front(self.0.id);
+        }
     }
 
     pub fn rest(&self) {

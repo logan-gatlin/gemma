@@ -8,7 +8,7 @@ export default node({
   inputs: { total: input(optional(number()), null), image: input(optional(texture()), null), map: input(optional(texture()), null) },
   outputs: {},
   execute({ total, image, map }) {
-    if (total && image && map && drawing) write("proof.txt", String(byte(total)));
+    if (total && image && map && drawing.length === 0) write("proof.txt", String(byte(total)));
     return {};
   },
   display: () => plate(field("total")),

@@ -1,0 +1,74 @@
+{
+  "main": "follow",
+  "description": "Find where a visitor stands, for a lamp, a camera or a window that follows. Connect Find Blobs to People, and lay Floor where the camera looks",
+  "tags": [
+    "person",
+    "people",
+    "track",
+    "tracking",
+    "camera",
+    "blob",
+    "point",
+    "eye",
+    "guest",
+    "audience",
+    "interactive",
+    "installation",
+    "follow spot",
+    "nearest"
+  ],
+  "nodes": {
+    "follow": {
+      "name": "Follow a Visitor",
+      "at": [0, 0],
+      "inputs": { "People": null, "Floor": "floor.transform", "Calm": null },
+      "outputs": { "Position": "calm.result" },
+      "ends": [[-480, 240], [3008, 120]],
+      "nodes": {
+        "first": {
+          "kind": "@gemma/data#pick",
+          "at": [0, 0],
+          "inputs": { "data": "in.People" },
+          "settings": {
+            "picks": [
+              { "port": "x", "path": [0, "position", 0], "type": "number", "lists": 0 },
+              { "port": "y", "path": [0, "position", 1], "type": "number", "lists": 0 }
+            ]
+          }
+        },
+        "point": {
+          "kind": "@gemma/basics#list",
+          "at": [528, 0],
+          "inputs": { "in0": "first.x", "in1": "first.y" },
+          "settings": { "kind": "Vector" }
+        },
+        "middle": {
+          "kind": "@gemma/basics#list",
+          "at": [528, 620],
+          "settings": { "kind": "Vector", "in0": 0, "in1": 0 }
+        },
+        "last": {
+          "kind": "@gemma/signals#switch",
+          "at": [1056, 0],
+          "inputs": { "case0": "point.value", "case1": "~last.selected", "case2": "middle.value" }
+        },
+        "room": {
+          "kind": "apply-transform",
+          "at": [1628, 0],
+          "inputs": { "point": "last.selected", "transform": "in.Floor" }
+        },
+        "calm": {
+          "kind": "@gemma/motion#smooth",
+          "at": [2288, 0],
+          "inputs": { "value": "room.result", "rise": "in.Calm", "fall": "in.Calm" },
+          "settings": { "rise": 0.25, "fall": 0.25 }
+        }
+      }
+    },
+    "floor": {
+      "kind": "transform-3d",
+      "at": [-660, 220],
+      "settings": { "rotation": [-90, 0, 0] }
+    }
+  }
+}

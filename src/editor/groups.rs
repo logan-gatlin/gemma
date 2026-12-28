@@ -7,7 +7,7 @@ use super::{
     workspace::Viewport,
     *,
 };
-use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes};
+use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes, Shape};
 
 const SMALLEST: f32 = 0.001;
 const FARTHEST: f32 = 2.;
@@ -445,6 +445,25 @@ pub(super) fn doors<'a>(
     doors.collect()
 }
 
+pub(super) enum Sight<'a> {
+    Inside,
+    Picture(&'a str, &'a Surface),
+    Values(Vec<Option<(&'a str, &'a Surface)>>),
+}
+
+fn is_drawn(shape: &Shape) -> bool {
+    match shape {
+        Shape::Texture | Shape::Mesh { .. } => true,
+        Shape::Record { name, .. } => name.as_deref() == Some("drawing"),
+        Shape::Optional { optional } => is_drawn(optional),
+        Shape::Union { union } => {
+            let mut kinds = union.iter().filter(|kind| **kind != Shape::NULL).peekable();
+            kinds.peek().is_some() && kinds.all(is_drawn)
+        }
+        _ => false,
+    }
+}
+
 impl Worker {
     pub fn thing(&self, id: &str) -> Option<String> {
         let snapshot = &self.snapshot;
@@ -497,16 +516,32 @@ impl Editor {
         made.map(|end| &*end.node).chain(self.wishing(group))
     }
 
-    pub(super) fn window_shows<'a>(
-        &'a self,
-        group: &'a NodeGroup,
-    ) -> Option<(&'a str, &'a Surface)> {
+    pub(super) fn window_shows<'a>(&'a self, group: &NodeGroup) -> Sight<'a> {
         let displays = &self.worker.previews.displays;
-        let shown = |id: &'a str, port: &str| Some((id, displays.get(id)?.line(port)?));
+        let shown = |id: &str, port: &str| {
+            let (id, display) = displays.get_key_value(id)?;
+            Some((&**id, display.line(port)?))
+        };
         let wish = |port| self.wishing(group).find_map(|id| shown(id, port));
-        let mut made = self.worker.snapshot.routes.made(group);
-        let made = || made.find_map(|end| shown(&end.node, &format!(">{}", end.port)));
-        wish("?").or_else(made).or_else(|| wish("~"))
+        let snapshot = &self.worker.snapshot;
+        let made = |sign: &'static str| {
+            group.outputs.iter().map(move |output| {
+                let (node, port) = (group.id.clone(), output.clone());
+                let end = Endpoint { node, port };
+                let end = snapshot.routes.source(&end)?;
+                shown(&end.node, &format!("{sign}{}", end.port))
+            })
+        };
+        let picture = wish("?").or_else(|| made(">").flatten().next());
+        if let Some((node, surface)) = picture.or_else(|| wish("~")) {
+            return Sight::Picture(node, surface);
+        }
+        let mut shapes = snapshot.interfaces[&group.id].outputs.values();
+        let values: Vec<_> = made("=").collect();
+        if values.iter().any(Option::is_some) && !shapes.any(is_drawn) {
+            return Sight::Values(values);
+        }
+        Sight::Inside
     }
 
     pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {

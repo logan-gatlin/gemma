@@ -426,8 +426,16 @@ async fn a_pulse_keeps_its_place_when_the_rate_changes() {
 
 #[tokio::test]
 async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
-    let engine = library(&["tempo"]).await;
+    let mut engine = library(&["tempo"]).await;
     let mut graph = graph(json!({"t":{"kind":"tempo"}}));
+    {
+        let mut plan = engine.compile(&graph).unwrap();
+        for (frame, beats) in [(120, 8.), (15, 1.), (135, 9.)] {
+            let sample = plan.run_frame(frame, 30).unwrap();
+            assert_eq!(sample["t"]["beats"], beats);
+            assert_eq!(sample["t"]["barPosition"], beats % 4.);
+        }
+    }
     graph.ticks = 1000;
     let mut live = engine.live(&graph).unwrap();
     let mut act = |graph: &mut Graph, ms: u64, tempo: Option<&str>| {
@@ -447,22 +455,25 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
         live.refresh_at(&["t".into()], Duration::from_millis(ms + 1))
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        ["beatPhase", "barPosition", "beatDuration"]
+        ["beatPhase", "barPosition", "beatDuration", "beats"]
             .map(|port| live.results()["t"][port].as_f64().unwrap())
     };
     for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
         act(&mut graph, ms, None);
     }
     assert_eq!(graph.nodes[0].config["tempo"], 120);
-    let [beat, bar, length] = act(&mut graph, 6250, Some("75"));
+    let [beat, bar, length, beats] = act(&mut graph, 6250, Some("75"));
+    assert!((beats - 6.5).abs() < 0.01, "{beats}");
     assert!(
         (beat - 0.5).abs() < 0.01 && (bar - 2.5).abs() < 0.01,
         "{beat} {bar}"
     );
     assert_eq!(length, 0.8);
-    let [_, bar, _] = act(&mut graph, 7050, Some("240"));
+    let [_, bar, _, beats] = act(&mut graph, 7050, Some("240"));
+    assert!((beats - 7.5).abs() < 0.01, "{beats}");
     assert!((bar - 3.5).abs() < 0.01, "{bar}");
-    let [beat, bar, _] = act(&mut graph, 9100, None);
+    let [beat, bar, _, beats] = act(&mut graph, 9100, None);
+    assert!(beats.abs() < 0.01, "{beats}");
     assert!(beat < 0.01 && bar < 0.01, "{beat} {bar}");
 }
 

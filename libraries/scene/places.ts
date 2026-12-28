@@ -21,11 +21,12 @@ type Shares = ArrayLike<number>;
 const { abs, atan2, floor, hypot, max, PI } = Math;
 
 const point = union(number(), vector(2), vector(3));
+export const maybe = <T>(kind: Kind<T>): Kind<T | undefined> => optional(kind);
 export const place = {
-  position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
-  color: optional(color()), opacity: optional(number()),
+  position: point, rotation: maybe(union(number(), vector(3))), scale: maybe(union(number(), vector(2), vector(3))),
+  color: maybe(color()), opacity: maybe(number()),
 };
-export const named = { ...place, id: optional(number()) };
+export const named = { ...place, id: maybe(number()) };
 export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot)), placesShape = union(spots, array(struct(place, "place")));
 const axis = union(vector(3), vector(2)), axes = { x: axis, y: axis, z: optional(vector(3)), origin: axis };
 export const framesShape = points(axes, "transform");

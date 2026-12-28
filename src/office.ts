@@ -8,10 +8,10 @@ interface Trouble { readonly code?: string; readonly message: string }
 interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; readonly first: number; last: number }
 interface Queued { readonly message: Part; readonly more: boolean }
 interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
-interface Line { web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
+interface Line { readonly id: number; turns: number; web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
 interface Talk { readonly child: Child; poured: Promise<void>; left: number }
 
-const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 30_000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
+const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 10_000, PULSE = 5000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
 const talks = new Map<number, Talk>(), lines = new Map<string, Line>(), goals = new Map<string, Goal>(), fetches = new Map<string, AbortController>();
 let port: MessagePort, bell: Int32Array<SharedArrayBuffer>, slack = 0;
 
@@ -113,6 +113,11 @@ async function keep(path: string, bytes: Uint8Array | null) {
 
 const weigh = (message: Part) => 64 + Buffer.byteLength(message);
 
+function tell(address: string, { id }: Line, ...news: readonly unknown[]) {
+  say("line", address, id, ...news);
+  if (!Atomics.exchange(bell, 1, 1)) globalThis.postMessage(0);
+}
+
 function hangUp(line: Line, trouble: string) {
   line.trouble = trouble;
   line.web?.close();
@@ -122,23 +127,37 @@ function dial(address: string, line: Line) {
   if (lines.get(address) !== line) return;
   if (line.unheard) return void setTimeout(dial, SOON, address, line);
   const { host } = new URL(address), web = line.web = new WebSocket(address);
+  let alive = false, lasts: Timer | undefined;
+  const pulse = setInterval(() => {
+    if (!alive) return web.terminate();
+    alive = false;
+    web.ping();
+  }, PULSE);
   line.trouble = `${host} can't be reached`;
   web.binaryType = "arraybuffer";
+  web.addEventListener("pong", () => { alive = true; });
   web.onopen = () => {
-    Object.assign(line, { wait: SOON, trouble: `${host} ended the line` });
-    say("line", address, true);
+    alive = true;
+    line.trouble = `${host} ended the line`;
+    lasts = setTimeout(() => { line.wait = SOON; }, LATER);
+    line.turns++;
+    tell(address, line, true);
     for (const { message } of line.queue.splice(0)) web.send(message);
   };
   web.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+    alive = true;
     if (lines.get(address) !== line || web.readyState !== WebSocket.OPEN) return;
     const message = typeof data === "string" ? data : new Uint8Array(data), size = weigh(message);
-    if (line.unheard + size > MOST) return hangUp(line, `More came from ${address} than Gemma could keep`);
+    if (line.unheard + size > MOST) return hangUp(line, `More came from ${host} than Gemma could keep`);
     line.unheard += size;
-    say("line", address, message);
+    tell(address, line, message);
   };
   web.onclose = () => {
+    clearInterval(pulse);
+    clearTimeout(lasts);
     if (lines.get(address) !== line) return;
-    say("line", address, null, line.trouble);
+    line.turns++;
+    tell(address, line, null, line.trouble);
     line.queue = [];
     setTimeout(dial, line.wait, address, line);
     line.wait = Math.min(2 * line.wait, LATER);
@@ -146,20 +165,21 @@ function dial(address: string, line: Line) {
 }
 
 const orders = {
-  listen(names: Set<string>) {
-    for (const [name, line] of lines) if (!names.has(name)) {
+  listen(names: Map<string, number>) {
+    for (const [name, line] of lines) if (names.get(name) !== line.id) {
       lines.delete(name);
       line.web?.close();
     }
-    for (const name of names) if (!lines.has(name)) {
-      const line: Line = { queue: [], unheard: 0, wait: SOON, trouble: "" };
+    for (const [name, id] of names) if (!lines.has(name)) {
+      const line: Line = { id, turns: 0, queue: [], unheard: 0, wait: SOON, trouble: "" };
       lines.set(name, line);
       dial(name, line);
     }
   },
-  send(address: string, messages: readonly Part[], more: boolean) {
+  send(address: string, seen: Pick<Line, "id" | "turns"> | undefined, messages: readonly Part[], more: boolean) {
     const line = lines.get(address), { web } = line ?? {}, open = web?.readyState === WebSocket.OPEN;
-    if (!line || !web || !open && web.readyState !== WebSocket.CONNECTING) return;
+    if (!line || line.id !== seen?.id || more && seen.turns && seen.turns !== line.turns) return;
+    if (!web || !open && web.readyState !== WebSocket.CONNECTING) return;
     if (open) for (const message of messages) web.send(message);
     else line.queue = [...line.queue.filter(old => more || old.more), ...messages.map(message => ({ message, more }))];
     if (web.bufferedAmount + line.queue.reduce((size, { message }) => size + weigh(message), 0) > MOST) hangUp(line, `${new URL(address).host} takes this too slowly`);

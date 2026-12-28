@@ -292,14 +292,16 @@ function connect({ connect: url, port }: Reply) {
 
 function openOffice(): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
-  const worker = new Worker(join(dirname(setup[1].file), "office.js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(join(dirname(setup[1].file), "office.js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(8));
   let heard = 0, taken = 0;
+  worker.onmessage = () => watch.ready?.();
   worker.unref();
   worker.postMessage({ port: port2, bell }, [port2]);
   return {
     has: existsSync,
     post: (...order: readonly unknown[]) => port.postMessage(order),
     *news() {
+      Atomics.store(bell, 1, 0);
       heard = Atomics.load(bell, 0);
       for (let next; taken !== heard && (next = receiveMessageOnPort(port));) {
         taken = taken + 1 | 0;

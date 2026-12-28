@@ -363,6 +363,10 @@ mod tests {
                 r#"{"workspaces":["packages/*"],"dependencies":{"glow":"workspace:*","wave":"1"},
                 "gemma":{"nodes":{"beam":"./code/beam.js","idle":"./code/idle.js"}}}"#,
             ),
+            (
+                "own/tsconfig.json",
+                r#"{ "extends": "./.gemma/tsconfig.json" }"#,
+            ),
             ("own/nodes/lamp.js", "import './parts/bulb.js';"),
             ("own/nodes/parts/bulb.js", ""),
             ("own/nodes/spare.js", ""),

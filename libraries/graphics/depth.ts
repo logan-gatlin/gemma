@@ -15,7 +15,7 @@ export interface Order extends Image { readonly module: string; readonly gpu: bo
 export interface Eye extends About, Fetched { readonly module: string; parts(): readonly Part[] }
 interface Waiting { readonly picture: Image; resolve(found: Float32Array): void; reject(error: unknown): void }
 interface Look { readonly image: Picture; readonly small: Picture; readonly left: number; readonly at: number }
-interface Asked { readonly turn: string; readonly image: Picture; readonly small: Picture; readonly at: number }
+export interface Asked { readonly turn: string; readonly image: Picture; readonly small: Picture; readonly at: number }
 interface State { readonly looks: readonly Look[]; readonly asked: Asked | null; readonly mark: string; readonly known: readonly number[] | null; readonly gain: Vector2; readonly at: number; readonly shown: Picture | null; readonly still: number }
 export interface Seen { readonly image?: Picture | null; readonly depthMap?: Picture | null; readonly state?: State | null }
 

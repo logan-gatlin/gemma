@@ -8,6 +8,7 @@ use crate::{
         catalog::Library,
         sources::{Sources, split},
         stash::nodes::SHELF,
+        types,
     },
     release::licenses,
 };
@@ -200,7 +201,7 @@ pub fn own(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::Re
         hold.text(hold.own("package.json"), list)?;
     }
     let config = root.join("tsconfig.json");
-    if config.is_file() {
+    if config.is_file() && !types::made(&config) {
         hold.file(hold.own("tsconfig.json"), config)?;
     }
     Ok(())

@@ -409,6 +409,40 @@
         "distribute-2": { "kind": "distribute", "settings": { "count": 0 } }
       }
     },
+    "each": {
+      "inputs": { "places": "distribute.places", "target": "previous-item.previous" },
+      "settings": { "aim": "One each" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "layout": "Ring", "plane": "Floor", "count": 9, "radius": 200 }
+        },
+        "previous-item": { "kind": "@gemma/basics#previous-item", "inputs": { "list": "distribute.places" } }
+      }
+    },
+    "each-many": {
+      "inputs": { "places": "distribute.places", "target": "distribute-2.places" },
+      "settings": { "aim": "One each" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "plane": "Floor", "count": 25, "rows": 11, "spacing": [40, 40] }
+        },
+        "distribute-2": {
+          "kind": "distribute",
+          "settings": { "layout": "Line", "count": 275, "spacing": [6, 6], "position": [0, 200, 500] }
+        }
+      }
+    },
+    "each-few": {
+      "inputs": { "places": "distribute.places", "target": "distribute-2.places" },
+      "settings": { "aim": "One each" },
+      "error": "Target has 3 items, but Places has 5",
+      "nodes": {
+        "distribute": { "kind": "distribute", "settings": { "layout": "Line" } },
+        "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 3 } }
+      }
+    },
     "missing": {
       "inputs": { "places": "item.item" },
       "nodes": { "item": { "kind": "@gemma/basics#item" } }
@@ -1129,6 +1163,14 @@
         "eye-0": { "kind": "@gemma/basics#number", "settings": { "value": -540 } },
         "eye-1": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
         "eye-2": { "kind": "@gemma/basics#number", "settings": { "value": 1400 } }
+      }
+    },
+    "no-point": {
+      "inputs": { "eye": "parse.data" },
+      "error": "Eye needs 3 numbers, but position arrived",
+      "nodes": {
+        "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
+        "text": { "kind": "@gemma/basics#text", "settings": { "text": "{\"position\": [1, 2]}" } }
       }
     },
     "missing": { "inputs": { "object0": "object.object" }, "nodes": { "object": { "kind": "object" } } },
@@ -2828,6 +2870,23 @@
       "nodes": { "path": { "kind": "@gemma/graphics#path" } }
     },
     "scatter-none": { "settings": { "layout": "Scatter" } },
+    "grid-path": {
+      "inputs": { "guide": "shape.path" },
+      "settings": { "count": 12 },
+      "nodes": {
+        "shape": { "kind": "@gemma/graphics#shape", "settings": { "shape": "Ellipse", "width": 400, "height": 400 } }
+      }
+    },
+    "grid-mesh": {
+      "inputs": { "guide": "mesh.mesh" },
+      "settings": { "count": 400 },
+      "nodes": { "mesh": { "kind": "mesh", "settings": { "shape": "Sphere" } } }
+    },
+    "lone": {
+      "inputs": { "items": "shape.path" },
+      "error": "Connect this to Guide",
+      "nodes": { "shape": { "kind": "@gemma/graphics#shape" } }
+    },
     "mesh-path": {
       "inputs": { "guide": "mesh.mesh" },
       "settings": { "layout": "Path" },
