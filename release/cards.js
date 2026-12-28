@@ -23,7 +23,7 @@ function listen(name) {
     if (line[0] === "m") engine.sizes.push(JSON.parse(line.slice(1))[1]);
     if (!"jebf".includes(line[0] ?? " ")) continue;
     const sizes = engine.sizes.splice(0), [, first] = /^j\{"([^"]+)":/.exec(line) ?? [];
-    if (!["rows", "hands"].includes(first) && !kinds.has(first)) continue;
+    if (!["rows", "again"].includes(first) && !kinds.has(first)) continue;
     const told = JSON.parse(line.slice(1)), { rows = [], errors, displays = {}, parts = [], prints = [], dropped = [], media: lent = [], blocks = [] } = told;
     turn++;
     for (const kind of kinds) if (told[kind]) engine.verdicts[kind] = told[kind];
