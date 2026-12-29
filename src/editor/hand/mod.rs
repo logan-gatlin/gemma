@@ -100,6 +100,7 @@ impl Seat {
 pub(super) struct Hand {
     pub seats: Vec<Seat>,
     pub holder: Option<usize>,
+    pub choice: Option<Owner>,
     pub turn: usize,
     pub queue: Queue,
     pub listed: bool,
@@ -123,6 +124,7 @@ impl Default for Hand {
         Self {
             seats: vec![],
             holder: None,
+            choice: None,
             turn: 0,
             queue: Queue::default(),
             listed: false,
@@ -152,31 +154,44 @@ impl Hand {
         self.seats.iter_mut().find(|seat| seat.id == guest)
     }
 
+    pub fn closed(&mut self, desk: EntityId) {
+        self.queue
+            .stop(|owner| owner.desk == desk, "The project closed.");
+        self.memory.retain(|owner, _| owner.desk != desk);
+        self.names.remove(&desk);
+        self.choice.take_if(|owner| owner.desk == desk);
+    }
+
     pub fn names(&self, desk: EntityId) -> &Names {
         self.names.get(&desk).expect("names of the open project")
     }
 
     pub fn next(&self, desk: EntityId) -> Option<&Seat> {
-        let batches = self.queue.batches.iter();
-        let mut asks = batches
+        self.queue
+            .batches
+            .iter()
             .filter(|batch| batch.owner.desk == desk)
-            .filter_map(|batch| self.seat(batch.owner.guest));
-        let first = asks.clone().find(|seat| !seat.silent);
-        first.or_else(|| asks.next()).or(self.seats.first())
+            .filter_map(|batch| self.seat(batch.owner.guest))
+            .min_by_key(|seat| {
+                let owner = Owner {
+                    desk,
+                    guest: seat.id,
+                };
+                (self.choice != Some(owner), seat.silent)
+            })
+            .or(self.seats.first())
     }
 
-    pub fn waiting(&self, besides: usize, desk: EntityId) -> usize {
-        let others = self.seats.iter().filter(|seat| seat.id != besides);
-        others
-            .filter(|seat| {
-                self.queue
-                    .next(Owner {
-                        desk,
-                        guest: seat.id,
-                    })
-                    .is_some()
-            })
-            .count()
+    pub fn waiting(&self, besides: usize, desk: EntityId) -> Option<(usize, usize)> {
+        let mut count = 0;
+        let next = self
+            .seats
+            .iter()
+            .map(|seat| seat.id)
+            .filter(|&guest| guest != besides && self.queue.next(Owner { desk, guest }).is_some())
+            .inspect(|_| count += 1)
+            .min_by_key(|&id| (id < besides, id))?;
+        Some((count, next))
     }
 
     fn owns(&self, guest: usize) -> bool {
@@ -603,6 +618,7 @@ impl Tabs {
             editor.aimed.clipboard = clipboard;
         });
         window.defer(cx, |window, cx| window.let_go_of_touches(cx));
+        self.hand.choice = None;
         self.hand.holder = Some(guest);
         if let Some(host) = &self.front.read(cx).host
             && let Some(seat) = self.hand.seat(guest)
@@ -1196,8 +1212,11 @@ impl Table for Tabs {
         if self.hand.holder == Some(guest) {
             self.take(window, cx);
         }
-        self.hand.queue.leave(guest);
+        self.hand
+            .queue
+            .stop(|owner| owner.guest == guest, "It was called back.");
         self.hand.memory.retain(|owner, _| owner.guest != guest);
+        self.hand.choice.take_if(|owner| owner.guest == guest);
         self.hand.seats.retain(|seat| seat.id != guest);
         self.show_controls(cx);
         if self.hand.seats.is_empty() {

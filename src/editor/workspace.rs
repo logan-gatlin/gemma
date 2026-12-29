@@ -368,6 +368,7 @@ impl Workspace {
         let mut sheet = Sheet::read(text, form).map_err(|said| unread(bytes, &said))?;
         let own = Sheet {
             source: sheet.source.take(),
+            files: std::mem::take(&mut sheet.files),
             main: sheet.main.take(),
             description: sheet.description.take(),
             tags: std::mem::take(&mut sheet.tags),
@@ -816,15 +817,19 @@ impl Editor {
         self.worker.save_workspace(layout);
     }
 
-    pub(super) fn layout(&mut self) -> Layout {
-        let view = self.workspace_view();
+    fn current_layout(&self, view: Option<View>) -> Layout {
         let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, view);
         layout.exposure = self.exposure();
         layout
     }
 
+    pub(super) fn layout(&mut self) -> Layout {
+        let view = self.workspace_view();
+        self.current_layout(view)
+    }
+
     pub(super) fn layout_of(&self, graph: &Graph) -> Layout {
-        let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, None);
+        let mut layout = self.current_layout(None);
         layout.complete(graph);
         layout
     }
@@ -911,12 +916,15 @@ impl Editor {
                 .for_each(|(_, viewport)| *viewport = Viewport::default());
         }
         drop(views);
-        if kept {
+        let seconds = if kept {
             self.keep_work();
+            self.film_length()
         } else {
-            self.lasting = (layout.exposure != gemma::Exposure::default())
-                .then_some((super::shoot::USUAL, layout.exposure));
-        }
+            super::shoot::USUAL
+        };
+        self.lasting = (seconds != super::shoot::USUAL
+            || layout.exposure != gemma::Exposure::default())
+        .then_some((seconds, layout.exposure));
         *self.positions = layout.places();
         let seats = self.positions.keys().map(|id| {
             let found = layout.found.contains(id);

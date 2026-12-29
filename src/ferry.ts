@@ -3,7 +3,7 @@ import type { Given, Media, Values } from "./types.ts";
 const RGBA = 0x476d7604, LINEAR = 0x476d7608;
 
 export type Gift = readonly [id: string, to: readonly string[], heard: boolean, owner: string, clear: boolean, picture: boolean, waited: number];
-interface Load { readonly exact?: boolean; readonly owner: string; readonly order: number; readonly value: unknown; readonly to: ReadonlySet<string>; readonly at?: number }
+interface Load { readonly exact?: boolean; readonly owner: string; readonly value: unknown; readonly to: ReadonlySet<string>; readonly at?: number }
 type Quality = Readonly<Record<string, Readonly<Record<string, number>>>>;
 type Packet = [Gift, Uint8Array];
 interface Batch { readonly quality: Quality; readonly items: Map<string, Load>; readonly since: number; readonly ready: Map<string, Packet[]> }
@@ -17,19 +17,18 @@ export default (api: Surroundings) => {
   const pixels = new Map<string, { stamp: string; due: number; exact?: string }>();
   const stills = new Map<string, { item: Load; due: number }>();
 
-  const session = 0;
-  let serial = 0, thin: Quality = {};
-  const received = new Map<string, { session: number; current: number; sound: number }>();
+  let thin: Quality = {};
+  const received = new Map<string, { generation: number; current: number; sound: number }>();
 
   const alike = (a: Load, b: Load) => a.to.size === b.to.size && a.to.isSubsetOf(b.to) && a.at === b.at && sameValue(a.value, b.value);
 
   function packed(id: string, item: Load, heard: boolean, quality: Quality = {}): Packet[] {
-    const { value: root, order, to, owner } = item;
+    const { value: root, to, owner } = item;
     const clear = root === null && id.startsWith('["channel",');
     const targets = [...to], moving = targets.filter(target => !heard && !item.exact && !!quality[id]?.[target]);
     const { value, media } = pack(root, { across: heard ? undefined : Number(!!moving.length) });
     const picture = !heard && media.some(part => "handle" in part && "texture" in part.handle);
-    const about = { value, media, order, session, update: true, at: item.at };
+    const about = { value, media, at: item.at };
     const exact = (destinations: string[]): Packet => [[id, destinations, heard, owner, clear, picture, 0], new Uint8Array(serialize(about))];
     const part = media.length === 1 && media[0];
     if (!picture || !moving.length && !pixels.has(id) || !part || !("handle" in part) || !("texture" in part.handle)
@@ -68,11 +67,15 @@ export default (api: Surroundings) => {
     return packets;
   }
 
-  function cancel(id: string, owner: string) {
+  function cancel(id: string, owner: string, reset = true) {
     const batch = loading.get(owner);
-    batch?.items.delete(id);
-    batch?.ready.delete(id);
-    pixels.delete(id);
+    if (batch) {
+      batch.items.delete(id);
+      batch.ready.delete(id);
+      if (!batch.items.size && !batch.ready.size) loading.delete(owner);
+    }
+    waits.delete(id);
+    if (reset) pixels.delete(id);
     stills.delete(id);
   }
 
@@ -82,25 +85,22 @@ export default (api: Surroundings) => {
       for (const id of ids) {
         const item = given.get(id), last = pixels.get(id);
         if (last) last.exact = undefined;
-        if (item && !waits.has(id) && !stills.has(id)) waits.set(id, { ...item, exact: true, order: ++serial });
+        if (item && !waits.has(id) && !stills.has(id)) waits.set(id, { ...item, exact: true });
       }
     },
     give(id: string, value: unknown, to: ReadonlySet<string>, heard: boolean, owner: string, at?: number) {
-      const item = { value, to, owner, at, order: ++serial }, last = given.get(id);
+      const item = { value, to, owner, at }, last = given.get(id);
       if (heard) sounds.push(...packed(id, item, true));
       else if (last && alike(last, item)) return;
-      else {
-        stills.delete(id);
-        if (value === null) cancel(id, owner);
-        waits.set(id, item);
-      }
+      cancel(id, last?.owner ?? owner, heard || value === null);
+      if (!heard) waits.set(id, item);
       if (value === null && id.startsWith('["channel",')) given.delete(id);
       else given.set(id, item);
     },
     take() {
       const loads = sounds.splice(0), now = performance.now();
       for (const [id, { item, due }] of stills) if (due <= now) {
-        if (given.get(id) === item) waits.set(id, { ...item, exact: true, order: ++serial });
+        if (given.get(id) === item) waits.set(id, { ...item, exact: true });
         stills.delete(id);
       }
       const busy = new Set(loading.keys().filter(owner => now - loading.get(owner)!.since < 150));
@@ -135,19 +135,19 @@ export default (api: Surroundings) => {
       const header = bytes.length >= 12 ? new DataView(bytes.buffer, bytes.byteOffset, 12) : undefined;
       const kind = header?.getUint32(0);
       const end = header && (kind === RGBA || kind === LINEAR) ? 12 + bytes[3] * header.getUint32(4, true) * header.getUint32(8, true) : 0;
-      const data = deserialize(bytes.subarray(end)) as Parameters<typeof unpack>[0] & { order: number; session: number; update: boolean; at?: number };
+      const data = deserialize(bytes.subarray(end)) as Parameters<typeof unpack>[0] & { at?: number };
       if (end) {
         const pixels = bytes.subarray(12, end);
         const raw = kind === LINEAR && pixels.byteOffset % 2 ? Uint8Array.from(pixels) : pixels;
         Object.assign(data.media![0], { data: kind === RGBA ? pixels : new Float16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2) });
       }
-      return { value: unpack(data).value, order: data.order, session: data.session, update: data.update, at: data.at };
+      return { value: unpack(data).value, at: data.at };
     },
-    accept(id: string, heard: boolean, { order, session, update }: { order: number; session: number; update: boolean }) {
+    accept(id: string, heard: boolean, { order, generation }: { order: number; generation: number }) {
       let last = received.get(id);
-      if (last && last.session > session) return { current: false, sound: false };
-      if (!last || last.session !== session) received.set(id, last = { session, current: 0, sound: 0 });
-      const current = update && order > last.current, sound = heard && order > last.sound;
+      if (last && last.generation > generation) return { current: false, sound: false };
+      if (!last || last.generation !== generation) received.set(id, last = { generation, current: 0, sound: 0 });
+      const current = order > last.current, sound = heard && order > last.sound;
       if (current) last.current = order;
       if (sound) last.sound = order;
       return { current, sound };
@@ -158,7 +158,7 @@ export default (api: Surroundings) => {
       if (!last) return;
       given.delete(id);
       cancel(id, last.owner);
-      waits.set(id, { owner: last.owner, to: last.to, order: ++serial, value: null });
+      waits.set(id, { owner: last.owner, to: last.to, value: null });
     },
     keep(ids: ReadonlySet<string>) {
       for (const loads of [given, waits, stills, pixels]) {

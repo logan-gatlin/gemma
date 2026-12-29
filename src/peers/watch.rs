@@ -71,6 +71,7 @@ impl Route {
     pub fn from(handoff: &Handoff) -> Self {
         let target = handoff.home.and_then(|key| {
             Book::read()
+                .ok()?
                 .machines
                 .get(&key)
                 .map(|machine| (key, machine.place))
@@ -154,7 +155,7 @@ impl Station {
         id: Option<u64>,
         reason: &str,
     ) -> Option<()> {
-        let invite = Book::read().redirect;
+        let invite = Book::read().ok()?.redirect;
         if let Some(invite) = invite.filter(|i| Some(i.id) == id && i.allowed.contains_key(&key)) {
             say(send, &Answer::Redirect(invite.route)).await?;
             send.finish().ok()?;
@@ -863,9 +864,16 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
             while lock(&self.view).is_none() {
                 self.changed.wait().await
             }
-            let home = Book::read()
+            let book = match Book::read() {
+                Ok(book) => book,
+                Err(error) => {
+                    let _ = self.send.send(Err(error)).await;
+                    return;
+                }
+            };
+            let home = book
                 .machines
-                .remove(&self.key)
+                .get(&self.key)
                 .map(|machine| (self.key, machine.place));
             let Some(home) = home else {
                 let _ = self

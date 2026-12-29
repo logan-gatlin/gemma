@@ -6,7 +6,7 @@ use crate::editor::{
     workspace::{Pick, neighbors},
 };
 use gemma::{FileRole, Project, project::SCRIPTS};
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, Stamp};
 use gemma_start::Show;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +23,7 @@ pub struct Files {
     needed: BTreeSet<PathBuf>,
     made: Vec<PathBuf>,
     folders: BTreeMap<PathBuf, String>,
+    watched: BTreeMap<PathBuf, Stamp>,
     carried: BTreeMap<String, PathBuf>,
     lacking: Vec<Lacking>,
 }
@@ -45,7 +46,18 @@ pub fn walk(
     take: &dyn Fn(&Path) -> bool,
     put: &mut dyn FnMut(String, PathBuf) -> io::Result<()>,
 ) -> io::Result<()> {
+    visit(from, to, take, &mut |_| Ok(()), put)
+}
+
+fn visit(
+    from: &Path,
+    to: &str,
+    take: &dyn Fn(&Path) -> bool,
+    enter: &mut dyn FnMut(&Path) -> io::Result<()>,
+    put: &mut dyn FnMut(String, PathBuf) -> io::Result<()>,
+) -> io::Result<()> {
     let around = from.real()?;
+    enter(from)?;
     for entry in fs::read_dir(from)? {
         let path = entry?.path();
         if !take(&path) {
@@ -53,11 +65,11 @@ pub fn walk(
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let to = format!("{to}/{name}");
-        let Ok(data) = path.metadata() else { continue };
+        let data = path.metadata()?;
         if data.is_file() {
             put(to, path)?;
-        } else if data.is_dir() && !path.real().is_ok_and(|real| around.starts_with(real)) {
-            walk(&path, &to, take, put)?;
+        } else if data.is_dir() && !around.starts_with(path.real()?) {
+            visit(&path, &to, take, enter, put)?;
         }
     }
     Ok(())
@@ -74,6 +86,7 @@ impl Files {
             needed: BTreeSet::new(),
             made: vec![],
             folders: BTreeMap::new(),
+            watched: BTreeMap::new(),
             carried: BTreeMap::new(),
             lacking: vec![],
         }
@@ -93,7 +106,7 @@ impl Files {
             });
             false
         });
-        Ok(self.bring(real, near))
+        self.bring(real, near)
     }
 
     pub fn look(&mut self, config: &mut gemma::Settings, pick: &Pick) -> io::Result<()> {
@@ -126,11 +139,11 @@ impl Files {
         Ok(())
     }
 
-    pub fn read(&mut self, path: PathBuf, node: String) -> Option<String> {
+    pub fn read(&mut self, path: PathBuf, node: String) -> io::Result<Option<String>> {
         if let Ok(real) = path.real()
             && (real.is_file() || real.is_dir())
         {
-            return Some(self.bring(&real, vec![]));
+            return self.bring(&real, vec![]).map(Some);
         }
         self.lacking.push(Lacking {
             path: path.clone(),
@@ -138,17 +151,17 @@ impl Files {
             node,
             file: path.display().to_string(),
         });
-        None
+        Ok(None)
     }
 
-    fn bring(&mut self, real: &Path, mut found: Vec<PathBuf>) -> String {
+    fn bring(&mut self, real: &Path, mut found: Vec<PathBuf>) -> io::Result<String> {
         if let Ok(inner) = real.strip_prefix(&self.root)
             && self.whole
             && shown(inner)
         {
             self.needed.extend(found);
             self.needed.insert(real.into());
-            return words(inner);
+            return Ok(words(inner));
         }
         let folder = if real.is_dir() {
             real
@@ -159,10 +172,14 @@ impl Files {
             let take = |path: &Path| {
                 !path.is_symlink() && shown(Path::new(path.file_name().unwrap_or_default()))
             };
-            let _ = walk(real, "", &take, &mut |_, path| {
+            let mut enter = |path: &Path| {
+                self.watched.insert(path.to_owned(), Stamp::read(path)?);
+                Ok(())
+            };
+            visit(real, "", &take, &mut enter, &mut |_, path| {
                 found.push(path);
                 Ok(())
-            });
+            })?;
         } else {
             found.push(real.into());
         }
@@ -174,11 +191,11 @@ impl Files {
         for path in found {
             self.carried.insert(format!("{to}/{}", inner(&path)), path);
         }
-        if real.is_dir() {
+        Ok(if real.is_dir() {
             to
         } else {
             format!("{to}/{}", inner(real))
-        }
+        })
     }
 
     fn fresh(&mut self, folder: &Path, own: bool, found: &[PathBuf]) -> String {
@@ -261,6 +278,7 @@ impl Files {
             own,
             kept: vec![],
             lacking: self.lacking,
+            watched: self.watched,
             later: vec![],
         })
     }
@@ -397,6 +415,9 @@ mod tests {
         assert_eq!(json!(names), expected);
         let mut hold = Hold::default();
         let goods = files.load(&mut hold).unwrap();
+        let deep = top.join("slides/deep");
+        fs::write(deep.join("new.css"), "").unwrap();
+        assert_ne!(goods.watched[&deep], Stamp::read(&deep).unwrap());
         let lacking: Vec<_> = goods
             .lacking
             .iter()

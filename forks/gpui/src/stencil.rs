@@ -283,6 +283,7 @@ pub struct StackPiece {
     pub only: u32,
 }
 
+#[derive(Clone)]
 #[expect(missing_docs)]
 pub struct StackCut {
     scale: f32,

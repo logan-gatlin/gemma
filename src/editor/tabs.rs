@@ -1491,6 +1491,9 @@ impl Tabs {
     fn remove(&mut self, at: usize) {
         let mut tab = self.open.remove(at);
         tab.held = tab.editor.take().map(|editor| editor.entity_id());
+        if let Some(desk) = tab.held {
+            self.hand.closed(desk);
+        }
         self.ways.narrow(tab.id);
         self.ghosts.push(tab);
     }
@@ -1937,6 +1940,7 @@ impl Tabs {
         }
         self.open[at].path.clone_from(&path);
         if let Some(old) = self.open[at].editor.take() {
+            self.hand.closed(old.entity_id());
             old.update(cx, |old, cx| old.part(&path, false, cx))
                 .detach();
             self.last.take_if(|last| *last == old);

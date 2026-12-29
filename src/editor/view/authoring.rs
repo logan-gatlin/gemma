@@ -547,6 +547,20 @@ impl Editor {
         canvas(lay, paint).absolute().inset_0()
     }
 
+    pub(in crate::editor) fn restart_previews(&self, cx: &mut Context<Self>) {
+        for draft in self.authoring.history.iter().chain(&self.authoring.draft) {
+            draft.update(cx, |draft, cx| {
+                if draft.preview.is_some()
+                    && let Destination::Text(target) = &draft.destination
+                    && let Some(kind) = self.node_kind(&target.node)
+                {
+                    draft.preview = Some(self.worker.compiler(kind.to_owned()));
+                    draft.preview(cx);
+                }
+            });
+        }
+    }
+
     fn edit_text(
         &mut self,
         id: &str,

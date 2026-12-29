@@ -990,6 +990,13 @@ async fn copied_dots_and_lines_keep_their_size_and_mix_their_color() {
         const lines = spread({ original: { points: geometry, links, width: 3 }, elements }), ends = name => [...lines.links[name]];
         expect(lines.width === 3 && near(lines.points.scale, read("scale")), lines.width);
         expect(near(ends("from"), [0, 1, -1, 2, 3, -1]) && near(ends("to"), [1, 1, -1, 3, 3, -1]), ends("from"), ends("to"));
+        const original = settling.placesOf([{ position: [0, 0, 0], rotation: [0, 0, 45], splat: [2, 1, 3] }]);
+        const places = [{ position: [0, 0, 0] }, { position: [1, 0, 0], scale: [-2, 1, 0.5] }];
+        const [copy] = items(settling.rowsAt(spread({ original, elements: places }), [1]));
+        expect(copy.splat && copy.rotation, copy);
+        const width = v => hypot(...copy.splat.map((r, i) => r * copy.scale * dot(v, turned(copy.rotation, [0, 1, 2].map(k => +(k === i))))));
+        expect(near([width([1, 0, 0]), width([0, 1, 0]), width([0, 0, 1]), width([1, 1, 0])],
+                    [Math.sqrt(10), Math.sqrt(2.5), 1.5, Math.sqrt(6.5)], 1e-4), copy);
         "#,
     )
     .await;

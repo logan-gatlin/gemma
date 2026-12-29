@@ -3,7 +3,7 @@ import { fileFilters, light, literal, plural } from "../libraries/core/internal.
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options, Progress } from "./simulation.ts";
-import type { Canvas, Config, Doer, Draft, Entry, Fail, FrameRate, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
+import type { Canvas, Config, Doer, Draft, Entry, Fail, FrameRate, Given, Handoff, Kinds, Memory, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
 
 interface Module { readonly default: Parameters<Kinds["register"]>[1] }
 type Compiled = NonNullable<Shared["graph"]["compiled"]>;
@@ -633,48 +633,49 @@ export default (given: Given) => {
     runOnPress = false;
   }
 
-  const arrays = [Uint8Array, Int8Array, Uint8ClampedArray, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array];
-  function transferred(value: unknown): unknown {
-    if (!value || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map(transferred);
-    if ("$gemmaBytes" in value && typeof value.$gemmaBytes === "string" && "as" in value && typeof value.as === "number") {
-      const bytes = Uint8Array.from(Buffer.from(value.$gemmaBytes, "base64"));
-      return value.as === -1 ? Buffer.from(bytes) : new arrays[value.as](bytes.buffer);
+  function portable(sample: Sample) {
+    let left = 196608, count = 65536;
+    function copy(item: unknown): unknown {
+      if (--count < 0) throw RangeError();
+      if (item == null || typeof item === "boolean" || Number.isFinite(item)) return item;
+      if (typeof item === "string" && (left -= item.length) >= 0) return item;
+      if (isSound(item)) return null;
+      if (lists.isTyped(item) && (left -= item.byteLength) >= 0) return item instanceof Uint8Array ? new Uint8Array(item) : item.slice();
+      if (Array.isArray(item) && item.length <= count) return item.map(copy);
+      if (typeof item !== "object" || !lists.isRecord(item)) throw TypeError();
+      const result = lists.dictionary();
+      for (const key in item) if (Object.hasOwn(item, key)) {
+        if ((left -= key.length) < 0) throw RangeError();
+        result[key] = copy((item as Results)[key]);
+      }
+      return result;
     }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, transferred(item)]));
+    const { previous, raw, timed } = sample;
+    return Buffer.from(given.serialize(copy({ previous, raw, timed }))).toString("base64");
   }
 
   function memories(nodes: readonly string[]) {
-    const { plan, state } = graph.live, result: string[] = [];
-    let space = 4 << 20;
+    const { plan, state } = graph.live, result = lists.dictionary<Handoff>();
     for (const id of nodes) {
-      const step = plan.get(id), sample = state.samples.get(id), last = sample?.previous;
-      if (!step || !last || groups.away(step.entry.owner)) continue;
-      let memory = "null";
+      const step = plan.get(id);
+      if (!step || groups.away(step.entry.owner)) continue;
+      const notes = addresses.notes(id);
+      if (notes.length || state.samples.get(id)?.previous) result[id] = { kind: step.entry.kind, notes };
+    }
+    let space = (4 << 20) - Buffer.byteLength(JSON.stringify(result));
+    if (space < 0) throw RangeError("Too many held notes to move.");
+    for (const [id, entry] of Object.entries(result)) {
+      const sample = state.samples.get(id);
+      if (!sample?.previous || space <= 12) continue;
       try {
-        let left = 65536;
-        const { raw, timed } = sample;
-        const copy = JSON.stringify([step.entry.kind, last, raw, timed, addresses.notes(id)], function(key, value: unknown) {
-          if (--left < 0) throw RangeError();
-          if (value == null || typeof value === "boolean" || typeof value === "string" && value.length <= 262144 || Number.isFinite(value)) return value;
-          if (isSound(value)) return null;
-          const item = this[key];
-          if (ArrayBuffer.isView(item) && item.byteLength <= 196608) {
-            const as = Buffer.isBuffer(item) ? -1 : arrays.findIndex(type => item instanceof type);
-            if (as < 0 && !Buffer.isBuffer(item)) throw TypeError();
-            return { $gemmaBytes: Buffer.from(item.buffer, item.byteOffset, item.byteLength).toString("base64"), as };
-          }
-          if (typeof value === "object" && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || !Object.getPrototypeOf(value))) return value;
-          throw TypeError();
-        });
-        if (copy.length <= 262144 && copy.length <= space) {
-          memory = copy;
-          space -= memory.length;
+        const data = portable(sample);
+        if (data.length <= 262144 && data.length + 12 <= space) {
+          entry.sample = data;
+          space -= data.length + 12;
         }
       } catch {}
-      result.push(JSON.stringify(id) + ":" + memory);
     }
-    return "{" + result.join(",") + "}";
+    return JSON.stringify(result);
   }
 
   function parted(prior: Simulation, entries: readonly Entry[], away: ReadonlySet<string>) {
@@ -1265,19 +1266,20 @@ export default (given: Given) => {
         const { plan, state } = graph.live;
         for (const [id, memory] of Object.entries(arg)) {
           const step = plan.get(id);
-          if (!step || groups.away(step.entry.owner) || state.samples.has(id) || !Array.isArray(memory) || step.entry.kind !== memory[0]) continue;
+          if (!step || groups.away(step.entry.owner) || state.samples.has(id) || step.entry.kind !== memory.kind) continue;
           try {
-            const last = transferred(memory[1]) as typeof memory[1], value = checkedOutputs(step.outputs, last.outputs);
-            if (!last.inputs || typeof last.inputs !== "object") continue;
-            const previous = { inputs: freezeTree(last.inputs), outputs: value, state: last.state };
-            const raw = Array.isArray(memory[2]) && memory[2].length === step.wires.length ? transferred(memory[2]) as unknown[] : undefined;
+            addresses.takeNotes(id, memory.notes);
+            if (!memory.sample || memory.sample.length > 262144) continue;
+            const data = given.deserialize(Buffer.from(memory.sample, "base64"));
+            const { previous: last, raw, timed } = unpack({ value: data }).value as Sample & { previous: Memory };
+            const value = Object.freeze(checkedOutputs(step.outputs, last.outputs));
+            const previous = { ...last, outputs: value };
             step.media.reads.all();
-            state.samples.set(id, { value, previous, inputs: previous.inputs, raw, timed: memory[3] });
+            state.samples.set(id, { value, previous, inputs: previous.inputs, raw: raw?.length === step.wires.length ? raw : undefined, timed });
             if (graph.live.loops.includes(id)) {
               state.next = new Map(state.next).set(id, value);
               state.late = new Map(state.late).set(id, value);
             }
-            addresses.takeNotes(id, memory[4]);
             state.changed?.add(id);
             groups.wake(id);
           } catch {

@@ -463,8 +463,7 @@ pub fn memory(file: &str) -> Option<PathBuf> {
 }
 
 pub fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
-    let text = fs::read(list).unwrap_or_default();
-    serde_json::from_slice(&text).unwrap_or_default()
+    gemma_shared::record(list).unwrap_or_default()
 }
 
 fn recent() -> Vec<PathBuf> {

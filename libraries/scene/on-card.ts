@@ -76,6 +76,50 @@ const placing = steps(["each", "sized", "painted"], ["positions", "sizes", "pain
 export const pointsOnCard = ({ position, sizes = null, paints = null, count: own }: { readonly position: Data; readonly sizes?: Data | null; readonly paints?: Data | null; readonly count: number }, spots: Data, count: number) => run(placing, count, [own, Number(!!sizes), Number(!!paints)], [position, sizes, paints, spots],
   { position: 3 * count, scale: count, color: 4 * count, opacity: count });
 
+const spreading = steps(["each", "scaled", "turned"], ["radii", "scales", "turns", "spots", "sizes"], ["splat", "rotation", "scale"], `
+  let own = i % u32(settings.each);
+  let at = 3u * own;
+  let s = ${row}u * (i / u32(settings.each));
+  var r = ${threeOf("radii", "at")};
+  if (!gemmaReal(r)) {
+    scale[i] = sizes[i];
+    for (var k = 0u; k < 3u; k++) { splat[3u * i + k] = r[k]; rotation[3u * i + k] = 0; }
+    return;
+  }
+  if (settings.scaled == 1) { r *= or(vec3f(scales[own]), vec3f(1)); }
+  if (settings.scaled == 3) { r *= or(${threeOf("scales", "at")}, vec3f(1)); }
+  var basis = mat3x3f(${three(0)}, ${three(4)}, ${three(8)});
+  if (settings.turned > 0) { basis *= axes(or(${threeOf("turns", "at")}, vec3f(0))); }
+  var rows = transpose(mat3x3f(basis[0] * r.x, basis[1] * r.y, basis[2] * r.z));
+  var frame = mat3x3f(vec3f(1, 0, 0), vec3f(0, 1, 0), vec3f(0, 0, 1));
+  for (var sweep = 0; sweep < 6; sweep++) {
+    var changed = false;
+    for (var a = 0u; a < 3u; a++) {
+      let b = (a + 1u) % 3u;
+      let x = rows[a]; let y = rows[b];
+      let xx = dot(x, x); let yy = dot(y, y); let xy = dot(x, y);
+      if (abs(xy) <= 1e-7 * sqrt(xx) * sqrt(yy)) { continue; }
+      let tau = (yy - xx) / (2 * xy);
+      let t = select(-1.0, 1.0, tau >= 0) / (abs(tau) + sqrt(1 + tau * tau));
+      let c = inverseSqrt(1 + t * t);
+      let u = frame[a]; let v = frame[b];
+      rows[a] = c * (x - t * y); rows[b] = c * (y + t * x);
+      frame[a] = c * (u - t * v); frame[b] = c * (v + t * u);
+      changed = true;
+    }
+    if (!changed) { break; }
+  }
+  let turn = angles(frame);
+  scale[i] = 1;
+  for (var k = 0u; k < 3u; k++) {
+    splat[3u * i + k] = length(rows[k]);
+    rotation[3u * i + k] = turn[k];
+  }`, axes + angles);
+export const splatsOnCard = ({ radii, scale, rotation }: { radii: Data; scale: Data | null; rotation: Data | null }, spots: Data, sizes: Data) => {
+  const each = radii.length / 3, count = sizes.length;
+  return run(spreading, count, [each, scale ? scale.length / each : 0, Number(!!rotation)], [radii, scale, rotation, spots, sizes], { splat: 3 * count, rotation: 3 * count, scale: count });
+};
+
 const laying = steps(["scaled", "turned", "painted", "fading", "a", "b", "c"], ["position", "rotation", "scale", "color", "opacity"], ["spots"], `  let k = ${row}u * i;
   for (var n = 0u; n < ${row}u; n++) { spots[k + n] = 0.0; }
   let at = ${threeOf("position", "3u * i")};

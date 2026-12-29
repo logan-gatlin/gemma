@@ -365,24 +365,17 @@ fn told_by<'a>(saved: &'a Saved, by: &'a str) -> Told<'a> {
     }
 }
 
-pub fn signs(library: &Library, labels: &Labels, rack: &Rack) -> Vec<Sign> {
-    let kinds = Kinds::of(library);
-    let nodes = library
-        .iter()
-        .filter(|(key, _)| listed(library, &kinds, key));
-    let homes = nodes.map(|(_, node)| split(&node.stem).0);
-    let groups = rack
-        .groups
-        .iter()
-        .map(|ware| ware.saved.package.as_deref().unwrap_or(SHELF));
-    let packages: std::collections::BTreeSet<_> = homes.chain(groups).collect();
-    let mut signs: Vec<_> = packages
-        .into_iter()
-        .map(|home| Sign::new(home, labels))
-        .collect();
-    signs.sort_by_cached_key(Sign::place);
-    mark_twins(signs.iter_mut());
-    signs
+impl Found {
+    pub fn packages(&self) -> Vec<(Sign, Vec<Item>)> {
+        self.shelves
+            .iter()
+            .filter_map(|shelf| {
+                let sign = shelf.sign.clone()?;
+                let items = shelf.rows.iter().flat_map(|row| row.items.iter().cloned());
+                Some((sign, items.collect()))
+            })
+            .collect()
+    }
 }
 
 pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query: &str) -> Found {
@@ -690,8 +683,8 @@ mod tests {
 
     #[test]
     fn a_package_stands_in_its_groups_and_a_search_puts_the_best_first() {
-        let (library, labels) = shop();
-        let rack = Rack::default();
+        let (mut library, labels) = shop();
+        let mut rack = Rack::default();
         let mine = |shelves: Vec<Shelf>| {
             let known = ["Math", "Colors", "Project"];
             let named = |shelf: &Shelf| {
@@ -718,5 +711,30 @@ mod tests {
         assert_eq!(mine(stock("shaed")), ["Colors | -: shade"]);
         let kin = kin(&library, &labels, Wish::Any, "@gemma/math#same");
         assert_eq!(kin.first().map(|item| &*item.name), Some("above"));
+
+        let mut saved = Saved::default();
+        saved.name = "Sky".into();
+        saved.package = Some("landscapes".into());
+        rack.groups.push(Ware {
+            saved: Arc::new(saved),
+            trouble: None,
+            broken: None,
+            ends: None,
+        });
+        let tint = Arc::make_mut(library.get_mut("colors#tint").unwrap());
+        tint.metadata.name = "shade".into();
+        let pages = self::stock(&library, &labels, &rack, Wish::Any, "").packages();
+        let page = |name: &str| {
+            &pages
+                .iter()
+                .find(|(sign, _)| sign.package == name)
+                .unwrap()
+                .1
+        };
+        assert_eq!(page("landscapes")[0].name, "Sky");
+        let labels = page("colors")
+            .iter()
+            .filter_map(|item| item.origin.as_deref());
+        assert!(labels.eq(["shade", "tint"]));
     }
 }

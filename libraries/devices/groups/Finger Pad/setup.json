@@ -1,5 +1,6 @@
 {
   "source": "c9f27267b6d541748962022d783b6e61",
+  "files": ["files/pad.html"],
   "main": "pad",
   "description": "Scan the code and draw together on a 1920 × 1080 canvas. Each touch has a color and visitor id",
   "tags": ["touch", "phone", "draw", "audience", "tablet", "multiplayer", "remote", "interactive", "qr", "wifi"],

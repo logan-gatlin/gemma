@@ -14,7 +14,7 @@ export function sideOf(points: Points) {
   return turns.length && (left ? 1 : -1);
 }
 
-function fromSquare([a, b, c, d]: Points) {
+export function fromSquare([a, b, c, d]: Points) {
   const e = minus(b, c), f = minus(d, c), g = minus(plus(minus(a, b), c), d);
   const det = e[0] * f[1] - f[0] * e[1], u = (g[0] * f[1] - f[0] * g[1]) / det, v = (e[0] * g[1] - g[0] * e[1]) / det;
   const x: Vector3 = [b[0] - a[0] + u * b[0], b[1] - a[1] + u * b[1], u], y: Vector3 = [d[0] - a[0] + v * d[0], d[1] - a[1] + v * d[1], v], z: Vector3 = [...a, 1];

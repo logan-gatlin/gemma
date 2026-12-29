@@ -3,7 +3,7 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "mask.Mask", "before": "balloon.image" },
+      "inputs": { "after": "mask.image", "before": "balloon.image" },
       "settings": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
@@ -19,19 +19,10 @@
       }
     },
     "mask": {
-      "name": "Luminosity Mask",
-      "inputs": { "Image": "balloon.image", "Low": null, "High": null },
-      "outputs": { "Mask": "light.image", "Selection": "light.selected" },
-      "ends": [[-480, 220], [560, 220]],
-      "nodes": {
-        "light": {
-          "at": [0, 0],
-          "kind": "shader",
-          "inputs": { "image": "in.Image", "low": "in.Low", "high": "in.High" },
-          "settings": {
-            "source": "name Luminosity Mask;\ninput image: texture, \"The picture to select from.\";\ninput low: f32 = 0.35, 0 to 1 %, \"The brightness where the mask is black.\";\ninput high: f32 = 0.85, 0 to 1 %, \"The brightness where the mask is white.\";\noutput selected: texture, \"The selected part of the picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let level = toScreen(vec4f(vec3f(brightnessOf(c) / max(c.a, 1e-5)), 1)).r;\n  var weight = step(low, level);\n  if (low != high) {\n    weight = smoothstep(min(low, high), max(low, high), level);\n    if (low > high) { weight = 1 - weight; }\n  }\n  selected = c * weight;\n  return vec4f(vec3f(c.a * weight), 1);\n}"
-          }
-        }
+      "kind": "shader",
+      "inputs": { "image": "balloon.image" },
+      "settings": {
+        "source": "name Luminosity Mask;\ninput image: texture, \"The picture to select from.\";\ninput low: f32 = 0.35, 0 to 1 %, \"The brightness where the mask is black.\";\ninput high: f32 = 0.85, 0 to 1 %, \"The brightness where the mask is white.\";\noutput selection: texture, \"The selected part of the picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let level = toScreen(vec4f(vec3f(brightnessOf(c) / max(c.a, 1e-5)), 1)).r;\n  var weight = step(low, level);\n  if (low != high) {\n    weight = smoothstep(min(low, high), max(low, high), level);\n    if (low > high) { weight = 1 - weight; }\n  }\n  selection = c * weight;\n  return vec4f(vec3f(c.a * weight), 1);\n}"
       }
     }
   }

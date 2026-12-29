@@ -241,7 +241,7 @@ interface Tools {
   response(every?: number): { readonly issue?: string; readonly charset?: string };
   warn(words: string): void;
   report(values: Table<unknown>): void;
-  watchFile(path: string): string;
+  watchFile(path: string): readonly [file: string, stamp: string];
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
 export const mediaIn = tool("mediaIn");
@@ -303,7 +303,9 @@ export function scrollPicture(box: Box, sets: Sets) {
 export const response = tool("response");
 export const warn = tool("warn");
 export const report = tool("report");
-export const watchFile = tool("watchFile");
+export const stampOf = (about: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null | undefined) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
+export const watched = tool("watchFile");
+export const watchFile = (path: string) => watched(path)[0];
 
 type Items<T> = T extends readonly (infer I)[] ? I : T extends Points<infer I> ? I : unknown;
 export const kindsOf = (type?: Kind): readonly Kind[] => !type || type.literal === null ? [] : type.union?.flatMap(kindsOf) ?? [type];

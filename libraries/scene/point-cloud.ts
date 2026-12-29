@@ -1,12 +1,11 @@
 import { address, input, node, optional, output, points, signal, type ValueOf, type Vector3 } from "@gemma/core";
-import { again, busy, fileName, plural, watchFile } from "@gemma/core/internal.ts";
+import { again, busy, fileName, plural, watched } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { readCloud } from "./cloud-file.ts";
 import { preview } from "./copies-screen.ts";
 import { hasSplats } from "./dots.ts";
-import { stampOf } from "./file-stamp.ts";
 import { viewSetting } from "./orbit.ts";
 import { whole } from "./places.ts";
 import { portrait } from "./portrait.ts";
@@ -15,8 +14,8 @@ const { position, color, opacity, rotation, scale } = whole;
 const cloud = points({ position, color: optional(color), opacity: optional(opacity), splat: optional(scale), rotation: optional(rotation) }, "place");
 interface Known { readonly file?: string | null; readonly stamp?: string; readonly places?: ValueOf<typeof cloud> | null; readonly total?: number; readonly half?: Vector3 }
 
-async function open(path: string) {
-  const { total, count, half, ...columns } = await readCloud(watchFile(fileName(path)), path.trim(), signal());
+async function open(file: string, path: string) {
+  const { total, count, half, ...columns } = await readCloud(file, path.trim(), signal());
   const held = Object.entries(columns).filter(([, column]) => column);
   return { places: fromRecord(cloud, { length: count, ...Object.fromEntries(held) }), total, half };
 }
@@ -36,8 +35,8 @@ export default node({
   outputs: { places: output(cloud, "Points centered and scaled to 1000 on the longest side, with splat radii and rotation when present.") },
   async execute({ file }, { file: opened, stamp: old, places: known, total: all = 0, half: size = [0, 0, 0] }: Known) {
     if (!file?.trim()) return null;
-    const asked = again() || file !== opened, stamp = await stampOf(watchFile(fileName(file)));
-    const { places, total, half } = asked || !known || stamp !== old ? await open(file) : { places: known, total: all, half: size };
+    const [path, stamp] = watched(fileName(file));
+    const { places, total, half } = again() || file !== opened || !known || stamp !== old ? await open(path, file) : { places: known, total: all, half: size };
     return {
       places, total, half, stamp,
       picture: ({ view }, { places }) => places && portrait([places], view, { rim: 26, box: hasSplats(places) ? undefined : three(k => [-half[k], half[k]]) }),

@@ -477,6 +477,7 @@ impl Editor {
             node,
             setup: Setup {
                 source: None,
+                files: vec![],
                 main: main.to_owned(),
                 description: String::new(),
                 tags: vec![],

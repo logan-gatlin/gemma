@@ -56,7 +56,7 @@ impl Showroom {
             let at = y - BAR - RAIL_TOP - f32::from(self.rail.offset().y);
             let inside = at >= 0. && y < f32::from(self.rail.bounds().bottom());
             let at = (at / (ENTRY_HEIGHT + TIGHT)) as usize;
-            let sign = self.signs.get(at).filter(|_| inside)?;
+            let (sign, _) = self.packages.get(at).filter(|_| inside)?;
             return Some(sign.package.clone()).filter(|package| real(package));
         }
         if y < BAR + plan::SEARCH || !self.scroll.landed(now) {
@@ -504,7 +504,11 @@ impl Editor {
         let standing = room.plan.standing(room.scroll.end());
         let standing = standing.filter(|_| !searched).map(str::to_owned);
         if standing != room.standing {
-            let at = |package: &String| room.signs.iter().position(|it| it.package == *package);
+            let at = |package: &String| {
+                room.packages
+                    .iter()
+                    .position(|(it, _)| it.package == *package)
+            };
             if let Some(at) = standing.as_ref().and_then(at) {
                 room.rail.scroll_to_item(at);
             }
@@ -529,7 +533,7 @@ impl Editor {
                 .children(mark)
                 .child(one_line(div()).child(text.to_owned()))
         };
-        let entries = room.signs.iter().map(|sign| {
+        let entries = room.packages.iter().map(|(sign, _)| {
             let on = room.standing.as_ref() == Some(&sign.package);
             let tint = tint(&sign.package);
             let here = room.plan.has(&sign.package);

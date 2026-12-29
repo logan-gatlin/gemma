@@ -9,7 +9,7 @@ use crate::editor::{
     display::Line,
     layout::ENVELOPE as W,
     ports::{Berth, Way},
-    surface::{Command, Primitive},
+    surface::Primitive,
 };
 use gemma::NodeGroup;
 use gpui::Hsla;
@@ -181,11 +181,29 @@ pub(super) fn tag(
     }
 }
 
+type Trace = Arc<[[f32; 2]]>;
+
+#[derive(serde::Deserialize)]
+struct Plots {
+    lines: Vec<Plot>,
+}
+
+#[derive(serde::Deserialize)]
+struct Plot {
+    surface: Samples,
+}
+
+#[derive(serde::Deserialize)]
+struct Samples {
+    trace: Option<Trace>,
+}
+
 #[derive(Clone)]
 struct Slip {
     name: String,
     accent: u32,
     result: Option<Line>,
+    trace: Option<Trace>,
     icon: Option<Arc<gpui::RenderImage>>,
     nested: Option<Box<Envelope>>,
 }
@@ -221,15 +239,20 @@ impl Editor {
                 };
                 let kind = self.node_definition(&end.node);
                 let accent = kind.map_or(BLUE, |kind| kind.metadata.accent);
+                let mut trace = None;
                 let result = self.worker.previews.displays.get(&end.node).and_then(|d| {
                     let key = &end.port;
-                    d.lines
-                        .iter()
-                        .find(|line| {
-                            line.port.starts_with(['=', '>'])
-                                && (key.is_empty() || &line.port[1..] == key)
-                        })
-                        .cloned()
+                    let (i, line) = d.lines.iter().enumerate().find(|(_, line)| {
+                        line.port.starts_with(['=', '>'])
+                            && (key.is_empty() || &line.port[1..] == key)
+                    })?;
+                    if let Some(source) = &d.source
+                        && source.get().contains("\"trace\":")
+                        && let Ok(plots) = serde_json::from_str::<Plots>(source.get())
+                    {
+                        trace = plots.lines.into_iter().nth(i)?.surface.trace;
+                    }
+                    Some(line.clone())
                 });
                 let nested =
                     nested.map(|group| Box::new(self.fill_envelope(group, depth + 1, still)));
@@ -241,6 +264,7 @@ impl Editor {
                     name,
                     accent,
                     result,
+                    trace,
                     nested,
                 });
             }
@@ -261,7 +285,13 @@ impl Editor {
     }
 }
 
-fn points(part: &Primitive, plain: bool, width: f32, plane: Plane, pen: &mut Pen) -> bool {
+fn points(
+    part: &Primitive,
+    trace: Option<&Trace>,
+    width: f32,
+    plane: Plane,
+    pen: &mut Pen,
+) -> bool {
     if let Some(image) = &part.image {
         let scale =
             (width.min(160.) / image.width as f32).min(39. / image.height as f32) * plane.scale;
@@ -275,48 +305,22 @@ fn points(part: &Primitive, plain: bool, width: f32, plane: Plane, pen: &mut Pen
         );
         return true;
     }
-    if plain && let Some(drawing) = &part.canvas {
-        for command in &drawing.commands {
-            if let Command::Path {
-                d, stroke: Some(_), ..
-            } = &**command
-                && d.len() >= 3
-                && matches!(d[0], Segment::MoveTo { .. })
-                && d[1..].iter().all(|s| matches!(s, Segment::LineTo { .. }))
-            {
-                let values: Vec<_> = d
-                    .iter()
-                    .filter_map(|s| match *s {
-                        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => {
-                            Some([x as f32, y as f32])
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                let range = |i: usize| {
-                    let vals = values.iter().map(|v| v[i]);
-                    let min = vals.clone().fold(f32::INFINITY, f32::min);
-                    (min, (vals.fold(f32::NEG_INFINITY, f32::max) - min).max(1.))
-                };
-                let (left, w) = range(0);
-                let (top, h) = range(1);
-                let grid = plane.child(12., 33., 1., 0.);
-                let line: Vec<_> = values
-                    .iter()
-                    .map(|[x, y]| [width * (x - left) / w, 36. * (y - top) / h])
-                    .collect();
-                grid.line(pen, &line, 1.9, rgb(BLUE));
-                if let Some(&[x, y]) = line.last() {
-                    grid.dot(pen, x, y, 2.6, VERMILION);
-                }
-                return true;
-            }
+    if let Some(trace) = trace {
+        let grid = plane.child(12., 33., 1., 0.);
+        let line: Vec<_> = trace
+            .iter()
+            .map(|[x, y]| [width * x, 36. * (1. - y)])
+            .collect();
+        grid.line(pen, &line, 1.9, rgb(BLUE));
+        if let Some(&[x, y]) = line.last() {
+            grid.dot(pen, x, y, 2.6, VERMILION);
         }
+        return true;
     }
     if part
         .children
         .iter()
-        .any(|part| points(part, plain, width, plane, pen))
+        .any(|part| points(part, None, width, plane, pen))
     {
         return true;
     }
@@ -340,9 +344,7 @@ pub(super) fn small(scale: f32) -> bool {
 
 impl Slip {
     fn plot(&self) -> bool {
-        self.result
-            .as_ref()
-            .is_some_and(|line| line.surface.root.id.as_deref() == Some("ink-trace"))
+        self.trace.is_some()
     }
 
     fn nested(plane: Plane) -> Plane {
@@ -459,13 +461,13 @@ impl Envelope {
                 && let Some(line) = &slip.result
             {
                 let root = line.surface.root.clone();
-                let plot = slip.plot();
+                let trace = slip.trace.clone();
                 let content = drawing(data.scale, move |bounds, _, pen| {
                     let at = Plane {
                         origin: bounds.origin + plane.origin,
                         ..plane
                     };
-                    points(&root, plot, width, at, pen);
+                    points(&root, trace.as_ref(), width, at, pen);
                 });
                 ink.push(div().absolute().inset_0().child(content.size_full()));
             }
@@ -805,7 +807,7 @@ impl Fold {
                 paper.slips(p, None, 24. * self.open, false, pen);
                 paper.visit(p, 24. * self.open, &mut |slip, plane, width| {
                     if let Some(line) = &slip.result {
-                        points(&line.surface.root, slip.plot(), width, plane, pen);
+                        points(&line.surface.root, slip.trace.as_ref(), width, plane, pen);
                     }
                 });
             });

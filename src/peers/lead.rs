@@ -224,10 +224,9 @@ impl Drop for Closes {
 }
 
 impl Line {
-    fn new(station: Arc<Station>, key: Key, project: &str, told: Claim) -> Arc<Self> {
+    fn new(station: Arc<Station>, key: Key, project: &str, told: Claim, book: &Book) -> Arc<Self> {
         let port = Arc::new(Port::default());
         port.remember(told.clone());
-        let book = Book::read();
         let identity = book.identity(project);
         let transfer = book
             .transfers
@@ -669,6 +668,7 @@ impl Line {
                     .target
                     .is_some_and(|(key, _)| key == self.key)
                 && Book::read()
+                    .ok()?
                     .handoffs
                     .get(&self.identity)
                     .is_some_and(|h| h.invitation.is_some())
@@ -686,7 +686,7 @@ impl Line {
     }
 
     async fn attempt(&self, ferry: &Ferry, tell: &Tell) -> Result<(), String> {
-        let known = Book::read().machines.remove(&self.key);
+        let known = Book::read()?.machines.remove(&self.key);
         let Machine { place, .. } = known.ok_or("It is not known any more.")?;
         let line = locate(place, self.key).await;
         let line = Closes(line.ok_or_else(silent)?);
@@ -1158,6 +1158,12 @@ struct Yard {
 }
 
 impl Yard {
+    fn book(&mut self) -> Option<Book> {
+        Book::read()
+            .map_err(|error| self.unsaved.insert(String::new(), error))
+            .ok()
+    }
+
     fn progress(&self) -> Step {
         if let Some(problem) = self.unsaved.get("") {
             return Step::Failed(problem.clone());
@@ -1318,12 +1324,16 @@ impl Fleet {
 
     pub fn open(&self, file: &Path) {
         let file = file.to_string_lossy().into_owned();
-        let book = Book::read();
         let mut yard = lock(&self.0.yard);
+        let Some(book) = yard.book() else {
+            yard.file = Some(file);
+            self.0.used.store(true, Ordering::Release);
+            return;
+        };
         yard.machines.clone_from(&book.machines);
         yard.assignments = book.given.get(&file).cloned().unwrap_or_default();
         for (key, groups) in book.owes(&file) {
-            let line = Line::new(self.0.station.clone(), key, &file, groups.clone());
+            let line = Line::new(self.0.station.clone(), key, &file, groups.clone(), &book);
             yard.lines.insert(key, line);
         }
         let identity = book.identity(&file);
@@ -1416,10 +1426,10 @@ impl Fleet {
             .collect();
         let switched = yard.setup != graph.setup_id();
         if (switched || yard.current != current)
-            && let Some(file) = &yard.file
+            && let Some(file) = yard.file.clone()
         {
-            let mut book = Book::read();
-            yard.assignments = book.given.remove(file).unwrap_or_default();
+            let Some(mut book) = yard.book() else { return };
+            yard.assignments = book.given.remove(&file).unwrap_or_default();
             yard.machines = book.machines;
         }
         if switched {
@@ -1484,8 +1494,9 @@ impl Fleet {
             self.0.ferry.select(project, handoff, keeper);
         }
         if yard.given != next || opening && !yard.lines.is_empty() {
+            let Some(book) = yard.book() else { return };
             yard.given = next;
-            self.arrange(yard);
+            self.arrange(yard, &book);
         }
     }
 
@@ -1508,7 +1519,7 @@ impl Fleet {
         Ok(())
     }
 
-    fn arrange(&self, yard: &mut Yard) {
+    fn arrange(&self, yard: &mut Yard, book: &Book) {
         self.0.used.store(true, Ordering::Release);
         let Some(file) = yard.file.clone() else {
             return;
@@ -1517,7 +1528,7 @@ impl Fleet {
         for key in &wanted {
             let line = yard.lines.entry(*key);
             let line = line.or_insert_with(|| {
-                Line::new(self.0.station.clone(), *key, &file, Claim::default())
+                Line::new(self.0.station.clone(), *key, &file, Claim::default(), book)
             });
             lock(&line.far).ends = false;
         }
@@ -2006,7 +2017,9 @@ impl Fleet {
             return;
         }
         yard.found.clear();
-        yard.machines = Book::read().machines;
+        if let Some(book) = yard.book() {
+            yard.machines = book.machines;
+        }
         let fleet = self.clone();
         smol::spawn(async move {
             if let Ok(own) = Own::get() {

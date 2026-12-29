@@ -1,13 +1,13 @@
 import { array, color, gp, input, node, number, output, points, texture, typeOf, vector, type Kind, type Picture, type Points, type Size, type Table, type ValueOf, type Vector4 } from "@gemma/core";
-import { cabled, exporting, keysOf, kindsOf, light, memo } from "@gemma/core/internal.ts";
+import { cabled, exporting, keysOf, kindsOf, light } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { about, fromRecord, isColumn, toneOf, tonesOf, type Column } from "@gemma/graphics/pass.ts";
+import { about, fromRecord, toneOf, tonesOf, type Column } from "@gemma/graphics/pass.ts";
 import { canvas, plate } from "@gemma/ui";
-import { breadth, columnIn, enough, floats, told, type Held } from "./dots.ts";
+import { breadth, columnIn, enough, floats, told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
 import { each, run, settings, threeOf } from "./on-card.ts";
 import { foreseePaint, paint } from "./painting.ts";
-import { isTable, place, placesOf, spotsShape, type Listed, type Places } from "./places.ts";
+import { isHoled, isTable, place, placesOf, spotsShape, type Listed, type Places } from "./places.ts";
 import { sized } from "./portrait.ts";
 import { lights, standard } from "./shapes.ts";
 import { cameras, viewOf } from "./view.ts";
@@ -101,7 +101,6 @@ function tintsOf(places: Places) {
   return { tints: color && floats(color), tinted: Number(!!color) };
 }
 
-const isHoled = memo((position: Held) => !isColumn(position) && position.includes(NaN));
 
 function recolored(image: Picture, places: Places) {
   const table: Listed = isTable(places) ? places : placesOf(places), { points: kinds, columns, length } = about(table);

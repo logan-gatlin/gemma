@@ -51,13 +51,13 @@ impl Stage {
         self.lender.report(|report| report.trouble = fault);
     }
 
-    fn open(&mut self, file: PathBuf, update: Update) {
+    fn open(&mut self, file: PathBuf, text: String, update: Update) {
         let prepared = self.prepared.take();
         let Show {
             mut doc,
             catalog,
             paths,
-        } = match prepared.map_or_else(|| Show::open(file, "lend", None), Ok) {
+        } = match prepared.map_or_else(|| Show::lent(&file, &text), Ok) {
             Ok(show) => show,
             Err(error) => {
                 let _ = update.applied.try_send(Err(error.to_string()));
@@ -219,8 +219,8 @@ fn run(on: SocketAddr, setup: Option<&str>, resume: bool) -> Result<(), String> 
                 println!("{}", if yes { "Allowed." } else { "Not allowed." });
                 let _ = answer.try_send(yes);
             }
-            Event::Order(Order::Prepare { file, ready }) => {
-                let result = Show::open(file, "lend", None)
+            Event::Order(Order::Prepare { file, text, ready }) => {
+                let result = Show::lent(&file, &text)
                     .map(|show| {
                         stage.prepared = Some(show);
                     })
@@ -234,20 +234,19 @@ fn run(on: SocketAddr, setup: Option<&str>, resume: bool) -> Result<(), String> 
                 text,
                 anew,
                 update,
-            }) => {
-                let revision = Revision::scene(text);
-                match &stage.show {
-                    Some(show) if !anew => {
-                        let _ = show
-                            .jobs
-                            .send(Job::Restore(revision, Some(file), Some(update)));
-                    }
-                    _ => {
-                        println!("Runs a part of a project of {by}.");
-                        stage.open(file, update);
-                    }
+            }) => match &stage.show {
+                Some(show) if !anew => {
+                    let _ = show.jobs.send(Job::Restore(
+                        Revision::scene(text),
+                        Some(file),
+                        Some(update),
+                    ));
                 }
-            }
+                _ => {
+                    println!("Runs a part of a project of {by}.");
+                    stage.open(file, text, update);
+                }
+            },
             Event::Order(Order::Freeze(freeze)) => {
                 if let Some(show) = &stage.show {
                     let _ = show.jobs.send(Job::Freeze(freeze));

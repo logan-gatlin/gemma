@@ -331,11 +331,15 @@ impl Editor {
     pub(super) fn found(&self, query: &str) -> String {
         let library = &self.worker.library;
         let found = self.seek(query).into_iter().take(FOUND);
-        let found = found.filter_map(|key| library.get(&key));
         let found: Vec<_> = found
-            .map(|node| {
+            .filter_map(|key| {
+                let node = library.get(&key)?;
                 let meta = &node.metadata;
-                let mut text = format!("{}: {}\n", meta.name, meta.description);
+                let mut text = meta.name.clone();
+                if self.node_keys(&meta.name) != [key.as_str()] {
+                    text += &format!(" (`{key}`)");
+                }
+                text += &format!(": {}\n", meta.description);
                 for key in parts(&node.interface, Side::Setting) {
                     let value = node.interface.written(key);
                     if let Some(value) = value.filter(|value| plain(value)) {
@@ -347,7 +351,7 @@ impl Editor {
                         text += &format!("  set {name} = {}{choices}\n", told(value));
                     }
                 }
-                text + &ports(&node.interface)
+                Some(text + &ports(&node.interface))
             })
             .collect();
         match found.is_empty() {

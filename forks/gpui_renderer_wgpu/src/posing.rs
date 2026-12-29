@@ -4,8 +4,8 @@ use crate::wgpu_renderer::{edition, instance_bytes};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     AtlasTextureId, DrawOrder, LetterCut, LetterCuts, MonochromeSprite, PathCurve, PathPaint,
-    PathTile, PathTiles, PlacedStack, PolychromeSprite, Pose, PrimitiveKind, Quad,
-    Scene, Shadow, Stencil, SubpixelSprite, Underline,
+    PathTile, PathTiles, PlacedStack, PolychromeSprite, Pose, PrimitiveKind, Quad, Scene, Shadow,
+    Stencil, SubpixelSprite, Underline,
 };
 use smallvec::SmallVec;
 use std::{
@@ -278,7 +278,7 @@ pub(crate) struct Posing {
     posed: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     passes: [wgpu::ComputePipeline; 8],
-    limits: wgpu::Limits,
+    pub(super) limits: wgpu::Limits,
     runs: [Runs; 8],
 }
 
@@ -293,7 +293,6 @@ pub(crate) struct Posed {
     copies: Vec<Copy>,
     pub batches: Vec<Batch>,
     pub counts: [u32; 8],
-    pub stack_count: usize,
     runs: [Range<u64>; 8],
     poses: Range<u64>,
     letters: Range<u64>,
@@ -407,6 +406,72 @@ fn pieces(scene: &Scene, stacks: &[PlacedStack]) -> Vec<Piece> {
         }));
     }
     pieces
+}
+
+pub(crate) fn split(scene: &Scene) -> Option<[Scene; 2]> {
+    let mut ordered = pieces(scene, &scene.stacks);
+    ordered.sort_by_key(Piece::key);
+    let divided = ordered.len() == 1;
+    if let [piece] = ordered.as_mut_slice() {
+        if piece.range.len() < 2 {
+            return None;
+        }
+        let mut rest = piece.clone();
+        rest.range.start += piece.range.len() as u32 / 2;
+        piece.range.end = rest.range.start;
+        ordered.push(rest);
+    }
+    if ordered.is_empty() {
+        return None;
+    }
+    let half = |pieces: &[Piece]| {
+        let mut part = Scene::default();
+        let mut cuts = vec![Vec::new(); scene.stacks.len()];
+        for piece in pieces {
+            if let Some(index) = piece.pose.checked_sub(1) {
+                let index = index as usize;
+                cuts[index].push(gpui::StackPiece {
+                    order: piece.order - scene.stacks[index].lowest,
+                    kind: piece.kind,
+                    texture: piece.texture,
+                    part: piece.part,
+                    range: piece.range.clone(),
+                    only: piece.only,
+                });
+                continue;
+            }
+            let range = piece.range.start as usize..piece.range.end as usize;
+            use PrimitiveKind::*;
+            match piece.kind {
+                Quad => part.quads.extend_from_slice(&scene.quads[range]),
+                Shadow => part.shadows.extend_from_slice(&scene.shadows[range]),
+                Path => part.paths.extend_from_slice(&scene.paths[range]),
+                Underline => part.underlines.extend_from_slice(&scene.underlines[range]),
+                MonochromeSprite => part
+                    .monochrome_sprites
+                    .extend_from_slice(&scene.monochrome_sprites[range]),
+                SubpixelSprite => part
+                    .subpixel_sprites
+                    .extend_from_slice(&scene.subpixel_sprites[range]),
+                PolychromeSprite => part
+                    .polychrome_sprites
+                    .extend_from_slice(&scene.polychrome_sprites[range]),
+                Surface | NativeView => unreachable!(),
+            }
+        }
+        for (stack, pieces) in scene.stacks.iter().zip(cuts) {
+            if !pieces.is_empty() {
+                let mut stack = stack.clone();
+                if divided || pieces.len() != stack.cut.pieces.len() {
+                    Rc::make_mut(&mut stack.cut).pieces = pieces;
+                }
+                part.stacks.push(stack);
+            }
+        }
+        part
+    };
+    let (first, last) = ordered.split_at(ordered.len() / 2);
+    Some([half(first), half(last)])
 }
 
 fn arranged(pieces: &mut [Piece]) -> Vec<u32> {
@@ -772,27 +837,6 @@ impl Posing {
         scene: &Scene,
         stacks: &[PlacedStack],
     ) -> Result<Posed> {
-        let all = stacks.len();
-        let mut count = all;
-        loop {
-            match self.fill(device, queue, scene, &stacks[..count]) {
-                Err(error) if count > 0 => {
-                    count /= 2;
-                    log::error!("{error:#}, so {count} of {all} stacks are drawn");
-                    self.clear();
-                }
-                result => return result,
-            }
-        }
-    }
-
-    fn fill(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        scene: &Scene,
-        stacks: &[PlacedStack],
-    ) -> Result<Posed> {
         let live = self.rooms.make_room(scene, stacks)?;
         let batches = self.line_up(scene, stacks, live);
 
@@ -851,14 +895,24 @@ impl Posing {
         let pose_range = arrange(&mut end, size_of::<Pose>() * poses.len());
         let letter_range = arrange(&mut end, size_of::<LetterCut>() * letters.len());
         let most = self.limits.max_buffer_size;
-        ensure!(end <= most, "scene too large: {end} bytes of runs");
+        ensure!(
+            end <= most
+                && run_ranges
+                    .iter()
+                    .chain([&pose_range, &letter_range])
+                    .all(|r| r.end - r.start <= largest),
+            "scene too large: {end} bytes of runs"
+        );
         let (mut copies, mut small) = (Vec::new(), Vec::new());
         for (buffer, list) in self.buffers.iter_mut().zip(&self.rooms.lists) {
             if buffer.size() < list.size() {
                 let grown = storage(device, list.size(), COPIED);
                 let mut encoder = device.create_command_encoder(&Default::default());
                 encoder.copy_buffer_to_buffer(buffer, 0, &grown, 0, buffer.size());
-                queue.submit([encoder.finish()]);
+                ensure!(
+                    queue.submit([encoder.finish()]).is_some() || cfg!(target_family = "wasm"),
+                    "buffer copy did not start"
+                );
                 *buffer = grown;
             }
         }
@@ -899,7 +953,6 @@ impl Posing {
         drop(data);
         self.rooms.wrote();
         Ok(Posed {
-            stack_count: stacks.len(),
             copies,
             batches,
             counts,

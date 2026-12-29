@@ -5,7 +5,7 @@ import { columnOf } from "./internal.ts";
 import { isTable, most, named, place, placesOf, rowsAt, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
 import { boxAround, rangeIn } from "./moved.ts";
 import { boundsOf, sixOf } from "./surface.ts";
-import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.ts";
+import { paintsOnCard, pointsOnCard, sizesOnCard, splatsOnCard } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { Recipe, type Laid } from "./laid.ts";
 
@@ -66,8 +66,8 @@ function sized(scale: Float64Array, wide: number): Sized {
   return { sizes, least, widest };
 }
 
-const showing = memo((opacity: Held) => isColumn(opacity) ? { faint: true, clear: false, ...toldOf(opacity) } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
-export const fading = (opacity: Held | null) => opacity ? showing(opacity) : { faint: false, clear: false };
+const showing = memo((opacity: Held | Data) => isColumn(opacity) ? { faint: true, clear: false, ...toldOf(opacity) } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
+export const fading = (opacity: Held | Data | null) => opacity ? showing(opacity) : { faint: false, clear: false };
 
 function paintsOf(color: Held | null, opacity: Held | null, count: number): Painted {
   if (!color && !opacity) return { paints: null, faint: false, clear: false };
@@ -116,7 +116,7 @@ export function snugDots(elements: Places, thick: number) {
 
 const radiiOf = (kind?: Kind) => kind?.type === "vector" && kind.length === 3 && kind.items?.type === "number";
 export const repeated = new WeakMap<Listed, Recipe<Listed>>();
-export const hasSplats = (elements: object) => isTable(elements) && (repeated.has(elements) || radiiOf(about(elements).points.splat));
+export const hasSplats = (elements: object) => isTable(elements) && radiiOf(about(elements).points.splat);
 
 const separate = memo((table: Listed) => {
   const radii = columnOf(table, "splat"), data = isColumn(radii) ? radii.read() : radii;
@@ -189,5 +189,6 @@ export function copiedDots(elements: Places, laid: Laid, count: number) {
   told(made.position, { box: laid.span(table.box), loose: Number(laid.onCard || looseness(positionIn(elements)) > 0) });
   told(made.scale, { least: least * table.least, widest: widest * table.widest });
   told(made.opacity, { faint: faint || table.faint, clear: clear || table.clear });
-  return dressed(made, count * elements.length);
+  const splats = splatsOf(elements);
+  return dressed(splats ? { ...made, ...splatsOnCard(splats, spots, made.scale) } : made, count * elements.length);
 }

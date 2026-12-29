@@ -1,5 +1,6 @@
 use super::wire::{GOOD, Good, Hash, hash};
 use crate::editor::Parcel;
+use gemma_shared::Stamp;
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT};
 use quinn::{Connection, RecvStream};
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,6 @@ use std::{
     io::{self, Read as _},
     path::{Component, Path, PathBuf},
     sync::{LazyLock, Mutex, PoisonError},
-    time::SystemTime,
 };
 
 pub const READS: &str = "reads";
@@ -33,44 +33,30 @@ pub struct Goods {
     pub missing: BTreeMap<String, String>,
 }
 
-#[derive(Clone, PartialEq)]
-struct Stamp {
-    time: Option<SystemTime>,
-    size: u64,
-    #[cfg(unix)]
-    changed: (i64, i64),
-}
-
-fn stamp(path: &Path) -> io::Result<Stamp> {
-    let data = path.metadata()?;
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-    Ok(Stamp {
-        time: data.modified().ok(),
-        size: data.len(),
-        #[cfg(unix)]
-        changed: (data.ctime(), data.ctime_nsec()),
-    })
-}
-
 type Seen = HashMap<PathBuf, (Stamp, Hash)>;
 
 fn hash_file(path: &Path, stamp: &Stamp) -> io::Result<Hash> {
     static SEEN: LazyLock<Mutex<Seen>> = LazyLock::new(Mutex::default);
     let seen = || SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((before, hash)) = seen().get(path)
-        && stamp.time.is_some()
         && before == stamp
     {
         return Ok(hash.clone());
     }
     let (mut digest, mut file) = (Sha256::new(), fs::File::open(path)?);
+    let before = Stamp::opened(&file)?;
     let mut bite = vec![0; BITE];
     loop {
         match file.read(&mut bite)? {
             0 => break,
             read => digest.update(&bite[..read]),
         }
+    }
+    if &before != stamp || Stamp::opened(&file)? != before || Stamp::read(path)? != before {
+        return Err(io::Error::other(format!(
+            "{} changed while it was being read.",
+            path.display()
+        )));
     }
     let hash = hex(&digest.finalize());
     let mut cache = seen();
@@ -86,8 +72,11 @@ fn hex(bytes: &[u8]) -> Hash {
 }
 
 impl Goods {
-    pub fn of(parcel: Parcel) -> io::Result<Self> {
+    pub fn of(mut parcel: Parcel) -> io::Result<Self> {
         let mut goods = Self::default();
+        for (path, stamp) in std::mem::take(&mut parcel.goods.watched) {
+            goods.watched.insert(path, Some(stamp));
+        }
         for absent in &parcel.goods.lacking {
             goods.watched.insert(absent.path.clone(), None);
             goods
@@ -120,8 +109,8 @@ impl Goods {
                     (hash, bytes)
                 }
                 Cargo::File(path) => {
-                    let stamp = stamp(&path)?;
-                    let bytes = stamp.size;
+                    let stamp = Stamp::read(&path)?;
+                    let bytes = stamp.bytes();
                     let hash = hash_file(&path, &stamp)?;
                     goods.watched.insert(path.clone(), Some(stamp));
                     goods.sources.insert(hash.clone(), Source::File(path));
@@ -141,7 +130,7 @@ impl Goods {
     pub fn changed(&self) -> bool {
         self.watched
             .iter()
-            .any(|(path, old)| stamp(path).ok() != *old)
+            .any(|(path, old)| Stamp::of(path) != *old)
     }
 
     pub async fn send(&self, line: &Connection, hash: &Hash) -> Option<()> {
@@ -179,8 +168,8 @@ pub struct Package {
 }
 
 fn valid(path: &Path, good: &Good) -> bool {
-    stamp(path)
-        .is_ok_and(|s| s.size == good.bytes && hash_file(path, &s).is_ok_and(|h| h == good.hash))
+    Stamp::read(path)
+        .is_ok_and(|s| s.bytes() == good.bytes && hash_file(path, &s).is_ok_and(|h| h == good.hash))
 }
 
 pub struct Depot {
@@ -324,6 +313,11 @@ impl Depot {
 
     pub fn activate(&self, package: &Package) -> io::Result<PathBuf> {
         let draft = tempfile::tempdir_in(self.root.join(COMING))?;
+        let mut assets = BTreeMap::from([
+            (package.file.as_str(), None),
+            ("assets", None),
+            (READS, None),
+        ]);
         for good in &package.list {
             let path = draft.path().join(&good.to);
             fs::create_dir_all(path.parent().unwrap())?;
@@ -333,6 +327,7 @@ impl Depot {
                 use std::os::unix::fs::PermissionsExt as _;
                 fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
             }
+            assets.insert(&good.to, Some(Stamp::entry(&path)?));
         }
         fs::create_dir_all(draft.path().join(LIBRARY))?;
         if !draft.path().join(READS).exists() {
@@ -341,12 +336,76 @@ impl Depot {
         let workspace = draft.path().join(&package.file);
         fs::create_dir_all(workspace.parent().unwrap())?;
         fs::write(workspace, &package.text)?;
-        let live = self.root.join("live");
-        if live.exists() {
-            fs::remove_dir_all(&live)?;
-        }
-        fs::rename(draft.path(), live)?;
+        fs::write(draft.path().join("assets"), serde_json::to_vec(&assets)?)?;
+        self.retire("failed")?;
+        self.retire("previous")?;
+        self.replace(draft.path(), "previous")?;
         Ok(self.live(package))
+    }
+
+    fn replace(&self, from: &Path, backup: &str) -> io::Result<()> {
+        let live = self.root.join("live");
+        let previous = self.root.join(backup);
+        if live.try_exists()? {
+            fs::rename(&live, &previous)?;
+        }
+        if let Err(error) = fs::rename(from, &live) {
+            if previous.try_exists()? {
+                fs::rename(previous, live)?;
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn restore(&self) -> io::Result<()> {
+        let previous = self.root.join("previous");
+        if previous.try_exists()? {
+            self.replace(&previous, "failed")?;
+        }
+        Ok(())
+    }
+
+    fn retire(&self, name: &str) -> io::Result<()> {
+        let folder = self.root.join(name);
+        if !folder.try_exists()? {
+            return Ok(());
+        }
+        let assets = gemma_shared::record(&folder.join("assets"))?;
+        fn clean(
+            folder: &Path,
+            at: &Path,
+            assets: &BTreeMap<PathBuf, Option<Stamp>>,
+        ) -> io::Result<()> {
+            for entry in fs::read_dir(at)? {
+                let entry = entry?;
+                let path = entry.path();
+                if entry.file_type()?.is_dir() {
+                    clean(folder, &path, assets)?;
+                } else if let Some(stamp) = assets.get(path.strip_prefix(folder).unwrap())
+                    && stamp
+                        .as_ref()
+                        .is_none_or(|s| Stamp::entry(&path).as_ref().ok() == Some(s))
+                {
+                    fs::remove_file(path)?;
+                }
+            }
+            if fs::read_dir(at)?.next().is_none() {
+                fs::remove_dir(at)?;
+            }
+            Ok(())
+        }
+        clean(&folder, &folder, &assets)?;
+        if folder.try_exists()? {
+            let outputs = self.root.join("outputs");
+            fs::create_dir_all(&outputs)?;
+            let place = tempfile::Builder::new()
+                .prefix("show-")
+                .tempdir_in(outputs)?;
+            fs::rename(folder, place.path().join("files"))?;
+            let _ = place.keep();
+        }
+        Ok(())
     }
 
     pub fn retain(&self, saved: Option<&Package>) -> io::Result<()> {
@@ -369,10 +428,11 @@ impl Depot {
             if fs::read_to_string(&file).ok().as_ref() != Some(&package.text) {
                 fs::write(file, &package.text)?;
             }
-        } else if self.root.join("live").exists() {
-            fs::remove_dir_all(self.root.join("live"))?;
+        } else {
+            self.retire("live")?;
         }
-        Ok(())
+        self.retire("previous")?;
+        self.retire("failed")
     }
 }
 
@@ -406,6 +466,42 @@ pub async fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_switch_can_restore_the_show_with_its_recordings() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let depot = Depot::open(folder.path().to_owned()).unwrap();
+        let package = |name: &str| Package {
+            file: format!("project/{name}/workspace.json"),
+            text: "{}".into(),
+            list: vec![],
+        };
+        let first = depot.activate(&package("first")).unwrap();
+        let take = first.with_file_name("take.wav");
+        fs::write(&take, "recording").unwrap();
+        assert!(
+            depot
+                .replace(&folder.path().join("missing"), "previous")
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&take).unwrap(), "recording");
+        let next = package("next");
+        depot.activate(&next).unwrap();
+        depot.restore().unwrap();
+        assert_eq!(fs::read_to_string(&take).unwrap(), "recording");
+        depot.activate(&next).unwrap();
+        depot.retain(Some(&next)).unwrap();
+        let output = fs::read_dir(folder.path().join("outputs"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            fs::read_to_string(output.join("files/project/first/take.wav")).unwrap(),
+            "recording"
+        );
+    }
 
     #[test]
     fn nothing_lands_outside_the_folder_for_lent_projects() {

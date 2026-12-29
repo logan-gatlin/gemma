@@ -1,9 +1,10 @@
 use super::{
-    Editor,
+    Change, Editor,
     catalog::NodeKind,
+    document::Misplaced,
     parts::Displays,
     projects,
-    worker::{Snapshot, Worker},
+    worker::{Previews, Snapshot, Worker},
     workspace::Workspace,
 };
 use crate::peers::{
@@ -23,6 +24,7 @@ struct Drawing {
     text: String,
     kinds: BTreeMap<String, gemma::Metadata>,
     nodes: gemma::Interfaces,
+    misfits: Misplaced,
 }
 
 pub(super) struct Visit {
@@ -70,7 +72,7 @@ impl Editor {
         });
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(result) = rx.recv().await {
-                let received = this.update(cx, |editor, cx| {
+                let received = this.update_in(cx, |editor, window, cx| {
                     let Some(visit) = editor.visit.as_mut() else {
                         return false;
                     };
@@ -84,14 +86,10 @@ impl Editor {
                             return true;
                         }
                     };
-                    match editor.read_show(page) {
-                        Ok(true) => cx.notify(),
-                        Ok(false) => {}
-                        Err(error) => {
-                            editor.visit.as_mut().unwrap().message = Some(error);
-                            cx.notify();
-                            return false;
-                        }
+                    if let Err(error) = editor.read_show(page, window, cx) {
+                        editor.visit.as_mut().unwrap().message = Some(error);
+                        cx.notify();
+                        return false;
                     }
                     true
                 });
@@ -104,7 +102,12 @@ impl Editor {
         editor
     }
 
-    fn read_show(&mut self, page: Page<Drawing>) -> Result<bool, String> {
+    fn read_show(
+        &mut self,
+        page: Page<Drawing>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let visit = self.visit.as_mut().unwrap();
         let mut repaint = page.graph.is_some()
             || visit.message != page.message
@@ -128,6 +131,7 @@ impl Editor {
             )
             .map_err(|e| e.to_string())?;
             snapshot.brought = workspace.brought;
+            snapshot.misfits = drawing.misfits;
             self.worker.library = drawing
                 .kinds
                 .into_iter()
@@ -153,15 +157,11 @@ impl Editor {
         if !page.frames.is_empty() {
             let visit = self.visit.as_mut().unwrap();
             let fit = std::mem::take(&mut visit.fit);
-            let mut changed = HashSet::new();
-            let mut flowing = HashSet::new();
-            let mut errors = BTreeMap::new();
-            let mut channels = BTreeMap::new();
-            let view = &mut self.worker.previews;
+            let mut next = Previews::default();
             for frame in page.frames {
-                flowing.extend(frame.flowing.iter().cloned());
-                errors.extend(frame.errors);
-                channels.extend(frame.channels);
+                Arc::make_mut(&mut next.flowing).extend(frame.flowing.iter().cloned());
+                next.errors.extend(frame.errors);
+                next.channels.extend(frame.channels);
                 let prints = frame
                     .prints
                     .into_iter()
@@ -173,41 +173,34 @@ impl Editor {
                     visit
                         .displays
                         .decode(frame.displays, frame.parts.into(), prints.into());
-                for (id, display) in displays {
-                    if self.worker.snapshot.node(&id).is_some() {
-                        changed.insert(id.clone());
-                        view.displays.insert(id, display);
-                    }
-                }
+                next.displays.extend(
+                    displays
+                        .into_iter()
+                        .filter(|(id, _)| self.worker.snapshot.node(id).is_some()),
+                );
             }
-            if errors != view.errors {
-                changed.extend(errors.keys().chain(view.errors.keys()).cloned());
-                view.errors = errors;
+            let mut measure = HashSet::new();
+            let change = self.preview_change(&next, true, &mut measure);
+            let view = &mut self.worker.previews;
+            view.displays.extend(next.displays);
+            view.flowing = next.flowing;
+            view.errors = next.errors;
+            view.channels = next.channels;
+            if !measure.is_empty() {
+                self.remeasure(&mut measure, true);
             }
-            if channels != view.channels {
-                view.channels = channels;
-                repaint = true;
-            }
-            let wires = *view.flowing != flowing;
-            if wires {
-                view.flowing = Arc::new(flowing);
-            }
-            if !changed.is_empty() || wires {
-                repaint = true;
-                let groups = changed
-                    .iter()
-                    .filter(|id| !self.here(id))
-                    .map(|id| self.holder(id).to_owned())
-                    .collect::<Vec<_>>();
-                changed.extend(groups);
-                self.relayout_cards(Some(&changed));
-                self.canvas.owe(changed);
+            if !matches!(change, Change::Nothing) {
                 if fit {
-                    self.viewport = Default::default()
+                    self.viewport = Default::default();
+                    repaint = true;
                 }
+                self.show(change, false, window, cx);
             }
         }
-        Ok(repaint)
+        if repaint {
+            cx.notify();
+        }
+        Ok(())
     }
 
     pub(super) fn share(&mut self, offer: Option<Invitation>) -> Result<(), String> {
@@ -221,13 +214,14 @@ impl Editor {
 
     pub(super) fn publish(&self) {
         let Some(host) = &self.host else { return };
-        if self.worker.starting() || self.worker.reloading() {
+        if self.drawing_due || self.worker.starting() || self.worker.reloading() {
             return;
         }
         let snapshot = &self.worker.snapshot;
         let workspace = self.worker.capture(self.layout_of(&snapshot.graph));
         let kinds = self.worker.named();
         let nodes = snapshot.interfaces.clone();
+        let misfits = snapshot.misfits.clone();
         host.publish(move || {
             let routes = workspace.graph.routes().unwrap_or_default();
             let owners = workspace
@@ -241,6 +235,7 @@ impl Editor {
                     text: workspace.text(),
                     kinds,
                     nodes,
+                    misfits,
                 },
                 owners,
             )

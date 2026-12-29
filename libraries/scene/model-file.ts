@@ -3,7 +3,7 @@ import { basename, extname } from "node:path";
 import { texture, type Mesh } from "@gemma/core";
 import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
-import { stampOf } from "./file-stamp.ts";
+import { watched } from "@gemma/core/internal.ts";
 import { objects as things } from "./shapes.ts";
 import { readGltf } from "./model-gltf.ts";
 import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.ts";
@@ -12,14 +12,14 @@ type Load = () => Promise<Uint8Array>;
 const empty = "This file holds no triangles";
 const readers: Readonly<Partial<Record<string, (bytes: Uint8Array, name: string, help: Help) => Promise<Solid[]> | Solid[]>>> = { ".glb": (bytes, _, help) => readGltf(bytes, help), ".gltf": (bytes, _, help) => readGltf(bytes, help), ".obj": readObj, ".stl": readStl, ".ply": readPly };
 
-export async function readModel(path: string, signal: AbortSignal, watchFile: (path: string) => string) {
+export async function readModel(path: string, signal: AbortSignal) {
   const pictures = new Map<string, Promise<unknown>>(), lacks = new Set<unknown>(), files = new Map<string, string>();
-  async function watch(path: string) {
-    const file = watchFile(path);
-    files.set(file, await stampOf(file));
+  function watch(path: string) {
+    const [file, stamp] = watched(path);
+    files.set(file, stamp);
     return file;
   }
-  const place = await watch(path), kind = extname(place), read = readers[kind.toLowerCase()];
+  const place = watch(path), kind = extname(place), read = readers[kind.toLowerCase()];
   if (!read && files.get(place)) throw `This is not a 3D file that Gemma can read, such as a GLB or OBJ: ${path}`;
   const once = <T,>(key: string, make: () => Promise<T>) => {
     const known = pictures.get(key) as Promise<T> | undefined, made = known ?? make();
@@ -29,7 +29,7 @@ export async function readModel(path: string, signal: AbortSignal, watchFile: (p
   async function fetch(uri: string) {
     if (/^data:/i.test(uri)) return new Uint8Array(await (await globalThis.fetch(uri)).arrayBuffer());
     const file = beside(place, uri);
-    await watch(file);
+    watch(file);
     return readBytes(file, signal, uri);
   }
   const see = async <T,>(load: Load, use: (bytes: Uint8Array) => Promise<T>) => {

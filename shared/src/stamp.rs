@@ -21,8 +21,16 @@ pub struct Stamp {
 }
 
 impl Stamp {
+    pub fn bytes(&self) -> u64 {
+        self.len
+    }
+
     pub fn of(path: &Path) -> Option<Self> {
-        Some(Self::look(path, true).ok()?.0)
+        Self::read(path).ok()
+    }
+
+    pub fn read(path: &Path) -> io::Result<Self> {
+        Ok(Self::look(path, true)?.0)
     }
 
     pub fn entry(path: &Path) -> io::Result<Self> {

@@ -6,9 +6,20 @@ use crate::editor::{memory, remembered, revise};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs, io,
     net::SocketAddr,
+    path::PathBuf,
 };
+
+pub(super) fn write(path: PathBuf, record: &impl Serialize) -> io::Result<()> {
+    let folder = path.parent().unwrap();
+    fs::create_dir_all(folder)?;
+    let mut draft = tempfile::NamedTempFile::new_in(folder)?;
+    serde_json::to_writer(draft.as_file_mut(), record)?;
+    draft.as_file().sync_all()?;
+    gemma_shared::system::persist(draft, &path)?;
+    Ok(())
+}
 
 const MACHINES: &str = "machines.json";
 const GUESTS: &str = "guests.json";
@@ -75,7 +86,6 @@ impl Handoff {
 pub type Assignments = BTreeMap<String, BTreeMap<String, Key>>;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
 pub struct Book {
     pub high: u64,
     pub redirect: Option<super::watch::Invitation>,
@@ -96,8 +106,10 @@ impl Book {
             .unwrap_or_else(|| super::wire::hash(file.as_bytes()))
     }
 
-    pub fn read() -> Self {
-        memory(MACHINES).map_or_else(Self::default, |file| remembered(&file))
+    pub fn read() -> Result<Self, String> {
+        let file = memory(MACHINES).ok_or("There is no folder for computer settings.")?;
+        gemma_shared::record(&file)
+            .map_err(|e| format!("The computer settings could not be read. {e}"))
     }
 
     pub fn change(change: impl FnOnce(&mut Self)) -> Result<(), String> {
@@ -112,15 +124,18 @@ impl Book {
             .open(file.with_extension("lock"))
             .map_err(failure)?;
         writing.lock().map_err(failure)?;
-        revise(&file, |book: &mut Self| {
-            change(book);
-            book.given.retain(|_, given| !given.is_empty());
-            book.owed.values_mut().for_each(|owed| {
-                owed.retain(|_, claim| !claim.groups.is_empty());
-            });
-            book.owed.retain(|_, owed| !owed.is_empty());
-        })
-        .map_err(failure)
+        let mut book = Self::read()?;
+        let old = book.clone();
+        change(&mut book);
+        book.given.retain(|_, given| !given.is_empty());
+        book.owed.values_mut().for_each(|owed| {
+            owed.retain(|_, claim| !claim.groups.is_empty());
+        });
+        book.owed.retain(|_, owed| !owed.is_empty());
+        if old != book {
+            write(file, &book).map_err(failure)?;
+        }
+        Ok(())
     }
 
     pub fn owes(&self, project: &str) -> impl Iterator<Item = (Key, &Claim)> {

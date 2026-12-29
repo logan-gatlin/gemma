@@ -1,6 +1,7 @@
 use super::{Lease, Lender, Order, Update, guests, lock};
 use crate::peers::{
     Key,
+    book::write,
     direct::Peer,
     ferry::Lead,
     goods::{Package, depot},
@@ -43,16 +44,6 @@ fn path() -> io::Result<PathBuf> {
     Ok(depot().ok_or(io::ErrorKind::NotFound)?.join("show.json"))
 }
 
-fn write(path: PathBuf, record: &impl Serialize) -> io::Result<()> {
-    let folder = path.parent().unwrap();
-    fs::create_dir_all(folder)?;
-    let mut draft = tempfile::NamedTempFile::new_in(folder)?;
-    serde_json::to_writer(draft.as_file_mut(), record)?;
-    draft.as_file().sync_all()?;
-    gemma_shared::system::persist(draft, &path)?;
-    Ok(())
-}
-
 pub(super) fn clear() -> io::Result<()> {
     match fs::remove_file(path()?) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -77,10 +68,7 @@ impl Receipt {
     }
 
     pub fn read(path: &std::path::Path) -> io::Result<Self> {
-        match fs::read(path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            bytes => Ok(serde_json::from_slice(&bytes?)?),
-        }
+        gemma_shared::record(path)
     }
 
     pub fn save(&self, path: PathBuf) -> io::Result<()> {
@@ -90,7 +78,16 @@ impl Receipt {
 
 impl Lender {
     pub(super) fn checkpoint(&self) -> bool {
-        if let Err(error) = self.save() {
+        let current = lock(&self.0.lease);
+        current.as_ref().is_none_or(|lease| {
+            lease.ending
+                || lease.running.is_none()
+                || lease.installed().is_some() && self.save(lease)
+        })
+    }
+
+    pub(super) fn save(&self, lease: &Lease) -> bool {
+        if let Err(error) = self.write_show(lease) {
             let message = format!("Could not save the show for a restart. {error}");
             self.report(|report| {
                 report.applied = 0;
@@ -102,15 +99,12 @@ impl Lender {
         true
     }
 
-    fn save(&self) -> io::Result<()> {
-        let current = lock(&self.0.lease);
-        let Some(lease) = current.as_ref().filter(|v| !v.ending && !v.fresh) else {
-            return Ok(());
-        };
-        let Some((version, package)) = &lease.saved else {
-            return Ok(());
-        };
+    fn write_show(&self, lease: &Lease) -> io::Result<()> {
+        let (version, package) = lease.running.as_ref().unwrap();
         let Some(playing) = self.0.ferry.playing() else {
+            if self.0.ferry.state().keep {
+                return Err(io::Error::other("The show has no clock."));
+            }
             return clear();
         };
         let peers = self.0.ferry.state().mesh.peers();
@@ -132,25 +126,27 @@ impl Lender {
 
     pub(super) fn resume(&self) -> io::Result<()> {
         let path = path()?;
-        if !path.exists() {
-            return lock(&self.0.depot).retain(None);
+        if !path.try_exists()? {
+            self.retain(None);
+            return Ok(());
         }
         let kept: Kept = serde_json::from_slice(&fs::read(&path)?)?;
         let allowed = guests();
         let prior = Receipt::read(&receipt(kept.key, &kept.project)?)?;
         if !allowed.contains_key(&kept.key) || prior.number >= kept.version.number {
             clear()?;
-            return lock(&self.0.depot).retain(None);
+            self.retain(None);
+            return Ok(());
         }
         let by = &allowed[&kept.key];
         *lock(&self.0.lease) = Some(Lease {
             key: kept.key,
             title: kept.title,
             project: kept.project,
-            saved: Some((kept.version.clone(), kept.package.clone())),
+            running: None,
+            saved: Some(kept.version.clone()),
             line: None,
             ending: false,
-            fresh: true,
         });
         self.0.station.set(kept.share);
         self.0.station.control(None);
@@ -193,11 +189,10 @@ impl Lender {
                     file.to
                 )));
             }
-            let file = depot.activate(&package)?;
-            depot.retain(Some(&package))?;
-            file
+            depot.activate(&package)?
         };
-        lock(&self.0.lease).as_mut().unwrap().fresh = false;
+        self.retain(Some(&package));
+        lock(&self.0.lease).as_mut().unwrap().running = Some((kept.version.clone(), package));
         self.report(|report| {
             report.applied = kept.version.number;
             report.restart = true;

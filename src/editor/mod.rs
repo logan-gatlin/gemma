@@ -541,6 +541,7 @@ pub struct Editor {
     hidden: bool,
     visit: Option<watch::Visit>,
     host: Option<crate::peers::watch::Host>,
+    drawing_due: bool,
     hand: Option<clipboard::Handful>,
 }
 
@@ -684,12 +685,12 @@ impl Editor {
                             Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
                         );
                         let drawing = matches!(&reply, Reply::Edited(Edited { drawing: true, .. }));
-                        let publish = editor.host.is_some() && matches!(
+                        editor.drawing_due = editor.host.is_some() && matches!(
                             reply,
                             Reply::Ready { .. } | Reply::Edited(_) | Reply::Canvas(_) | Reply::Ui { .. }
                         );
                         let change = editor.receive(reply, cx);
-                        if publish {
+                        if std::mem::take(&mut editor.drawing_due) {
                             editor.publish();
                         }
                         let more = editor.worker.dispatch_controls();
@@ -802,12 +803,13 @@ impl Editor {
             hidden: false,
             visit: None,
             host: None,
+            drawing_due: false,
             hand: None,
         }
     }
 
-    fn effect(&self, reply: &Reply, cx: &gpui::App, measure: &mut HashSet<String>) -> Change {
-        match self.touched(reply, cx, measure) {
+    fn with_groups(&self, change: Change) -> Change {
+        match change {
             Change::Cards(mut ids) => {
                 ids.extend(self.showing(&ids));
                 Change::Cards(ids)
@@ -821,8 +823,8 @@ impl Editor {
         }
     }
 
-    fn touched(&self, reply: &Reply, cx: &gpui::App, measure: &mut HashSet<String>) -> Change {
-        let (old, before) = (&self.worker.previews, &self.worker.snapshot);
+    fn effect(&self, reply: &Reply, cx: &gpui::App, measure: &mut HashSet<String>) -> Change {
+        let before = &self.worker.snapshot;
         let (new, status) = match reply {
             Reply::Frame(Ok((frame, status))) => (frame, status),
             Reply::Layout {
@@ -845,16 +847,32 @@ impl Editor {
                     (!Arc::ptr_eq(old, spec) && old != spec).then_some(id)
                 });
                 let ids = changed.chain(checked);
-                return Change::Cards(ids.cloned().collect());
+                return self.with_groups(Change::Cards(ids.cloned().collect()));
             }
             _ => return Change::All,
         };
+        let change = self.preview_change(new, matches!(reply, Reply::Frame(_)), measure);
+        if matches!(change, Change::Nothing)
+            && (!self.worker.status.looks_like(status)
+                || self.shows_clock(cx) && self.worker.status.second() != status.second())
+        {
+            Change::Bars
+        } else {
+            change
+        }
+    }
+
+    fn preview_change(
+        &self,
+        new: &worker::Previews,
+        live: bool,
+        measure: &mut HashSet<String>,
+    ) -> Change {
+        let old = &self.worker.previews;
         let mut faces = HashSet::new();
         let mut cards = HashSet::new();
-        let (errors, flowing) = match reply {
-            Reply::Layout { .. } => (&old.errors, &old.flowing),
-            _ => (&new.errors, &new.flowing),
-        };
+        let state = if live { new } else { old };
+        let (errors, flowing) = (&state.errors, &state.flowing);
         for (id, next) in &new.displays {
             let previous = old.displays.get(id);
             if previous.is_some_and(|prev| Arc::ptr_eq(prev, next)) {
@@ -881,16 +899,14 @@ impl Editor {
         if old.flowing != *flowing || old.errors != *errors {
             cards.extend(self.group_cards().map(str::to_owned));
         }
-        if !faces.is_empty() && matches!(reply, Reply::Frame(_)) {
-            Change::Values { faces, cards }
+        if !faces.is_empty() && live {
+            self.with_groups(Change::Values { faces, cards })
         } else if !faces.is_empty() || !cards.is_empty() {
             cards.extend(faces);
-            Change::Cards(cards)
+            self.with_groups(Change::Cards(cards))
         } else if old.flowing != *flowing
             || old.channels != new.channels
             || old.sample != new.sample
-            || !self.worker.status.looks_like(status)
-            || self.shows_clock(cx) && self.worker.status.second() != status.second()
         {
             Change::Bars
         } else {
@@ -1304,7 +1320,11 @@ impl Editor {
         let made = self.worker.step_made().filter(|_| edited);
         let held = self.worker.connecting().filter(|_| edited);
         let held = held.map(|(wire, end)| (wire.clone(), end.clone()));
+        let replaced = matches!(&reply, Reply::Edited(edit) if edit.replacement.is_some());
         let result = self.worker.receive(reply);
+        if replaced {
+            self.restart_previews(cx);
+        }
         if !self.worker.worn.is_empty() {
             let worn = std::mem::take(&mut self.worker.worn);
             cx.background_executor()
@@ -1364,10 +1384,7 @@ impl Editor {
             if retitled {
                 changed.extend(self.retitled());
             }
-            changed.extend(self.regrouped(&changed));
-            if !same_cards || !changed.is_empty() {
-                self.relayout_cards(Some(&changed));
-            }
+            self.remeasure(&mut changed, same_cards);
         }
         for group in dissolved {
             self.place_contents(group);
@@ -1504,6 +1521,13 @@ impl Editor {
             card.is_some_and(|card| card.title != self.worker.title(snapshot, node))
         });
         renamed.map(|node| node.id.clone()).collect()
+    }
+
+    fn remeasure(&mut self, changed: &mut HashSet<String>, same_cards: bool) {
+        changed.extend(self.regrouped(changed));
+        if !same_cards || !changed.is_empty() {
+            self.relayout_cards(Some(changed));
+        }
     }
 
     fn relayout(&mut self) {

@@ -2303,13 +2303,12 @@ impl Worker {
         let kinds: HashSet<_> = nodes.map(|node| &node.kind).collect();
         let kinds = kinds.into_iter().filter_map(|kind| self.library.get(kind));
         let kinds = kinds.map(|kind| {
-            let gemma::Metadata {
-                name, icon, accent, ..
-            } = &kind.metadata;
+            let meta = &kind.metadata;
             let own = gemma::Metadata {
-                name: name.clone(),
-                icon: icon.clone(),
-                accent: *accent,
+                name: meta.name.clone(),
+                icon: meta.icon.clone(),
+                accent: meta.accent,
+                downloads: meta.downloads,
                 ..Default::default()
             };
             (kind.stem.clone(), own)

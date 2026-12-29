@@ -66,12 +66,16 @@
     },
     "trim-path": {
       "kind": "trim-path",
-      "inputs": { "offset": "math.result", "path": "knot.path" },
-      "settings": { "start": 0, "end": 0.38 }
+      "inputs": { "start": "math.result", "end": "end.result", "path": "knot.path" }
+    },
+    "end": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math.result", "b": "length.value" },
+      "settings": { "op": "Add" }
     },
     "math": {
       "kind": "@gemma/math#math",
-      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "inputs": { "a": "math-2.result", "b": "b.value" },
       "settings": { "op": "Divide" }
     },
     "math-2": {
@@ -81,6 +85,6 @@
     },
     "clock": { "kind": "@gemma/motion#clock" },
     "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 3 } }
+    "length": { "kind": "@gemma/basics#number", "settings": { "value": 0.38 } }
   }
 }

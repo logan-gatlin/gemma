@@ -22,6 +22,13 @@ pub use risk::{Wary, calm, stir, watch, work};
 pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
 
+pub fn record<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    match std::fs::read(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        bytes => Ok(serde_json::from_slice(&bytes?)?),
+    }
+}
+
 pub fn json(value: &serde_json::Value) -> Vec<u8> {
     serde_json::to_vec(value).expect("JSON has a text")
 }

@@ -568,7 +568,26 @@ impl Tabs {
             false => 0.,
         };
         let others = hand.waiting(shows, self.front.entity_id());
-        let others = (others > 0).then(|| said(format!("{others} more waits")));
+        let others = others.map(|(count, guest)| {
+            let label = said(format!("{count} more"));
+            if holds {
+                return label;
+            }
+            let press = move |this: &mut Self,
+                              _: &MouseDownEvent,
+                              _: &mut Window,
+                              cx: &mut Context<Self>| {
+                cx.stop_propagation();
+                this.hand.choice = Some(this.owner(guest));
+                this.hand.list.scroll.rest(0.);
+                cx.notify();
+            };
+            label
+                .py(px(5.))
+                .underline()
+                .hover(|s| s.text_color(rgb(INK)))
+                .on_mouse_down(MouseButton::Left, cx.listener(press))
+        });
         let chip = (count > 0).then(|| {
             let press =
                 |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
@@ -691,7 +710,7 @@ impl Tabs {
             .child(bar::measured(list.content.clone()));
         let away =
             |this: &mut Self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if !window.keeps_input() && !this.hand.chip.get().contains(&e.position) {
+                if !window.keeps_input() && !this.hand.switch.get().contains(&e.position) {
                     this.hand.listed = false;
                     cx.notify();
                 }

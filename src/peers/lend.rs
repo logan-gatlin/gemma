@@ -55,6 +55,7 @@ pub enum Order {
     Nevermind,
     Prepare {
         file: PathBuf,
+        text: String,
         ready: Sender<Result<(), String>>,
     },
     Cancel,
@@ -76,10 +77,24 @@ struct Lease {
     key: Key,
     title: String,
     project: String,
-    saved: Option<(Version, Package)>,
+    running: Option<(Version, Package)>,
+    saved: Option<Version>,
     ending: bool,
     line: Option<Connection>,
-    fresh: bool,
+}
+
+impl Lease {
+    fn version(&self) -> Option<&Version> {
+        self.running
+            .as_ref()
+            .map(|(v, _)| v)
+            .or(self.saved.as_ref())
+    }
+
+    fn installed(&self) -> Option<&Version> {
+        let (version, _) = self.running.as_ref()?;
+        self.saved.as_ref().filter(|saved| *saved == version)
+    }
 }
 
 struct Applying {
@@ -91,6 +106,7 @@ struct Applying {
 #[derive(Default)]
 struct Exchange {
     applying: Option<Applying>,
+    switched: bool,
     stop: Option<(u64, watch::Route)>,
 }
 
@@ -405,26 +421,26 @@ impl Lender {
         project: String,
     ) -> Result<bool, String> {
         let mut lease = lock(&self.0.lease);
-        if let Some(last) = &*lease
-            && (last.line.is_some() || last.ending || last.key != key || last.project != project)
-        {
-            return Err(last.title.clone());
+        if let Some(last) = lease.as_mut() {
+            if last.line.is_some() || last.ending || last.key != key || last.project != project {
+                return Err(last.title.clone());
+            }
+            last.title = title;
+            last.line = Some(line.clone());
+            return Ok(true);
         }
-        let again = lease.is_some();
-        if !again {
-            self.0.ferry.leave();
-            *lock(&self.0.report) = Report::default();
-        }
+        self.0.ferry.leave();
+        *lock(&self.0.report) = Report::default();
         *lease = Some(Lease {
             key,
             title,
             project,
-            saved: lease.as_mut().and_then(|last| last.saved.take()),
+            running: None,
+            saved: None,
             ending: false,
             line: Some(line.clone()),
-            fresh: lease.as_ref().is_none_or(|last| last.fresh),
         });
-        Ok(again)
+        Ok(false)
     }
 
     async fn end(&self, id: Option<usize>, revoked: bool) -> bool {
@@ -441,7 +457,9 @@ impl Lender {
             if revoked && let Some(line) = &lease.line {
                 line.close(0u32.into(), b"");
             }
-            if let Err(error) = restart::clear() {
+            if lease.saved.is_some()
+                && let Err(error) = restart::clear()
+            {
                 (self.0.tell)(Order::Fault(format!(
                     "Could not cancel the restart. {error}"
                 )));
@@ -457,13 +475,17 @@ impl Lender {
         let _ = pending.recv().await;
         self.0.station.set(None);
         self.0.ferry.leave();
-        if let Err(error) = lock(&self.0.depot).retain(None) {
-            (self.0.tell)(Order::Fault(format!(
-                "Could not remove the old show. {error}"
-            )));
-        }
+        self.retain(None);
         *lock(&self.0.lease) = None;
         true
+    }
+
+    fn retain(&self, package: Option<&Package>) {
+        if let Err(error) = lock(&self.0.depot).retain(package) {
+            (self.0.tell)(Order::Fault(format!(
+                "Could not clean up the old files. {error}"
+            )));
+        }
     }
 
     async fn mirror(&self, line: &Connection, key: Key) -> Option<()> {
@@ -504,7 +526,8 @@ impl Lender {
             playing: self.0.ferry.playing(),
             version: lock(&self.0.lease)
                 .as_ref()
-                .and_then(|l| l.saved.as_ref().map(|p| p.0.clone())),
+                .and_then(Lease::installed)
+                .cloned(),
         };
         let mut exchange = Exchange::default();
         let ended = if guests().contains_key(&key) && say(&mut says, &welcome).await.is_some() {
@@ -548,6 +571,10 @@ impl Lender {
         };
         if exchange.applying.is_some() {
             self.accept(&mut exchange).await;
+        } else if exchange.switched
+            && let Err(error) = lock(&self.0.depot).restore()
+        {
+            (self.0.tell)(Order::Fault(error.to_string()));
         }
         self.0.ferry.detach();
         if !self.0.ferry.state().keep {
@@ -582,22 +609,23 @@ impl Lender {
             }
         }
         line.close(0u32.into(), b"");
-        let mut current = lock(&self.0.lease);
-        if let Some(lease) = current.as_mut().filter(|lease| {
-            lease.line.as_ref().map(Connection::stable_id) == Some(line.stable_id())
-                && !lease.ending
-        }) {
-            (self.0.tell)(Order::Cancel);
-            if lease.fresh && lease.saved.is_none() {
-                self.0.ferry.leave();
-                let _ = lock(&self.0.depot).retain(None);
-                *current = None;
-            } else {
+        let id = Some(line.stable_id());
+        {
+            let mut current = lock(&self.0.lease);
+            let Some(lease) = current.as_mut().filter(|lease| {
+                lease.line.as_ref().map(Connection::stable_id) == id && !lease.ending
+            }) else {
+                return;
+            };
+            if lease.version().is_some() {
+                (self.0.tell)(Order::Cancel);
                 lease.line = None;
                 self.0.station.control(None);
                 (self.0.tell)(Order::Lost(name));
+                return;
             }
         }
+        self.end(id, false).await;
     }
 
     async fn returned(
@@ -609,7 +637,7 @@ impl Lender {
             let lease = lock(&self.0.lease);
             let lease = lease.as_ref().ok_or("The lease has ended.")?;
             let path = restart::receipt(lease.key, &lease.project).map_err(|e| e.to_string())?;
-            (path, lease.saved.as_ref().map_or(0, |v| v.0.number))
+            (path, lease.version().map_or(0, |v| v.number))
         };
         let prior = restart::Receipt::read(&path).map_err(|e| e.to_string())?;
         if let Some(prior) = prior.retry(number, current)? {
@@ -662,35 +690,42 @@ impl Lender {
         Ok((path, receipt))
     }
 
+    fn confirm(&self, lease: &mut Lease) -> Word {
+        let (version, package) = lease.running.as_ref().unwrap();
+        let number = version.number;
+        if lease.installed().is_none() {
+            if !self.save(lease) {
+                return Word::Failed("The new show could not be saved.".into());
+            }
+            lease.saved = Some(version.clone());
+            self.report(|r| {
+                r.applied = number;
+                r.restart = self.0.resume;
+                r.trouble = None;
+            });
+            self.retain(Some(package));
+        }
+        Word::Applied(number)
+    }
+
     async fn accept(&self, exchange: &mut Exchange) -> Word {
         let applying = exchange.applying.as_ref().unwrap();
         let result = applying.ready.recv().await;
         let Applying {
             version, package, ..
         } = exchange.applying.take().unwrap();
-        let number = version.number;
+        let mut current = lock(&self.0.lease);
+        let Some(lease) = current.as_mut().filter(|lease| !lease.ending) else {
+            return Word::Failed("The lease has ended.".into());
+        };
         match result {
             Ok(Ok(())) => {
-                if let Some(lease) = lock(&self.0.lease).as_mut() {
-                    lease.saved = Some((version, package.clone()));
-                }
-                if !self.checkpoint() {
-                    return Word::Failed("The new show could not be saved.".into());
-                }
-                if let Err(e) = lock(&self.0.depot).retain(Some(&package)) {
-                    return Word::Failed(e.to_string());
-                }
-                self.report(|r| {
-                    r.applied = number;
-                    r.restart = self.0.resume;
-                });
-                Word::Applied(number)
+                lease.running = Some((version, package));
+                self.confirm(lease)
             }
             failure => {
-                let current = lock(&self.0.lease);
-                if let Some((_, old)) = current.as_ref().and_then(|lease| lease.saved.as_ref())
-                    && (old.file != package.file || old.list != package.list)
-                    && let Err(error) = lock(&self.0.depot).activate(old)
+                if exchange.switched
+                    && let Err(error) = lock(&self.0.depot).restore()
                 {
                     return Word::Failed(format!("Could not restore the previous files. {error}"));
                 }
@@ -767,16 +802,17 @@ impl Lender {
             }
             match word {
                 Some(Word::Start { number, .. }) => {
-                    if !lock(&self.0.lease).as_ref().is_some_and(|lease| {
-                        !lease.fresh
+                    let mut current = lock(&self.0.lease);
+                    let Some(lease) = current.as_mut().filter(|lease| {
+                        !lease.ending
                             && lease
-                                .saved
+                                .running
                                 .as_ref()
                                 .is_some_and(|(v, _)| v.number == number)
-                    }) {
+                    }) else {
                         return false;
-                    }
-                    self.answer(words, Word::Applied(number));
+                    };
+                    self.answer(words, self.confirm(lease));
                 }
                 Some(Word::Recall(number)) => {
                     let answer = match self.returned(number, false).await {
@@ -804,15 +840,15 @@ impl Lender {
                         return false;
                     }
                     {
-                        let lease = lock(&self.0.lease);
-                        let Some(lease) = lease.as_ref() else {
+                        let mut current = lock(&self.0.lease);
+                        let Some(lease) = current.as_mut().filter(|lease| !lease.ending) else {
                             return false;
                         };
-                        if let Some((prior, _)) = &lease.saved
+                        if let Some(prior) = lease.version()
                             && version.number <= prior.number
                         {
-                            if &version == prior && !lease.fresh {
-                                self.answer(words, Word::Applied(version.number));
+                            if &version == prior && lease.running.is_some() {
+                                self.answer(words, self.confirm(lease));
                                 continue;
                             }
                             return false;
@@ -867,8 +903,8 @@ impl Lender {
                             return false;
                         };
                         (
-                            lease.fresh,
-                            lease.saved.as_ref().is_none_or(|(_, last)| {
+                            lease.running.is_none(),
+                            lease.running.as_ref().is_none_or(|(_, last)| {
                                 last.file != package.file || last.list != package.list
                             }),
                         )
@@ -878,15 +914,22 @@ impl Lender {
                         self.answer(words, Word::Failed(e.to_string()));
                         continue;
                     }
+                    exchange.switched = fresh;
                     if groups.contains("") && fresh {
                         let (ready, loaded) = bounded(1);
                         (self.0.tell)(Order::Prepare {
                             file: file.clone(),
+                            text: package.text.clone(),
                             ready,
                         });
                         match loaded.recv().await {
                             Ok(Ok(())) => {}
                             Ok(Err(message)) => {
+                                if let Err(error) = lock(&self.0.depot).restore() {
+                                    (self.0.tell)(Order::Fault(error.to_string()));
+                                    return false;
+                                }
+                                exchange.switched = false;
                                 self.answer(words, Word::Failed(message));
                                 continue;
                             }
@@ -917,6 +960,7 @@ impl Lender {
                             }
                         };
                     }
+                    exchange.switched = changed;
                     let (applied, ready) = bounded(1);
                     {
                         let mut current = lock(&self.0.lease);
@@ -930,7 +974,7 @@ impl Lender {
                         if !groups.contains("") {
                             self.0.station.set(None)
                         }
-                        let anew = std::mem::replace(&mut lease.fresh, false) || changed || reopen;
+                        let anew = changed || reopen;
                         {
                             let mut state = self.0.ferry.state();
                             state.keep = keep;
@@ -964,6 +1008,7 @@ impl Lender {
                         });
                     }
                     let response = self.accept(exchange).await;
+                    exchange.switched = false;
                     reopen = matches!(response, Word::Failed(_));
                     self.answer(words, response);
                 }

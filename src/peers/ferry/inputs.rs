@@ -47,10 +47,17 @@ impl Inputs {
                     .get(&(item.id.clone(), heard))
                     .is_some_and(|last| *last >= item.version())
             };
-            if newer(false) || item.heard && newer(true) {
+            if newer(false) || newer(true) {
                 continue;
             }
             if item.heard {
+                if self
+                    .latest
+                    .get(&item.id)
+                    .is_some_and(|last| last.version() < item.version())
+                {
+                    self.remove(&item.id);
+                }
                 self.remember(&item);
                 room &= self.sounds.push(item);
                 continue;

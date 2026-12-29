@@ -220,28 +220,44 @@ function onPaper(part: Data): Data {
   };
   return { ...part, ...style && { style: strip(style) }, ...canvas && { canvas: { ...canvas, commands: canvas.commands.map(flat) } }, ...children && { children: children.map(onPaper) } };
 }
+const indexed = new WeakMap<Data, ReturnType<typeof controlsIn>>();
+function controlsIn(face: Data) {
+  const { hands } = currentCard(), keys = new Map<string, Button>(), controls: { data: Data; key?: string }[] = [];
+  function visit(data: Data): { alone: boolean; input?: string; setting?: string } {
+    const { id, port, anchors, style, children = [] } = data, button = buttons.get(data), seat = seats.get(data);
+    if (button && !keys.has(button.port)) keys.set(button.port, button);
+    const at = controls.length, alone = id !== undefined || !!seat;
+    let input = anchors?.find(a => a.input !== undefined)?.input ?? (port?.input ? port.name : undefined);
+    let nested = false, active = false, setting: string | undefined;
+    for (const act of [data.press, data.rightPress, data.drag, data.edit, data.words] as (Partial<Act> | undefined)[]) if (act) {
+      active = true;
+      const set = act.binding ?? (act.data as Partial<Act> | undefined)?.binding, sets = hands.get(act.action ?? set ?? act.name ?? "");
+      setting ??= sets ? Object.keys(sets)[0] : set;
+    }
+    for (const child of children) {
+      const found = visit(child);
+      nested ||= found.alone;
+      input ??= found.input;
+      setting ??= found.setting;
+    }
+    const boxed = !nested && !data.holds && style && ["bg", "box_shadow", "border_widths"].some(look => look in style);
+    if (port || data.shows) controls.length = at;
+    else if (alone || data.text !== undefined || data.canvas || data.image || active || boxed) {
+      controls.length = at;
+      controls.push({ data, key: id ?? seat?.part ?? input ?? setting });
+    }
+    return { alone: alone || nested, input, setting };
+  }
+  visit(face);
+  const found = new Map<string, Data>();
+  for (const { data, key } of controls) if (key !== undefined && (!found.has(key) || data.id !== undefined && found.get(key)?.id === undefined)) found.set(key, data);
+  const index = { keys, found };
+  indexed.set(face, index);
+  return index;
+}
 function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string, many: () => Many | undefined): Surface {
-  const now = currentCard(), { hands, value, kind } = now;
-  const all = (data: Data): Data[] => [data, ...(data.children ?? []).flatMap(all)];
-  const actsOf = ({ press, rightPress, drag, edit, words }: Data) => [press, rightPress, drag, edit, words].filter(act => act !== undefined) as Partial<Act>[];
-  const settingsOf = ({ action, binding, name = "", data }: Partial<Act>) => {
-    const set = binding ?? (data as Partial<Act> | undefined)?.binding, sets = hands.get(action ?? set ?? name);
-    return sets ? Object.keys(sets) : set === undefined ? [] : [set];
-  };
-  function keyOf(data: Data) {
-    const parts = all(data), inputs = parts.flatMap(({ anchors = [], port }) => [...anchors.map(({ input }) => input), port?.input ? port.name : undefined]);
-    return seats.get(data)?.part ?? inputs.find(input => input !== undefined) ?? parts.flatMap(actsOf).flatMap(settingsOf)[0];
-  }
-  const alone = (data: Data) => data.id !== undefined || seats.has(data);
-  const boxed = ({ style = {}, holds }: Data) => !holds && ["bg", "box_shadow", "border_widths"].some(look => look in style);
-  function controls(data: Data): Data[] {
-    const { text, canvas, image, shows, children = [] } = data;
-    if (data.port || shows) return [];
-    const whole = alone(data) || text !== undefined || canvas || image || actsOf(data).length || boxed(data) && !children.flatMap(all).some(alone);
-    return whole ? [data] : children.flatMap(controls);
-  }
-  const face = card.face ?? card.root, button = all(face).map(data => buttons.get(data)).find(button => button?.port === port);
-  const found = controls(face), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
+  const now = currentCard(), { value, kind } = now, face = card.face ?? card.root;
+  const { keys, found } = indexed.get(face) ?? controlsIn(face), button = keys.get(port), first = button ? undefined : found.get(port), seat = first && seats.get(first);
   const built = ({ make }: Pick<NonNullable<Element["seat"]>, "make">): Surface => {
     const { width, height, root } = make(fieldSize.width, fieldSize.height, "none");
     const data = onPaper(root instanceof Element ? root.build(width, height, 1, "=" + port) : root);
@@ -299,7 +315,7 @@ function inkTrace(port: string, value: number) {
     });
   }
 }
-function printed(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain: true } | null {
+function printed(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain: true; readonly trace?: readonly Vector2[] } | null {
   const own = currentCard().kind(port, true), sound = screenOf(value) === "sound" ? value as Sound : undefined;
   const whole = sound || value && typeof value === "object" && screenOf(value) ? undefined : many(), shown = whole ? whole.value : value, shape = whole?.kind ?? own;
   const list = Array.isArray(shown);
@@ -330,7 +346,7 @@ function printed(port: string, value: unknown, many: () => Many | undefined): Su
     else p.value(words, { ...look, x: 0, height, ...given({ shape }) });
   }) as Element;
   const root = face.size(width, height).build(undefined, undefined, 1, "=" + port);
-  return { width, height, plain: true, root: trace ? { ...root, id: "ink-trace" } : root };
+  return { width, height, plain: true, root, ...trace && { trace: trace.map(({ x, y }): Vector2 => [x, y]) } };
 }
 function showing(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain?: boolean } | null {
   const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);

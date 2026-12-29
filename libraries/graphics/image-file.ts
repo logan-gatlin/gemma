@@ -83,11 +83,29 @@ async function readLight(kind: Kind, bytes: Buffer) {
   return { width, height, brightest, clipped, data: new Float16Array(data.buffer) };
 }
 
+export async function openFile(path: string, signal?: AbortSignal, budget?: (size: number) => void) {
+  const info = await stat(path), { size } = info;
+  if (info.isDirectory()) throw { code: "EISDIR" };
+  if (!info.isFile()) throw "This is not a file";
+  const native = Reflect.has(globalThis, Symbol.for("gemma.program"));
+  let bytes: Buffer | undefined;
+  async function slice(at = 0, length = size) {
+    signal?.throwIfAborted();
+    budget?.(native ? length : size);
+    if (native && (budget || length < size)) {
+      const part = await Bun.file(path).slice(at, at + length).arrayBuffer();
+      signal?.throwIfAborted();
+      return Buffer.from(part);
+    }
+    bytes ??= await readFile(path, { signal });
+    return bytes.subarray(at, at + length);
+  }
+  return { size, slice, resident: native ? 0 : size };
+}
+
 export async function readBytes(path: string, signal?: AbortSignal, name = path) {
   try {
-    const about = await stat(path);
-    if (!about.isFile() && !about.isDirectory()) throw "This is not a file";
-    return await readFile(path, { signal });
+    return await (await openFile(path, signal)).slice();
   } catch (error) {
     throw fileFault(error, name);
   }

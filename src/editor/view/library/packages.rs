@@ -3,10 +3,7 @@ use super::{
     sheet::told,
     *,
 };
-use crate::editor::{
-    sources::{editable, split},
-    view::menu::Item as Petal,
-};
+use crate::editor::{sources::editable, view::menu::Item as Petal};
 
 fn line() -> Div {
     row()
@@ -170,9 +167,9 @@ impl Editor {
         let names = project.dependencies.keys().chain(supplied).chain(spare);
         let mut names: Vec<_> = names.map(String::as_str).collect();
         let place = |name: &str| {
-            let mut signs = self.showroom.signs.iter();
+            let mut signs = self.showroom.packages.iter();
             signs
-                .position(|sign| sign.package == name)
+                .position(|(sign, _)| sign.package == name)
                 .unwrap_or(usize::MAX)
         };
         names.sort_by_key(|name| place(name));
@@ -251,21 +248,12 @@ impl Editor {
                     .text_color(rgb(FADED)),
             )
             .children(self.report(cx));
-        let row = self.showroom.signs.iter().any(|sign| sign.package == name);
-        if row {
-            let library = self.worker.library.iter();
-            let kinds = self.kinds();
-            let nodes = library.filter(|(key, node)| {
-                split(&node.stem).0 == name && stock::listed(&self.worker.library, &kinds, key)
-            });
-            let mut nodes: Vec<_> = nodes.map(|(key, node)| Item::node(key, node)).collect();
-            nodes.sort_by_key(|item| item.name.to_lowercase());
-            if !nodes.is_empty() {
-                let node = |_: &Self, at: usize| nodes.get(at).cloned();
-                let grid = self.sheet_grid();
-                let tiles = self.sheet_tiles(("Nodes", nodes.len()), node, grid, cx);
-                body = body.child(self.block("Nodes").child(tiles));
-            }
+        let packages = &self.showroom.packages;
+        if let Some(page) = packages.iter().position(|(sign, _)| sign.package == name) {
+            let count = packages[page].1.len();
+            let node = |this: &Self, at: usize| this.showroom.packages[page].1.get(at).cloned();
+            let tiles = self.sheet_tiles(("Nodes", count), node, self.sheet_grid(), cx);
+            body = body.child(self.block("Nodes").child(tiles));
         }
         let project = &self.worker.snapshot.project;
         let modules = package.as_ref();

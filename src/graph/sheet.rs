@@ -47,6 +47,7 @@ pub enum Form {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sheet {
     pub source: Option<String>,
+    pub files: Vec<String>,
     pub main: Option<String>,
     pub description: Option<String>,
     pub tags: Vec<String>,
@@ -92,6 +93,12 @@ struct Page {
         skip_serializing_if = "Option::is_none"
     )]
     source: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    files: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "there",
@@ -746,6 +753,7 @@ impl Page {
         let ticks = self.ticks.unwrap_or(DEFAULT_TICKS);
         for (word, foreign) in [
             ("source", self.source.is_some() && form != Form::Setup),
+            ("files", self.files.is_some() && form != Form::Setup),
             ("main", self.main.is_some() && form == Form::Project),
             (
                 "description",
@@ -803,6 +811,7 @@ impl Page {
         let mut opening = Opening {
             sheet: Sheet {
                 source: self.source,
+                files: self.files.unwrap_or_default(),
                 main: self.main,
                 description: self.description,
                 tags: self.tags.unwrap_or_default(),
@@ -866,6 +875,7 @@ impl Sheet {
     fn page(&self) -> Page {
         Page {
             source: self.source.clone(),
+            files: Some(self.files.clone()).filter(|files| !files.is_empty()),
             main: self.main.clone(),
             description: self.description.clone(),
             tags: Some(self.tags.clone()).filter(|tags| !tags.is_empty()),

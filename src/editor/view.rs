@@ -1544,19 +1544,6 @@ impl Render for Editor {
             let mut named = shown.iter().map(|card| &self.order[card.card]);
             named.any(|own| own == id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
         });
-        if self.worker.fleet.used() && !self.worker.retired() {
-            let snapshot = &self.worker.snapshot;
-            let named = shown.iter().map(|card| &self.order[card.card]);
-            let nodes = named.clone().filter(|id| snapshot.node(id).is_some());
-            let groups = named.filter_map(|id| snapshot.insides.get(id));
-            let ends = groups.clone().flat_map(|inside| &inside.ends);
-            let mut visible: Vec<_> = nodes.chain(ends).cloned().collect();
-            visible.extend(self.moving_doors(&shown));
-            let inside = groups
-                .flat_map(|group| &group.nodes)
-                .map(|&at| snapshot.graph.nodes[at].id.clone());
-            self.worker.fleet.see(&visible, inside.collect());
-        }
         self.worker.channels = self.on_air();
         let aim = self.target_port();
         let touched = aim.clone().or_else(|| self.mismatched());
@@ -1571,6 +1558,15 @@ impl Render for Editor {
             loose,
         } = strung.unwrap_or_else(|| self.string(&plan, viewport, hidden, aim.as_ref()));
         let visible = self.seen_nodes(&shown, seen);
+        if self.worker.fleet.used() && !self.worker.retired() {
+            let snapshot = &self.worker.snapshot;
+            let inside = shown
+                .iter()
+                .filter_map(|card| snapshot.insides.get(&self.order[card.card]))
+                .flat_map(|group| &group.nodes)
+                .map(|&at| snapshot.graph.nodes[at].id.clone());
+            self.worker.fleet.see(&visible, inside.collect());
+        }
         let mut tied = HashSet::new();
         let mut cards = plan.cards.iter();
         if !self.afloat.is_empty() && cards.any(|card| self.floats(&self.order[card.card])) {

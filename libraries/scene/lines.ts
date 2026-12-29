@@ -1,8 +1,8 @@
 import type { Bounds } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
-import { about, drawn, fromRecord, goOn, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { about, drawn, fromRecord, goOn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
-import { copiedDots, enough, floats, padded, tableOf } from "./dots.ts";
+import { copiedDots, enough, fading, floats, padded, tableOf } from "./dots.ts";
 import { linksOnCard, usedOnCard, type Ends } from "./on-card.ts";
 import type { Laid } from "./laid.ts";
 import { linksShape, type Lines } from "./shapes.ts";
@@ -10,7 +10,6 @@ import { linksShape, type Lines } from "./shapes.ts";
 const { max } = Math;
 type Links = Lines["links"];
 const columnsOf = (links: Links): Ends => [floats(columnOf(links, "from")), floats(columnOf(links, "to")), about(links).columns.opacity ? floats(columnOf(links, "opacity")) : null];
-const fadesOf = memo((opacity: Data) => isColumn(opacity) ? { faint: true, clear: false } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
 const used = memo(({ links, points }: Lines) => {
   const ends = columnsOf(links);
   return { ends, ...links.length && usedOnCard(ends, points.length) };
@@ -33,7 +32,7 @@ export const linesOf = memo((lines: Lines) => {
   const { points, links, width } = lines;
   enough(links.length, "lines");
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(points), wide = max(0, width), thickness = wide * widest;
-  const { ends, rows = null, args } = used(lines), fades = ends[2] ? fadesOf(ends[2]) : { faint: false, clear: false };
+  const { ends, rows = null, args } = used(lines), fades = fading(ends[2]);
   return {
     count: links.length, thickness, line: [wide / 2, count, links.length], faint: faint || fades.faint, clear: clear || fades.clear, least: wide * least,
     columns: { position: null, normal: null, uv: null, face: rows, color: null }, args, wires: [position, sizes, paints, ...ends],

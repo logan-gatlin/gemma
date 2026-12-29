@@ -1,5 +1,6 @@
 import { transfer } from "../libraries/core/transfer.ts";
-import { constants, promises, type Stats } from "node:fs";
+import { stampOf } from "../libraries/core/internal.ts";
+import { constants, promises } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
@@ -63,7 +64,6 @@ const unless = (...codes: readonly string[]) => (error: unknown) => {
   return null;
 };
 const about = (path: string) => promises.stat(path).catch(unless("ENOENT"));
-const stampOf = (about: Stats | null) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 
 async function unlocked<T>(work: () => Promise<T>) {
   for (let wait = 10;; wait *= 2) {
@@ -75,8 +75,10 @@ async function unlocked<T>(work: () => Promise<T>) {
   }
 }
 
+const DRAFT = ".gemma-";
+
 async function drafted(goal: string, mode: number, fill: (draft: string) => Promise<unknown>, rename = promises.rename) {
-  const draft = join(dirname(goal), ".gemma-" + crypto.randomUUID());
+  const draft = join(dirname(goal), DRAFT + crypto.randomUUID());
   try {
     await promises.writeFile(draft, "", { mode, flag: "wx" });
     await fill(draft);
@@ -129,7 +131,8 @@ async function append(name: string, bytes: Uint8Array, progress: () => void) {
 }
 
 async function trim(folder: string) {
-  const names = await promises.readdir(folder), files = await Promise.all(names.map(async name => ({ path: join(folder, name), file: await about(join(folder, name)) })));
+  const names = (await promises.readdir(folder)).filter(name => !name.startsWith(DRAFT));
+  const files = await Promise.all(names.map(async name => ({ path: join(folder, name), file: await about(join(folder, name)) })));
   const used = ({ file }: (typeof files)[number]) => Math.max(file?.mtimeMs ?? 0, file?.atimeMs ?? 0);
   let room = ROOM;
   for (const [i, { path, file }] of files.sort((a, b) => used(b) - used(a)).entries()) if ((room -= file?.size ?? 0) < 0 && i) await promises.rm(path, { force: true });

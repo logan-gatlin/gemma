@@ -1,8 +1,7 @@
 import { array, input, mesh, node, optional, output, string, struct, vector, type Kind, type Mesh, type Transform, address, signal } from "@gemma/core";
 import { canvas, field, plate, readout, words } from "@gemma/ui";
-import { again, busy, fileName, plural, watchFile } from "@gemma/core/internal.ts";
+import { again, busy, fileName, plural, watched } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
-import { stampOf } from "./file-stamp.ts";
 import { readModel } from "./model-file.ts";
 import { preview } from "./copies-screen.ts";
 import { viewSetting } from "./orbit.ts";
@@ -29,10 +28,8 @@ export default node({
   outputs: { objects: output(array(part), "The parts of the file, each with its place and material.") },
   async execute({ file }, { file: opened, objects: known, files: old = [], lacks: lacked = [] }: Known) {
     if (!file?.trim()) return null;
-    const asked = again() || file !== opened, seen = await Promise.all(old.map(([path]) => stampOf(path)));
-    const anew = asked || !known || seen.some((stamp, i) => stamp !== old[i][1]);
-    const { files, lacks, objects } = anew ? await readModel(fileName(file), signal(), watchFile) : { files: old, lacks: lacked, objects: known };
-    if (!anew) files.forEach(([path]) => watchFile(path));
+    const anew = again() || file !== opened || !known || old.some(([path, stamp]) => watched(path)[1] !== stamp);
+    const { files, lacks, objects } = anew ? await readModel(fileName(file), signal()) : { files: old, lacks: lacked, objects: known };
     return {
       objects, files, lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig?.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + about(geometry).vertices / 3, 0),
       picture: ({ view }, { objects }) => objects && portrait(objects.filter(object => object !== null), view, pane),

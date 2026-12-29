@@ -1306,7 +1306,8 @@ impl WgpuRenderer {
         let force = force || self.surface_changed;
         #[cfg(not(target_family = "wasm"))]
         let capture = eye::looks();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(target_family = "wasm")]
+        let capture = false;
         let force = force || capture;
         if std::mem::take(&mut self.surface_changed) {
             surface.configure(&core.resources.device, &self.surface_config);
@@ -1350,24 +1351,9 @@ impl WgpuRenderer {
         let frame_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        if let Err(error) = core.render_frame(
-            scene,
-            &frame_view,
-            size,
-            wgpu::Color::TRANSPARENT,
-            None,
-            comparison,
-        ) {
+        if let Err(error) = core.render_surface(scene, &frame_view, size, comparison, capture) {
             log::error!("{error:#}");
             return DrawStatus::Failed;
-        }
-
-        #[cfg(not(target_family = "wasm"))]
-        if capture {
-            match core.picture(scene, size, self.surface_config.format) {
-                Ok(exposure) => eye::see(exposure),
-                Err(error) => log::error!("{error:#}"),
-            }
         }
 
         core.resources.queue.present(frame);
@@ -1604,34 +1590,74 @@ impl WgpuRendererCore {
         })
     }
 
-    #[cfg(not(target_family = "wasm"))]
-    fn picture(
+    fn render_surface(
         &mut self,
         scene: &Scene,
+        frame: &wgpu::TextureView,
         size: Size<DevicePixels>,
-        format: wgpu::TextureFormat,
-    ) -> anyhow::Result<Exposure> {
-        let texture = self
-            .resources
-            .device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("picture"),
-                size: wgpu::Extent3d {
-                    width: size.width.0 as u32,
-                    height: size.height.0 as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_frame(scene, &view, size, wgpu::Color::TRANSPARENT, None, None)?;
-        self.expose(&texture)
+        comparison: Option<crate::damage::Comparison>,
+        capture: bool,
+    ) -> Result<()> {
+        use wgpu::TextureUsages as Usage;
+        let screen = frame.texture();
+        let device = &self.resources.device;
+        let copy = (capture && !screen.usage().contains(Usage::COPY_SRC)).then(|| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("picture"),
+                    size: screen.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: screen.format(),
+                    usage: Usage::RENDER_ATTACHMENT
+                        | Usage::COPY_SRC
+                        | Usage::COPY_DST
+                        | Usage::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&Default::default())
+        });
+        let target = copy.as_ref().unwrap_or(frame);
+        self.render_frame(
+            scene,
+            target,
+            size,
+            wgpu::Color::TRANSPARENT,
+            None,
+            comparison,
+        )?;
+        if let Some(view) = &copy {
+            let device = &self.resources.device;
+            let mut encoder = device.create_command_encoder(&Default::default());
+            if screen.usage().contains(Usage::COPY_DST) {
+                encoder.copy_texture_to_texture(
+                    view.texture().as_image_copy(),
+                    screen.as_image_copy(),
+                    screen.size(),
+                );
+            } else {
+                wgpu::util::TextureBlitter::new(device, screen.format()).copy(
+                    device,
+                    &mut encoder,
+                    view,
+                    frame,
+                );
+            }
+            if self.resources.queue.submit([encoder.finish()]).is_none() {
+                self.retained = Default::default();
+                anyhow::bail!("picture submission did not start");
+            }
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if capture {
+            match self.expose(target.texture()) {
+                Ok(exposure) => eye::see(exposure),
+                Err(error) => log::error!("{error:#}"),
+            }
+        }
+        Ok(())
     }
 
     fn render_frame(
@@ -1669,47 +1695,68 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&gamma_params),
         );
 
-        self.record_frame(scene, target_view, size, clear_color, queries, comparison)
-            .inspect_err(|_| {
-                self.retained = Default::default();
-                // Queue writes are staged before encoding; flush them even if the frame fails.
-                self.resources.queue.submit(std::iter::empty());
-                if let Some(posing) = &mut self.resources.posing {
-                    posing.clear();
-                }
-            })
-    }
-
-    fn record_frame(
-        &mut self,
-        scene: &Scene,
-        frame_view: &wgpu::TextureView,
-        size: Size<DevicePixels>,
-        clear_color: wgpu::Color,
-        mut queries: Option<&mut (dyn FrameQueries + 'static)>,
-        comparison: Option<crate::damage::Comparison>,
-    ) -> Result<()> {
-        let target = frame_view.texture();
         let repaint = self.resources.posing.as_ref().and_then(|_| {
             self.retained.prepare(
                 &self.resources.device,
                 &self.atlas,
                 scene,
-                target,
+                target_view.texture(),
                 comparison,
             )
         });
+        self.record_pass(
+            scene,
+            target_view,
+            size,
+            Some(clear_color),
+            queries,
+            repaint,
+        )
+        .inspect_err(|_| {
+            self.retained = Default::default();
+            self.resources.queue.submit(std::iter::empty());
+            if let Some(posing) = &mut self.resources.posing {
+                posing.clear();
+            }
+        })
+    }
+
+    fn record_pass(
+        &mut self,
+        scene: &Scene,
+        frame_view: &wgpu::TextureView,
+        size: Size<DevicePixels>,
+        clear_color: Option<wgpu::Color>,
+        mut queries: Option<&mut (dyn FrameQueries + 'static)>,
+        repaint: Option<crate::damage::Repaint>,
+    ) -> Result<()> {
+        let target = frame_view.texture();
         let changes = repaint.as_ref().and_then(|frame| frame.changes.as_ref());
         let stacks = changes.map_or(&scene.stacks, |changes| &changes.stacks);
         let kept = repaint.as_ref().map(|frame| &frame.view);
         let (instance_bindings, batches, quad_count, posed) =
-            self.prepare_instances(scene, stacks)?;
-        if posed
-            .as_ref()
-            .is_some_and(|posed| posed.stack_count != stacks.len())
-        {
-            self.retained = Default::default();
-        }
+            match self.prepare_instances(scene, stacks) {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    let Some(posing) = &mut self.resources.posing else {
+                        return Err(error);
+                    };
+                    let Some([first, last]) = posing::split(scene) else {
+                        return Err(error);
+                    };
+                    posing.clear();
+                    self.retained = Default::default();
+                    self.record_pass(
+                        &first,
+                        frame_view,
+                        size,
+                        clear_color,
+                        queries.as_deref_mut(),
+                        None,
+                    )?;
+                    return self.record_pass(&last, frame_view, size, None, queries, None);
+                }
+            };
         let depth_scale = quad_depth_scale(quad_count);
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
@@ -1764,10 +1811,9 @@ impl WgpuRendererCore {
                     },
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: if changes.is_some() {
-                            wgpu::LoadOp::Load
-                        } else {
-                            wgpu::LoadOp::Clear(clear_color)
+                        load: match clear_color {
+                            Some(color) if changes.is_none() => wgpu::LoadOp::Clear(color),
+                            _ => wgpu::LoadOp::Load,
                         },
                         store: wgpu::StoreOp::Store,
                     },
@@ -1880,9 +1926,11 @@ impl WgpuRendererCore {
             };
             encoder.copy_texture_to_texture(from, to, target.size());
         }
-        self.resources()
-            .queue
-            .submit(std::iter::once(encoder.finish()));
+        let submitted = self.resources().queue.submit([encoder.finish()]);
+        anyhow::ensure!(
+            submitted.is_some() || cfg!(target_family = "wasm"),
+            "frame submission did not start"
+        );
         Ok(())
     }
 
@@ -3208,6 +3256,161 @@ mod tests {
     const BLUE: [u8; 4] = [0, 0, 255, 255];
     #[cfg(target_os = "linux")]
     const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+    #[cfg(target_os = "linux")]
+    fn canvas() -> Scene {
+        use gpui::{PlacedStack, Pose, Stack, StackPart, Stencil, fill, point, px, size};
+        let mut scene = Scene::default();
+        let paper = solid_quad(0., 0., 512., 192., gpui::white());
+        scene.quads.push(paper);
+        let reach = Bounds::new(point(px(0.), px(0.)), size(px(18.), px(18.)));
+        let mut stencil = Stencil::default();
+        stencil.quad(Default::default(), &fill(reach, gpui::red()), None);
+        stencil.end_layer();
+        let stack = Rc::new(Stack::new([StackPart {
+            stencil: Rc::new(stencil),
+            reach,
+            depth: 1,
+        }]));
+        let cut = stack.cut(1.);
+        for i in 0..80 {
+            let whole = point(8. + (i % 20) as f32 * 23., 8. + (i / 20) as f32 * 36.);
+            scene.stacks.push(PlacedStack {
+                bounds: reach.scale(1.) + whole.map(ScaledPixels),
+                stack: stack.clone(),
+                cut: cut.clone(),
+                letters: None,
+                pose: Pose {
+                    whole,
+                    scale: 1.,
+                    opacity: 1.,
+                    mask: paper.bounds,
+                    clip: paper.bounds,
+                    ..Default::default()
+                },
+                lowest: if i % 2 == 0 { 1 } else { 3 },
+            });
+        }
+        scene
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn constrained_canvas_preserves_every_layer() -> anyhow::Result<()> {
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+        let mut scene = canvas();
+        let mut stripe = solid_quad(0., 12., 512., 6., gpui::blue());
+        stripe.order = 2;
+        scene.quads.push(stripe);
+        let size = device_size(512, 192);
+        let full = renderer.render_scene_to_image(&scene, size)?;
+        assert_pixel(&full, 16, 15, BLUE);
+        assert_pixel(&full, 39, 15, RED);
+        renderer
+            .core
+            .resources
+            .posing
+            .as_mut()
+            .unwrap()
+            .limits
+            .max_compute_workgroups_per_dimension = 1;
+        let batched = renderer.render_scene_to_image(&scene, size)?;
+        assert!(batched == full);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn canvas_capture_and_recovery_match_full_frames() -> anyhow::Result<()> {
+        use gpui::{PathBuilder, point, px, size};
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+        let mut reference = WgpuHeadlessRenderer::new()?;
+        let core = &mut renderer.core;
+        let mut scene = canvas();
+        let size_px = device_size(512, 192);
+        let target = core
+            .resources
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 512,
+                    height: 192,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: core.target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+        let view = target.create_view(&Default::default());
+        let config = wgpu::SurfaceConfiguration {
+            usage: target.usage(),
+            format: target.format(),
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: target.width(),
+            height: target.height(),
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            view_formats: vec![],
+        };
+        for (step, (pan, end)) in [(0, 24), (0, 24), (0, 24), (65, 24), (65, 39), (65, 17)]
+            .into_iter()
+            .enumerate()
+        {
+            let by = pan - scene.canvas_origin.x;
+            scene.canvas_origin.x = pan;
+            for stack in &mut scene.stacks {
+                stack.pose.whole.x += by as f32;
+                stack.bounds.origin.x += ScaledPixels(by as f32);
+            }
+            let mut path = PathBuilder::stroke(px(4.));
+            path.move_to(point(px(134.), px(34.)));
+            path.line_to(point(px(197.), px(end as f32)));
+            let mask = ContentMask {
+                bounds: Bounds::new(Point::default(), size(px(512.), px(192.))),
+            };
+            let mut wire = PaintedPath::new(path.build()?, 1., mask, gpui::blue().into());
+            wire.order = 4;
+            scene.paths = vec![wire];
+            let render = |core: &mut WgpuRendererCore| {
+                core.render_surface(&scene, &view, size_px, None, (2..=4).contains(&step))
+            };
+            if step == 5 {
+                let posing = core.resources.posing.as_mut().unwrap();
+                let limit =
+                    std::mem::replace(&mut posing.limits.max_compute_workgroups_per_dimension, 0);
+                assert!(render(core).is_err());
+                core.resources
+                    .posing
+                    .as_mut()
+                    .unwrap()
+                    .limits
+                    .max_compute_workgroups_per_dimension = limit;
+            }
+            render(core)?;
+            let full = reference.render_scene_to_image(&scene, size_px)?;
+            let shown = core.expose(&target)?.developed()?;
+            assert!(shown.pixels == *full.as_raw(), "step {step}");
+            if (2..=4).contains(&step) {
+                let picture = eye::seen().unwrap().developed()?;
+                assert!(picture.pixels == shown.pixels);
+                assert!(
+                    core.retained
+                        .compare(&core.atlas, &scene, &config)
+                        .is_some_and(|c| c.unchanged),
+                    "step {step} lost its retained image"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

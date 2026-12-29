@@ -1,18 +1,14 @@
 use super::{Catalog, Document, Job, Opened, Painter, heed, line, listen, open, serve};
 use crate::editor::{
-    playback::Playback,
-    projects::title,
-    release, remember,
-    sources::Paths,
-    windows::Windows,
-    workspace::{Revision, Workspace},
+    playback::Playback, projects::title, release, remember, sources::Paths, windows::Windows,
+    workspace::Workspace,
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
 use gemma_start::watch;
 use std::{
     error::Error,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
     sync::{Arc, OnceLock, mpsc},
     thread,
@@ -42,8 +38,13 @@ fn stop() {
 }
 
 impl Show {
-    pub fn open(file: PathBuf, command: &str, setup: Option<&str>) -> Result<Self, Box<dyn Error>> {
-        let (_, paths, workspace) = Workspace::project(file, setup)?;
+    pub fn lent(file: &Path, text: &str) -> Result<Self, Box<dyn Error>> {
+        let workspace = Workspace::parse(text.as_bytes())?;
+        let paths = Paths::of(file, workspace.project.as_deref());
+        Self::open(paths, workspace, "lend")
+    }
+
+    fn open(paths: Paths, workspace: Workspace, command: &str) -> Result<Self, Box<dyn Error>> {
         let packages = gemma::Project::restore(&paths.root).err();
         let Opened {
             mut doc,
@@ -51,12 +52,7 @@ impl Show {
             workspace,
             warning,
             ..
-        } = open(
-            &paths,
-            Revision::scene(workspace.text()).parse().clone(),
-            None,
-            |_| {},
-        )?;
+        } = open(&paths, Ok(Some(workspace)), None, |_| {})?;
         workspace?;
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma {command}: {trouble}");
@@ -92,11 +88,12 @@ impl Show {
             )
             .map_err(|error| (1, error.to_string()))?;
         }
+        let (_, paths, workspace) = Workspace::project(file, setup).map_err(|e| (2, e))?;
         let Self {
             mut doc,
             catalog,
             paths,
-        } = Self::open(file, "play", setup).map_err(|error| (2, error.to_string()))?;
+        } = Self::open(paths, workspace, "play").map_err(|error| (2, error.to_string()))?;
         let devices = Devices::new(true);
         if watched {
             let _ = SHOW.set((devices.clone(), doc.live.interrupt_handle()));

@@ -52,6 +52,7 @@ pub fn folder(_: &Path) -> Option<PathBuf> {
 
 pub struct Setup {
     pub source: Option<String>,
+    pub files: Vec<String>,
     pub main: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -64,6 +65,7 @@ impl Setup {
             .map_err(|error| format!("Its file {FILE} is damaged. {error}"))?;
         Ok(Self {
             source: own.source,
+            files: own.files,
             main: own
                 .main
                 .ok_or_else(|| format!("Its file {FILE} names no main node."))?,
@@ -77,9 +79,12 @@ impl Setup {
         let description = Some(&self.description).filter(|text| !text.is_empty());
         let sheet = Sheet {
             source: self.source.clone(),
+            files: self.files.clone(),
             main: Some(self.main.clone()),
             description: description.cloned(),
             tags: self.tags.clone(),
+            fps: None,
+            shutter: None,
             ..self.workspace.sheet()
         };
         sheet.text()
@@ -167,34 +172,18 @@ impl Saved {
         let Some(source) = setup.source.take().filter(|s| !s.trim().is_empty()) else {
             return Ok(());
         };
-        fn paths(value: &Value, found: &mut BTreeSet<String>) {
-            match value {
-                Value::String(s) if s.starts_with("files/") => {
-                    found.insert(gemma::address::unescape(s).into_owned());
-                }
-                Value::Array(items) => items.iter().for_each(|v| paths(v, found)),
-                Value::Object(items) => items.values().for_each(|v| paths(v, found)),
-                _ => {}
-            }
-        }
-        let mut found = BTreeSet::new();
-        setup.workspace.graph.update_project(|node| {
-            for value in node.config.values() {
-                paths(value, &mut found);
-            }
-        });
         let mut contents = BTreeMap::new();
-        for name in found {
-            if !Path::new(&name)
+        for name in &setup.files {
+            if !Path::new(name)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_)))
             {
                 return Err(format!("Cannot read {name}."));
             }
-            let path = self.path.join(&name);
+            let path = self.path.join(name);
             self.bundle.insert(path.clone(), Stamp::of(&path));
-            let bytes = brought(&self.path, &name)
-                .and_then(|p| crate::editor::compare::file_digest(&p).ok().flatten())
+            let bytes = brought(&self.path, name)
+                .and_then(|p| crate::editor::compare::file_digest(&p).ok())
                 .ok_or_else(|| format!("Cannot read {name}."))?;
             contents.insert(name, bytes);
         }
@@ -518,6 +507,7 @@ pub fn save(
         carried.push((from, to.clone()));
         Ok(to)
     })?;
+    setup.files = carried.into_iter().map(|(_, name)| name).collect();
     let text = setup.text();
     write(&stage.path().join(FILE), text.as_bytes())?;
     readable(Setup::read(stage.path()).map(drop))?;
@@ -740,6 +730,7 @@ pub(in crate::editor) mod tests {
             );
             Setup {
                 source: None,
+                files: vec![],
                 main: main.into(),
                 description: String::new(),
                 tags: vec![],
@@ -1169,13 +1160,16 @@ pub(in crate::editor) mod tests {
         let make = |desk: &Desk| {
             desk.setup(
                 json!({"nodes":{"g":{"nodes":{
-                    "a":{"kind":"image","settings":{"file":"assets/art.png"}}
+                    "a":{"kind":"image","settings":{"file":"assets/art.png","title":"files/intro.txt"}}
                 }}}}),
                 "g",
             )
         };
-        let path = desk.save("Glow", make(&desk), false).unwrap();
+        let mut group = make(&desk);
+        group.workspace.layout.exposure.shutter = 180;
+        let path = desk.save("Glow", group, false).unwrap();
         let old = desk.list().remove(0);
+        assert_eq!(old.damage, None);
         let fit = Fit {
             saved: old.clone(),
             goal: Goal::Add {

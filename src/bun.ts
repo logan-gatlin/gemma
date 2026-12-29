@@ -1,3 +1,4 @@
+import { stampOf } from "../libraries/core/internal.ts";
 import * as shipped from "../libraries/core/index.ts";
 import clock from "./clock.ts";
 import factories from "./factories.ts";
@@ -170,7 +171,6 @@ function report(operation: string, start: number) {
   write("p" + JSON.stringify([epoch, operation, ms, [...measured.values()]]) + "\n");
   measured.clear();
 }
-const stampOf = (about: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null | undefined) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 const disk: Disk = {
   stamp(path) {
     try { return stampOf(statSync(path)); } catch { return ""; }

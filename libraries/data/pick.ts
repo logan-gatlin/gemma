@@ -16,12 +16,13 @@ function portFor(path: Path, taken: readonly string[]) {
   const clean = (step: string | number) => String(step).replaceAll(".", " ").trim().slice(0, 60).toWellFormed();
   const name = clean(nameOf(path) ?? "value") || "value", above = holder(path);
   const plain = typeof nameOf(path) === "number" && above ? clean(above) + " " + name : name;
-  const choices = [plain, ...above ? [clean(above) + " " + name] : []];
-  for (let n = 1; ; n++) {
-    const free = choices.find(name => !taken.includes(name));
-    if (free) return free;
-    choices.push(plain + " " + n);
-  }
+  const safe = (key: string) => key === "error" || key.startsWith(">") ? "value " + key : key;
+  const base = safe(plain), qualified = above && safe(clean(above) + " " + name);
+  if (!taken.includes(base)) return base;
+  if (qualified && !taken.includes(qualified)) return qualified;
+  let n = 1;
+  while (taken.includes(base + " " + n)) n++;
+  return base + " " + n;
 }
 
 const plain = (text: string) => text.slice(0, 100).toWellFormed();
@@ -140,7 +141,10 @@ export default node({
   outputs({ picks }) {
     if (picks.some(({ port, lists, path }) => !port || port.includes(".") || !Number.isInteger(lists) || path.some(step => typeof step === "number" && !Number.isInteger(step))) ||
       new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
-    return Object.fromEntries(picks.map(pick => [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label: pick.port })]));
+    return Object.fromEntries(picks.map(pick => {
+      const name = nameOf(pick.path), label = typeof name === "string" && pick.port === "value " + name ? name : pick.port;
+      return [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label })];
+    }));
   },
   execute(givenValues) {
     const { picks: chosen, top, left, tree, place } = givenValues, picks = dense(chosen), page = recordPage("data");

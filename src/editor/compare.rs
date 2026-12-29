@@ -87,15 +87,8 @@ fn contents(file: &Path) -> Result<Vec<u8>, String> {
 impl Before {
     pub fn imports(mut self, project: &Project) -> Result<Self, String> {
         if !self.extras.edited.is_empty() {
-            for (kind, path) in local_files(project) {
-                if self.extras.code.contains(kind) {
-                    continue;
-                }
-                let files = files::source(path, &project.root)?;
-                if files
-                    .keys()
-                    .any(|key| self.extras.edited.contains(&project.root.join(key)))
-                {
+            for (kind, files) in files::Files::default().sources(project)? {
+                if !files.is_disjoint(&self.extras.edited) {
                     self.extras.code.insert(kind.to_owned());
                 }
             }
@@ -115,13 +108,14 @@ impl Before {
             external: true,
             ..Default::default()
         };
-        let [left, right] = [&old, current].map(local_files);
-        for kind in left.keys().chain(right.keys()).collect::<BTreeSet<_>>() {
-            let read = |file: Option<&&Path>, root: &Path| {
-                file.map(|p| files::source(p, root)).transpose()
-            };
-            if read(left.get(kind), &old.root)? != read(right.get(kind), &current.root)? {
-                extras.code.insert((*kind).to_owned());
+        let mut files = files::Files::default();
+        let left = files.sources(&old)?;
+        let right = files.sources(current)?;
+        for kind in keys(&left, &right) {
+            if files.fingerprints(&old.root, left.get(kind).into_iter().flatten())?
+                != files.fingerprints(&current.root, right.get(kind).into_iter().flatten())?
+            {
+                extras.code.insert(kind.to_owned());
             }
         }
         let versions = |project: &Project| {
@@ -132,7 +126,7 @@ impl Before {
                 .map(|(key, pkg)| (key.clone(), pkg.version.clone()))
                 .collect::<BTreeMap<_, _>>()
         };
-        let files = |project: &Project| {
+        let mut shared = |project: &Project| {
             let modules = project.modules.iter().chain(
                 project
                     .packages
@@ -140,12 +134,10 @@ impl Before {
                     .filter(|p| p.editable)
                     .flat_map(|p| p.modules.iter()),
             );
-            modules
-                .filter_map(|path| {
-                    let relative = path.strip_prefix(&project.root).ok()?;
-                    Some(contents(path).map(|bytes| (relative.to_owned(), bytes)))
-                })
-                .collect::<Result<BTreeMap<_, _>, _>>()
+            files.fingerprints(
+                &project.root,
+                modules.filter(|path| path.starts_with(&project.root)),
+            )
         };
         let read = |project: &Project, name: &str| {
             let path = project.root.join(name);
@@ -160,7 +152,7 @@ impl Before {
             extras.packages = true;
             extras.notices.push("Packages differ".into());
         }
-        if files(&old)? != files(current)? {
+        if shared(&old)? != shared(current)? {
             extras.notices.push("Shared code differs".into());
         }
         for name in ["package.json", "bunfig.toml", "tsconfig.json"] {
@@ -184,13 +176,12 @@ impl Before {
             }
         }
         let mut cards = project_preview::last(&file, &workspace.graph);
-        files::resources(
+        files.resources(
             &mut workspace,
             now,
             library,
             &mut extras,
-            &old.root,
-            &current.root,
+            [&old.root, &current.root],
             cards.as_ref(),
         );
         if let Some(cards) = &mut cards {
@@ -436,7 +427,7 @@ pub(super) fn compare(before: &Workspace, now: &Workspace, extras: &Extras) -> V
                     };
                     add(id, Ports, text);
                 }
-                if extras.update.is_some() && x.paper != y.paper {
+                if x.paper != y.paper {
                     add(id, Paper, "Paper color changed".into());
                 }
                 if x.independent != y.independent || x.identity != y.identity {
@@ -735,6 +726,73 @@ pub(super) fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_compare_served_files_separately_from_imports() {
+        let (_a, left) = sources::Paths::bare();
+        let (_b, right) = sources::Paths::bare();
+        let text = r#"{"nodes":{"s":{"kind":"serve","settings":{"folder":"site"}}}}"#;
+        for root in [&left.root, &right.root] {
+            fs::write(root.join("workspace.json"), text).unwrap();
+            fs::write(
+                root.join("nodes/serve.js"),
+                r#"import "../helper.js"; export default "./poster.png";"#,
+            )
+            .unwrap();
+            fs::write(root.join("helper.js"), "import './shared.js';").unwrap();
+            fs::write(root.join("shared.js"), "export default 1;").unwrap();
+            fs::create_dir(root.join("site")).unwrap();
+        }
+        let mut now = Workspace::parse(text.as_bytes()).unwrap();
+        let slot =
+            serde_json::json!({"key":"folder","role":"folder","at":"","endings":[],"fed":false});
+        now.resources.insert(
+            "s".into(),
+            gemma::Resources {
+                files: vec![serde_json::from_value(slot).unwrap()],
+                ..Default::default()
+            },
+        );
+        let project = Project::open(right.root.clone()).unwrap();
+        let check = || {
+            Before::folder(left.root.clone(), &project, &now, &Default::default())
+                .unwrap()
+                .extras
+        };
+        for (root, value) in [(&left.root, "old"), (&right.root, "new")] {
+            fs::write(root.join("nodes/poster.png"), value).unwrap();
+            fs::write(root.join("site/index.html"), value).unwrap();
+        }
+        let diff = check();
+        assert!(diff.files.contains_key("s"));
+        assert!(diff.code.is_empty());
+        fs::write(left.root.join("site/index.html"), "new").unwrap();
+        fs::write(left.root.join("site/.hidden"), "old").unwrap();
+        fs::write(left.root.join("shared.js"), "export default 2;").unwrap();
+        let diff = check();
+        assert!(diff.files.is_empty());
+        assert!(diff.code.contains("serve"));
+    }
+
+    #[test]
+    fn paper_alone_can_be_restored() {
+        let old = Workspace::parse(br#"{"nodes":{"g":{"paper":2,"nodes":{}}}}"#).unwrap();
+        let mut now = old.clone();
+        now.graph.groups[0].paper = 3;
+        let extras = Extras::default();
+        let changes = compare(&old, &now, &extras);
+        assert_eq!(changes.len(), 1);
+        let snapshot = worker::Snapshot::of(
+            now.graph,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )
+        .unwrap();
+        assert!(
+            matches!(changes[0].action(&old, &snapshot, &extras, &Default::default()), Ok(Action::Paper(id, 2)) if id == "g")
+        );
+    }
 
     #[test]
     fn an_entire_group_is_one_step() {

@@ -229,6 +229,7 @@ export interface Fault { readonly message: string; readonly passing?: Passes; re
 export type Trouble = { readonly message?: string; readonly passing?: Passes; readonly by?: string; readonly code?: string; readonly place?: readonly number[]; readonly alone?: boolean };
 export type Passes = "late" | "gone" | "full" | "crowded" | true;
 export interface Passing { readonly error?: string; readonly busy?: boolean; readonly until: number }
+export interface Handoff { kind: string; notes: ReturnType<Addresses["notes"]>; sample?: string }
 export interface Memory { readonly inputs: Results; readonly outputs: Results; state: unknown }
 export interface Until { readonly paths?: readonly string[]; readonly files: readonly (readonly [path: string, stamp: string])[] }
 export interface Effects {
@@ -409,7 +410,7 @@ export type Order =
   | Call<"compileWGSL", [kind: string, source: string]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
-  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"memories" | "passNotes", [nodes: readonly string[]]> | Call<"recall", [memories: Table<readonly [string, Memory, unknown[], number, ReturnType<Addresses["notes"]>] | null>]> | Call<"renew" | "borders"> | Call<"thin", [ids: Readonly<Record<string, Readonly<Record<string, number>>>>]> | Call<"withdraw" | "retry", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
+  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"memories" | "passNotes", [nodes: readonly string[]]> | Call<"recall", [memories: Table<Handoff>]> | Call<"renew" | "borders"> | Call<"thin", [ids: Readonly<Record<string, Readonly<Record<string, number>>>>]> | Call<"withdraw" | "retry", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation: number, order: number])[], blocks: readonly Uint8Array[]]>
   | Call<"previewPlan", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>

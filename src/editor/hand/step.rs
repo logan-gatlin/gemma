@@ -80,7 +80,7 @@ pub fn schema() -> Value {
             step(
                 json!({
                     "do": one("place"),
-                    "node": text("The name of a node in the library, e.g. \"Button\"."),
+                    "node": text("A node name or key from `find`, e.g. \"Button\"."),
                     "where": text("\"left of Counter\", \"right of\", \"above\", \"below\" or \"near\" a card. Left out, Gemma finds a free place."),
                     "as": text("A short name of your own for the new card, for later steps.")
                 }),
@@ -1203,15 +1203,39 @@ impl Way {
 }
 
 impl Editor {
+    pub(super) fn node_keys(&self, name: &str) -> Vec<&str> {
+        let library = &self.worker.library;
+        if let Some((key, node)) = library.get_key_value(name)
+            && node.listed
+        {
+            return vec![key];
+        }
+        let listed = library.iter().filter(|(_, node)| node.listed);
+        let matching = |fits: fn(&str, &str) -> bool| {
+            listed
+                .clone()
+                .filter_map(|(key, node)| fits(&node.metadata.name, name).then_some(key.as_str()))
+                .collect::<Vec<_>>()
+        };
+        let exact = matching(str::eq_ignore_ascii_case);
+        if exact.is_empty() {
+            matching(alike)
+        } else {
+            exact
+        }
+    }
+
     pub(super) fn kind_called(&self, name: &str) -> Result<(String, String), String> {
         let (name, library) = (name.trim(), &self.worker.library);
-        let listed = || library.iter().filter(|(_, node)| node.listed);
-        let exact = listed().find(|(key, node)| {
-            node.metadata.name.eq_ignore_ascii_case(name) || key.as_str() == name
-        });
-        let near = || listed().find(|(_, node)| alike(&node.metadata.name, name));
-        if let Some((key, node)) = exact.or_else(near) {
-            return Ok((key.clone(), node.metadata.name.clone()));
+        match self.node_keys(name).as_slice() {
+            [] => {}
+            [key] => return Ok(((*key).to_owned(), library[*key].metadata.name.clone())),
+            keys => {
+                return Err(format!(
+                    "Several nodes are called {name}. Choose one of {}.",
+                    keys.join(", ")
+                ));
+            }
         }
         let close = self.seek(name).into_iter().take(5);
         let close = close.filter_map(|key| Some(library.get(&key)?.metadata.name.clone()));

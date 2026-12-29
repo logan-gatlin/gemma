@@ -295,15 +295,15 @@ async fn a_path_is_trimmed_and_never_made_up() {
             line(&[[60., 80.], [180., 240.]]),
         ),
         (
-            json!({"start":0.2}),
-            json!({"path":slope,"end":0.6,"offset":0.3}),
+            json!({"start":0.5}),
+            json!({"path":slope,"end":0.9}),
             line(&[[150., 200.], [270., 360.]]),
         ),
         (json!({"end":0}), json!({"path":slope}), empty.clone()),
         (json!({}), json!({"path":empty}), empty.clone()),
         (json!({}), json!({"path":null}), Value::Null),
         (json!({}), json!({"path":slope,"start":null}), Value::Null),
-        (json!({}), json!({"path":slope,"offset":null}), Value::Null),
+        (json!({}), json!({"path":slope,"end":null}), Value::Null),
     ] {
         let kept = run(config.clone(), inputs.clone());
         close(&kept["path"], &expected, 1e-9);

@@ -240,8 +240,7 @@ impl Editor {
 
     pub(super) fn review_group(&mut self, id: String, saved: Arc<Saved>, cx: &mut Context<Self>) {
         let snapshot = &self.worker.snapshot;
-        let mut now = self.capture(&snapshot.graph);
-        now.layout.exposure = self.exposure();
+        let now = self.capture(&snapshot.graph);
         let answer = self.worker.review(Review {
             now,
             interfaces: snapshot.interfaces.clone(),
@@ -281,8 +280,7 @@ impl Editor {
     ) {
         self.close_inspection();
         let expected = self.worker.snapshot.graph.clone();
-        let mut live = self.capture(&expected);
-        live.layout.exposure = self.exposure();
+        let live = self.capture(&expected);
         if original.graph != live.graph
             || original.layout != live.layout
             || original.brought != live.brought
@@ -304,8 +302,7 @@ impl Editor {
         let Some(spec) = snapshot.interfaces.get(&id) else {
             return;
         };
-        let mut now = self.capture(&snapshot.graph);
-        now.layout.exposure = self.exposure();
+        let now = self.capture(&snapshot.graph);
         let before = Before::variant(&now, &id, name, spec);
         self.start_comparison(async move { before }, cx);
     }
@@ -480,8 +477,7 @@ impl Editor {
 
 impl Comparison {
     fn new(mut before: Before, editor: &mut Editor) -> Result<Self, String> {
-        let mut now = editor.capture(&editor.worker.snapshot.graph);
-        now.layout.exposure = editor.exposure();
+        let now = editor.capture(&editor.worker.snapshot.graph);
         before.workspace.layout.complete(&before.workspace.graph);
         let mut changes = compare(&before.workspace, &now, &before.extras);
         let cards = Cards {

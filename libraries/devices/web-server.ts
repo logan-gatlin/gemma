@@ -7,7 +7,7 @@ interface Reply { readonly id: number; readonly value: unknown }
 const width = 308, height = 106, slots = 12, line = 30;
 const simple = new URL("./message.html", import.meta.url).href;
 const loopback = "127.0.0.1";
-const reply = (item: unknown): item is Reply => !!item && typeof item === "object" && "id" in item && Number.isSafeInteger(item.id) && Number(item.id) > 0 && "value" in item && Object.keys(item).length === 2;
+const reply = (item: unknown): item is Reply => !!item && typeof item === "object" && "id" in item && Number.isSafeInteger(item.id) && Number(item.id) > 0 && "value" in item;
 
 export default node({
   name: "Web Server",
@@ -25,15 +25,18 @@ export default node({
     folder: setting(address("/"), "", "Serve the folder’s index.html and its other visible files."),
     bank: setting(number({ min: 0, step: 1 }), 0),
   },
-  inputs: { message: input(optional(union(any(), array(any()))), null, "Send a value to everyone, or a list of { id, value } replies to individual visitors.") },
+  inputs: {
+    broadcast: input(optional(union(any(), array(any()))), null, "Send a value to everyone, including future visitors."),
+    replies: input(optional(array(any())), null, "Send a list of { id, value } replies to individual visitors."),
+  },
   outputs: {
     visitors: output(array(struct({ id: number(), value: any() })), "Each connected visitor’s id and the last value they sent."),
     link: output(string(), "The local address to open in a browser or connect to QR Code."),
   },
-  execute({ serve, page, folder, port, address, message }, last) {
+  execute({ serve, page, folder, port, address, broadcast, replies }, last) {
     const server = `server:${address ? address + ":" : ""}${port}` as const, ways = networks(port);
     const shut = (address ? ways?.find(way => way.address === address) : ways?.[0])?.shut;
-    const error = shut ? `The firewall holds back port ${port}` : null;
+    let error = shut ? `The firewall holds back port ${port}` : null;
     const path = serve === "Page" ? page || simple : folder;
     const door = path ? read(`${server}?${path}`) : null, link = door?.link ?? null;
     const visitors = door?.visitors.map(({ id, value }) => ({ id, value })) ?? [];
@@ -43,14 +46,16 @@ export default node({
       if (until && until > performance.now()) lit[id] = until;
     }
     if (Object.keys(lit).length) soon();
-    const replies = Array.isArray(message) && message.length && message.every(reply) ? message : null;
-    if (door && replies) {
-      const before = Map.groupBy(last.replies as Reply[] | null ?? [], item => item.id);
-      for (const [id, list] of Map.groupBy(replies, item => item.id)) {
+    if (door && broadcast != null) write(server, broadcast);
+    const sent = replies?.every(reply) ? replies.map(({ id, value }) => ({ id, value })) : [];
+    if (replies?.length && !sent.length) error = "Each reply needs a positive visitor id and a value";
+    if (door && sent.length) {
+      const before = Map.groupBy(last.sent as Reply[] ?? [], item => item.id);
+      for (const [id, list] of Map.groupBy(sent, item => item.id)) {
         if (!equalValues(before.get(id), list)) for (const { value } of list) write(`${server}/${id}`, value);
       }
-    } else if (door && message != null) write(server, message);
-    return { visitors, link, ways, lit, replies, error };
+    }
+    return { visitors, link, ways, lit, sent, error };
   },
   display({ address, bank, serve }, last) {
     const { link, visitors = [] } = last;
@@ -80,7 +85,7 @@ export default node({
           p.circle(x + 9, y + 14.5, 3, { fill: !id ? "glass" : lit?.[id] ? "hand" : "cable", glow: id && lit?.[id] ? 4 : 0 });
           if (id) p.show(id, x + 14, y, 30, 29, { size: 13, color: lit?.[id] ? "bright" : "quiet" });
         }
-      }).ports({ input: "message", output: "visitors" }),
+      }).ports({ input: "broadcast", at: 17 / height }).ports({ input: "replies", output: "visitors", at: 66 / height }),
       canvas(width, line, p => p.show(link, 0, 0, width, line, { fill: "glass", color: "cable", size: 16 })).ports({ output: "link" }),
       field("port"),
       canvas(width, 34, p => p.show(selected, 0, 0, width, 34, {

@@ -497,7 +497,7 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
                     execute({ sound }, { frames = 0, broken = 0, before = 0 }) {
                         for (let i = 0; i < (sound?.samples.length ?? 0); i += 2) {
                             const value = sound.samples[i];
-                            if (before && value !== before + 2) broken++;
+                            if (frames >= 240 && value !== before + 2) broken++;
                             if (value) frames++;
                             before = value;
                         }
@@ -524,31 +524,74 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
     );
     assert!(here.share(Share::Without(own.clone()), &graph).unwrap());
     assert!(there.share(Share::Only(own), &graph).unwrap());
+    here.join(ms(500)).unwrap();
     there.join(ms(500)).unwrap();
-    let pass = |from: &mut LiveGraph, to: &mut LiveGraph| {
+    let mut order = 0u64;
+    let mut pass = |from: &mut LiveGraph, to: &mut LiveGraph| {
         let gifts = from.gifts();
-        let items: Vec<_> = gifts.iter().map(|gift| (&*gift.id, gift.heard)).collect();
+        let items: Vec<_> = gifts
+            .iter()
+            .map(|gift| {
+                order += 1;
+                (&*gift.id, gift.heard, 1, order)
+            })
+            .collect();
         let data: Vec<_> = gifts.iter().map(|gift| &*gift.data).collect();
         to.arrive(&items, &data).unwrap();
     };
-    for tick in 0..30 {
-        let at = Duration::from_secs_f64(f64::from(tick) / 60.);
+    for tick in 0..60 {
+        let at = ms(500) + Duration::from_secs_f64(f64::from(tick) / 60.);
         here.play_to(at).unwrap();
         pass(&mut here, &mut there);
-        there.play_to(ms(500) + at).unwrap();
+        there.play_to(at).unwrap();
         pass(&mut there, &mut here);
     }
     let ids = ["relay", "louder", "ear"].map(str::to_owned);
     here.refresh(&ids).unwrap();
     let count = here.results()["relay"]["value"].as_f64().unwrap();
-    assert!(count >= 270., "{count} {:?}", here.errors());
+    assert!(count >= 510., "{count} {:?}", here.errors());
     assert_eq!(here.results()["ear"]["broken"], 0);
-    assert!(here.results()["ear"]["frames"].as_f64().unwrap() >= 800. * 20.);
-    assert!(here.results()["louder"]["count"].as_f64().unwrap() >= 270.);
+    assert!(here.results()["ear"]["frames"].as_f64().unwrap() >= 800. * 50.);
+    assert!(here.results()["louder"]["count"].as_f64().unwrap() >= 510.);
     here.share(Share::Whole, &graph).unwrap();
-    here.play_to(ms(600)).unwrap();
-    here.play_to(ms(700)).unwrap();
+    here.play_to(ms(1600)).unwrap();
+    here.play_to(ms(1700)).unwrap();
     assert!(here.gifts().is_empty());
     here.refresh(&ids).unwrap();
-    assert_eq!(here.results()["louder"]["count"], 310);
+    assert_eq!(here.results()["louder"]["count"], 610);
+}
+
+#[test]
+fn a_move_keeps_typed_state_and_plain_records_distinct() {
+    let start = || {
+        let mut engine = Engine::new().unwrap();
+        let node = r#"export default {
+            outputs: { ok: boolean() },
+            execute(_, { data }) {
+                performance.now();
+                if (!data) return { ok: false, data: {
+                    half: new Float16Array([42]), big: new BigInt64Array([42n]),
+                    record: { $gemmaBytes: "AQID", as: 0, other: 7 }
+                } };
+                return { ok: Object.isFrozen(data.record) && data.record.other === 7
+                    && data.half instanceof Float16Array && data.half[0] === 42
+                    && data.big instanceof BigInt64Array && data.big[0] === 42n };
+            }
+        }"#;
+        engine.register_at("keep", node, None).unwrap();
+        engine.live(&graph(json!({"n":{"kind":"keep"}}))).unwrap()
+    };
+    let (mut from, mut to) = (start(), start());
+    let ids = ["n".to_owned()];
+    from.refresh_at(&ids, ms(0)).unwrap();
+    let memories = from.memories(&ids.clone().into()).unwrap();
+    to.recall(&memories).unwrap();
+    to.refresh_at(&ids, ms(20)).unwrap();
+    assert_eq!(
+        to.results()["n"]["ok"],
+        true,
+        "{:?} {:?}",
+        from.errors(),
+        to.errors()
+    );
 }

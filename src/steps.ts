@@ -396,7 +396,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         files.set(file, stamp);
         outside().saw(watch.node!.id, [[file, stamp]]);
       }
-      return file;
+      return [file, files.get(file)];
     },
   };
   for (const name of Object.keys(denied)) if (Object.hasOwn(tools, name)) tools[name] = () => { throw denied[name]; };

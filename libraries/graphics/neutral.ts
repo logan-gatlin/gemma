@@ -4,6 +4,7 @@ import { canvas, field, moved, plate } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { applied, inverse, lab, product, three, type Rows } from "./matrices.ts";
 import { pixelsAs } from "./pass.ts";
+import { fromSquare } from "./quad.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const width = 320, height = 210, limits = { min: 0, max: 1 }, point = vector(2, limits);
@@ -54,16 +55,11 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 function grid(points: readonly Vector2[]) {
-  const [a, b, c, d] = points, e = minus(c, a), f = minus(d, b), g = minus(b, a);
-  const cross = (p: Vector2, q: Vector2) => p[0] * q[1] - p[1] * q[0];
-  const t = cross(g, f) / cross(e, f), s = cross(g, e) / cross(e, f);
-  if (!(t > 0 && t < 1 && s > 0 && s < 1)) return null;
+  const [x, y, origin] = fromSquare(points);
+  if (!Number.isFinite(x[2] + y[2]) || 1 + min(0, x[2]) + min(0, y[2]) <= 1e-12) return null;
   return reference.map((_, i): Vector2 => {
-    const u = i % 6 / 5, v = Math.floor(i / 6) / 3;
-    const weights = [(1 - u) * (1 - v) * (1 - t), u * (1 - v) * (1 - s), u * v * t, (1 - u) * v * s];
-    const sum = weights.reduce((a, b) => a + b);
-    const at = (k: number) => points.reduce((n, p, i) => n + p[k] * weights[i], 0) / sum;
-    return [at(0), at(1)];
+    const [a, b, w] = plus(plus(origin, x, i % 6 / 5), y, Math.floor(i / 6) / 3);
+    return [a / w, b / w];
   });
 }
 

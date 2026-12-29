@@ -25,12 +25,14 @@ test("a moving picture keeps its value, routing and exact last pixels", () => {
     expect(last.blocks).toHaveLength(1);
     const exact = wire.opened(last.blocks[0]);
     expect(exact.value).toEqual(moving.value);
-    expect(exact.order).toBeGreaterThan(moving.order);
+    const accept = (order: number) => wire.accept("image", false, { generation: 1, order }).current;
+    expect(accept(2)).toBe(true);
+    expect(accept(1)).toBe(false);
     expect(wire.owes()).toBe(false);
     wire.retry(["image"]);
     const retried = wire.opened(wire.take().blocks[0]);
     expect(retried.value).toEqual(exact.value);
-    expect(retried.order).toBeGreaterThan(exact.order);
+    expect(accept(3)).toBe(true);
   }
 });
 
@@ -57,4 +59,23 @@ test("new handles and timestamps cannot postpone a frozen picture's exact pixels
       expect(wire.take().blocks).toHaveLength(1);
     }
   }
+});
+
+test("a late picture cannot follow newer sound on the same channel", () => {
+  let late = true;
+  const wire = ferry({
+    serialize, deserialize, sameValue: Object.is, troubleOf: (error: unknown) => error,
+    pack(value: unknown) {
+      if (late) throw { passing: "late" };
+      return { value, media: [] };
+    },
+    unpack: (data: unknown) => data,
+  } as unknown as Parameters<typeof ferry>[0]);
+  const to = new Set(["there"]);
+  wire.give("a", 1, to, false, "here");
+  expect(wire.take().blocks).toHaveLength(0);
+  late = false;
+  wire.give("a", 2, to, true, "here");
+  wire.give("a", 3, to, true, "here");
+  expect(wire.take().blocks.map(block => wire.opened(block).value)).toEqual([2, 3]);
 });

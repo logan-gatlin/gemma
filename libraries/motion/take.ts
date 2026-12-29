@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Numbers, Vector2 } from "@gemma/core";
-import { fileFault, fileName } from "@gemma/core/internal.ts";
+import { fileFault, fileName, stampOf } from "@gemma/core/internal.ts";
 
 const idle = 10_000, columns = 190, lanes = 4;
 type Lanes = readonly Vector2[];
@@ -104,7 +104,7 @@ export function open(path: string) {
   } catch (error) {
     throw fileFault(error, path);
   }
-  const stamp = `${about.mtimeMs} ${about.size}`;
+  const stamp = stampOf(about);
   let entry = takes.get(file);
   if (entry?.stamp !== stamp) {
     for (const [name, { used }] of takes) if (now - used > idle) takes.delete(name);

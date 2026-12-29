@@ -125,7 +125,7 @@ impl Order {
 pub(in crate::editor) struct Showroom {
     search: Entity<InputState>,
     space: Space,
-    signs: Vec<Sign>,
+    packages: Vec<(Sign, Vec<Item>)>,
     plan: Plan,
     board: board::Cache,
     rack: Rack,
@@ -193,7 +193,7 @@ impl Showroom {
         Self {
             search,
             space: Space::default(),
-            signs: vec![],
+            packages: vec![],
             plan: Plan::default(),
             board: board::Cache::default(),
             rack: Rack::default(),
@@ -261,7 +261,7 @@ impl Showroom {
     }
 
     pub(in crate::editor) fn outdate(&mut self) {
-        self.signs.clear();
+        self.packages.clear();
         self.stale = true;
         self.unread = true;
     }
@@ -941,6 +941,13 @@ impl Editor {
             None => Wish::Any,
         };
         let found = stock::stock(library, labels, &rack, wish, &order.query);
+        if self.showroom.packages.is_empty() || !reusable {
+            self.showroom.packages = if order.blank() && matches!(wish, Wish::Any) {
+                found.packages()
+            } else {
+                stock::stock(library, labels, &rack, Wish::Any, "").packages()
+            };
+        }
         let asked = Search::new(&order.query);
         let hits = found.shelves.iter().flat_map(|shelf| &shelf.rows);
         let hits = hits.flat_map(|row| &row.items);
@@ -989,9 +996,6 @@ impl Editor {
                     shelves.push(more(name, kin));
                 }
             }
-        }
-        if self.showroom.signs.is_empty() {
-            self.showroom.signs = stock::signs(library, labels, &rack);
         }
         let kinds = self.kinds();
         let tile = |key: &String| kinds.tile(key).to_owned();

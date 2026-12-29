@@ -1900,7 +1900,7 @@ impl LiveGraph {
             .iter()
             .filter(|(_, value)| {
                 value
-                    .get(4)
+                    .get("notes")
                     .and_then(serde_json::Value::as_array)
                     .is_some_and(|notes| !notes.is_empty())
             })

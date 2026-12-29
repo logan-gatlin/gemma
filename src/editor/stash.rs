@@ -74,7 +74,7 @@ impl Proof {
             .entry(path.clone())
             .or_insert_with(|| {
                 let stamp = Stamp::of(&path);
-                let hash = super::compare::file_digest(&path).ok().flatten().map(|v| {
+                let hash = super::compare::file_digest(&path).ok().map(|v| {
                     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
                     URL_SAFE_NO_PAD.encode(&v[..16])
                 });

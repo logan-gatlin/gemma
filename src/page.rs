@@ -382,6 +382,14 @@ fn bared(
     }
 }
 
+const REQUEST: &str = "@gemma/data#request";
+
+pub fn program_warning(graph: &Graph) -> Option<&'static str> {
+    graph
+        .wired(REQUEST, "headers")
+        .then_some("Anyone with this program can read the headers sent by Request.")
+}
+
 fn scene(
     subject: Subject,
     files: &mut IndexSet<PathBuf>,
@@ -395,7 +403,14 @@ fn scene(
         from,
         view,
     } = subject;
-    let requests = crate::export::disconnect_requests(&mut graph);
+    let mut requests = IndexSet::new();
+    for node in graph.nodes.iter_mut().filter(|node| node.kind == REQUEST) {
+        node.config.clear();
+        requests.insert(node.id.clone());
+    }
+    graph
+        .connections
+        .retain(|wire| !requests.contains(&wire.to.node));
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
     let selected = select(

@@ -83,7 +83,9 @@ function tidyColumn(places: Listed, name: Name) {
   return known;
 }
 type Held = Float64Array | Column;
-const isHoled = (data: Held): data is Float64Array => !isColumn(data) && data.includes(NaN), isGap = (position: Float64Array, i: number) => Number.isNaN(position[3 * i]);
+const gaps = memo((data: Float64Array) => data.includes(NaN));
+export const isHoled = (data: Held): data is Float64Array => !isColumn(data) && gaps(data);
+const isGap = (position: Float64Array, i: number) => Number.isNaN(position[3 * i]);
 export function changed<T extends Listed>(places: T, columns: Table<object>) {
   const { points: kinds, columns: own, length } = about(places as Listed);
   return fromRecord(points(kinds as Table<Kind>), { length, ...own, ...columns }) as unknown as T;

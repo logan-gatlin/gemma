@@ -242,17 +242,15 @@ export default (api: Surroundings) => {
     if (stream.delay) for (const id of [from, to]) delays.set(id, Math.max(delays.get(id) ?? 0, stream.delay));
   }
 
-  function arrive(items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], data: readonly Uint8Array[]) {
+  function arrive(items: readonly (readonly [id: string, heard: boolean, generation: number, order: number])[], data: readonly Uint8Array[]) {
     let wants: ReturnType<typeof listening> | undefined;
     const deliveries = items.map(([id, heard, generation, order], i) => {
       try {
         const key = wanted.has(id) ? undefined : JSON.parse(id) as string[];
         if (key && (key.length !== 3 || !away.size)) return;
         const delivery = ferry.opened(data[i]);
-        if (generation !== undefined && order !== undefined) Object.assign(delivery, { session: generation, order });
-        else delivery.at = undefined;
         if (key?.[0] === "channel" && delivery.value !== null && !(wants ??= listening())(key[2])) return;
-        return { id, key, heard, bytes: data[i].byteLength, ...delivery };
+        return { id, key, heard, generation, order, bytes: data[i].byteLength, ...delivery };
       } catch {
         return;
       }

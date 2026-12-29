@@ -140,7 +140,7 @@ export default (api: Surroundings) => {
         if (run.item?.key !== key) {
           if (run.item?.expired || run.item?.stopped && !run.closing && !run.cancelled) disarm(thread);
           run.item = { key, files, writes: file ? { file } : undefined };
-          if (run.cancelled || run.closing) guard(thread, run);
+          if (run.cancelled) guard(thread, run);
         }
         if (names) {
           (run.item.read ??= new Reading(run.read?.names ?? [])).take(names);
@@ -308,7 +308,7 @@ export default (api: Surroundings) => {
 
   function check(run: Errand) {
     const { document: plan, step } = run, read = run.item?.read;
-    if (!plan || !read || run.cancelled) return;
+    if (!plan || !read || run.closing || run.cancelled) return;
     const next = api.plan(), current = next.get(step.id), was = plan.get(step.id);
     if (!current || !was || plan === next) return;
     const seen = new Set<string>();
@@ -335,7 +335,6 @@ export default (api: Surroundings) => {
     thread.suspended = undefined;
     thread.port.postMessage({ id, number, mode, clock, closing: true, heard: false, patience: film ? "export" : "still", stamps: [] } satisfies Task);
     if (stop) cancel(run);
-    else guard(thread, run);
   }
 
   function sync(plan?: Plan, stop = true) {
@@ -416,9 +415,12 @@ export default (api: Surroundings) => {
   async function complete(stop = false) {
     addresses.finishing();
     sync(undefined, stop);
-    if (stop) for (const thread of threads.values()) if (thread.run && !thread.run.cancelled) cancel(thread.run);
     addresses.gather();
     await settle(Infinity, () => {
+      if (stop || watch.ending?.()) {
+        stop = true;
+        for (const thread of threads.values()) if (thread.run && !thread.run.cancelled) cancel(thread.run);
+      }
       watch.beat();
       return !running();
     });

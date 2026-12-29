@@ -1074,7 +1074,7 @@
     },
     "closed": {
       "inputs": { "path": "shape.path" },
-      "settings": { "end": 0.6, "offset": 0.75 },
+      "settings": { "start": 0.75, "end": 1.35 },
       "nodes": {
         "shape": {
           "kind": "shape",
@@ -1091,8 +1091,7 @@
       "inputs": {
         "path": "path.path",
         "start": "start.value",
-        "end": "end.value",
-        "offset": "offset.value"
+        "end": "end.value"
       },
       "nodes": {
         "path": {
@@ -1102,9 +1101,8 @@
             "bend": "Sharp"
           }
         },
-        "start": { "kind": "@gemma/basics#number", "settings": { "value": 0.15 } },
-        "end": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
-        "offset": { "kind": "@gemma/basics#number", "settings": { "value": 0.1 } }
+        "start": { "kind": "@gemma/basics#number", "settings": { "value": 0.25 } },
+        "end": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } }
       }
     },
     "silent": {
@@ -1113,7 +1111,7 @@
     },
     "long": {
       "inputs": { "path": "path.path" },
-      "settings": { "start": -12.345678, "end": 1234.5678, "offset": 0.0001234, "square": 5000 },
+      "settings": { "start": -12.3455546, "end": 1234.5679234, "square": 5000 },
       "nodes": {
         "path": {
           "kind": "path",

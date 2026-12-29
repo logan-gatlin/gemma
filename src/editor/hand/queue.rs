@@ -251,13 +251,10 @@ impl Queue {
         }
     }
 
-    pub fn leave(&mut self, guest: usize) {
-        let own: Vec<_> = self.all(guest).map(|batch| batch.id.clone()).collect();
-        for batch in own {
-            let steps = self.batches.iter_mut().find(|own| own.id == batch);
-            let steps = steps.into_iter().flat_map(|own| &mut own.steps);
-            steps.for_each(|step| step.proof = None);
-            self.recall(&batch);
+    pub fn stop(&mut self, matches: impl Fn(Owner) -> bool, why: &str) {
+        let stopped = self.batches.extract_if(.., |batch| matches(batch.owner));
+        for batch in stopped.collect::<Vec<_>>() {
+            self.end(&batch, Err(format!("{why} {}", batch.landed())));
         }
     }
 
@@ -490,6 +487,16 @@ mod tests {
         queue.arrive(owner(1), "Number", "a");
         assert!(queue.batches[1].steps[0].deed.ids().is_empty());
         assert!(queue.fits(owner(1)));
+        queue.batches[0].done.push("Added Number.".into());
+        queue.batches[0].steps[0].parts.push("Pointed.".into());
+        queue.pass("q1.1", Sign::Joined);
+        let desk = owner(1).desk;
+        queue.stop(|owner| owner.desk == desk, "The project closed.");
+        assert!(queue.next(owner(1)).is_none());
+        assert_eq!(queue.all(1).next().unwrap().id, "q2");
+        assert!(
+            matches!(queue.ended("q1"), Some(Err(why)) if why.contains("Added Number.\nPointed."))
+        );
     }
 
     #[test]

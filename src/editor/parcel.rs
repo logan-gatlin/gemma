@@ -79,6 +79,7 @@ pub struct Kept {
 }
 
 pub struct Goods {
+    pub watched: BTreeMap<PathBuf, gemma_shared::Stamp>,
     pub own: Vec<Own>,
     pub kept: Vec<Kept>,
     pub lacking: Vec<Lacking>,
@@ -264,7 +265,7 @@ impl Parcel {
         let whole = files.whole;
         let mut reads = BTreeMap::new();
         for (id, path, key) in inventory.read.drain(..) {
-            if let Some(to) = files.read(path, id) {
+            if let Some(to) = files.read(path, id).map_err(fault)? {
                 reads.insert(key, to);
             }
         }
@@ -341,10 +342,7 @@ impl Parcel {
             place: place(&name, file),
             name,
             goods,
-            warning: workspace
-                .graph
-                .wired(crate::export::REQUEST, "headers")
-                .then_some("Anyone with this program can read the headers sent by Request."),
+            warning: crate::page::program_warning(&workspace.graph),
             size: pieces.iter().map(|piece| piece.guess).sum(),
             pieces,
         })
