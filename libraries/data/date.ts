@@ -1,4 +1,5 @@
 import { input, node, number, optional, output, string, typeOf, union } from "@gemma/core";
+import { exampleTime } from "@gemma/core/internal.ts";
 import { canvas, plate, readout } from "@gemma/ui";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -67,7 +68,7 @@ export default node({
     time: output(number(), "The whole date as one number, to add to and compare.", { label: "Seconds since 1970" }),
   },
   execute({ date }) {
-    if (date === undefined) return partsOf(new Date());
+    if (date === undefined) return partsOf(new Date(exampleTime() ?? Date.now()));
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
   display({ date }, { weekday, day, monthName, year, hour, minute, second, time }) {

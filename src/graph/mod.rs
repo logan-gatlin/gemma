@@ -315,12 +315,21 @@ pub(crate) struct Group<'a> {
     pub feedback: bool,
 }
 
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Descriptor {
+    Shape(Shape),
+    Written(Value),
+}
+
+pub(crate) type Descriptors = indexmap::IndexMap<String, Descriptor>;
+
 pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
     pub given: Ports,
     pub possible: Ports,
     pub actual: Ports,
-    pub typed: Ports,
+    pub typed: Descriptors,
     pub unsure: Vec<String>,
     pub single: Vec<String>,
     pub turns: BTreeMap<String, Turn>,
@@ -342,6 +351,51 @@ impl<'a> Step<'a> {
             doors: BTreeSet::new(),
             misfits: Misfits::new(),
         }
+    }
+
+    pub(crate) fn describe(&self, types: Ports, upstream: &Interfaces) -> Descriptors {
+        let written = |port: &str, shape: &Shape| {
+            let from = self.sources.get(port).or_else(|| {
+                self.air.as_ref().filter(|air| air.address() == port)?;
+                self.broadcast.as_ref()
+            })?;
+            let source = upstream.get(&from.node)?;
+            let mut value = source.written.get(&from.port)?;
+            let mut given = source.outputs.get(&from.port)?;
+            let mut spread;
+            let mut depth = 0;
+            while given != shape && !(shape.item() == Some(given) && shape.count() == Some(1)) {
+                if depth == 0
+                    && let Some(items) = value.get("items")
+                {
+                    given = given.list()?.1;
+                    value = items;
+                } else {
+                    spread = given.items()?.1;
+                    given = &spread;
+                    depth += 1;
+                }
+            }
+            let mut result = value.clone();
+            if depth > 0 {
+                let mut item = serde_json::json!(given);
+                item["spread"] = serde_json::json!([result, depth]);
+                result = item;
+            }
+            if given != shape {
+                result = serde_json::json!({"type": "array", "items": result, "length": 1});
+            }
+            Some(result)
+        };
+        types
+            .into_iter()
+            .map(|(key, shape)| {
+                let kind = written(&key, &shape)
+                    .map(Descriptor::Written)
+                    .unwrap_or(Descriptor::Shape(shape));
+                (key, kind)
+            })
+            .collect()
     }
 
     pub fn types(
@@ -457,7 +511,7 @@ impl<'a> Step<'a> {
             levels,
             given,
             possible: Ports::new(),
-            typed,
+            typed: self.describe(typed, upstream),
             actual: shapes,
             unsure,
             single,

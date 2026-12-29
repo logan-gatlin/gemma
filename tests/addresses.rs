@@ -1272,6 +1272,75 @@ fn a_film_stops_only_for_the_item_that_held_a_channel_on_its_list() {
 }
 
 #[test]
+fn plain_midi_holds_raw_messages_and_single_values_refuse_append() {
+    let place = Place::new();
+    let send = r#"settings: { channel: setting(number(), 0) },
+    outputs: { rejected: array(string()) }, execute({ channel }) {
+        const rejected = [];
+        for (const address of ["screen:One", "channel:A", "page:Result"]) {
+            try { write(address + "?append", null); }
+            catch (error) { if (String(error).includes("Remove ?append")) rejected.push(address); }
+        }
+        const patch = performance.now() < 3 ? 8 : 9;
+        write("midi:Desk", [
+            Uint8Array.of(176 + channel, 0, 3),
+            Uint8Array.of(176 + channel, 32, 1),
+            Uint8Array.of(192 + channel, patch),
+            Uint8Array.of(176 + channel, 7, 90),
+        ]);
+        return { rejected };
+    }"#;
+    let a = json!({"kind":"play"});
+    let b = json!({"kind":"play","settings":{"channel":1}});
+    let mut live = place.live(&[("play", send)], json!({"a":a, "b":b}));
+    live.0.perform(true).unwrap();
+    let mut messages = vec![];
+    for _ in 0..6 {
+        let reply = live.now("a");
+        assert_eq!(
+            reply["rejected"],
+            json!(["screen:One", "channel:A", "page:Result"])
+        );
+        messages.extend(live.0.said().into_iter().flat_map(|(_, sent, _)| sent));
+    }
+    let bank = |c: u8, patch| {
+        vec![
+            vec![176 + c, 0, 3],
+            vec![176 + c, 32, 1],
+            vec![192 + c, patch],
+            vec![176 + c, 7, 90],
+        ]
+    };
+    assert_eq!(
+        messages,
+        [bank(0, 8), bank(1, 8), vec![vec![192, 9], vec![193, 9]]].concat()
+    );
+    let reconnect = |live: &mut Live| {
+        live.0
+            .touch(&[News(
+                "to midi:Desk".into(),
+                Value::Null,
+                Some("Gone".into()),
+            )])
+            .unwrap();
+        live.0
+            .touch(&[News("to midi:Desk".into(), Value::Null, None)])
+            .unwrap();
+        live.now("a");
+        live.0
+            .said()
+            .into_iter()
+            .flat_map(|(_, sent, _)| sent)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(reconnect(&mut live), [bank(0, 9), bank(1, 9)].concat());
+    live.update(json!({"a":a}));
+    live.now("a");
+    assert!(live.0.said().is_empty());
+    assert_eq!(reconnect(&mut live), bank(0, 9));
+}
+
+#[test]
 fn appended_notes_and_bank_changes_keep_their_order() {
     let place = Place::new();
     let sent = "[[176,0,7],[176,32,31],[192,12],[144,60,56],[128,60,0],[144,61,56]]";

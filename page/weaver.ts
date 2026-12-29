@@ -6,7 +6,7 @@ interface Part { readonly name: string; readonly f: number; readonly width: numb
 type Test = (x: unknown, part: Part, k: number) => boolean;
 const kinds = ["number", "string", "boolean"];
 
-function cells({ fields, cols, loose, isRecord, sizeOf }: Parameters<NonNullable<Weaver["cells"]>>[0]): Access {
+function cells({ fields, cols, loose, isRecord, sizeOf, dictionary }: Parameters<NonNullable<Weaver["cells"]>>[0]): Access {
   const bare = fields[0][0] === null, parts = fields.map(([name, width], f): Part => ({ name: name ?? "", f, width, size: sizeOf(width), kind: width > 0 ? "number" : kinds[-width] })), [first] = parts;
   const none = loose ? (value: unknown) => value === (first.width < 0 ? null : Infinity) : (value: unknown) => value === undefined || value !== value;
   const fits: Test = (x, { kind }) => loose && x === null || (kind === "number" ? Number.isFinite(x) : typeof x === kind);
@@ -31,7 +31,7 @@ function cells({ fields, cols, loose, isRecord, sizeOf }: Parameters<NonNullable
     if (bare) return every(first, x, test);
     if (x === null || typeof x !== "object" || !isRecord(x)) return false;
     if (Object.keys(x).length !== parts.length) return false;
-    for (const part of parts) if (!every(part, (x as Table<unknown>)[part.name], test)) return false;
+    for (const part of parts) if (!Object.hasOwn(x, part.name) || !every(part, (x as Table<unknown>)[part.name], test)) return false;
     return true;
   }
   function one({ width }: Part, get: (k: number) => unknown) {
@@ -45,7 +45,7 @@ function cells({ fields, cols, loose, isRecord, sizeOf }: Parameters<NonNullable
   }
   function made(get: (part: Part, k: number) => unknown) {
     if (bare) return one(first, k => get(first, k));
-    const x: Record<string, unknown> = {};
+    const x = dictionary();
     for (const part of parts) x[part.name] = one(part, k => get(part, k));
     return x;
   }
@@ -85,7 +85,7 @@ function cells({ fields, cols, loose, isRecord, sizeOf }: Parameters<NonNullable
   };
 }
 
-function rows({ spec, walk, isRecord, kindOf, SHORT }: Parameters<NonNullable<Weaver["rows"]>>[0]): Access {
+function rows({ spec, walk, isRecord, kindOf, SHORT, dictionary }: Parameters<NonNullable<Weaver["rows"]>>[0]): Access {
   type Row = Omit<Walk, "list">;
   const missing = (v: unknown) => v === undefined || v === null;
   const own: Omit<Row, "take"> = { clone: a => a, same: (a, b) => a === b };
@@ -101,25 +101,25 @@ function rows({ spec, walk, isRecord, kindOf, SHORT }: Parameters<NonNullable<We
     return {
       take(x) {
         if (x === null || typeof x !== "object" || !isRecord(x)) return;
-        const made: Record<string, unknown> = {};
+        const made = dictionary();
         let count = parts.length;
         for (const { key, free, part } of parts) {
-          const own = (x as Item)[key], v = free && own === undefined ? undefined : part.take(own);
+          const present = Object.hasOwn(x, key), v = present ? part.take((x as Item)[key]) : undefined;
           if (v !== undefined) made[key] = v;
-          else if (!free || own !== undefined || key in x) return;
+          else if (!free || present) return;
           else count--;
         }
         return count === Object.keys(x).length ? made : undefined;
       },
       clone(a: Item) {
-        const made: Record<string, unknown> = {};
-        for (const { key, part } of parts) if (a[key] !== undefined) made[key] = part.clone(a[key]);
+        const made = dictionary();
+        for (const { key, part } of parts) if (Object.hasOwn(a, key)) made[key] = part.clone(a[key]);
         return made;
       },
       same(a: Item, b) {
         if (b === null || typeof b !== "object" || Array.isArray(b)) return false;
         let count = parts.length;
-        for (const { key, free, part } of parts) if (free && a[key] === undefined) count--; else if (!part.same(a[key], (b as Item)[key])) return false;
+        for (const { key, free, part } of parts) if (free && !Object.hasOwn(a, key)) count--; else if (!Object.hasOwn(b, key) || !part.same(a[key], (b as Item)[key])) return false;
         return count === Object.keys(b).length;
       },
     };

@@ -1,7 +1,8 @@
-import { dense, array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3 } from "@gemma/core";
+import { dense, array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3, type Kind } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { memo, plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
+import { hasSplats } from "./dots.ts";
 import { assemble, drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, dealt, drawingsIn, formsOf, geometryOf, holds, isDrawn, isMesh, piece, type Drawn, type Geometry, type Solid } from "./copies.ts";
 import { flatScreen, preview } from "./copies-screen.ts";
@@ -25,10 +26,10 @@ function spotsOf(places: Places | Frames) {
 }
 const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), places, "Origin").copies;
 
-const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing ? thing.length : 0 };
+const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing && !hasSplats(thing) ? thing.length : 0, splat: (thing: Geometry) => "length" in thing && hasSplats(thing) ? thing.length : 0 };
 const solidsIn = (value: Solid | readonly (Solid | null)[]) => (Array.isArray(value) as boolean ? value as readonly (Solid | null)[] : [value as Solid]).filter(thing => thing !== null);
 const isFlat = (value: Original): value is Flat => {
-  const kind = typeOf("original");
+  const kind = typeOf<Kind>("original");
   return "layers" in value || !!kind && isDrawn(kind);
 };
 const flatCopies = (value: Flat, places: Places | Frames, held: string) => "layers" in value ? copied(dense(value), places, held) : dealt(drawingsIn(value), places, held);

@@ -118,7 +118,7 @@ export default node({
     list: input(axis === "Vector" ? coordinates : listOfItems, null, "The numbers to combine, or any items to count."),
   }),
   outputs({ way }) {
-    const list = typeOf("list"), item = list && way !== "Count" ? itemOf(list) : number(), value = measures(item) ? item : number();
+    const list = typeOf<Kind>("list"), item = list && way !== "Count" ? itemOf(list) : number(), value = measures(item) ? item : number();
     return {
       value: output(value, "The result for the whole list.", { label: way }),
       soFar: output(array(value, lengthOf(list)), "The result up to each item, as a list."),

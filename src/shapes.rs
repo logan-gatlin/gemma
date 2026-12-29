@@ -346,6 +346,10 @@ pub struct Interface {
     #[serde(skip)]
     pub kept: Ports,
     #[serde(skip)]
+    pub written: Values,
+    #[serde(skip)]
+    pub kept_written: Values,
+    #[serde(skip)]
     pub spread: Vec<Vec<String>>,
     #[serde(skip)]
     pub misfits: Misfits,

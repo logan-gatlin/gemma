@@ -10,10 +10,10 @@ export const sizesOf = ({ images, lists }: Own<unknown>) => images.length + "," 
 
 export function planOf({ code, codes = [], entry, buffers, groups, tables, mipmaps, smooth, targets, samples, gather, corners, layers, own = [], parts }: Plan, images: number) {
   const kinds = new Set<string>();
-  for (const { code, vertex, ahead, solid, lay, peel, blend, thin, constants, own: mine, columns, wide, each, copied } of parts ?? []) {
+  for (const { code, vertex, ahead, solid, over, lay, peel, blend, thin, constants, own: mine, columns, wide, each, copied } of parts ?? []) {
     let bits = (wide ? 1 : 0) + (each ? 2 : 0) + (copied ? 4 : 0);
     for (const column of columns) bits = 2 * bits + (column ? 1 : 0);
-    kinds.add(`${code} ${vertex} ${ahead} ${solid} ${lay} ${peel} ${blend} ${thin} ${columns.length} ${bits} ${mine === undefined ? "" : sizesOf(own[mine])} ${constants ? JSON.stringify(constants) : ""}`);
+    kinds.add(`${code} ${vertex} ${ahead} ${solid} ${over} ${lay} ${peel} ${blend} ${thin} ${columns.length} ${bits} ${mine === undefined ? "" : sizesOf(own[mine])} ${constants ? JSON.stringify(constants) : ""}`);
   }
   return [
     entry, buffers?.length, groups && tables?.length, mipmaps, smooth, parts ? "" : images, targets.map(({ format }) => format ?? "column"), samples, !!layers,

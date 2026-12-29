@@ -1,28 +1,33 @@
 import type { Surfaces } from "./face.ts";
 import type {
-  Answer, Color, Definition, Fields, Gappy, Input, Inputs, Kind, Literal, Media, Mesh, Output, Outputs, Picture, Points, Range, Setting, Settings, Shape, Sound, Table, Transform,
-  ValueOf, Vector, Writing,
+  Answer, Color, Definition, Fields, Input, Inputs, Kind, Literal, Media, Output, Outputs, Picture, Points, Range, Setting, Settings, Shape, Sound, Table, Transform,
+  ValueOf, Vector, Vector3, Vector4, Writing,
 } from "./types.ts";
-import { light, literal, transforms } from "./internal.ts";
+import { light, literal, meshOf, transforms } from "./internal.ts";
 
 export type * from "./types.ts";
 export type * from "./face.ts";
 
+type Receiver<T> = { [K in keyof T]: unknown extends T[K] ? Function : T[K] };
 export function node<
-  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->(definition: Definition<S, I, O, R>): object {
+  N extends object, H extends object, I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
+>(definition: N & { [K in keyof H]: H[K] } & Definition<S, I, O, R> & ThisType<Receiver<H>>): N {
   return definition;
 }
 
 type Saying<T> = Pick<Setting<T>, "label" | "check">;
-export function input<T, const V extends Gappy<NoInfer<T>> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Input<T, V> {
-  return { input: type, value, words, ...options };
+type Described<P, V> = P & { readonly value: V; readonly words: string };
+type Default<T> = T extends Vector4 ? keyof Color[3] extends keyof T[3] ? T | Vector3 : T
+  : T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Default<Item> | null)[] : T
+  : T extends Table<unknown> ? { [K in keyof T]: Default<T[K]> } : T;
+export function input<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>> & E): Described<Input<T, V>, V> {
+  return { input: type, value, words, label: options?.label, check: options?.check };
 }
-export function output<T>(type: Kind<T> | undefined, words = "", options?: { readonly label?: string }): Output<T> {
-  return { output: type, words, ...options };
+export function output<T, E extends object = {}>(type: Kind<T, false> | undefined, words = "", options?: { readonly label?: string } & E): Output<T> & { readonly words: string } {
+  return { output: type, words, label: options?.label };
 }
-export function setting<T, const V extends Gappy<NoInfer<T>> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Setting<T, V> {
-  return { setting: type, value, words, ...options };
+export function setting<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>> & E): Described<Setting<T, V>, V> {
+  return { setting: type, value, words, label: options?.label, check: options?.check };
 }
 
 const kindOf = <T>(shape: Shape) => shape as Kind<T>;
@@ -48,10 +53,10 @@ export function texture() {
 export function sound() {
   return kindOf<Sound>({ type: "sound" });
 }
-export function mesh(columns: Table<Kind>) {
-  return kindOf<Mesh>({ type: "mesh", mesh: columns });
+export function mesh<C extends Table<Kind<number | readonly [number, ...number[]], false>>>(columns: C) {
+  return meshOf(columns);
 }
-export function array<T>(items: Kind<T>, length?: number) {
+export function array<T>(items: Kind<T, false>, length?: number) {
   return kindOf<readonly T[]>({ type: "array", items, ...length !== undefined && { length } });
 }
 export function vector<N extends number>(length: N, options: Range & Pick<Shape, "names"> = {}) {
@@ -75,18 +80,17 @@ export function transform<N extends 2 | 3>(dimensions: N) {
   const names = ["x", "y", "z"].slice(0, dimensions);
   return kindOf<Transform<N>>({ ...struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"), type: "transform" });
 }
-export function optional<T>(type: Kind<T>): Kind<T | undefined> & { readonly optional: Kind<T> } {
-  return { ...kindOf<T | undefined>({ type: "optional" }), optional: type };
+export function optional<T>(type: Kind<T, false>): Kind<T | undefined, true> {
+  return { ...kindOf<T | undefined>({ type: "optional" }), optional: type as Kind<Exclude<T, undefined>> };
 }
-export function union<K extends readonly Kind[]>(...types: K) {
+export function union<K extends readonly Kind<unknown, false>[]>(...types: K) {
   return kindOf<ValueOf<K[number]>>({ type: "union", union: types });
 }
 export function choice<const T extends Literal>(...values: T[]) {
   return kindOf<T>({ type: "choice", union: values.map(value => literal(value)) });
 }
 
-export function typeOf(input: string): Kind | undefined;
-export function typeOf<T>(input: string): T | undefined;
+export function typeOf<T = ReturnType<Media["typeOf"]>>(input: string): T | undefined;
 export function typeOf(input: string) {
   return media("typeOf")(input);
 }

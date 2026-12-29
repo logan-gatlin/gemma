@@ -36,7 +36,7 @@
   "gemma": {
     "name": "Scene",
     "groups": {
-      "Shapes": ["mesh", "model", "point-cloud", "extrude", "sweep", "deform"],
+      "Shapes": ["mesh", "model", "point-cloud", "extrude", "sweep", "deform", "edges"],
       "Surface": ["material", "wrap-drawing", "surface-shader"],
       "Camera": ["render", "camera", "lens", "window", "project-point", "pick-object", "fit-projector"],
       "Light": ["lamp", "sun", "ambient-light"],
@@ -59,6 +59,7 @@
       "parent": "./parent.ts",
       "look-at": "./look-at.ts",
       "mesh": "./mesh.ts",
+      "edges": "./edges.ts",
       "model": "./model.ts",
       "point-cloud": "./point-cloud.ts",
       "animation": "./animation.ts",

@@ -1,4 +1,4 @@
-import { literal } from "../libraries/core/internal.ts";
+import { literal, meshOf } from "../libraries/core/internal.ts";
 import type { Format, Glance, Kind, Mesh, Picture, PictureSource, Size, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
@@ -11,9 +11,9 @@ interface Lend { readonly across?: number; readonly known?: readonly object[]; r
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { array, boolean, mesh, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
+    core: { array, boolean, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
     checkedValue, closures, snapshot, sameValue, extent, shape, trace, record, exactKeys, widthOf, roomOf, bulk,
-  } = api, { freezeTree, isFar, own, owned: stored } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
+  } = api, { freezeTree, isFar, own, owned: stored, dictionary } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
 
   const { prepare, forFace, Undrawn, Unmade, isLate, isUnmade, pairOf } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
@@ -107,7 +107,9 @@ export default (api: Shared & Values & Kinds) => {
   function fieldsOf(given: unknown, needs: readonly string[], path: string, words: string): Table<unknown> {
     plain(given, path);
     if (!needs.every(name => Object.hasOwn(given, name))) return fail(path, "expected " + words);
-    return Object.fromEntries(Object.entries(given));
+    const fields = dictionary();
+    for (const key of Object.keys(given)) fields[key] = given[key];
+    return fields;
   }
 
   function extras(fields: Results, path: string) {
@@ -163,8 +165,8 @@ export default (api: Shared & Values & Kinds) => {
     const vertices = columnFrom(asked(given, "position", position), path + ".position"), corners = vertices.length / 3;
     if (!Number.isInteger(corners / 3)) fail(path + ".position", "expected nine numbers for each triangle, but there are " + vertices.length);
     const looks = box == null && closed == null && faces == null ? undefined : checkedValue(trim, { box: box ?? undefined, closed: closed ?? undefined, faces: faces ?? undefined }, path) as Shaped;
-    const kinds: Record<string, Kind> = Object.create(null), held: Record<string, Float32Array | Far> = Object.create(null);
-    const extra: Record<string, unknown> = Object.create(null);
+    const kinds = dictionary<Kind>(), held = dictionary<Float32Array | Far>();
+    const extra = dictionary();
     kinds.position = lists.typeOf(3);
     held.position = vertices;
     for (const name in columns) {
@@ -195,7 +197,7 @@ export default (api: Shared & Values & Kinds) => {
 
   function tableFrom(given: unknown, path: string, fields: Table<Kind> = {}): Columnar {
     const { length, ...columns } = fieldsOf(given, ["length"], path, "a list, or columns with their length"), count = extent(length, path + ".length", 0, Number.MAX_SAFE_INTEGER);
-    const extra: Record<string, unknown> = Object.create(null), entries: [string, number, Strip][] = [];
+    const extra = dictionary(), entries: [string, number, Strip][] = [];
     for (const name in fields) if (!fields[name].optional && (!Object.hasOwn(columns, name) || columns[name] == null)) fail(path, "missing " + name);
     for (const [name, column] of Object.entries(columns)) {
       const at = `${path}.${name}`, field = Object.hasOwn(fields, name) && fields[name];
@@ -239,7 +241,7 @@ export default (api: Shared & Values & Kinds) => {
   const models = new WeakMap<object, Picture>();
   function lateMesh(attributes: Table<Kind>, columns: () => Table<unknown>, vertices: number, { outlives, preview, faces = [], box, closed }: Shaped & { outlives?(): readonly object[]; preview?(mesh: Mesh): Picture | null } = {}) {
     extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
-    const kinds = shape(mesh(attributes), "mesh").mesh ?? {}, size = Object.values(kinds).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
+    const kinds = shape(meshOf(attributes), "mesh").mesh ?? {}, size = Object.values(kinds).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const build = () => {
       const data = record(columns(), "mesh");
       exactKeys(data, Object.keys(kinds), "mesh");
@@ -285,8 +287,6 @@ export default (api: Shared & Values & Kinds) => {
     return pictures.turn(data, pictures.formatFor(data, width * height) ?? fail("texture", "expected packed data"), format);
   }
 
-  const encoded = new WeakMap<object, Uint8Array>();
-
   function lend(given: Picture | Mesh, sends: boolean, across?: number): Parcel | null {
     if (!pictures.isPicture(given)) {
       const held = buffers.get(given);
@@ -300,20 +300,7 @@ export default (api: Shared & Values & Kinds) => {
 
   function sent(given: Picture, sends: boolean, across?: number) {
     const item = pictures.real(given), handle = about.get(item), held = buffers.get(item), late = isLate(held) ? held : null, parcel = sends && late && !late.samples && late.send();
-    if (across !== undefined) {
-      const carried = held && encoded.get(held);
-      if (carried) return { handle, blocks: carried };
-      if (across && !late?.readFault) {
-        try {
-          const blocks = api.graphics("blocks.ts").compress(item, handle.texture.format, pictures.enlist, across);
-          if (blocks === null) return null;
-          if (blocks) return { handle, blocks };
-        } catch (error) {
-          if (troubleOf(error).passing === "late") return null;
-        }
-      }
-      if (late && !late.samples && late.remote && !late.remote.ready()) return null;
-    }
+    if (across !== undefined && late && !late.samples && late.remote && !late.remote.ready()) return null;
     if (late && parcel) return { handle, parcel, size: late.size };
     return { handle, data: contents(held), size: late?.size };
   }
@@ -391,7 +378,10 @@ export default (api: Shared & Values & Kinds) => {
   function settleAll<T extends object>(whole: T, find: Find) {
     const items = whole as Record<string, unknown>;
     if (Array.isArray(whole)) for (let i = 0; i < whole.length; i++) whole[i] = settle(whole[i], find, whole);
-    else for (const key of Object.keys(items)) items[key] = settle(items[key], find, whole);
+    else {
+      Object.setPrototypeOf(items, null);
+      for (const key of Object.keys(items)) items[key] = settle(items[key], find, whole);
+    }
     return whole;
   }
 
@@ -465,13 +455,6 @@ export default (api: Shared & Values & Kinds) => {
       }
       if (part.look !== undefined) {
         handles.push(lookOf?.(part.look) as Show);
-        continue;
-      }
-      if (part.blocks && "texture" in part.handle) {
-        const pixels = api.graphics("blocks.ts").expand(part.handle.texture, part.blocks);
-        const picture = ArrayBuffer.isView(pixels) ? resource(part.handle, pixels) : pixels;
-        encoded.set(buffers.get(picture)!, part.blocks);
-        handles.push(withFields(picture, extra));
         continue;
       }
       if (part.failed && "texture" in part.handle) {

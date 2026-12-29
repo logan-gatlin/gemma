@@ -1,4 +1,4 @@
-import type { Vector3 } from "@gemma/core";
+import type { ValueOf, Vector3 } from "@gemma/core";
 import { atMost, vectors } from "@gemma/core/internal.ts";
 import { computeColumns, floats, isColumn, lateMesh, suits, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -115,7 +115,7 @@ export function stitched(places: Places, columns: number, closed: boolean) {
       const a = minus(at(x + 1, y), at(x - 1, y)), b = minus(at(x, y + 1), at(x, y - 1));
       return [...at(x, y), ...unit(cross(a, b)) ?? [0, 0, 1]];
     } }]);
-  }, vertices, { closed: status === 0 });
+  }, vertices, { closed: status === 0 }) as ValueOf<typeof Surface>;
 }
 
 export function example(count: number, closed: boolean) {

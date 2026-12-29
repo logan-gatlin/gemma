@@ -1,4 +1,4 @@
-import { any, array, boolean, choice, input, node, number, output, string, union, type Table, setting, optional, typeOf } from "@gemma/core";
+import { any, array, boolean, choice, input, node, number, output, string, union, type Table, setting, optional, typeOf, type Kind } from "@gemma/core";
 import { diagram, fraction, indexed, indices, itemOf, lengthOf, mustMatch, series } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel, type Pen } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
@@ -101,7 +101,7 @@ export default node({
   },
   display({ list, by, way }, last) {
     const view = diagram<Diagram>(), order = last.order;
-    const type = typeOf("list"), preview = !type && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order as readonly number[] | null;
+    const type = typeOf<Kind>("list"), preview = !type && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order as readonly number[] | null;
     const count = view?.count ?? values?.length ?? 0, pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), opacity = preview ? 0.48 : 1;
     const place = (i: number) => width / 2 + (i + 0.5 - count / 2) * pitch;
     const panel = canvas(width, height, p => {

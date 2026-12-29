@@ -22,7 +22,8 @@ interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: s
 interface Write {
   readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Thread;
 }
-interface Goal extends Source { last?: Value | null; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
+interface Midi { readonly sender: string; readonly index: number; readonly message: Buffer; readonly raw?: string }
+interface Goal extends Source { last?: Value | null; raw?: Map<string, Buffer>; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
 interface Loaded { readonly charset?: string; readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
@@ -581,7 +582,7 @@ export default (api: Surroundings) => {
   }
 
   function play(goal: Goal, spot: Spot, messages: readonly Buffer[] | null, more: boolean, run?: Errand<Doer>) {
-    const group = goal.key + "\0", held = new Set<string>(), open = opens(goal);
+    const group = goal.key + "\0", held = new Set<string>(), open = opens(goal), sender = JSON.stringify(spot);
     const append = (message: Buffer, keep?: (other: Buffer) => boolean, holds = false) => {
       if (open) note(() => {
         event(goal, spot[0], [message]);
@@ -593,25 +594,28 @@ export default (api: Surroundings) => {
         }
       });
     };
-    let changed = false;
-    function release(keep: (key: string, message: Buffer) => boolean) {
-      radio.release((by, key, value) => key.startsWith(group) && owns(spot, by) && !keep(key, value as Buffer), () => { changed = true; });
+    let changed = false, part = 0;
+    function release(keep: (key: string, held: Midi) => boolean) {
+      radio.release((by, key, value) => key.startsWith(group) && owns(spot, by) && !keep(key, value as Midi), () => { changed = true; });
     }
-    for (const message of messages ?? []) {
+    for (const [index, message] of (messages ?? []).entries()) {
       const [status, pitch, velocity] = message, kind = status >> 4;
       if (message.length === 3 && kind === 11 && (pitch === 120 || pitch === 123)) {
         const on = status - 32;
-        release((_, [other, key]) => other !== on && !(other === status && key === 64));
+        release((_, { raw, message: [other, key] }) => !!raw || other !== on && !(other === status && key === 64));
         if (more) append(message, ([other]) => other !== on);
       } else if (message.length === (kind === 13 ? 2 : 3) && (kind === 8 || kind === 9 || kind === 11 && pitch < 120 || kind === 13 || kind === 14)) {
         const number = control(message), key = group + number;
         const ends = kind === 8 || kind === 9 && !velocity;
         if (!ends) held.add(key);
-        if (radio.claim(key, spot, ends ? null : message, run)) changed = true;
+        if (radio.claim(key, spot, ends ? null : { sender, index, message }, run)) changed = true;
         if (more) append(message, other => control(other) !== number, !ends);
-      } else {
+      } else if (more) {
         append(message);
-        changed = true;
+      } else {
+        const raw = group + "raw" + sender + ":" + part++;
+        held.add(raw);
+        if (radio.claim(raw, spot, { sender, index, message, raw }, run)) changed = true;
       }
     }
     if (!messages?.length || !more && held.size) release(key => held.has(key));
@@ -619,20 +623,33 @@ export default (api: Surroundings) => {
     return !!messages?.length && (more || changed) && open;
   }
 
+  function heldMidi(goal: Goal) {
+    const held = radio.claims(goal.key).map(group => radio.top(group)!.value as Midi);
+    const writers = Map.groupBy(held, part => part.sender);
+    return [...writers.values()].flatMap(parts => parts.sort((a, b) => a.index - b.index));
+  }
+
   function reconcile(goal: Goal, force: boolean) {
     const sent = force ? [] : (goal.last ?? []) as readonly Buffer[];
     const before = new Map(sent.map(message => [control(message), message]));
-    const now = radio.claims(goal.key).map(group => radio.top(group)!.value as Buffer);
-    const keys = new Set(now.map(control)), out: Buffer[] = [];
+    const now = heldMidi(goal), raw = new Map<string, Buffer>();
+    const keys = new Set(now.filter(part => !part.raw).map(part => control(part.message))), out: Buffer[] = [], held: Buffer[] = [];
     for (const [key, [status, pitch, velocity]] of before) if (!keys.has(key)) {
       if (status >> 4 === 9) out.push(Buffer.from([status - 16, pitch, 0]));
       if (status >> 4 === 11 && pitch === 64 && velocity >= 64) out.push(Buffer.from([status, pitch, 0]));
     }
-    for (const message of now) {
-      const last = before.get(control(message));
-      if (!last || message[0] >> 4 !== 9 && !Bun.deepEquals(last, message)) out.push(message);
+    for (const { message, raw: key } of now) {
+      if (key) {
+        raw.set(key, message);
+        if (force || !Bun.deepEquals(goal.raw?.get(key), message)) out.push(message);
+      } else {
+        held.push(message);
+        const last = before.get(control(message));
+        if (!last || message[0] >> 4 !== 9 && !Bun.deepEquals(last, message)) out.push(message);
+      }
     }
-    goal.last = now;
+    goal.last = held;
+    goal.raw = raw;
     if (out.length) pass(goal, out, true);
   }
 
@@ -761,7 +778,8 @@ export default (api: Surroundings) => {
     const held: [string, Spot, number[]][] = [];
     for (const goal of goals.values()) if (midi(goal)) {
       for (const group of radio.claims(goal.key)) for (const { spot, value } of group.values()) {
-        if (spot[0] === id) held.push([goal.name, spot, [...value as Buffer]]);
+        const { message, raw } = value as Midi;
+        if (spot[0] === id && !raw) held.push([goal.name, spot, [...message]]);
       }
     }
     return held;
@@ -790,8 +808,8 @@ export default (api: Surroundings) => {
       }
       if (!playing) inherited.add(goal);
       const message = Buffer.from(bytes);
-      radio.claim(key + "\0" + control(message), spot, message);
-      goal.last = radio.claims(key).map(group => radio.top(group)!.value as Buffer);
+      radio.claim(key + "\0" + control(message), spot, { message, sender: JSON.stringify(spot), index: 0 });
+      goal.last = heldMidi(goal).filter(part => !part.raw).map(part => part.message);
       known.add(id);
     }
   }

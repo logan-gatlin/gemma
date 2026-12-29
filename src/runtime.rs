@@ -20,7 +20,7 @@ use crate::{
     Config, Connection, Could, Endpoint, FrameRate, Graph, GraphError, Interface, Interfaces, Node,
     Ports, Routes, Shape, Share, Values,
     devices::{News, Said, Watched},
-    graph::{Air, Found, InputShapes, Open, Step},
+    graph::{Air, Descriptor, Descriptors, Found, InputShapes, Open, Step},
 };
 
 #[derive(Debug, Error)]
@@ -288,6 +288,7 @@ impl<T: Clone> Memo<T> {
 #[derive(Clone, Deserialize)]
 struct Outputs {
     outputs: Ports,
+    written: Values,
     labels: BTreeMap<String, String>,
     words: BTreeMap<String, String>,
     asked: BTreeSet<String>,
@@ -338,6 +339,9 @@ impl Trials {
     }
 }
 
+type Feed<'a> = (&'a Shape, Option<&'a Could>, Option<&'a serde_json::Value>);
+type SavedFeed = (Shape, Option<Could>, Option<serde_json::Value>);
+
 struct Seen {
     node: Node,
     owner: String,
@@ -349,17 +353,21 @@ struct Seen {
     open: BTreeSet<String>,
     doors: BTreeSet<String>,
     air: Option<Air>,
-    fed: Vec<Option<(Shape, Option<Could>)>>,
+    fed: Vec<Option<SavedFeed>>,
 }
 
 fn feeds<'a>(
     step: &'a Step<'_>,
     interfaces: &'a Interfaces,
-) -> impl Iterator<Item = Option<(&'a Shape, Option<&'a Could>)>> {
+) -> impl Iterator<Item = Option<Feed<'a>>> {
     let sources = step.sources.values().chain(&step.broadcast);
     sources.map(|from| {
         let spec = interfaces.get(&from.node)?;
-        Some((spec.outputs.get(&from.port)?, spec.could.get(&from.port)))
+        Some((
+            spec.outputs.get(&from.port)?,
+            spec.could.get(&from.port),
+            spec.written.get(&from.port),
+        ))
     })
 }
 
@@ -382,7 +390,8 @@ fn in_turn(users: &[Vec<usize>]) -> Vec<usize> {
 
 impl Seen {
     fn new(step: &Step<'_>, interfaces: &Interfaces) -> Self {
-        let own = |(shape, could): (&Shape, Option<&Could>)| (shape.clone(), could.cloned());
+        let own =
+            |(shape, could, written): Feed<'_>| (shape.clone(), could.cloned(), written.cloned());
         Self {
             node: step.node.clone(),
             owner: step.owner.clone(),
@@ -400,7 +409,9 @@ impl Seen {
 
     fn holds(&self, step: &Step<'_>, interfaces: &Interfaces) -> bool {
         let fed = self.fed.iter().map(Option::as_ref);
-        let fed = fed.map(|fed| fed.map(|(shape, could)| (shape, could.as_ref())));
+        let fed = fed.map(|fed| {
+            fed.map(|(shape, could, written)| (shape, could.as_ref(), written.as_ref()))
+        });
         self.node == *step.node
             && self.owner == step.owner
             && self.via == step.via
@@ -650,7 +661,7 @@ impl Engine {
         &mut self,
         node: &Node,
         [names, open]: [&[&str]; 2],
-        types: &Ports,
+        types: &Descriptors,
     ) -> Result<Interface, Error> {
         let question = ("inputs", &node.kind, &node.config, names, open, types);
         self.ports
@@ -662,7 +673,7 @@ impl Engine {
         &mut self,
         node: &Node,
         interface: &mut Interface,
-        types: &Ports,
+        types: &Descriptors,
         feedback: bool,
         previous: Option<&Interfaces>,
     ) -> Result<(), Error> {
@@ -678,6 +689,7 @@ impl Engine {
             .outputs
             .resolve(&question, |bytes| ask(&mut self.runtime, node, bytes))?;
         interface.outputs = given.outputs;
+        interface.written = given.written;
         interface.labels.outputs = given.labels;
         interface.words.outputs = given.words;
         interface.deciding = given.asked;
@@ -685,6 +697,9 @@ impl Engine {
             for name in given.missing {
                 if let Some(kind) = last.kept.get(&name) {
                     interface.outputs[&name].clone_from(kind);
+                    if let Some(written) = last.kept_written.get(&name) {
+                        interface.written.insert(name, written.clone());
+                    }
                 }
             }
         }
@@ -692,6 +707,7 @@ impl Engine {
             interface.inputs.get(name).is_some_and(Shape::is_open) && !interface.holds(name)
         }) {
             interface.kept.clone_from(&interface.outputs);
+            interface.kept_written.clone_from(&interface.written);
         }
         Ok(())
     }
@@ -904,7 +920,7 @@ impl Engine {
         if feedback {
             let mut members = Vec::with_capacity(steps.len());
             for step in steps {
-                let types = step.types(interfaces, |_| Some(Shape::Any));
+                let types = step.describe(step.types(interfaces, |_| Some(Shape::Any)), interfaces);
                 members.push(self.declare_step(step, &types)?);
             }
             let unstable = || {
@@ -1056,7 +1072,7 @@ impl Engine {
     fn declare_step<'a>(
         &mut self,
         step: &Step<'a>,
-        types: &Ports,
+        types: &Descriptors,
     ) -> Result<(Step<'a>, Interface), Error> {
         let (node, mut step) = (step.node, step.clone());
         let wired = |name: &str| step.sources.contains_key(name) || step.open.contains(name);
@@ -1085,10 +1101,11 @@ impl Engine {
         inferring: bool,
     ) -> Result<(Step<'a>, Interface, InputShapes), Error> {
         const TURNS: usize = 4;
-        let mut types = Ports::new();
+        let mut air_types = Ports::new();
         if let Some(air) = &step.air {
-            air.fill(&mut types, None);
+            air.fill(&mut air_types, None);
         }
+        let mut types = step.describe(air_types, upstream);
         let mut turn = 0;
         let mut initial = Ports::new();
         loop {
@@ -1097,7 +1114,7 @@ impl Engine {
             turn += 1;
             let read = shapes.typed.iter();
             let read = read.filter(|(port, _)| interface.asked.contains(*port));
-            let read: Ports = read.map(|(k, v)| (k.clone(), v.clone())).collect();
+            let read: Descriptors = read.map(|(k, v)| (k.clone(), v.clone())).collect();
             if turn == TURNS || read == types {
                 initial.retain(|name, first| {
                     let Some(wanted) = interface.inputs.get(name) else {
@@ -1150,7 +1167,9 @@ impl Engine {
             }
             for port in open {
                 let unknown = interface.inputs[port].unknown();
-                shapes.typed.insert(port.clone(), unknown.clone());
+                shapes
+                    .typed
+                    .insert(port.clone(), Descriptor::Shape(unknown.clone()));
                 shapes.actual[port] = unknown;
             }
             let trial = self.ports.trials.engine(&self.runtime, &node.kind)?;
@@ -1183,7 +1202,7 @@ impl Engine {
     fn ask_open(
         &mut self,
         step: &Step<'_>,
-        types: &Ports,
+        types: &Descriptors,
         open: &Open,
         deciding: Option<&BTreeSet<String>>,
     ) -> Result<Option<Found>, Error> {
@@ -1918,6 +1937,13 @@ impl LiveGraph {
         self.reset()?;
         let joined = self.engine.request(json!(["join", time.as_secs_f64()]));
         joined.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn retry(&mut self, ids: &std::collections::BTreeSet<String>) -> Result<(), Error> {
+        self.engine
+            .request(json!(["retry", ids]))
+            .map(drop)
+            .map_err(Error::Execution)
     }
 
     pub fn thin(&mut self, ids: BTreeMap<String, BTreeMap<String, u8>>) -> Result<(), Error> {

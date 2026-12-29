@@ -1,4 +1,4 @@
-import { boolean, gp, input, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf } from "@gemma/core";
+import { boolean, gp, input, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf, type Kind } from "@gemma/core";
 import { node, spaces, vectors } from "@gemma/core/internal.ts";
 import { depths, finite, spread } from "./placing.ts";
 import { field, plate, travel } from "@gemma/ui";
@@ -72,7 +72,7 @@ export default node({
     scale: input(follows, true, "Whether the child grows along."),
   },
   outputs() {
-    const wired = ["parent", "child"].flatMap(key => typeOf(key) ?? []), [a, b = [2]] = (wired.length ? wired : [either]).map(depths);
+    const wired = ["parent", "child"].flatMap(key => typeOf<Kind>(key) ?? []), [a, b = [2]] = (wired.length ? wired : [either]).map(depths);
     const all = [...new Set(a.flatMap(m => b.map(n => n > m ? n : m)))];
     return {
       transform: output(spread(all, n => transform(n)), "Where the child ends up, how it is turned and how large it is."),

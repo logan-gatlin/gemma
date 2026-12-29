@@ -77,6 +77,9 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
     const { kind, read, write, speed, most, socket, own } = known ?? {}, alone = (read ?? write) === "single";
     if (known) api.addressed?.(id, begin, writes ? address : undefined);
+    const [path, ...ways] = (kind ? rest.trim() : address).split("?"), way = ways.join("?"), words = ways.length ? way.split("&") : [], added = writes && words.includes("append"), head = kind ? begin : "";
+    if (added && (kind === "sight" || kind === "channel" || kind === "page"))
+      throw `This address holds one value. Remove ?append from ${address.trim()}`;
     if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && kind !== "sound" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
     if (known && !(writes ? write : read)) throw `This address can only be ${writes ? "read" : "written"}: ${address.trim()}`;
@@ -96,7 +99,6 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
       if (page && page.kind !== "file" && page.kind !== "folder") throw "Choose a file or a folder to serve";
       return { name: begin + number + (visitor ? "/" + visitor : ""), kind, binding: { host, port: +number }, page, more: !!visitor };
     }
-    const [path, ...ways] = (kind ? rest.trim() : address).split("?"), way = ways.join("?"), words = ways.length ? way.split("&") : [], added = writes && words.includes("append"), head = kind ? begin : "";
     if (added) words.splice(words.indexOf("append"), 1);
     if (kind === "channel" && !path && !writes) return { name: head, kind, more: false };
     if (head === "screen:" && !writes && !path) return { name: head, kind: "list", more: false };
@@ -111,7 +113,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
     const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && carried?.[digest(name)];
-    return { name: inside || name, whole: !!speed, most, own, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
+    return { name: inside || name, whole: !!speed, most, own, kind: kind ?? (folder ? "folder" : "file"), more: added };
   }
 
   function cast(source: Source, value: unknown): Value | null {

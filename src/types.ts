@@ -66,7 +66,6 @@ export type Telling = ReturnType<typeof telling>;
 export type Values = ReturnType<typeof values>;
 
 export interface Files {
-  readonly "blocks.ts": typeof import("../libraries/graphics/blocks.ts");
   readonly "develop.ts": typeof import("../libraries/graphics/develop.ts");
   readonly "drawing.ts": typeof import("../libraries/graphics/drawing.ts");
   readonly "pass.ts": typeof import("../libraries/graphics/pass.ts");
@@ -158,14 +157,14 @@ export interface About extends WeakMap<object, Drawn | Built> {
 }
 export type Glimpse = InstanceType<Pictures["Seen"]>;
 interface Shot { handle: Picture; room: string }
-export interface Sight extends Shot { readonly width: number; readonly height: number; readonly format: Format | "bgra8"; readonly data?: Pixels | Place | null; readonly number?: number; print?: InstanceType<Values["Print"]>; readonly error?: undefined; readonly passing?: undefined; readonly by?: undefined }
+export interface Sight extends Shot { readonly video?: boolean; readonly width: number; readonly height: number; readonly format: Format | "bgra8"; readonly data?: Pixels | Place | null; readonly number?: number; print?: InstanceType<Values["Print"]>; readonly error?: undefined; readonly passing?: undefined; readonly by?: undefined }
 export interface Flaw extends Shot { readonly error: string; readonly passing: boolean; readonly by?: string; readonly data?: undefined }
 export type View = Sight | Flaw;
 export interface Weaver {
   readonly all?: boolean;
   weave<F extends Function>(names: readonly string[], text: string): F | undefined;
-  cells?(about: { readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; isRecord(x: object): boolean; sizeOf(width: number): number }): Access;
-  rows?(about: { readonly spec: Kind; readonly walk: Walk; isRecord(x: object): boolean; kindOf(spec: Kind): "scalar" | "record" | "list" | null; readonly SHORT: number }): Access;
+  cells?(about: { dictionary(): Record<string, unknown>; readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; isRecord(x: object): boolean; sizeOf(width: number): number }): Access;
+  rows?(about: { dictionary(): Record<string, unknown>; readonly spec: Kind; readonly walk: Walk; isRecord(x: object): boolean; kindOf(spec: Kind): "scalar" | "record" | "list" | null; readonly SHORT: number }): Access;
 }
 
 export type Config = Table<unknown>;
@@ -196,13 +195,14 @@ export interface Entry {
 }
 
 export interface Check { readonly waits: boolean; asks(value: unknown): unknown }
-export interface Slot { readonly kind: Kind; readonly value: unknown; readonly words: string; readonly label?: string; readonly free: boolean; readonly held: boolean; readonly check?: Check }
+export interface Slot { readonly kind: Kind; readonly written?: Kind; readonly value: unknown; readonly words: string; readonly label?: string; readonly free: boolean; readonly held: boolean; readonly check?: Check }
 export type Row = (i: number, count: number) => Slot;
 export interface Ports { readonly settings: Table<Slot>; readonly inputs: Table<Slot | Row> }
 export interface Known extends Ports { readonly order: Readonly<Record<keyof Ports, readonly string[]>> }
 export interface Read { readonly values: Set<string>; readonly types: Set<string> }
 export interface Facts { readonly types: Table<Kind>; readonly def: Pick<Instance, "names">; readonly read?: Set<string>; readonly plugs?: readonly string[]; readonly trial?: Table<Kind> }
 export interface Def {
+  readonly receiver: object;
   readonly assets: readonly { readonly file: string; readonly size: number }[];
   readonly title?: string; readonly accent: string; readonly open: boolean; readonly fixedSettings: boolean; first: Ports; known: Known; readonly heard: Read; readonly verdicts: Map<string, Verdict>; name?(settings: Config): unknown;
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
@@ -219,7 +219,7 @@ export type FrameRate = readonly [number, number];
 export interface Clock {
   readonly last?: boolean;
   readonly rate?: FrameRate;
-  readonly tick: number; readonly hz: number; readonly ms: number; readonly due?: number; readonly delta: number; readonly began?: number;
+  readonly tick: number; readonly hz: number; readonly ms: number; readonly due?: number; readonly delta: number;
   readonly elapsed?: { readonly tick: number; readonly time: number; readonly from: number; readonly steps: number; readonly lead: number; readonly listenFrom?: number };
   readonly rehearsal?: number;
   readonly look?: number;
@@ -320,7 +320,7 @@ export type Parcel = { readonly extra?: unknown } & (
   | { readonly pieces: readonly Uint8Array[]; readonly sizes: readonly number[]; readonly whole: boolean; readonly weight: number; readonly list?: undefined }
   | { readonly list: Listed; readonly pieces?: undefined }
   | { readonly look: string; readonly list?: undefined; readonly pieces?: undefined }
-  | { readonly look?: undefined; readonly handle: Drawn | Built; readonly failed?: Fault; readonly readFault?: Fault; readonly data?: Pixels | Columns; readonly parcel?: Crate; readonly blocks?: Uint8Array; readonly size?: number; readonly list?: undefined; readonly pieces?: undefined });
+  | { readonly look?: undefined; readonly handle: Drawn | Built; readonly failed?: Fault; readonly readFault?: Fault; readonly data?: Pixels | Columns; readonly parcel?: Crate; readonly size?: number; readonly list?: undefined; readonly pieces?: undefined });
 export type Show = (given: Results, held: Results) => unknown;
 export interface Asking { readonly basis: readonly unknown[]; readonly tick: number; readonly handles: readonly object[]; since: number; readonly starved: () => number }
 export interface Distant { readonly number: string; asking?: Asking; answer?: Pick<Asking, "basis" | "tick"> & Pick<Reply, "value" | "error" | "timed" | "passing"> }
@@ -406,7 +406,7 @@ export type Order =
   | Call<"picture", [ids: readonly string[], wait?: boolean]> | Call<"hang", [id: string, port: string, onto: Canvas, old: unknown]>
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"could", Parameters<Kinds["couldGive"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
-  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"memories" | "passNotes", [nodes: readonly string[]]> | Call<"recall", [memories: Table<readonly [string, Memory, unknown[], number, ReturnType<Addresses["notes"]>] | null>]> | Call<"renew" | "borders"> | Call<"thin", [ids: Readonly<Record<string, Readonly<Record<string, number>>>>]> | Call<"withdraw", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
+  | Call<"live", [...Planned, away?: readonly string[]]> | Call<"join", [time: number]> | Call<"memories" | "passNotes", [nodes: readonly string[]]> | Call<"recall", [memories: Table<readonly [string, Memory, unknown[], number, ReturnType<Addresses["notes"]>] | null>]> | Call<"renew" | "borders"> | Call<"thin", [ids: Readonly<Record<string, Readonly<Record<string, number>>>>]> | Call<"withdraw" | "retry", [owners: readonly string[]]> | Call<"arrive", [items: readonly (readonly [id: string, heard: boolean, generation?: number, order?: number])[], blocks: readonly Uint8Array[]]>
   | Call<"previewPlan", Planned> | Call<"compile", Planned<FrameRate>> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
   | Call<"settle" | "judged", [ms: number]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array | ((message: Reply) => Receipt)]> | Call<"touch", [news: Parameters<Addresses["came"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"shutter", [degrees: number, looks: number, end: number | null]> | Call<"end", [time: number]> | Call<"save", [id: string, fps: FrameRate]> | Call<"saved" | "loudness", [id: string]>

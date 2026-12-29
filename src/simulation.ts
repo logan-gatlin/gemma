@@ -264,7 +264,7 @@ export default (api: Surroundings) => {
     lastTick?: number;
     hz: number;
     plan: Plan;
-    began?: number;
+    portrait = false;
     readonly compiled: boolean;
     readonly rate?: FrameRate;
     busy?: string | null;
@@ -290,7 +290,7 @@ export default (api: Surroundings) => {
     }
 
     reuse(prior: Simulation) {
-      this.began = prior.began;
+      this.portrait = prior.portrait;
       this.busy = prior.busy;
       const state = this.state, shown = prior.state.observed ?? prior.state.previews ?? prior.state.samples;
       state.clock = prior.state.clock;
@@ -427,7 +427,7 @@ export default (api: Surroundings) => {
         if (!state.held) {
           const { clock } = state, tick = clock.tick + 1;
           state.clock = seconds != null && (mode === "live" || clock.elapsed) ? clocks.live(clock, hz, seconds)
-            : clocks.fixed(tick, hz, this.began, seconds == null ? clock : undefined,
+            : clocks.fixed(tick, hz, seconds == null ? clock : undefined,
                 seek && seconds != null ? tick === target ? seconds : tick / hz : undefined, this.rate);
           if (tick === this.lastTick) state.clock = { ...state.clock, last: true };
           state.late = intake ? Object.assign(new Map(state.next), { intake }) : state.next;

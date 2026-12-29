@@ -1,4 +1,4 @@
-use super::super::wire::TOGETHER;
+use super::super::{pace::Receipt, wire::TOGETHER};
 use super::{BTreeMap, BTreeSet, Duration, FRAME, Instant, Item, VecDeque};
 
 const WINDOW: Duration = Duration::from_secs(1);
@@ -71,6 +71,8 @@ impl Packing {
     }
 }
 
+type Version = (u64, u64);
+
 #[derive(Default)]
 struct Feed {
     packing: Packing,
@@ -81,11 +83,51 @@ struct Feed {
     owner: String,
     slow: Option<Instant>,
     reduced: Option<Instant>,
+    previous: u64,
+    chain: Option<Version>,
+    format: [u8; 12],
+    failed: Option<Instant>,
+    video: bool,
+    offered: Option<Instant>,
+    interval: Option<Duration>,
+    probe: Option<Instant>,
+    spare: bool,
+}
+
+impl Feed {
+    fn unavailable(&self, item: &Item) -> bool {
+        self.failed
+            .is_some_and(|since| since.elapsed() < WINDOW * 2)
+            && self
+                .chain
+                .is_some_and(|(generation, _)| generation == item.origin.generation)
+            && item.data.starts_with(&self.format)
+    }
+
+    fn fits(&self, bytes: f64, bits: u32) -> bool {
+        bytes * 8. < f64::from(bits) * self.interval.unwrap_or(FRAME).as_secs_f64() * 0.85
+    }
+
+    fn sample(&mut self, bytes: usize, bits: u32, now: Instant) -> bool {
+        let fits = self.fits(bytes as f64, bits);
+        if fits && self.spare {
+            self.video = false;
+            self.level = 0;
+            self.slow = None;
+            self.spare = false;
+            self.probe = None;
+            return true;
+        }
+        self.spare = fits;
+        self.probe = Some(now + if fits { WINDOW / 3 } else { WINDOW * 4 });
+        false
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Pictures {
     waiting: VecDeque<Vec<Item>>,
+    newest: BTreeMap<String, BTreeMap<String, Version>>,
     pub active: usize,
     pub busy: BTreeSet<String>,
     pub flying: BTreeMap<String, usize>,
@@ -95,6 +137,7 @@ pub(super) struct Pictures {
     missed: BTreeMap<String, (Instant, usize)>,
     rate: String,
     feeds: BTreeMap<String, Feed>,
+    pub deferred: BTreeMap<(String, String), BTreeMap<String, Version>>,
     large: BTreeMap<String, Vec<String>>,
 }
 
@@ -103,7 +146,75 @@ fn groups(item: &Item) -> impl Iterator<Item = String> + '_ {
 }
 
 impl Pictures {
-    pub fn offer(&mut self, item: Item) -> bool {
+    fn fresh(&self, item: &mut Item) -> bool {
+        if let Some(destinations) = self.newest.get(&item.id) {
+            let version = item.version();
+            item.to
+                .retain(|to| destinations.get(to).is_none_or(|last| version > *last));
+        }
+        if !self.deferred.is_empty()
+            && let Some(owed) = self
+                .deferred
+                .get(&(item.origin.owner.clone(), item.id.clone()))
+        {
+            let version = item.version();
+            item.to
+                .retain(|to| owed.get(to).is_none_or(|last| version >= *last));
+        }
+        !item.to.is_empty()
+    }
+
+    fn admitted(&mut self, item: &Item) {
+        if self.deferred.is_empty() {
+            return;
+        }
+        let key = (item.origin.owner.clone(), item.id.clone());
+        if let Some(owed) = self.deferred.get_mut(&key) {
+            for to in &item.to {
+                owed.remove(to);
+            }
+            if owed.is_empty() {
+                self.deferred.remove(&key);
+            }
+        }
+    }
+
+    pub fn offer(&mut self, mut item: Item) -> bool {
+        if !self.fresh(&mut item) {
+            return false;
+        }
+        if item.size() > super::LARGEST {
+            self.large.insert(item.id.clone(), groups(&item).collect());
+            return false;
+        }
+        self.large.remove(&item.id);
+        let mut bytes = self.active + item.size();
+        let mut count = 1;
+        for frame in &self.waiting {
+            let old = &frame[0];
+            if old.id != item.id || !old.to.iter().all(|to| item.to.contains(to)) {
+                bytes += old.size();
+                count += 1;
+            }
+        }
+        if count > super::COUNT || bytes > super::LARGEST {
+            if !item.data.starts_with(b"Gmv") {
+                let owed = self
+                    .deferred
+                    .entry((item.origin.owner.clone(), item.id.clone()))
+                    .or_default();
+                for to in &item.to {
+                    owed.insert(to.clone(), item.version());
+                }
+            }
+            self.missed(&item);
+            return false;
+        }
+        self.admitted(&item);
+        let destinations = self.newest.entry(item.id.clone()).or_default();
+        for to in &item.to {
+            destinations.insert(to.clone(), item.version());
+        }
         let mut missed = false;
         self.waiting.retain_mut(|frame| {
             let old = &mut frame[0];
@@ -116,24 +227,74 @@ impl Pictures {
         if missed {
             self.missed(&item);
         }
-        self.large.remove(&item.id);
-        let bytes = self
-            .waiting
-            .iter()
-            .map(|frame| frame[0].size())
-            .sum::<usize>();
-        if self.waiting.len() >= super::COUNT || self.active + item.size() + bytes > super::LARGEST
-        {
-            self.large.insert(item.id.clone(), groups(&item).collect());
-            return false;
+        let feed = self.feeds.entry(item.id.clone()).or_default();
+        let now = Instant::now();
+        if let Some(last) = feed.offered.replace(now) {
+            let interval = now.duration_since(last);
+            if interval > FRAME * 6 {
+                feed.video = false;
+                feed.level = 0;
+                feed.slow = None;
+                feed.interval = None;
+                feed.probe = None;
+                feed.spare = false;
+            } else if interval > FRAME / 8 {
+                feed.interval = Some((feed.interval.unwrap_or(interval) * 7 + interval) / 8);
+            }
         }
         self.waiting.push_back(vec![item]);
         true
     }
 
-    pub fn cancel(&mut self, id: &str) {
-        self.waiting.retain(|frame| frame[0].id != id);
-        self.large.remove(id);
+    pub fn replacements(&self, item: &Item) -> Vec<Item> {
+        if self
+            .feeds
+            .get(&item.id)
+            .is_some_and(|feed| feed.unavailable(item))
+        {
+            return Vec::new();
+        }
+        let newer: Vec<_> = self
+            .waiting
+            .iter()
+            .map(|batch| &batch[0])
+            .filter(|next| {
+                next.id == item.id
+                    && next.version() > item.version()
+                    && next.data.starts_with(b"Gmv")
+            })
+            .cloned()
+            .collect();
+        if item
+            .to
+            .iter()
+            .all(|to| newer.iter().any(|next| next.to.contains(to)))
+        {
+            newer
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn cancel(&mut self, item: &mut Item) -> bool {
+        if !self.fresh(item) {
+            return false;
+        }
+        self.admitted(item);
+        if let Some(destinations) = self.newest.get_mut(&item.id) {
+            for to in &item.to {
+                destinations.insert(to.clone(), item.version());
+            }
+            self.waiting.retain_mut(|frame| {
+                let old = &mut frame[0];
+                if old.id == item.id {
+                    old.to.retain(|to| !item.to.contains(to));
+                }
+                !old.to.is_empty()
+            });
+        }
+        self.large.remove(&item.id);
+        true
     }
 
     pub fn pair(&mut self, held: &BTreeMap<String, (Instant, Item)>, added: usize) {
@@ -161,6 +322,80 @@ impl Pictures {
             .get(&frame[0].id)
             .map_or(1, |feed| feed.packing.level(frame[0].data.len()));
         Some((frame, level))
+    }
+
+    pub fn destination(
+        &self,
+        item: &Item,
+        port: u64,
+        bits: u32,
+    ) -> Option<(super::super::video::Destination, bool)> {
+        let feed = self.feeds.get(&item.id)?;
+        if !item.data.starts_with(b"Gmv")
+            || feed.unavailable(item)
+            || feed.level == 0 && !feed.video
+        {
+            return None;
+        }
+        let active = self
+            .feeds
+            .values()
+            .filter(|feed| feed.changed.is_some_and(|t| t.elapsed() < WINDOW))
+            .count()
+            .max(1);
+        let bits = bits / active as u32;
+        if !feed.video
+            && feed
+                .packing
+                .fast
+                .is_some_and(|(_, ratio)| feed.fits(ratio * item.data.len() as f64, bits))
+        {
+            return None;
+        }
+        Some((
+            super::super::video::Destination {
+                port,
+                previous: feed.previous,
+                bits,
+            },
+            feed.probe.is_some_and(|t| Instant::now() >= t),
+        ))
+    }
+
+    pub fn sample(&mut self, id: &str, bytes: usize, bits: u32) -> bool {
+        self.feeds
+            .get_mut(id)
+            .is_some_and(|feed| feed.sample(bytes, bits, Instant::now()))
+    }
+
+    pub fn sent(&mut self, item: &Item, key: bool) -> Option<Version> {
+        let feed = self.feeds.entry(item.id.clone()).or_default();
+        if key {
+            feed.chain = Some(item.version());
+            feed.format.copy_from_slice(&item.data[..12]);
+            feed.failed = None;
+        }
+        feed.previous = item.origin.order;
+        feed.video = true;
+        feed.probe
+            .get_or_insert_with(|| Instant::now() + WINDOW * 4);
+        feed.chain
+    }
+
+    pub fn receipt(&mut self, id: &str, chain: Option<Version>, status: Receipt) {
+        if let Some(feed) = self.feeds.get_mut(id)
+            && chain.is_some()
+            && chain == feed.chain
+        {
+            match status {
+                Receipt::Delivered => (),
+                Receipt::Key => feed.previous = 0,
+                Receipt::Exact => {
+                    feed.previous = 0;
+                    feed.failed = Some(Instant::now());
+                }
+            }
+        }
     }
 
     pub fn missed(&mut self, item: &Item) {
@@ -196,13 +431,17 @@ impl Pictures {
         self.start.get_or_insert_with(Instant::now);
     }
 
-    pub fn finish(&mut self, delay: Duration, frame: Frame) {
-        if let Some(n) = self.flying.get_mut(&frame.id) {
+    pub fn landed(&mut self, id: &str) {
+        if let Some(n) = self.flying.get_mut(id) {
             *n -= 1;
             if *n == 0 {
-                self.flying.remove(&frame.id);
+                self.flying.remove(id);
             }
         }
+    }
+
+    pub fn finish(&mut self, delay: Duration, frame: Frame) {
+        self.landed(&frame.id);
         let now = Instant::now();
 
         self.frames += 1;
@@ -220,10 +459,16 @@ impl Pictures {
             });
         }
         let feed = self.feeds.entry(frame.id.clone()).or_default();
-        feed.packing.record(&frame, delay);
+        if frame.level != 0 {
+            feed.packing.record(&frame, delay);
+        }
         feed.owner = frame.owner;
         feed.groups = frame.groups;
         feed.changed = Some(now);
+        if feed.video {
+            feed.level = 1;
+            return;
+        }
         if delay > FRAME + FRAME / 2
             && feed.slow.take().is_some()
             && feed
@@ -291,6 +536,93 @@ impl Pictures {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    fn image(order: u64, targets: &[&str]) -> Item {
+        Item {
+            id: "frame".into(),
+            origin: crate::peers::wire::Origin {
+                owner: "source".into(),
+                generation: 1,
+                order,
+                ..Default::default()
+            },
+            to: targets.iter().map(|s| s.to_string()).collect(),
+            picture: true,
+            heard: false,
+            data: Arc::new(vec![1; 64]),
+        }
+    }
+
+    #[test]
+    fn decoder_feedback_belongs_to_one_size_and_key_picture() {
+        let mut pictures = Pictures::default();
+        let mut item = image(4, &["a"]);
+        let retired = pictures.sent(&item, true);
+        item.origin.order += 1;
+        let current = pictures.sent(&item, true);
+        pictures.receipt(&item.id, retired, Receipt::Key);
+        assert_eq!(pictures.feeds[&item.id].previous, 5);
+        pictures.receipt(&item.id, current, Receipt::Exact);
+        let feed = &pictures.feeds[&item.id];
+        assert!(feed.unavailable(&item));
+        item.origin.generation += 1;
+        assert!(!feed.unavailable(&item));
+        item.origin.generation -= 1;
+        Arc::make_mut(&mut item.data)[4] += 2;
+        assert!(!feed.unavailable(&item));
+    }
+
+    #[test]
+    fn exact_recovery_uses_each_lines_room_and_the_measured_updates_per_second() {
+        let mut feed = Feed {
+            video: true,
+            interval: Some(FRAME * 2),
+            ..Feed::default()
+        };
+        let now = Instant::now();
+        assert!(!feed.sample(1_500_000, 12_000_000, now));
+        assert!(!feed.sample(1_500_000, 600_000_000, now));
+        assert!(feed.video);
+        assert!(feed.sample(1_500_000, 600_000_000, now + WINDOW));
+        assert!(!feed.video);
+    }
+
+    #[test]
+    fn a_late_relay_only_keeps_destinations_without_a_newer_picture() {
+        let mut pictures = Pictures::default();
+        let newest = image(11, &["a"]);
+        assert!(pictures.offer(newest.clone()));
+        assert!(pictures.offer(image(10, &["a", "b"])));
+        assert_eq!(pictures.take(1).unwrap().0[0].version(), newest.version());
+        assert!(!pictures.offer(image(9, &["a"])));
+        assert!(pictures.replacements(&newest).is_empty());
+        assert_eq!(pictures.waiting[0][0].to, ["b"]);
+        let mut changed = image(1, &["a"]);
+        changed.origin.generation += 1;
+        assert!(pictures.offer(changed));
+    }
+
+    #[test]
+    fn the_last_still_can_retry_when_the_writer_releases_its_input() {
+        let mut pictures = Pictures::default();
+        let first = image(1, &["a"]);
+        let last = image(2, &["a", "b"]);
+        pictures.active = super::super::LARGEST - first.size();
+        assert!(pictures.offer(first));
+        assert!(!pictures.offer(last.clone()));
+        assert!(pictures.rates().is_empty());
+        assert_eq!(pictures.waiting[0][0].to, ["a"]);
+        assert!(
+            pictures
+                .deferred
+                .contains_key(&("source".into(), "frame".into()))
+        );
+        pictures.active = 0;
+        assert!(!pictures.offer(image(1, &["b"])));
+        assert!(pictures.offer(last));
+        assert!(pictures.deferred.is_empty());
+        assert_eq!(pictures.take(1).unwrap().0[0].to, ["a", "b"]);
+    }
 
     #[test]
     fn a_picture_waiting_for_a_receipt_only_keeps_its_addresses_and_costs() {

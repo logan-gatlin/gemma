@@ -1,5 +1,5 @@
 import { signal, input, node, number, output, string, typeOf, address, read, keep } from "@gemma/core";
-import { busy, filePicker, response, report, warn } from "@gemma/core/internal.ts";
+import { busy, exampleTime, filePicker, response, report, warn } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { page, width } from "./page.ts";
 import { decode, holdsKey, isAddress, shortAddress } from "./texts.ts";
@@ -22,7 +22,7 @@ export default node({
   async execute({ file, every }) {
     signal();
     if (!file) return null;
-    const web = isAddress(file), key = "Text from " + file, now = Date.now();
+    const web = isAddress(file), key = "Text from " + file, now = exampleTime() ?? Date.now();
     if (web) response(every ?? 600);
     let saved: Saved | null = null, trouble: string | null = null;
     try {

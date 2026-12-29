@@ -57,6 +57,7 @@ pub struct State {
     inputs: Inputs,
     early: Inputs,
     ahead: u64,
+    pub retry: BTreeSet<String>,
     pub renews: bool,
     woken: bool,
     wake: Option<Wake>,
@@ -71,6 +72,7 @@ pub struct Return {
 
 #[derive(Default)]
 struct Shared {
+    movies: super::video::Movies,
     busy: AtomicBool,
     moving: Mutex<()>,
     state: Mutex<State>,
@@ -191,6 +193,10 @@ impl State {
 }
 
 impl Ferry {
+    pub fn movies(&self) -> &super::video::Movies {
+        &self.0.movies
+    }
+
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -429,6 +435,7 @@ impl Ferry {
         state.own = local;
         state.install(owners);
         if state.homes.is_empty() && held.is_empty() && state.returning.is_none() {
+            self.0.movies.clear();
             self.0.busy.store(false, Ordering::Relaxed);
             (state.run, state.beat) = (0, None);
         }
@@ -526,11 +533,23 @@ impl Ferry {
         thin
     }
 
+    pub fn retry(&self, deferred: impl Iterator<Item = (String, String)>) {
+        let mut state = self.state();
+        for (owner, id) in deferred {
+            if state.own.contains(&owner) {
+                state.retry.insert(id);
+                state.nudge();
+            } else if let Some(port) = state.routes.get(&owner) {
+                port.retry(id);
+            }
+        }
+    }
+
     pub fn pass(&self, live: &mut LiveGraph) -> Result<(), Error> {
         if !self.busy() {
             return Ok(());
         }
-        let (renews, came, removed, thin) = {
+        let (renews, came, removed, thin, retry) = {
             let mut state = self.state();
             state.woken = false;
             let came = state.inputs.drain();
@@ -548,9 +567,13 @@ impl Ferry {
                 came,
                 std::mem::take(&mut state.withdrawn),
                 thin,
+                std::mem::take(&mut state.retry),
             )
         };
         live.thin(thin)?;
+        if !retry.is_empty() {
+            live.retry(&retry)?;
+        }
         if !removed.is_empty() {
             live.withdraw(&removed)?;
         }
@@ -823,6 +846,7 @@ impl Ferry {
             wake: state.wake.take(),
             ..State::default()
         };
+        self.0.movies.clear();
         self.0.busy.store(false, Ordering::Relaxed);
     }
 

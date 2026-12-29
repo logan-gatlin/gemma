@@ -14,6 +14,7 @@ mod stage;
 mod stamp;
 #[cfg(any(unix, windows))]
 pub mod system;
+pub mod video;
 #[cfg(any(unix, windows))]
 pub use publish::{Sequence, Taken, numbered, publish, publish_beside, publish_folder, put};
 pub use real::Real;

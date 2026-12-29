@@ -11,6 +11,7 @@ mod lend;
 mod pace;
 mod pair;
 mod pump;
+mod video;
 pub mod watch;
 mod wire;
 

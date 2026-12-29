@@ -1,5 +1,4 @@
 import { texture, type Picture, type Size, type Table, type Vector2 } from "@gemma/core";
-import { video } from "./blocks.ts";
 import { inverse, product, toXyz, type Corners } from "./matrices.ts";
 import { fromRecord, order } from "./pass.ts";
 import { pass } from "./shading.ts";
@@ -128,9 +127,7 @@ function factsOf(film: Exposed) {
 }
 
 export function develop(film: Exposed, picture: Picture) {
-  const image = pass(code, { size: sizeOf(film), stored: picture, ...factsOf(film) }).image;
-  if (!film.alpha && !curves[film.curve] && film.parts.length === 3 && film.parts.every(part => part.depth <= 8)) video.add(image);
-  return image;
+  return pass(code, { size: sizeOf(film), stored: picture, ...factsOf(film) }).image;
 }
 
 let warm = false;

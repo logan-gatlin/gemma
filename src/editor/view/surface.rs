@@ -428,7 +428,7 @@ impl<'a> Tree<'a> {
             el = el.on_scroll(cx.listener(move |editor, event: &ScrollEvent, _, cx| {
                 let delta = event.delta;
                 let lines = f32::from(delta.pixel_delta(px(1.)).y);
-                if lines == 0. || editor.authoring.editing() {
+                if lines == 0. || event.modifiers.modified() || editor.authoring.editing() {
                     return;
                 }
                 cx.stop_propagation();

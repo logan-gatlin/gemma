@@ -1,4 +1,4 @@
-import { any, array, input, node, number, output, typeOf } from "@gemma/core";
+import { any, array, input, node, number, output, typeOf, type Kind } from "@gemma/core";
 import { itemOf, equalValues } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { belt, middle, row, tall, width } from "./belt.ts";
@@ -27,7 +27,7 @@ export default node({
   outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ list, value }) => ({ index: find(list, value) }),
   display({ list, value }, { index }) {
-    const type = typeOf("list"), preview = !type && !typeOf("value"), kind = itemOf(type);
+    const type = typeOf<Kind>("list"), preview = !type && !typeOf("value"), kind = itemOf(type);
     const values = preview ? example : list ?? [], wanted = preview ? example[1] : value, place = preview ? 1 : index ?? null;
     const pitch = 6 + chipWidth(kind, wanted ?? values[0]);
     return plate(canvas(width, height, p => {

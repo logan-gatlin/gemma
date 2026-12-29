@@ -1,5 +1,5 @@
-import { any, array, boolean, color, gp, mesh, number, optional, string, struct, union, vector, type Kind } from "@gemma/core";
-import { itemOf, kindsOf, lengthOf, oneOf, equalValues, literal } from "@gemma/core/internal.ts";
+import { any, array, boolean, gp, number, optional, string, struct, union, vector, type Kind } from "@gemma/core";
+import { agreed, distinct, itemOf, kindsOf, lengthOf, meshOf, oneOf, literal } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 
 export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
@@ -32,22 +32,14 @@ export function cord(a: number, b: number, from: number, to: number) {
 }
 
 const plain = ({ literal }: Kind) => typeof literal === "string" ? string() : typeof literal === "number" ? number() : typeof literal === "boolean" ? boolean() : undefined;
-const piecesOf = (type: Kind) => kindsOf(type).map(kind => kind.name === "color" ? color() : plain(kind) ?? kind);
+const piecesOf = (type: Kind) => kindsOf(type).map(kind => plain(kind) ?? kind);
 const isEmpty = (type: Kind): boolean => type.literal === null || !!type.union?.some(isEmpty);
-
-function apart(kinds: readonly Kind[]) {
-  const found: Kind[] = [];
-  for (const kind of kinds) {
-    const both = found.map(known => alike(known, kind)), at = both.findIndex(Boolean);
-    found.splice(at < 0 ? found.length : at, 1, both[at] ?? kind);
-  }
-  return found;
-}
 
 function covering(types: readonly Kind[]): Kind | undefined {
   const [first, ...rest] = types;
-  if (rest.every(type => equalValues(type, first))) return first;
-  const own = types.map(type => apart(piecesOf(type))), all = apart(own.flat());
+  const same = rest.reduce<Kind | undefined>((known, type) => known && agreed(known, type), first);
+  if (same) return same;
+  const own = types.map(type => distinct(piecesOf(type), alike)), all = distinct(own.flat(), alike);
   if (all.some(({ type }) => type === "any")) return any();
   if (own.every(({ length }) => length < all.length)) return;
   return oneOf([...all, ...types.some(isEmpty) ? [literal(null)] : []]);
@@ -59,20 +51,26 @@ function field(types: readonly Kind[]) {
 }
 
 function alike(a: Kind, b: Kind): Kind | undefined {
-  if (equalValues(a, b)) return a;
+  const same = agreed(a, b);
+  if (same) return same;
   if (a.fields && b.fields && a.name === b.name) {
     const records = [a.fields, b.fields], names = Object.keys({ ...a.fields, ...b.fields });
     return struct(Object.fromEntries(names.map(name => [name, field(records.filter(fields => Object.hasOwn(fields, name)).map(fields => fields[name]))])), a.name);
   }
   if (a.mesh && b.mesh) {
     const other = b.mesh;
-    return mesh(Object.fromEntries(Object.entries(a.mesh).filter(([name, kind]) => equalValues(kind, other[name]))));
+    return meshOf(Object.fromEntries(Object.entries(a.mesh).flatMap(([name, kind]) => {
+      const column = Object.hasOwn(other, name) && agreed(kind, other[name]);
+      return column ? [[name, column]] : [];
+    })));
   }
   const both = union(a, b), lists = kindsOf(both), length = lengthOf(both), all = (type: string) => lists.every(list => list.type === type);
   if (!lists.every(({ items }) => items)) return;
   if (lists.every(list => list.type === "vector" || list.type === "color")) return length ? vector(length) : itemOf(array(both));
+  const columns = all("points") && a.items && b.items && agreed(a.items, b.items);
+  if (columns) return { ...a, items: columns, length };
   const items = covering([itemOf(a), itemOf(b)]);
-  return items && (all("points") && equalValues(a.items, b.items) ? { ...a, length } : array(items, length));
+  return items && array(items, length);
 }
 
 interface Found { readonly type: Kind; readonly at: number }

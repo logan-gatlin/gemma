@@ -1,4 +1,4 @@
-import { any, array, input, node, number, output, typeOf } from "@gemma/core";
+import { any, array, input, node, number, output, typeOf, type Kind } from "@gemma/core";
 import { atMost, clamp, itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chip, chipWidth, example } from "./lists.ts";
@@ -33,7 +33,7 @@ export default node({
     return { repeated };
   },
   display({ list, count }, { error }) {
-    const type = typeOf("list"), kind = itemOf(type), preview = !type && list === null;
+    const type = typeOf<Kind>("list"), kind = itemOf(type), preview = !type && list === null;
     const values = preview ? example : list, opacity = preview ? 0.48 : 1;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, error ? height : 2 * rows.list, "glass");

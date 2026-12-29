@@ -122,6 +122,30 @@ async fn tracing_a_previous_input_does_not_count_a_scheduling_read() {
 }
 
 #[tokio::test]
+async fn names_belong_to_the_node_even_when_object_has_them_too() {
+    let names = ["constructor", "toString", "__proto__", "valueOf"];
+    for i in 0..names.len() {
+        let name = names[i];
+        let body = r#"settings: { ["KEY"]: setting(number(), 11) },
+            inputs: { ["INPUT"]: input(number(), 2) },
+            outputs: { ["OUTPUT"]: number(), field: struct({ ["KEY"]: number() }) },
+            execute(given, last) {
+                if (performance.now() > 0) return { field: { ["KEY"]: last.MEMORY } };
+                if (last.MEMORY !== undefined || last.OUTPUT !== undefined) throw "inherited";
+                return { ["OUTPUT"]: given.KEY, ["MEMORY"]: given.INPUT };
+            }"#
+        .replace("KEY", name)
+        .replace("INPUT", names[(i + 1) % 4])
+        .replace("OUTPUT", names[(i + 2) % 4])
+        .replace("MEMORY", names[(i + 3) % 4]);
+        let mut lab = Lab::new(&[("one", &body)], json!({"n":{"kind":"one"}})).await;
+        lab.at(1);
+        assert_eq!(lab.value(&format!("n.{}", names[(i + 2) % 4])), 11);
+        assert_eq!(lab.value("n.field")[name], 2);
+    }
+}
+
+#[tokio::test]
 async fn what_comes_in_has_the_names_of_inputs_and_settings() {
     let kind = ("plain", "settings: { way: setting(string(), 'up') }, inputs: { a: number(), b: optional(number()), c: input(number(), 3), place: i => optional(number()) },
         outputs: { said: any() },

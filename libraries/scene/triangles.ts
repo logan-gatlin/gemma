@@ -1,5 +1,5 @@
-import { mesh, number, vector, type Kind, type Numbers } from "@gemma/core";
-import { atMost } from "@gemma/core/internal.ts";
+import { number, vector, type Kind, type Numbers } from "@gemma/core";
+import { atMost, meshOf } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { boundsOf, sealed } from "./surface.ts";
 
@@ -90,5 +90,5 @@ export function triangles(count: number, given: { readonly [name in string]?: Li
   }
   columns.normal = finish(normal ?? (smooth && given.position.index ? smoothed(sides, given.position.index, groups) : sides.slice()), sides);
   const attributes = Object.fromEntries(Object.keys(columns).map(name => [name, types[name] ?? vector(columns[name].length / count)]));
-  return fromRecord(mesh(attributes), { ...columns, box: boundsOf(position), closed: sealed(position) });
+  return fromRecord(meshOf(attributes), { ...columns, box: boundsOf(position), closed: sealed(position) });
 }

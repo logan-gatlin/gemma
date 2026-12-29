@@ -52,7 +52,7 @@ declare global {
     forDisplay(value: PictureSource): Picture;
     model(mesh: Mesh): Picture | undefined;
     about(picture: Picture): { readonly texture: { readonly format: gemma.Format } };
-    view(picture: PictureSource): Size & { readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
+    view(picture: PictureSource): Size & { readonly video?: boolean; readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
     glance(picture: Picture): gemma.Glance | null;
     pixelsAs<F extends gemma.Format>(given: gemma.Glance, format: F): gemma.Samples[F];
     shrink(size: Size & { readonly format: gemma.Format }, data: ArrayLike<number>, columns: number, rows: number): { readonly data: ArrayLike<number> };

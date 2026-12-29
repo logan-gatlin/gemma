@@ -2,12 +2,12 @@ import { number, points, vector, type Bounds, type Kind, type Points, type Table
 import { atMost, memo } from "@gemma/core/internal.ts";
 import { about, floats, fromRecord, isColumn, ranged, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
-import { isTable, most, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
+import { isTable, most, named, place, placesOf, rowsAt, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
 import { boxAround, rangeIn } from "./moved.ts";
 import { boundsOf, sixOf } from "./surface.ts";
 import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import type { Laid } from "./laid.ts";
+import { Recipe, type Laid } from "./laid.ts";
 
 export { floats };
 export type Dots = Points<Place>;
@@ -20,6 +20,7 @@ export const breadth = 5;
 
 function only(kept: Table<Kind>, places: Listed) {
   const { points: kinds, columns, length } = about(places);
+  if (radiiOf(kinds.splat)) kept = { ...kept, splat: kinds.splat };
   if (Object.keys(kinds).every(name => kept[name])) return places as Dots;
   return fromRecord(points(kept), { length, ...Object.fromEntries(Object.keys(kept).filter(name => columns[name]).map(name => [name, columns[name]])) }) as unknown as Dots;
 }
@@ -113,13 +114,69 @@ export function snugDots(elements: Places, thick: number) {
   return padded(snugOf(elements), thick * most / 2);
 }
 
+const radiiOf = (kind?: Kind) => kind?.type === "vector" && kind.length === 3 && kind.items?.type === "number";
+export const repeated = new WeakMap<Listed, Recipe<Listed>>();
+export const hasSplats = (elements: object) => isTable(elements) && (repeated.has(elements) || radiiOf(about(elements).points.splat));
+
+const separate = memo((table: Listed) => {
+  const radii = columnOf(table, "splat"), data = isColumn(radii) ? radii.read() : radii;
+  if (!data.includes(NaN)) return [table];
+  const plain: number[] = [], soft: number[] = [];
+  for (let i = 0; i < table.length; i++) (Number.isNaN(data[3 * i]) ? plain : soft).push(i);
+  const { length, columns: { splat, ...columns } } = about(rowsAt(table, plain));
+  const dots = fromRecord(points(place), { length, ...columns });
+  return soft.length ? [dots, rowsAt(table, soft)] : [dots];
+});
+
+export const divided = memo((table: Listed): readonly Listed[] => {
+  if (!hasSplats(table)) return [table];
+  const recipe = repeated.get(table), parts = separate(recipe?.base ?? table);
+  if (!recipe || parts.length === 1 && hasSplats(parts[0])) return recipe ? [table] : parts;
+  return parts.map(part => copiedTable(part, recipe));
+});
+
+function splatsOf(elements: Places) {
+  if (!isTable(elements) || !hasSplats(elements)) return;
+  const recipe = repeated.get(elements), base = recipe?.base ?? elements;
+  const radii = floats(columnOf(base, "splat")), rotation = columnIn(base, "rotation"), scale = columnIn(base, "scale");
+  return { radii, rotation: rotation && floats(rotation), scale: scale && floats(scale), spots: recipe?.laid.drawn.spots };
+}
+
+function splatBounds(positions: Data, radii: Data, scale: Data | null) {
+  const p = isColumn(positions) ? positions.read() : positions, r = isColumn(radii) ? radii.read() : radii, s = scale && (isColumn(scale) ? scale.read() : scale);
+  const box = three((): [number, number] => [Infinity, -Infinity]), scalar = s && s.length * 3 === r.length;
+  for (let i = 0; i < r.length; i += 3) {
+    let size = 0;
+    for (let k = i; k < i + 3; k++) {
+      const n = s ? s[scalar ? i / 3 : k] : 1;
+      size = max(size, abs(r[k] * (n === n ? n : 1)));
+    }
+    if (!(size >= 0)) size = breadth / 6;
+    for (let k = 0; k < 3; k++) {
+      const value = p[i + k];
+      if (value - 3 * size < box[k][0]) box[k][0] = value - 3 * size;
+      if (value + 3 * size > box[k][1]) box[k][1] = value + 3 * size;
+    }
+  }
+  return box;
+}
+
 export const dotsOf = memo((elements: Places) => {
-  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements), thickness = breadth * widest;
+  const recipe = isTable(elements) ? repeated.get(elements) : undefined;
+  const base = recipe?.base ?? elements, { position, sizes, paints, faint, clear, least, widest } = tableOf(base), thickness = breadth * widest;
+  const splats = splatsOf(elements);
+  const box = splats ? splatBounds(position, splats.radii, splats.scale) : thickness ? padded(tableOf(base).box, thickness / 2) : null;
   return {
-    count, thickness, faint, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
-    box: thickness ? padded(tableOf(elements).box, thickness / 2) : null,
+    count: elements.length, thickness: splats ? 0 : thickness, splats, faint, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
+    box: recipe ? recipe.laid.span(box) : box,
   };
 });
+
+export function copiedTable(table: Listed, recipe: Recipe<Listed>) {
+  const copies = copiedDots(table, recipe.laid, recipe.count);
+  if (copies.length && hasSplats(table)) repeated.set(copies, table === recipe.base ? recipe : new Recipe(table, recipe.each, recipe.count, () => recipe.laid, recipe.places, recipe.onCard));
+  return copies;
+}
 
 const looks = points({ position: vector(3), scale: number(), color: vector(4), opacity: number() }), nothing = { position: [], scale: [], color: [], opacity: [] };
 export function dressed(columns: Readonly<Record<keyof typeof nothing, object>> = nothing, count = 0): Dots {

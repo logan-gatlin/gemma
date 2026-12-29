@@ -1,3 +1,4 @@
+import type { Bounds } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { about, drawn, fromRecord, goOn, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -27,6 +28,7 @@ export function visibleLinks(lines: Lines) {
   return new Uint32Array(buffer, byteOffset, 2)[1];
 }
 
+export const lineBounds = new WeakMap<Lines["points"], () => Bounds | null>();
 export const linesOf = memo((lines: Lines) => {
   const { points, links, width } = lines;
   enough(links.length, "lines");
@@ -35,7 +37,10 @@ export const linesOf = memo((lines: Lines) => {
   return {
     count: links.length, thickness, line: [wide / 2, count, links.length], faint: faint || fades.faint, clear: clear || fades.clear, least: wide * least,
     columns: { position: null, normal: null, uv: null, face: rows, color: null }, args, wires: [position, sizes, paints, ...ends],
-    box: links.length && thickness ? padded(tableOf(points).box, thickness / 2) : null,
+    get box() {
+      const bounds = lineBounds.get(points);
+      return links.length && thickness ? padded(bounds ? bounds() : tableOf(points).box, thickness / 2) : null;
+    },
   };
 });
 

@@ -1941,6 +1941,55 @@ fn a_list_that_was_short_for_a_run_that_never_happened_has_all_its_rows_again() 
 }
 
 #[test]
+fn optional_fields_stay_absent_in_a_worker() {
+    let lab = Lab::new();
+    let source = r#"const row = struct({ ["__proto__"]: number(), constructor: optional(number()) });
+    export default {
+        settings: { one: setting(row, { ["__proto__"]: 3 }) },
+        outputs: { rows: array(row), checked: number() },
+        async execute({ one }, last) {
+            if (one.constructor !== undefined) throw "inherited";
+            if (!last.rows) return { rows: Array(64).fill(one) };
+            return { checked: last.rows.every(item => item.constructor === undefined) ? last.rows[0].__proto__ : -1 };
+        }
+    }"#;
+    let mut live = lab.live(
+        &[("sample", source)],
+        json!({"nodes":{"n":{"kind":"sample"}}}),
+    );
+    live.step();
+    assert_eq!(live.read("n")["rows"][0]["__proto__"], 3);
+    live.update(json!({"nodes":{"n":{"kind":"sample","settings":{"one":{"__proto__":4}}}}}));
+    live.step();
+    assert_eq!(live.read("n")["checked"], 3);
+}
+
+#[test]
+fn an_async_generator_keeps_its_node_instance() {
+    let lab = Lab::new();
+    let source = r#"import { node } from "@gemma/core/internal.ts";
+    class Sample {
+        #size = 7;
+        get inputs() { return { n: input(number(), this.#size) }; }
+        outputs() { return { result: number({ min: this.#size }) }; }
+        async *execute({ n }) {
+            await Promise.resolve();
+            yield { result: n + this.#size };
+            return { result: this.#size };
+        }
+    }
+    export default node(new Sample())"#;
+    let mut live = lab.live(
+        &[("sample", source)],
+        json!({"nodes":{"n":{"kind":"sample"}}}),
+    );
+    live.step();
+    assert_eq!(live.read("n"), json!({"result":14}));
+    live.step();
+    assert_eq!(live.read("n"), json!({"result":7}));
+}
+
+#[test]
 fn a_yield_answers_this_tick_and_return_ends_a_turn() {
     let lab = Lab::new();
     let job =

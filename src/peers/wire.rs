@@ -1,4 +1,9 @@
-use super::{direct::Peer, key::Key, pace::Flow, pair::Secret};
+use super::{
+    direct::Peer,
+    key::Key,
+    pace::{Flow, Receipt},
+    pair::Secret,
+};
 use quinn::SendStream;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -172,6 +177,7 @@ pub enum Word {
     Beat(Beat),
     Play(Play),
     Report(Report),
+    Retry(BTreeSet<String>),
     Quality(BTreeMap<String, BTreeMap<String, u8>>),
     Recall(u64),
     Snapshot(u64, Option<Memories>),
@@ -338,7 +344,12 @@ pub async fn read<T: DeserializeOwned>(
 }
 
 pub async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Option<Vec<u8>> {
-    let mut data = Vec::with_capacity(length.min(TOGETHER));
+    if length <= 16 * TOGETHER {
+        let mut data = vec![0; length];
+        stream.read_exact(&mut data).await.ok()?;
+        return Some(data);
+    }
+    let mut data = Vec::with_capacity(TOGETHER);
     while data.len() < length {
         let start = data.len();
         data.resize((start + TOGETHER).min(length), 0);
@@ -355,7 +366,7 @@ async fn write(stream: &mut SendStream, bytes: &[u8], flow: Option<&Flow>) -> Op
     }
 }
 
-async fn pack(raw: &Arc<Vec<u8>>, level: i32) -> Arc<Vec<u8>> {
+pub async fn pack(raw: &Arc<Vec<u8>>, level: i32) -> Arc<Vec<u8>> {
     if raw.len() < TOGETHER {
         return raw.clone();
     }
@@ -371,16 +382,25 @@ async fn pack(raw: &Arc<Vec<u8>>, level: i32) -> Arc<Vec<u8>> {
     .await
 }
 
+pub struct Picture<'a> {
+    pub flow: &'a Flow,
+    pub packed: &'a [u8],
+    pub video: bool,
+    pub outdated: &'a (dyn Fn() -> bool + Sync),
+}
+
+const VIDEO: u32 = 1 << 31;
+const CHUNKS: u32 = 1 << 30;
+
 pub async fn send(
     stream: &mut SendStream,
     run: u64,
     when: Option<i64>,
     items: &[Item],
-    picture: Option<(&Flow, i32)>,
-) -> Option<(usize, Duration)> {
-    let flow = picture.map(|(flow, _)| flow);
+    picture: Option<Picture<'_>>,
+) -> Option<usize> {
+    let flow = picture.as_ref().map(|p| p.flow);
     let mut bytes = 0;
-    let mut packing = Duration::ZERO;
     let bill = Bill {
         run,
         when,
@@ -404,14 +424,33 @@ pub async fn send(
     let mut data = [&length.to_le_bytes()[..], &head].concat();
     for item in items {
         if item.picture {
-            let start = Instant::now();
-            let packed = pack(&item.data, picture?.1).await;
-            packing = start.elapsed();
-            bytes += packed.len();
-            data.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+            let picture = picture.as_ref()?;
+            let packed = picture.packed;
+            let chunks = !picture.video && packed.len() > TOGETHER;
+            let kind = if picture.video {
+                VIDEO
+            } else if chunks {
+                CHUNKS
+            } else {
+                0
+            };
+            let n = packed.len() as u32 | kind;
+            data.extend_from_slice(&n.to_le_bytes());
             write(stream, &data, flow).await?;
             data.clear();
-            write(stream, &packed, flow).await?;
+            if chunks {
+                for chunk in packed.chunks(TOGETHER) {
+                    if (picture.outdated)() {
+                        write(stream, &[0], flow).await?;
+                        return Some(0);
+                    }
+                    write(stream, &[1], flow).await?;
+                    write(stream, chunk, flow).await?;
+                }
+            } else {
+                write(stream, packed, flow).await?;
+            }
+            bytes += packed.len();
             continue;
         }
         if flow.is_none() {
@@ -428,10 +467,14 @@ pub async fn send(
         }
     }
     write(stream, &data, flow).await?;
-    Some((bytes, packing))
+    Some(bytes)
 }
 
-pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<(Bill, Vec<Item>)> {
+pub async fn receive(
+    stream: &mut (impl AsyncRead + Unpin),
+    kind: u8,
+    readers: &super::video::Readers,
+) -> Option<(Bill, Vec<Item>, Receipt)> {
     let (heard, picture) = (kind == SOUNDS, kind == PICTURES);
     let mut bill: Bill = read(stream, HEADER).await?;
     if bill.run == 0 || bill.items.is_empty() || bill.items.len() > COUNT {
@@ -475,13 +518,19 @@ pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<
             left = left.checked_sub(*length)?;
         }
     }
+    let mut status = Receipt::Delivered;
     let mut items = Vec::with_capacity(bill.items.len());
     for (id, to, length, origin) in std::mem::take(&mut bill.items) {
         let picture = picture && items.is_empty();
+        let mut video = false;
+        let mut chunks = false;
         let sent = if picture {
             let mut size = [0; 4];
             stream.read_exact(&mut size).await.ok()?;
-            let size = u32::from_le_bytes(size) as usize;
+            let size = u32::from_le_bytes(size);
+            video = size & VIDEO != 0;
+            chunks = size & CHUNKS != 0;
+            let size = (size & !(VIDEO | CHUNKS)) as usize;
             if size == 0 || size > length {
                 return None;
             }
@@ -489,8 +538,41 @@ pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<
         } else {
             length
         };
-        let mut data = take(stream, sent).await?;
-        if sent < length {
+        let mut data = if chunks {
+            let mut data = Vec::new();
+            while data.len() < sent {
+                let mut next = [0];
+                stream.read_exact(&mut next).await.ok()?;
+                match next[0] {
+                    0 => return Some((bill, vec![], Receipt::Delivered)),
+                    1 => (),
+                    _ => return None,
+                }
+                let n = (sent - data.len()).min(TOGETHER);
+                let mut part = vec![0; n];
+                stream.read_exact(&mut part).await.ok()?;
+                data.extend_from_slice(&part);
+            }
+            data
+        } else {
+            take(stream, sent).await?
+        };
+        if video {
+            match readers
+                .picture(&id, origin.generation, origin.order, data, length)
+                .await
+            {
+                Ok(Some(raw)) => data = raw,
+                missing => {
+                    status = if missing.is_err() {
+                        Receipt::Exact
+                    } else {
+                        Receipt::Key
+                    };
+                    data = Vec::new();
+                }
+            }
+        } else if sent < length {
             data = smol::unblock(move || zstd::bulk::decompress(&data, length))
                 .await
                 .ok()?;
@@ -507,7 +589,8 @@ pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<
             data: Arc::new(data),
         });
     }
-    Some((bill, items))
+    items.retain(|item| !item.data.is_empty());
+    Some((bill, items, status))
 }
 
 #[cfg(test)]
@@ -562,9 +645,9 @@ mod tests {
                 frame(json!({"run":1,"when":1,"items":[[r#"["n","image"]"#,[""],size,origin]]}));
             bytes.extend((packed.len() as u32).to_le_bytes());
             bytes.extend(&packed);
-            let result = block_on(receive(&mut &bytes[..], PICTURES));
+            let result = block_on(receive(&mut &bytes[..], PICTURES, &Default::default()));
             if size == raw.len() {
-                let (_, items) = result.unwrap();
+                let (_, items, _) = result.unwrap();
                 assert!(items[0].picture);
                 assert_eq!(*items[0].data, raw);
             } else {
@@ -590,7 +673,7 @@ mod tests {
         ] {
             let mut bytes = frame(json!({"run":1,"when":1,"items":[[id,[""],1,stamp],tail]}));
             bytes.extend([1, 2]);
-            assert!(block_on(receive(&mut &bytes[..], VALUES)).is_none());
+            assert!(block_on(receive(&mut &bytes[..], VALUES, &Default::default())).is_none());
         }
     }
 }

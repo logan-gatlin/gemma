@@ -76,6 +76,13 @@ impl Controller for Pace {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Receipt {
+    Delivered,
+    Key,
+    Exact,
+}
+
 pub struct Receipts {
     stream: smol::lock::Mutex<SendStream>,
     read: AtomicU64,
@@ -106,8 +113,8 @@ impl Receipts {
         .into_async_read()
     }
 
-    pub async fn finish(&self, index: u64) -> Result<(), ()> {
-        self.report(0, Some(index)).await
+    pub async fn finish(&self, index: u64, status: Receipt) -> Result<(), ()> {
+        self.report(0, Some(index | ((status as u64) << 62))).await
     }
 
     async fn report(&self, bytes: usize, done: Option<u64>) -> Result<(), ()> {
@@ -132,7 +139,7 @@ pub struct Flow {
 }
 
 struct Budget {
-    done: BTreeMap<u64, Sender<()>>,
+    done: BTreeMap<u64, Sender<Receipt>>,
     sent: u64,
     read: u64,
     sampled: u64,
@@ -224,7 +231,11 @@ impl Flow {
         }
     }
 
-    pub fn track(&self, stream: &SendStream) -> Receiver<()> {
+    pub fn bits(&self) -> u32 {
+        (self.budget.lock().unwrap().rate * 6.4) as u32
+    }
+
+    pub fn track(&self, stream: &SendStream) -> Receiver<Receipt> {
         let (tx, rx) = bounded(1);
         self.budget
             .lock()
@@ -249,9 +260,14 @@ impl Flow {
             if let Some(id) = index.checked_sub(1) {
                 budget
                     .done
-                    .remove(&id)
+                    .remove(&(id & ((1 << 62) - 1)))
                     .ok_or(())?
-                    .try_send(())
+                    .try_send(match id >> 62 {
+                        0 => Receipt::Delivered,
+                        1 => Receipt::Key,
+                        2 => Receipt::Exact,
+                        _ => return Err(()),
+                    })
                     .map_err(|_| ())?;
             }
         }

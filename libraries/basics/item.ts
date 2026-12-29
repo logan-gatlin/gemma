@@ -24,7 +24,7 @@ export default node({
   outputs: () => ({ item: output(itemOf(typeOf("list")), "The item at that index.") }),
   execute: ({ list, index }) => ({ item: at(list, index) }),
   display({ list, index }, { item }) {
-    const type = typeOf("list"), kind = itemOf(type), preview = !type, values = preview ? example : list ?? [], count = values.length;
+    const type = typeOf<Kind>("list"), kind = itemOf(type), preview = !type, values = preview ? example : list ?? [], count = values.length;
     const place = index === null ? null : Math.max(-1, Math.min(count, Math.floor(index))), result = preview ? at(values, index) : item;
     const indices = all()[0].index, taken = new Set(Array.isArray(indices) ? indices.filter(Number.isFinite).map(Math.floor) : [place]);
     const pitch = chipWidth(kind, values[0]) + 6, driven = typeOf("index");

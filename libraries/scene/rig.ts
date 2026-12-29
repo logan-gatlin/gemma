@@ -1,5 +1,5 @@
-import { dense, array, mesh, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { atMost, keysOf, memo, type Rows } from "@gemma/core/internal.ts";
+import { dense, array, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { atMost, keysOf, memo, meshOf, type Rows } from "@gemma/core/internal.ts";
 import { about, awaited, computeColumns, fromRecord, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { floats } from "./dots.ts";
@@ -221,7 +221,7 @@ function swollen(box: Bounds, { points, targets }: Bodied, weights: Numbers): Bo
 const boneBox = (reach: typeof touched, rig: Skinned, weights: Numbers, matrices: Float64Array) =>
   around([...reach(rig.skin)(rig.points)].map(([joint, box]) => spanOf(swollen(box, rig, weights), rowOf(placementOf(matrices, joint)))));
 
-export function posed({ geometry, rig }: Rigged, { placement, weights, bones: bend }: Pose): { readonly geometry: Mesh; readonly placement?: Transform<3> } {
+export function posed<M extends Mesh>({ geometry, rig }: Rigged & { geometry: M }, { placement, weights, bones: bend }: Pose): { readonly geometry: M; readonly placement?: Transform<3> } {
   const { node, points, skin, bones, targets } = rig;
   if (!points) return { geometry, placement: placement(node) };
   if (bones) atMost(bones.length, mostBones, "bones");
@@ -240,7 +240,7 @@ export async function stood(still: Rigged, pose: Pose) {
   const { mesh: kinds, faces, closed } = about(geometry), names = Object.keys(kinds);
   await Promise.all(names.map(name => awaited(columnOf(geometry, name))));
   const columns = Object.fromEntries(names.map(name => [name, numbersOf(geometry, name)]));
-  return { geometry: fromRecord(mesh(kinds), { ...columns, faces, box: boundsOf(columns.position), closed }), ...rest };
+  return { geometry: fromRecord(meshOf(kinds), { ...columns, faces, box: boundsOf(columns.position), closed }), ...rest };
 }
 
 const steps = 24;

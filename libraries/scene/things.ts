@@ -3,7 +3,7 @@ import { clamp, light, memo, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { longestOf, simplified, type Level } from "./coarse.ts";
 import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
-import { dotsOf } from "./dots.ts";
+import { divided, dotsOf } from "./dots.ts";
 import { fineOf, reliefOf, tiledReliefOf } from "./bumps.ts";
 import { linesOf } from "./lines.ts";
 import { guessOf, isClosed, isFaint, surfaceOf, type Surfaced } from "./surface.ts";
@@ -16,7 +16,7 @@ import type { View } from "./view.ts";
 
 interface Body {
   readonly vertex: string; readonly count: number; readonly width: number; readonly copies: number; readonly columns: Readonly<Record<keyof Surfaced["columns"], Data | null>>;
-  readonly spots?: Data; readonly laid?: Laid; readonly levels?: readonly Level[]; readonly soup?: Surfaced; readonly guessed?: boolean;
+  readonly splats?: ReturnType<typeof dotsOf>["splats"]; readonly spots?: Data; readonly laid?: Laid; readonly levels?: readonly Level[]; readonly soup?: Surfaced; readonly guessed?: boolean;
   readonly each?: boolean; readonly wires?: readonly (Data | null)[]; readonly args?: Data; readonly line?: Numbers; readonly least?: number;
   readonly whole: Bounds | null; readonly box: Bounds | null; readonly faint: boolean; readonly clear: boolean;
 }
@@ -28,7 +28,8 @@ export interface Part extends Body {
 export type Objects = readonly (Solid | null)[];
 export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
-const clay = materials.from({ tint: rgba(0.84, 0.84, 0.82) }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
+const clay = materials.from({ tint: rgba(0.84, 0.84, 0.82) }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30;
+export const row = 32;
 export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
 
 export const lit = (n: number) => light.linear(max(0, n));
@@ -127,9 +128,11 @@ export function arrange(objects: Objects, last: Objects | null | undefined, usua
   objects.forEach((item, index) => {
     if (!item) return;
     const { geometry, material } = placedOf(item), old = last?.[index];
-    if (isThere(geometry)) groupOf(groups, geometry, old ? geometryOf(old) : null, material, usual, called, index)?.items.push(index);
+    if (!isThere(geometry)) return;
+    const shapes = isMesh(geometry) || "links" in geometry ? [geometry] : divided(geometry);
+    for (const shape of shapes) groupOf(groups, shape, old ? geometryOf(old) : null, material, usual, called, index)?.items.push(index);
   });
-  const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length))), rooms: number[] = [];
+  const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, parts.reduce((n, part) => n + part.items.length, 0)))), rooms: number[] = [];
   const middle = [0, 0, 0], reach = [0, 0, 0], away = forward.map(abs);
   let count = 0;
   for (const part of parts) {
@@ -152,5 +155,7 @@ export function arrange(objects: Objects, last: Objects | null | undefined, usua
     }
     part.instances = (count - part.first) * part.copies;
   }
-  return { parts: parts.filter(part => part.instances), things, rooms, low, high, span, guessed: parts.some(part => part.guessed) };
+  const clouds = parts.flatMap(({ instances, first, splats, columns: { position, color } }) =>
+    splats && instances && position ? [{ ...splats, first, count: instances, position, color }] : []);
+  return { parts: parts.filter(part => part.instances && !part.splats), clouds, things, rooms, low, high, span, guessed: parts.some(part => part.guessed) };
 }

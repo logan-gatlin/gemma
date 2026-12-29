@@ -2,7 +2,7 @@ export { measure, readings, type Pass } from "./r128.ts";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Press, Pull, Sets, Shade } from "./face.ts";
-import type { Answer, Arriving, Color, Definition, Filled, Inputs, Kind, Literal, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { Answer, Arriving, Color, Definition, Filled, Inputs, Kind, Literal, Mesh, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -173,6 +173,9 @@ export interface MidiClock {
   readonly events?: readonly { kind: "Start" | "Stop" | "Continue" | "Jump" | "Beat"; at: number; beats: number; pulse: boolean }[];
 }
 
+export type RecordFields = readonly (readonly [name: string, width: number])[];
+export interface RecordSample { readonly start: number; readonly fields: RecordFields; readonly rows: readonly unknown[] }
+
 interface Tools {
   patiently<T>(work: () => T): T;
   reconnected(name: string): boolean;
@@ -191,6 +194,13 @@ interface Tools {
   midiClock(device: string): MidiClock | null;
   series(input: string): Float64Array | number | undefined;
   indexed(input: string): Indexed | null;
+  recordPage(input: string): {
+    readonly length: number;
+    readonly fields: RecordFields;
+    field(name: string, component?: number): unknown;
+    items(name?: string, at?: number): readonly unknown[];
+    read(start: number, count: number, fields: RecordFields): RecordSample | null;
+  } | null;
   indices(rows: Uint32Array): readonly number[];
   mask(input: string): readonly (boolean | undefined)[] | null;
   diagram(value: object): void;
@@ -209,6 +219,7 @@ interface Tools {
   vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
   connection(address: string): number;
   elapsed(): number;
+  exampleTime(): number | undefined;
   timeline(numerator: number, denominator: number, stop: number): number;
   deliver(batch: string, rows: readonly Table<unknown>[]): void;
   period(): number;
@@ -247,6 +258,7 @@ export const sendClock = tool("sendClock");
 export const midiClock = tool("midiClock");
 export const series = tool("series");
 export const indexed = tool("indexed");
+export const recordPage = tool("recordPage");
 export const indices = tool("indices");
 export const mask = tool("mask");
 export const diagram = tool("diagram");
@@ -264,6 +276,7 @@ export const openFilm = tool("openFilm");
 export const vectorFile = tool("vectorFile");
 export const connection = tool("connection");
 export const elapsed = tool("elapsed");
+export const exampleTime = tool("exampleTime");
 export const timeline = tool("timeline");
 export const deliver = tool("deliver");
 export const period = tool("period");
@@ -295,10 +308,61 @@ export const watchFile = tool("watchFile");
 type Items<T> = T extends readonly (infer I)[] ? I : T extends Points<infer I> ? I : unknown;
 export const kindsOf = (type?: Kind): readonly Kind[] => !type || type.literal === null ? [] : type.union?.flatMap(kindsOf) ?? [type];
 export const oneOf = <T>(kinds: readonly Kind<T>[]) => kinds.length > 1 ? { type: "union", union: kinds } as unknown as Kind<T> : kinds[0];
+export function meshOf<C extends Table<Kind>>(columns: C) {
+  return { type: "mesh", mesh: columns } as unknown as Kind<Mesh<C>>;
+}
+const annotations = ["min", "max", "step", "unit", "span", "names", "rows", "language", "hint", "help", "address", "save"] as const;
+export function agreed(a: Kind, b: Kind): Kind | undefined {
+  if (a === b) return a;
+  if (a.type !== b.type && !(a.union && b.union) || a.length !== b.length || a.name !== b.name || a.literal !== b.literal) return;
+  const result = { ...a };
+  for (const key of annotations) if (a[key] !== b[key] && (!Array.isArray(a[key]) || JSON.stringify(a[key]) !== JSON.stringify(b[key]))) delete result[key];
+  if (result.type === "address" && result.address === undefined) return { type: "string" } as Kind;
+  for (const key of ["items", "optional"] as const) {
+    const left = a[key], right = b[key];
+    if (!left && !right) continue;
+    if (!left || !right || !(result[key] = agreed(left, right))) return;
+  }
+  for (const key of ["fields", "mesh"] as const) {
+    const left = a[key], right = b[key];
+    if (!left && !right) continue;
+    if (!left || !right || Object.keys(left).length !== Object.keys(right).length) return;
+    const fields = { ...left };
+    for (const name of Object.keys(left)) {
+      const type = Object.hasOwn(right, name) && agreed(left[name], right[name]);
+      if (!type) return;
+      fields[name] = type;
+    }
+    result[key] = fields;
+  }
+  if (a.union && b.union) {
+    const other = b.union;
+    if (a.union.length !== other.length) return;
+    const union = a.union.map((kind, i) => agreed(kind, other[i]));
+    if (!union.every(kind => kind !== undefined)) return;
+    result.union = union;
+    if (a.type !== b.type) result.type = "union";
+  }
+  return result;
+}
+export function distinct(kinds: readonly Kind[], combine = agreed) {
+  const result: Kind[] = [];
+  next: for (const kind of kinds) {
+    for (const [i, known] of result.entries()) {
+      const both = combine(known, kind);
+      if (both) {
+        result[i] = both;
+        continue next;
+      }
+    }
+    result.push(kind);
+  }
+  return result;
+}
 export const isList = (type?: Kind) => kindsOf(type).some(({ type }) => type === "array" || type === "points");
 export function itemOf<T>(type?: Kind<T>) {
-  const items = kindsOf(type).flatMap(({ items }) => kindsOf(items)), apart = new Map(items.map(item => [JSON.stringify(item), item]));
-  return (items.length && !items.some(({ type }) => type === "any") ? oneOf([...apart.values()]) : { type: "any" }) as Kind<Items<T>>;
+  const items = kindsOf(type).flatMap(({ items }) => kindsOf(items));
+  return (items.length && !items.some(({ type }) => type === "any") ? oneOf(distinct(items)) : { type: "any" }) as Kind<Items<T>>;
 }
 export function lengthOf(type?: Kind) {
   const [length, ...others] = new Set(kindsOf(type).map(({ length }) => length));
@@ -483,8 +547,8 @@ interface Inner<Given, Out> {
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->({ plays, saves, ahead, instead, starts, downloads, whole, ...definition }: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
-  return { ...definition, [Symbol.for("gemma.inner")]: { plays, saves, ahead, instead, starts, downloads, whole } };
+>(definition: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
+  return Object.defineProperty(definition, Symbol.for("gemma.inner"), { value: definition, enumerable: true });
 }
 
 export function literal<const T extends Literal>(value: T) {

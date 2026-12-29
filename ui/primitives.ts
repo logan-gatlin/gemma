@@ -544,7 +544,7 @@ function shrink(image: Picture, columns: number, rows: number) {
     const { data } = engine.shrink({ ...seen, format: kind }, engine.pixelsAs(seen, kind), columns, rows);
     pixels = engine.print(kind === "rgba8" ? data : tinted(data, kind === "rg32f" ? 2 : 1));
   }
-  const small = { columns, rows, pixels };
+  const small = { columns, rows, pixels, ...view.video && { video: true } };
   shrunk.set(image, { wanted, small });
   return small;
 }

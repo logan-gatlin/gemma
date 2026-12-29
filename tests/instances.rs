@@ -415,6 +415,43 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 }
 
 #[tokio::test]
+async fn edges_weld_seams_and_keep_borders_when_folds_are_filtered() {
+    probe(
+        "edges",
+        r#"
+        const check = (mesh, angle, count, corners) => {
+            const { points, links } = used.edgesOf(mesh, angle, 2);
+            const { from, to, opacity } = links, pairs = new Set(), ids = new Set();
+            for (let i = 0; i < links.length; i++) if (opacity[i]) {
+                const a = from[i], b = to[i];
+                const key = [row(points.position, a), row(points.position, b)].sort().join("/");
+                expect(a !== b && !pairs.has(key), key);
+                pairs.add(key);
+                ids.add(a);
+                ids.add(b);
+            }
+            expect(pairs.size === count && ids.size === corners, pairs.size, ids.size, angle);
+        };
+        const box = solid();
+        check(box, 0.1, 12, 8);
+        check(box, 0, 18, 8);
+        check(box, 90, 0, 0);
+        check(solid({ shape: "Plane" }), 180, 4, 4);
+        const folded = fromRecord(types.mesh({ position: types.vector(3) }), {
+            position: [0,0,0, 1,0,0, 0,1,0, 1,0,0, 0,-0,0, 0,-1,1],
+        });
+        check(folded, 44, 5, 4);
+        check(folded, 46, 4, 4);
+        const triangles = position => fromRecord(types.mesh({ position: types.vector(3) }), { position });
+        check(triangles([0,0,0, 1,0,0, 2,0,0]), 0, 0, 0);
+        check(triangles([0,0,0, 1,0,0, 0,1,0, 1,0,0, 0,0,0, 0,-1,0.002]), 0.1, 5, 4);
+        check(triangles([0,0,0, 1e-6,0,0, 0,1,0]), 0.1, 3, 3);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn near_points_are_joined_once_and_only_within_the_distance() {
     probe("connect", r#"
         const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;

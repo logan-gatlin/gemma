@@ -23,9 +23,11 @@ export function openPly(bytes: Uint8Array) {
   if (mark < 0 || !from || text(bytes.subarray(0, 3)) !== "ply") throw damaged;
   const elements: { readonly name: string; readonly count: number; readonly fields: Field[] }[] = [];
   let format: string | undefined;
+  const comments: string[] = [];
   for (const line of text(bytes.subarray(0, mark)).split(/\r?\n/)) {
     const [word, a, b, c, d] = line.trim().split(/\s+/);
     if (word === "format") format = a;
+    if (word === "comment") comments.push(line);
     if (word === "element") elements.push({ name: a, count: Number(b), fields: [] });
     if (word !== "property") continue;
     const list = a === "list", kind = kinds[list ? c : a], own = elements.at(-1);
@@ -33,5 +35,6 @@ export function openPly(bytes: Uint8Array) {
     own.fields.push(list ? { name: d, size: kinds[b], kind } : { name: b, kind });
   }
   if (!elements.every(({ count }) => Number.isSafeInteger(count) && count >= 0)) throw damaged;
-  return { elements: elements as readonly Element[], from, written: format === "ascii", little: format === "binary_little_endian" };
+  if (!format || !["ascii", "binary_little_endian", "binary_big_endian"].includes(format)) throw "Use an ASCII or binary PLY file";
+  return { comments, elements: elements as readonly Element[], from, written: format === "ascii", little: format === "binary_little_endian" };
 }

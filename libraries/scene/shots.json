@@ -1,4 +1,19 @@
 {
+  "edges": {
+    "box": {
+      "inputs": { "mesh": "box.mesh" },
+      "nodes": { "box": { "kind": "mesh", "settings": { "divisions": 1 } } }
+    },
+    "triangles": {
+      "settings": { "angle": 0 },
+      "inputs": { "mesh": "box.mesh" },
+      "nodes": { "box": { "kind": "mesh", "settings": { "divisions": 1 } } }
+    },
+    "ball": {
+      "inputs": { "mesh": "ball.mesh" },
+      "nodes": { "ball": { "kind": "mesh", "settings": { "shape": "Sphere", "divisions": 6 } } }
+    }
+  },
   "transform": {
     "turned": { "settings": { "position": [200, 150], "rotation": 30, "scale": [1.5, 1] } },
     "pivoted": { "settings": { "position": [-200, -100], "rotation": 120, "pivot": [100, 100] } },
@@ -4608,6 +4623,7 @@
     "moving": { "settings": { "file": "tests/models/figure.glb" }, "after": 1.5 }
   },
   "point-cloud": {
+    "room": { "settings": { "file": "libraries/scene/variants/render/Sunlit Room/files/room.splat" } },
     "garden": { "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply" } },
     "turned": { "settings": { "file": "libraries/scene/variants/render/Flight Through a Scan/files/garden.ply", "view": [-40, 60] } },
     "missing": { "settings": { "file": "tests/models/gone.las" }, "error": "There is no such file" },

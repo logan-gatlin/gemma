@@ -1,4 +1,4 @@
-import { dense, array, boolean, input, node, number, optional, output, string, struct, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { dense, array, boolean, input, node, number, optional, output, string, struct, type Bounds, type Kind, type ValueOf, setting, typeOf } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
 import { preview } from "./copies-screen.ts";
@@ -6,7 +6,7 @@ import { reachOf } from "./copies.ts";
 import { viewSetting } from "./orbit.ts";
 import { portrait, width } from "./portrait.ts";
 import { pose, posed, rigShape, type Pose, type Rig } from "./rig.ts";
-import { objectShape, type Thing } from "./shapes.ts";
+import { type geometry, objectShape, type Thing } from "./shapes.ts";
 import { around } from "./surface.ts";
 
 type Actor = Thing & { readonly rig?: Rig };
@@ -30,7 +30,7 @@ function played(objects: Actors, name: string | undefined, at: number, loop: boo
     if (!rig || index < 0) return rest;
     let own = poses.get(rig.tracks);
     if (!own) poses.set(rig.tracks, own = pose(rig, index, wrapped(at, rig.animations[index]!.seconds, loop) ?? 0));
-    return { ...rest, ...posed({ geometry: rest.geometry as Mesh, rig }, own) };
+    return { ...rest, ...posed({ geometry: rest.geometry as ValueOf<typeof geometry>, rig }, own) };
   });
 }
 

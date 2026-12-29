@@ -5,7 +5,7 @@ import { cameras, lensFault, project, viewOf, type Camera } from "./view.ts";
 
 export interface Match { readonly point: Vector3; readonly pixel: Vector2 }
 interface Pose { readonly axes: Rows; readonly offset: Vector3; readonly focal: number; readonly center: Vector2 }
-interface Fit { readonly camera: Camera | null; readonly fault: string | null; readonly excluded?: number }
+type Fit = { readonly camera: Camera | null; readonly fault: string | null; readonly excluded?: number }
 const { abs, hypot, max, min } = Math, { cross, dot, minus, plus, times, unit } = vectors;
 
 function factor(rows: number[][], damping = 0) {

@@ -361,7 +361,7 @@ export default (given: Given) => {
   function compile(order: readonly string[], entries: readonly Entry[], rate: FrameRate) {
     const hz = rate[0] / rate[1];
     radio.reset();
-    graph.compiled = Object.assign(new Simulation(buildPlan(order, entries), hz, undefined, rate), { began: clocks.date() });
+    graph.compiled = new Simulation(buildPlan(order, entries), hz, undefined, rate);
     saved = undefined;
     const saves = graph.compiled.steps.some(step => step.def.saves);
     warned.length = 0;
@@ -507,9 +507,12 @@ export default (given: Given) => {
 
   function standalone(kind: string, config: Config, given: Results, draft?: Draft, clock = clocks.fixed(0, defaultHz)) {
     const def = known(kind), cables = Object.keys(given);
-    const typesOf = (wants: Table<Kind>) => freezeTree(Object.fromEntries(cables.filter(name => Object.hasOwn(wants, name)).map(name => [name, arrived(wants[name], given[name])])));
+    const typesOf = ({ wants, slots }: ReturnType<typeof declared>) => freezeTree(Object.fromEntries(cables.filter(name => Object.hasOwn(wants, name)).map(name => {
+      const type = arrived(wants[name], given[name]);
+      return [name, type === wants[name] ? slots[name].written ?? type : type];
+    })));
     let now = declared(def, config, cables);
-    for (let turn = 0; turn < 2; turn++) now = declared(def, config, cables, typesOf(now.wants));
+    for (let turn = 0; turn < 2; turn++) now = declared(def, config, cables, typesOf(now));
     const { values: settings, slots, order, unused, locals, wants, facts: { types, def: { names } } } = now, connected = Object.freeze(cables.filter(name => Object.hasOwn(types, name)));
     const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? supplied(slots[name].kind, given[name], name) : locals[name] ?? (slots[name].free ? undefined : null)]));
     const instance = { ...def, names, connected }, facts = { types, def: instance }, { outputs } = resolveOutputs(def, settings, types, names);
@@ -792,7 +795,7 @@ export default (given: Given) => {
     if (graph.live.state.edited) progress.look = 0;
     for (const reels of [film, eyes, sound]) reels.flush(ranAt(graph.live));
     addresses.flush(ranAt(graph.live));
-    const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.began === undefined ? savers.busy() : 0);
+    const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.portrait ? 0 : savers.busy());
     keep();
     if (learned) graph.live.state.changed = undefined;
     if (readWarnings() || learned || announced) progress.io_changed = true;
@@ -1066,6 +1069,7 @@ export default (given: Given) => {
       },
       networks: addresses.networks,
       midiClock: addresses.midiClock, sendClock: addresses.sendClock,
+      exampleTime: () => mute && watch.moment?.rehearsal !== undefined ? Date.UTC(2026, 11, 24, 15, 32, 8) + performance.now() : undefined,
       lightLevels(protocol: string, universe: number) {
         clocks.available();
         given.addressed?.(watch.node?.id ?? "", "lights:");
@@ -1247,6 +1251,7 @@ export default (given: Given) => {
         exposed.clear();
         return;
       case "touch": return addresses.came(arg);
+      case "retry": return ferry.retry(arg);
       case "thin": return ferry.thin(arg);
       case "passNotes":
         for (const id of arg) addresses.passNotes(id);
@@ -1306,7 +1311,7 @@ export default (given: Given) => {
       case "play": {
         const [slice, exact, busy, seek] = config;
         if (extra) addresses.samples.receive(extra, more ?? []);
-        Object.assign(graph.live, { began: exact ? Date.UTC(2026, 11, 24, 15, 32, 8) : undefined, busy });
+        Object.assign(graph.live, { portrait: exact, busy });
         return turn(arg, { limit: 1, awake: values, seek, mode: exact ? "rehearsal" : "live" }, slice);
       }
       case "export": return exportOnly(arg, config);

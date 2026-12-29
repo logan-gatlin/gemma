@@ -59,10 +59,13 @@ export function lean(source: string, parse: typeof import("acorn").parse, output
       if (item.type === "ReturnStatement" && item.argument) result(item.argument);
     });
   }
+  let receiver = false;
   walk(tree, item => {
+    if (item.type === "ThisExpression") receiver = true;
     if (item.type === "CallExpression" && item.callee.type === "Identifier" && item.callee.name === "node" &&
       item.arguments[0]?.type === "ObjectExpression") definition(item.arguments[0]);
   });
+  if (receiver) return source;
   let text = "", at = 0;
   for (const [start, end] of cuts.sort(([a], [b]) => a - b)) if (start >= at) {
     text += source.slice(at, start);

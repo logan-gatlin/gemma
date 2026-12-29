@@ -13,7 +13,7 @@ const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue,
 export default node({
   whole: "each",
   name: "Color",
-  settings: ({ color: first }) => ({ color: setting(color(), rgba(1, 0.5, 0)), alpha: setting(boolean(), !!first && first[3] < 1) }),
+  settings: ({ color: first }: { color?: readonly number[] | null }) => ({ color: setting(color(), rgba(1, 0.5, 0)), alpha: setting(boolean(), !!first && first[3] < 1) }),
   inputs({ color, alpha }) {
     const first = settings(split(color));
     return {

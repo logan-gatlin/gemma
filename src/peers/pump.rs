@@ -4,6 +4,7 @@ use super::{
     book::Claim,
     ferry::Ferry,
     pace::{FRAME, Flow, Receipts, SOUND_WINDOW},
+    video::Picture,
     wire::{COUNT, GOOD, HEARD, Item, LARGEST, Memories, PICTURES, SOUNDS, VALUES, receive, send},
 };
 use futures::{AsyncReadExt as _, TryStreamExt as _, stream};
@@ -49,6 +50,7 @@ impl Bell {
 #[derive(Default)]
 struct Out {
     open: bool,
+    retry: BTreeSet<String>,
     run: u64,
     values: BTreeMap<String, Item>,
     order: indexmap::IndexSet<String>,
@@ -342,7 +344,7 @@ impl Port {
             if item.heard {
                 return true;
             }
-            if item.size() > LARGEST {
+            if !item.picture && item.size() > LARGEST {
                 room = false;
                 return false;
             }
@@ -357,9 +359,9 @@ impl Port {
             if !item.picture {
                 return true;
             }
-            out.values.remove(&item.id);
-            out.held.remove(&item.id);
             if out.pictures.offer(item.clone()) {
+                out.values.remove(&item.id);
+                out.held.remove(&item.id);
                 added += 1;
                 groups.insert(item.origin.owner.clone());
                 self.pictures.ring();
@@ -372,7 +374,7 @@ impl Port {
             .chain(out.held.values().map(|(_, item)| item))
             .map(Item::size)
             .sum::<usize>();
-        for item in items {
+        for mut item in items {
             if item.heard {
                 if !out.sounds.push(item) {
                     room = false;
@@ -382,7 +384,9 @@ impl Port {
                 self.sounds.ring();
                 continue;
             }
-            out.pictures.cancel(&item.id);
+            if !out.pictures.cancel(&mut item) {
+                continue;
+            }
             let old = out.values.remove(&item.id);
             let held = out.held.remove(&item.id);
             if let Some(last) = old.as_ref().or_else(|| held.as_ref().map(|(_, v)| v)) {
@@ -431,6 +435,15 @@ impl Port {
         room
     }
 
+    pub fn retry(&self, id: String) {
+        lock(&self.out).retry.insert(id);
+        self.told.ring();
+    }
+
+    pub fn retries(&self) -> BTreeSet<String> {
+        std::mem::take(&mut lock(&self.out).retry)
+    }
+
     pub fn rates(&self) -> BTreeMap<String, String> {
         lock(&self.out).pictures.rates()
     }
@@ -475,6 +488,7 @@ impl Port {
             return;
         }
         let receipts = Receipts::new(feedback);
+        let readers = super::video::Readers::default();
         let acknowledged = AtomicBool::new(false);
         let (values, sounds) = (AtomicBool::new(false), AtomicBool::new(false));
         let incoming = stream::try_unfold((), |()| async {
@@ -508,16 +522,17 @@ impl Port {
                     let index = stream.id().index();
                     let body = receipts.body(stream);
                     futures::pin_mut!(body);
-                    let (bill, items) = receive(&mut body, PICTURES).await.ok_or(())?;
+                    let (bill, items, status) =
+                        receive(&mut body, PICTURES, &readers).await.ok_or(())?;
                     if !matches!(body.read(&mut kind).await, Ok(0)) {
                         return Err(());
                     }
                     ferry.arrive(self.id, bill.run, &items);
-                    return receipts.finish(index).await;
+                    return receipts.finish(index, status).await;
                 }
                 _ => return Err(()),
             };
-            while let Some((bill, items)) = receive(&mut stream, kind[0]).await {
+            while let Some((bill, items, _)) = receive(&mut stream, kind[0], &readers).await {
                 if let Some(when) = bill.when {
                     self.came(ferry, when);
                 }
@@ -610,11 +625,29 @@ impl Port {
             if items.is_empty() {
                 continue;
             }
-            let (bytes, _) = send(&mut stream, run, ferry.stamp(), &items, None).await?;
+            let bytes = send(&mut stream, run, ferry.stamp(), &items, None).await?;
             if heard {
                 pending.push_back((Instant::now(), bytes));
                 outstanding += bytes;
             }
+        }
+    }
+
+    fn release_picture(&self, ferry: &Ferry, run: u64, id: &str, size: usize, sent: &Picture) {
+        let deferred = {
+            let mut out = lock(&self.out);
+            out.pictures.active -= size;
+            if out.run == run && !matches!(sent, Picture::Video(..)) {
+                if matches!(sent, Picture::Skip) {
+                    out.pictures.landed(id);
+                }
+                out.pictures.busy.remove(id);
+                self.pictures.ring();
+            }
+            std::mem::take(&mut out.pictures.deferred)
+        };
+        if !deferred.is_empty() {
+            ferry.retry(deferred.into_keys());
         }
     }
 
@@ -632,30 +665,87 @@ impl Port {
             }
         });
         next.try_for_each_concurrent(16, |(run, items, level)| async move {
+            let start = Instant::now();
+            let item = &items[0];
+            let to = lock(&self.out)
+                .pictures
+                .destination(item, self.id, flow.bits());
+            let mut sample = None;
+            let movie = if let Some((to, probe)) = to {
+                if probe {
+                    let packed = super::wire::pack(&item.data, 1).await;
+                    let mut out = lock(&self.out);
+                    if out.run == run && out.pictures.sample(&item.id, packed.len(), to.bits) {
+                        sample = Some(packed);
+                    }
+                }
+                if sample.is_none() {
+                    ferry.movies().picture(item, to).await
+                } else {
+                    Picture::Exact
+                }
+            } else {
+                Picture::Exact
+            };
+            let level = if sample.is_some() { 1 } else { level };
+            let packed = match &movie {
+                Picture::Video(data, _) => data.clone(),
+                Picture::Exact | Picture::Unavailable => match sample {
+                    Some(packed) => packed,
+                    None => super::wire::pack(&item.data, level).await,
+                },
+                Picture::Skip => {
+                    self.release_picture(ferry, run, &item.id, item.size(), &movie);
+                    return Ok(());
+                }
+            };
             let mut stream = line.open_uni().await.map_err(|_| ())?;
             stream.set_priority(-1).map_err(|_| ())?;
             let done = flow.track(&stream);
-            let start = Instant::now();
             stream.write_all(&[PICTURES]).await.map_err(|_| ())?;
-            let (bytes, packing) =
-                send(&mut stream, run, ferry.stamp(), &items, Some((flow, level)))
-                    .await
-                    .ok_or(())?;
+            let packing = start.elapsed();
+            let mut chain = None;
+            if let Picture::Video(_, key) = movie {
+                let mut out = lock(&self.out);
+                if out.run == run {
+                    chain = out.pictures.sent(item, key);
+                    out.pictures.busy.remove(&item.id);
+                    self.pictures.ring();
+                }
+            }
+            let picture = super::wire::Picture {
+                flow,
+                packed: &packed,
+                video: matches!(movie, Picture::Video(..)),
+                outdated: &|| {
+                    if matches!(movie, Picture::Unavailable) || start.elapsed() <= FRAME * 4 {
+                        return false;
+                    }
+                    let newer = lock(&self.out).pictures.replacements(item);
+                    !newer.is_empty() && newer.iter().all(super::video::eligible)
+                },
+            };
+            let bytes = send(&mut stream, run, ferry.stamp(), &items, Some(picture))
+                .await
+                .ok_or(())?;
+            drop(packed);
+            let level = if matches!(movie, Picture::Video(..)) || bytes == 0 {
+                0
+            } else {
+                level
+            };
             stream.finish().map_err(|_| ())?;
             let sent = start.elapsed();
             let size = items[0].size();
             let mut items = items.into_iter();
             let frame = pictures::Frame::sent(items.next().unwrap(), level, bytes, packing);
-            let values: Vec<_> = items.map(|v| (v.version(), v.id)).collect();
-            {
-                let mut out = lock(&self.out);
-                out.pictures.active -= size;
-                if out.run == run {
-                    out.pictures.busy.remove(&frame.id);
-                    self.pictures.ring();
-                }
-            }
-            done.recv().await.map_err(|_| ())?;
+            let values: Vec<_> = items
+                .filter(|_| bytes != 0)
+                .map(|v| (v.version(), v.id))
+                .collect();
+            self.release_picture(ferry, run, &frame.id, size, &movie);
+            drop(movie);
+            let status = done.recv().await.map_err(|_| ())?;
             let elapsed = start.elapsed();
             let delay = sent.max(elapsed.saturating_sub(line.rtt()));
             let mut out = lock(&self.out);
@@ -674,6 +764,7 @@ impl Port {
                         }
                     }
                 }
+                out.pictures.receipt(&frame.id, chain, status);
                 out.pictures.finish(delay, frame);
                 self.pictures.ring();
             }

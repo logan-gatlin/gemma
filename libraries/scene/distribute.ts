@@ -161,7 +161,7 @@ function studs({ draw }: { draw: Drawing }, spots: Spots, tipOf: (i: number) => 
 const guidedBy = choice("Path", "Scatter"), isGuided = (layout: Layout) => layout === "Path" || layout === "Scatter";
 const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
 function laidOut(layout: Layout, guide?: Guide | null): Layout {
-  const kind = typeOf("guide");
+  const kind = typeOf<Kind>("guide");
   if (!kind || isGuided(layout)) return layout;
   return kindsOf(kind).every(isSolid) || guide && !isFlat(guide) ? "Scatter" : "Path";
 }
@@ -223,7 +223,7 @@ export default node({
     };
   },
   display(given, { picture, error, places: made }) {
-    const { plane, turn, items, count: columns, rows, spacing, radius, rotation, position, seed } = given, wired = typeOf("guide");
+    const { plane, turn, items, count: columns, rows, spacing, radius, rotation, position, seed } = given, wired = typeOf<Kind>("guide");
     const guide = filled(given.guide), layout = laidOut(given.layout, guide);
     const grid = layout === "Grid", guided = isGuided(layout), scattered = layout === "Scatter", listed = !!typeOf("items");
     const own = {

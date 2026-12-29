@@ -1,4 +1,4 @@
-import { any, array, boolean, input, node, output, optional, typeOf } from "@gemma/core";
+import { any, array, boolean, input, node, output, optional, typeOf, type Kind } from "@gemma/core";
 import { diagram, indexed, itemOf, mask, mustMatch } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { chip } from "./lists.ts";
@@ -55,7 +55,7 @@ export default node({
   },
   display(given, last) {
     const { list, keep } = given, result = last.kept, view = diagram<Diagram>();
-    const type = typeOf("list"), preview = !type && keep === undefined, values = preview ? [3, null, 2] : list, count = view?.count ?? values?.length ?? 0;
+    const type = typeOf<Kind>("list"), preview = !type && keep === undefined, values = preview ? [3, null, 2] : list, count = view?.count ?? values?.length ?? 0;
     const passes = values && (preview || result) ? kept(values, keep) : null;
     return plate(canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");

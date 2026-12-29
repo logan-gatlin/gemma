@@ -360,8 +360,28 @@ pub(super) fn collected(shape: &Shape, levels: &[Level]) -> Shape {
 impl Interface {
     pub(crate) fn collect(&mut self, levels: &[Level]) {
         self.spread = levels.iter().map(|level| level.ports.clone()).collect();
-        for shape in self.outputs.values_mut() {
+        for (name, shape) in &mut self.outputs {
             *shape = collected(shape, levels);
+            if !levels.is_empty()
+                && let Some(written) = self.written.get_mut(name)
+            {
+                fn fill(value: &mut serde_json::Value, levels: usize, written: &serde_json::Value) {
+                    if levels == 0 {
+                        value.clone_from(written);
+                    } else if let Some(members) =
+                        value.get_mut("union").and_then(|v| v.as_array_mut())
+                    {
+                        for member in members {
+                            fill(member, levels, written);
+                        }
+                    } else {
+                        fill(&mut value["items"], levels - 1, written);
+                    }
+                }
+                let mut whole = serde_json::json!(shape);
+                fill(&mut whole, levels.len(), written);
+                *written = whole;
+            }
         }
     }
 

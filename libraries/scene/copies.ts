@@ -2,7 +2,7 @@ import { dense, struct, union, vector, type Bounds, type Gappy, type Kind, type 
 import { atMost, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
-import { breadth, copiedDots, dotsOf, enough, snugDots } from "./dots.ts";
+import { breadth, copiedDots, copiedTable, dotsOf, enough, hasSplats, repeated, snugDots } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
 import { columnOf } from "./internal.ts";
 import { boxOver, isMesh, numbersOf } from "./moved.ts";
@@ -59,7 +59,7 @@ function spanIn(laid: Laid, base: Geometry, box = boxOf(base, true)): Bounds | n
 const snug = memo(({ base, laid }: Recipe<Mesh>) => spanIn(laid, base));
 function tableBox(table: Listed | Lines, tight: boolean) {
   const lines = "links" in table, { box } = lines ? linesOf(table) : dotsOf(table);
-  return tight && box ? lines ? snugDots(table.points, max(0, table.width)) : snugDots(table, breadth) : box;
+  return tight && box && !hasSplats(table) ? lines ? snugDots(table.points, max(0, table.width)) : snugDots(table, breadth) : box;
 }
 export function boxOf(original: Drawing | Geometry, tight = false): Bounds | null {
   if (!isMesh(original)) return "layers" in original ? flatBox(original) : tableBox(original, tight);
@@ -123,6 +123,10 @@ export const copiesAt = (copies: Mesh, { base, each, count, places }: Recipe<Mes
   meshFrom(about(copies).mesh, new Recipe(base, each, count, () => new LaidHere(rows), places));
 
 function tableCopies(table: Listed | Lines, places: Seats, anchor: () => Vector3, place: Transform | undefined) {
+  if (!("links" in table) && hasSplats(table)) {
+    const recipe = recipeFor(table, repeated.get(table), places, anchor, place);
+    return copiedTable(recipe.base, recipe);
+  }
   const { laid, count } = recipeFor(table, null, places, anchor, place);
   return "links" in table ? copiedLines(table, laid, count) : copiedDots(table, laid, count);
 }

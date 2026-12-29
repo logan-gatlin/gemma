@@ -26,7 +26,7 @@ function asked({ places, target, strength, aim }: Given) {
 }
 
 function wides(target: unknown) {
-  const wired = typeOf("target"), places = typeOf("places"), aims = wired ? depthsOf(wired) : [isDeep(wired, target) ? 3 : 2] as const, seats = places ? depthsOf(places) : [2] as const;
+  const wired = typeOf<Kind>("target"), places = typeOf<Kind>("places"), aims = wired ? depthsOf(wired) : [isDeep(wired, target) ? 3 : 2] as const, seats = places ? depthsOf(places) : [2] as const;
   return [...new Set(aims.flatMap(a => seats.map(b => a > b ? a : b)))];
 }
 

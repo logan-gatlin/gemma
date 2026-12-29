@@ -149,7 +149,7 @@ export default node({
     <path d="M6 5.6V2h10.2v9h-3.6"/>
     <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>
   </svg>`,
-  settings: ({ order, chosen }) => {
+  settings: ({ order, chosen }: { order?: readonly (string | null)[] | null; chosen?: string | null }) => {
     const names = layersIn(), top = chosenOf(arranged(names, order), chosen);
     return {
       order: setting(array(string()), []),

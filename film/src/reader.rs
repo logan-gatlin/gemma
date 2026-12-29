@@ -1,3 +1,5 @@
+pub mod video;
+
 use ffmpeg_sys_next::*;
 use serde::Serialize;
 use std::{

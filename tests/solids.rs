@@ -1559,6 +1559,120 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
 }
 
 #[tokio::test]
+async fn a_scan_turns_and_resizes_the_ellipsoids_with_their_centers() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut ply = b"ply\nformat binary_little_endian 1.0\nelement vertex 2\n".to_vec();
+    for field in "x y z f_dc_0 f_dc_1 f_dc_2 f_rest_0 opacity rot_0 rot_1 rot_2 rot_3 scale_0 scale_1 scale_2".split_whitespace() {
+        ply.extend(format!("property float {field}\n").as_bytes());
+    }
+    ply.extend(b"end_header\n");
+    let mut packed = Vec::new();
+    let radii = [0.25f32, 0.5, 1.];
+    for y in [0., 10.] {
+        let point = [0f32, y, 0.];
+        ply.extend(
+            point
+                .into_iter()
+                .chain([4., 0., 0., 17., 0., 2., 0., 0., 2.])
+                .chain(radii.map(f32::ln))
+                .flat_map(f32::to_le_bytes),
+        );
+        packed.extend(point.into_iter().chain(radii).flat_map(f32::to_le_bytes));
+        packed.extend([128, 128, 128, 128, 218, 128, 128, 218]);
+    }
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("point-cloud", library_node("point-cloud"))
+        .await
+        .unwrap();
+    for (name, bytes) in [("scan.ply", ply), ("scan.splat", packed)] {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let graph = crate::common::graph(
+            json!({"scan": {"kind": "point-cloud", "settings": {"file": path}}}),
+        );
+        let mut plan = engine.compile(&graph).unwrap();
+        let out = plan.run().unwrap();
+        let places = &out["scan"]["places"];
+        if name == "scan.ply" {
+            let bright = places[0]["color"][0].as_f64().unwrap();
+            assert!((bright - 1.628379167).abs() < 1e-6);
+        }
+        for (i, y) in [500, -500].into_iter().enumerate() {
+            let point = &places[i];
+            let vector = |key: &str| [0, 1, 2].map(|k| point[key][k].as_f64().unwrap() as f32);
+            assert_eq!(point["position"], json!([0, y, 0]));
+            assert_eq!(vector("splat"), [25., 50., 100.]);
+            assert_eq!(vector("rotation"), [0., 0., -90.]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn packed_splats_use_the_bounds_of_their_own_chunk() {
+    let mut ply = b"ply\nformat binary_little_endian 1.0\nelement chunk 2\n".to_vec();
+    for name in "min_x min_y min_z max_x max_y max_z min_scale_x min_scale_y min_scale_z max_scale_x max_scale_y max_scale_z min_r min_g min_b max_r max_g max_b".split_whitespace() {
+        ply.extend(format!("property float {name}\n").as_bytes());
+    }
+    ply.extend(b"element vertex 257\nproperty uint packed_position\nproperty uint packed_rotation\nproperty uint packed_scale\nproperty uint packed_color\nend_header\n");
+    for x in [0f32, 5.] {
+        let a = 0.25f32.ln();
+        ply.extend(
+            [
+                x,
+                0.,
+                0.,
+                x + 5.,
+                0.,
+                0.,
+                a,
+                a,
+                a,
+                a,
+                0.,
+                0.,
+                0.,
+                0.,
+                0.,
+                2.,
+                1.,
+                1.,
+            ]
+            .into_iter()
+            .flat_map(f32::to_le_bytes),
+        );
+    }
+    for i in 0..257 {
+        let x = if i == 256 { 2047u32 << 21 } else { 0 };
+        ply.extend(
+            [x, 512 << 20 | 512 << 10 | 512, 1023 << 11, 0xff000080]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("packed.ply");
+    std::fs::write(&path, ply).unwrap();
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("point-cloud", library_node("point-cloud"))
+        .await
+        .unwrap();
+    let graph =
+        crate::common::graph(json!({"scan": {"kind": "point-cloud","settings":{"file":path}}}));
+    let mut plan = engine.compile(&graph).unwrap();
+    let out = plan.run().unwrap();
+    let places = &out["scan"]["places"];
+    assert_eq!(places[0]["position"][0].as_f64(), Some(-500.));
+    let last = &places[256];
+    assert_eq!(last["position"][0].as_f64(), Some(500.));
+    assert_eq!(last["color"][0].as_f64(), Some(2.));
+    assert_eq!(last["splat"][1].as_f64(), Some(100.));
+    assert!((last["splat"][0].as_f64().unwrap() - 25.).abs() < 1e-4);
+    assert!((last["opacity"].as_f64().unwrap() - 128. / 255.).abs() < 1e-6);
+}
+
+#[tokio::test]
 async fn a_point_cloud_is_the_same_whatever_the_file_is_written_in() {
     let folder = tempfile::tempdir().unwrap();
     let save = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();

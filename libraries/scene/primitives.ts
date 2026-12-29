@@ -112,7 +112,7 @@ function build(shape: string, size: Numbers, divisions: number) {
     }));
 }
 
-const recent = new Map<string, Mesh>();
+const recent = new Map<string, ReturnType<typeof build>>();
 export const largest = 1e30;
 export function surfaceOf(shape: string, size: readonly (number | null)[], divisions: number | null) {
   const known = size.filter(n => n !== null);

@@ -1028,6 +1028,10 @@ impl Line {
             if let Some(word) = joined.introduce() {
                 say(says, &word).await?;
             }
+            let retry = self.port.retries();
+            if !retry.is_empty() {
+                say(says, &Word::Retry(retry)).await?;
+            }
             let next = ferry.downstream(&groups);
             if next != quality {
                 quality = next;

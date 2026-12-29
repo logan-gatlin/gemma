@@ -22,7 +22,7 @@ export function allOf(mesh: Mesh, names: readonly string[]) {
 export const isMesh = (value: object | null | undefined): value is Mesh => !!value && "mesh" in (about(value) ?? {});
 export const originOf = (mesh: Mesh) => origins.get(mesh) ?? mesh;
 
-export function moved(mesh: Mesh, move: () => Table<Float32Array | Column>, options?: Parameters<typeof lateMesh>[3]) {
+export function moved<M extends Mesh>(mesh: M, move: () => Table<Float32Array | Column>, options?: Parameters<typeof lateMesh>[3]) {
   const { mesh: kinds, vertices, faces } = about(mesh);
   atMost(vertices / 3, most, "triangles");
   const result = lateMesh(kinds, () => {
@@ -30,7 +30,7 @@ export function moved(mesh: Mesh, move: () => Table<Float32Array | Column>, opti
     return Object.fromEntries(Object.keys(kinds).map(name => [name, columns[name] ?? columnOf(mesh, name)]));
   }, vertices, { faces, ...options });
   origins.set(result, originOf(mesh));
-  return result;
+  return result as M;
 }
 
 const last = (wide: number) => wide === 6 ? 3 : 0, boxing = (wide: number) => `@group(0) @binding(0) var<uniform> settings: vec4f;

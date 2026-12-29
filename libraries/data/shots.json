@@ -210,6 +210,20 @@
     }
   },
   "pick": {
+    "places": {
+      "inputs": { "data": "paint.places" },
+      "nodes": {
+        "paint": { "kind": "@gemma/scene#color-from-picture", "inputs": { "image": "s.image", "places": "g.places" } },
+        "g": { "kind": "@gemma/scene#distribute", "settings": { "count": 4, "rows": 1, "spacing": [8, 8] } },
+        "s": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f { let x=i32(at.x/8); return vec4f(f32(x==0||x==3),f32(x==1||x==3),f32(x>=2),1); }",
+            "size": [32, 16]
+          }
+        }
+      }
+    },
     "open": {
       "inputs": { "data": "weather.data" },
       "nodes": {

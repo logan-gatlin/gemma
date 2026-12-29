@@ -54,7 +54,7 @@ export default node({
     const kind = ink ? drawing() : path();
     return { shape: output<Path | Drawing>(kind, "The changing outline, including paint when either input is a drawing or letters.", { label: ink ? "Drawing" : "Path" }) };
   },
-  execute({ from, to, progress, first, last }, known: Memory) {
+  execute({ from, to, progress, first, last }, known: Memory): { shape: Path | Drawing; a: Art; b: Art; prepared: Prepared } | null {
     if (!from || !to || progress === null) return null;
     const a = artwork(from), b = artwork(to);
     const same = known.a === a && known.b === b && known.first === first && known.last === last;

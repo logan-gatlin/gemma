@@ -1,4 +1,4 @@
-import type { Core, Dispatch, Files as Graphics, Given, Makes, Refusal, Results, Telling } from "../../../../src/types.ts";
+import type { Core, Def, Dispatch, Files as Graphics, Given, Makes, Refusal, Results, Telling } from "../../../../src/types.ts";
 import type { Bench, Parts } from "../../../../page/stand.js";
 import type { Calls, Commands, Files, Frame, Note, Request } from "./api.js";
 import type { Canvas, CardInfo, Layout } from "./view.js";
@@ -175,20 +175,27 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   const homes = new Map<string, string>();
 
   function observed(make: Makes, notes: Notes): Makes {
-    return { ...make, cards(api) {
+    return { ...make, kinds(api) {
+      const made = make.kinds(api);
+      return { ...made, register(kind, node, request) {
+        const result = made.register(kind, node, request), note = notes.get(kind), file = homes.get(kind) ?? request[3] ?? kind + ".js";
+        if (note && own.has(file)) made.definitions.set(kind, noted(note, file, api.core, made.definitions.get(kind)!));
+        return result;
+      } };
+    }, cards(api) {
       return make.cards({ ...api, seen(step, ...args) {
         const sample = api.seen(step, ...args), note = step && notes.get(step.kind);
         if (step && note && sample?.inputs) {
           const memory = step.spread.length ? sample.memory : sample.previous?.state;
           note.got = api.bundler(step.def.names)(api.lists.bare(sample.inputs));
-          note.gave = api.lists.bare(Object.assign({}, memory, sample.value));
+          note.gave = api.lists.bare(Object.assign(Object.create(null), memory, sample.value));
         }
         return sample;
       } });
     } };
   }
 
-  function noted(note: Trace, file: string, core: Core, node: Definition) {
+  function noted(note: Trace, file: string, core: Core, node: Def) {
     const { execute, display } = node, { reads } = note, own = { ...node };
     const read = <T>(given: T) => traces.read(given, file, reads);
     const fail = (error: unknown): never => {
@@ -283,8 +290,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           const node = world.run(file, request[2]).default as Definition;
           const note: Trace = { reads: {} };
           if (arg !== "given") notes.set(arg, note);
-          const watched = arg !== "given" && own.has(file) && node && typeof node === "object";
-          const known = bench.ask(request, { default: watched ? noted(note, file, api, node) : node });
+          const known = bench.ask(request, { default: node });
           facts.set(arg, JSON.parse(written(known)));
           return known;
         }

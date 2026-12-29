@@ -67,7 +67,7 @@ export default node({
   },
   outputs(): { readonly result: Output<Point | Settled> } {
     if (placed()) return { result: output(likeThese(typeOf("point")) as Kind<Settled>, "What it becomes.") };
-    const point = typeOf("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
+    const point = typeOf<Kind>("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(n => vector(n))) : vector(unique[0]), "What it becomes.") };
   },
   execute({ transform: through, point: given, kind, to }) {
@@ -78,7 +78,7 @@ export default node({
     return { result: by && carried(places, by), pairs: () => seen(by, places) };
   },
   display({ point: own, transform: through, kind, to }, { result, pairs: some }) {
-    const many = placed(), wired = !!typeOf("point"), shape = typeOf("transform"), given = many ? null : own as Point | null, point = operand({ point: given, through, wired });
+    const many = placed(), wired = !!typeOf("point"), shape = typeOf<Kind>("transform"), given = many ? null : own as Point | null, point = operand({ point: given, through, wired });
     const pairs: (readonly [Point, Point | null])[] = many ? some || [] : [];
     if (!many) {
       const [inputs, outputs] = all<{ point: Point[] }, { result: Point[] }>();

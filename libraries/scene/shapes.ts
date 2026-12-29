@@ -1,8 +1,9 @@
 import { array, color, boolean, choice, mesh, number, rgba, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
 import { clamp, memo, spaces, literal } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { boundedColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
-import { isTable, named, spots, type Listed } from "./places.ts";
+import { isTable, named, placesOf, spots, type Listed, type Places } from "./places.ts";
 import { clearSky } from "./sky.ts";
 import { cameraShape } from "./view.ts";
 
@@ -76,7 +77,12 @@ type List = readonly Item[];
 export type Wired = readonly (Things | null | undefined)[];
 const none: List = Object.freeze([]), missing: List = Object.freeze([null]), alone = memo((dots: Listed): List => Object.freeze([objects.from({ geometry: namedDots(dots) })]));
 const joined = memo((first: List) => memo((second: List): List => Object.freeze([...first, ...second])));
-const listOf = (given: Things | null | undefined) => !given ? missing : isTable(given) ? alone(given) : given;
+const listOf = (given: Things | null | undefined) => {
+  if (!given) return missing;
+  if (isTable(given)) return alone(given);
+  const first = given.find(item => item !== null);
+  return first && !about(first) && "position" in first && Array.isArray(first.position) && first.position.length === 3 ? alone(placesOf(given as Places)) : given;
+};
 export const thingsOf = (rows: Wired) => rows.length ? rows.map(listOf).reduce((all, row) => joined(all)(row)) : none;
 export const sizesOf = (rows: Wired) => rows.map(row => listOf(row).length);
 export function placeIn(sizes: readonly number[], index: number): Vector2 {

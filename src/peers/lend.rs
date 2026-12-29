@@ -985,6 +985,11 @@ impl Lender {
                         .introduce(&self.0.endpoint, self.0.own, session, peers);
                     self.checkpoint();
                 }
+                Some(Word::Retry(ids)) => {
+                    let mut state = self.0.ferry.state();
+                    state.retry.extend(ids);
+                    state.nudge();
+                }
                 Some(Word::Quality(levels)) => {
                     let mut state = self.0.ferry.state();
                     state.downstream = levels;

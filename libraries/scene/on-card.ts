@@ -27,8 +27,8 @@ export const settings = (names: Names) => `struct Settings { ${names.map(name =>
 export const bindings = (tables: Names, columns: Names) => [...tables.map(name => `var<storage, read> ${name}`), ...columns.map(name => `var<storage, read_write> ${name}`)]
   .map((text, i) => `@group(0) @binding(${i + 1}) ${text}: array<f32>;`).join("\n");
 
-export const each = (body: string) => `@compute @workgroup_size(${group})
-fn main(@builtin(global_invocation_id) id: vec3u) {
+export const each = (body: string, entry = "main") => `@compute @workgroup_size(${group})
+fn ${entry}(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= u32(settings.count)) { return; }
 ${body}
@@ -37,8 +37,8 @@ export const steps = (names: Names, tables: Names, columns: Names, body: string,
 ${bindings(tables, columns)}
 ${also}
 ${each(body)}`;
-export const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>, picture?: Picture) => computeColumns({
-  code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns, ...picture && { images: [picture], smooth: true },
+export const run = <C extends string>(code: string, count: number, given: Numbers, tables: readonly (Data | null)[], columns: Readonly<Record<C, number>>, picture?: Picture, entry?: string) => computeColumns({
+  code, entry, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns, ...picture && { images: [picture], smooth: true },
 });
 
 const sizing = steps(["a", "b", "c"], ["scale"], ["sizes"], "  sizes[i] = sqrt(abs(scale[3u * i] * scale[3u * i + 1u]));");
@@ -53,11 +53,16 @@ const painting = steps(["colored", "fading", "c"], ["color", "opacity"], ["paint
 export const paintsOnCard = (color: Data | null, opacity: Data | null, count: number) => run(painting, count, [Number(!!color), Number(!!opacity), 0], [color, opacity], { paints: 4 * count }).paints;
 
 const spot = (at: number) => `spots[s + ${at}u]`, three = (at: number) => `vec3f(${[at, at + 1, at + 2].map(spot).join(", ")})`;
-const placing = steps(["each", "sized", "painted"], ["positions", "sizes", "paints", "spots"], ["position", "scale", "color", "opacity"], `  let own = i % u32(settings.each);
+const placement = `  let own = i % u32(settings.each);
   let s = ${row}u * (i / u32(settings.each));
   let x = ${three(0)};
   let y = ${three(4)};
-  let p = x * positions[3u * own] + y * positions[3u * own + 1u] + ${three(8)} * positions[3u * own + 2u] + ${three(12)};
+  let p = x * positions[3u * own] + y * positions[3u * own + 1u] + ${three(8)} * positions[3u * own + 2u] + ${three(12)};`;
+const locating = steps(["each", "b", "c"], ["positions", "spots"], ["position"], `${placement}
+  for (var k = 0u; k < 3u; k++) { position[3u * i + k] = p[k]; }`);
+export const positionsOnCard = (position: Data, spots: Data, count: number) => run(locating, count, [position.length / 3, 0, 0], [position, spots], { position: 3 * count }).position;
+
+const placing = steps(["each", "sized", "painted"], ["positions", "sizes", "paints", "spots"], ["position", "scale", "color", "opacity"], `${placement}
   var paint = vec4f(1);
   if (settings.painted > 0) { paint = vec4f(paints[4u * own], paints[4u * own + 1u], paints[4u * own + 2u], paints[4u * own + 3u]); }
   let mixed = mix(paint.rgb, ${three(16)}, ${spot(19)});

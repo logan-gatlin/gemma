@@ -1,4 +1,4 @@
-import { any, array, input, node, output, typeOf } from "@gemma/core";
+import { any, array, input, node, output, typeOf, type Kind } from "@gemma/core";
 import { itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
@@ -18,7 +18,7 @@ export default node({
   outputs: () => ({ previous: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "For each item, the one before it.") }),
   execute: ({ list }) => list && { previous: shifted(list) },
   display({ list }, { previous }) {
-    const type = typeOf("list"), kind = itemOf(type), values = type ? list ?? [] : example, output = type ? previous : shifted(example);
+    const type = typeOf<Kind>("list"), kind = itemOf(type), values = type ? list ?? [] : example, output = type ? previous : shifted(example);
     const count = values.length, shown = count > few ? 5 : count, pitch = Math.min(66, (width - 2 * edge - (count > few ? 12 : 0)) / Math.max(shown, 1));
     const place = (i: number) => (count > few ? edge : (width - pitch * count) / 2) + pitch * (i + 0.5), opacity = type ? 1 : 0.48;
     return plate(canvas(width, height, p => {

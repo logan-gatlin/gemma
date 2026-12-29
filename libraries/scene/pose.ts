@@ -172,7 +172,7 @@ export default node({
     opacity: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How solid the items are, from 0 for clear to 1."),
   },
   outputs(): { readonly drawing?: Output<Drawing>; readonly items?: Output<Moved> } {
-    const items = typeOf("items");
+    const items = typeOf<Kind>("items");
     if (!items || broad(items)) return {
       drawing: output(drawing(), "All changed items as one drawing."),
       items: output(union(pieces(), array(drawing()), array(placed())) as Kind<Moved>, "The changed items, one by one."),
@@ -185,7 +185,7 @@ export default node({
     };
   },
   execute(given) {
-    const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf("items");
+    const { items, move, rotation, scale, color, opacity } = given, change = { move, rotation, scale, color, opacity }, kind = typeOf<Kind>("items");
     if (drawnValue(kind, items)) {
       const values = { ...change, strength: given.strength };
       if (!items || !ready(values, settings)) return null;
@@ -201,7 +201,7 @@ export default node({
     };
   },
   display(given, { picture, strip: shown, error }) {
-    const { items, color } = given, kind = typeOf("items"), drawn = drawnValue(kind, items), many = !drawn && shown !== false && !!typeOf("strength")?.items, single = kind?.fields?.layers;
+    const { items, color } = given, kind = typeOf<Kind>("items"), drawn = drawnValue(kind, items), many = !drawn && shown !== false && !!typeOf("strength")?.items, single = kind?.fields?.layers;
     const strength = many ? null : given.strength, lost = many && !shown && error ? given.strength : null;
     const meter = many ? shown || barsOf(Array.isArray(lost) && lost.length <= brief ? lost : []) : Array.isArray(strength) ? barsOf(strength) : null;
     const input = kind ? items : specimen(), list = drawn && input && !("layers" in input) ? drawingsOf(input as Items) : null;

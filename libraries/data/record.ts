@@ -34,7 +34,7 @@ export default node({
   inputs: ({ fields }) => Object.fromEntries(typed(fields).map(({ port, title, value }) => [port, input(optional(any()), value, "The value to keep under this name.", { label: title })])),
   outputs({ fields }) {
     const kinds = typed(fields).map(({ port, title, type }): [string, Kind] => {
-      const given = typeOf(port);
+      const given = typeOf<Kind>(port);
       return [title, given ? union(given, literal(null)) : type];
     });
     return { record: output(struct(Object.fromEntries(kinds)), "All names and values together.") };

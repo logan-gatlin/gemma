@@ -1,3 +1,4 @@
+import { inTurn, viewTypes } from "./view-code.ts";
 import { light } from "@gemma/core/internal.ts";
 import { lighting, shadowing, shares, stages, steep } from "./lighting.ts";
 import { breadth } from "./dots.ts";
@@ -27,13 +28,7 @@ const placing = (least: string | number, fine: string | number, shifts = false, 
 override gemmaCurved: bool = false;
 override gemmaBare: bool = false;
 override gemmaBumpy: bool = false;
-struct GemmaView {
-  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, shift: vec4f, least: f32, across: f32, corner: vec2f,
-}
-struct GemmaThing {
-  x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f,
-  middle: vec3f, across: f32, reach: vec3f, down: f32, line: vec3f, rise: f32,
-}
+${viewTypes}
 struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, color: vec4f }
 @group(0) @binding(0) var<uniform> gemmaView: GemmaView;
 @group(0) @binding(1) var<storage, read> gemmaThings: array<GemmaThing>;
@@ -435,15 +430,7 @@ fn gemmaFineOf(l: GemmaLine) -> GemmaFine {
   gemmaStack(fine.at, vec4f(gemmaShade(fine.form, vec4f(1), ${stages.apart}u), 1) * fine.a, seen);
 }
 struct GemmaBlend { @location(0) color: vec4f, @builtin(frag_depth) z: f32 }
-@group(3) @binding(0) var<uniform> gemmaRank: vec4u;
-@group(3) @binding(1) var gemmaUnder: texture_depth_multisampled_2d;
-@group(3) @binding(2) var gemmaBefore: texture_depth_2d;
-@group(3) @binding(3) var gemmaHere: texture_depth_2d;
-fn gemmaInTurn(at: vec4f) -> bool {
-  let p = vec2u(at.xy);
-  let z = at.z * 1.000001 + 1e-7;
-  return (gemmaRank.x == 0u || textureLoad(gemmaBefore, p, 0) > z) && textureLoad(gemmaHere, min(p, textureDimensions(gemmaHere) - 1u), 0) <= z;
-}
+${inTurn(3)}
 fn gemmaPeeled(at: vec4f, a: f32, taps: u32) -> f32 {
   if (a <= 0.0 || taps == 0u || !gemmaInTurn(at) || at.z <= textureLoad(gemmaUnder, vec2u(at.xy), 0)) { discard; }
   return at.z;

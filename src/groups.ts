@@ -343,7 +343,7 @@ export default (api: Surroundings) => {
     sim.state.clock = clock;
     sim.state.edited = whole.state.edited;
     const at = time === null ? null : Math.max(0, time - group.origin);
-    const next = at === null ? clocks.fixed(clock.tick + 1, whole.hz, undefined, clock) : clocks.live(clock, whole.hz, at);
+    const next = at === null ? clocks.fixed(clock.tick + 1, whole.hz, clock) : clocks.live(clock, whole.hz, at);
     const now = time === null ? next.ms : time * 1000;
     const retry = api.radio().begin(id, next, plan, now);
     const intake = new Map<Source, unknown>(), sent = new Map<string, Delivery>();
@@ -472,7 +472,7 @@ export default (api: Surroundings) => {
     const remote = marked && away.size && !here().some(() => true);
     if (remote && moving && !drain) steps = 1;
     if (steps) {
-      if (time === null && !running) state.clock = clocks.fixed(state.clock.tick + 1, hz, undefined, state.clock);
+      if (time === null && !running) state.clock = clocks.fixed(state.clock.tick + 1, hz, state.clock);
       else if (time !== null && moving) state.clock = clocks.live(state.clock, hz, at);
       joining = undefined;
       state.edited = false;
@@ -534,7 +534,7 @@ export default (api: Surroundings) => {
       joining = marked ? time : undefined;
       if (!time) return;
       const { state, hz } = live(), tick = Math.max(1, Math.round(time * hz)) - 1;
-      const prior = clocks.fixed(tick, hz, undefined, undefined, time - 1 / hz);
+      const prior = clocks.fixed(tick, hz, undefined, time - 1 / hz);
       state.clock = { ...prior, ms: time * 1000, elapsed: { tick, time, from: time, steps: 0, lead: 0 } };
     },
     borders() {

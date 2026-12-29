@@ -675,6 +675,89 @@ fn same_colors(a: &Shot, b: &Shot) -> bool {
 }
 
 #[tokio::test]
+async fn splats_follow_the_camera_and_show_through_one_another() {
+    let Some(mut engine) = library("render").await else {
+        return;
+    };
+    let red = json!({"length": 2, "position": [0, 0, 4, 36, 0, 4], "splat": [10, 2, 1, 5, 5, 5],
+        "rotation": [0, 0, 45, 0, 0, 0], "opacity": [0.6, 0.6], "color": [1, 0, 0, 1, 1, 0, 0, 1]});
+    let blue = json!({"length": 1, "position": [0, 0, -4], "splat": [1, 5, 7],
+        "rotation": [0, 90, 0], "opacity": [0.7], "color": [0, 0, 1, 1]});
+    for sign in [1., -1.] {
+        let view = camera(
+            json!({"position": [0, 0, sign * 100.], "lens": "Orthographic", "height": 65, "frame": [65, 65]}),
+        );
+        let graph = alone(
+            "render",
+            json!({"camera": view, "object0": red, "object1": blue}),
+        );
+        let shot = shoot(&mut engine, &graph);
+        for (i, pixel) in shot.light.as_chunks::<4>().0.iter().enumerate() {
+            let x = (i % 65) as f64 * sign - 32. * sign;
+            let y = 32. - (i / 65) as f64;
+            let alpha = |a: f64, r: f64| {
+                let value = a * (-0.5 * r).exp();
+                if value < 1. / 255. { 0. } else { value }
+            };
+            let r = alpha(0.6, (x + y).powi(2) / 200.6 + (x - y).powi(2) / 8.6);
+            let edge = alpha(0.6, ((x - 36.).powi(2) + y * y) / 25.3);
+            let r = r + edge * (1. - r);
+            let b = alpha(0.7, x * x / 49.3 + y * y / 25.3);
+            let (r, b) = if sign > 0. {
+                (r, b * (1. - r))
+            } else {
+                (r * (1. - b), b)
+            };
+            for (&got, want) in pixel.iter().zip([r, 0., b, r + b]) {
+                assert!(
+                    (f64::from(got) - want).abs() < 0.005,
+                    "{x} {y} {sign}: {pixel:?} vs {r} {b}"
+                );
+            }
+        }
+    }
+    let wall = Mesh::plate(25., 25.).record([0., 0., 0., 1.]);
+    let view = camera(json!({"position": [0, 0, 100], "frame": [65, 65]}));
+    let graph = alone(
+        "render",
+        json!({"camera": view, "object0": red, "object1": blue, "object2": [wall], "light0": [{"intensity": 0}]}),
+    );
+    let shot = shoot(&mut engine, &graph);
+    let middle = 32 * 65 + 32;
+    let pixel = &shot.light[4 * middle..4 * middle + 4];
+    assert!(
+        (pixel[0] - 0.6).abs() < 0.002 && pixel[2] < 0.002 && pixel[3] == 1.,
+        "{pixel:?}"
+    );
+    assert_eq!(shot.ids[middle], 3.);
+    for (z, want) in [(-4., 0.6), (10., 0.3)] {
+        let mut placement = STILL;
+        placement[0][2] = z;
+        let mut plate = Thing::new(Mesh::plate(25., 25.), placement, [0.; 3]).record();
+        plate["material"] = json!({"tint": [0, 0, 0, 0.5]});
+        let graph = alone(
+            "render",
+            json!({"camera": view, "object0": red, "object1": [plate], "light0": [{"intensity": 0}]}),
+        );
+        let shot = shoot(&mut engine, &graph);
+        assert!((shot.light[4 * middle] - want).abs() < 0.005);
+        assert!((shot.light[4 * middle + 3] - 0.8).abs() < 0.005);
+    }
+    let view = above(65., [65, 65]);
+    let mixed = json!([{"position": [-12, 0, 0], "splat": [5, 5, 5], "scale": [0, 1, 1]}, {"position": [12, 0, 0]}]);
+    let graph = alone("render", json!({"camera": view, "object0": mixed}));
+    let shot = shoot(&mut engine, &graph);
+    for i in [middle - 12, middle + 12] {
+        assert!(shot.light[4 * i + 3] > 0.98);
+    }
+    let long = json!({"length": 1, "position": [0, 0, 0], "splat": [1e12, 2, 2]});
+    let graph = alone("render", json!({"camera": view, "object0": long}));
+    let shot = shoot(&mut engine, &graph);
+    assert!(shot.light[4 * (middle + 31) + 3] > 0.98);
+    assert!(shot.light[4 * (middle + 65 * 10) + 3] < 0.01);
+}
+
+#[tokio::test]
 async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() {
     let Some(mut engine) = library("render").await else {
         return;

@@ -828,6 +828,7 @@ impl Work<'_> {
             TypeInner::Vector { size, scalar } if stride == 4 * size as u32 => {
                 (size as u32, scalar)
             }
+            TypeInner::Atomic(_) => return Err("atomic writes need WebGPU".into()),
             _ => return Err(format!("{WRITES} of {ty}")),
         };
         let (one, word) = match scalar.kind {

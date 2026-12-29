@@ -8,6 +8,7 @@ import { cornering } from "./corners.ts";
 import { program } from "./shades.ts";
 import { intensityOf, isAmbient, standard, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
+import { splats, splatting } from "./splats.ts";
 import { seenIn } from "./seen.ts";
 import { airs, hazeOf } from "./sky.ts";
 import { arrange, lit, paintsOf, type Arranged, type Objects, type Part } from "./things.ts";
@@ -72,6 +73,7 @@ export const stageOf = (part: Pick<Part, "wires" | "cut">, stage: string) => sta
 export function paint(camera: View, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
+  if (!scene.parts.length) lamps = [];
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
   const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix, point: 1 / (max(size.width / camera.frame[0], 1) * scaleAt(camera, 1)) }]);
@@ -81,14 +83,15 @@ export function paint(camera: View, size: Size & { readonly least?: number }, th
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(image => !!image);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
   const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners && intensityOf(lamp.color, lamp.intensity) > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
+  const sceneSize = across(size);
   const { image } = draw({
-    ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
-    parts: scene.parts.map(part => ({
+    ...sceneSize, images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
+    parts: [...scene.parts.map(part => ({
       ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: [part.art, part.fine, part.relief].map(placed),
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
-    })),
-    codes: codes.map(code => shading(program(code))),
+    })), ...scene.clouds.length ? [splats(scene, sceneSize.views[0].values, codes.length)] : []],
+    codes: [...codes.map(code => shading(program(code))), ...scene.clouds.length ? [splatting] : []],
     own: shaders.map(shader => {
       const { source, numbers, images, lists } = dense(shader);
       return { numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) };

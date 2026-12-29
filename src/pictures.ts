@@ -439,8 +439,20 @@ export default (memory: number) => (api: Surroundings) => {
     return samplesOf(format, slot.data);
   }
 
-  function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Generator<void, Shrunk> {
-    const size = { width: columns, height: rows };
+  function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, card = false): Generator<void, Shrunk> {
+    let video = card && (format === "rgba8" || format === "rgba16f");
+    if (video) for (let row = 0, i = 0; row < height && video; row++, yield) {
+      const end = i + width * 4;
+      if (format === "rgba8") {
+        for (; i < end; i += 4) if (data[i + 3] !== 255) { video = false; break; }
+      } else for (; i < end; i += 4) {
+        if (data[i + 3] !== 1 || !(data[i] >= 0 && data[i] <= 1 && data[i + 1] >= 0 && data[i + 1] <= 1 && data[i + 2] >= 0 && data[i + 2] <= 1)) {
+          video = false;
+          break;
+        }
+      }
+    }
+    const size = { width: columns, height: rows, ...video && { video } };
     if (columns === width && rows === height && !holdsLight(format)) return { ...size, format, data };
     const spots = (count: number, size: number, taps: number) => Int32Array.from({ length: count * taps }, (_, i) => Math.floor((i + 0.5) * size / (count * taps)));
     if (holdsNumbers(format)) {
@@ -505,7 +517,7 @@ export default (memory: number) => (api: Surroundings) => {
       const ticket = data.glance(...size, wait, carded ? to : undefined);
       return ticket && { ticket, place: ticket.place };
     }
-    const work = shrinking(shape, ownOf(handle), ...size);
+    const work = shrinking(shape, ownOf(handle), ...size, carded);
     const ticket = { place: undefined, done: () => true, take(wait: boolean) {
       const view = worked(work, wait ? Infinity : wall() + SLICE);
       return view && carded && view.format === "rgba8" ? { ...view, format: "bgra8", data: swapped(view.data as Uint8Array) } : view;

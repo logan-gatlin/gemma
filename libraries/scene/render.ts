@@ -15,8 +15,8 @@ const lit = (lights: readonly Light[]) => lights.some(isAmbient) ? lights : [...
 
 export default node({
   name: "Render",
-  description: "Draw meshes, dots and lines through a camera, with light and shade, as a picture with a depth map and an object map",
-  tags: ["3d", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
+  description: "Draw meshes, dots, lines and Gaussian splats through a camera, with a depth map and an object map",
+  tags: ["3d", "gaussian splat", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
     "depth map", "occlusion", "antialiasing", "anti-aliasing", "aa", "camera", "scene", "view", "raster", "resolution"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -24,15 +24,15 @@ export default node({
   </svg>`,
   inputs: {
     camera: input(optional(cameraShape), null, "The camera to look through."),
-    object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to draw."),
+    object: () => input(optional(thingsShape), null, "A mesh, dots, lines, Gaussian splats or a list of objects to draw."),
     light: () => input(optional(array(light())), null, "A light that shines on them."),
     surfaceShader: input(optional(shaderShape), null, "Your own code for how every surface looks."),
     detail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the picture is drawn; less is softer and faster."),
   },
   outputs: {
     image: output(texture(), "The finished picture."),
-    depthMap: output(texture(), "How far each pixel is from the camera."),
-    objectMap: output(texture(), "Which object each pixel shows."),
+    depthMap: output(texture(), "Distance from the camera to the first opaque surface."),
+    objectMap: output(texture(), "Which opaque object each pixel shows."),
     scene: output(sceneShape, "The camera, the objects and both maps together, for Motion Map."),
   },
   execute(given) {

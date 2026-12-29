@@ -284,25 +284,25 @@ export default (api: Surroundings) => {
     given: Formula, count: number, into: readonly Results[], readers: readonly ((i: number) => unknown)[],
     outputs: readonly { put(i: number, value: unknown): boolean }[], last: Results, fail: (i: number, error: unknown) => null,
   ) => boolean;
-  function loop(run: Step["def"]["execute"], ports: readonly string[], names: readonly string[]) {
+  function loop({ execute, receiver }: Step["def"], ports: readonly string[], names: readonly string[]) {
     const take = ports.map((_, j) => `const r${j} = readers[${j}], t${j} = into[${j}];`);
     const put = names.map((_, j) => `const w${j} = outputs[${j}].put;`);
     const read = ports.map((port, j) => `t${j}[${JSON.stringify(port)}] = r${j}(i);`);
     const write = names.map((name, j) => `if (!w${j}(i, answer === null ? null : answer[${JSON.stringify(name)}])) return false;`);
-    const make = weaver.weave<(execute: typeof run, empty: Results) => Loop>(["run", "empty"], `
+    const make = weaver.weave<(run: typeof execute, receiver: object, empty: Results) => Loop>(["run", "receiver", "empty"], `
       return (given, count, into, readers, outputs, last, fail) => {
         ${take.join(" ")} ${put.join(" ")}
         for (let i = 0; i < count; i++) {
           ${read.join(" ")}
           let answer;
-          try { answer = run(given, last); } catch (error) { answer = fail(i, error); }
+          try { answer = run.call(receiver, given, last); } catch (error) { answer = fail(i, error); }
           last = empty;
           given.$saw(answer);
           ${write.join(" ")}
         }
         return true;
       }`);
-    return make?.(run, nothing);
+    return make?.(execute, receiver, nothing);
   }
 
   function spread(step: Step, run: Run): Run {
@@ -536,7 +536,7 @@ export default (api: Surroundings) => {
         draft.state = held;
         for (const until of untils.values()) follow(draft, until);
         outside().stays(trail, count, ids);
-        const value: Record<string, unknown> = {};
+        const value: Record<string, unknown> = Object.create(null);
         let same = past.length > 0;
         for (let k = 0; k < names.length; k++) {
           const prior = past[k], list = adopt(gather(columns[k]), prior), equal = sameValue(list, prior);
@@ -639,7 +639,7 @@ export default (api: Surroundings) => {
       if (keys.length > 32) return;
       if (!view) {
         view = formula(keys);
-        if (!depth) flatLoop = loop(def.execute, from, names);
+        if (!depth) flatLoop = loop(def, from, names);
       }
       const given = new view();
       const faults = new Map<number, string>();
@@ -657,7 +657,7 @@ export default (api: Surroundings) => {
       function calculate(values: Results, i: number, k?: number) {
         given.$row = values;
         let answer: Results | null;
-        try { answer = def.execute(given, last) as Results | null; }
+        try { answer = def.execute.call(def.receiver, given, last) as Results | null; }
         catch (error) { answer = fail(i, error, k); }
         last = nothing;
         given.$saw(answer);
@@ -747,7 +747,7 @@ export default (api: Surroundings) => {
           for (let i = 0; i < count - 1; i += stride) from.push(i < chosen ? i : i + 1);
           return seen = { at: 0, inputs: { ...inputs, ...sample(inputs, ports, from) }, value: sample(value, names, from) };
         }
-        const { at, rows, lists } = fewOf(inputs, count, chosen), answers = rows.map(row => def.execute({ ...inputs, ...row }, nothing) as Results);
+        const { at, rows, lists } = fewOf(inputs, count, chosen), answers = rows.map(row => def.execute.call(def.receiver, { ...inputs, ...row }, nothing) as Results);
         return seen = { at, inputs: { ...inputs, ...lists }, value: Object.fromEntries(names.map(name => [name, gather(answers.map(answer => answer[name]))])) };
       };
       let flat: Range[] | undefined;
@@ -905,7 +905,7 @@ export default (api: Surroundings) => {
   }
 
   function whole(step: Step, inputs: Results, flat?: readonly Range[], outputs?: Results): Results {
-    const values = { ...inputs };
+    const values: Record<string, unknown> = Object.assign(Object.create(null), inputs);
     if (flat && outputs) {
       const simple = step.spread.length === 1 && !flat[0]?.stale;
       for (const name in outputs) values[name] = outputs[name] == null || simple ? outputs[name] : outputsIn(flat, outputs[name], name);
@@ -955,7 +955,7 @@ export default (api: Surroundings) => {
     const names = (side: "inputs" | "outputs") => Object.keys(step[side === "inputs" ? "wants" : side]).filter(name => wants.has(`${side}.${name} all`) || isShort(item) && wants.has(`${side}.${name} all of ${step.id}`)), [taken, given] = [names("inputs"), names("outputs")], held = [...wants].filter(name => name.startsWith("memory.") && name.endsWith(" all")).map(name => name.slice(7, -4));
     if (!taken.length && !given.length && !held.length) return;
     const root = node?.state as Held | null, flat = root && node ? ranges(node) : [{ first: 0, count: item[0][1], inputs, path: [], states: null }];
-    const all = { at: position(root, item.map(([at]) => at)), inputs: {} as Record<string, List>, outputs: {} as Record<string, List>, memory: {} as Record<string, List> };
+    const all = { at: position(root, item.map(([at]) => at)), inputs: Object.create(null), outputs: Object.create(null), memory: Object.create(null) };
     const visible = taken.length ? together(step, flat, inputs) : nothing;
     for (const name of taken) all.inputs[name] = step.parts.has(name) ? visible[name] as List : column(flat, () => () => inputs[name]);
     for (const name of given) all.outputs[name] = !value ? [] : step.spread.length > 1 ? outputsIn(flat, value[name]) : value[name] as List | null ?? [];

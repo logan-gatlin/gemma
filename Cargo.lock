@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.25"
+version = "0.0.26"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2260,6 +2260,7 @@ name = "gemma-shared"
 version = "0.0.0"
 dependencies = [
  "dunce",
+ "half",
  "junction",
  "libc",
  "rustix",

@@ -26,7 +26,7 @@ export default node({
     seconds: output(number({ unit: "s" }), "Time in seconds, running on for half a second after losing lock, then holding."),
     locked: output(boolean(), "On while valid timecode is arriving."),
   },
-  execute({ sound, device, rate }, last: Memory) {
+  execute({ sound, device, rate }, last: Memory): ReturnType<typeof follow> & { reader: Reader | null; wire: string; now: number; session?: number; error: string | null } {
     const audio = !!typeOf("sound");
     if (!audio && !device) return { reader: null, wire: "", now: 0, error: null, ...follow(undefined, 0) };
     const wire = audio ? soundKey("sound") : device;

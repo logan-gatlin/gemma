@@ -5,9 +5,9 @@ import type { Access, Core, Layout, Walk, Weaver } from "./types.ts";
 interface Text { take(x: string): string; clone(a: string): string; same(a: string, b: string): string }
 interface Part { readonly key: string; readonly free: boolean; readonly part: Text }
 
-export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk["list"]; whole(value: unknown): boolean; isRecord(value: object): boolean; sameValue(a: unknown, b: unknown): boolean }) => {
+export default (api: { readonly core: Core; readonly weaver: Weaver; dictionary(): Record<string, unknown>; list: Walk["list"]; whole(value: unknown): boolean; isRecord(value: object): boolean; sameValue(a: unknown, b: unknown): boolean }) => {
   "use strict";
-  const { core, whole, isRecord, weaver } = api;
+  const { core, whole, isRecord, weaver, dictionary } = api;
   const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars: readonly string[] = ["number", "string", "boolean"], layouts = new WeakMap<object, Layout | null>();
   let left = 0;
 
@@ -27,10 +27,10 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
       return list;
     }
     if (!isRecord(x)) return;
-    const copy: Record<string, unknown> = {}, from = x as Readonly<Record<string, unknown>>;
-    for (const name in from) {
+    const copy = dictionary(), from = x as Readonly<Record<string, unknown>>;
+    for (const name of Object.keys(from)) {
       const item = copied(from[name]);
-      if (item === undefined || name === "__proto__") return;
+      if (item === undefined) return;
       copy[name] = item;
     }
     return copy;
@@ -49,8 +49,8 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
         for (let i = 0; i < a.length; i++) list[i] = walk.clone(a[i]);
         return list;
       }
-      const copy: Record<string, unknown> = {}, from = a as Readonly<Record<string, unknown>>;
-      for (const name in from) copy[name] = walk.clone(from[name]);
+      const copy = dictionary(), from = a as Readonly<Record<string, unknown>>;
+      for (const name of Object.keys(from)) copy[name] = walk.clone(from[name]);
       return copy;
     },
     same: api.sameValue,
@@ -78,26 +78,25 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
     }
 
     function record(fields: Table<Kind>): Text | null {
-      if (Object.hasOwn(fields, "__proto__")) return null;
       const parts: Part[] = [];
       for (const [name, spec] of Object.entries(fields)) {
         const made = part(spec.optional ?? spec);
         if (!made) return null;
         parts.push({ key: JSON.stringify(name), free: !!spec.optional, part: made });
       }
-      const lead = parts.findIndex(({ free }) => free), first = lead < 0 ? parts : parts.slice(0, lead), rest = parts.slice(first.length), free = parts.filter(({ free }) => free);
-      const build = (cell: (part: Part, bare?: boolean) => string) => `const made = { ${all(first, part => `${part.key}: ${cell(part)}`, ", ")} };
-        ${all(rest, part => `${part.free ? `if (${cell(part, true)} !== undefined) ` : ""}made[${part.key}] = ${cell(part)};`)} return made;`;
+      const free = parts.filter(({ free }) => free);
+      const build = (cell: (part: Part, bare?: boolean) => string) => `const made = dictionary();
+        ${all(parts, part => `${part.free ? `if (${cell(part, true)} !== undefined) ` : ""}made[${part.key}] = ${cell(part)};`)} return made;`;
       return define(`if (x === null || typeof x !== "object" || !isRecord(x)) return;
-        ${all(parts, ({ key, free, part }, i) => `const x${i} = x[${key}], v${i} = ${free ? `x${i} === undefined ? undefined : ` : ""}${part.take("x" + i)};
-          if (v${i} === undefined${free ? ` && (x${i} !== undefined || ${key} in x)` : ""}) return;`)}
+        ${all(parts, ({ key, free, part }, i) => `const x${i} = Object.hasOwn(x, ${key}) ? x[${key}] : undefined, v${i} = ${free ? `x${i} === undefined ? undefined : ` : ""}${part.take("x" + i)};
+          if (v${i} === undefined${free ? ` && Object.hasOwn(x, ${key})` : ""}) return;`)}
         { let n = 0; for (const name in x) n++; if (n !== ${parts.length}${all(free, part => ` - (v${parts.indexOf(part)} === undefined)`)}) return; }
         ${build(part => "v" + parts.indexOf(part))}`,
       build(({ key, part }, bare) => bare ? `a[${key}]` : part.clone(`a[${key}]`)),
       `if (b === null || typeof b !== "object" || Array.isArray(b)) return false;
         let n = 0; for (const name in b) n++;
         return n === ${parts.length}${all(free, ({ key }) => ` - (a[${key}] === undefined)`)}
-          ${all(parts, ({ key, free, part }) => ` && ${free ? `(a[${key}] === undefined || ${part.same(`a[${key}]`, `b[${key}]`)})` : part.same(`a[${key}]`, `b[${key}]`)}`)};`);
+          ${all(parts, ({ key, free, part }) => ` && (${free ? `a[${key}] === undefined || ` : ""}Object.hasOwn(b, ${key}) && ${part.same(`a[${key}]`, `b[${key}]`)})`)};`);
     }
 
     function list({ type, items, length }: Kind): Text | null {
@@ -137,7 +136,7 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
 
     const row = part(spec);
     if (!row) return null;
-    const make = weaver.weave<(walk: Walk, known: typeof isRecord) => Access>(["walk", "isRecord"], `${code.join("\n")}
+    const make = weaver.weave<(walk: Walk, known: typeof isRecord, create: typeof dictionary) => Access>(["walk", "isRecord", "dictionary"], `${code.join("\n")}
       return {
         read(c, i) { const a = c[0][i]; return a === null ? null : ${row.clone("a")}; },
         same(c, i, d, j) { const a = c[0][i], b = d[0][j]; return a === null || b === null ? a === b : ${row.same("a", "b")}; },
@@ -161,7 +160,7 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
           return true;
         },
       };`);
-    return make ? make(walk, isRecord) : weaver.rows?.({ spec, walk, isRecord, kindOf, SHORT }) ?? null;
+    return make ? make(walk, isRecord, dictionary) : weaver.rows?.({ spec, walk, isRecord, kindOf, SHORT, dictionary }) ?? null;
   }
 
   function rowsOf(spec: Kind): Layout | null {
@@ -184,7 +183,7 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; list: Walk[
       if (scalars.includes(items.type)) spec = core.array(items);
     } else if (kinds.size === 1 && kind === "object" && depth < DEEP && !there.some(whole)) {
       const names = [...new Set(there.flatMap(x => Object.keys(Object(x))))];
-      if (names.length <= WIDE) spec = core.struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => (x as Readonly<Record<string, unknown>>)[name]), depth + 1)])));
+      if (names.length <= WIDE) spec = core.struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => Object.hasOwn(x, name) ? (x as Table<unknown>)[name] : undefined), depth + 1)])));
     }
     if (!isAny(spec) && samples.includes(null)) spec = core.union(spec, literal(null));
     return samples.includes(undefined) ? core.optional(spec) : spec;

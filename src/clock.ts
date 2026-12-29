@@ -7,12 +7,12 @@ export default (AsyncLocalStorage: Storage) => {
   const wall = performance.now.bind(performance), start = performance.timeOrigin;
   const outside = new AsyncLocalStorage();
   const asked = new Uint8Array(1);
-  function fixed(tick: number, hz: number, began?: number, previous?: Clock, rehearsal?: number, rate = previous?.rate): Clock {
+  function fixed(tick: number, hz: number, previous?: Clock, rehearsal?: number, rate = previous?.rate): Clock {
     const elapsed = previous?.rehearsal === undefined ? previous?.elapsed :
       { tick: 0, time: 0, from: 0, steps: 0, lead: 0 };
     const steps = Math.max(0, tick - (elapsed?.tick ?? 0));
     const ms = (elapsed?.time ?? 0) * 1000 + (rate ? steps * 1000 * rate[1] / rate[0] : steps * 1000 / hz);
-    return { tick, hz, rate, began, elapsed, ms, delta: rate ? rate[1] / rate[0] : 1 / hz, rehearsal };
+    return { tick, hz, rate, elapsed, ms, delta: rate ? rate[1] / rate[0] : 1 / hz, rehearsal };
   }
   function shutter(rate: FrameRate, degrees: number, looks: number, end: number | null) {
     const offsets = Array.from({ length: looks }, (_, i) => ((i + 0.5) / looks - 0.5) * degrees / 360);
@@ -87,14 +87,15 @@ export default (AsyncLocalStorage: Storage) => {
   Object.defineProperty(performance, "now", { ...descriptor, configurable: true, value: { now: () => note() ? current.ms : wall() }.now });
 
   const Wall = Date, date = Wall.now.bind(Wall);
-  const now = () => note() && current.began !== undefined ? Math.trunc(current.began + current.ms) : date();
+  const now = () => { note(); return date(); };
   Object.defineProperty(Wall, "now", { ...Object.getOwnPropertyDescriptor(Wall, "now"), value: now });
   globalThis.Date = new Proxy(Wall, {
     apply() {
       return new Wall(now()).toString();
     },
     construct(target, args: unknown[], type) {
-      return Reflect.construct(target, args.length ? args : [now()], type);
+      if (!args.length) note();
+      return Reflect.construct(target, args, type);
     },
   });
   Wall.prototype.constructor = Date;
@@ -132,7 +133,7 @@ export default (AsyncLocalStorage: Storage) => {
 
   return Object.freeze({
     closing,
-    wall, date, note, echo, sample, asked, available, closed, data,
+    wall, note, echo, sample, asked, available, closed, data,
     now: () => start + wall(),
     timeline(numerator: number, denominator: number, stop: number) {
       const { tick, rate, look } = current;

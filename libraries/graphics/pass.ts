@@ -572,6 +572,9 @@ export class Column extends Sheet {
     selected.recipe!.retain = true;
     return selected;
   }
+  component(wide: number, at: number) {
+    return sifted(this, this.length / wide, -wide, [-widely, widely], Float32Array.of(at));
+  }
   within(range: Range) {
     return ranged(sifted(this, this.length, 0, range), range);
   }
@@ -587,7 +590,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= u32(settings.x)) { return; }
   let wide = max(1u, u32(settings.y));
-  let n = given[select(i, u32(rows[i / wide]) * wide + i % wide, settings.y > 0)];
+  var at = i;
+  if (settings.y > 0) { at = u32(rows[i / wide]) * wide + i % wide; }
+  if (settings.y < 0) { at = i * u32(-settings.y) + u32(rows[0]); }
+  let n = given[at];
   made[i] = clamp(select(0.0, n, (bitcast<u32>(n) & 0x7f800000u) != 0x7f800000u), settings.z, settings.w);
 }`;
 foresee(() => [sifting]);

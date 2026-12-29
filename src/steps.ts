@@ -1,4 +1,4 @@
-import { fileName } from "../libraries/core/internal.ts";
+import { fileName, type RecordFields, type RecordSample } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
@@ -9,10 +9,10 @@ export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
     core: { array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared,
-    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, hand, pairOf,
+    atKey, sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, hand, pairOf,
     longPorts, answerOf, checkedOutputs, admit, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
-  const { freezeTree } = lists, TRIES = 2;
+  const { freezeTree, dictionary } = lists, TRIES = 2;
   let now = 0;
   function enter(step: Step, raw: readonly unknown[] | undefined, { clock, data, display = false, cache, draft, look, all }: Partial<Pick<Frame, "clock" | "data" | "display" | "cache" | "draft" | "look" | "all">>) {
     const frame: Frame = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, all, start: now || clocks.wall(), inner: 0, rested: watch.node?.rested ?? watch.rested };
@@ -119,7 +119,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const tries = !stops ? 0 : again ? Math.max(0, again.tries - 1) : TRIES, waits = !!effects?.late || tries > 0;
     const { name, basis } = look, made = (tries ? past?.made : look.made) ?? null, at = clocks.wall(), took = at - start, cost = Math.min(took, past?.took ?? 0);
     if (past?.fault !== (tries ? null : fault) || past?.waits !== waits) graph.live.state.changed?.add(id);
-    (media.looks ??= {})[name] = { basis, made, fault: tries ? null : fault, at, took, cost, drawn: effects?.drawn, late: waits || !!effects?.passing, waits, moment: timed ? clock?.tick : undefined, tries, wait: !stops ? 0 : again ? 2 * again.wait : watch.budget };
+    (media.looks ??= Object.create(null))[name] = { basis, made, fault: tries ? null : fault, at, took, cost, drawn: effects?.drawn, late: waits || !!effects?.passing, waits, moment: timed ? clock?.tick : undefined, tries, wait: !stops ? 0 : again ? 2 * again.wait : watch.budget };
   }
 
   const stationary = Symbol();
@@ -224,9 +224,62 @@ export default (api: Shared & Values & Kinds & Media) => {
     return inputs?.[input];
   }
   const namesOf = (groups: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(groups).map(([key, { members }]) => [key, [...members]])));
+  function recordPage(input: string) {
+    const value = brought("recordPage", input);
+    if (!lists.isPacked(value) || !value.far || value.layout.bare) return null;
+    const layout = lists.send(value), { length, columns } = layout, fields = layout.fields as RecordFields;
+    const project = (selected: RecordFields) => lists.load({ ...layout, fields: selected, columns: selected.map(field => columns[fields.indexOf(field)]) });
+    type Reading = { source: object; start: number; fields: RecordFields; data: ReturnType<typeof lists.thin> };
+    type Page = { at: number; pending?: Reading; source?: object; sample?: RecordSample };
+    return {
+      length, fields,
+      field(name: string, component?: number) {
+        const raw = lists.raw(value, name);
+        if (!raw) return;
+        const { data, width } = raw;
+        if (component === undefined) return lists.plain(data, length);
+        if (component < width) return lists.plain(lists.isFar(data) ? data.component(width, component) : data.filter((_, i) => i % width === component), length);
+      },
+      items(name?: string, at?: number) {
+        const part = name === undefined ? value : project(fields.filter(([key]) => key === name));
+        return lists.open(at === undefined ? part : lists.thin(part, [at])) as readonly unknown[];
+      },
+      read(start: number, count: number, selected: RecordFields) {
+        const { card } = pictures, page: Page = (card.drawn.last as Page | undefined) ?? { at: -Infinity };
+        card.drawn.last = page;
+        const current = () => page.sample?.start === start && sameValue(selected, page.sample.fields) ? page.sample : null;
+        if (!page.pending) {
+          const sample = current();
+          if (sample && page.source === value && sample.rows.length === count) return sample;
+          if (!count || !selected.length) return null;
+          if (clocks.wall() - page.at < 150) {
+            card.goOn(true);
+            return sample;
+          }
+          page.at = clocks.wall();
+          const data = lists.thin(project(selected), Array.from({ length: count }, (_, i) => start + i));
+          page.pending = { source: value, start, fields: selected, data };
+        }
+        const pending = page.pending;
+        if (lists.isPacked(pending.data)) {
+          const far = lists.far(pending.data);
+          for (const column of far) column.order();
+          if (far.some(column => !column.isRead) && card.goOn(true)) return current();
+        }
+        page.source = pending.source;
+        page.sample = { start: pending.start, fields: pending.fields, rows: lists.open(pending.data) as readonly unknown[] };
+        page.pending = undefined;
+        const sample = current();
+        if (page.source !== value || !sample || count !== sample.rows.length) card.goOn(true);
+        return sample;
+      },
+    };
+  }
   const tools: Record<string, (...given: never[]) => unknown> = {
     all() {
       clocks.available();
+      const values = api.declaration();
+      if (values) return [values, Object.freeze({ item: 0 })];
       const { all, draft } = watch.node ?? {};
       if (draft?.turn && draft.whole) {
         draft.turn.whole = true;
@@ -255,6 +308,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     raw: (input: string, field?: string) => lists.raw(brought("raw", input), field),
     series: (input: string) => lists.series(brought("series", input)),
+    recordPage,
     indexed: (input: string) => lists.indexed(brought("indexed", input)),
     indices: lists.indices,
     mask: (input: string) => lists.mask(brought("mask", input)),
@@ -439,7 +493,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (def.background) return resume(runner, inputs, given, last, previous, draft, hands);
     let answer: unknown;
     try {
-      answer = def.execute(given, last);
+      answer = def.execute.call(def.receiver, given, last);
     } catch (error) {
       close(draft, hands);
       throw error;
@@ -498,7 +552,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (!draft.again && !invalid && old?.iterator) {
         const { names } = old.draft.runner!.def;
         old.changed ||= !!old.whole && (slot !== place || changed?.()) ||
-          old.names.values().some(name => (names[name] ?? [name]).some(key => !sameValue(inputs[key], old.inputs[key]))) ||
+          old.names.values().some(name => (atKey(names, name) ?? [name]).some(key => !sameValue(inputs[key], old.inputs[key]))) ||
           old.files.entries().some(([file, stamp]) => !outside().fits(file, stamp));
         if (!old.heeds || !old.changed) {
           retiring.delete(old);
@@ -539,14 +593,14 @@ export default (api: Shared & Values & Kinds & Media) => {
     try {
       let value;
       if (runner.def.generator) {
-        const iterator = turn.iterator ??= runner.def.execute(given, last) as NonNullable<Owner["iterator"]>;
+        const iterator = turn.iterator ??= runner.def.execute.call(runner.def.receiver, given, last) as NonNullable<Owner["iterator"]>;
         const result = await clocks.sample(() => untilClosed(turn, () => iterator.next(given)));
         if (result.done) turn.iterator = undefined;
         else clocks.note();
         value = result.value;
       } else for (;;) {
         try {
-          value = await clocks.sample(() => untilClosed(turn, async () => runner.def.execute(given, last)));
+          value = await clocks.sample(() => untilClosed(turn, async () => runner.def.execute.call(runner.def.receiver, given, last)));
           break;
         } catch (error) {
           if (!draft.waitLate || !isLate(error) || controller.signal.aborted) throw error;
@@ -579,7 +633,7 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function lookWith(runner: Runner, show: Show, inputs: Results, memory: Memory) {
     const hands = handing({ ...runner, media: { ...runner.media, reads: new Reading([]), remembers: true } });
-    const both = [hands.give({ ...inputs }, memory), hands.last(memory)] as const;
+    const both = [hands.give(dictionary(inputs), memory), hands.last(memory)] as const;
     return { both, make: () => snapshot(show(...both) ?? null, "display", true) };
   }
 
@@ -596,7 +650,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (draft.scope !== undefined && given) {
       let root = draft;
       while (root.outer) root = root.outer;
-      for (const name in outputs) if ((given as Results)[name] !== undefined) (root.offered ??= new Set()).add(name);
+      for (const name in outputs) if (atKey(given as Results, name) !== undefined) (root.offered ??= new Set()).add(name);
     }
     const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...given as Results } : given, previous?.state as Results | null, draft);
     if (media.makes && previous) note(() => shorten(previous, state));
@@ -641,10 +695,10 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (value === undefined) continue;
       if (Object.hasOwn(slots, name) || Object.hasOwn(def.names, name)) fail(name, "execute cannot change an input or a setting");
       if (name === "error" && value !== null && typeof value !== "string") fail(name, "expected a sentence, or null");
-      const kept = snapshot(value, name, media), was = old?.[name];
+      const kept = snapshot(value, name, media), was = atKey(old, name);
       if (kept === was) continue;
       grows ||= typeof was !== "number" || typeof kept !== "number";
-      (state ??= { ...old })[name] = typeof kept === "object" && sameValue(kept, was) ? was : kept;
+      (state ??= dictionary(old))[name] = typeof kept === "object" && sameValue(kept, was) ? was : kept;
       media.stores = true;
     }
     const now = state && !draft.outer ? Object.freeze(state) : state ?? old;
@@ -654,7 +708,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   function localValues(raw: Results, locals: Config, wired: ReadonlySet<string>) {
-    const values: Record<string, unknown> = { ...raw };
+    const values = dictionary(raw);
     for (const [key, value] of Object.entries(locals)) {
       if (!wired.has(key)) values[key] = value;
     }
@@ -662,7 +716,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   function resolveValues(step: Step, raw: readonly unknown[], old?: Sample, refused?: unknown[]): Results {
-    const values: Record<string, unknown> = { ...step.fixed }, before = old?.refused || !old?.raw ? undefined : old.now ?? old.raw;
+    const values = dictionary(step.fixed), before = old?.refused || !old?.raw ? undefined : old.now ?? old.raw;
     for (let i = 0; i < raw.length; i++) {
       const [name, from] = step.wires[i], turn = step.turns[name];
       if (before && old?.inputs && !from.late && raw[i] === before[i] && !step.parts.has(name)) {
@@ -727,7 +781,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       const calm = !def.background && !def.saves;
       const signature = entry.signature ?? reusable?.signature ?? String(++serial), same = !!reusable && sameValue(reusable.config, config);
       const free = (name: string, value: unknown = null) => value === null && slots[name].free ? undefined : value, shown = ([name]: readonly [string, unknown]) => ![...spec.unused ?? [], ...spec.stray ?? []].includes(name);
-      const locals = Object.freeze(Object.fromEntries(Object.entries(own).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
+      const locals = Object.freeze(Object.fromEntries(Object.entries(own).filter(shown).map(([name, value]) => [name, free(name, snapshot(value, name, true))])));
       const wired = new Set(def.connected);
       const wires = bindings.filter((binding): binding is Wire => !!binding[1]), asked = Object.fromEntries([...Object.keys(settings), ...Object.keys(inputs)].map((name): readonly [string, string] => [name, name]).concat( Object.entries(def.names).flatMap(([key, names]) => names.map((name): readonly [string, string] => [name, key]))));
       const step: Step = {

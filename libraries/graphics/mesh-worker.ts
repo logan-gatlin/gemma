@@ -7,7 +7,7 @@ import type { Batch, Client, Item, Painting, Placing, Tools } from "./pass-worke
 
 export interface View { readonly values: Float32Array; readonly area?: Vector4; readonly layer?: number; readonly levels?: number; readonly kept?: boolean }
 export type Run = readonly [first: number, many: number, coarse?: number];
-interface Stages { readonly ahead?: string | null; readonly solid?: string | null; readonly lay?: string | null; readonly peel?: string | null; readonly blend?: string | null; readonly thin?: string | null }
+interface Stages { readonly over?: string; readonly ahead?: string | null; readonly solid?: string | null; readonly lay?: string | null; readonly peel?: string | null; readonly blend?: string | null; readonly thin?: string | null }
 export interface Part<C = number> extends Stages {
   readonly code: number; readonly vertex: string; readonly constants?: Table<number>; readonly own?: number;
   readonly columns: readonly (C | null)[]; readonly levels?: readonly { readonly index: C; readonly count: number }[]; readonly spots?: C | null; readonly args?: C | null; readonly wires?: readonly (C | null)[] | null;
@@ -105,7 +105,7 @@ function tilesOf(width: number, height: number, most: number) {
 export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client, job: Placing & Painting & Meshing, targets: readonly Item<GPUTexture>[], again: boolean) {
   const { device, flags, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, blank, cut, back, full, tight } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples, gather = "", corners: cornering } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE, VERTEX } = flags.GPUBufferUsage;
-  const listed = listsLayers(device, card.model), stages = ["ahead", "solid", "thin", ...listed ? ["lay"] as const : ["peel", "blend"] as const] as const;
+  const listed = !parts.some(part => part.over) && listsLayers(device, card.model), stages = ["ahead", "solid", "over", "thin", ...listed ? ["lay"] as const : ["peel", "blend"] as const] as const;
   const many = samples > 1, hazy = parts.some(part => "lay" in part && part.runs.some(([, many]) => many));
   let share = many ? largest : Infinity;
   while (many && share > smallest && tight(weights[hazy ? "hazy" : "plain"] * min(share, width * height))) share /= 2;
@@ -125,8 +125,9 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
   }
 
   function pipeOf(part: Part, module: GPUShaderModule, stage: keyof Stages) {
-    const entry = part[stage], count = stage === "peel" ? 1 : samples, writes = stage === "ahead" || stage === "solid" || stage === "peel", biased = early && stage === "solid";
-    const formats: GPUColorTargetState[] = stage === "thin" ? [thinning] : stage === "solid" ? colors.map(({ format }) => ({ format })) : stage === "blend" ? [{ format: tint, blend: { color: over, alpha: over } }] : [];
+    const between = stage === "over" && hazy;
+    const entry = between ? "between" : part[stage], count = stage === "peel" ? 1 : samples, writes = stage === "ahead" || stage === "solid" || stage === "peel", biased = early && stage === "solid";
+    const formats: GPUColorTargetState[] = stage === "thin" ? [thinning] : stage === "solid" ? colors.map(({ format }) => ({ format })) : stage === "blend" || stage === "over" ? [{ format: tint, blend: { color: over, alpha: over } }] : [];
     const buffers = columns.map(([format, arrayStride], shaderLocation): GPUVertexBufferLayout => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] as const : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
@@ -134,7 +135,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
     const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, biased, part.wide, part.each, part.own === undefined ? "" : sizesOf(job.own[part.own]), ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
     return made(key.join(), () => device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(stage === "lay" ? [kit.layers] : stage === "peel" || stage === "blend" ? [kit.peels] : [])] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(stage === "lay" ? [kit.layers] : stage === "peel" || stage === "blend" || between ? [kit.peels] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers, constants },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats, constants } }),
       multisample: { count },
@@ -296,7 +297,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     back(batch, [deep, rough]);
   }
 
-  const solids = await stepsOf("solid");
+  const clouds = await stepsOf("over"), solids = [...await stepsOf("solid"), ...hazy ? [] : clouds];
   if (job.layers) return castViews(job.layers);
   const veils = await stepsOf(listed ? "lay" : "blend"), heralds = await stepsOf("ahead");
   const own = (format: GPUTextureFormat, sampleCount?: number) => shared([format, wide, high, sampleCount].join(), () => surface(wide, high, format, { sampleCount }));
@@ -389,8 +390,13 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
       });
       const pass = batch.encoder.beginRenderPass({ colorAttachments: [{ view: face(drawn[0]), loadOp: "load", storeOp: "store" }], depthStencilAttachment: { view: face(depth), depthReadOnly: true } });
       for (let rank = ranks; rank >= 0; rank--) {
-        pass.setBindGroup(3, turn(rank, ranks));
+        const layer = turn(rank, ranks);
+        pass.setBindGroup(3, layer);
         trace(pass, tile, veils);
+        if (clouds.length) {
+          pass.setBindGroup(2, layer);
+          trace(pass, tile, clouds);
+        }
       }
       pass.end();
     };

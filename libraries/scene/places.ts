@@ -103,9 +103,11 @@ export function emptied(places: Settled) {
 export const isTable = (value: object): value is Listed => "points" in (about(value) ?? {});
 export const placesOf = memo((elements: Places) => {
   if (isTable(elements)) return emptied(changed(elements as Settled, eachName(name => tidyColumn(elements, name))));
-  const listed = elements.map((element): { readonly [N in Name | "id"]?: unknown } => element && typeof element === "object" && "position" in element ? element : { position: element });
+  const listed = elements.map((element): { readonly [N in Name | "id" | "splat"]?: unknown } => element && typeof element === "object" && "position" in element ? element : { position: element });
   const ids = listed.some(item => item.id != null) ? { id: listed.map(item => item.id ?? NaN) } : {};
-  return emptied(fromRecord(settled, { length: listed.length, ...ids, ...eachName(name => listed.some(item => item[name] != null) ? laid(name, listed.map(item => item[name])) : blankOf(name, listed.length)) }));
+  const radii = listed.map(({ splat }) => Array.isArray(splat) && splat.length === 3 && splat.every(Number.isFinite) ? splat : null);
+  const splats = radii.some(Boolean) ? { splat: radii.flatMap(row => row ?? [NaN, NaN, NaN]) } : {};
+  return emptied(fromRecord(settled, { length: listed.length, ...ids, ...splats, ...eachName(name => listed.some(item => item[name] != null) ? laid(name, listed.map(item => item[name])) : blankOf(name, listed.length)) }));
 });
 
 const plainIn = (fields: Table<Kind>) => Object.fromEntries(Object.entries(fields).filter(([, { type }]) => type === "number" || type === "string" || type === "vector"));

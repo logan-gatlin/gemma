@@ -123,7 +123,7 @@ async fn one_millisecond_steps_never_show_a_fraction() {
 }
 
 #[tokio::test]
-async fn dates_follow_the_film_across_seeks_and_the_wall_when_live() {
+async fn dates_follow_the_wall_across_seeks_and_when_live() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -149,26 +149,29 @@ async fn dates_follow_the_film_across_seeks_and_the_wall_when_live() {
     let before = wall();
     let mut plan = engine.compile(&g).unwrap();
     let mut seen = |ms| plan.run_at(Duration::from_millis(ms)).unwrap()["n"].clone();
-    let began = seen(0)["dates"][0].as_u64().unwrap();
-    assert!((before..=wall()).contains(&began));
-    for (ms, tick) in [(2090, 125), (1000, 60), (60_000, 3600), (2090, 125)] {
+    let check_dates = |dates: &Value| {
+        let after = wall();
+        for (i, date) in dates.as_array().unwrap().iter().enumerate() {
+            let rounding = if i == 2 { 999 } else { 0 };
+            assert!((before..=after + rounding).contains(&date.as_u64().unwrap()));
+        }
+    };
+    for (ms, tick) in [(0, 0), (2090, 125), (1000, 60), (60_000, 3600), (2090, 125)] {
         let sample = seen(ms);
         for ticks in sample["ticks"].as_array().unwrap() {
             assert_eq!(ticks.as_f64().unwrap(), milliseconds(tick, 60));
         }
         assert_eq!(sample["lasts"], 1. / 60.);
-        let at = began + tick * 1000 / 60;
-        assert_eq!(sample["dates"], json!([at, at, at / 1000 * 1000 + 999]));
+        check_dates(&sample["dates"]);
     }
     drop(plan);
     let mut live = engine.live(&g).unwrap();
+    live.rehearse_to(Duration::from_secs(1), None).unwrap();
+    live.refresh(&["n".into()]).unwrap();
+    check_dates(&live.results()["n"]["dates"]);
     live.refresh_at(&["n".into()], Duration::from_secs(60))
         .unwrap();
-    let dates = &live.results()["n"]["dates"];
-    let after = wall();
-    for date in dates.as_array().unwrap() {
-        assert!((before..=after + 999).contains(&date.as_u64().unwrap()));
-    }
+    check_dates(&live.results()["n"]["dates"]);
 }
 
 #[tokio::test]
@@ -191,7 +194,7 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
                     null: new Date(null).getTime() === 0,
                     utc: Date.UTC(2020, 0) === 1577836800000,
                     parse: Date.parse("2020-01-01") === 1577836800000,
-                    call: typeof Date(5) === "string" && Date(5) === new Date().toString(),
+                    call: typeof Date(5) === "string" && Math.abs(+new Date(Date(5)) - Date.now()) < 2000,
                     instance: new Date() instanceof Date && new Date(5).constructor === Date,
                     subclass: new Deadline(Date.now() + 1e6).left() > 9e5 && new Deadline() instanceof Deadline,
                     methods: Date.prototype.getTime.call(new Date(3)) === 3,

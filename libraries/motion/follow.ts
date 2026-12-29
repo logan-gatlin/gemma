@@ -1,5 +1,5 @@
 import { dense, any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
-import { clamp, grid, memo, kindsOf, oneOf, shades, traceOf, traced } from "@gemma/core/internal.ts";
+import { clamp, distinct, grid, memo, kindsOf, oneOf, shades, traceOf, traced } from "@gemma/core/internal.ts";
 import { canvas, moved, travel } from "@gemma/ui";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
@@ -10,9 +10,9 @@ type Followed = number | boolean | Numbers;
 export interface State { readonly result?: number | readonly (number | null)[] | null; readonly target?: Followed | null; readonly gap?: Numbers; readonly speed?: Numbers; readonly moving?: boolean }
 
 export function followedOf() {
-  const given = typeOf("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
+  const given = typeOf<Kind>("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
   const outputs = given && colored(given) ? kinds.filter(kind => kind.type !== "vector" || kind.length !== 3) : kinds;
-  const unlike = [...new Map(outputs.map(kind => [JSON.stringify(kind), kind])).values()];
+  const unlike = distinct(outputs);
   const result = kinds.some(({ type }) => type === "any") ? any() : oneOf(unlike) ?? number();
   return { result: output(result as Kind<number | Numbers>, "The value on its way to the one it follows.") };
 }
@@ -50,7 +50,7 @@ export function follow(given: { readonly value: Followed | null } & Table<unknow
   const { value: aim } = given, { gap: gaps, speed: speeds, result: previous = null, target: prior } = last, held = dense(previous);
   if (aim === null) return { result: null, target: null };
   if (Object.values(given).includes(null)) return null;
-  const listed = Array.isArray(aim), type = listed && typeOf("value"), color = type && colored(type) ? shades.from(aim) : null;
+  const listed = Array.isArray(aim), type = listed && typeOf<Kind>("value"), color = type && colored(type) ? shades.from(aim) : null;
   const target = color ?? parts(aim);
   const known = prior != null && gaps && speeds && Array.isArray(prior) === listed ? { gap: gaps, speed: speeds } : null, before = known ? parts(prior!) : target;
   const { gap, speed, value } = chasedAll(known, before, target, !!color, move), result = listed ? value : value[0];
@@ -91,7 +91,7 @@ function ribbon(rows: readonly Row[]) {
 }
 
 export function chase(target: Followed | null, last: Remembered) {
-  const { now: time, span, points } = traceOf(last), type = typeOf("value");
+  const { now: time, span, points } = traceOf(last), type = typeOf<Kind>("value");
   const colors = type && last.result != null && colored(type) ? shades.from(target) : null;
   const end: Row | null = target === null || last.result == null ? null : [now, colors ?? parts(target), parts(last.result)];
   const x = (at: number) => gp.round(Math.max(edge, now - (time - at) * (now - edge) / span));

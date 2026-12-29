@@ -13,7 +13,7 @@ export type Piece = ValueOf<typeof type>[number];
 export type Unit = keyof typeof units;
 interface Standing { readonly position: Vector2 | Vector3; readonly drawing: Drawing }
 type Layout = ReturnType<typeof typeset>;
-interface Cut {
+type Cut = {
   readonly text: string; readonly position: Vector2; readonly path: Path; readonly placed: readonly Contour[]; readonly span: readonly number[];
 }
 export type Rows = Readonly<Record<string, readonly Cut[]>>;

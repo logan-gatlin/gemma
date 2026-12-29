@@ -2524,6 +2524,21 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
     assert!(engine.execute("empty", &empty, &empty).unwrap().is_empty());
     engine
         .register(
+            "own",
+            r#"export default new class {
+        metadata = { by: "someone" };
+        [Symbol("mine")] = 1;
+        get output() { return 2; }
+        inputs = { a: { ...input(number(), 3), note: "mine" } };
+        outputs = { b: output(number()) };
+        execute({ a }) { return { b: a * 2 }; }
+    }"#,
+        )
+        .await
+        .unwrap();
+    assert_eq!(engine.execute("own", &empty, &empty).unwrap()["b"], 6);
+    engine
+        .register(
             "stub",
             r#"export default {
         settings: { message: setting(string(), "hello"), number: setting(number(), 1), enabled: setting(boolean(), true) },
@@ -2542,7 +2557,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
         "export default { icon: 'camera' }",
         "export default { icon: 'camera.svg' }",
         "export default { icon: 'T' }",
-        "export default { config: null }",
+        "export default null",
     ] {
         assert!(engine.register("bad", source).await.is_err(), "{source}");
     }
@@ -2837,18 +2852,11 @@ async fn execute_receives_null_and_returns_a_named_struct_even_with_one_output()
 #[tokio::test]
 async fn authoring_errors_suggest_a_fix_at_the_offending_field() {
     let mut engine = Engine::new().unwrap();
-    for (source, message) in [
-        ("output: {}", "Did you mean outputs?"),
-        ("excute() {}", "Did you mean execute?"),
-        ("outputs: { x: number }", "number()?"),
-        ("compute() {}", "unknown node property"),
-    ] {
-        let err = engine
-            .register("bad", format!("export default {{ {source} }}"))
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains(message), "{err}");
-    }
+    let err = engine
+        .register("bad", "export default { outputs: { x: number } }")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("number()?"), "{err}");
     for (kind, body, message) in [
         (
             "raw",
@@ -3187,6 +3195,142 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
         assert_eq!(live.results()["d"]["n"], expected);
         assert!(live.errors().is_empty(), "{:?}", live.errors());
     }
+}
+
+#[test]
+fn a_type_read_from_a_cable_can_be_declared_again() {
+    let mut engine = Engine::new().unwrap();
+    let node = r#"const form = struct({
+        to: address("midi:", { save: true }),
+        point: vector(2, { names: ["East", "North"], min: 1, max: 4, unit: "m" }),
+        one: choice("x"), either: choice("x", null), both: union(choice("x"), choice("y")),
+        geometry: mesh({ color: color() })
+    });
+    export default {
+        inputs: { prior: any() },
+        outputs: () => ({ next: form, copy: typeOf("prior"), words: string() }),
+        execute() {
+            const fields = typeOf("prior").fields;
+            return { words: JSON.stringify([fields.to, fields.point, fields.one.type,
+                fields.either.type, fields.both.type, fields.geometry.mesh.color.type]) };
+        }
+    }"#;
+    engine.register_at("copy", node, None).unwrap();
+    let g = graph(json!({"nodes":{"a":{"kind":"copy","inputs":{"prior":"~a.next"}}}}));
+    let mut plan = engine.compile(&g).unwrap();
+    let outputs = &plan.interfaces()["a"].outputs;
+    assert_eq!(outputs["copy"], outputs["next"]);
+    let frame = plan.run_at(Duration::ZERO).unwrap();
+    let fields: Value = serde_json::from_str(frame["a"]["words"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fields[0],
+        json!({"type":"address","address":"midi:","save":true})
+    );
+    assert_eq!(fields[1]["names"], json!(["East", "North"]));
+    assert_eq!(fields[1]["min"], 1);
+    assert_eq!(fields[1]["max"], 4);
+    assert_eq!(fields[1]["unit"], "m");
+    assert_eq!(
+        fields.as_array().unwrap()[2..],
+        ["choice", "choice", "union", "color"]
+    );
+}
+
+#[test]
+fn node_methods_receive_the_exported_object() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"import { node } from "@gemma/core";
+    const sample = node({
+        table: [3, 5, 8],
+        at(index) {
+            if (this !== sample) throw Error("wrong object");
+            return this.table[index];
+        },
+        name() { return "Value " + this.at(0); },
+        settings() { return { index: setting(number(), this.at(0) - 2) }; },
+        inputs({ index }) { return { n: input(number(), this.at(index)) }; },
+        outputs() { return { result: this.at(0) && number() }; },
+        execute({ n }) { return { result: n + this.at(2) }; },
+        display(_, { result }) { return gp.text("Total " + (result + this.at(0))); }
+    });
+    export default sample"#;
+    engine.register_at("sample", source, None).unwrap();
+    let ports = engine.resolve("sample", &Values::new()).unwrap();
+    assert_eq!(ports.labels.title.as_deref(), Some("Value 3"));
+    let mut live = engine
+        .live(&graph(json!({"nodes":{"n":{"kind":"sample"}}})))
+        .unwrap();
+    live.step().unwrap();
+    let frame = look(&mut live, &["n".into()], None);
+    assert_eq!(frame.displays["n"]["card"]["root"]["text"], "Total 16");
+}
+
+#[test]
+fn declarations_can_read_their_arguments_through_all() {
+    let mut engine = Engine::new().unwrap();
+    let node = r#"export default {
+        settings: { size: setting(number(), 3) },
+        name: () => "Size " + all()[0].size,
+        inputs: () => ({ amount: input(number(), all()[0].size) }),
+        outputs: () => ({ list: array(number(), all()[0].amount + all()[1].item) })
+    }"#;
+    engine.register_at("sample", node, None).unwrap();
+    let options = serde_json::from_value(json!({"size": 7})).unwrap();
+    let ports = engine.resolve("sample", &options).unwrap();
+    assert_eq!(ports.labels.title.as_deref(), Some("Size 7"));
+    assert_eq!(ports.outputs["list"], Shape::array(Shape::Number, Some(7)));
+}
+
+#[test]
+fn port_getters_are_read_only_for_their_side() {
+    let mut engine = Engine::new().unwrap();
+    let node = r#"class Port {
+        get input() { return number(); }
+        get value() { return 12; }
+        get words() { return "A dozen."; }
+        get other() { throw "unused"; }
+    }
+    class Result {
+        get output() { return number(); }
+        get label() { return "Count"; }
+        get check() { throw "no check"; }
+        get value() { throw "no default"; }
+    }
+    let called = false;
+    export default {
+        get name() {
+            if (called) throw "repeated name";
+            called = true;
+            return "Port";
+        },
+        settings: { size: Object.create({ setting: number(), value: 7 }) },
+        inputs: { dozen: new Port(), bare: { ...number(), get note() { throw "unused"; } } },
+        outputs: { amount: new Result() },
+    }"#;
+    engine.register_at("port", node, None).unwrap();
+    let ports = engine.resolve("port", &Values::new()).unwrap();
+    assert_eq!(ports.config["size"], 7);
+    assert_eq!(ports.locals["dozen"], 12);
+    assert_eq!(ports.words(true, "dozen"), Some("A dozen."));
+    assert_eq!(ports.labels.outputs["amount"], "Count");
+
+    let mut live = engine.live(&graph(json!({"nodes":{}}))).unwrap();
+    let invalid = r#"let called = false;
+    export default {
+        icon: "invalid",
+        settings: { size: setting(number(), 7) },
+        outputs() {
+            const n = all()[0].size;
+            return { list: { get output() {
+                if (called) throw "repeated output";
+                called = true;
+                return array(number(), n);
+            } } };
+        }
+    }"#;
+    assert!(live.register_at("broken", invalid, None).is_err());
+    let recovered = live.recover_ports().unwrap();
+    assert_eq!(recovered["outputs"]["list"]["output"]["length"], 7);
 }
 
 #[test]

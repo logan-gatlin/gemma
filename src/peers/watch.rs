@@ -21,7 +21,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const LIMIT: usize = 12 << 20;
@@ -101,6 +101,7 @@ pub struct Show {
 
 #[derive(Default)]
 pub struct Station {
+    movies: Arc<super::video::Movies>,
     show: Mutex<Option<Arc<Show>>>,
     active: std::sync::atomic::AtomicBool,
     ended: Mutex<Option<u64>>,
@@ -114,6 +115,9 @@ impl Station {
     }
 
     pub fn set(&self, show: Option<Arc<Show>>) {
+        if show.is_none() {
+            self.movies.clear();
+        }
         self.active
             .store(show.is_some(), std::sync::atomic::Ordering::Release);
         *lock(&self.show) = show
@@ -389,6 +393,7 @@ impl Host {
 
 #[derive(Serialize, Deserialize)]
 struct Ask {
+    bits: u32,
     seen: u64,
     ids: Vec<String>,
 }
@@ -419,6 +424,7 @@ pub async fn stop(send: &mut SendStream, reason: &str) -> Option<()> {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Frame {
+    clips: HashMap<u32, Clip>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
     pub parts: HashMap<u32, Arc<RawValue>>,
     pub prints: HashMap<u32, String>,
@@ -429,13 +435,137 @@ pub struct Frame {
 
 #[derive(Default)]
 struct Paint {
+    previous: Vec<String>,
+    port: u64,
+    still: bool,
     presenter: gemma::Presenter,
     before: BTreeMap<String, Arc<RawValue>>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Clip {
+    id: String,
+    order: u64,
+    bytes: usize,
+    packet: String,
+}
+
+fn shapes(raw: &RawValue, sizes: &mut HashMap<u32, (u32, u32)>) {
+    use serde_json::Value;
+    fn visit(value: &Value, sizes: &mut HashMap<u32, (u32, u32)>) {
+        let number = |field: &str| value.get(field)?.as_u64()?.try_into().ok();
+        match value {
+            Value::Object(fields) => {
+                if let (Some(n), Some(w), Some(h)) =
+                    (number("pixels"), number("columns"), number("rows"))
+                {
+                    if value.get("video").and_then(Value::as_bool) == Some(true) {
+                        sizes.insert(n, (w, h));
+                    }
+                } else {
+                    for field in fields.values() {
+                        visit(field, sizes);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    visit(item, sizes);
+                }
+            }
+            _ => (),
+        }
+    }
+    if raw.get().contains("\"pixels\"")
+        && let Ok(value) = serde_json::from_str(raw.get())
+    {
+        visit(&value, sizes);
+    }
+}
+
+impl Frame {
+    async fn open(&mut self, readers: &super::video::Readers) -> Option<()> {
+        let mut left = LIMIT;
+        for (n, clip) in std::mem::take(&mut self.clips) {
+            left = left.checked_sub(clip.bytes)?;
+            let data = BASE64_STANDARD.decode(clip.packet).ok()?;
+            let mut raw = readers
+                .picture(&clip.id, 0, clip.order, data, clip.bytes + 12)
+                .await
+                .ok()??;
+            for pixel in raw[12..].as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            self.prints.insert(n, BASE64_STANDARD.encode(&raw[12..]));
+        }
+        Some(())
+    }
+}
+
+impl Paint {
+    fn pictures(
+        &mut self,
+        data: &mut Frame,
+        prints: &gemma::Numbered<Arc<Vec<u8>>>,
+        movies: &super::video::Movies,
+        bits: u32,
+    ) {
+        let mut sizes = HashMap::new();
+        if bits > 0 {
+            for part in data.parts.values().chain(self.before.values()) {
+                shapes(part, &mut sizes);
+            }
+        }
+        let mut ordered: Vec<_> = prints.iter().collect();
+        ordered.sort_unstable_by_key(|(n, _)| **n);
+        let mut previous = Vec::new();
+        let targets = sizes.len().max(1) as u32;
+        let allowance = (bits / targets / 8 / 10) as usize;
+        let scope = self.before.keys().collect::<Vec<_>>();
+        for (index, (&n, p)) in ordered.into_iter().enumerate() {
+            let stamp = wire::hash(p);
+            let changed = !self.previous.is_empty() && self.previous.get(index) != Some(&stamp);
+            previous.push(stamp);
+            if changed
+                && p.len() >= wire::TOGETHER
+                && p.len() > allowance
+                && let Some(&size) = sizes.get(&n)
+                && zstd::bulk::compress(p, 1).is_ok_and(|exact| exact.len() > allowance)
+            {
+                let id = format!("{scope:?}/{index}");
+                let to = super::video::Destination {
+                    port: self.port,
+                    previous: 0,
+                    bits: bits / targets,
+                };
+                if let Some((order, packet)) = movies.preview(&id, size, p, &previous[index], to) {
+                    data.clips.insert(
+                        n,
+                        Clip {
+                            id,
+                            order,
+                            bytes: p.len(),
+                            packet: BASE64_STANDARD.encode(packet.as_slice()),
+                        },
+                    );
+                    continue;
+                }
+            }
+            data.prints.insert(n, BASE64_STANDARD.encode(p.as_slice()));
+        }
+        self.previous = previous;
+        self.still = !data.clips.is_empty();
+    }
+}
+
 type Picture = Result<String, ()>;
 
-async fn sample(station: &Station, paint: &Arc<Mutex<Paint>>, ids: Vec<String>) -> Option<Picture> {
+async fn sample(
+    station: &Station,
+    paint: &Arc<Mutex<Paint>>,
+    ids: Vec<String>,
+    bits: u32,
+) -> Option<Picture> {
     let look = lock(&station.look).clone()?;
     let (tx, rx) = bounded(1);
     look(Order::Look(Box::new(move |live| {
@@ -446,22 +576,25 @@ async fn sample(station: &Station, paint: &Arc<Mutex<Paint>>, ids: Vec<String>) 
         let _ = tx.try_send(live.prepare_frame(&ids, None, false));
     })));
     let draw = within(WAIT, rx.recv()).await?.ok()?;
+    let movies = station.movies.clone();
     let paint = paint.clone();
     smol::unblock(move || {
         let mut paint = lock(&paint);
+        if paint.port == 0 {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            paint.port = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let mut frame = draw(&mut paint.presenter).ok()?;
         let mut displays = frame.displays.clone();
-        displays.retain(|id, raw| paint.before.get(id).is_none_or(|p| !Arc::ptr_eq(p, raw)));
+        if !paint.still {
+            displays.retain(|id, raw| paint.before.get(id).is_none_or(|p| !Arc::ptr_eq(p, raw)));
+        }
         paint.before = frame.displays;
         let mut data = Frame::default();
         if !displays.is_empty() {
             data.displays = displays;
             data.parts = frame.parts.iter().map(|(n, p)| (*n, p.clone())).collect();
-            data.prints = frame
-                .prints
-                .iter()
-                .map(|(n, p)| (*n, BASE64_STANDARD.encode(p.as_slice())))
-                .collect();
+            paint.pictures(&mut data, &frame.prints, &movies, bits);
         }
         Arc::make_mut(&mut frame.flowing).retain(|end| paint.before.contains_key(&end.node));
         data.flowing = frame.flowing;
@@ -491,8 +624,8 @@ impl Relay {
         })
     }
 
-    async fn get(&mut self, ids: Vec<String>) -> Option<Picture> {
-        say(&mut self.send, &ids).await?;
+    async fn get(&mut self, ids: Vec<String>, bits: u32) -> Option<Picture> {
+        say(&mut self.send, &(ids, bits)).await?;
         wire::read::<Picture>(&mut self.read, LIMIT).await
     }
 }
@@ -505,11 +638,11 @@ pub async fn cards(
 ) -> Option<()> {
     let paint = Arc::default();
     send.set_priority(-2).ok()?;
-    while let Some(ids) = wire::read::<Vec<String>>(&mut read, 1 << 20).await {
+    while let Some((ids, bits)) = wire::read::<(Vec<String>, u32)>(&mut read, 1 << 20).await {
         if !allowed() {
             return None;
         }
-        let frame = sample(station, &paint, ids).await?;
+        let frame = sample(station, &paint, ids, bits).await?;
         say(&mut send, &frame).await?;
     }
     Some(())
@@ -603,14 +736,14 @@ impl Source {
                                     Some(r) => r,
                                     None => Relay::open(target).await?,
                                 };
-                                let frame = within(WAIT, relay.get(ids)).await??;
+                                let frame = within(WAIT, relay.get(ids, ask.bits)).await??;
                                 Some((target, relay, frame))
                             });
                         }
                         futures::future::join_all(pending).await
                     };
                     let needed = here.is_some();
-                    let local = async { sample(&self.station, &paint, here?).await };
+                    let local = async { sample(&self.station, &paint, here?, ask.bits).await };
                     let (mine, others) = future::zip(local, there).await;
                     missing = needed && mine.is_none();
                     let away = others.into_iter().map(|other| {
@@ -644,7 +777,12 @@ impl Source {
             }
         };
         let result = run.await;
-        lock(&self.station.viewers).remove(&who);
+        let mut viewers = lock(&self.station.viewers);
+        viewers.remove(&who);
+        if viewers.is_empty() {
+            self.station.movies.clear();
+        }
+        drop(viewers);
         (self.tell)();
         result
     }
@@ -818,6 +956,9 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
         let (mut send, mut read) = line.open_bi().await.ok()?;
         say(&mut send, &hello(Visit::Show(self.id))).await?;
         let mut seen = 0;
+        let readers = super::video::Readers::default();
+        let mut bits = 0;
+        let mut failed = false;
         loop {
             let ids = loop {
                 if let Some(ids) = lock(&self.view).clone() {
@@ -831,7 +972,9 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
                     return None;
                 }
             };
+            let started = Instant::now();
             let ask = Ask {
+                bits,
                 seen,
                 ids: if seen == 0 { vec![] } else { ids.to_vec() },
             };
@@ -865,6 +1008,13 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
             if route.number >= self.route.number {
                 self.route = route;
             }
+            let elapsed = started.elapsed();
+            let size: usize = frames.iter().map(String::len).sum();
+            if !failed && size > wire::TOGETHER && elapsed > EVERY / 2 {
+                bits = (size as f64 * 6.4 / elapsed.as_secs_f64()) as u32;
+            } else if bits > 0 && size > 0 && elapsed < EVERY / 4 {
+                bits = bits.saturating_add(bits / 4);
+            }
             let result = smol::unblock(move || {
                 let graph = match graph {
                     Some(text) => Some(unpack(&text)?),
@@ -884,12 +1034,22 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
                 })
             })
             .await;
-            let Some(page) = result else {
+            let Some(mut page) = result else {
                 return Some("Gemma could not read this show.".into());
             };
+            let mut moving = false;
+            for frame in &mut page.frames {
+                moving |= !frame.clips.is_empty();
+                if frame.open(&readers).await.is_none() {
+                    failed = true;
+                    bits = 0;
+                    *frame = Frame::default();
+                }
+            }
             self.send.send(Ok(page)).await.ok()?;
             seen = revision;
-            Timer::after(EVERY).await;
+            let interval = if moving { EVERY / 2 } else { EVERY };
+            Timer::after(interval.saturating_sub(started.elapsed())).await;
         }
     }
 }

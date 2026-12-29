@@ -681,7 +681,7 @@ export default (api: Surroundings) => {
   function tell(item: Body, was: Body | undefined, sheet: Sheet): Told {
     const known = texts.get(item);
     if (known && (sheet.lives(known.number) || known.used.every(sheet.lives))) return known;
-    const old = was && texts.get(was), used: number[] = [], looks: Record<string, Written> = {};
+    const old = was && texts.get(was), used: number[] = [], looks: Record<string, Written> = Object.create(null);
     const part = (now: unknown, last: unknown, before?: Written, told = now): Written => {
       if (last !== undefined && now !== last) return JSON.stringify(told);
       const number = typeof before === "number" && sheet.lives(before) ? before : sheet.number(JSON.stringify(told));
@@ -781,7 +781,7 @@ export default (api: Surroundings) => {
       : rules ? own.number = toolkit.editedNumber({ ...values, config: {}, start: {}, path: "", rules: { from: own.base, ...rules } }) : text;
     const cell = typeof values.path === "string" && values.path && { [Symbol.for("gemma.cell")]: freezeTree({ path: pathOf(values.path), gesture, text: value ?? "" }) };
     const picked = Array.isArray(values.exact) && { [Symbol.for("gemma.picked")]: values.exact };
-    const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...picked, ...(value !== undefined || pixels !== undefined) && { value }, ...cell }), sets = Object.entries(own.sets), updates: Record<string, unknown> = {};
+    const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...picked, ...(value !== undefined || pixels !== undefined) && { value }, ...cell }), sets = Object.entries(own.sets), updates: Record<string, unknown> = Object.create(null);
     const play = Symbol.for("gemma.play"), act = Reflect.get(own.sets, play);
     if (act !== undefined) Reflect.set(updates, play, typeof act === "function" ? act(event) : act);
     else if (!sets.length && step.def.background) background.again(step.id);
@@ -1000,7 +1000,7 @@ export default (api: Surroundings) => {
   function stays(now: unknown, was: unknown): unknown {
     if (now === was || !now || !was || typeof now !== "object" || typeof was !== "object" || Object.isFrozen(now)) return now;
     const kind = Object.getPrototypeOf(now), before = Object.keys(was), [next, last] = [now, was] as Record<string, unknown>[];
-    if (kind !== Object.getPrototypeOf(was) || kind !== Object.prototype && kind !== Array.prototype) return now;
+    if (kind !== Object.getPrototypeOf(was) || kind !== null && kind !== Object.prototype && kind !== Array.prototype) return now;
     if (Array.isArray(now) && Array.isArray(was) && now.length !== was.length) return now;
     let same = true, count = 0;
     for (const key of Object.keys(next)) {
@@ -1239,7 +1239,7 @@ export default (api: Surroundings) => {
     const popup: Described["popup"] = opened === null ? undefined : { name: opened };
     const input = (name: string) => cache?.inputs?.[name] ?? null;
     const result = (name: string) => cache?.value?.[name] ?? null;
-    const recall = (name: string) => cache?.memory?.[name];
+    const recall = (name: string) => api.atKey(cache?.memory, name);
     const whole = (side: keyof Omit<Everything, "at">, name: string) => cache?.all?.[side][name] ?? (cache?.item ? [] : [side === "inputs" ? input(name) : side === "outputs" ? result(name) : null]);
     const { displayTimeout } = step;
     if (displayTimeout) {
@@ -1378,7 +1378,7 @@ export default (api: Surroundings) => {
         };
         const given = Object.create(null);
         for (const name of known) Object.defineProperty(given, name, { enumerable: true, get: () => taken(name, arrived) });
-        const made = toolkit.whole(display(Object.freeze(given), last)) ?? fail("display", "expected a box");
+        const made = toolkit.whole(display.call(step.def.receiver, Object.freeze(given), last)) ?? fail("display", "expected a box");
         const card = snapshot(made, "display", false, was?.card);
         const sets = (): Readonly<Record<Side, Set<string>>> => ({ input: new Set(), output: new Set() }), anchors = sets(), seats = sets();
         const sides: Readonly<Record<Side, object>> = { input: { ...shapes, ...step.groups }, output: outputs };

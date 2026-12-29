@@ -2,6 +2,7 @@ import { gp, typeOf, type Table, type Size, type Vector2 } from "@gemma/core";
 import { canvas, readout } from "@gemma/ui";
 import { plural, resetKey } from "@gemma/core/internal.ts";
 import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
+import { hasSplats } from "./dots.ts";
 import { isTable, withoutGaps } from "./places.ts";
 import { program } from "./pushes.ts";
 import type { View } from "./view.ts";
@@ -13,7 +14,7 @@ export const countsOf = (rows: Wired) => rows.map(things => {
   if (!things) return null;
   const shapes: readonly Geometry[] = isTable(things) ? [things] : things.filter(thing => thing !== null).map(geometryOf);
   const many = shapes.reduce((sum, shape) => sum + (isTable(shape) ? withoutGaps(shape).length : recipeOf(shape)?.count ?? 1), 0);
-  return plural(many, shapes.length && shapes.every(isTable) ? "dot" : "object");
+  return plural(many, !shapes.length || !shapes.every(isTable) ? "object" : shapes.every(hasSplats) ? "splat" : "dot");
 });
 export const thingRows = (object: Readonly<Record<string, Wired[number]>>, counts?: readonly (string | null)[] | null) =>
   Object.entries(object).map(([input, value], i) => readout(value && counts?.[i], { color: "cable" }).ports({ input }));
