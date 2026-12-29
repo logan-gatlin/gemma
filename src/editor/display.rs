@@ -158,18 +158,21 @@ impl Display {
         }
     }
 
+    pub fn visit_controls(&self, visit: &mut impl FnMut(&Primitive)) {
+        self.visit(visit);
+        let popup = self.popup.iter().filter_map(|popup| popup.surface.as_ref());
+        for surface in self.lines.iter().map(|line| &line.surface).chain(popup) {
+            surface.root.visit(visit);
+        }
+    }
+
     pub fn turned(&self, control: &str) -> Option<f32> {
         let mut turned = None;
-        let mut look = |part: &Primitive| {
+        self.visit_controls(&mut |part| {
             if part.drag.iter().any(|drag| drag.moves(control)) {
                 turned = turned.or(part.turn);
             }
-        };
-        self.visit(&mut look);
-        let popup = self.popup.iter().filter_map(|popup| popup.surface.as_ref());
-        for surface in self.lines.iter().map(|line| &line.surface).chain(popup) {
-            surface.root.visit(&mut look);
-        }
+        });
         turned
     }
 

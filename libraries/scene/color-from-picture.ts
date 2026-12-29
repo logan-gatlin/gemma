@@ -142,7 +142,7 @@ function dotted(image: Picture, places: Places) {
 export default node({
   name: "Color from Picture",
   description: "Read the colors of a picture at many places, for lamps, dots and particles",
-  tags: ["pixel mapping", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points", "projector", "slide", "multiply", "tint"],
+  tags: ["pixel mapping", "sample picture", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points", "projector", "slide", "multiply", "tint"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <rect x="2" y="3" width="14" height="12" rx="1.5"/><g fill="currentColor" stroke="none"><circle cx="5.6" cy="6.7" r="1.1"/><circle cx="9" cy="6.7" r="1.7"/><circle cx="12.4" cy="6.7" r="1.1"/><circle cx="5.6" cy="11.3" r="1.7"/><circle cx="9" cy="11.3" r="1.1"/><circle cx="12.4" cy="11.3" r="1.7"/></g>
@@ -154,7 +154,7 @@ export default node({
   outputs: () => ({
     places: output(colored(typeOf("places") as Kind | undefined), "The same places, each in the color it lies on, which tints the color it had.", { label: "Colored places" }),
     colors: output(array(color()), "The color at each place, clear black outside the picture."),
-    brightness: output(array(number()), "How bright the picture is at each place, from 0 to 1."),
+    brightness: output(array(number()), "Display brightness times alpha at each place, from 0 to 1."),
   }),
   execute({ image, places }, last: Partial<State>) {
     foresee(() => [...tonesOf(painted).flatMap(tone => [coloring(tone), showing(tone)]), measuring]);

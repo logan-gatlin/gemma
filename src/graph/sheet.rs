@@ -21,7 +21,7 @@ use serde_json::{Value, value::RawValue};
 
 use super::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Graph, GraphError, MOST_TICKS, Node, NodeGroup,
-    Place, Settings,
+    Place, Settings, SharedList,
 };
 use crate::words::misread;
 
@@ -149,7 +149,7 @@ struct Page {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     channels: IndexMap<String, Channel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    setups: Vec<Setup>,
+    setups: SharedList<Setup>,
     nodes: Items,
 }
 
@@ -632,11 +632,14 @@ impl Opening {
                     self.sheet.resources.insert(id.clone(), resources);
                 }
                 self.sheet.graph.nodes.push(Node {
-                    id,
-                    kind: item.kind.unwrap_or_default(),
-                    name: item.name,
                     config: item.settings.unwrap_or_default(),
-                    open,
+                    member: super::Member {
+                        id,
+                        kind: item.kind.unwrap_or_default(),
+                        name: item.name,
+                        open,
+                    }
+                    .into(),
                 });
             }
         }
@@ -711,7 +714,7 @@ impl Opening {
     }
 
     fn close(mut self, form: Form) -> Result<Sheet, Flaw> {
-        self.sheet.graph.connections = self.wires(form)?;
+        self.sheet.graph.connections = self.wires(form)?.into();
         if let Err(error) = self.sheet.graph.routes() {
             let why = error.to_string();
             return Err(match &error {

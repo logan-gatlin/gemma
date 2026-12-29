@@ -1,7 +1,7 @@
-import { input, number, output, transform, transforms, setting, union, vector } from "@gemma/core";
-import { node, vectors } from "@gemma/core/internal.ts";
+import { input, number, output, transform, setting, union, vector, type Vector3 } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { squareRule } from "@gemma/graphics/board.ts";
-import { finite } from "./placing.ts";
+import { placed } from "./placing.ts";
 import { column, field, plate, row } from "@gemma/ui";
 import { stage } from "./stage.ts";
 
@@ -29,11 +29,7 @@ export default node({
     transform: output(transform(3), "Position, rotation and scale together."),
     position: output(vector(3), "Where the pivot ends up."),
   },
-  execute({ position, rotation, scale, pivot }) {
-    if (!position || rotation === null || scale === null || !pivot) return null;
-    const result = { transform: transforms.from({ position, rotation, scale, pivot }), position: vectors.plus(position, pivot) };
-    return finite(result.transform) ? result : null;
-  },
+  execute: placed<Vector3>,
   display(given, last) {
     return plate(
       row(column(stack("position"), stack("rotation", "°")), stage(given, last)),

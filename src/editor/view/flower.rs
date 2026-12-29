@@ -26,6 +26,7 @@ const WITHIN: f32 = 4.;
 const ROW: f32 = 14.;
 const SIDE_ROW: f32 = 13.;
 const LEAST_SIDE: f32 = 24.;
+const SIDE_LIMIT: f32 = 36.;
 const ART: f32 = 34.;
 
 pub(super) const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
@@ -322,7 +323,7 @@ impl Form {
 
     fn outline(&self, seat: usize) -> Outline {
         let laid = |seat: usize| self.petal(seat, 1., 0., 0.);
-        let slim = self.ring.iter().filter(|at| match self.slim[seat] {
+        let slim = self.seats.iter().filter(|at| match self.slim[seat] {
             true => self.slim[**at] && **at > seat,
             false => self.slim[**at] && !self.crowded(),
         });
@@ -395,6 +396,14 @@ impl Form {
                 true => (low + high) / 2.,
                 false => f32::from(rest.x).clamp(low, high),
             };
+            if blocks.iter().any(|block| {
+                let dx = (x.abs() - scale * block.wide).max(0.);
+                let y = f32::from(rest.y) + down + scale * block.y;
+                let dy = (y.abs() - scale * block.high).max(0.);
+                dx * dx + dy * dy < HEART * HEART
+            }) {
+                return None;
+            }
             let shift = pos(x - f32::from(rest.x), down);
             let inward = -f32::from(shift.x * f32::from(out.x) + shift.y * f32::from(out.y));
             let hidden = if hides { 4. * inward.max(0.) } else { 0. };
@@ -790,7 +799,7 @@ impl Bloom {
                 );
             }
         }
-        drawn.heart(&nine.heart, self);
+        drawn.heart(&nine.heart, self, window);
         drawn
     }
 }
@@ -868,11 +877,13 @@ pub(super) struct Label {
     pub picture: Pos,
     pub scale: f32,
     pub lines: Vec<Line>,
+    pub clipped: bool,
     pub ink: u32,
     pub clear: f32,
 }
 
 pub(super) struct Middle {
+    pub caption: layout::Caption,
     pub at: Pos,
     pub emblem: Pos,
     pub scale: f32,
@@ -890,7 +901,7 @@ pub(super) struct Drawn {
 }
 
 impl Drawn {
-    fn heart(&mut self, heart: &Heart, bloom: &Bloom) {
+    fn heart(&mut self, heart: &Heart, bloom: &Bloom, window: &Window) {
         let (open, lit) = (bloom.open[HUB].at, bloom.lit[HUB].at.max(0.));
         if open <= 0. {
             return;
@@ -912,7 +923,15 @@ impl Drawn {
             self.middle.picture(*art, emblem, scale, 0., CREAM);
         }
         let clear = (2. * open - 1.).clamp(0., 1.) * self.fade;
+        let room = |y: f32| 2. * ((HEART - RIM - 1.).powi(2) - y * y).max(0.).sqrt();
+        let caption = layout::caption(
+            &heart.word,
+            [SMALL_WORD, SIDE_WORD],
+            [room(26.), room(20.5), room(32.)],
+            |text, size| wide(text, size, window),
+        );
         self.heart = Some(Middle {
+            caption,
             at,
             emblem,
             scale,
@@ -934,15 +953,23 @@ impl Drawn {
         let color = choice.color;
         let clear = (2. * open - 1.).clamp(0., 1.);
         let worded = !choice.text.is_empty();
-        let most = petal.settled.lines();
-        let rows = choice.rows(most - usize::from(choice.side.is_some()));
-        let sided = choice.side.is_some() || choice.wraps();
-        let up = match (worded, sided) {
-            (false, _) => 0.,
-            (_, true) => 9. + 7. * choice.lines().len().clamp(2, most) as f32,
-            _ => 13.,
+        let most = if choice.side.is_some() {
+            2
+        } else {
+            petal.settled.lines()
         };
-        let long = choice.cut(most) || choice.text.split(' ').any(|word| word.len() > 9);
+        let (rows, mut clipped) = choice.rows(most);
+        let count = rows.len() + usize::from(choice.side.is_some());
+        let up = match count {
+            _ if !worded => 0.,
+            1 => 13.,
+            _ => 9. + 7. * count as f32,
+        };
+        let long = clipped
+            || choice
+                .text
+                .split_whitespace()
+                .any(|word| word.chars().count() > 9);
         let size_of = if long { SMALL_WORD } else { WORD };
         let first = 29. - up;
         let half = |text: &str| wide(text, size_of, window) / 2.;
@@ -967,7 +994,7 @@ impl Drawn {
             let block = Block {
                 y: first + ROW * rows.len() as f32 + SIDE_ROW / 2.,
                 high: SIDE_ROW * 0.36,
-                wide: (wide(text, SIDE_WORD, window) / 2.).min(LEAST_SIDE),
+                wide: (wide(text, SIDE_WORD, window) / 2.).min(SIDE_LIMIT),
             };
             (text, block)
         });
@@ -1012,9 +1039,11 @@ impl Drawn {
         let beside = beside.map(|(text, block)| {
             let room = petal.settled.beside(seat, &fit, &block);
             let points = SIDE_WORD * fit.scale;
-            let text = match wide(text, points, window) > room {
-                true => layout::ellipsize(text, px(room), |text| px(wide(text, points, window))),
-                false => text.to_owned(),
+            let text = if wide(text, points, window) > room {
+                clipped = true;
+                layout::ellipsize(text, px(room), |text| px(wide(text, points, window)))
+            } else {
+                text.to_owned()
             };
             line(text, block.y, (SIDE_WORD, SIDE_ROW), true)
         });
@@ -1023,6 +1052,7 @@ impl Drawn {
             picture,
             scale: fit.scale,
             lines: words.filter(|_| worded).chain(beside).collect(),
+            clipped,
             ink: ink(color),
             clear: clear * (1. - 3. * fold).max(0.),
         });

@@ -1,5 +1,5 @@
 import { input, number, output } from "@gemma/core";
-import { node } from "@gemma/core/internal.ts";
+import { fraction, node } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 
 export default node({
@@ -23,8 +23,7 @@ export default node({
   display({ value, min, max }, { result }) {
     const share = (n?: number | null) => {
       if (n == null || result == null || min === null || max === null) return null;
-      const k = Number.isFinite(max - min) ? 1 : 0.5;
-      return min === max ? 0.5 : (n * k - min * k) / (max * k - min * k);
+      return min === max ? 0.5 : fraction(n, min, max);
     };
     return rangePanel(["value", value], ["min", min], ["max", max], ["result", result], share(result), share(value));
   },

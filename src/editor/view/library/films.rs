@@ -1,6 +1,8 @@
 use crate::editor::{
+    catalog::Library,
     motion::{Glide, MOVE, Slide},
     sources::split,
+    stash::{Examples, Saved},
 };
 use gpui::{App, Pixels, RenderImage, Size, Window};
 use image::{ImageReader, imageops::FilterType};
@@ -37,6 +39,7 @@ pub struct File {
 
 #[derive(Clone, PartialEq)]
 pub struct Demo {
+    pub example: Option<Arc<Saved>>,
     pub still: File,
     pub film: Option<PathBuf>,
     pub size: Extent,
@@ -54,6 +57,7 @@ impl Demo {
         let film = path.with_extension("webm");
         let size = ImageReader::open(&path).ok()?;
         Some(Self {
+            example: None,
             film: film.is_file().then_some(film),
             size: size.with_guessed_format().ok()?.into_dimensions().ok()?,
             still: File { path, made },
@@ -62,22 +66,30 @@ impl Demo {
 }
 
 impl Demos {
-    pub fn read(packages: Vec<(String, PathBuf)>, saved: Vec<PathBuf>) -> Self {
-        let demos = |folder: PathBuf| -> HashMap<String, Demo> {
+    pub fn read(project: &gemma::Project, library: &Library, saved: &[Arc<Saved>]) -> Self {
+        let examples = Examples::new(project, library);
+        let demos = |package: &str, folder: &Path| -> HashMap<String, Demo> {
             let files = fs::read_dir(folder.join("demos")).into_iter().flatten();
             let files = files.filter_map(|file| {
                 let path = file.ok()?.path();
                 (path.extension()? == "webp").then_some(())?;
                 let id = path.file_stem()?.to_str()?.to_owned();
-                Some((id, Demo::read(path)?))
+                let mut demo = Demo::read(path)?;
+                demo.example = examples.node(&demo.still.path, package, &id);
+                Some((id, demo))
             });
             files.collect()
         };
-        let packages = packages.into_iter();
-        let packages = packages.map(|(name, folder)| (name, demos(folder)));
-        let saved = saved.into_iter().filter_map(|folder| {
-            let demo = Demo::read(folder.join("demo.webp"))?;
-            Some((folder, demo))
+        let packages = project
+            .packages
+            .iter()
+            .map(|(name, package)| (name.clone(), demos(name, &package.dir)));
+        let saved = saved.iter().filter_map(|item| {
+            let mut demo = Demo::read(item.path.join("demo.webp"))?;
+            if let Some(package) = &item.package {
+                demo.example = examples.read(&demo.still.path, package, &item.name);
+            }
+            Some((item.path.clone(), demo))
         });
         Self {
             nodes: packages.collect(),

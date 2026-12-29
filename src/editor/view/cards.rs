@@ -148,6 +148,7 @@ struct CardSource {
 
 #[derive(Default)]
 struct Shown {
+    held: Option<(controls::Target, bool)>,
     lit: [bool; 4],
     beam: Option<u32>,
     jacks: Vec<Jack>,
@@ -193,6 +194,7 @@ impl Shown {
     fn rests(&self, stand: Stand) -> bool {
         self.same_detail(stand)
             && self.live.is_none()
+            && self.held.is_none()
             && !self.worn
             && self.proofs().all(|proof| proof.stand.fits(stand))
     }
@@ -1249,6 +1251,23 @@ impl Editor {
         let near = self.camera.unproject_bounds(viewport).dilate(Plan::MARGIN);
         let legend = layout::PRINT.opacity(scale);
         let calm = mounts.calm();
+        let turning = matches!(self.drag, Some(Drag::Control(_)))
+            && !self.canvas.resent
+            && self.controls.entry.is_none()
+            && self.controls.learning.is_none()
+            && self.popup.is_none()
+            && self.near_popup.is_none()
+            && self.aimed.card().is_none();
+        let mut feedback = None;
+        if let Some(target) = self.held_target()
+            && let Some(display) = self.worker.previews.displays.get(&target.node)
+        {
+            display.visit_controls(&mut |part| {
+                if let Some(over) = self.held_style(&target.node, part) {
+                    feedback = Some((target.clone(), over));
+                }
+            });
+        }
         let used: HashSet<_> = self.used().map(str::to_owned).collect();
         self.canvas.turn += 1;
         let turn = self.canvas.turn;
@@ -1327,15 +1346,18 @@ impl Editor {
                 touched.push(id.clone());
             }
             let hovered = shown.live.is_some() && window.shows_hover_style();
-            let still = self.canvas.still || moved.is_some();
+            let still = self.canvas.still || moved.is_some() || turning;
             let live =
                 !still && (used || near && (rests.is_none() || hovered || self.canvas.resent));
             let jacks = match mounts.fresh(spot) {
                 true => self.jacks(id, &mounts.take(id)),
                 false => shown.jacks.clone(),
             };
-            let detail = shown.same_detail(stand);
-            let first = live || new || !detail || !shown.case.stand.fits(stand);
+            let held = if used { feedback.clone() } else { None };
+            let changed = shown.held != held;
+            shown.held = held;
+            let detail = shown.same_detail(stand) && !changed;
+            let first = live || turning && used || new || !detail || !shown.case.stand.fits(stand);
             let gathers = matches!(deck, Some(Deck::Above));
             let goes = first || !gathers && turns.contains(id);
             let owed = aged.remove(id) | std::mem::take(&mut shown.worn);
@@ -1343,7 +1365,7 @@ impl Editor {
                 self.canvas.aged.insert(id.clone());
             }
             let owed = owed && goes;
-            let mut worn = owed;
+            let mut worn = owed || changed;
             if let Some(since) = stale.remove(id) {
                 if goes {
                     worn = true;
@@ -1490,9 +1512,10 @@ impl Editor {
                 || !self.layouts.contains_key(id) && !guest()
         });
         self.canvas.all = false;
-        let printed = touched
-            .iter()
-            .any(|id| self.canvas.cards[id].live.is_none());
+        let printed = !turning
+            && touched
+                .iter()
+                .any(|id| self.canvas.cards[id].live.is_none());
         self.canvas.rest = Self::redraw_after(rests.filter(|_| printed && !held), cx);
         self.canvas.touched = touched;
         let waits = !self.canvas.stale.is_empty() || !self.canvas.aged.is_empty();

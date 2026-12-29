@@ -2,8 +2,9 @@ import { gp, transforms, typeOf, type Pull, type Sets, type Transform, type Vect
 import { each, loose, memo, vectors } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
 import { cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
+import type { Placement } from "./placing.ts";
 
-interface Given { readonly square: number; readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
+type Given = Placement<Vector2>;
 interface Result { readonly transform?: Transform<2> | null; readonly position?: Vector2 | null }
 const { plus, minus, dot, times } = vectors, { abs, hypot, max } = Math;
 const width = 264, height = 206, radius = 52, room = [width / 2, height / 2].map(n => n - radius - 24);

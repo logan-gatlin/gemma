@@ -1,0 +1,23 @@
+{
+  "main": "sweep",
+  "description": "Sweep a small ellipse around a large one to make a round ring",
+  "tags": ["donut", "doughnut", "tube", "circle", "ring", "ellipse"],
+  "nodes": {
+    "sweep": {
+      "kind": "sweep",
+      "at": [0, 0],
+      "inputs": { "path": "path.path", "profile": "profile.path" },
+      "settings": { "join": "Round" }
+    },
+    "path": {
+      "kind": "@gemma/graphics#shape",
+      "at": [-440, -264],
+      "settings": { "shape": "Ellipse", "width": 440, "height": 440 }
+    },
+    "profile": {
+      "kind": "@gemma/graphics#shape",
+      "at": [-440, 264],
+      "settings": { "shape": "Ellipse", "width": 140, "height": 140 }
+    }
+  }
+}

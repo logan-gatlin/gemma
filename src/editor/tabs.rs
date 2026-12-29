@@ -1710,6 +1710,18 @@ impl Tabs {
         }
     }
 
+    fn menu_front(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Editor>> {
+        let front = &self.front;
+        if front.read(cx).visit.is_some() {
+            return None;
+        }
+        if front.read(cx).shows_choices() {
+            front.update(cx, |front, cx| front.shut_choices(window, cx));
+            return None;
+        }
+        Some(front.clone())
+    }
+
     pub(super) fn ask_tab(
         &mut self,
         id: usize,
@@ -1717,13 +1729,9 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let front = self.front.clone();
-        if front.read(cx).visit.is_some() {
+        let Some(front) = self.menu_front(window, cx) else {
             return;
-        }
-        if front.read(cx).shows_choices() {
-            return front.update(cx, |front, cx| front.shut_choices(window, cx));
-        }
+        };
         let Some(asked) = self.asked(id, cx) else {
             return;
         };
@@ -1731,13 +1739,9 @@ impl Tabs {
     }
 
     pub(super) fn ask_about(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        let front = self.front.clone();
-        if front.read(cx).visit.is_some() {
+        let Some(front) = self.menu_front(window, cx) else {
             return;
-        }
-        if front.read(cx).shows_choices() {
-            return front.update(cx, |front, cx| front.shut_choices(window, cx));
-        }
+        };
         let newer = self.offer.update(cx, |offer, cx| {
             offer.look(false, cx);
             offer.newer()

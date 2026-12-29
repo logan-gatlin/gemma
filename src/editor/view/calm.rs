@@ -75,7 +75,7 @@ fn mates(a: &Interface, b: &Interface) -> bool {
 #[derive(Default)]
 struct Basis {
     connections: u64,
-    groups: Vec<NodeGroup>,
+    groups: gemma::SharedList<NodeGroup>,
     misfits: Misplaced,
     lists: Lists,
     port_cap: Option<Arc<Drawing>>,

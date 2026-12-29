@@ -8,8 +8,8 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashSet},
-    sync::Arc,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    sync::{Arc, OnceLock},
 };
 
 use super::{controls::Target, stash::Note, windows::Windows};
@@ -103,9 +103,39 @@ impl Starting {
     }
 }
 
+#[derive(Default)]
+struct OpenInputs {
+    ports: HashMap<String, HashMap<String, usize>>,
+    ends: Vec<Vec<Endpoint>>,
+}
+
+impl OpenInputs {
+    fn new(graph: &Graph) -> Self {
+        let mut open = Self::default();
+        for ends in graph.open_inputs() {
+            for end in &ends {
+                open.ports
+                    .entry(end.node.clone())
+                    .or_default()
+                    .insert(end.port.clone(), open.ends.len());
+            }
+            open.ends.push(ends.into_iter().cloned().collect());
+        }
+        open
+    }
+
+    fn touched(&self, id: &str, values: &Values) -> impl Iterator<Item = &[Endpoint]> {
+        let ports = self.ports.get(id);
+        let inputs: BTreeSet<_> = values.keys().filter_map(|key| ports?.get(key)).collect();
+        inputs.into_iter().map(move |&i| self.ends[i].as_slice())
+    }
+}
+
 pub struct Document {
     pub live: LiveGraph,
     pub graph: Graph,
+    open: OnceLock<OpenInputs>,
+    pub(super) wiring: OnceLock<super::worker::Wiring>,
     pub(super) next_id: usize,
     brought: BTreeMap<String, variants::Brought>,
     pub(super) note: Option<Note>,
@@ -227,7 +257,9 @@ fn hold_rows(graph: &mut Graph, specs: &Interfaces) {
         };
         for (prefix, group) in spec.groups.iter().filter(|(_, group)| group.stays) {
             let usual = (0..group.min).map(|n| format!("{prefix}{n}"));
-            if !usual.eq(group.members.iter().cloned()) {
+            if !usual.eq(group.members.iter().cloned())
+                && !group.members.iter().all(|port| node.open.contains(port))
+            {
                 node.open.extend(group.members.iter().cloned());
             }
         }
@@ -248,7 +280,7 @@ fn trim_mixers(graph: &mut Graph) {
         .map(|c| (&c.to.node, &*c.to.port))
         .collect();
     for node in std::iter::once(first).chain(mixers) {
-        let connected = |port: &str| wired.contains(&(&node.id, port));
+        let connected = |port: &str| wired.contains(&(&node.member.id, port));
         if let Some(Value::String(solo)) = node.config.get("solo")
             && !connected(solo)
         {
@@ -278,6 +310,8 @@ impl Document {
         Self {
             live,
             graph: Graph::default(),
+            open: OnceLock::new(),
+            wiring: OnceLock::new(),
             next_id: 1,
             brought: BTreeMap::new(),
             note: None,
@@ -359,35 +393,40 @@ impl Document {
         if let Some(error) = ends.and_then(|ends| self.unfit(candidate, ends, next.interfaces())) {
             return Err(error.into());
         }
-        candidate.check_variants(next.interfaces())?;
+        candidate.check_variants(next.routes(), next.interfaces())?;
         if self.trying {
             return Ok(());
         }
         hold_rows(candidate, next.interfaces());
         candidate.enroll(next.interfaces());
-        let late = candidate.late();
-        for wire in &mut candidate.connections {
-            wire.late = late.contains(&wire.to);
+        let rewired = !next.same_wiring(&self.graph);
+        if rewired {
+            next.mark_late(candidate);
         }
         if let Some(check) = &self.checking {
             check.validate(candidate, next.interfaces())?;
         }
         self.live.install(next)?;
+        if rewired {
+            self.open.take();
+            self.wiring.take();
+        }
         self.graph = std::mem::take(candidate);
         Ok(())
     }
 
     fn typed(&self, candidate: &Graph, id: &str, next: &Interfaces) -> Result<(), Error> {
-        let node = |graph: &Graph| graph.nodes.iter().find(|node| node.id == id).cloned();
-        let Some((old, new)) = node(&self.graph).zip(node(candidate)) else {
+        let old = self.graph.nodes.iter().find(|node| node.id == id);
+        let new = candidate.nodes.iter().find(|node| node.id == id);
+        let Some((old, new)) = old.zip(new) else {
             return Ok(());
         };
         let refused = next.get(id).into_iter().flat_map(|spec| &spec.refused);
         for (key, fault) in refused {
             if old.config.get(key) != new.config.get(key) {
                 return Err(Error::Resolve {
-                    id: new.id,
-                    kind: new.kind,
+                    id: new.id.clone(),
+                    kind: new.kind.clone(),
                     message: fault.message.clone(),
                 });
             }
@@ -831,7 +870,12 @@ impl Document {
         let at = nodes.clone().position(|n| n.id == id).ok_or(NODE_GONE)?;
         let mut graph = self.graph.clone();
         let mut changed = vec![id.to_owned()];
-        for ends in self.graph.open_inputs() {
+        let open = self
+            .live
+            .routes()
+            .home(id)
+            .map(|_| self.open.get_or_init(|| OpenInputs::new(&self.graph)));
+        for ends in open.into_iter().flat_map(|open| open.touched(id, &values)) {
             let mut own = ends.iter().filter(|end| end.node == id);
             let Some(value) = own.find_map(|end| values.get(&end.port)) else {
                 continue;
@@ -1607,12 +1651,12 @@ mod tests {
     fn the_dragged_cable_of_a_swap_is_the_newest_and_closes_the_loop() {
         let wire = |from, to| Connection::new(port(from, "y"), port(to, "x"));
         let mut graph = Graph {
-            connections: vec![wire("c", "d"), wire("a", "b"), wire("d", "a")],
+            connections: vec![wire("c", "d"), wire("a", "b"), wire("d", "a")].into(),
             ..Graph::default()
         };
         assert!(carry(&mut graph.connections, 1, &port("d", "x")));
         let expected = [wire("d", "a"), wire("c", "b"), wire("a", "d")];
-        assert_eq!(graph.connections, expected);
+        assert_eq!(graph.connections[..], expected);
         assert_eq!(graph.late(), [port("d", "x")].into());
     }
 

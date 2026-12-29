@@ -7,8 +7,8 @@ import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.t
 import { copied, reachOf } from "./copies.ts";
 import { preview } from "./copies-screen.ts";
 import { viewSetting } from "./orbit.ts";
-import { forceRows } from "./panels.ts";
-import { calmed, portrait } from "./portrait.ts";
+import { forceRows, resetRow } from "./panels.ts";
+import { calmed, portrait, width } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
 import { foreseePushed } from "./pushes.ts";
 import { forceShape, objectShape, sizesOf, thingsOf, thingsShape, type Wired } from "./shapes.ts";
@@ -63,7 +63,7 @@ export default node({
     floor: input(number(), -200, "How high the invisible floor lies.", { label: "Floor height" }),
     bounce: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.5, "How much they grip when they slide, from 0 to 1."),
-    reset: input(optional(boolean()), null, "Puts the objects back to where they started while this is on."),
+    reset: input(optional(boolean()), false, "Puts the objects back to where they started while this is on."),
     progress: input(optional(number()), null, "How far the fall has come, from 0 to 1, forward and backward, instead of running by itself."),
     ...typeOf("progress") !== undefined && { duration: input(number({ unit: "s" }), 5, "How many seconds of falling Progress runs through.") },
   }),
@@ -133,7 +133,7 @@ export default node({
       readout([gravity && "Gravity", status].filter(Boolean).join(" · ") || null, { color: "cable" }),
       ...rows(object, told?.objects, "object"), ...rows(obstacle, told?.obstacles, "obstacle"), ...forceRows(force),
       field("floor", { step: 1 }), field("bounce", { max: 1 }), field("friction", { max: 1 }),
-      readout(reset).ports({ input: "reset" }), readout(progress, { unit: "%" }).ports({ input: "progress" }),
+      resetRow(width, reset), readout(progress, { unit: "%" }).ports({ input: "progress" }),
       ahead && field("duration", { min: 0.1 }),
     );
   },

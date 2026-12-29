@@ -275,7 +275,7 @@ pub(super) fn find_kinds(
     let mut next_id = 1;
     for node in &mut graph.nodes {
         let key = kinds[&*node.kind];
-        node.kind.clone_from(key);
+        node.set_kind(key);
     }
     for id in graph.project().map(|entry| entry.id) {
         if let Some((_, number)) = id.rsplit_once('-')
@@ -448,7 +448,7 @@ impl Workspace {
         }
         workspace.find_files(library, interfaces);
         for node in &mut workspace.graph.nodes {
-            node.kind.clone_from(&library[&node.kind].stem);
+            node.set_kind(&library[&node.kind].stem);
         }
         workspace
     }

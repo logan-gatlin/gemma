@@ -363,7 +363,7 @@ impl Document {
             to.retain(|key| !outgoing.contains_key(&port(far_in, key)));
             from.retain(|key| !bypassed.contains(&port(near_out, key)));
         }
-        graph.connections = next;
+        graph.connections = next.into();
         self.commit(graph)
     }
 
@@ -1020,7 +1020,7 @@ mod tests {
                 }
             });
             let mut graph = Graph {
-                connections: wires.into(),
+                connections: Vec::from(wires).into(),
                 groups: vec![NodeGroup {
                     paper: 0,
                     independent: false,
@@ -1032,7 +1032,8 @@ mod tests {
                     members: vec!["b".into()],
                     inputs: vec![],
                     outputs: vec![],
-                }],
+                }]
+                .into(),
                 ..Graph::default()
             };
             dissolve(&mut graph, "g").unwrap();

@@ -14,6 +14,7 @@ mod diagnostics;
 pub(super) mod ear;
 mod envelope;
 pub(super) mod files;
+mod find;
 mod flower;
 pub(super) mod frame;
 mod glimpse;
@@ -478,18 +479,13 @@ impl Editor {
             return Some(self.film_ring(id, share, waits, cx));
         }
         let file = self.made_by(id)?.to_owned();
-        let area = div().absolute().inset_0();
-        let hint = tipped(
-            area,
-            format!("made:{}", self.spot(id)),
-            &export::name(&file),
-        );
+        let hint = self.hover_tip(format!("made:{}", self.spot(id)), &export::name(&file));
         let show = move |_: &MouseDownEvent, _: &mut Window, cx: &mut gpui::App| {
             cx.stop_propagation();
             cx.reveal_path(&file);
         };
         let tick = instruments::tick(true, self.camera.scale()).relative();
-        let tick = tick.cursor_pointer().child(hint);
+        let tick = tick.cursor_pointer().children(hint);
         Some(tick.on_mouse_down(MouseButton::Left, show))
     }
 
@@ -498,17 +494,15 @@ impl Editor {
             cx.stop_propagation();
             this.stop_export(true, cx);
         });
-        let area = div().absolute().inset_0();
         let hint = if waits {
             "Waits for free graphics memory. Click to stop the film"
         } else {
             "Stop the film"
         };
-        let hint = tipped(area, format!("film:{}", self.spot(id)), hint);
         instruments::ring(share, waits, self.camera.scale())
             .relative()
             .cursor_pointer()
-            .child(hint)
+            .children(self.hover_tip(format!("film:{}", self.spot(id)), hint))
             .on_mouse_down(MouseButton::Left, stop)
     }
 
@@ -620,9 +614,12 @@ impl Editor {
     }
 
     fn hint(&self, id: &str, name: &str) -> Option<impl IntoElement + use<>> {
-        let area = div().absolute().inset_0();
-        (self.drag.is_none() && self.wire_source.is_none())
-            .then(|| tipped(area, format!("title:{}", self.spot(id)), name))
+        self.hover_tip(format!("title:{}", self.spot(id)), name)
+    }
+
+    fn hover_tip(&self, id: String, text: &str) -> Option<impl IntoElement + use<>> {
+        (self.popup.is_none() && self.drag.is_none() && self.wire_source.is_none())
+            .then(|| tipped(div().absolute().inset_0(), id, text))
     }
 
     fn spot(&self, id: &str) -> String {
@@ -864,7 +861,6 @@ impl Editor {
                 .children(brief.then_some(list))
                 .children(number)
         });
-        let quiet = self.drag.is_none() && self.wire_source.is_none();
         self.dims(label, live)
             .flex()
             .flex_col()
@@ -872,11 +868,9 @@ impl Editor {
             .relative()
             .children(legend.lines.iter().cloned().map(line))
             .children(tally)
-            .when(legend.clipped && live && quiet, |s| {
-                let area = div().absolute().inset_0();
+            .when(legend.clipped && live, |s| {
                 let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
-                let whole = data.spec.label(legend.input, port).to_owned();
-                s.child(tipped(area, id, &whole))
+                s.children(self.hover_tip(id, data.spec.label(legend.input, port)))
             })
     }
 
@@ -1230,6 +1224,10 @@ impl Editor {
     }
 
     fn canvas_shown(&self, cx: &gpui::App) -> bool {
+        self.project_shown(cx) && !self.worker.starting()
+    }
+
+    fn project_shown(&self, cx: &gpui::App) -> bool {
         let files = self.file_bar.read(cx);
         self.picker.is_none()
             && !self.authoring.editing()
@@ -1329,7 +1327,14 @@ impl Editor {
             }))
     }
 
-    fn editor_input(&self, root: Div, cx: &mut Context<Self>) -> Div {
+    fn editor_root(&self, cx: &mut Context<Self>) -> Div {
+        let root = row()
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .bg(rgb(palette::INK))
+            .text_color(rgb(palette::CHALK))
+            .text_size(px(14.));
         if self.visit.is_some() {
             return root
                 .on_mouse_move(cx.listener(Self::hover))
@@ -1352,7 +1357,10 @@ impl Editor {
                     }
                 }));
         }
-        if self.inspection.is_some() {
+        if let Some(inspection) = &self.inspection {
+            if let inspection::Study::Find(find) = &inspection.study {
+                return self.find_input(root, find, cx);
+            }
             return root.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
@@ -1403,6 +1411,18 @@ impl Editor {
         }))
         .capture_key_down(cx.listener(Self::authoring_key))
         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            let held = e.keystroke.modifiers;
+            if e.keystroke.key == "f"
+                && held.secondary(cx)
+                && held.number_of_modifiers() == 1
+                && !this.held_key.repeats
+                && this.popup.is_none()
+                && this.canvas_free()
+                && this.project_shown(cx)
+            {
+                this.find_in_project(window, cx);
+                return;
+            }
             if !this.canvas_focused(cx) && !this.has_opened() {
                 return;
             }
@@ -1463,14 +1483,8 @@ impl Render for Editor {
             if self.comparison_view().is_some() {
                 let view = window.viewport_size();
                 self.sample(sample, cx);
-                let layer = row()
-                    .relative()
-                    .size_full()
-                    .track_focus(&self.focus)
-                    .bg(rgb(palette::INK))
-                    .text_color(rgb(palette::CHALK))
-                    .text_size(px(14.))
-                    .map(|s| self.editor_input(s, cx))
+                let layer = self
+                    .editor_root(cx)
                     .children(self.show_inspection(view, window, cx));
                 phases.built();
                 return self.framed(layer, view);
@@ -1635,14 +1649,8 @@ impl Render for Editor {
             self.inspector = None;
         }
         if self.visit.is_some() {
-            return row()
-                .relative()
-                .size_full()
-                .track_focus(&self.focus)
-                .bg(rgb(palette::INK))
-                .text_color(rgb(palette::CHALK))
-                .text_size(px(14.))
-                .map(|s| self.editor_input(s, cx))
+            return self
+                .editor_root(cx)
                 .child(workspace)
                 .child(self.watch_canvas(cx))
                 .children(self.audience(cx))
@@ -1683,14 +1691,7 @@ impl Render for Editor {
             (vec![], file_slip)
         };
         let (first, last) = phases.elements().unzip();
-        row()
-            .relative()
-            .size_full()
-            .track_focus(&self.focus)
-            .bg(rgb(palette::INK))
-            .text_color(rgb(palette::CHALK))
-            .text_size(px(14.))
-            .map(|s| self.editor_input(s, cx))
+        self.editor_root(cx)
             .children(first)
             .child(workspace)
             .when(self.inspection.is_none() && !self.refused(), |s| {
@@ -1716,8 +1717,14 @@ impl Render for Editor {
             .when(self.stays() && !files, |s| {
                 s.children(self.leave_button(now, cx))
             })
-            .when(self.opening(), |s| {
-                s.child(div().absolute().inset_0().occlude())
+            .when(self.starting(), |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_mouse_move(cx.listener(Self::hover)),
+                )
             })
             .children(flying)
             .children(remark)

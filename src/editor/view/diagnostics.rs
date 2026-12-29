@@ -23,7 +23,6 @@ const VALIDATION: Badge = Badge {
     color: AMBER,
     sign: ORANGE,
 };
-pub(super) const NO_CAMERA: &str = "Choose a camera or screen.";
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
 const ONLY_THE_FACE: &str = "Only the face is affected. The node still runs.";
 const WIDTH: f32 = 380.;
@@ -74,10 +73,29 @@ impl Editor {
         ink.map(|ink| rgb(ink).into())
     }
 
+    pub(super) fn move_issue(&self, node: &gemma::Node) -> Option<String> {
+        let definition = self.worker.library.get(&node.kind)?;
+        if let Some(rejected) = &definition.rejected {
+            return Some(crate::editor::problem(&rejected.trace));
+        }
+        self.diagnose(&node.id, definition, true)
+            .first()
+            .map(|issue| crate::editor::problem(issue.trace))
+    }
+
     pub(super) fn issues<'a>(
         &'a self,
         id: &str,
         definition: &'a catalog::NodeKind,
+    ) -> Vec<Issue<'a>> {
+        self.diagnose(id, definition, false)
+    }
+
+    fn diagnose<'a>(
+        &'a self,
+        id: &str,
+        definition: &'a catalog::NodeKind,
+        moving: bool,
     ) -> Vec<Issue<'a>> {
         let failure = |trace: &'a str, note| Issue {
             trace,
@@ -100,14 +118,23 @@ impl Editor {
         });
         let ran = ran.map(|trace| failure(trace, None));
         let mut list: Vec<_> = misfits.chain(ran).chain(refused).collect();
-        if self.worker.snapshot.routes.home(id).is_some()
+        if definition.stem == "@gemma/graphics#video-input"
+            && (moving || self.worker.snapshot.routes.home(id).is_some())
             && let Some(node) = self.worker.snapshot.node(id)
-            && definition.lacks_camera(node)
+            && node
+                .config
+                .get("device")
+                .and_then(|v| v.as_str())
+                .is_none_or(str::is_empty)
         {
-            list.push(Issue {
-                badge: VALIDATION,
-                ..failure(NO_CAMERA, None)
-            });
+            let index = if moving { 0 } else { list.len() };
+            list.insert(
+                index,
+                Issue {
+                    badge: VALIDATION,
+                    ..failure("Choose a camera or screen.", None)
+                },
+            );
         }
         if self.layouts.get(id).is_some_and(|layout| layout.empty) {
             list.push(failure(

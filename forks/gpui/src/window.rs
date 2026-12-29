@@ -5730,16 +5730,22 @@ impl Window {
             self.should_use_subpixel_rendering(font, px(f32::from_bits(font_size)))
         });
         let generation = self.glyph_cache.generation;
+        let hidden = fade == 0.;
         let (cut, letters) = stack
-            .known(scale, generation, subpixel)
+            .known(scale, generation, subpixel, hidden)
             .unwrap_or_else(|| {
                 let letters = first.map(|_| self.letter_cuts(scale));
-                let cut = stack.cut_with(scale, generation, subpixel, letters.as_ref(), |stencil| {
-                    match &letters {
+                let cut = stack.cut_with(
+                    scale,
+                    generation,
+                    subpixel,
+                    hidden,
+                    letters.as_ref(),
+                    |stencil| match &letters {
                         Some(letters) => self.cut_letters(stencil, letters),
                         None => SmallVec::new(),
-                    }
-                });
+                    },
+                );
                 (cut, letters)
             });
         let mut bounds = reach.scale(scale_factor);

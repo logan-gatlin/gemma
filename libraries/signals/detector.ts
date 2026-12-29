@@ -36,7 +36,7 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
     channel(1, came, "cable");
     channel(2, went, "#ffda50");
     if (mode === "rise") {
-      const starts = shown.flatMap((row, i) => i && !shown[i - 1][1] && row[1] === true ? [x(row[0])] : []);
+      const starts = shown.flatMap((row, i) => i && shown[i - 1][1] === false && row[1] === true ? [x(row[0])] : []);
       const marks = starts.map((at, i) => {
         const room = Math.min(at - (starts[i - 1] ?? -Infinity), (starts[i + 1] ?? Infinity) - at);
         const r = Math.min(5, Math.round(45 * room) / 100);
@@ -69,7 +69,7 @@ export function detector<T>(name: string, shape: Kind<T>, mode: Mode, descriptio
     },
     display: (given, last) => plate(
       scope(last, given[port], last.pulse, mode).ports({ input: port, at: came / height }).ports({ output: "pulse", at: went / height }),
-      field("hold", { min: 0.001 }),
+      field("hold"),
     ),
   });
 }

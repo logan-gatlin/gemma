@@ -41,9 +41,10 @@ pub fn excerpt(
         .filter(|ch| tuned.contains(&ch.name))
         .cloned()
         .collect();
-    let wires = std::mem::take(&mut part.connections).into_iter();
-    let (inner, feeds) = wires.partition(|wire| copied(&wire.from));
-    part.connections = inner;
+    let feeds = part
+        .connections
+        .extract_if(.., |wire| !copied(&wire.from))
+        .collect();
     (part, feeds)
 }
 
@@ -277,7 +278,7 @@ mod tests {
         assert_eq!(ids["color-1"], "color-4");
         assert_eq!(ids["mix-3"], "mix-5");
         assert_eq!(doc.graph.nodes[..3], before.nodes);
-        assert_eq!(doc.graph.connections[..2], before.connections);
+        assert_eq!(doc.graph.connections[..2], before.connections[..]);
         assert_eq!(
             sampled(&mut doc, "mix-5", "mixed"),
             json!([1, 0.35, 0.25, 1])

@@ -49,7 +49,7 @@ export default node({
     item: output(number(), "Which item in the list of that input lies under the point, counted from 0.", { label: "Item #" }),
     copy: output(number(), "Which copy of that item lies under the point, counted from 0.", { label: "Copy #" }),
     position: output(vector(3), "The place in space that was hit."),
-    over: output(boolean(), "Whether there is an object under the point."),
+    over: output(boolean(), "Whether the previous request hit an object, while the crosshairs show the current point."),
   },
   execute({ camera: given = stand, object, position, size }, last) {
     foresee(() => [picking]);
@@ -66,7 +66,7 @@ export default node({
     if (anew) delta();
     return { ...hit ?? missed, seen: anew ? { spot, asked: isWithin(camera, spot) ? pick(camera, things, spot, calledIn(things, 0)) : null } : { spot, hit }, rows, picture };
   },
-  display({ camera: given = stand, object, size, position }, { picture, over, rows, error }) {
+  display({ camera: given = stand, object, size, position }, { picture, over, rows, error, seen }) {
     const camera = given && viewOf(given), wired = !!typeOf("position");
     const screen = canvas(pane, glass, p => {
       p.rect(0, 0, pane, glass, "glass");
@@ -84,7 +84,10 @@ export default node({
         p.path(d, { stroke: "#0b1013c0", width: width + 2 });
         p.path(d, { stroke, width });
       }
-      if (over) p.circle(x, y, 2.4, { fill: "cable", stroke: "#0b1013b0" });
+      if (seen?.asked) {
+        p.circle(x, y, gap - 1, "#0b1013d0");
+        for (const dx of [-3.5, 0, 3.5]) p.circle(x + dx, y, 1.2, "hand");
+      } else if (over) p.circle(x, y, 2.4, { fill: "cable", stroke: "#0b1013b0" });
     });
     return plate(
       screen.ports({ input: "camera", at: 0.2 }).ports({ input: "size" }).ports({ input: "object", at: 0.8 }),

@@ -14,15 +14,22 @@ const decimals: Table<RegExp> = { ";": comma, "\t": clear, "|": clear };
 
 const near = 200;
 
+export const breaks = () => /\r\n?|\n/g;
+
 function lineOf(text: string, at: number) {
-  let line = 1;
-  for (let i = text.indexOf("\n"); i >= 0 && i < at; i = text.indexOf("\n", i + 1)) line++;
-  return line;
+  const lines = breaks();
+  let line = 1, start = 0;
+  for (let next; (next = lines.exec(text));) {
+    if (next.index >= at) return { line, start, end: next.index };
+    start = lines.lastIndex;
+    line++;
+  }
+  return { line, start, end: text.length };
 }
 function fault(text: string, at: number, words: string) {
-  const start = text.lastIndexOf("\n", at - 1) + 1, end = text.indexOf("\n", at);
-  const deep = (end < 0 ? text.length : end) - start > near ? `, character ${at - start + 1}` : "";
-  return `Line ${lineOf(text, at)}${deep}: ${words}`;
+  const { line, start, end } = lineOf(text, at);
+  const deep = end - start > near ? `, character ${at - start + 1}` : "";
+  return `Line ${line}${deep}: ${words}`;
 }
 function shown(text: string) {
   const words = text.length > 24 ? text.slice(0, 24).toWellFormed() + "…" : text;
@@ -33,11 +40,11 @@ export function formOf(text: string): Form | undefined {
   const first = text.trimStart()[0];
   if (first === "{" || first === "[") return "JSON";
   if (first === "<") return "XML";
-  if (/[\n,;\t|]/.test(text.trim())) return "CSV";
   try {
     JSON.parse(text);
     return "JSON";
   } catch {}
+  if (/[\r\n,;\t|]/.test(text.trim())) return "CSV";
 }
 
 export function placeOf(message: string | null) {
@@ -64,14 +71,14 @@ function jsonFault(text: string) {
     at += take(space, at).length;
     const c = text[at], outer = open.at(-1), end = outer?.end;
     if (c === undefined) return want === "end" ? null : outer
-      ? no(text.length, `the ${text[outer.at]} of line ${lineOf(text, outer.at)} is never closed.`) : no(at, "there is no value.");
+      ? no(text.length, `the ${text[outer.at]} of line ${lineOf(text, outer.at).line} is never closed.`) : no(at, "there is no value.");
     if (want === "end") return no(at, `${shown(take(word, at) || c)} comes after the end.`);
     if (want === "next" && outer) {
       if (c === ",") {
         at++;
         want = end === "}" ? "name" : "value";
       } else if (c === end) close();
-      else return no(at, c === "}" || c === "]" ? `${c} closes the ${text[outer.at]} of line ${lineOf(text, outer.at)}.` : `a comma is missing before ${shown(take(word, at) || c)}.`);
+      else return no(at, c === "}" || c === "]" ? `${c} closes the ${text[outer.at]} of line ${lineOf(text, outer.at).line}.` : `a comma is missing before ${shown(take(word, at) || c)}.`);
       continue;
     }
     if ((want === "first" || want === "names") && c === end) {
@@ -141,7 +148,7 @@ export function kindOf(count: number, cell: (i: number) => string | undefined, c
 }
 
 function separatorOf(text: string) {
-  const lines = text.slice(0, 20000).replace(/"(?:[^"]|"")*"/g, "").split(/\r?\n/).filter(line => line.trim()).slice(0, 12);
+  const lines = text.slice(0, 20000).replace(/"(?:[^"]|"")*"/g, "").split(/[\r\n]/).filter(line => line.trim()).slice(0, 12);
   let best = ",", good = 0;
   for (const mark of ["\t", ";", "|", ","]) {
     const counts = lines.map(line => line.split(mark).length - 1);
@@ -158,7 +165,8 @@ function cellsOf(text: string, separator: string, { most = Infinity, blanks = fa
   while (at < end && rows.length < most) {
     let from = at, code = text.charCodeAt(at), cell = "";
     while (code === 32) code = text.charCodeAt(++from);
-    if (code === 34) {
+    const quoted = code === 34;
+    if (quoted) {
       for (let i = from + 1; ;) {
         const quote = text.indexOf('"', i);
         if (quote < 0) throw fault(text, from, "the quote \" that opens here is never closed.");
@@ -185,7 +193,7 @@ function cellsOf(text: string, separator: string, { most = Infinity, blanks = fa
     }
     if (text.charCodeAt(at) === 13) at++;
     if (text.charCodeAt(at) === 10) at++;
-    if (blanks || row.length > 1 || cell) rows.push(row);
+    if (blanks || row.length > 1 || cell || quoted) rows.push(row);
     row = [];
   }
   return rows;
@@ -231,11 +239,11 @@ export function entryOf(text: string) {
 }
 
 export function blockOf(text: string) {
-  if (!/[\n\t]/.test(text)) return [[text.trim()]];
+  if (!/[\r\n\t]/.test(text)) return [[text.trim()]];
   try {
     return cellsOf(text, "\t", { blanks: true });
   } catch {
-    return text.split("\n").map(line => line.split("\t"));
+    return text.split(/\r\n?|\n/).map(line => line.split("\t"));
   }
 }
 
@@ -317,7 +325,7 @@ function tree(text: string) {
     }
     if (closing) {
       if (inner === top) no(at, `</${name}> closes nothing.`);
-      if (inner.name !== name) no(at, `</${name}> closes the <${inner.name}> of line ${lineOf(text, inner.at)}.`);
+      if (inner.name !== name) no(at, `</${name}> closes the <${inner.name}> of line ${lineOf(text, inner.at).line}.`);
       open.pop();
       inner = open[open.length - 1];
     } else {
@@ -388,8 +396,13 @@ const cellOf = (value: unknown) => {
 function table(data: unknown) {
   if (typeof data === "string") return data;
   const items: readonly unknown[] = Array.isArray(data) ? data : [data], names = [...new Set(items.filter(isRecord).flatMap(item => Object.keys(item)))];
-  const rows = items.map(item => names.length ? names.map(name => isRecord(item) ? item[name] : undefined) : Array.isArray(item) ? item : [item]);
-  return (names.length ? [names, ...rows] : rows).map(row => row.map(cellOf).join(",") + "\n").join("");
+  const rows = items.map(item => {
+    if (!names.length) return Array.isArray(item) ? item : [item];
+    if (item == null) return names.map(() => null);
+    if (!isRecord(item)) throw "The list mixes records with other values. Save it as .json to keep both.";
+    return names.map(name => Object.hasOwn(item, name) ? item[name] : null);
+  });
+  return (names.length ? [names, ...rows] : rows).map(row => (row.map(cellOf).join(",") || '""') + "\n").join("");
 }
 
 export function written(ending: string, data: unknown) {

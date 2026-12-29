@@ -1,7 +1,5 @@
 use super::*;
 
-const SLOP: f32 = 4.;
-
 pub(super) struct Flight {
     kind: String,
     saved: Option<Arc<Saved>>,
@@ -129,16 +127,14 @@ impl Editor {
                 ..
             }) => {
                 let at = if window.keeps_input() && self.laid.is_none() {
-                    let (header, _) = self.shape_of(kind, saved.as_deref());
-                    self.camera.unproject(self.pointer) - header.center()
+                    self.carried_position(kind, saved.as_deref(), false).0
                 } else {
                     self.drop_position(kind, saved.as_deref(), *initial, *press)
                 };
                 Some((self.pointer - *press, at))
             }
             Some(Drag::Swap(swap, press)) => {
-                let (header, _) = self.shape_of(&swap.kind, None);
-                let at = self.camera.unproject(self.pointer) - header.center();
+                let (at, _) = self.carried_position(&swap.kind, swap.saved.as_deref(), true);
                 Some((self.pointer - *press, at))
             }
             _ => None,
@@ -156,7 +152,7 @@ impl Editor {
         } else if let Some((carried, goal)) = held {
             flight.carried = carried;
             flight.goal = goal;
-            if ready && carried.x.abs().max(carried.y.abs()) > px(SLOP) {
+            if ready && placement::dragged(carried) {
                 flight.share.coast_to(1., motion::TRAVEL, now);
             }
         } else {

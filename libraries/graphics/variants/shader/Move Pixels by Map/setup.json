@@ -1,12 +1,12 @@
 {
   "main": "shader",
-  "description": "Remap a picture: a UV map says from where each pixel comes. Red goes across, green goes up",
+  "description": "Read a picture at the screen coordinates of a UV map, with alpha controlling the strength",
   "tags": ["st map", "uv map", "displace", "lens distortion"],
   "nodes": {
     "shader": {
       "kind": "shader",
       "settings": {
-        "source": "name Move Pixels by Map;\ninput image: texture, \"The texture to take the pixels from.\";\ninput map: texture, \"Which place each pixel is taken from: red for across, green for up.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let place = toScreen(look(map, at));\n  return look(image, mix(at, vec2f(place.r, 1 - place.g) * size, place.a));\n}"
+        "source": "name Move Pixels by Map;\ninput image: texture, \"The texture to take the pixels from.\";\ninput map: texture, \"Screen values from 0 to 1, red right and green up, with alpha for strength.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let place = toScreen(look(map, at));\n  return look(image, mix(at, vec2f(place.r, 1 - place.g) * size, place.a));\n}"
       }
     }
   }

@@ -1,0 +1,22 @@
+{
+  "source": "9f84c1a0b6c55d718906d69b3edce123",
+  "main": "meter",
+  "description": "Average brightness from 0 to 1 on a grid of 32 × 32 sample points. Transparent areas count as dark",
+  "tags": ["picture brightness", "image brightness", "average", "mean", "light meter", "luminance", "luma", "light level", "exposure", "intensity", "sample", "image to number", "analyze", "picture to number"],
+  "nodes": {
+    "meter": {
+      "name": "Brightness",
+      "at": [0, 0],
+      "inputs": {"Picture": null},
+      "outputs": {"Brightness": "mean.value"},
+      "ends": [[-460, 150], [2560, 150]],
+      "nodes": {
+        "size": {"kind": "image-size", "at": [0, 300], "inputs": {"image": "in.Picture"}},
+        "step": {"kind": "@gemma/math#math", "at": [430, 300], "settings": {"op": "Divide", "b": 32}, "inputs": {"a": "size.size"}},
+        "grid": {"kind": "@gemma/scene#distribute", "at": [860, 300], "settings": {"layout": "Grid", "count": 32, "rows": 32}, "inputs": {"spacing": "step.result"}},
+        "read": {"kind": "@gemma/scene#color-from-picture", "at": [1690, 0], "inputs": {"image": "in.Picture", "places": "grid.places"}},
+        "mean": {"kind": "@gemma/basics#total", "at": [2130, 0], "settings": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
+      }
+    }
+  }
+}

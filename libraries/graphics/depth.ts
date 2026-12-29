@@ -128,11 +128,11 @@ function drawn({ image, small, at }: Omit<Asked, "turn">, found: Float32Array, o
 const none: State = { looks: [], asked: null, mark: "", known: null, gain: [1, 0], at: 0, shown: null, still: 0 };
 
 export async function depth({ image }: { readonly image: Picture | null }, last: Seen, eye: Eye) {
-  if (!await ready(eye)) return null;
+  if ((image || again()) && !await ready(eye)) return null;
   told(null);
+  if (!image) return { image, depthMap: null, state: null };
   foreseePass(() => [resampling("cubic")]);
   foreseePass(() => [code], format);
-  if (!image) return { image, depthMap: null, state: null };
   if (eye.failed && !again()) throw eye.failed;
   eye.failed = undefined;
   const state = last.state ?? none, held = exporting() || !ticking();

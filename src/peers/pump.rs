@@ -3,10 +3,10 @@ mod pictures;
 use super::{
     book::Claim,
     ferry::Ferry,
-    pace::Flow,
+    pace::{FRAME, Flow, Receipts, SOUND_WINDOW},
     wire::{COUNT, GOOD, HEARD, Item, LARGEST, Memories, PICTURES, SOUNDS, VALUES, receive, send},
 };
-use futures::{TryStreamExt as _, stream};
+use futures::{AsyncReadExt as _, TryStreamExt as _, stream};
 use quinn::{Connection, RecvStream};
 use smol::{
     channel::{Receiver, Sender, bounded},
@@ -22,6 +22,7 @@ use std::{
 };
 
 const HEARD_ACK: u8 = 3;
+const PICTURE_ACK: u8 = 5;
 pub const LIVE: Duration = Duration::from_millis(400);
 const DEADLINE: Duration = Duration::from_millis(150);
 const CHOKED: Duration = Duration::from_secs(5);
@@ -64,7 +65,9 @@ impl Out {
             return false;
         }
         if self.run != run {
+            let active = self.pictures.active;
             self.pictures = pictures::Pictures::default();
+            self.pictures.active = active;
             self.values.clear();
             self.order.clear();
             self.held.clear();
@@ -463,7 +466,16 @@ impl Port {
             self.send(ferry, line, None),
             self.send(ferry, line, Some(&credit)),
         );
-        let sends = future::or(sends, self.pictures(ferry, line));
+        let flow = Flow::new(line);
+        let sends = future::or(sends, self.pictures(ferry, line, &flow));
+        let Ok(mut feedback) = line.open_uni().await else {
+            return;
+        };
+        if feedback.set_priority(2).is_err() || feedback.write_all(&[PICTURE_ACK]).await.is_err() {
+            return;
+        }
+        let receipts = Receipts::new(feedback);
+        let acknowledged = AtomicBool::new(false);
         let (values, sounds) = (AtomicBool::new(false), AtomicBool::new(false));
         let incoming = stream::try_unfold((), |()| async {
             Ok::<_, ()>(Some((line.accept_uni().await.map_err(|_| ())?, ())))
@@ -489,16 +501,23 @@ impl Port {
                     ack.write_all(&[HEARD_ACK]).await.map_err(|_| ())?;
                     reply = Some(ack);
                 }
-                PICTURES => (),
+                PICTURE_ACK if !acknowledged.swap(true, Ordering::Relaxed) => {
+                    return flow.receipts(line, stream).await;
+                }
+                PICTURES => {
+                    let index = stream.id().index();
+                    let body = receipts.body(stream);
+                    futures::pin_mut!(body);
+                    let (bill, items) = receive(&mut body, PICTURES).await.ok_or(())?;
+                    if !matches!(body.read(&mut kind).await, Ok(0)) {
+                        return Err(());
+                    }
+                    ferry.arrive(self.id, bill.run, &items);
+                    return receipts.finish(index).await;
+                }
                 _ => return Err(()),
             };
             while let Some((bill, items)) = receive(&mut stream, kind[0]).await {
-                if kind[0] == PICTURES {
-                    if matches!(stream.read(&mut kind).await, Ok(None)) {
-                        ferry.arrive(self.id, bill.run, &items);
-                    }
-                    return Ok(());
-                }
                 if let Some(when) = bill.when {
                     self.came(ferry, when);
                 }
@@ -507,7 +526,7 @@ impl Port {
                     ack.write_all(&[0]).await.map_err(|_| ())?;
                 }
             }
-            if kind[0] == PICTURES { Ok(()) } else { Err(()) }
+            Err(())
         });
         future::or(sends, async { reads.await.ok() }).await;
     }
@@ -550,7 +569,9 @@ impl Port {
             if let Some(credit) = credit {
                 let window = line.min_rtt() + LIVE;
                 while let Some((when, bytes)) = pending.front() {
-                    if pending.len() >= 256 || outstanding >= 256 << 10 || when.elapsed() >= window
+                    if pending.len() >= 256
+                        || outstanding >= SOUND_WINDOW
+                        || when.elapsed() >= window
                     {
                         credit.recv().await.ok()?;
                     } else if credit.try_recv().is_err() {
@@ -589,7 +610,7 @@ impl Port {
             if items.is_empty() {
                 continue;
             }
-            let bytes = send(&mut stream, run, ferry.stamp(), &items, None).await?;
+            let (bytes, _) = send(&mut stream, run, ferry.stamp(), &items, None).await?;
             if heard {
                 pending.push_back((Instant::now(), bytes));
                 outstanding += bytes;
@@ -597,54 +618,63 @@ impl Port {
         }
     }
 
-    async fn pictures(&self, ferry: &Ferry, line: &Connection) -> Option<()> {
-        let flow = smol::lock::Mutex::new(Flow::new(line));
+    async fn pictures(&self, ferry: &Ferry, line: &Connection, flow: &Flow) -> Option<()> {
         let next = stream::try_unfold((), |()| async {
             loop {
                 self.pictures.wait().await;
                 let mut out = lock(&self.out);
-                let slots = 2 + line.min_rtt().as_millis() as usize / 16;
-                let Some(items) = out.pictures.take(slots) else {
+                let slots = 2 + (line.rtt().as_nanos() / FRAME.as_nanos()) as usize;
+                let Some((items, level)) = out.pictures.take(slots) else {
                     continue;
                 };
                 self.pictures.ring();
-                return Ok::<_, ()>(Some(((out.run, items), ())));
+                return Ok::<_, ()>(Some(((out.run, items, level), ())));
             }
         });
-        let flow = &flow;
-        next.try_for_each_concurrent(16, |(run, items)| async move {
+        next.try_for_each_concurrent(16, |(run, items, level)| async move {
             let mut stream = line.open_uni().await.map_err(|_| ())?;
             stream.set_priority(-1).map_err(|_| ())?;
+            let done = flow.track(&stream);
             let start = Instant::now();
             stream.write_all(&[PICTURES]).await.map_err(|_| ())?;
-            let bytes = send(&mut stream, run, ferry.stamp(), &items, Some((flow, line)))
-                .await
-                .ok_or(())?;
+            let (bytes, packing) =
+                send(&mut stream, run, ferry.stamp(), &items, Some((flow, level)))
+                    .await
+                    .ok_or(())?;
             stream.finish().map_err(|_| ())?;
             let sent = start.elapsed();
+            let size = items[0].size();
+            let mut items = items.into_iter();
+            let frame = pictures::Frame::sent(items.next().unwrap(), level, bytes, packing);
+            let values: Vec<_> = items.map(|v| (v.version(), v.id)).collect();
             {
                 let mut out = lock(&self.out);
+                out.pictures.active -= size;
                 if out.run == run {
-                    out.pictures.busy.remove(&items[0].id);
-                    out.loose.remove(&items[0].origin.owner);
-                    for value in &items[1..] {
-                        if let Some((at, latest)) = out.held.get_mut(&value.id) {
-                            if latest.version() == value.version() {
-                                out.held.remove(&value.id);
-                            } else {
-                                *at = Instant::now()
-                                    - Duration::from_millis(u64::from(latest.origin.waited));
-                            }
-                        }
-                    }
+                    out.pictures.busy.remove(&frame.id);
                     self.pictures.ring();
                 }
             }
-            stream.stopped().await.map_err(|_| ())?;
-            let delay = sent.max(start.elapsed().saturating_sub(line.min_rtt()));
+            done.recv().await.map_err(|_| ())?;
+            let elapsed = start.elapsed();
+            let delay = sent.max(elapsed.saturating_sub(line.rtt()));
             let mut out = lock(&self.out);
             if out.run == run {
-                out.pictures.finish(delay, bytes, &items[0]);
+                if elapsed < DEADLINE {
+                    out.loose.remove(&frame.owner);
+                }
+                for (version, id) in values {
+                    if let Some((at, latest)) = out.held.get_mut(&id) {
+                        if latest.version() == version {
+                            out.held.remove(&id);
+                        } else if elapsed < DEADLINE {
+                            *at = (*at).max(
+                                start - Duration::from_millis(u64::from(latest.origin.waited)),
+                            );
+                        }
+                    }
+                }
+                out.pictures.finish(delay, frame);
                 self.pictures.ring();
             }
             Ok(())

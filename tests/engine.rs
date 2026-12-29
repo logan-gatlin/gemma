@@ -219,7 +219,7 @@ async fn config_is_static_and_validated_before_callbacks() {
           },
           inputs({ enabled }) {
             if (enabled) throw Error("deliberate");
-            return {};
+            return { progress: number() };
           },
           outputs: c => Object.fromEntries(Array.from({length:c.count}, (_,i) =>
             [c.label+i, vector(c.mode.length)])),
@@ -230,6 +230,7 @@ async fn config_is_static_and_validated_before_callbacks() {
         .unwrap();
     assert_eq!(engine.config("split").unwrap().len(), 4);
     for (name, value, words) in [
+        ("progress", json!(0.5), "Progress needs a wire"),
         ("enabled", json!(1), "Enabled needs"),
         ("label", json!(false), "Label needs"),
         ("mode", json!("rgb"), "Mode needs"),

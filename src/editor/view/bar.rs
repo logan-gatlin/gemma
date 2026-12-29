@@ -271,12 +271,14 @@ impl Tabs {
         let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
         let known = gallery.and_then(|gallery| gallery.known(&tab.path));
         let origin = known.and_then(|project| project.origin.as_deref());
-        let title = tab
-            .editor
-            .as_ref()
-            .and_then(|editor| editor.read(cx).visit.as_ref())
-            .map(|visit| visit.title.clone())
-            .unwrap_or_else(|| projects::title(&tab.path));
+        let title_of = |tab: &Tab| {
+            tab.editor
+                .as_ref()
+                .and_then(|editor| editor.read(cx).visit.as_ref())
+                .map(|visit| visit.title.clone())
+                .unwrap_or_else(|| projects::title(&tab.path))
+        };
+        let title = title_of(tab);
         let name = Name::of(&title, origin, window);
         let clear = wide - closes.map_or(0., |_| CROSS + 5.);
         let till = if self.on_paper(tab) {
@@ -285,10 +287,15 @@ impl Tabs {
             wide - PAD
         };
         let room = (till - PAD) / LABEL;
-        let row = match () {
-            () if named || room <= 0. => vec![],
-            () if room > SHORT => name.set(room, 1, window).pop().unwrap_or_default(),
-            () => name.first(room, window),
+        let row = if named || room <= 0. {
+            vec![]
+        } else {
+            let others = self
+                .open
+                .iter()
+                .filter(|other| other.id != tab.id)
+                .map(title_of);
+            name.tab(&title, others, room, room > SHORT, window)
         };
         let base = BASE + ear.up - Ear::seated([left, own], 1.).up;
         let said = row.into_iter().map(|(word, x)| {

@@ -14,7 +14,6 @@ pub(in crate::editor) struct Door<'a> {
 impl CardLayout {
     pub fn group(
         spec: &gemma::Interface,
-        title: &str,
         doors: Vec<Door<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
@@ -47,7 +46,6 @@ impl CardLayout {
         card.opening = px(bottom - FIRST_TAG + 64.);
         card.bounds.size.height = px(bottom + 98.);
         card.header = Bounds::new(pos(60., bottom + 28.), size(px(ENVELOPE - 120.), px(52.)));
-        card.short_title = short_title(title, px(146.), width);
         card
     }
 
@@ -233,7 +231,7 @@ mod tests {
     #[test]
     fn every_legend_stands_under_its_jack_and_clear_of_the_next_one() {
         let spec = spec(&["rate", "noise depth", "color"], &["speed"]);
-        let card = CardLayout::group(&spec, "Wobble", vec![], &advance);
+        let card = CardLayout::group(&spec, vec![], &advance);
         assert_eq!(card.legends.len(), 4);
         for legend in &card.legends {
             let jack = card.ports.offset(legend.input, legend.index);
@@ -253,7 +251,7 @@ mod tests {
     #[test]
     fn a_square_picture_uses_the_full_height_beside_a_readout() {
         let spec = spec(&[], &["Points", "Code"]);
-        let card = CardLayout::group(&spec, "Finger Pad", vec![], &advance);
+        let card = CardLayout::group(&spec, vec![], &advance);
         let area = card.picture_area(size(px(180.), px(180.)), [0].into_iter(), false);
         assert!(area.size.width >= area.size.height);
         assert_eq!(area.top(), card.result_area().top());
@@ -266,7 +264,7 @@ mod tests {
         let long = "a name that goes on and on until it is far too long for a card";
         for (input, output) in [(long, long), ("x", long), (long, "x")] {
             let spec = spec(&[input], &[output]);
-            let card = CardLayout::group(&spec, long, vec![], &advance);
+            let card = CardLayout::group(&spec, vec![], &advance);
             for legend in &card.legends {
                 let bounds = card.legend_bounds(legend);
                 for line in &legend.lines {
@@ -277,8 +275,11 @@ mod tests {
                 let name = if legend.input { input } else { output };
                 assert_eq!(legend.clipped, name == long);
             }
-            let title = advance(card.short_title.as_ref().unwrap(), Type::Title);
-            assert!(title <= card.bounds.size.width - card.inner(true) - card.inner(false));
+            let room = f32::from(card.header.size.width);
+            let width = |s: &str, size: f32| s.chars().count() as f32 * size * 0.5;
+            let title = caption(long, [33., 22.], [room; 3], width);
+            assert!(title.clipped && title.lines.len() == 2);
+            assert!(title.lines.iter().all(|s| width(s, title.size) <= room));
         }
     }
 
@@ -302,13 +303,8 @@ mod tests {
 
     #[test]
     fn adding_ports_keeps_the_punched_holes_in_place() {
-        let small = CardLayout::group(&spec(&["a"], &["x"]), "Swell", vec![], &advance);
-        let large = CardLayout::group(
-            &spec(&["a", "b", "c"], &["x", "y"]),
-            "Swell",
-            vec![],
-            &advance,
-        );
+        let small = CardLayout::group(&spec(&["a"], &["x"]), vec![], &advance);
+        let large = CardLayout::group(&spec(&["a", "b", "c"], &["x", "y"]), vec![], &advance);
         for input in [false, true] {
             assert_eq!(small.ports.offset(input, 0), large.ports.offset(input, 0));
         }

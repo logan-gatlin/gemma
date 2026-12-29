@@ -7,6 +7,10 @@ const STRAY: f32 = 10. * GRID;
 const MARGIN: f32 = 16.;
 const HAIR: f32 = 0.01;
 
+pub(super) fn dragged(delta: Pos) -> bool {
+    delta.x.abs().max(delta.y.abs()) > px(5.)
+}
+
 pub(super) fn window(view: gpui::Size<Pixels>) -> Bounds<Pixels> {
     let end = point(view.width, view.height) - pos(MARGIN, MARGIN);
     Bounds::from_corners(pos(MARGIN, BAR + MARGIN), end)
@@ -508,10 +512,32 @@ impl Editor {
         kind: &str,
         saved: Option<&Saved>,
     ) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        self.held_shape(kind, saved, false)
+    }
+
+    fn held_shape(
+        &self,
+        kind: &str,
+        saved: Option<&Saved>,
+        alone: bool,
+    ) -> (Bounds<Pixels>, Bounds<Pixels>) {
         let plain = Bounds::new(Pos::default(), size(px(FALLBACK_WIDTH), px(HEADER)));
-        let card = self.held_layout(kind, saved, false);
+        let card = self.held_layout(kind, saved, alone);
         let card = card.or_else(|| self.library_layouts.get(kind));
         card.map_or((plain, plain), |card| (card.header, card.footprint()))
+    }
+
+    pub(super) fn carried_position(
+        &self,
+        kind: &str,
+        saved: Option<&Saved>,
+        alone: bool,
+    ) -> (Pos, Bounds<Pixels>) {
+        let (header, footprint) = self.held_shape(kind, saved, alone);
+        (
+            self.camera.unproject(self.pointer) - header.center(),
+            footprint,
+        )
     }
 
     pub(super) fn drop_position(
@@ -521,12 +547,11 @@ impl Editor {
         initial: Pos,
         press: Pos,
     ) -> Pos {
-        let (header, footprint) = self.shape_of(kind, saved);
-        let delta = self.pointer - press;
-        let target = if delta.x.abs().max(delta.y.abs()) <= px(4.) {
-            initial
+        let (at, footprint) = self.carried_position(kind, saved, false);
+        let target = if dragged(self.pointer - press) {
+            snap_to_grid(at)
         } else {
-            snap_to_grid(self.camera.unproject(self.pointer) - header.center())
+            initial
         };
         let fixed = self.occupied();
         free_position(&[footprint], &fixed, target)

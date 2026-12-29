@@ -181,9 +181,10 @@ impl Graph {
         mut visit: impl FnMut(ProjectNode<'_>) -> Result<(), E>,
     ) -> Result<(), E> {
         for n in &mut self.nodes {
+            let member = Arc::make_mut(&mut n.member);
             visit(ProjectNode {
-                id: &n.id,
-                kind: &mut n.kind,
+                id: &member.id,
+                kind: &mut member.kind,
                 config: &mut n.config,
                 resources: None,
             })?;

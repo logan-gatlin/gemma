@@ -48,7 +48,7 @@ export function connected(elements: Places, { distance, thickness }: Reach): Lin
 
 export default node({
   name: "Connect",
-  description: "Draw lines between points, from each one to the next or between all that are near each other",
+  description: "Draw lines between points, in order or to a limited number of neighbors per point",
   tags: ["lines", "neighbor", "line", "network", "plexus", "wire", "proximity", "near", "constellation", "web", "polyline", "points", "add", "sop", "pop", "3d"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
@@ -58,10 +58,10 @@ export default node({
   settings: { mode: setting(choice(...modes), "Near"), view: viewSetting },
   inputs: ({ mode }) => ({
     points: input(spotsShape, null, "The points to join."),
-    ...mode === "Near" && { distance: input(number({ min: 0 }), 100, "How far apart two points may be and still be joined.") },
+    ...mode === "Near" && { distance: input(number({ min: 0 }), 100, "How far to look for neighbors, with fewer links per point in larger sets.") },
     thickness: input(number({ min: 0, step: 0.1 }), 2, "How thick the lines are."),
   }),
-  outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
+  outputs: { lines: output(linesShape, "The lines for Render or Object, with positive opacity on links in use.") },
   execute: ({ points, distance, thickness }) => ({
     lines: points && ready({ distance, thickness }) ? connected(points, { distance, thickness }) : null,
     picture: ({ distance, thickness, view }, { lines }) => {

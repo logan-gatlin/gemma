@@ -44,5 +44,5 @@ export default node({
     const over = ran % length, rest = over < near || over >= length - near ? 0 : over;
     return { began: now - rest, progress: rest / length };
   },
-  display: (given, { progress = null }) => plate(bar(progress), field("duration", { min: 0.001 }), ...keys.display(given, panelWidth)),
+  display: (given, { progress = null }) => plate(bar(progress), field("duration"), ...keys.display(given, panelWidth)),
 });

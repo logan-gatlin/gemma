@@ -12,7 +12,6 @@ pub use play::{Ended, command as play};
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
-    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -59,6 +58,12 @@ use super::{
 };
 pub(super) use file::{Arrival, FOREIGN, Fate};
 
+pub(super) struct Wiring {
+    nodes: Arc<HashMap<String, usize>>,
+    routes: Arc<Routes>,
+    insides: Arc<HashMap<String, Inside>>,
+}
+
 #[derive(Default)]
 pub struct Snapshot {
     pub project: Arc<gemma::Project>,
@@ -66,19 +71,27 @@ pub struct Snapshot {
     shared: Arc<Code>,
     pub graph: Graph,
     pub broadcasts: gemma::Broadcasts,
-    nodes: HashMap<String, usize>,
+    nodes: Arc<HashMap<String, usize>>,
     pub brought: BTreeMap<String, String>,
     pub interfaces: Interfaces,
-    pub routes: Routes,
+    pub routes: Arc<Routes>,
     pub misfits: Misplaced,
-    pub insides: HashMap<String, Inside>,
+    pub insides: Arc<HashMap<String, Inside>>,
     pub lists: Lists,
     pub port_cap: Arc<Drawing>,
 }
 
 impl Snapshot {
     fn new(doc: &Document, catalog: &Catalog) -> Self {
-        let routes = doc.routes();
+        let wiring = doc.wiring.get_or_init(|| {
+            let routes = doc.routes();
+            Wiring {
+                nodes: Arc::new(Self::places(&doc.graph)),
+                insides: Arc::new(Inside::of_all(&doc.graph, &routes)),
+                routes: Arc::new(routes),
+            }
+        });
+        let routes = wiring.routes.clone();
         let interfaces = doc.interfaces(&routes);
         Self {
             project: catalog.sources.project.clone(),
@@ -86,10 +99,10 @@ impl Snapshot {
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
             broadcasts: doc.live.broadcasts.clone(),
-            nodes: Self::places(&doc.graph),
+            nodes: wiring.nodes.clone(),
             brought: doc.untouched(),
             misfits: doc.misfits(&routes),
-            insides: Inside::of_all(&doc.graph, &routes),
+            insides: wiring.insides.clone(),
             lists: Lists::new(&doc.graph, &interfaces, &routes),
             interfaces,
             routes,
@@ -156,12 +169,12 @@ impl Snapshot {
         let interfaces = graph.interfaces(&routes, &nodes);
         Ok(Self {
             project,
-            insides: Inside::of_all(&graph, &routes),
+            insides: Arc::new(Inside::of_all(&graph, &routes)),
             lists: Lists::new(&graph, &interfaces, &routes),
             port_cap,
             interfaces,
-            routes,
-            nodes: Self::places(&graph),
+            routes: Arc::new(routes),
+            nodes: Arc::new(Self::places(&graph)),
             graph,
             ..Self::default()
         })
@@ -430,7 +443,6 @@ fn study(catalog: Catalog, requests: mpsc::Receiver<Study>) {
 
 enum Job {
     Take(Box<Turn>),
-    StartAhead(mpsc::Receiver<ahead::Request>),
     Restore(Revision, Option<PathBuf>, Option<crate::peers::Update>),
     Reload(Checks),
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
@@ -613,20 +625,24 @@ fn preview(
     }
 }
 
-fn ports(doc: &Document) -> HashMap<String, u64> {
-    let nodes = doc.live.interfaces().iter();
-    let nodes = nodes.map(|(id, spec)| {
-        let mut hasher = DefaultHasher::new();
-        for name in spec.inputs.keys() {
-            name.hash(&mut hasher);
-        }
-        spec.inputs.len().hash(&mut hasher);
-        for name in spec.outputs.keys() {
-            name.hash(&mut hasher);
-        }
-        (id.clone(), hasher.finish())
-    });
-    nodes.collect()
+fn changed_ports(before: &Interfaces, after: &Interfaces, again: &[String]) -> Vec<String> {
+    let mut known = before.iter();
+    after
+        .iter()
+        .filter_map(|(id, spec)| {
+            let old = known
+                .next()
+                .filter(|(key, _)| *key == id)
+                .map(|(_, spec)| spec)
+                .or_else(|| before.get(id));
+            let same = old.is_some_and(|old| {
+                Arc::ptr_eq(old, spec)
+                    || old.inputs.keys().eq(spec.inputs.keys())
+                        && old.outputs.keys().eq(spec.outputs.keys())
+            });
+            (!same || again.contains(id)).then(|| id.clone())
+        })
+        .collect()
 }
 
 fn layouts(
@@ -1634,7 +1650,6 @@ fn serve(
         let at = match &job {
             Job::Ask(_) if clock.lender.is_some() => Some(Instant::now()),
             Job::Take(_)
-            | Job::StartAhead(_)
             | Job::Picture(..)
             | Job::Photo(..)
             | Job::Cards(_)
@@ -1673,9 +1688,6 @@ fn serve(
             drop(paint);
             let stage = easel.join().ok().map(|painter| ((doc, catalog), painter));
             return Some((stage, *turn));
-        } else if let Job::StartAhead(requests) = job {
-            ahead::start(requests, &doc.windows, replies);
-            continue;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
             continue;
@@ -2006,7 +2018,7 @@ fn serve(
                 edit,
                 Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_)
             );
-            let known = ports(&doc);
+            let known = doc.live.interfaces().clone();
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
             let mut reply =
@@ -2025,12 +2037,11 @@ fn serve(
                 }
                 evaluate_plan = false;
             }
-            let mut other = ports(&doc);
             let again = match &reply {
                 Reply::Edited(Edited { checked, .. }) if refits => checked.as_slice(),
                 _ => &[],
             };
-            other.retain(|id, ports| known.get(id) != Some(ports) || again.contains(id));
+            let other = changed_ports(&known, doc.live.interfaces(), again);
             if other.is_empty()
                 && let Some(ids) = draw
                 && let Reply::Edited(edited) = &mut reply
@@ -2046,7 +2057,7 @@ fn serve(
                 continue;
             }
             if !other.is_empty() {
-                let pending = layouts(&mut doc, Some(other.into_keys().collect()));
+                let pending = layouts(&mut doc, Some(other));
                 let reply = Arc::new(Mutex::new(Some(reply)));
                 let (late, sender) = (reply.clone(), replies.clone());
                 let finish = move |painter: &mut Painter| {
@@ -2284,6 +2295,7 @@ pub struct Worker {
     pub snapshot: Tracked<Snapshot>,
     pub connection_edits: u64,
     pub graph_edits: u64,
+    feeds: std::sync::OnceLock<HashMap<String, Vec<usize>>>,
     pub worn: Vec<Snapshot>,
     pub previews: Previews,
     pub asked: Vec<gemma::Load>,
@@ -2480,6 +2492,7 @@ impl Worker {
                 snapshot: Default::default(),
                 connection_edits: 0,
                 graph_edits: 0,
+                feeds: Default::default(),
                 worn: vec![],
                 previews: Previews::default(),
                 asked: vec![],
@@ -2491,9 +2504,13 @@ impl Worker {
 
     fn replace_snapshot(&mut self, snapshot: Snapshot) -> bool {
         let rewired = self.snapshot.graph.connections != snapshot.graph.connections;
-        let regrouped = self.snapshot.routes != snapshot.routes;
+        let regrouped = self.snapshot.graph.groups != snapshot.graph.groups
+            && self.snapshot.routes != snapshot.routes;
         self.connection_edits += u64::from(rewired);
-        self.graph_edits += u64::from(rewired || regrouped);
+        if rewired || regrouped {
+            self.graph_edits += 1;
+            self.feeds.take();
+        }
         let old = std::mem::replace(&mut *self.snapshot, snapshot);
         self.worn.push(old);
         rewired
@@ -2737,7 +2754,7 @@ impl Worker {
             edit,
             Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) | Edit::Transport(_)
         ) {
-            self.lead.end();
+            self.lead.leave();
         }
         let at = Instant::now();
         if self.pending.is_empty() {
@@ -2914,7 +2931,9 @@ impl Worker {
     }
 
     pub fn act(&mut self, id: &str, name: &str, event: Value, source: &Source) -> bool {
-        self.lead_action(id, name, &event);
+        if self.stopped() {
+            return false;
+        }
         if ahead::moves(&event)
             && let Some((
                 stamp,
@@ -2930,8 +2949,9 @@ impl Worker {
             && ahead::moves(unsent)
         {
             stamp.at = Instant::now();
-            *unsent = event;
+            *unsent = event.clone();
             self.deeds += 1;
+            self.lead_action(id, name, &event);
             return true;
         }
         if self.pending.len() >= MAX_PENDING && event["held"] != false {
@@ -2941,6 +2961,7 @@ impl Worker {
             return false;
         }
         let drag = event["gesture"] == "drag";
+        self.lead_action(id, name, &event);
         self.enqueue(
             Edit::Action {
                 id: id.into(),
@@ -3031,6 +3052,9 @@ impl Worker {
     }
 
     fn submit(&mut self, id: &str, mut values: Values, source: Submission) {
+        if self.stopped() {
+            return;
+        }
         let Some(spec) = self.snapshot.interfaces.get_mut(id) else {
             return;
         };
@@ -3048,10 +3072,6 @@ impl Worker {
         {
             return;
         }
-        self.lead_settings(id, &values, matches!(source, Submission::Scrub(_)));
-        let Some(spec) = self.snapshot.interfaces.get_mut(id) else {
-            return;
-        };
         let scrub = match source {
             Submission::Scrub(start) => Some(start),
             _ => None,
@@ -3071,8 +3091,9 @@ impl Worker {
         {
             stamp.at = Instant::now();
             Arc::make_mut(spec).write(values.clone());
-            *last = values;
+            *last = values.clone();
             self.deeds += 1;
+            self.lead_settings(id, &values, true);
             return;
         }
         if self.pending.len() >= MAX_PENDING {
@@ -3082,6 +3103,7 @@ impl Worker {
             return;
         }
         Arc::make_mut(spec).write(values.clone());
+        self.lead_settings(id, &values, scrub.is_some());
         self.enqueue(
             Edit::Set {
                 id: id.into(),
@@ -3162,16 +3184,21 @@ impl Worker {
     }
 
     fn reached(&self, from: &HashSet<String>) -> HashSet<String> {
-        let mut feeds: HashMap<&str, Vec<&str>> = HashMap::new();
-        for wire in &self.snapshot.graph.connections {
-            if let Some(source) = self.snapshot.routes.source(&wire.from) {
-                feeds.entry(&source.node).or_default().push(&wire.to.node);
+        let wires = &self.snapshot.graph.connections;
+        let feeds = self.feeds.get_or_init(|| {
+            let mut feeds = HashMap::<String, Vec<usize>>::new();
+            for (i, wire) in wires.iter().enumerate() {
+                if let Some(source) = self.snapshot.routes.source(&wire.from) {
+                    feeds.entry(source.node.clone()).or_default().push(i);
+                }
             }
-        }
+            feeds
+        });
         let mut reached = from.clone();
         let mut next: Vec<_> = from.iter().map(String::as_str).collect();
         while let Some(id) = next.pop() {
-            for to in feeds.remove(id).unwrap_or_default() {
+            for &i in feeds.get(id).into_iter().flatten() {
+                let to = wires[i].to.node.as_str();
                 if reached.insert(to.to_owned()) {
                     next.push(to);
                 }
@@ -3202,7 +3229,9 @@ impl Worker {
         }
         self.popup.clone_from(&popup);
         self.idle_frame = None;
-        let _ = self.jobs.send(Job::Unfold(popup.clone()));
+        if !self.send(Job::Unfold(popup.clone())) {
+            return;
+        }
         if let Some(Target { node, .. }) = popup {
             self.lead_settings(&node, &gemma::Values::default(), true);
         }
@@ -3221,7 +3250,9 @@ impl Worker {
         if self.hand != hand && (held || self.pending.is_empty()) {
             self.hand = hand;
             self.idle_frame = None;
-            let _ = self.jobs.send(Job::Hold(self.hand.clone()));
+            if !self.send(Job::Hold(self.hand.clone())) {
+                return false;
+            }
         }
         let visible = visible.into();
         self.refresh.visible = visible.clone();
@@ -3361,9 +3392,15 @@ impl Worker {
             return;
         };
         self.trace = trace;
+        self.send(job);
+    }
+
+    fn send(&mut self, job: Job) -> bool {
         if self.jobs.send(job).is_err() {
-            self.state = State::Stopped;
+            self.stop();
+            return false;
         }
+        true
     }
 
     pub fn learn(&self, target: Target, wish: Wish) {
@@ -3598,10 +3635,10 @@ impl Worker {
                 displays,
                 files,
             } => {
-                self.lead.end();
-                self.jobs
-                    .send(Job::CommitUi(library.clone(), port_cap.clone(), files))
-                    .map_err(|_| "Worker stopped")?;
+                self.lead.end(&mut self.previews.displays);
+                if !self.send(Job::CommitUi(library.clone(), port_cap.clone(), files)) {
+                    return Err("Worker stopped".into());
+                }
                 self.library = library;
                 self.snapshot.port_cap = port_cap;
                 self.previews.displays = displays;
@@ -3680,11 +3717,10 @@ impl Worker {
                 {
                     *ongoing = start;
                 }
-                if !setting || error.is_some() {
-                    self.lead.end();
-                }
                 if reloading || replacement.is_some() {
-                    self.lead.reload();
+                    self.lead.reload(&mut self.previews.displays);
+                } else if !setting || error.is_some() {
+                    self.lead.end(&mut self.previews.displays);
                 }
                 if let Some((result, modified)) = package.map(|done| *done) {
                     if modified && result.is_ok() {
@@ -3715,22 +3751,34 @@ impl Worker {
                 if let Some(library) = library {
                     self.library = library;
                 }
-                for (old, node) in self.snapshot.graph.nodes.iter().zip(&snapshot.graph.nodes) {
-                    if old.id == node.id && (replaced || old.kind != node.kind) {
+                let nodes = &snapshot.graph.nodes;
+                let mut same = setting
+                    && !restored
+                    && !replaced
+                    && self.previews.displays.len() == nodes.len()
+                    && self.snapshot.graph.nodes.len() == nodes.len();
+                for (old, node) in self.snapshot.graph.nodes.iter().zip(nodes) {
+                    if old.id != node.id {
+                        same = false;
+                    } else if replaced || old.kind != node.kind {
                         self.previews.errors.remove(&node.id);
                         self.previews
                             .displays
                             .insert(node.id.clone(), self.library[&node.kind].display.clone());
                     }
                 }
-                self.previews
-                    .displays
-                    .retain(|id, _| snapshot.interfaces.contains_key(id));
+                if !same {
+                    self.previews
+                        .displays
+                        .retain(|id, _| snapshot.interfaces.contains_key(id));
+                }
                 self.previews.displays.extend(faces);
-                for node in &snapshot.graph.nodes {
-                    if !self.previews.displays.contains_key(&node.id) {
-                        let display = self.library[&node.kind].display.clone();
-                        self.previews.displays.insert(node.id.clone(), display);
+                if !same {
+                    for node in nodes {
+                        if !self.previews.displays.contains_key(&node.id) {
+                            let display = self.library[&node.kind].display.clone();
+                            self.previews.displays.insert(node.id.clone(), display);
+                        }
                     }
                 }
                 let same_scene = reloading
@@ -3836,11 +3884,11 @@ impl Worker {
                 }
             }
             Reply::Failed(error) => {
+                self.stop();
                 if std::mem::take(&mut self.sketched) {
                     self.replace_snapshot(Snapshot::default());
                     self.previews = Previews::default();
                 }
-                self.state = State::Stopped;
                 self.workspace_error = Some(file::Problem::Broken(error));
             }
         }

@@ -101,6 +101,25 @@ export function traced(input?: unknown, output?: unknown, rate?: number) {
 export const traceOf = ({ curve }: Remembered): Required<Curve> & { readonly span: number } => ({ points: curve?.points ?? [], now: curve?.now ?? 0, span: traceSpan });
 
 export const clamp = (n: number, low = 0, high = 1) => Math.max(low, Math.min(high, n));
+export function toward(from: number, to: number, share: number) {
+  if (share === 1) return to;
+  const span = to - from, value = from + span * share;
+  if (Number.isFinite(value)) return value;
+  const scaled = Number.isFinite(span) ? to + span * (share - 1) : (1 - share) * from + share * to;
+  if (!Number.isFinite(scaled)) throw "The result is too large";
+  return scaled;
+}
+
+export function fraction(value: number, from: number, to: number) {
+  if (from === to) return 0;
+  const part = value - from, span = to - from;
+  return Number.isFinite(span) && Number.isFinite(part) ? part / span : (value / 2 - from / 2) / (to / 2 - from / 2);
+}
+
+export function roundoff(a: number, b: number, sum: number) {
+  return Math.abs(a) >= Math.abs(b) ? a - sum + b : b - sum + a;
+}
+
 export function rangeOf(list: Iterable<number>): [number, number] {
   let low = Infinity, high = -Infinity;
   for (const n of list) low = Math.min(low, n), high = Math.max(high, n);
@@ -509,6 +528,10 @@ export function recordKey(port: string, x: number, y: number, on: boolean, down:
 export function runKey(port: "start" | "reset", down: boolean, width: number): Box {
   return toolkit().runKey(port, down, width);
 }
+
+export const resetKey = (down?: boolean | null) => ({
+  size: 23, cursor: "pointer", fill: down ? "down" : "key", onDrag: { reset: ({ held }: Pull) => held },
+} as const);
 
 export function windows(): { readonly monitors: readonly Monitor[]; readonly open: string | null } {
   return toolkit().windows();

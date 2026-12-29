@@ -273,7 +273,28 @@ async fn an_alarm_rings_until_it_starts_again_or_is_reset() {
         press("startPressed", false, [27, 31, 40]),
         [false, true, true]
     );
-    assert_eq!(press("resetPressed", true, [41, 42, 43]), [false; 3]);
+    assert_eq!(press("startPressed", true, [41, 42, 43]), [false; 3]);
+    assert_eq!(press("startPressed", false, [43, 44, 45]), [false; 3]);
+    assert_eq!(
+        press("startPressed", true, [46, 47, 48]),
+        [true, false, false]
+    );
+    assert_eq!(press("resetPressed", true, [51, 52, 53]), [false; 3]);
+}
+
+#[tokio::test]
+async fn a_repeating_alarm_keeps_time_between_ticks() {
+    for ticks in [30, 60, 120] {
+        let engine = library(&["alarm"]).await;
+        let config = json!({"duration":0.07,"startPressed":true});
+        let mut g = every_ms(json!({"a":{"kind":"alarm","settings":config}}));
+        g.ticks = ticks;
+        let mut live = engine.live(&g).unwrap();
+        live.advance_to(ms(1000), usize::MAX).unwrap();
+        live.refresh_at(&["a".into()], ms(1000)).unwrap();
+        let left = live.results()["a"]["remaining"].as_f64().unwrap();
+        assert!((left - 0.05).abs() < 1e-9, "{ticks} Hz: {left}");
+    }
 }
 
 #[tokio::test]

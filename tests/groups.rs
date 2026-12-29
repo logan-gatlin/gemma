@@ -371,7 +371,7 @@ fn a_file_cannot_hold_groups_that_make_no_sense() {
     let nodes = json!({"a":{"kind":"relay"},"b":{"kind":"relay"}});
     let error = |cables: &[[&str; 4]], groups: &[NodeGroup]| {
         let mut graph = wired(nodes.clone(), cables.iter().copied().map(wire));
-        graph.groups = groups.to_vec();
+        graph.groups = groups.to_vec().into();
         graph.routes().unwrap_err()
     };
     let pack = |id: &str, members: &[&str]| group(id, members, &["i"], &["o"]);

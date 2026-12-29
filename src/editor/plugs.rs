@@ -913,7 +913,7 @@ mod tests {
         let wires = WireSource::Insert(wire(&a, &b, true));
         doc.plug(&wires, &new, &[]).unwrap();
         let expected = [wire(&a, &new, false), wire(&new, &b, true)];
-        assert_eq!(doc.graph.connections, expected);
+        assert_eq!(doc.graph.connections[..], expected);
     }
 
     #[test]

@@ -29,14 +29,88 @@ pub(crate) use spread::{Level, Turn};
 pub const DEFAULT_TICKS: u32 = 120;
 pub const MOST_TICKS: u32 = 1_000_000;
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SharedList<T>(Arc<Vec<T>>);
+
+impl<T> SharedList<T> {
+    pub fn shares_storage(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T: PartialEq> PartialEq for SharedList<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.shares_storage(other) || self.0 == other.0
+    }
+}
+
+impl<T> Default for SharedList<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<T> From<Vec<T>> for SharedList<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self(Arc::new(items))
+    }
+}
+
+impl<T> FromIterator<T> for SharedList<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        Vec::from_iter(iter).into()
+    }
+}
+
+impl<T> std::ops::Deref for SharedList<T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for SharedList<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T: Clone> IntoIterator for SharedList<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Arc::unwrap_or_clone(self.0).into_iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a SharedList<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut SharedList<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Graph {
     pub ticks: u32,
     pub nodes: Vec<Node>,
-    pub connections: Vec<Connection>,
-    pub groups: Vec<NodeGroup>,
-    pub channels: Vec<Channel>,
-    pub setups: Vec<Setup>,
+    pub connections: SharedList<Connection>,
+    pub groups: SharedList<NodeGroup>,
+    pub channels: SharedList<Channel>,
+    pub setups: SharedList<Setup>,
 }
 
 impl Graph {
@@ -54,10 +128,10 @@ impl Default for Graph {
         Self {
             ticks: DEFAULT_TICKS,
             nodes: Vec::new(),
-            connections: Vec::new(),
-            groups: Vec::new(),
-            channels: Vec::new(),
-            setups: Vec::new(),
+            connections: SharedList::default(),
+            groups: SharedList::default(),
+            channels: SharedList::default(),
+            setups: SharedList::default(),
         }
     }
 }
@@ -103,21 +177,47 @@ impl std::ops::DerefMut for Settings {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
+    pub config: Settings,
+    pub member: Arc<Member>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
     pub id: String,
     pub kind: String,
     pub name: Option<String>,
-    pub config: Settings,
     pub open: BTreeSet<String>,
 }
 
+impl std::ops::Deref for Node {
+    type Target = Member;
+    fn deref(&self) -> &Member {
+        &self.member
+    }
+}
+
+impl std::ops::DerefMut for Node {
+    fn deref_mut(&mut self) -> &mut Member {
+        Arc::make_mut(&mut self.member)
+    }
+}
+
 impl Node {
+    pub fn set_kind(&mut self, kind: &str) {
+        if self.kind != kind {
+            kind.clone_into(&mut self.kind);
+        }
+    }
+
     pub fn new(id: &str, kind: &str) -> Self {
         Self {
-            id: id.to_owned(),
-            kind: kind.to_owned(),
-            name: None,
             config: Settings::default(),
-            open: BTreeSet::new(),
+            member: Arc::new(Member {
+                id: id.to_owned(),
+                kind: kind.to_owned(),
+                name: None,
+                open: BTreeSet::new(),
+            }),
         }
     }
 }

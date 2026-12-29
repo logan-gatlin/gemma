@@ -1,5 +1,5 @@
 import { any, array, boolean, choice, input, node, number, output, string, union, type Table, setting, optional, typeOf } from "@gemma/core";
-import { diagram, indexed, indices, itemOf, lengthOf, mustMatch, series } from "@gemma/core/internal.ts";
+import { diagram, fraction, indexed, indices, itemOf, lengthOf, mustMatch, series } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel, type Pen } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
 import { numericOrder } from "./order.ts";
@@ -51,7 +51,7 @@ function overview({ levels, ends }: Scale, order: ArrayLike<number>): Diagram {
 function bars(p: Pen, levels: readonly Key[], ends: readonly number[], base: number, color: string) {
   const room = 42, count = levels.length, step = (width - 2 * edge) / count;
   const low = Math.min(0, ...ends), high = Math.max(0, ...ends), wide = step - Math.min(1, 0.25 * step);
-  const y = (n: number) => base - room * (high === low ? 0 : (n / 2 - low / 2) / (high / 2 - low / 2)), zero = y(0);
+  const y = (n: number) => base - room * fraction(n, low, high), zero = y(0);
   for (let i = 0; i < count; i++) {
     const level = levels[i];
     if (level === null) continue;
@@ -73,7 +73,7 @@ export default node({
   settings: { way: setting(choice(...ways), "Rising") },
   inputs: {
     list: input(array(any()), null, "The list to put in order."),
-    by: input(optional(array(union(number(), string(), boolean()))), null, "A number or text for each item to sort by, instead of the items themselves."),
+    by: input(optional(array(union(number(), string(), boolean()))), null, "A number, text or switch for each item to sort by, instead of the items themselves."),
   },
   outputs: () => ({
     sorted: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "The list in its new order."),
@@ -93,7 +93,8 @@ export default node({
     }
     const { list, by } = given;
     const keys = by === undefined ? list : by;
-    if (!list || !keys || !keys.every(sortable)) return null;
+    if (!list || !keys) return null;
+    if (!keys.every(sortable)) throw "Connect a list of numbers, texts or switches to By, one for each item.";
     mustMatch(["List", "By"], list, keys);
     const order = orderOf(keys, way);
     return { sorted: order.map(i => list[i]), order };

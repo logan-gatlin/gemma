@@ -208,7 +208,7 @@ impl Editor {
                 true => Destination::New,
                 false => Destination::NewIn(name.to_owned()),
             };
-            new.push(Choice::new(Item::NewNode(home), "New node"));
+            new.push(Choice::write_node(home));
             new.push(ask(Want::File, "New file"));
             new.push(ask(Want::Dependency, "Add package"));
         }

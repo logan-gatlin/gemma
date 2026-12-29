@@ -144,7 +144,8 @@ impl Editor {
             let print = (print, corner, pose, sway.fade * fade);
             decks[wire.deck()].push(print);
         }
-        if length * window.scale_factor() > 32_768. {
+        let length = length * window.scale_factor();
+        if length > 32_768. || fresh.len() >= 8 && length > 2_048. {
             let sheets = fresh.iter().map(|(print, scale)| (&print.sheet, *scale));
             Sheet::prepare(sheets, window.scale_factor());
         }

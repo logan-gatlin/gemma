@@ -1,0 +1,30 @@
+{
+  "main": "view",
+  "nodes": {
+    "day": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Sunlight;\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - size * vec2f(0.5, 0.4)) / min(size.x, size.y);\n  let r = length(p);\n  let angle = atan2(p.y, p.x) * 6;\n  let ray = max(abs(r - 0.298) - 0.043, abs(sin(angle)) * 0.05 - 0.012);\n  var c = mix(vec3f(1, 0.87, 0.64), vec3f(1, 0.33, 0.16), edge(min(r - 0.2, ray)));\n  c = mix(c, vec3f(0.92, 0.39, 0.24), edge(0.32 - p.y - 0.13 * sin(4.8 * p.x)));\n  c = mix(c, vec3f(0.62, 0.19, 0.2), edge(0.44 - p.y + 0.12 * sin(6 * p.x)));\n  return toLight(vec4f(c, 1));\n}\n\nfn edge(d: f32) -> f32 {\n  return saturate(0.5 - d * min(size.x, size.y));\n}",
+        "size": [510, 680],
+        "resize": true
+      }
+    },
+    "night": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Moonlight;\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - size * vec2f(0.5, 0.4)) / min(size.x, size.y);\n  let moon = max(length(p) - 0.23, 0.21 - length(p - vec2f(0.105, -0.08)));\n  let star = length(fract(p * 3.8 + vec2f(0.9, 0.8)) - 0.5) - 0.035;\n  let shape = min(moon, select(1., star / 3.8, length(p) > 0.34));\n  var c = mix(vec3f(0.067, 0.161, 0.282), vec3f(1, 0.92, 0.74), edge(shape));\n  c = mix(c, vec3f(0.25, 0.45, 0.71), edge(0.32 - p.y - 0.13 * sin(4.8 * p.x)));\n  c = mix(c, vec3f(0.12, 0.28, 0.48), edge(0.44 - p.y + 0.12 * sin(6 * p.x)));\n  return toLight(vec4f(c, 1));\n}\n\nfn edge(d: f32) -> f32 {\n  return saturate(0.5 - d * min(size.x, size.y));\n}",
+        "size": [510, 680],
+        "resize": true
+      }
+    },
+    "view": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Side by Side;\ninput left: texture, \"The picture on the left.\";\ninput right: texture, \"The picture on the right.\";\n\nfn fit(picture: texture_2d<f32>, at: vec2f, room: vec2f) -> vec4f {\n  let sourceSize = vec2f(textureDimensions(picture));\n  if (all(room == sourceSize)) { return textureLoad(picture, vec2i(at), 0); }\n  let scale = room / sourceSize;\n  let uv = (at - room * 0.5) / (sourceSize * min(scale.x, scale.y)) + 0.5;\n  if (any(uv < vec2f(0)) || any(uv >= vec2f(1))) { return vec4f(0); }\n  return textureSampleLevel(picture, smoothly, uv, 0);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let cut = ceil(size.x * 0.5);\n  if (at.x < cut) { return fit(left, at, vec2f(cut, size.y)); }\n  let offset = vec2f(cut, 0);\n  return fit(right, at - offset, size - offset);\n}",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": {"left": "day.image", "right": "night.image"}
+    }
+  }
+}

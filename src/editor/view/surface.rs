@@ -89,6 +89,45 @@ pub(super) struct Tree<'a> {
     pub card: Option<(&'a Editor, CardData<'a>)>,
 }
 
+impl Editor {
+    pub(super) fn held_style(&self, node: &str, part: &Primitive) -> Option<bool> {
+        if part.hover.is_none() && part.active.is_none() {
+            return None;
+        }
+        let Some(Drag::Control(drag)) = &self.drag else {
+            return None;
+        };
+        let target = drag.gesture.target();
+        let matches = match &drag.gesture {
+            Gesture::Draw { field, .. } => part
+                .edit
+                .as_ref()
+                .is_some_and(|edit| edit.binding == target.key && edit.path == field.path),
+            Gesture::Slide { field, .. } => matches!(&part.drag,
+                Some(SurfaceDrag::Slide { binding, path, .. }) if binding == &target.key && path == &field.path),
+            _ => part
+                .drag
+                .as_ref()
+                .is_some_and(|control| control.moves(&target.key)),
+        };
+        if node != target.node || !matches {
+            return None;
+        }
+        let over = part.hover.is_some()
+            && match part.shape() {
+                Some(area) => {
+                    let scale = f32::from(drag.bounds.size.width) / area.size[0];
+                    let at = (drag.last.0 - drag.bounds.origin) / scale;
+                    let [_, _, w, h] = area.bounds();
+                    area.distance(at.x.into(), at.y.into()) * scale
+                        <= targets::REACH.min(w.min(h) * scale * 0.5)
+                }
+                None => drag.bounds.contains(&drag.last.0),
+            };
+        (over || part.active.is_some()).then_some(over)
+    }
+}
+
 impl<'a> Tree<'a> {
     pub fn plain(node: &'a str, display: &'a Display, scale: f32) -> Self {
         Self {
@@ -365,6 +404,14 @@ impl<'a> Tree<'a> {
             };
         }
         if super::print::printing() {
+            if let Some((editor, _)) = self.card
+                && let Some(over) = editor.held_style(self.node, part)
+            {
+                let hover = part.hover.iter().filter(|_| over);
+                for style in hover.chain(&part.active) {
+                    gpui::Refineable::refine(el.style(), &style.project(scale));
+                }
+            }
             return el.into_any_element();
         }
         if let Some(Press::Hand { name, .. }) = &part.scroll {

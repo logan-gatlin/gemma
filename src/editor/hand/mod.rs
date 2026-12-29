@@ -9,7 +9,7 @@ mod step;
 mod wrist;
 
 pub(super) use grasp::{Grasp, Handle, same};
-pub(super) use names::{Side, alike};
+pub(super) use names::{Side, alike, shown};
 pub(super) use queue::Batch;
 pub(super) use step::{Beside, Of, Spot};
 

@@ -1,5 +1,5 @@
 import { array, input, node, number, output, type Sets, typeOf } from "@gemma/core";
-import { atMost, filled } from "@gemma/core/internal.ts";
+import { atMost, filled, fraction, toward } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words } from "@gemma/ui";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
@@ -7,14 +7,17 @@ const ends = ["from", "to"] as const;
 const whole = (count: number) => Math.max(0, Math.floor(count));
 
 function spread(from: number, to: number, count: number) {
-  const n = whole(count), last = n - 1;
-  return Array.from({ length: n }, (_, i) => i && i === last ? to : from + (i && (to - from) * (i / last)));
+  const n = whole(count), last = Math.max(1, n - 1);
+  const step = (to - from) / last;
+  if (Number.isSafeInteger(step) && step !== 0) return Array.from({ length: n }, (_, i) => i === last ? to : from + i * step);
+  return Array.from({ length: n }, (_, i) => toward(from, to, i / last));
 }
 
 function scaleOf(from: number, to: number) {
-  const span = Math.abs(to - from) || Math.abs(from) || 1, step = roundUp(span / 8 || span);
+  const span = Math.abs(to - from) || Math.abs(from) || 1;
+  const step = roundUp((Number.isFinite(span) ? span / 8 : Math.abs(to / 8 - from / 8)) || span) || span;
   const least = Math.floor(Math.min(from, to) / step) - 1, most = Math.ceil(Math.max(from, to) / step) + 1;
-  return { step, least, most, ends: [least * step, most * step] };
+  return { step, least, most, ends: [Math.max(-Number.MAX_VALUE, least * step), Math.min(Number.MAX_VALUE, most * step)] };
 }
 
 export default node({
@@ -36,7 +39,6 @@ export default node({
     if (!filled(given)) return null;
     const { from, to, count } = given;
     atMost(whole(count), limit, "numbers");
-    if (!Number.isFinite(to - from)) throw "The numbers are too large";
     return { numbers: spread(from, to, count) };
   },
   display({ from, to }, { numbers }) {
@@ -45,9 +47,9 @@ export default node({
       p.rect(4, rule, width - 8, height - rule - 4, { fill: "paper", radius: 2 });
       if (!numbers || from === null || to === null) return p.show(null, 0, 0, width, rule);
       const { step, least, most, ends: limits } = steady(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
-      const [low, high] = limits.map((n, i) => travel("end" + i, n)), at = (n: number) => edge + room * ((n - low) / (high - low));
-      if (!(high > low) || !Number.isFinite(high - low)) return p.show(null, 0, 0, width, rule);
-      const labels = Array.from({ length: most - least + 1 }, (_, i) => (least + i) * step);
+      const [low, high] = limits.map((n, i) => travel("end" + i, n)), at = (n: number) => edge + room * fraction(n, low, high);
+      if (!(high > low)) return p.show(null, 0, 0, width, rule);
+      const labels = Array.from({ length: most - least + 1 }, (_, i) => (least + i) * step).filter(Number.isFinite);
       const wide = (n: number) => 7 * words(n).length + 6;
       const every = Math.ceil(Math.max(...labels.map(wide)) * (most - least) / room);
       for (let i = 0; i <= 5 * (most - least); i++) {
@@ -59,6 +61,10 @@ export default node({
       const n = numbers.length, dots = (n <= 60 ? numbers : Array.from({ length: 60 }, (_, i) => numbers[Math.round(i * (n - 1) / 59)])).filter(n => n !== null), span = Math.abs(at(to) - at(from));
       const roomy = n === dots.length && Math.max(...dots.map(wide)) < span / Math.max(1, n - 1);
       p.path([[at(from), row], [at(to), row]], { stroke: "faint", width: 2 });
+      if (n > 1 && span >= 18) {
+        const way = Math.sign(to - from), x = at(to) + way * 10;
+        p.path([[x, row - 4], [x + 4 * way, row], [x, row + 4]], { stroke: "cable", width: 1.6 });
+      }
       dots.forEach((value, i) => {
         const x = at(value), w = Math.max(20, wide(value));
         p.path([[x, row], [x, rule - 1]], { stroke: "cable", opacity: 0.45 });
@@ -66,7 +72,7 @@ export default node({
         if (roomy || !i || i === dots.length - 1 && span > w + 8) p.show(value, Math.max(5, Math.min(width - 5 - w, x - w / 2)), span < 18 ? 6 : 11, w, 20, { color: "cable", size: 12 });
       });
       [from, to].forEach((value, i) => {
-        const x = at(value), y = span < 18 ? 35 + i * 17 : row, onDrag: Sets = { [ends[i]]: ({ dx }) => moved(value, dx, (high - low) / room) };
+        const x = at(value), y = span < 18 ? 35 + i * 17 : row, onDrag: Sets = { [ends[i]]: ({ dx }) => moved(value, dx, high / room - low / room) };
         p.circle(x, y, 7, { fill: "handle", color: "#ffb45f", onDrag });
         p.circle(x, y, 13, { onDrag, cursor: "ew-resize" });
       });

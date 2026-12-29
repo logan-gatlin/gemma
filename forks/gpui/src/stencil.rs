@@ -288,6 +288,7 @@ pub struct StackCut {
     scale: f32,
     generation: usize,
     subpixel: bool,
+    hidden: bool,
     letters: Option<Weak<LetterCuts>>,
     orders: SmallVec<[u32; 8]>,
     pub(crate) ink: Option<Bounds<ScaledPixels>>,
@@ -319,7 +320,7 @@ impl Stack {
     }
 
     pub fn cut(&self, scale: f32) -> Rc<StackCut> {
-        self.cut_with(scale, 0, false, None, |_| Textures::new())
+        self.cut_with(scale, 0, false, false, None, |_| Textures::new())
     }
 
     pub(crate) fn lettered(&self) -> impl Iterator<Item = &Rc<u32>> {
@@ -331,11 +332,16 @@ impl Stack {
         scale: f32,
         generation: usize,
         subpixel: bool,
+        hidden: bool,
     ) -> Option<(Rc<StackCut>, Option<Rc<LetterCuts>>)> {
         let cut = self.cut.borrow();
-        let cut = cut
-            .as_ref()
-            .filter(|cut| cut.fits(scale, generation, subpixel))?;
+        let cut = cut.as_ref()?;
+        if self.parts.len() == 1 && self.parts[0].stencil.letters.is_empty() {
+            return Some((cut.clone(), None));
+        }
+        if cut.hidden != hidden || !cut.fits(scale, generation, subpixel) {
+            return None;
+        }
         let letters = cut.letters.as_ref().and_then(Weak::upgrade);
         Some((cut.clone(), letters))
     }
@@ -345,6 +351,7 @@ impl Stack {
         scale: f32,
         generation: usize,
         subpixel: bool,
+        hidden: bool,
         letters: Option<&Rc<LetterCuts>>,
         mut textures: impl FnMut(&Stencil) -> Textures,
     ) -> Rc<StackCut> {
@@ -363,8 +370,14 @@ impl Stack {
         let mut ink: Option<Bounds<ScaledPixels>> = None;
         for (number, (part, lowest)) in self.parts.iter().zip(&orders).enumerate() {
             let stencil = &part.stencil;
-            let textures = textures(stencil);
-            if let Some(letters) = letters {
+            let visible = !stencil.letters.is_empty()
+                && (!hidden || stencil.names[3].iter().any(|name| name & FADES == 0));
+            let textures = if visible {
+                textures(stencil)
+            } else {
+                Textures::new()
+            };
+            if visible && let Some(letters) = letters {
                 let cuts = letters.list.borrow();
                 for sprite in &stencil.letters {
                     if let Some(Some(cut)) = cuts[sprite.tile.tile_id.0 as usize] {
@@ -393,6 +406,22 @@ impl Stack {
                         pieces.push(piece);
                         continue;
                     }
+                    if hidden {
+                        let names = &stencil.names[3];
+                        while !piece.range.is_empty()
+                            && names[piece.range.start as usize] & FADES != 0
+                        {
+                            piece.range.start += 1;
+                        }
+                        while !piece.range.is_empty()
+                            && names[piece.range.end as usize - 1] & FADES != 0
+                        {
+                            piece.range.end -= 1;
+                        }
+                        if piece.range.is_empty() {
+                            continue;
+                        }
+                    }
                     if subpixel {
                         piece.kind = PrimitiveKind::SubpixelSprite;
                     }
@@ -414,6 +443,7 @@ impl Stack {
             scale,
             generation,
             subpixel,
+            hidden,
             letters: letters.map(Rc::downgrade),
             orders,
             ink,

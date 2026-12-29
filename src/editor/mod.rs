@@ -210,6 +210,9 @@ const TWICE: std::time::Duration = std::time::Duration::from_millis(600);
 const ADD_INSET: f32 = 16.;
 const ADD_TOP: f32 = BAR + ADD_INSET;
 const ADD_SIZE: f32 = 40.;
+const DISCONNECT_AND_CLOSE: &str = "disconnect and close";
+const OPEN_PORT: &str = "open port";
+const CLOSE_PORT: &str = "close port";
 
 enum Picker {
     Add { aim: Option<Pos> },
@@ -837,12 +840,11 @@ impl Editor {
                 && snapshot.graph.connections == before.graph.connections
                 && snapshot.interfaces.keys().eq(before.interfaces.keys()) =>
             {
-                let specs = snapshot.interfaces.iter();
-                let changed = specs.filter(|(id, spec)| {
-                    let old = &before.interfaces[*id];
-                    !Arc::ptr_eq(old, spec) && old != *spec
+                let specs = snapshot.interfaces.iter().zip(before.interfaces.values());
+                let changed = specs.filter_map(|((id, spec), old)| {
+                    (!Arc::ptr_eq(old, spec) && old != spec).then_some(id)
                 });
-                let ids = changed.map(|(id, _)| id).chain(checked);
+                let ids = changed.chain(checked);
                 return Change::Cards(ids.cloned().collect());
             }
             _ => return Change::All,
@@ -1009,6 +1011,8 @@ impl Editor {
         }
         let mut changed = HashSet::new();
         let mut change = self.effect(&reply, cx, &mut changed);
+        let same_cards = matches!(&reply, Reply::Edited(edit) if
+            edit.snapshot.interfaces.keys().eq(self.worker.snapshot.interfaces.keys()));
         let stood = self.before(&reply);
         let sketched = self.worker.sketched();
         let first_run = matches!(
@@ -1048,7 +1052,7 @@ impl Editor {
                 change = Change::All;
             } else if done {
                 self.follow_entry(&edited.snapshot);
-                self.record_edit(&edited.snapshot, edited.rewrite.as_deref());
+                self.record_edit(edited);
                 let shut = edited.shut.as_deref();
                 let shut = shut.filter(|port| !self.controls.closed.contains(port));
                 self.controls.closed.extend(shut.cloned());
@@ -1104,8 +1108,14 @@ impl Editor {
                 ..
             }) if !checked.is_empty() => {
                 retitled = false;
+                let before = &self.worker.snapshot.interfaces;
+                let mut known = before.values();
                 for (id, spec) in &snapshot.interfaces {
-                    let old = self.worker.snapshot.interfaces.get(id);
+                    let old = if same_cards {
+                        known.next()
+                    } else {
+                        before.get(id)
+                    };
                     if old.is_some_and(|old| Arc::ptr_eq(old, spec)) {
                         continue;
                     }
@@ -1212,9 +1222,11 @@ impl Editor {
             {
                 self.leave_picker();
             }
-            let stays = |id: &String| snapshot.interfaces.contains_key(id);
-            self.order.keep(stays);
-            self.positions.keep(stays);
+            if !same_cards {
+                let stays = |id: &String| snapshot.interfaces.contains_key(id);
+                self.order.keep(stays);
+                self.positions.keep(stays);
+            }
             let open = self.levels.groups().next_back();
             self.selected.retain(|id| {
                 snapshot.interfaces.contains_key(id) && snapshot.routes.home(id) == open
@@ -1353,7 +1365,9 @@ impl Editor {
                 changed.extend(self.retitled());
             }
             changed.extend(self.regrouped(&changed));
-            self.relayout_cards(Some(&changed));
+            if !same_cards || !changed.is_empty() {
+                self.relayout_cards(Some(&changed));
+            }
         }
         for group in dissolved {
             self.place_contents(group);
@@ -1524,7 +1538,10 @@ impl Editor {
         let mut layouts = vec![];
         for node in &snapshot.graph.nodes {
             let id = &node.id;
-            let Some(spec) = snapshot.interfaces.get(id).filter(|_| !same(id)) else {
+            if same(id) {
+                continue;
+            }
+            let Some(spec) = snapshot.interfaces.get(id) else {
                 continue;
             };
             let title = self.worker.title(snapshot, node);
@@ -1540,9 +1557,8 @@ impl Editor {
             };
             if !same(&group.id) {
                 let spec = &snapshot.interfaces[&group.id];
-                let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
-                let doors = groups::doors(graph, specs, displays, group);
-                let layout = CardLayout::group(spec, &group.name, doors, &width);
+                let doors = groups::doors(snapshot, displays, group);
+                let layout = CardLayout::group(spec, doors, &width);
                 layouts.push((group.id.clone(), layout));
             }
             for (id, title, spare) in [
@@ -1702,7 +1718,7 @@ impl Editor {
             return disconnect.or_else(|| left.then(remove)?);
         }
         if self.controls.closed.contains(socket) {
-            return Some(("unplug", None));
+            return Some((OPEN_PORT, None));
         }
         if socket.closes(snapshot) {
             let mut wires = self.worker.pending_connections();
@@ -1716,9 +1732,9 @@ impl Editor {
                 }
             });
             return Some(if wired || coming {
-                ("disconnect and plug", Some(Edit::Close(socket.clone())))
+                (DISCONNECT_AND_CLOSE, Some(Edit::Close(socket.clone())))
             } else {
-                ("plug", None)
+                (CLOSE_PORT, None)
             });
         }
         if socket.input && spec?.removable(&end.port) {
@@ -1730,10 +1746,10 @@ impl Editor {
     fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {
         let mut ports = self.controls.closed.iter();
         if let Some(at) = ports.position(|port| *port == socket) {
-            self.record_step("unplug port");
+            self.record_step(OPEN_PORT);
             self.controls.closed.remove(at);
         } else {
-            self.record_step("plug port");
+            self.record_step(CLOSE_PORT);
             self.controls.closed.push(socket);
         }
         self.save_workspace(cx);
@@ -2105,7 +2121,7 @@ impl Editor {
         let view = window.viewport_size();
         if e.position.x >= px(0.)
             && e.position.x < view.width
-            && e.position.y >= px(0.)
+            && e.position.y >= px(BAR)
             && e.position.y < view.height
         {
             match drag {
@@ -2117,12 +2133,10 @@ impl Editor {
                 } => {
                     let position = self.drop_position(&kind, saved.as_deref(), initial, press);
                     self.let_go(position);
-                    if position == initial {
-                        self.reveal_new(&kind, saved.as_deref(), position, view);
-                    }
+                    self.reveal_new(&kind, saved.as_deref(), position, view);
                     self.add_node(kind, saved, position);
                 }
-                Drag::Swap(swap, _) if e.position.y >= px(BAR) => {
+                Drag::Swap(swap, _) => {
                     if let Some(position) = self.positions.get(&swap.id).copied() {
                         self.settle_on(position);
                         self.replace(*swap, view);

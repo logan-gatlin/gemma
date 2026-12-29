@@ -4,9 +4,10 @@ import { blank, cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeig
 import { three } from "@gemma/graphics/matrices.ts";
 import { moved, type Pen } from "@gemma/ui";
 import { orbit } from "./orbit.ts";
+import type { Placement } from "./placing.ts";
 
 type Hoop = readonly [Vector3, Vector3];
-interface Given { readonly square: number; readonly position: Vector3 | null; readonly rotation: Vector3 | null; readonly scale: number | Vector3 | null; readonly pivot: Vector3 | null }
+type Given = Placement<Vector3>;
 interface Result { readonly transform?: Transform<3> | null; readonly position?: Vector3 | null }
 const width = 282, height = 237, ring = 70, keys = ["x", "y", "z"] as const;
 const { dot, minus, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);

@@ -40,7 +40,7 @@ export default node({
       const shade = exact ? { hue: 360 * channels.hue, saturation: channels.saturation, brightness: channels.value } : settings(channels);
       return part === "opacity" ? ink[3] : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
     };
-    const hex = color && gp.hex(color).toUpperCase();
+    const hex = color && gp.hex(alpha ? color : color.slice(0, 3)).toUpperCase();
     const wired = (["hue", "saturation", "brightness", ...alpha ? ["opacity"] : []]).every(key => typeOf(key));
     return plate(
       canvas(252, side, p => {

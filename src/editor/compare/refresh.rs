@@ -271,10 +271,10 @@ impl Replacement {
             .rehearse(&clip.graph, false)
             .map_err(|e| e.to_string())?;
         clip.find_files(&catalog.entries, &nodes);
-        clip.graph
-            .check_variants(&nodes)
-            .map_err(|e| e.to_string())?;
         let routes = clip.graph.routes().map_err(|e| e.to_string())?;
+        clip.graph
+            .check_variants(&routes, &nodes)
+            .map_err(|e| e.to_string())?;
         let interface = clip
             .graph
             .interfaces(&routes, &nodes)
@@ -589,7 +589,7 @@ fn check_cables(
         });
         if count == batch.lost.len() {
             page.graph
-                .check_variants(&nodes)
+                .check_variants(&routes, &nodes)
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }

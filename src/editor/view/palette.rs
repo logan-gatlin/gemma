@@ -14,19 +14,23 @@ pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
     part(16) | part(8) | part(0)
 }
 
+pub(super) const PACKAGES: [(&str, u32); 9] = [
+    ("@gemma/basics", CREAM),
+    ("@gemma/data", SKY),
+    ("@gemma/math", YELLOW),
+    ("@gemma/signals", PINK),
+    ("@gemma/motion", VIOLET),
+    ("@gemma/devices", GREEN),
+    ("@gemma/graphics", ORANGE),
+    ("@gemma/scene", ROYAL),
+    ("@gemma/sound", RED),
+];
+
 pub(super) fn tint(package: &str) -> Option<u32> {
-    Some(match package.strip_prefix("@gemma/")? {
-        "basics" => CREAM,
-        "data" => SKY,
-        "math" => YELLOW,
-        "signals" => PINK,
-        "motion" => VIOLET,
-        "devices" => GREEN,
-        "graphics" => ORANGE,
-        "scene" => ROYAL,
-        "sound" => RED,
-        _ => return None,
-    })
+    PACKAGES
+        .iter()
+        .find(|(name, _)| *name == package)
+        .map(|(_, tint)| *tint)
 }
 
 pub(super) const HEART: f32 = 47.;

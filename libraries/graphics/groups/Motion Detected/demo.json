@@ -1,0 +1,52 @@
+{
+  "main": "view",
+  "film": {"seconds": 2.4, "from": 2.4, "opens": 0.36},
+  "nodes": {
+    "clock": {"kind": "@gemma/motion#clock"},
+    "scene": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Moving Ball;\ninput seconds: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let t = fract(seconds / 2.4);\n  let u = smoothstep(0.0, 0.3, t) - smoothstep(0.5, 0.8, t);\n  let center = vec2f(mix(210., 810., u), 366);\n  let p = at - center;\n  let shadow = length(vec2f(p.x, (p.y - 120) * 5));\n  var c = mix(vec3f(0.976, 0.925, 0.851), vec3f(0.72, 0.61, 0.55), saturate(120.5 - shadow));\n  c = mix(c, vec3f(1, 0.337, 0.22), saturate(119.5 - length(p)));\n  return toLight(vec4f(c, 1));\n}",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": {"seconds": "clock.elapsed"}
+    },
+    "motion": {
+      "name": "Motion Detected",
+      "inputs": {"Picture": "scene.image"},
+      "outputs": {"Moving": "moving.result"},
+      "nodes": {
+        "sample": {
+          "kind": "shader",
+          "settings": {
+            "source": "name Camera Sample;\ninput picture: texture, \"The live picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  var sum = vec4f(0);\n  for (var y = -1; y <= 1; y++) {\n    for (var x = -1; x <= 1; x++) {\n      sum += look(picture, at + 0.75 * vec2f(f32(x), f32(y)));\n    }\n  }\n  return sum / 9;\n}",
+            "size": [256, 144],
+            "resize": true
+          },
+          "inputs": {"picture": "in.Picture"}
+        },
+        "earlier": {"kind": "@gemma/signals#delay", "settings": {"delay": 0.1}, "inputs": {"value": "sample.image"}},
+        "change": {
+          "kind": "shader",
+          "settings": {
+            "source": "name Changed Areas;\ninput current: texture, \"The latest sample.\";\ninput previous: texture, \"The earlier sample.\";\n\nfn draw(at: vec2f) -> vec4f {\n  if (any(textureDimensions(previous) != textureDimensions(current))) {\n    return vec4f(0);\n  }\n  let a = toScreen(look(current, at));\n  let b = toScreen(look(previous, at));\n  if (a.a == 0 || b.a == 0) { return vec4f(0); }\n  let delta = abs(a.rgb * a.a - b.rgb * b.a);\n  let changed = max(delta.r, max(delta.g, delta.b)) > 0.14;\n  return vec4f(vec3f(f32(changed)), 1);\n}"
+          },
+          "inputs": {"current": "sample.image", "previous": "earlier.value"}
+        },
+        "areas": {"kind": "find-blobs", "settings": {"smallest": 16}, "inputs": {"image": "change.image"}},
+        "count": {"kind": "@gemma/basics#total", "settings": {"way": "Count"}, "inputs": {"list": "areas.blobs"}},
+        "moving": {"kind": "@gemma/math#compare", "inputs": {"a": "count.value"}}
+      }
+    },
+    "view": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Motion Light;\ninput picture: texture;\ninput moving: bool;\n\nfn draw(at: vec2f) -> vec4f {\n  let ink = vec4f(0.067, 0.161, 0.282, 1);\n  let light = select(vec4f(0.64, 0.69, 0.72, 1), vec4f(0.19, 0.88, 0.6, 1), moving);\n  let r = length(at - vec2f(510, 105));\n  let edge = abs(at - size * 0.5) - vec2f(418, 222);\n  let corner = max(abs(max(edge.x, edge.y)) - 8, -68 - min(edge.x, edge.y));\n  let c = mix(look(picture, at), toLight(ink), saturate(0.5 - min(corner, r - 52)));\n  return mix(c, toLight(light), saturate(36.5 - r));\n}",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": {"picture": "scene.image", "moving": "motion.Moving"}
+    }
+  }
+}

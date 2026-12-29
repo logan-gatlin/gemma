@@ -225,6 +225,7 @@ impl Saved {
             name.to_string_lossy().into_owned()
         };
         let mut saved = Self {
+            example: None,
             path: folder.to_owned(),
             name: named(Some(folder)),
             node: (!group).then(|| named(folder.parent())),
@@ -432,7 +433,7 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> (PathBuf, bool) {
+pub(super) fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> (PathBuf, bool) {
     numbered(wish, true)
         .find_map(|name| match named(folder, &name.to_string_lossy()) {
             None => Some((folder.join(name), true)),

@@ -1,0 +1,79 @@
+{
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "light0": "list-2.value", "object0": "list.value" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 32, 1000], "target": [0, 32, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 36, "size": [1020, 680] } },
+    "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
+    "object": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "sweep.mesh",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
+      }
+    },
+    "sweep": {
+      "kind": "sweep",
+      "inputs": { "path": "path.path", "profile": "profile.path" },
+      "settings": { "join": "Round" }
+    },
+    "path": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 440, "height": 440 }
+    },
+    "profile": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 140, "height": 140 }
+    },
+    "transform-3d": { "kind": "transform-3d", "settings": { "rotation": [39, -20, 0] } },
+    "material": { "kind": "material", "settings": { "roughness": 0.35, "tint": [1, 0.337, 0.22, 1] } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.05,
+        "rotation": -30,
+        "tilt": 55,
+        "shadows": true,
+        "color": [1, 1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
+    }
+  }
+}

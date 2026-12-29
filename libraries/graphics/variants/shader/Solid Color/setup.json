@@ -1,0 +1,13 @@
+{
+  "main": "shader",
+  "description": "A background of one constant color at any size and opacity",
+  "tags": ["background", "constant", "solid", "constant color", "solid background", "fill", "flat", "plain", "color", "colour", "single color", "blank", "swatch", "backdrop", "texture"],
+  "nodes": {
+    "shader": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Solid Color;\ninput paint: color = #ff5638, \"The color and opacity of the whole picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  return paint;\n}"
+      }
+    }
+  }
+}

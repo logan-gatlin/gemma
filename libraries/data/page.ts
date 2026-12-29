@@ -1,4 +1,5 @@
 import { canvas, type Pen } from "@gemma/ui";
+import { breaks } from "./formats.ts";
 
 export const width = 304;
 const pitch = 18, step = 7.03, gutter = 34, columns = Math.floor((width - gutter - 8) / step);
@@ -10,25 +11,27 @@ interface Look { readonly rows: number; readonly place?: Place | false; readonly
 const heightOf = (rows: number) => 12 + rows * pitch;
 
 function linesOf(text: string, { rows, place, inks, wraps = true }: Look) {
+  const lines = breaks();
   let line = 1, at = 0;
   const first = place ? Math.max(1, place.line - (place.character ? 1 : 2)) : 1;
   while (line < first) {
-    at = text.indexOf("\n", at) + 1;
+    if (!lines.exec(text)) break;
+    at = lines.lastIndex;
     line++;
   }
   const shown: Line[] = [];
   while (shown.length < rows && at <= text.length) {
-    const next = text.indexOf("\n", at), end = next < 0 ? text.length : next;
+    const next = lines.exec(text), end = next?.index ?? text.length;
     const wrong = !!place && place.line === line, skip = wrong && place.character > columns ? place.character - columns / 2 | 0 : 0;
     const most = !wraps || end - at < 4 * columns && place ? 1 : rows;
-    const words = text.slice(at + skip, Math.min(end, at + skip + columns * most + 1)).replaceAll("\t", " ").replace(/\r$/, "");
+    const words = text.slice(at + skip, Math.min(end, at + skip + columns * most + 1)).replaceAll("\t", " ");
     const colors = inks?.(words, line) ?? [];
     for (let i = 0; i < Math.max(1, words.length) && i < columns * most && shown.length < rows; i += columns) {
       const cut = i + columns >= columns * most && words.length > i + columns;
       shown.push({ number: i ? null : line, wrong: wrong && !(i && skip), words: cut ? words.slice(i, i + columns - 1) + "…" : words.slice(i, i + columns), colors: colors.slice(i, i + columns) });
     }
-    if (next < 0) break;
-    at = next + 1;
+    if (!next) break;
+    at = lines.lastIndex;
     line++;
   }
   return shown;

@@ -590,7 +590,8 @@ mod tests {
             connections: vec![
                 Connection::new(port("heard", "value"), port("save", "sound")),
                 Connection::new(port("seen", "value"), port("save", "image")),
-            ],
+            ]
+            .into(),
             ..Graph::default()
         };
         let starts = ["heard", "seen"].map(|id| (id.to_owned(), "start".to_owned()));

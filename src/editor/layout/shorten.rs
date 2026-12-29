@@ -27,3 +27,50 @@ pub(super) fn short_title(
     let advance = |text: &str| width(text, Type::Title);
     (advance(title) > room).then(|| ellipsize(title, room, advance))
 }
+
+pub(in crate::editor) struct Caption {
+    pub lines: Vec<String>,
+    pub size: f32,
+    pub clipped: bool,
+}
+
+pub(in crate::editor) fn caption(
+    text: &str,
+    [full, small]: [f32; 2],
+    [single, top, bottom]: [f32; 3],
+    measure: impl Fn(&str, f32) -> f32,
+) -> Caption {
+    for size in [full, small] {
+        if measure(text, size) <= single {
+            return Caption {
+                lines: vec![text.into()],
+                size,
+                clipped: false,
+            };
+        }
+    }
+    let width = |line: &str| px(measure(line, small));
+    let breaks = text.match_indices(char::is_whitespace).map(|(at, _)| at);
+    let split = breaks
+        .take_while(|&at| width(&text[..at]) <= px(top))
+        .last();
+    let mut lines = Vec::new();
+    let (last, room) = match split {
+        Some(at) => {
+            lines.push(text[..at].trim_end().to_owned());
+            (text[at..].trim_start(), bottom)
+        }
+        None => (text, single),
+    };
+    let clipped = width(last) > px(room);
+    lines.push(if clipped {
+        ellipsize(last, px(room), width)
+    } else {
+        last.into()
+    });
+    Caption {
+        lines,
+        size: small,
+        clipped,
+    }
+}

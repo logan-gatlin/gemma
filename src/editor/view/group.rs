@@ -145,22 +145,33 @@ impl Editor {
         .inset_0()
         .size_full();
         let field = self.name_field(&Input::Name(Target::new(id, "")), 20., scale, cx);
-        let title = data.layout.short_title.as_deref();
-        let name = self.film_waits(id).unwrap_or(title.unwrap_or(&group.name));
         let high = f32::from(data.layout.bounds.size.height);
-        let room = if group.independent { 218. } else { 298. };
+        let room =
+            f32::from(data.layout.header.size.width) - if group.independent { 80. } else { 0. };
         let name = field.unwrap_or_else(|| {
-            let hint = title.and_then(|_| self.hint(id, &group.name));
-            let text = one_line(div()).child(single_line(name).into_owned());
-            let title = row()
+            let name = single_line(self.film_waits(id).unwrap_or(&group.name));
+            let mut font = gpui::font(fonts::SLAB);
+            font.weight = fonts::NAME;
+            let caption = layout::caption(&name, [33., 22.], [room; 3], |text, size| {
+                self.typography.line(text, size, font.clone()).into()
+            });
+            let hint = caption.clipped.then(|| self.hint(id, &name)).flatten();
+            let line = if caption.lines.len() == 1 { 51. } else { 25. };
+            let title = column()
                 .relative()
+                .items_center()
                 .justify_center()
                 .font_family(fonts::SLAB)
                 .font_weight(fonts::NAME)
-                .text_size(u(33.))
-                .line_height(u(51.))
+                .text_size(u(caption.size))
+                .line_height(u(line))
                 .text_color(rgb(INK))
-                .child(text)
+                .children(
+                    caption
+                        .lines
+                        .into_iter()
+                        .map(|line| one_line(div()).child(line)),
+                )
                 .children(hint);
             Self::renames(title, id, cx)
         });
@@ -175,8 +186,7 @@ impl Editor {
         }
         if let Some(trouble) = self.troubles(group).first() {
             let node = trouble.id.to_owned();
-            let hint = tipped(
-                div().absolute().inset_0(),
+            let hint = self.hover_tip(
                 format!("bookmark:{}", self.spot(id)),
                 trouble.issues[0].trace,
             );
@@ -188,7 +198,7 @@ impl Editor {
                 .h(u(76.))
                 .cursor_pointer()
                 .child(drawing(scale, envelope::bookmark).size_full())
-                .child(hint)
+                .children(hint)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -222,6 +232,9 @@ impl Editor {
             let first = first.saturating_sub(5).min(names.len().saturating_sub(11));
             for (i, name) in names.into_iter().skip(first).take(11).enumerate() {
                 let selected = name == &options.active;
+                let wide = self.typography.line(name, 12., gpui::font(fonts::TEXT));
+                let tip = (wide > px(width - 10.))
+                    .then(|| self.hover_tip(format!("variant:{}:{name}", self.spot(id)), name));
                 let id = id.clone();
                 let name = name.clone();
                 let tab = row()
@@ -242,6 +255,7 @@ impl Editor {
                     .text_size(u(12.))
                     .cursor_pointer()
                     .child(one_line(div()).child(name.clone()))
+                    .children(tip.flatten())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -268,7 +282,14 @@ impl Editor {
         }
         let popup = self.plain_popup().and_then(Popup::opened);
         let arrives = |end: &gemma::Endpoint| {
-            let mut wires = snapshot.graph.connections.iter();
+            let Some(inside) = snapshot
+                .routes
+                .home(&end.node)
+                .and_then(|home| snapshot.insides.get(home))
+            else {
+                return false;
+            };
+            let mut wires = inside.wires.iter().map(|&i| &snapshot.graph.connections[i]);
             let wire = wires.find(|wire| wire.to == *end);
             wire.is_some_and(|wire| snapshot.routes.source(&wire.from).is_some())
         };
@@ -487,11 +508,7 @@ impl Editor {
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(CREASE)))
                 .child(symbol("back.svg", px(13.), INK))
-                .child(tipped(
-                    div().absolute().inset_0(),
-                    "back".into(),
-                    "Back (Esc)",
-                ))
+                .children(self.hover_tip("back".into(), "Back (Esc)"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {

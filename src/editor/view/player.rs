@@ -244,11 +244,7 @@ impl Editor {
                 cx.notify();
             }))
             .child(lively(art, wide * 0.66, if able { lit } else { 0. }, color))
-            .child(tipped(
-                div().absolute().inset_0(),
-                format!("player {hint}"),
-                hint,
-            ))
+            .children(self.hover_tip(format!("player {hint}"), hint))
             .map(|s| match able {
                 true => s
                     .cursor_pointer()
@@ -292,11 +288,12 @@ impl Editor {
                 .text_size(px(SMALL_WORD))
                 .text_color(rgb(FADED))
                 .child(step.to_string())
-                .child(tipped(
-                    div().absolute().inset(px(-4.)),
-                    "player-step".into(),
-                    &hint,
-                ))
+                .child(
+                    div()
+                        .absolute()
+                        .inset(px(-4.))
+                        .children(self.hover_tip("player-step".into(), &hint)),
+                )
         });
         row()
             .flex_none()
@@ -355,11 +352,7 @@ impl Editor {
             .child(place)
             .children(SPEEDS.map(|(_, text)| stop(text.into())))
             .child(knob)
-            .child(tipped(
-                div().absolute().inset_0(),
-                "player-speed".into(),
-                "Speed",
-            ))
+            .children(self.hover_tip("player-speed".into(), "Speed"))
             .map(|s| match able {
                 true => s
                     .cursor_pointer()
@@ -400,8 +393,7 @@ impl Editor {
                 })
                 .child(comb(strokes, if on { color } else { INK }))
                 .child(bold(rate.to_string(), SMALL_WORD).line_height(px(14.)))
-                .child(tipped(
-                    div().absolute().inset_0(),
+                .children(self.hover_tip(
                     format!("player-rate-{rate}"),
                     &format!("{rate} steps a second"),
                 ))

@@ -436,8 +436,35 @@ struct Judged {
     refused: bool,
 }
 
-struct Resolved {
+struct Wiring {
+    nodes: Vec<String>,
+    connections: crate::SharedList<Connection>,
+    groups: crate::SharedList<crate::NodeGroup>,
     routes: Routes,
+}
+
+impl Wiring {
+    fn matches(&self, graph: &Graph) -> bool {
+        self.connections == graph.connections
+            && self.groups == graph.groups
+            && self
+                .nodes
+                .iter()
+                .eq(graph.nodes.iter().map(|node| &node.id))
+    }
+
+    fn new(graph: &Graph) -> Result<Self, GraphError> {
+        Ok(Self {
+            nodes: graph.nodes.iter().map(|node| node.id.clone()).collect(),
+            connections: graph.connections.clone(),
+            groups: graph.groups.clone(),
+            routes: graph.routes()?,
+        })
+    }
+}
+
+struct Resolved {
+    wiring: Arc<Wiring>,
     interfaces: Interfaces,
     settled: HashMap<String, Arc<Settled>>,
 }
@@ -463,6 +490,24 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub fn routes(&self) -> &Routes {
+        &self.resolved.wiring.routes
+    }
+
+    pub fn same_wiring(&self, graph: &Graph) -> bool {
+        self.resolved.wiring.matches(graph)
+    }
+
+    pub fn mark_late(&self, graph: &mut Graph) {
+        let routes = self.routes();
+        for i in 0..graph.connections.len() {
+            let wire = &graph.connections[i];
+            if !wire.late && routes.waits(&wire.to) {
+                graph.connections[i].late = true;
+            }
+        }
+    }
+
     pub fn interfaces(&self) -> &Interfaces {
         &self.resolved.interfaces
     }
@@ -716,8 +761,11 @@ impl Engine {
         let mut plan = Vec::with_capacity(graph.nodes.len());
         let mut interfaces = Interfaces::new();
         let mut settled = HashMap::new();
-        let routes = graph.routes()?;
-        for group in graph.schedule(&routes)? {
+        let wiring = match previous {
+            Some(last) if last.wiring.matches(graph) => last.wiring.clone(),
+            _ => Arc::new(Wiring::new(graph)?),
+        };
+        for group in graph.schedule(&wiring.routes)? {
             let feedback = group.feedback;
             let first = group.steps[0].node.id.clone();
             if let Some(same) = previous.and_then(|last| last.settled.get(&first))
@@ -753,7 +801,7 @@ impl Engine {
             }
         }
         let resolved = Resolved {
-            routes,
+            wiring,
             interfaces,
             settled,
         };
@@ -1810,7 +1858,7 @@ impl LiveGraph {
             .part(share.away(graph))
             .map_err(Error::Runtime)?;
         self.engine.runtime.hold_pictures(|id| {
-            let owner = self.resolved.routes.owner(id);
+            let owner = self.resolved.wiring.routes.owner(id);
             let local = share.runs(owner);
             (self.share.runs(owner) != local).then_some(!local)
         });
@@ -1821,7 +1869,7 @@ impl LiveGraph {
     }
 
     pub fn routes(&self) -> &Routes {
-        &self.resolved.routes
+        &self.resolved.wiring.routes
     }
 
     pub fn runs(&self, node: &str) -> bool {

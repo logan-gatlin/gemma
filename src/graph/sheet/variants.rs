@@ -1,5 +1,5 @@
 use super::{Form, Inputs, Item, Items, Sheet, Spot};
-use crate::{Graph, GraphError, Interface, Interfaces, Ports, Role};
+use crate::{Graph, GraphError, Interface, Interfaces, Ports, Role, Routes};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -228,14 +228,18 @@ impl Variants {
 }
 
 impl Graph {
-    pub fn check_variants(&mut self, nodes: &Interfaces) -> Result<(), GraphError> {
+    pub fn check_variants(
+        &mut self,
+        routes: &Routes,
+        nodes: &Interfaces,
+    ) -> Result<(), GraphError> {
         if self.groups.iter().all(|group| group.variants.is_none()) {
             return Ok(());
         }
-        let routes = self.routes()?;
-        let specs = self.group_interfaces(&routes, nodes, false);
-        for group in &mut self.groups {
-            let Some(variants) = &mut group.variants else {
+        let specs = self.group_interfaces(routes, nodes, false);
+        let mut locks = Vec::new();
+        for (index, group) in self.groups.iter().enumerate() {
+            let Some(variants) = &group.variants else {
                 continue;
             };
             let outside = &specs[&group.id];
@@ -260,18 +264,22 @@ impl Graph {
                             return Err(GraphError::Group(group.id.clone(), why));
                         }
                     } else if !shape.is_open() {
-                        let variants = Arc::make_mut(variants);
-                        if input {
-                            variants.inputs.insert(name.clone(), shape.clone());
-                            variants.roles.insert(name.clone(), outside.role(name));
-                        } else {
-                            variants.outputs.insert(name.clone(), shape.clone());
-                        }
+                        let role = input.then(|| outside.role(name));
+                        locks.push((index, name, shape, role));
                     }
                 }
             }
         }
-        let exposed = self.interfaces(&routes, nodes);
+        for (index, name, shape, role) in locks {
+            let variants = Arc::make_mut(self.groups[index].variants.as_mut().unwrap());
+            if let Some(role) = role {
+                variants.inputs.insert(name.clone(), shape.clone());
+                variants.roles.insert(name.clone(), role);
+            } else {
+                variants.outputs.insert(name.clone(), shape.clone());
+            }
+        }
+        let exposed = self.interfaces(routes, nodes);
         for wire in &self.connections {
             let (from, to) = (&wire.from, &wire.to);
             let owner = [&from.node, &to.node]
@@ -660,10 +668,13 @@ mod tests {
         let check = |graph: &mut Graph, shape| {
             let mut film = Interface::default();
             film.outputs.insert("photo".into(), shape);
-            graph.check_variants(&[("film".into(), film.into())].into())
+            graph.check_variants(&graph.routes()?, &[("film".into(), film.into())].into())
         };
         assert!(check(&mut back.graph, Shape::Number).is_err());
         check(&mut back.graph, Shape::Texture).unwrap();
+        let locked = back.graph.groups.clone();
+        check(&mut back.graph, Shape::Texture).unwrap();
+        assert!(locked.shares_storage(&back.graph.groups));
         let graph = &mut live.graph;
         for wire in &mut graph.connections {
             if wire.from.port == "Start" {

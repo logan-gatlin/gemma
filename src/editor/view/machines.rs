@@ -133,20 +133,6 @@ impl Editor {
         self.worker.fleet.seek();
     }
 
-    fn move_issue(&self, node: &gemma::Node) -> Option<String> {
-        let definition = self.worker.library.get(&node.kind)?;
-        if let Some(rejected) = &definition.rejected {
-            return Some(crate::editor::problem(&rejected.trace));
-        }
-        if definition.lacks_camera(node) {
-            return Some(super::diagnostics::NO_CAMERA.into());
-        }
-        let issues = self.issues(&node.id, definition);
-        issues
-            .first()
-            .map(|issue| crate::editor::problem(issue.trace))
-    }
-
     fn group_status(&self, id: &str) -> Option<Home> {
         let snapshot = &self.worker.snapshot;
         let group = snapshot.graph.group(id)?;
@@ -198,11 +184,7 @@ impl Editor {
                 hint = format!("{hint}\n{note}");
             }
         }
-        let area = tipped(
-            div().absolute().inset_0(),
-            format!("machine:{}", self.spot(id)),
-            &hint,
-        );
+        let area = self.hover_tip(format!("machine:{}", self.spot(id)), &hint);
         let id = id.to_owned();
         div()
             .cursor_pointer()
@@ -212,7 +194,7 @@ impl Editor {
                 })
                 .size_full(),
             )
-            .child(area)
+            .children(area)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

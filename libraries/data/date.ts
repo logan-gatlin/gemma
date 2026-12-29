@@ -6,12 +6,38 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const clock = String.raw`(?:[T,\s]+([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:[.,]\d+)?)?)?\s*$`;
 const plain = new RegExp(String.raw`^\s*(\d{4})-(\d{1,2})-(\d{1,2})${clock}`), dotted = new RegExp(String.raw`^\s*(\d{1,2})\.(\d{1,2})\.(\d{4})${clock}`);
 
+const monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function valid(year: number, month: number, day: number) {
+  const leap = month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return day > 0 && day <= (leap ? 29 : monthLengths[month - 1]);
+}
+
+function calendar(text: string) {
+  const first = /^\s*(\d{4})[-./](\d{1,2})[-./](\d{1,2})/.exec(text);
+  if (first) return valid(+first[1], +first[2], +first[3]);
+  const last = /^\s*(\d{1,2})([-./])(\d{1,2})\2(\d{4})/.exec(text);
+  if (last) return last[2] === "." ? valid(+last[4], +last[3], +last[1]) : valid(+last[4], +last[1], +last[3]);
+  return /\d{4}/.test(text);
+}
+
 function dateOf(value: string | number) {
-  if (typeof value === "number") return new Date(Math.abs(value) < 1e11 ? value * 1000 : value);
-  const [, a = "", month, b = "", ...time] = value.match(plain) ?? value.match(dotted) ?? [], [year, day] = a.length === 4 ? [a, b] : [b, a];
-  const date = a ? new Date(Number(year), Number(month) - 1, Number(day), ...time.map(n => Number(n ?? 0))) : new Date(/\d{4}/.test(value) ? value : NaN);
-  if (a ? date.getMonth() !== Number(month) - 1 : isNaN(date.getTime())) throw `“${value.slice(0, 40).toWellFormed()}” is no date. Write it like 2026-12-24 18:00.`;
-  return date;
+  if (typeof value === "number") return new Date(Math.floor(value) * 1000);
+  const iso = /^\d{4}-\d\d-\d\d(?:[T ][\d:.]+)?(?:Z|[+-]\d\d:?\d\d)$/i.test(value);
+  const local = !iso && (value.match(plain) ?? value.match(dotted));
+  if (local) {
+    const [, a, month, b, hour = 0, minute = 0, second = 0] = local, [year, day] = a.length === 4 ? [a, b] : [b, a];
+    if (valid(+year, +month, +day)) {
+      const date = new Date(0);
+      date.setFullYear(+year, +month - 1, +day);
+      date.setHours(+hour, +minute, +second, 0);
+      if (date.getDate() === +day && date.getHours() === +hour) return date;
+    }
+  } else if (iso ? valid(+value.slice(0, 4), +value.slice(5, 7), +value.slice(8, 10)) : calendar(value)) {
+    const date = new Date(value);
+    if (!isNaN(date.getTime())) return date;
+  }
+  throw `“${value.slice(0, 40).toWellFormed()}” is no date. Write it like 2026-12-24 18:00.`;
 }
 
 function partsOf(date: Date) {

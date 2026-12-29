@@ -420,7 +420,7 @@ fn a_face_that_ends_in_no_place_of_a_drag_is_seldom_tried() {
             begin: n == 1,
             steps: vec![(None, json!({"n": n % 9}))],
         };
-        until(|| presenter.steer(frame.basis.only("view").unwrap(), &ahead))
+        until(|| presenter.steer(frame.basis.only("view").unwrap(), &ahead, 0))
     };
     let start = Instant::now();
     for n in 1..9 {

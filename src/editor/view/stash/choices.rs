@@ -14,17 +14,22 @@ impl Editor {
     pub(in crate::editor::view) fn thing_choices(
         &self,
         thing: &Thing,
+        key: Option<&str>,
         asked: Asked,
     ) -> Vec<Choice> {
-        let place = match &self.picker {
-            Some(Picker::Swap(_)) => "Replace",
-            _ => "Place",
-        };
-        let place = Choice::new(Item::Place(thing.clone()), place);
         let mut list = vec![];
+        if let Some(key) = key {
+            let place = Item::Place(key.to_owned());
+            list.push(match self.picker {
+                Some(Picker::Swap(_)) => {
+                    Choice::new(place, "Replace").placed(Art::Replace, PINK, TOP)
+                }
+                _ => Choice::new(place, "Place"),
+            });
+        }
         match thing {
             Thing::Node(kind) => {
-                list.extend([place, self.code_choice(kind, None)]);
+                list.push(self.code_choice(kind, None));
                 let variants = Choice::new(Item::Browse(kind.clone()), "Variants");
                 list.push(variants.sometimes(self.has_variants(kind)));
                 if let Some(own) = self.worker.library.get(kind).filter(|_| self.owns(kind)) {
@@ -32,7 +37,7 @@ impl Editor {
                     list.extend(self.move_choices(kind, &own.stem));
                 }
             }
-            Thing::Saved(_) => list.push(place),
+            Thing::Saved(_) => {}
             Thing::Project(project) => {
                 let copy = Choice::new(Item::Copy(project.clone()), "Duplicate");
                 list.extend(asked.owned.then_some(copy));

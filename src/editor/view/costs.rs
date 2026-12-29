@@ -135,18 +135,7 @@ impl Editor {
                     return;
                 };
                 costs.paths.extend(current);
-                let mut names = HashSet::new();
-                let mut repeated = HashSet::new();
-                for path in costs.paths.values() {
-                    if !names.insert(path) {
-                        repeated.insert(path.clone());
-                    }
-                }
-                for (id, path) in &mut costs.paths {
-                    if repeated.contains(path) {
-                        path.push_str(&format!("  ·  {id}"));
-                    }
-                }
+                inspection::distinguish(&mut costs.paths);
                 if sample.runs.nodes.is_empty() {
                     costs.track = if sample.background.nodes.is_empty() {
                         Track::Card

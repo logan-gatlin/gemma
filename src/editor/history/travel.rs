@@ -65,12 +65,8 @@ impl Editor {
         });
     }
 
-    pub(in crate::editor) fn record_edit(
-        &mut self,
-        next: &worker::Snapshot,
-        code: Option<&Rewrite>,
-    ) {
-        self.with_history(|history, view| history.record_edit(next, code, view));
+    pub(in crate::editor) fn record_edit(&mut self, edit: &Edited) {
+        self.with_history(|history, view| history.record_edit(edit, view));
     }
 
     pub(in crate::editor) fn record_title(&mut self, from: String, to: String) {

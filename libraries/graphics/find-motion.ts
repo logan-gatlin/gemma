@@ -193,13 +193,13 @@ function arrows(motion: Picture, seen: NonNullable<ReturnType<typeof sampled>>, 
 export default node({
   name: "Find Motion",
   description: "Find how far every part of a picture moved since the last picture",
-  tags: ["motion", "flow", "velocity", "movement", "motion vectors", "motion detection", "camera", "video", "tracking", "optical flow", "direction"],
+  tags: ["motion", "flow", "velocity", "movement", "motion vectors", "detect motion", "camera", "video", "tracking", "optical flow", "direction"],
   accent: "#7fd3ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
   </svg>`,
   inputs: { image: input(texture(), null, "The moving picture to watch.") },
-  outputs: { motionMap: output(texture(), "How far and which way each pixel moved.") },
+  outputs: { motionMap: output(texture(), "Offset to the previous picture in pixels, with red pointing right and green down.") },
   execute({ image }, { image: before, levels, at = 0, moving = false }) {
     foreseePass(() => [...tonesOf().map(shrink), ...Object.values(steps), agree]);
     foresee(() => [nothing, spread]);

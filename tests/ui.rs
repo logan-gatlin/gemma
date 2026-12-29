@@ -1895,7 +1895,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     graph.nodes[1].config.insert("at".into(), json!(2));
     live.update(&graph).unwrap();
     assert_eq!(figure(&show(&mut live)["card"]["root"]), ["—", "", ""]);
-    graph.connections = vec![common::wire(["far", "list", "n", "points"])];
+    graph.connections = vec![common::wire(["far", "list", "n", "points"])].into();
     live.update(&graph).unwrap();
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");

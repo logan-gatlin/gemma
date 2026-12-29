@@ -1,11 +1,8 @@
 use super::{
     art::Art,
-    flower::{Form, HUB, Line, Middle, Pose, Stem, toward},
-    menu::{Choice, Choices, Item, Page, printed},
-    palette::{
-        CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
-        VIOLET, YELLOW,
-    },
+    flower::{Drawn, Form, HUB, Line, Middle, Pose, Stem, toward},
+    menu::{Choice, Choices, Item, Page},
+    palette::{CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SKY, VIOLET, YELLOW},
     plant::{Level, Under},
     popup::Face,
     *,
@@ -27,7 +24,6 @@ const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
 ];
 pub(super) const ICON: f32 = 32.;
-const HEART_WORD: f32 = 74.;
 pub(super) const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 62.,
     height: 40.,
@@ -237,9 +233,7 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
 }
 
 impl Editor {
-    fn painted_flower(&self, level: &Level, empty: Option<usize>, window: &Window) -> Div {
-        let nine = &level.seen;
-        let drawn = level.bloom.draw(nine, empty, window);
+    fn painted_flower(&self, nine: &Nine, drawn: Drawn) -> Div {
         let labels = drawn.labels.iter().filter(|label| label.clear > 0.);
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
@@ -328,24 +322,29 @@ impl Editor {
                 Some(whole.opacity(middle.clear).child(count.to_string()))
             }
         };
-        let wide = px(HEART_WORD);
-        let long = heart.word.chars().count() > 11;
-        let two = long && heart.word.contains(' ');
-        let (top, line) = if two { (9., 11.5) } else { (12., 14.) };
-        let word = div()
+        let (top, line) = if middle.caption.lines.len() == 2 {
+            (9., 11.5)
+        } else {
+            (12., 14.)
+        };
+        let word = column()
             .absolute()
-            .left(middle.at.x - wide / 2.)
+            .left(middle.at.x - px(HEART))
             .top(middle.at.y + px(top))
-            .w(wide)
-            .text_center()
-            .map(|s| match two {
-                true => s.px(px(8.)).pb(px(3.)).line_clamp(2),
-                false => s.truncate(),
-            })
-            .text_size(px(if long { SIDE_WORD } else { SMALL_WORD }))
+            .w(px(2. * HEART))
+            .items_center()
+            .whitespace_nowrap()
+            .text_size(px(middle.caption.size))
             .line_height(px(line))
             .opacity(middle.word * middle.clear)
-            .child(heart.word.clone());
+            .children(
+                middle
+                    .caption
+                    .lines
+                    .iter()
+                    .cloned()
+                    .map(|line| div().child(line)),
+            );
         div()
             .absolute()
             .inset_0()
@@ -405,10 +404,9 @@ impl Editor {
         let fold = self.flowers.fold.as_ref()?;
         let links = fold.levels.iter().zip(fold.levels.iter().skip(1));
         let links = links.map(|((level, _), (next, _))| level.bloom.stem(next.seat, &next.bloom));
-        let flowers = fold
-            .levels
-            .iter()
-            .map(|(level, next)| self.painted_flower(level, *next, window));
+        let flowers = fold.levels.iter().map(|(level, next)| {
+            self.painted_flower(&level.seen, level.bloom.draw(&level.seen, *next, window))
+        });
         let stems = self.painted_stems(links.collect());
         Some(stems.children(flowers.collect::<Vec<_>>()))
     }
@@ -464,36 +462,47 @@ impl Editor {
         let levels = levels.chain([(&choices.now, left(depth))]);
         let gone = choices.gone.iter();
         let levels = levels.chain(gone.map(|(at, level)| (level, left(*at))));
-        let flowers = levels.map(|(level, empty)| self.painted_flower(level, empty, window));
+        let mut clipped = false;
+        let flowers = levels.enumerate().map(|(index, (level, empty))| {
+            let drawn = level.bloom.draw(&level.seen, empty, window);
+            if index == depth {
+                clipped = if mark == Some(HUB) {
+                    drawn
+                        .heart
+                        .as_ref()
+                        .is_some_and(|middle| middle.caption.clipped)
+                } else {
+                    drawn
+                        .labels
+                        .iter()
+                        .any(|label| Some(label.seat) == mark && label.clipped)
+                };
+            }
+            self.painted_flower(&level.seen, drawn)
+        });
         let flowers: Vec<_> = flowers.collect();
         let flower = self.painted_stems(choices.stems()).children(flowers);
         let form = choices.now.bloom.form.clone();
         let worn = nine.petals.iter().flatten().filter_map(Choice::photo);
         let worn: Vec<_> = worn.cloned().collect();
         self.develop_photos(&worn, self.photo_room(), cx);
-        let whole = (mark == Some(HUB) && moved && nine.heart.word.chars().count() > 10)
-            .then(|| nine.heart.word.clone());
-        let hint = mark.and_then(|at| nine[at].as_ref()).and_then(|choice| {
-            match (&choice.under, choice.keys) {
-                (Some(under), _) => Some(under.clone()),
-                (None, "") => choice.cut(form.lines()).then(|| choice.text.clone()),
-                (None, keys) => Some(printed(keys)),
-            }
-        });
+        let whole = (mark == Some(HUB) && moved && clipped).then(|| nine.heart.word.clone());
+        let hint = mark.and_then(|at| nine[at].as_ref()?.hint(clipped));
         let hint = hint.or(whole).map(|hint| tip().max_w(px(300.)).child(hint));
         let whole = form.extent() + center;
         let beside = self.popup_note(cx).or(hint).map(|beside| {
-            let row = row()
-                .absolute()
-                .left(center.x - px(160.))
-                .w(px(320.))
-                .justify_center()
-                .child(beside);
-            if whole.bottom() + px(GAP + 30.) < view.height {
-                row.top(whole.bottom() + px(GAP))
+            let below = view.height - whole.bottom() >= whole.top() - px(BAR);
+            let (from, to, delta) = if below {
+                (gpui::Anchor::BottomCenter, gpui::Anchor::TopCenter, GAP)
             } else {
-                row.bottom(view.height - whole.top() + px(GAP))
-            }
+                (gpui::Anchor::TopCenter, gpui::Anchor::BottomCenter, -GAP)
+            };
+            gpui::anchored()
+                .anchor(to)
+                .attach(whole, from)
+                .offset(pos(0., delta))
+                .snap_to_window_with_margin(px(GAP))
+                .child(beside)
         });
         Some(
             div()

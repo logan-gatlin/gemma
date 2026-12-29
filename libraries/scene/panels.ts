@@ -1,6 +1,6 @@
-import { gp, type Table, type Size, type Vector2 } from "@gemma/core";
-import { readout } from "@gemma/ui";
-import { plural } from "@gemma/core/internal.ts";
+import { gp, typeOf, type Table, type Size, type Vector2 } from "@gemma/core";
+import { canvas, readout } from "@gemma/ui";
+import { plural, resetKey } from "@gemma/core/internal.ts";
 import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
 import { isTable, withoutGaps } from "./places.ts";
 import { program } from "./pushes.ts";
@@ -24,6 +24,9 @@ export const forceRows = (force: Table<readonly (Force | null)[] | null | undefi
   const title = forces?.filter(force => force !== null).map(({ push }) => program(push).title ?? "Force").join(" · ");
   return readout(title || null, { color: "cable" }).ports({ input });
 });
+
+export const resetRow = (width: number, reset?: boolean | null) =>
+  (typeOf("reset") ? readout(reset) : canvas(width, 34, p => p.show("↺", 0, 0, width, 34, resetKey(reset)))).ports({ input: "reset" });
 
 export function mount(camera: Pick<View, "frame">, { x = 0, y = 0, width, height, margin = 12 }: Room) {
   const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { x, y, width, height }, margin);

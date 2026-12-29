@@ -126,7 +126,7 @@ impl Document {
         &mut self,
         graph: &mut Graph,
         new: &HashSet<&str>,
-        brought: Vec<Channel>,
+        brought: impl IntoIterator<Item = Channel>,
         ours: bool,
     ) -> Result<(), String> {
         let next = self.live.prepare(graph).map_err(|e| e.to_string())?;
@@ -254,7 +254,7 @@ impl Document {
                 node.config
                     .insert(target.key.clone(), Channel::address(channel).into());
             } else if send {
-                retune(&node.id, &mut node.config, specs, channel, "", true);
+                retune(&node.member.id, &mut node.config, specs, channel, "", true);
             }
         }
         self.commit_wires(graph, &[])?;
@@ -499,7 +499,7 @@ mod tests {
         ];
         there.set(&id, plain.into()).unwrap();
         assert_eq!(there.graph.channels.len(), 1);
-        assert_eq!(cut(&there, &id).channels, []);
+        assert!(cut(&there, &id).channels.is_empty());
     }
 
     async fn radio(names: &[(&str, bool)], words: &str) -> Document {
@@ -518,7 +518,8 @@ mod tests {
         doc.graph.channels = vec![Channel {
             description: words.into(),
             ..Channel::called("Beat")
-        }];
+        }]
+        .into();
         doc
     }
 
@@ -595,10 +596,10 @@ mod tests {
             ..Channel::called("Beat")
         };
         doc.tell_channel("Beat", told.clone()).unwrap();
-        assert_eq!(doc.graph.channels, std::slice::from_ref(&told));
+        assert_eq!(doc.graph.channels.as_slice(), std::slice::from_ref(&told));
         let new = Channel::called("Pulse");
         assert!(doc.tell_channel("Beat", new).is_err());
-        assert_eq!(doc.graph.channels, [told]);
+        assert_eq!(doc.graph.channels[..], [told]);
     }
 
     #[tokio::test]
@@ -711,13 +712,13 @@ mod tests {
         doc.commit(known).unwrap();
         doc.wire_channel(&channel).unwrap();
         assert!(doc.graph.place(&sender).is_none());
-        assert_eq!(doc.graph.channels, [told]);
+        assert_eq!(doc.graph.channels[..], [told]);
         doc.drop_channel(&channel).unwrap();
         doc.delete(&HashSet::from([taker])).unwrap();
         let channel = doc.new_channel(Some(&open)).unwrap();
         doc.drop_channel(&channel).unwrap();
         let left = doc.graph.nodes.iter().find(|node| node.id == other);
         assert_eq!(left.unwrap().config["transmits"], "");
-        assert_eq!(doc.graph.channels, []);
+        assert!(doc.graph.channels.is_empty());
     }
 }

@@ -45,6 +45,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             r#"{"a": [1, null], "b": "x"}"#,
             json!({"a": [1, null], "b": "x"}),
         ),
+        ("a\r1\r\r\"\"\r\n3\n", json!([{"a":1},{"a":null},{"a":3}])),
         ("", json!(null)),
         (
             "city,zip,price,ok,\nOslo,007,1.5,true,\n\"a, \"\"b\"\"\",012,,false,2",
@@ -77,6 +78,10 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
         (
             "a,b\n1,\"2",
             "Line 2: the quote \" that opens here is never closed.",
+        ),
+        (
+            "a,b\r1,2\r3,\"4",
+            "Line 3: the quote \" that opens here is never closed.",
         ),
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
         ("Hello", "This text is neither JSON nor CSV nor XML"),

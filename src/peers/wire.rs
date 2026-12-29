@@ -21,7 +21,7 @@ const HEADER: usize = 1 << 20;
 pub const LARGEST: usize = 128 << 20;
 pub const HEARD: usize = 16 << 20;
 pub const COUNT: usize = 4096;
-const TOGETHER: usize = 1 << 16;
+pub const TOGETHER: usize = 1 << 16;
 
 pub type Hash = String;
 
@@ -347,16 +347,28 @@ pub async fn take(stream: &mut (impl AsyncRead + Unpin), length: usize) -> Optio
     Some(data)
 }
 
-type Pacing<'a> = (&'a smol::lock::Mutex<Flow>, &'a quinn::Connection);
-
-async fn write(stream: &mut SendStream, bytes: &[u8], flow: Option<Pacing<'_>>) -> Option<()> {
-    if let Some((flow, line)) = flow
-        && bytes.len() > 1200
-    {
-        Flow::write(flow, line, stream, bytes).await
+async fn write(stream: &mut SendStream, bytes: &[u8], flow: Option<&Flow>) -> Option<()> {
+    if let Some(flow) = flow {
+        flow.write(stream, bytes).await
     } else {
         stream.write_all(bytes).await.ok()
     }
+}
+
+async fn pack(raw: &Arc<Vec<u8>>, level: i32) -> Arc<Vec<u8>> {
+    if raw.len() < TOGETHER {
+        return raw.clone();
+    }
+    let raw = raw.clone();
+    smol::unblock(move || {
+        if let Ok(bytes) = zstd::bulk::compress(&raw, level)
+            && bytes.len() < raw.len()
+        {
+            return Arc::new(bytes);
+        }
+        raw
+    })
+    .await
 }
 
 pub async fn send(
@@ -364,9 +376,11 @@ pub async fn send(
     run: u64,
     when: Option<i64>,
     items: &[Item],
-    flow: Option<Pacing<'_>>,
-) -> Option<usize> {
+    picture: Option<(&Flow, i32)>,
+) -> Option<(usize, Duration)> {
+    let flow = picture.map(|(flow, _)| flow);
     let mut bytes = 0;
+    let mut packing = Duration::ZERO;
     let bill = Bill {
         run,
         when,
@@ -390,24 +404,18 @@ pub async fn send(
     let mut data = [&length.to_le_bytes()[..], &head].concat();
     for item in items {
         if item.picture {
-            let raw = item.data.clone();
-            let packed = smol::unblock(move || {
-                if raw.len() >= TOGETHER
-                    && let Ok(bytes) =
-                        zstd::bulk::compress(&raw, if raw.len() <= 2 << 20 { 7 } else { 1 })
-                    && bytes.len() < raw.len()
-                {
-                    return Arc::new(bytes);
-                }
-                raw
-            })
-            .await;
+            let start = Instant::now();
+            let packed = pack(&item.data, picture?.1).await;
+            packing = start.elapsed();
             bytes += packed.len();
             data.extend_from_slice(&(packed.len() as u32).to_le_bytes());
             write(stream, &data, flow).await?;
             data.clear();
             write(stream, &packed, flow).await?;
             continue;
+        }
+        if flow.is_none() {
+            bytes += item.data.len();
         }
         if data.len() + item.data.len() > TOGETHER {
             write(stream, &data, flow).await?;
@@ -420,7 +428,7 @@ pub async fn send(
         }
     }
     write(stream, &data, flow).await?;
-    Some(bytes)
+    Some((bytes, packing))
 }
 
 pub async fn receive(stream: &mut (impl AsyncRead + Unpin), kind: u8) -> Option<(Bill, Vec<Item>)> {

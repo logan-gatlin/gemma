@@ -59,8 +59,9 @@ function record(given: Given, saver: Saver) {
     if (reason) throw new Error(reason);
   }
   const ending = endingOf(file), media = uses[ending], audio = media.includes("sound") && has("sound");
+  const text = media.includes("data") ? written(ending, given.data) : undefined;
   saver.start(file, given.file?.trim() ? undefined : "file", audio);
-  if (media.includes("data")) saver.text(written(ending, given.data));
+  if (text !== undefined) saver.text(text);
   if (media.includes("image")) {
     const paper = ending === "png" || ending === "jpg" ? { sixteen: ending === "png" && given.depth === "16 bit", ppi: density(given.ppi) } : undefined;
     saver.picture(given.image ?? null, paper);

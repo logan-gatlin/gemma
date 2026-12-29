@@ -22,7 +22,7 @@ async function open(path: string) {
 export default node({
   name: "Point Cloud",
   description: "The colored points of a 3D scan, from a PLY, XYZ, PTS or LAS file",
-  tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "splat", "3dgs", "dots", "ply", "xyz", "pts", "las", "laz", "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
+  tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "splat", "3dgs", "dots", "ply", "xyz", "pts", "las", "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="currentColor">
     <circle cx="9" cy="1.9" r="1.3"/><circle cx="5.7" cy="3.7" r="1"/><circle cx="12.3" cy="3.7" r="1"/><circle cx="2.6" cy="5.4" r="1.3"/><circle cx="15.4" cy="5.4" r="1.3"/>
@@ -30,8 +30,8 @@ export default node({
     <circle cx="2.6" cy="12.6" r="1.3"/><circle cx="15.4" cy="12.6" r="1.3"/><circle cx="9" cy="12.6" r="1"/><circle cx="5.7" cy="14.3" r="1"/><circle cx="12.3" cy="14.3" r="1"/><circle cx="9" cy="16.1" r="1.3"/>
   </svg>`,
   settings: { view: viewSetting },
-  inputs: { file: input(address(".xyz,.pts,.las,.laz,.ply"), "", "The path of the file with the points.") },
-  outputs: { places: output(cloud, "Where each point is, with its color; the scan is centered and its longest side is 1000.") },
+  inputs: { file: input(address(".xyz,.pts,.las,.ply"), "", "The scan file, with Gaussian PLY splats read as dots with their base color and opacity.") },
+  outputs: { places: output(cloud, "The points of the scan, centered and scaled so its longest side is 1000.") },
   async execute({ file }, { file: opened, stamp: old, places: known, total: all = 0, half: size = [0, 0, 0] }: Known) {
     if (!file?.trim()) return null;
     const asked = again() || file !== opened, stamp = await stampOf(watchFile(fileName(file)));

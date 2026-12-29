@@ -894,14 +894,12 @@ impl<T: DeserializeOwned + Send + 'static> Client<T> {
     }
 }
 
-pub fn audience() -> String {
+pub fn audience() -> Option<String> {
     let names = guests().into_values().collect::<Vec<_>>();
-    if names.is_empty() {
-        "Pair a computer with gemma lend first.".into()
-    } else {
+    (!names.is_empty()).then(|| {
         format!(
             "Allow {} to watch, including after moving the show.",
             names.join(", ")
         )
-    }
+    })
 }

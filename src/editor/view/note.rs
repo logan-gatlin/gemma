@@ -18,6 +18,7 @@ impl Editor {
             && self.popup.is_none()
             && self.file().is_some()
             && self.film.is_none()
+            && !matches!(self.drag, Some(Drag::Create { .. }))
             && self.worker.ready()
             && self.worker.pending_adds(self.open_group()).next().is_none()
             && self.canvas_cards().next().is_none()

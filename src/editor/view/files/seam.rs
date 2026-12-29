@@ -265,7 +265,7 @@ impl Editor {
                 }
                 GalleryEvent::Name(at) => cx.emit(TabEvent::About(*at)),
                 GalleryEvent::Menu(path, at) => {
-                    let whose = Whose::Thing(Thing::Project(path.clone()));
+                    let whose = Whose::Thing(Thing::Project(path.clone()), None);
                     this.open_choices(whose, *at, window, cx);
                 }
                 GalleryEvent::Ground(at) => this.open_choices(Whose::Start, *at, window, cx),
@@ -595,7 +595,7 @@ impl Editor {
             if key == "f2" && free {
                 self.rename_thing(thing, at, window, cx);
             } else {
-                self.open_choices(Whose::Thing(thing), at, window, cx);
+                self.open_choices(Whose::Thing(thing, None), at, window, cx);
             }
         }
         true

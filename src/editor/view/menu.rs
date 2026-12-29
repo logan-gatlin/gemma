@@ -47,7 +47,7 @@ pub(super) enum Whose {
     Canvas,
     Playback,
     Cards(Vec<String>),
-    Thing(Thing),
+    Thing(Thing, Option<String>),
     Package(String, String),
     Module(PathBuf),
     Device(Target, Vec<Choice>, Vec<Vec<Choice>>),
@@ -147,6 +147,7 @@ pub(super) enum Item {
     Turn(Page),
     More,
     Playback,
+    FindInProject,
     FindSlow,
     Trace(Socket),
     Travel(Way),
@@ -173,6 +174,7 @@ pub(super) enum Item {
     Paper(String, u8),
     Independent(String),
     Variant(Option<String>, gemma::Change),
+    CopyLend,
     Share,
     Watch(Key),
     Give(String, Option<Key>),
@@ -193,7 +195,7 @@ pub(super) enum Item {
     Record(String, &'static str),
     StopFilm,
     Browse(String),
-    Place(Thing),
+    Place(String),
     Edit(String, Option<String>),
     Code(PathBuf),
     Put(String),
@@ -255,7 +257,8 @@ impl Item {
             Self::Order(Errand::Picture, _) | Self::Lay(Laid::Picture(Errand::Picture), _) => {
                 (Art::Picture, SKY, TOP)
             }
-            Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, TOP),
+            Self::AddNode => (Art::Plus, RED, TOP),
+            Self::NewNode(_) => (Art::Code, ROYAL, TOP),
             Self::Place(_) => (Art::Plus, VIOLET, TOP),
             Self::Duplicate => (Art::Duplicate, VIOLET, TOP),
             Self::Copy(_) => (Art::Duplicate, VIOLET, 3),
@@ -273,7 +276,7 @@ impl Item {
             Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 6),
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Playback => (Art::Clock, VIOLET, 7),
-            Self::FindSlow => (Art::Find, YELLOW, 3),
+            Self::FindInProject | Self::FindSlow => (Art::Find, YELLOW, 3),
             Self::Trace(_) => (Art::Find, YELLOW, 2),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
             Self::SelectAll => (Art::Dots, YELLOW, 6),
@@ -295,6 +298,7 @@ impl Item {
             Self::Variant(_, gemma::Change::Rename(_)) => (Art::Rename, PINK, 6),
             Self::Variant(_, gemma::Change::Remove) => (Art::Bin, RED, 7),
             Self::Turn(Page::Watch) => (Art::Enter, SKY, 6),
+            Self::CopyLend => (Art::Copy, VIOLET, 4),
             Self::Share => (Art::Screen, VIOLET, 4),
             Self::Turn(Page::Machines | Page::Show) => (Art::Screen, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
@@ -365,7 +369,11 @@ impl Choice {
         Self { seat, ..self }
     }
 
-    pub fn lines(&self) -> Vec<String> {
+    pub fn write_node(home: Destination) -> Self {
+        Self::new(Item::NewNode(home), "Write node")
+    }
+
+    pub fn rows(&self, most: usize) -> (Vec<String>, bool) {
         let mut lines = vec![String::new()];
         for word in self.text.split_whitespace() {
             let line = lines.last_mut().expect("a line");
@@ -377,29 +385,36 @@ impl Choice {
                 lines.push(word.to_owned());
             }
         }
-        lines
-    }
-
-    pub fn cut(&self, most: usize) -> bool {
-        let lines = self.lines();
-        lines.len() > most || lines.iter().any(|line| line.chars().count() > LONGEST)
-    }
-
-    pub fn rows(&self, most: usize) -> Vec<String> {
-        let mut lines = self.lines();
         let more = lines.len() > most;
+        let mut clipped = more;
         lines.truncate(most);
-        let last = lines.len() - 1;
         for (at, line) in lines.iter_mut().enumerate() {
-            if line.chars().count() > LONGEST || more && at == last {
+            if line.chars().count() > LONGEST || more && at + 1 == most {
                 *line = line.chars().take(LONGEST - 3).chain(['…']).collect();
+                clipped = true;
             }
         }
-        lines
+        (lines, clipped)
     }
 
-    pub fn wraps(&self) -> bool {
-        self.text.chars().count() > 10 && self.text.contains(' ')
+    pub fn hint(&self, clipped: bool) -> Option<String> {
+        let detail = self
+            .under
+            .clone()
+            .or_else(|| (!self.keys.is_empty()).then(|| printed(self.keys)));
+        if !clipped {
+            return detail;
+        }
+        let mut name = self.text.clone();
+        if let Some(side) = &self.side {
+            name.push_str(" · ");
+            name.push_str(side);
+        }
+        if let Some(detail) = detail {
+            name.push('\n');
+            name.push_str(&detail);
+        }
+        Some(name)
     }
 
     pub fn photo(&self) -> Option<&Arc<Saved>> {
@@ -748,7 +763,7 @@ impl Editor {
             Whose::Canvas => asked.pastes = copied.unwrap_or_else(|| self.clipped(cx).is_some()),
             Whose::Gemma(_) => asked.licensed = release::licenses().is_some(),
             Whose::Tab(tab) => asked.renames = tabs::may_rename(&tab.path, cx),
-            Whose::Thing(thing) => {
+            Whose::Thing(thing, _) => {
                 asked.owned = self.owns_thing(thing);
                 (asked.renames, asked.removes) = match thing {
                     Thing::Project(path) => (tabs::may_rename(path, cx), self.may_remove(path, cx)),
@@ -930,7 +945,7 @@ impl Editor {
                 Choice::new(Item::File(File::Open), "Open a file").placed(Art::Open, PINK, 7),
             ],
             (Whose::Library, _) => vec![
-                Choice::new(Item::NewNode(Destination::New), "New node"),
+                Choice::write_node(Destination::New),
                 Choice::new(Item::Packages, "Packages"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
@@ -975,7 +990,9 @@ impl Editor {
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
             (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at, None),
             (Whose::Cards(cards), _) => self.card_choices(cards, at),
-            (Whose::Thing(thing), _) => self.thing_choices(thing, choices.asked),
+            (Whose::Thing(thing, key), _) => {
+                self.thing_choices(thing, key.as_deref(), choices.asked)
+            }
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
             (Whose::Module(path), _) => vec![
                 Choice::new(Item::Code(path.clone()), "Edit code").seat(TOP),
@@ -1010,7 +1027,7 @@ impl Editor {
                 [one] => card(one),
                 all => Heart::new(Emblem::Count(all.len()), "selected"),
             },
-            Whose::Thing(Thing::Node(kind)) => {
+            Whose::Thing(Thing::Node(kind), _) => {
                 let node = self.worker.library.get(kind);
                 let name = node.map_or("", |node| &node.metadata.name);
                 Heart::new(
@@ -1018,12 +1035,12 @@ impl Editor {
                     name,
                 )
             }
-            Whose::Thing(Thing::Saved(saved)) => {
+            Whose::Thing(Thing::Saved(saved), _) => {
                 let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
                 let icon = kind.and_then(|kind| self.kind_emblem(kind));
                 Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &saved.name)
             }
-            Whose::Thing(Thing::Project(path)) => project(path),
+            Whose::Thing(Thing::Project(path), _) => project(path),
             Whose::Tab(tab) => project(&tab.path),
             Whose::Package(_, name) => sign(Art::Package, &self.package_name(name)),
             Whose::Module(path) => {
@@ -1116,10 +1133,12 @@ impl Editor {
         if self.worker.file().is_some() {
             if self.aimed.clipboard.is_none() {
                 if self.host.is_none() {
-                    options.push(
-                        Choice::new(Item::Share, "Share show")
-                            .under(crate::peers::watch::audience()),
-                    );
+                    options.push(match crate::peers::watch::audience() {
+                        Some(names) => Choice::new(Item::Share, "Share show").under(names),
+                        None => Choice::new(Item::CopyLend, "Share show")
+                            .side(Some("Copy command".into()))
+                            .under("Pair first. Copy gemma lend to run in a terminal on this computer.".into()),
+                    });
                 }
                 options.push(
                     Choice::new(Item::Turn(Page::Watch), "Watch show")
@@ -1260,6 +1279,7 @@ impl Editor {
             export,
         ];
         if tab.front {
+            choices.push(Choice::new(Item::FindInProject, "Find in project").keys("Ctrl+F"));
             choices.push(Choice::new(Item::Turn(Page::Compare), "Compare with"));
         }
         choices
@@ -1367,6 +1387,7 @@ impl Editor {
             }
             Item::Leave => self.leave_group(),
             Item::Playback => self.toggle_player(window, cx),
+            Item::FindInProject => self.find_in_project(window, cx),
             Item::FindSlow => self.find_slow(cx),
             Item::Trace(socket) => self.trace_value(socket, window, cx),
             Item::Travel(way) => self.travel(way, cx),
@@ -1402,6 +1423,10 @@ impl Editor {
             Item::Paper(id, color) => self.worker.queue(Edit::Paper(id, color)),
             Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
             Item::Screens(group, nodes, show) => self.worker.fleet.screens(&group, nodes, show),
+            Item::CopyLend => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string("gemma lend".into()));
+                self.say(None, "Copied gemma lend. Run it here in a terminal. On the other computer choose this one in Setups → Keep show running. Confirm the matching number, then stop the command.".to_owned(), cx);
+            }
             Item::Share => {
                 if self.aimed.clipboard.is_none()
                     && let Err(error) = self.share(None)
@@ -1440,7 +1465,7 @@ impl Editor {
             Item::Record(id, _) => self.begin_take(id, press, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
-            Item::Place(thing) => self.place_thing(&thing, window, cx),
+            Item::Place(key) => self.place_node(&key, window, cx),
             Item::Edit(kind, card) => self.edit_node(&kind, card, window, cx),
             Item::Code(path) => self.edit_file(path, window, cx),
             Item::Put(kind) => self.put_in_library(&kind, press, cx),

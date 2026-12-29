@@ -1,5 +1,5 @@
-import { boolean, input, node, number, output, optional } from "@gemma/core";
-import { rises } from "@gemma/core/internal.ts";
+import { boolean, input, node, number, output, optional, typeOf } from "@gemma/core";
+import { resetKey, rises } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 export default node({
@@ -19,7 +19,8 @@ export default node({
   },
   display: ({ trigger, reset }, { total }) => plate(canvas(180, 80, p => {
     p.show(trigger ?? false, 0, 0, 36, 34);
-    p.show("↺", 0, 44, 36, 36, { size: 23, cursor: "pointer", fill: reset ? "down" : "key", onDrag: { reset: ({ held }) => held } });
+    if (typeOf("reset")) p.show(reset, 0, 44, 36, 36);
+    else p.show("↺", 0, 44, 36, 36, resetKey(reset));
     p.show(total, 44, 0, 136, 80, { size: 38, fill: "glass" });
   }).ports({ input: "trigger", at: 0.21 }).ports({ input: "reset", at: 0.78 }).ports({ output: "total" })),
 });

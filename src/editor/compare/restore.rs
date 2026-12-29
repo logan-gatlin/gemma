@@ -431,7 +431,7 @@ impl Check {
             } else {
                 library.clone()
             },
-            wires: page.graph.connections.clone(),
+            wires: page.graph.connections.to_vec(),
             allowed: Some(
                 doc.graph
                     .astray(&doc.routes(), doc.live.interfaces())

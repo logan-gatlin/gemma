@@ -31,7 +31,7 @@
     },
     "ink-by-motion": {
       "kind": "shader",
-      "at": [0, -440],
+      "at": [0, -600],
       "inputs": { "motionMap": "find-motion.motionMap" },
       "settings": {
         "source": "name Ink by Motion;\ninput motionMap: texture, \"How far each pixel moved, from Find Motion.\";\ninput right: color = #ff5638, \"The ink of what moves to the right.\";\ninput left: color = #8fb7e0, \"The ink of what moves to the left.\";\ninput still: f32 = 1, 0 to 100 px, \"How far a pixel may move and leave no ink.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let way = look(motionMap, at).xy;\n  let far = length(way);\n  return mix(right, left, smoothstep(-0.6, 0.6, way.x / max(far, 0.01))) * smoothstep(still, 4 * still + 2, far);\n}"

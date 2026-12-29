@@ -1,4 +1,5 @@
-import { gp, type Vector2 } from "@gemma/core";
+import { gp, typeOf, type Vector2 } from "@gemma/core";
+import { resetKey } from "@gemma/core/internal.ts";
 import { canvas, travel } from "@gemma/ui";
 
 const width = 212, height = 150, gauge = 100, total = 129, middle = width / 2, pivot = 88, reach = 64, stop = 1.15;
@@ -25,9 +26,11 @@ export function dashboard(rate: number | null, sum: number | null, reset?: boole
     if (rate !== null) p.path([dial(angle, 12), dial(angle, reach - 3)], { stroke: "fault", width: 2.8, lift: 2 });
     p.path(base, { fill: "#1b2224" });
     p.circle(middle, pivot, 4.8, "screw");
-    p.rect(0, gauge + 8, width, height - gauge - 8, "glass");
-    if (reset !== undefined) p.show(reset, 6, total - 12, 24, 24);
-    const left = reset === undefined ? 12 : 32;
-    p.show(sum, left, gauge + 8, width - left - 12, height - gauge - 8, { size: 25, align: "end" });
+    const wired = typeOf("reset"), left = wired ? 0 : 44;
+    p.rect(left, gauge + 8, width - left, height - gauge - 8, "glass");
+    if (wired) p.show(reset, 6, total - 12, 24, 24);
+    else p.show("↺", 0, total - 18, 36, 36, resetKey(reset));
+    const start = wired ? 32 : left + 10;
+    p.show(sum, start, gauge + 8, width - start - 10, height - gauge - 8, { size: 25, align: "end" });
   }).ports({ input: "reset", output: "total", at: total / height });
 }

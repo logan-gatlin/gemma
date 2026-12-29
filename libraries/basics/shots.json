@@ -1134,6 +1134,7 @@
       }
     },
     "unsorted": {
+      "error": "Connect a list of numbers, texts or switches to By",
       "inputs": { "list": "points.value" },
       "nodes": {
         "points": {

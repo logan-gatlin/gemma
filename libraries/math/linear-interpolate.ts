@@ -1,6 +1,6 @@
 import { array, input, number, output, struct, typeOf, union, vector, type Kind, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import type { Channels } from "@gemma/core/blocks.ts";
-import { keysOf, memo, node, plural, raw } from "@gemma/core/internal.ts";
+import { keysOf, memo, node, plural, raw, toward } from "@gemma/core/internal.ts";
 import { handle } from "@gemma/graphics/board.ts";
 import { isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { between, type End } from "@gemma/scene/between.ts";
@@ -42,11 +42,6 @@ function resultOf(): Kind {
 const isMany = (value: Value): value is Places => typeof value === "object" && (isTable(value) || typeof (value as readonly unknown[])[0] !== "number");
 const lifted = (value: number | Numbers): Vector3 => typeof value === "number" ? [value, value, value] : [value[0], value[1], value[2] ?? 0];
 const isDeep = (value: unknown) => Array.isArray(value) && value.length > 2;
-const step = (from: number, to: number, share: number) => share === 0 ? from : share === 1 ? to : from + (to - from) * share;
-function sure(result: number | Numbers) {
-  if (typeof result === "number" ? !Number.isFinite(result) : !result.every(Number.isFinite)) throw "The result is too large";
-  return { result: result as Value };
-}
 
 function course(points: readonly (Vector3 | null)[], at: Vector3 | null, deep: boolean) {
   const [low, high, now] = [...points, at].map((point): Point | null => point && (deep ? point : [point[0], point[1]]));
@@ -80,7 +75,7 @@ export default node({
   </svg>`,
   settings: { view: viewSetting },
   inputs: () => ({
-    progress: input((placed() ? union(number(), array(number())) : number()) as Kind<Progress>, null, "Where to go between the two ends, from 0 to 1, or a number for each place."),
+    progress: input((placed() ? union(number(), array(number())) : number()) as Kind<Progress>, null, "Wire a number from 0 to 1, or one per place."),
     toLow: endOf("toLow", 0, "What comes out when Progress is 0: a number, a vector, places or a sound."),
     toHigh: endOf("toHigh", 1, "What comes out when Progress is 1."),
   }),
@@ -89,7 +84,7 @@ export default node({
     const { toLow, toHigh } = given, numeric = typeof toLow === "number" && typeof toHigh === "number";
     const column = (!numeric || typeof given.progress !== "number") && typeOf("progress")?.items && raw<Column>("progress")?.data, progress = isColumn(column) ? column : given.progress;
     if (progress === null || toLow === null || toHigh === null) return { result: null };
-    if (numeric) return sure(step(toLow, toHigh, progress as number));
+    if (numeric) return { result: toward(toLow, toHigh, progress as number) };
     if (isSound(toLow) || isSound(toHigh)) {
       const share = progress as number;
       return mix(channels, [[ends.toLow, toLow as Either, 1 - share, "toLow"], [ends.toHigh, toHigh as Either, share, "toHigh"]]);
@@ -100,7 +95,8 @@ export default node({
     }
     const share = progress as number;
     const [from, to] = [toLow, toHigh].map(value => lifted(value as number | Numbers)), long = [toLow, toHigh].some(isDeep) ? 3 : 2;
-    return sure(from.slice(0, long).map((n, i) => step(n, to[i], share)));
+    const at = (i: number) => toward(from[i], to[i], share);
+    return { result: long === 3 ? [at(0), at(1), at(2)] : [at(0), at(1)] };
   },
   display({ progress, ...given }, { result, error, strip: some, picture }) {
     const { toLow, toHigh } = given, places = placed();

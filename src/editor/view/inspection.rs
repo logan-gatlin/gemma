@@ -7,6 +7,7 @@ pub(in crate::editor) struct Inspection {
 }
 
 pub(super) enum Study {
+    Find(Box<super::find::Find>),
     Costs(Costs),
     Comparing { _task: gpui::Task<()> },
     Comparison(Box<super::comparison::Comparison>),
@@ -22,15 +23,33 @@ struct Previous {
     wire: Option<Connection>,
 }
 
+pub(super) fn distinguish(paths: &mut HashMap<String, String>) {
+    let mut names = HashSet::new();
+    let repeated: HashSet<_> = paths
+        .values()
+        .filter(|path| !names.insert(*path))
+        .cloned()
+        .collect();
+    for (id, path) in paths {
+        if repeated.contains(path) {
+            path.push_str(&format!("  ·  {id}"));
+        }
+    }
+}
+
 impl Editor {
     pub(super) fn inspection_paths(&self) -> HashMap<String, String> {
+        self.card_paths(true)
+    }
+
+    pub(super) fn card_paths(&self, distinguish_groups: bool) -> HashMap<String, String> {
         let snapshot = &self.worker.snapshot;
         let mut names = HashSet::new();
         let repeated: HashSet<_> = snapshot
             .graph
             .groups
             .iter()
-            .filter(|group| !names.insert(&group.name))
+            .filter(|group| distinguish_groups && !names.insert(&group.name))
             .map(|group| &group.name)
             .collect();
         let titles: HashMap<_, _> = snapshot
@@ -155,8 +174,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn end_inspection(&mut self) {
-        if let Some(inspection) = &self.inspection {
-            match &inspection.study {
+        if let Some(inspection) = &mut self.inspection {
+            match &mut inspection.study {
+                Study::Find(find) if inspection.previous.is_none() => {
+                    find.stale = true;
+                    return;
+                }
                 Study::Costs(costs) if costs.sample.is_none() => return,
                 _ => {}
             }
@@ -191,13 +214,16 @@ impl Editor {
             .inset_0()
             .occlude()
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.close_inspection();
-                cx.notify();
-            }));
-        let (overlay, content) = match &inspection.study {
+            .when(!matches!(inspection.study, Study::Find(_)), |s| {
+                s.on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_inspection();
+                    cx.notify();
+                }))
+            });
+        let (overlay, content) = match &mut inspection.study {
             Study::Comparison(_) => unreachable!(),
+            Study::Find(find) => self.show_find(find, overlay, view, window, cx),
             Study::Comparing { .. } => (overlay, slip().p(px(12.)).child(bold("Comparing…", 14.))),
             Study::Costs(costs) => self.show_costs(costs, overlay, view, cx),
             Study::Tracing { .. } => (
@@ -206,13 +232,15 @@ impl Editor {
             ),
             Study::Trace(trace) => self.show_trace(trace, overlay, view, window, cx),
         };
+        let searching = matches!(inspection.study, Study::Find(_)) && inspection.previous.is_none();
         self.inspection = Some(inspection);
         let content = content.on_any_mouse_down(|_, _, cx| cx.stop_propagation());
         let place = row()
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(16.))
+            .when(searching, |s| s.top(px(BAR + 24.)))
+            .when(!searching, |s| s.bottom(px(16.)))
             .justify_center()
             .child(content);
         Some(overlay.child(place))

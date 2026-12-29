@@ -118,11 +118,7 @@ impl Editor {
                     .bg(rgb(YELLOW))
                     .child(symbol("play.svg", px(9.), INK)),
             )
-            .child(tipped(
-                div().absolute().inset_0(),
-                "resume".into(),
-                "Play (Space)",
-            ))
+            .children(self.hover_tip("resume".into(), "Play (Space)"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {

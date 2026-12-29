@@ -4,7 +4,7 @@ use super::{
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, Values};
+use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, SharedList, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -64,10 +64,10 @@ fn share<T: PartialEq + Clone>(old: Option<&Arc<T>>, new: &T) -> Arc<T> {
 pub struct Parts {
     ticks: u32,
     nodes: Vec<Arc<Node>>,
-    connections: Arc<Vec<Connection>>,
-    groups: Arc<Vec<NodeGroup>>,
-    channels: Arc<Vec<Channel>>,
-    setups: Arc<Vec<gemma::Setup>>,
+    connections: SharedList<Connection>,
+    groups: SharedList<NodeGroup>,
+    channels: SharedList<Channel>,
+    setups: SharedList<gemma::Setup>,
     brought: Arc<BTreeMap<String, String>>,
 }
 
@@ -81,10 +81,10 @@ impl PartialEq for Parts {
         self.ticks == other.ticks
             && self.nodes.len() == other.nodes.len()
             && nodes().all(|(a, b)| same(a, b))
-            && same(&self.connections, &other.connections)
-            && same(&self.groups, &other.groups)
-            && same(&self.channels, &other.channels)
-            && same(&self.setups, &other.setups)
+            && self.connections == other.connections
+            && self.groups == other.groups
+            && self.channels == other.channels
+            && self.setups == other.setups
             && same(&self.brought, &other.brought)
     }
 }
@@ -110,18 +110,16 @@ impl Parts {
                 return old.clone();
             }
             let mut node = node.clone();
-            if let Some(definition) = definition {
-                node.kind.clone_from(&definition.stem);
-            }
+            node.set_kind(kind);
             share(old, &node)
         });
         Self {
             ticks: graph.ticks,
             nodes: nodes.collect(),
-            connections: share(like.map(|like| &like.connections), &graph.connections),
-            groups: share(like.map(|like| &like.groups), &graph.groups),
-            channels: share(like.map(|like| &like.channels), &graph.channels),
-            setups: share(like.map(|like| &like.setups), &graph.setups),
+            connections: graph.connections.clone(),
+            groups: graph.groups.clone(),
+            channels: graph.channels.clone(),
+            setups: graph.setups.clone(),
             brought: share(like.map(|like| &like.brought), brought),
         }
     }
@@ -131,10 +129,10 @@ impl Parts {
         Graph {
             ticks: self.ticks,
             nodes: nodes.collect(),
-            connections: (*self.connections).clone(),
-            groups: (*self.groups).clone(),
-            channels: (*self.channels).clone(),
-            setups: (*self.setups).clone(),
+            connections: self.connections.clone(),
+            groups: self.groups.clone(),
+            channels: self.channels.clone(),
+            setups: self.setups.clone(),
         }
     }
 
@@ -274,8 +272,8 @@ impl State {
         fn field((key, value): (&String, &Value)) -> usize {
             64 + key.len() + item(value)
         }
-        fn part<T>(old: &Arc<T>, new: &Arc<T>, size: usize) -> usize {
-            if Arc::ptr_eq(old, new) { 0 } else { size }
+        fn part(shared: bool, size: usize) -> usize {
+            if shared { 0 } else { size }
         }
         let config = |config: &Values| -> usize { config.iter().map(field).sum() };
         let (old, new) = (&self.parts, &next.parts);
@@ -287,14 +285,19 @@ impl State {
         nodes.sum::<usize>()
             + old.nodes.len() * size_of::<Arc<Node>>()
             + part(
-                &old.connections,
-                &new.connections,
+                old.connections.shares_storage(&new.connections),
                 192 * old.connections.len(),
             )
-            + part(&old.groups, &new.groups, 128 * old.groups.len() + 48 * ids)
-            + part(&self.positions, &next.positions, 80 * ids)
-            + part(&self.order, &next.order, 48 * ids)
-            + part(&self.closed, &next.closed, 96 * self.closed.len())
+            + part(
+                old.groups.shares_storage(&new.groups),
+                128 * old.groups.len() + 48 * ids,
+            )
+            + part(Arc::ptr_eq(&self.positions, &next.positions), 80 * ids)
+            + part(Arc::ptr_eq(&self.order, &next.order), 48 * ids)
+            + part(
+                Arc::ptr_eq(&self.closed, &next.closed),
+                96 * self.closed.len(),
+            )
     }
 }
 
@@ -446,7 +449,7 @@ impl Trip {
             });
             changes.cards.extend(moved.map(|(id, _)| id.clone()));
         }
-        if !Arc::ptr_eq(&old.connections, &new.connections) {
+        if old.connections != new.connections {
             let sources = |parts: &Parts| -> HashMap<_, _> {
                 let wires = parts.connections.iter();
                 wires
@@ -504,7 +507,7 @@ impl History {
         }
     }
 
-    fn record_edit(&mut self, next: &Snapshot, code: Option<&Rewrite>, view: &View) {
+    fn record_edit(&mut self, edit: &Edited, view: &View) {
         let Some((step, name)) = view.worker.step_made() else {
             return;
         };
@@ -514,7 +517,7 @@ impl History {
             }
             self.finish_drag(view.worker);
         }
-        if let Some(code) = code {
+        if let Some(code) = edit.rewrite.as_deref() {
             let aside = Aside {
                 code: Some(code.clone()),
                 ..Aside::default()
@@ -527,7 +530,12 @@ impl History {
         let before = self.state(view);
         if view.worker.dragged_edit() {
             self.drag = Some((step, before));
-        } else if before.leads_to(next, view.worker) {
+        } else if before.leads_to(&edit.snapshot, view.worker) {
+            let name = if edit.shut.is_some() {
+                DISCONNECT_AND_CLOSE
+            } else {
+                name
+            };
             self.record(step, name, before);
         }
     }
@@ -774,9 +782,10 @@ impl History {
 
     pub fn rename(&mut self, old: &str, new: &str) {
         self.change_nodes(|node| {
-            (node.kind == old).then(|| Node {
-                kind: new.into(),
-                ..node.clone()
+            (node.kind == old).then(|| {
+                let mut node = node.clone();
+                node.kind = new.into();
+                node
             })
         });
     }

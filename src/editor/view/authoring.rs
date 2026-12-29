@@ -218,24 +218,24 @@ impl Editor {
         self.show_published(window, cx);
         self.meet_copy(window, cx);
         if std::mem::take(&mut self.authoring.restore) {
-            let bar = self.file_bar.read(cx);
-            if bar.choosing() {
-                self.focus_browser(window, cx);
-                return;
-            }
-            if bar.browsing() {
-                self.focus_gallery(window, cx);
-                return;
-            }
-            if bar.covers() {
-                self.focus.focus(window, cx);
-            } else if self.authoring.draft.is_some() {
-                self.focus_draft(window, cx);
-            } else if self.picker.is_some() {
-                self.focus_search(window, cx);
-            } else {
-                self.focus.focus(window, cx);
-            }
+            self.focus_view(window, cx);
+        }
+    }
+
+    pub(super) fn focus_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bar = self.file_bar.read(cx);
+        if bar.choosing() {
+            self.focus_browser(window, cx);
+        } else if bar.browsing() {
+            self.focus_gallery(window, cx);
+        } else if bar.covers() {
+            self.focus.focus(window, cx);
+        } else if self.authoring.editing() {
+            self.focus_draft(window, cx);
+        } else if self.picker.is_some() {
+            self.focus_search(window, cx);
+        } else {
+            self.focus.focus(window, cx);
         }
     }
 

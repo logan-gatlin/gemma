@@ -112,13 +112,11 @@ impl Document {
             return Err("This variant belongs to another node.".into());
         }
         let graph = self.without_unused(id);
-        let taken = |wire: &Connection| {
+        let taken = |wire: &mut Connection| {
             let mut here = graph.connections.iter();
             wire.to.node == main && here.any(|own| own.to.node == id && own.to.port == wire.to.port)
         };
-        let wires = std::mem::take(&mut clip.connections).into_iter();
-        let (taken, wires): (Vec<_>, Vec<_>) = wires.partition(taken);
-        clip.connections = wires;
+        let taken: Vec<_> = clip.connections.extract_if(.., taken).collect();
         let (specs, _) = match taken.is_empty() {
             true => Default::default(),
             false => self.live.rehearse(&clip, false).unwrap_or_default(),
@@ -231,12 +229,10 @@ impl Document {
             }
         }
         let mut graph = self.graph.clone();
-        let feeds = |wire: &Connection| {
+        let feeds = |wire: &mut Connection| {
             wire.to.node == id && units.iter().any(|unit| unit.ends.contains(&wire.from.node))
         };
-        let wires = std::mem::take(&mut graph.connections).into_iter();
-        let (feeds, wires): (Vec<_>, Vec<_>) = wires.partition(feeds);
-        graph.connections = wires;
+        let feeds: Vec<_> = graph.connections.extract_if(.., feeds).collect();
         drop_unused(&mut graph, self.live.interfaces(), Some(id), units);
         let there = |wire: &Connection| graph.place(&wire.from.node).is_some();
         let feeds: Vec<_> = feeds.into_iter().filter(there).collect();

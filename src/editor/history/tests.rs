@@ -96,15 +96,17 @@ impl Desk {
     fn take(&mut self, reply: Reply) {
         let mut trip = None;
         let mut save = false;
-        if let Reply::Edited(Edited {
-            snapshot,
-            library,
-            rewrite,
-            note,
-            error,
-            moved,
-            ..
-        }) = &reply
+        if let Reply::Edited(
+            edit @ Edited {
+                snapshot,
+                library,
+                rewrite,
+                note,
+                error,
+                moved,
+                ..
+            },
+        ) = &reply
         {
             if let Some((from, to)) = moved.as_deref() {
                 self.history.move_to(from, to, &self.worker);
@@ -114,7 +116,7 @@ impl Desk {
                 trip = self.history.arrive(error.is_none(), rewrite.as_deref());
                 self.note = note.as_ref().map(|note| note.text.clone());
             } else if error.is_none() {
-                self.look(|history, view| history.record_edit(snapshot, rewrite.as_deref(), view));
+                self.look(|history, view| history.record_edit(edit, view));
             }
             for (key, entry) in library.iter().flatten() {
                 if let Some(old) = self.worker.library.get(key)
@@ -825,5 +827,5 @@ async fn undoing_a_new_channel_keeps_the_words_typed_just_before() {
     desk.settle().await;
     assert_eq!(desk.worker.snapshot.graph.channels.len(), 2);
     desk.go(Way::Undo).await;
-    assert_eq!(desk.worker.snapshot.graph.channels, [told]);
+    assert_eq!(desk.worker.snapshot.graph.channels[..], [told]);
 }

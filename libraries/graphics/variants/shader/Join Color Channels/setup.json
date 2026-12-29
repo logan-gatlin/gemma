@@ -1,0 +1,13 @@
+{
+  "main": "shader",
+  "description": "Combine four gray pictures into one. Use linear red, green and blue already multiplied by alpha, as in Split Color Channels",
+  "tags": ["rgba", "rgb", "red", "green", "blue", "alpha", "opacity", "linear", "premultiplied", "colour", "swizzle", "channel", "planes", "merge", "combine", "join", "pack"],
+  "nodes": {
+    "shader": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Join Color Channels;\ninput red: texture, \"The red channel as shades of gray.\";\ninput green: texture, \"The green channel as shades of gray.\";\ninput blue: texture, \"The blue channel as shades of gray.\";\ninput alpha: texture, \"Opacity as shades of gray, fully opaque when only color channels are connected.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let r = sampleAt(red, at);\n  let g = sampleAt(green, at);\n  let b = sampleAt(blue, at);\n  let mask = sampleAt(alpha, at);\n  let present = r.a > 0 || g.a > 0 || b.a > 0;\n  return vec4f(r.r, g.r, b.r, select(f32(present), mask.r, mask.a > 0));\n}\n\nfn sampleAt(picture: texture_2d<f32>, at: vec2f) -> vec4f {\n  if (all(vec2f(textureDimensions(picture)) == size)) {\n    return textureLoad(picture, vec2i(at), 0);\n  }\n  return look(picture, at);\n}"
+      }
+    }
+  }
+}

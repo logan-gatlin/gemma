@@ -52,12 +52,11 @@ function strip(name: string, lit: number, solo: string, level?: number, faders?:
   }).ports({ input: name });
 }
 
-function spare(free: boolean) {
-  const slot = canvas(width, height, p => {
+function spare() {
+  return canvas(width, height, p => {
     p.rect(0, 1, width, height - 2, "glass");
     p.path([[rim, 27], [rim + span, 27]], { stroke: "faint", width: 4 });
-  });
-  return free ? slot.ports({ input: "sound" }) : slot;
+  }).ports({ input: "sound" });
 }
 
 export default node({
@@ -111,9 +110,8 @@ export default node({
       lamps(p, steps, i => i < (peaks.mixed ?? 0), i => `M${rim + (i + 0.5) * step} 13v15`, step - 2);
     });
     const heard = names.includes(solo) ? solo : "";
-    const slots = Array.from({ length: max(7, names.length + 1) }, (_, i) => i < names.length
-      ? strip(names[i], peaks[names[i]] ?? 0, heard, levels[names[i]], wired ? undefined : levels)
-      : spare(i === names.length));
+    const slots = names.map(name => strip(name, peaks[name] ?? 0, heard, levels[name], wired ? undefined : levels));
+    slots.push(spare());
     return plate(...slots.map(slot => slot.style({ margin: { top: "0px" } })),
       sum.ports({ input: "weights", output: "mixed" }).style({ margin: { top: "6px" } }));
   },

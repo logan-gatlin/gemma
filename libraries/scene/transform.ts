@@ -1,8 +1,8 @@
-import { input, number, output, setting, transform, transforms, union, vector } from "@gemma/core";
-import { node, vectors } from "@gemma/core/internal.ts";
+import { input, number, output, setting, transform, union, vector, type Vector2 } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { column, field, plate, row } from "@gemma/ui";
-import { finite } from "./placing.ts";
+import { placed } from "./placing.ts";
 import { sheet } from "./sheet.ts";
 
 const width = 110;
@@ -33,11 +33,7 @@ export default node({
     transform: output(transform(2), "Position, rotation and scale together."),
     position: output(vector(2), "Where the pivot ends up."),
   },
-  execute({ position, rotation, scale, pivot }) {
-    if (!position || rotation === null || scale === null || !pivot) return null;
-    const result = { transform: transforms.from({ position, rotation, scale, pivot }), position: vectors.plus(position, pivot) };
-    return finite(result.transform) ? result : null;
-  },
+  execute: placed<Vector2>,
   display(given, last) {
     return plate(row(
       column(

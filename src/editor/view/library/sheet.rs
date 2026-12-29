@@ -534,28 +534,51 @@ impl Editor {
     fn preview(&mut self, item: &Item, parts: Vec<&'static str>, cx: &mut Context<Self>) -> Div {
         let space = self.showroom.space;
         let Spread {
-            preview, margin, ..
+            preview,
+            margin,
+            width,
         } = spread(&space);
         let extent = hero(&space);
         let stacked = preview == 0.;
-        let preview = if stacked {
-            spread(&space).width
-        } else {
-            preview
-        };
+        let preview = if stacked { width } else { preview };
         let links = !stacked && parts.len() > 1 && self.showroom.leaf.max_offset().y > px(0.);
         let picture = self.demo_of(item).is_some()
             || item
                 .ware
                 .as_ref()
                 .is_some_and(|ware| ware.saved.cards.len() > 1 || ware.trouble.is_some());
+        let grab = self.placement_issue(item).is_none();
         let demo = picture.then(|| {
             let spot = (On::Hero, item.key.clone());
+            let action = self.example_of(item).cloned().map(|example| {
+                let over = self
+                    .showroom
+                    .over
+                    .as_ref()
+                    .is_some_and(|(at, _)| *at == spot);
+                if over {
+                    self.ask_cast(&example, cx);
+                }
+                row()
+                    .absolute()
+                    .bottom(px(10.))
+                    .right(px(10.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .gap(px(7.))
+                    .rounded_full()
+                    .bg(rgb(if over { YELLOW } else { CREAM }))
+                    .cursor_pointer()
+                    .child(self.mark(On::Example, &item.key))
+                    .child(plus(INK))
+                    .when(over, |s| s.child(bold("Place example", 14.)))
+            });
             self.demo_picture(&spot, item, extent, cx)
                 .rounded(px(SHEET_RADIUS))
-                .cursor_grab()
+                .when(grab, |s| s.cursor_grab())
                 .child(self.mark(On::Hero, &item.key))
                 .child(edge(RULE))
+                .children(action)
         });
         let top = if picture {
             margin + f32::from(extent.height) + margin
@@ -569,7 +592,7 @@ impl Editor {
         let card = self.stand((On::Card, item), room, margin.min(space.height * 0.03), cx);
         let card = card.map(|(node, bounds)| {
             let hit = cards::place(div(), bounds)
-                .cursor_grab()
+                .when(grab, |s| s.cursor_grab())
                 .child(self.mark(On::Card, &item.key));
             div()
                 .absolute()
@@ -861,16 +884,12 @@ impl Editor {
     }
 
     fn act(&self, item: &Item, cx: &Context<Self>) -> Div {
-        let swaps = matches!(self.picker, Some(Picker::Swap(_)));
-        let ware = item.ware.as_ref();
-        let words = if ware.is_some_and(|ware| ware.trouble.is_some()) {
-            "It cannot be placed here."
-        } else if swaps && self.is_itself(item) && self.showroom.rack.state(item).is_none() {
-            "Choose what replaces it."
-        } else {
-            return self.place_button(&item.key, swaps, cx);
-        };
-        told(words, text(Text::BODY.size, palette::FIELD)).text_color(rgb(FADED))
+        match self.placement_issue(item) {
+            Some(words) => {
+                told(words, text(Text::BODY.size, palette::FIELD)).text_color(rgb(FADED))
+            }
+            None => self.place_button(&item.key, matches!(self.picker, Some(Picker::Swap(_))), cx),
+        }
     }
 
     fn contents(&self, parts: Vec<&'static str>, cx: &Context<Self>) -> Div {
@@ -944,7 +963,7 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.place(&key, None, window, cx);
+                    this.place_node(&key, window, cx);
                 }),
             )
     }

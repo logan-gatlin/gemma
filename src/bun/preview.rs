@@ -884,8 +884,14 @@ impl Presenter {
         self.easels[0].prepare(&snapshot)
     }
 
-    pub fn steer(&mut self, basis: Basis, ahead: &Ahead) -> Result<PreviewFrame, String> {
-        let snapshot = basis.snapshot().ok_or("No frame to start from")?;
+    pub fn steer(
+        &mut self,
+        basis: Basis,
+        ahead: &Ahead,
+        ticket: u64,
+    ) -> Result<PreviewFrame, String> {
+        let mut snapshot = basis.snapshot().ok_or("No frame to start from")?;
+        snapshot.offered.first = ticket;
         if ahead.begin {
             self.seats.clear();
             self.render(&snapshot, false)?;

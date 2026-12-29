@@ -314,6 +314,54 @@ impl Name {
         rows
     }
 
+    pub fn tab(
+        &self,
+        title: &str,
+        others: impl Iterator<Item = String>,
+        room: f32,
+        dots: bool,
+        window: &Window,
+    ) -> Row {
+        let row = if dots {
+            self.set(room, 1, window).pop().unwrap_or_default()
+        } else {
+            self.first(room, window)
+        };
+        if self.width() <= room {
+            return row;
+        }
+        let prefix = row
+            .iter()
+            .map(|(word, _)| word.text.as_ref())
+            .take_while(|word| *word != "…")
+            .collect::<Vec<_>>()
+            .join(" ");
+        let common = others
+            .filter(|other| other != title && other.starts_with(&prefix))
+            .map(|other| {
+                title
+                    .chars()
+                    .zip(other.chars())
+                    .take_while(|(a, b)| a == b)
+                    .map(|(c, _)| c.len_utf8())
+                    .sum::<usize>()
+            })
+            .max()
+            .unwrap_or(0);
+        if common == 0 {
+            return row;
+        }
+        let start = title
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .len()
+            .min(common);
+        let tail = title[start..].trim_start();
+        if tail.is_empty() {
+            return row;
+        }
+        Self::of(tail, None, window).first(room, window)
+    }
+
     pub fn first(&self, room: f32, window: &Window) -> Row {
         let rows = self.cut_to(room, window).broken(room);
         rows.into_iter().next().unwrap_or_default()

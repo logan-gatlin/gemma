@@ -26,16 +26,11 @@
             "press-inner-square": {
               "name": "Dot Product",
               "inputs": { "A": "press-inner-apart.result", "B": "press-inner-apart.result" },
-              "outputs": { "Product": "press-inner-inner-sum.result" },
+              "outputs": { "Product": "press-inner-inner-sum.value" },
               "nodes": {
                 "press-inner-inner-second": { "kind": "@gemma/math#math", "settings": {"op": "Multiply", "b": 1}, "inputs": {"a": "in.B"} },
                 "press-inner-inner-product": { "kind": "@gemma/math#math", "settings": {"op": "Multiply"}, "inputs": {"a": "in.A", "b": "press-inner-inner-second.result"} },
-                "press-inner-inner-signs": { "kind": "@gemma/math#compare", "inputs": {"a": "press-inner-inner-product.result"} },
-                "press-inner-inner-others": { "kind": "@gemma/basics#total", "settings": {"way": "Count"}, "inputs": {"list": "press-inner-inner-signs.result"} },
-                "press-inner-inner-first": { "kind": "@gemma/basics#item", "inputs": {"list": "press-inner-inner-product.result"} },
-                "press-inner-inner-rest": { "kind": "@gemma/basics#item", "inputs": {"list": "press-inner-inner-product.result", "index": "press-inner-inner-others.soFar"} },
-                "press-inner-inner-total": { "kind": "@gemma/basics#total", "settings": {"way": "Sum"}, "inputs": {"list": "press-inner-inner-rest.item"} },
-                "press-inner-inner-sum": { "kind": "@gemma/math#math", "settings": {"op": "Add"}, "inputs": {"a": "press-inner-inner-first.item", "b": "press-inner-inner-total.value"} }
+                "press-inner-inner-sum": { "kind": "@gemma/basics#total", "settings": { "axis": "Vector" }, "inputs": { "list": "press-inner-inner-product.result" } }
               }
             },
             "press-inner-root": { "kind": "@gemma/math#math", "settings": {"op": "Root"}, "inputs": {"a": "press-inner-square.Product"} }

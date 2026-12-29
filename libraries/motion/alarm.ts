@@ -23,8 +23,17 @@ export default node({
     const { held, pressed, reset } = keys.read(given, last);
     if (reset) return { due: null, rang: null, rings: false, ringing: false, remaining: null };
     const starts = duration !== null && (pressed || held), now = starts || due !== null ? performance.now() / 1000 : 0;
-    if (due !== null && due <= now + near) [due, rang] = [null, now];
-    if (starts && (pressed || due === null)) [due, rang] = duration ? [now + duration, rang] : [null, now];
+    const expired = due !== null && due <= now + near ? due : null;
+    if (starts && (pressed || due === null)) {
+      due = duration ? now + duration : null;
+      rang = expired !== null || !duration ? now : null;
+    } else if (expired !== null) {
+      rang = now;
+      if (held && duration) {
+        const late = (now - expired) % duration;
+        due = now + duration - (late >= duration - near ? 0 : late);
+      } else due = null;
+    }
     return {
       due, rang, rings: rang !== null && (due === null || now - rang < swing - near),
       ringing: rang !== null && (due === null || rang === now), remaining: due !== null ? due - now : rang === null ? null : 0,

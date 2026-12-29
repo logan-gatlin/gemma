@@ -10,7 +10,7 @@ use crate::editor::{
         Action as Back, Before, Change, Difference, Extras, Refresh, Restore, Review, compare,
         value,
     },
-    hand::Grasp,
+    hand::{Grasp, Side as Part, shown as label},
     motion::{MOVE, Slide},
     project_preview::Cards,
     stash::{Cast, Saved},
@@ -41,6 +41,7 @@ pub(super) struct Comparison {
 
 struct Side {
     cast: Cast,
+    paths: HashMap<String, String>,
     bounds: HashMap<String, Bounds<Pixels>>,
     order: Vec<String>,
     closed: Vec<Socket>,
@@ -64,7 +65,7 @@ fn color(change: &Change) -> u32 {
 }
 
 impl Side {
-    fn new(workspace: Workspace, cards: Option<Cards>, editor: &Editor) -> Option<Self> {
+    fn new(workspace: Workspace, cards: Option<Cards>, editor: &mut Editor) -> Option<Self> {
         let snapshot = &editor.worker.snapshot;
         let mut kinds = Kinds {
             library: editor
@@ -100,8 +101,11 @@ impl Side {
         }
         let mut cast = Cast::sketch(workspace, kinds)?;
         cast.keep_faces(&faces);
+        let mut paths = cast.play(editor, |editor| editor.inspection_paths())?;
+        inspection::distinguish(&mut paths);
         Some(Self {
             cast,
+            paths,
             order,
             closed,
             inputs,
@@ -133,6 +137,24 @@ impl Side {
                 )
             })
             .collect();
+    }
+
+    fn label(&self, id: &str, part: Part, key: &str) -> String {
+        self.cast
+            .snapshot()
+            .interfaces
+            .get(id)
+            .map_or_else(|| key.to_owned(), |spec| label(spec, part, key))
+    }
+
+    fn source(&self, input: &Endpoint) -> String {
+        let Some((from, late)) = self.inputs.get(input) else {
+            return "disconnected".into();
+        };
+        let path = self.paths.get(&from.node).unwrap_or(&from.node);
+        let port = self.label(&from.node, Part::Output, &from.port);
+        let delay = if *late { " (delayed)" } else { "" };
+        format!("{path} · {port}{delay}")
     }
 
     fn prepare(
@@ -500,7 +522,41 @@ impl Comparison {
 
         for (at, difference) in changes.iter_mut().enumerate() {
             let Some(id) = &difference.card else { continue };
-            if let Change::Setting(key) = &difference.change {
+            let endpoint = |port: &String| Endpoint {
+                node: id.clone(),
+                port: port.clone(),
+            };
+            let transition = |name: String, left: String, right: String| {
+                let mut text = format!("{name}   {}", before.extras.transition(left, right));
+                if before.extras.ambiguous.contains(id) {
+                    text.push_str(" · Uncertain match");
+                }
+                text
+            };
+            if let Change::Closed { input, port } = &difference.change {
+                let (kind, part) = if *input {
+                    ("Input", Part::Input)
+                } else {
+                    ("Output", Part::Output)
+                };
+                let name = format!("{kind} {}", new.label(id, part, port));
+                let socket = Socket {
+                    endpoint: endpoint(port),
+                    input: *input,
+                };
+                let [left, right] = [&old, &new].map(|side| {
+                    if side.closed.contains(&socket) {
+                        "closed".into()
+                    } else {
+                        "open".into()
+                    }
+                });
+                difference.text = transition(name, left, right);
+            } else if let Change::Cable(port, _) = &difference.change {
+                let input = endpoint(port);
+                let name = new.label(id, Part::Input, port);
+                difference.text = transition(name, old.source(&input), new.source(&input));
+            } else if let Change::Setting(key) = &difference.change {
                 controls
                     .entry(id.clone())
                     .or_default()
@@ -522,7 +578,8 @@ impl Comparison {
                         .code
                         .contains(&old.cast.snapshot().node(id).unwrap().kind)
                 {
-                    difference.text = format!("{key}   {}", before.extras.transition(left, right));
+                    let name = new.label(id, Part::Setting, key);
+                    difference.text = transition(name, left, right);
                 }
             }
             for side in [&old, &new] {
@@ -664,27 +721,24 @@ impl Comparison {
         if count == 0 {
             tools = tools.child(bold("No changes", 14.).px(px(10.)));
         } else {
-            let label = self.focus.map_or_else(
-                || {
-                    if count == 1 {
-                        "1 change".into()
-                    } else {
-                        format!("{count} changes")
-                    }
-                },
-                |at| format!("{} / {count}", at + 1),
-            );
+            let label = match (count, self.focus) {
+                (1, None) => "Show change".into(),
+                (1, Some(_)) => "Show all".into(),
+                (_, Some(at)) => format!("{} / {count}", at + 1),
+                (_, None) => format!("{count} changes"),
+            };
+            let focus = self.focus.is_none().then_some(0);
             tools = tools
                 .child(toggle(self.extras.update.is_none()))
                 .child(toggle(self.extras.update.is_some()))
-                .child(step(false))
+                .when(count > 1, |s| s.child(step(false)))
                 .child(
-                    quiet_button(label, cx, |this: &mut Editor, _, _| {
-                        this.focus_difference(None)
+                    quiet_button(label, cx, move |this: &mut Editor, _, _| {
+                        this.focus_difference(focus)
                     })
                     .w(px(112.)),
                 )
-                .child(step(true));
+                .when(count > 1, |s| s.child(step(true)));
         }
         let close = cross(INK, cx, |this: &mut Editor, _, _| this.close_inspection());
         let detail = self
@@ -699,15 +753,7 @@ impl Comparison {
         if let Some(d) = detail {
             let mut parts = vec![];
             if let Some(id) = &d.card {
-                let side = self.side(id);
-                let graph = &side.cast.snapshot().graph;
-                for parent in std::iter::successors(side.home(id), |id| side.home(id)) {
-                    if let Some(group) = graph.group(parent) {
-                        parts.push(group.name.clone());
-                    }
-                }
-                parts.reverse();
-                parts.push(id.clone());
+                parts.push(self.side(id).paths.get(id).unwrap_or(id).clone());
             }
             parts.push(d.text.clone());
             if self.focus.is_some()
@@ -861,7 +907,7 @@ impl Comparison {
                 let label = if change.card.as_ref() != Some(id) {
                     format!("{} inside", inside.len())
                 } else if let Change::Cable(port, _) = &change.change {
-                    format!("Cable · {port}")
+                    format!("Cable · {}", side.label(id, Part::Input, port))
                 } else {
                     change.text.clone()
                 };

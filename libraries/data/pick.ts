@@ -4,6 +4,8 @@ import { column, clamp, equalValues } from "@gemma/core/internal.ts";
 import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 const width = 296, bar = 32, pitch = 27, rows = 7, strip = 51, lane = 24;
+const example = { city: "Oslo", hour: 12, rain: 0.2, wind: 4 };
+const selection: readonly Picked[] = [{ port: "rain", path: ["rain"], type: "number", lists: 0 }];
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
 
 const isPath = (path: unknown): path is Path => Array.isArray(path) && path.every(step => step === true || typeof step === "string" || Number.isInteger(step) && step >= 0);
@@ -72,8 +74,10 @@ export default node({
     return [port, whole ?? pickFrom(data, pick)];
   })),
   display({ picks: chosen, place: path, top: wanted, data }, last) {
-    const picks = dense(chosen), place = dense(path);
-    const shape = typeOf("data"), seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0;
+    const shape = typeOf("data"), sample = !shape && !chosen.length;
+    if (sample) data = example;
+    const picks = sample ? selection : dense(chosen), place = sample ? [] : dense(path);
+    const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0;
     const most = Math.max(0, count - rows), top = Math.min(Math.floor(wanted), most), right = width - (most ? lane + 8 : 8);
     const deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0], height = bed + strip * picks.length;
     const remove = (port: string) => picks.filter(pick => pick.port !== port);
@@ -91,7 +95,7 @@ export default node({
         else p.show(!!picked([]), 7, 9, 20, 14, { color: "hand" });
         p.show(route(p, seen.place, 13, room), 32, 0, room, bar, { size: 13, align: "start", color: "quiet" });
         p.show(size, 36 + room, 0, width - room - 48, bar, { size: 13, align: "end", color: "cable" });
-        p.rect(0, 0, width, bar, { onPress: deep ? { place: look(data, seen.place.slice(0, -1)).place, top: 0 } : toggle([]) });
+        if (!sample) p.rect(0, 0, width, bar, { onPress: deep ? { place: look(data, seen.place.slice(0, -1)).place, top: 0 } : toggle([]) });
       }
       if (!count) p.show(null, 0, bar + 3, width, glass);
       for (let i = 0; i < Math.min(rows, count); i++) {
@@ -104,6 +108,7 @@ export default node({
         if (shades) swatches(p, shades, end, y + pitch / 2, room - part);
         else p.show(number ?? plain(words), 32 + part, y, room - part, pitch, { size: 13, align: "end", color: nested || words === "—" ? "faint" : "cable" });
         if (inner) p.path(`M${right - 12} ${y + 9}l4.5 4.5-4.5 4.5`, { stroke: "hand", width: 2 });
+        if (sample) continue;
         const split = nested ? 30 : inner ? right - 24 : right;
         p.rect(3, y, split - 3, pitch, { onPress: toggle(path, tint) });
         if (inner) p.rect(split, y, right - split, pitch, { onPress: { place: path, top: 0 } });
@@ -116,18 +121,19 @@ export default node({
         for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", x, dir < 0 ? start - 24 : start + track, 24, 24, { color: "quiet", size: 18, onPress: { top: clamp(top + dir, 0, most) } });
       }
       picks.forEach((pick, i) => {
-        const { port, path } = pick, y = bed + i * strip + 5, value = last[port], tint = tintAt(shape, path, data);
+        const { port, path } = pick, y = bed + i * strip + 5, value = sample ? pickFrom(data, pick) : last[port], tint = tintAt(shape, path, data);
         const wrong = data == null ? null : trouble(data, given(shape, pick));
         p.rect(0, y, width, strip - 5, "glass");
-        p.show("×", 3, y, 27, strip - 5, { size: 18, color: "quiet", onPress: { picks: () => remove(port) } });
+        if (!sample) p.show("×", 3, y, 27, strip - 5, { size: 18, color: "quiet", onPress: { picks: () => remove(port) } });
         p.show(route(p, path, 12, width - 44), 32, y + 4, width - 44, 16, { size: 12, color: "quiet", align: "start" });
         if (!wrong && value && tint && !tint.lists) swatches(p, gather(data, path, 9), 32, y + 30, width - 44, true);
         else p.show(wrong ?? (typeof value === "number" ? value : plain(values(value))), 32, y + 20, width - 44, 20, {
           color: wrong ? "fault" : value == null ? "faint" : "cable", align: "start", size: 14,
         });
       });
+      if (sample) p.rect(0, 0, width, height, { fill: "#13232580", radius: 4 });
     }).ports({ input: "data", at: (bar + 3 + glass / 2) / height });
-    picks.forEach(({ port }, i) => panel.ports({ output: port, at: (bed + i * strip + 28) / height }));
+    if (!sample) picks.forEach(({ port }, i) => panel.ports({ output: port, at: (bed + i * strip + 28) / height }));
     return plate(panel);
   },
 

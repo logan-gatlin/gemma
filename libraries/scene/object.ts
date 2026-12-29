@@ -4,6 +4,7 @@ import { plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { isMesh } from "./copies.ts";
 import { namedDots } from "./dots.ts";
+import { visibleLinks } from "./lines.ts";
 import { isTable, placesOf, spotsShape, withoutGaps, type Places } from "./places.ts";
 import { geometry, linesShape, material, object, objects, placement, type Lines } from "./shapes.ts";
 
@@ -25,11 +26,17 @@ export default node({
   outputs: { object: output(object(), "The object, for Render.") },
   execute({ geometry: given, transform, material }) {
     if (!given || transform === null || material === null) return null;
-    return { object: objects.from({ geometry: kept(given), ...(transform && { placement: transform }), ...(material && { material }) }) };
+    return {
+      object: objects.from({ geometry: kept(given), ...(transform && { placement: transform }), ...(material && { material }) }),
+      lines: "links" in given ? () => {
+        const count = visibleLinks(given);
+        return count === null ? null : plural(count, "line");
+      } : null,
+    };
   },
-  display({ geometry: given, transform, material }) {
+  display({ geometry: given, transform, material }, { lines }) {
     const mesh = given && isMesh(given) ? given : null;
-    const shape = given && ("links" in given ? plural(given.links.length, "line") : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, "dot"));
+    const shape = given && ("links" in given ? lines : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, "dot"));
     return plate(
       canvas(232, 134, p => {
         p.rect(0, 0, 232, 134, "glass");

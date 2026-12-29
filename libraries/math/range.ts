@@ -1,5 +1,5 @@
 import { input, number, output } from "@gemma/core";
-import { node } from "@gemma/core/internal.ts";
+import { fraction, node } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 
 export default node({
@@ -18,7 +18,7 @@ export default node({
   outputs: { progress: output(number(), "How far the number has come from Low to High, as 0 to 1.") },
   execute({ value, low, high }) {
     if (value === null || low === null || high === null) return null;
-    const progress = low === high ? 0 : (value / 2 - low / 2) / (high / 2 - low / 2);
+    const progress = fraction(value, low, high);
     if (!Number.isFinite(progress)) throw "The result is too large";
     return { progress };
   },

@@ -261,9 +261,12 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     function open(name: string, slot: Slot, covered: boolean, called = name) {
       slots[name] = slot;
       if (covered) unused.push(name);
-      if (!slot.held) return;
-      config[name] = slot.value;
       const wanted = own(saved, name);
+      if (!slot.held) {
+        if (!covered && wanted != null) refused[name] = { message: `${print(name, slot.label)} needs a wire. Remove the saved value for “${name}”.`, value: wanted };
+        return;
+      }
+      config[name] = slot.value;
       if (wanted !== undefined && !sameValue(wanted, slot.value)) try {
         const value = suited(slot.kind, wanted, called), verdict = covered || !slot.check || slot.check.waits && sure || asks(name, slot.check, value);
         if (typeof verdict === "object") throw verdict;

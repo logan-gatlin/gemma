@@ -1,28 +1,30 @@
+use futures::{TryStreamExt as _, stream};
 use quinn::{
-    Connection, SendStream,
+    Connection, RecvStream, SendStream,
     congestion::{BbrConfig, Controller, ControllerFactory},
 };
 use quinn_proto::RttEstimator;
+use smol::channel::{Receiver, Sender, bounded};
 use std::{
     any::Any,
+    collections::BTreeMap,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
 
+pub const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+pub const SOUND_WINDOW: usize = 256 << 10;
 const LEAST: u64 = 64 << 10;
+const PACKET: usize = 1200;
+const CREDIT: usize = 10 * PACKET;
+const SLICE: Duration = Duration::from_millis(1);
 
 pub struct Paces;
 
-#[derive(Default)]
-struct Traffic {
-    acked: AtomicU64,
-    window: AtomicU64,
-}
-
-struct Pace(Box<dyn Controller>, Arc<Traffic>);
+struct Pace(Box<dyn Controller>, Arc<AtomicU64>);
 
 impl ControllerFactory for Paces {
     fn build(self: Arc<Self>, now: Instant, mtu: u16) -> Box<dyn Controller> {
@@ -39,7 +41,6 @@ impl Controller for Pace {
     }
 
     fn on_ack(&mut self, now: Instant, sent: Instant, bytes: u64, idle: bool, rtt: &RttEstimator) {
-        self.1.acked.fetch_add(bytes, Ordering::Relaxed);
         self.0.on_ack(now, sent, bytes, idle, rtt);
     }
 
@@ -58,8 +59,8 @@ impl Controller for Pace {
     fn window(&self) -> u64 {
         self.0
             .window()
+            .max(self.1.load(Ordering::Relaxed))
             .max(LEAST)
-            .max(self.1.window.load(Ordering::Relaxed))
     }
 
     fn clone_box(&self) -> Box<dyn Controller> {
@@ -75,16 +76,136 @@ impl Controller for Pace {
     }
 }
 
+pub struct Receipts {
+    stream: smol::lock::Mutex<SendStream>,
+    read: AtomicU64,
+}
+
+impl Receipts {
+    pub fn new(stream: SendStream) -> Self {
+        Self {
+            stream: smol::lock::Mutex::new(stream),
+            read: AtomicU64::default(),
+        }
+    }
+
+    pub fn body(&self, stream: RecvStream) -> impl futures::AsyncRead + '_ {
+        stream::try_unfold(stream, |mut stream| async {
+            let Some(chunk) = stream
+                .read_chunk(usize::MAX, true)
+                .await
+                .map_err(std::io::Error::other)?
+            else {
+                return Ok(None);
+            };
+            self.report(chunk.bytes.len(), None)
+                .await
+                .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+            Ok(Some((chunk.bytes, stream)))
+        })
+        .into_async_read()
+    }
+
+    pub async fn finish(&self, index: u64) -> Result<(), ()> {
+        self.report(0, Some(index)).await
+    }
+
+    async fn report(&self, bytes: usize, done: Option<u64>) -> Result<(), ()> {
+        let n = bytes as u64;
+        let at = self.read.fetch_add(n, Ordering::Relaxed);
+        if done.is_none() && at / CREDIT as u64 == (at + n) / CREDIT as u64 {
+            return Ok(());
+        }
+        let mut stream = self.stream.lock().await;
+        let read = self.read.load(Ordering::Relaxed);
+        let mut receipt = [0; 16];
+        receipt[..8].copy_from_slice(&read.to_le_bytes());
+        receipt[8..].copy_from_slice(&done.map_or(0, |id| id + 1).to_le_bytes());
+        stream.write_all(&receipt).await.map_err(|_| ())
+    }
+}
+
 pub struct Flow {
-    traffic: Arc<Traffic>,
-    last: u64,
-    flying: usize,
+    window: Arc<AtomicU64>,
+    budget: Mutex<Budget>,
+    ready: super::pump::Bell,
+}
+
+struct Budget {
+    done: BTreeMap<u64, Sender<()>>,
+    sent: u64,
+    read: u64,
+    sampled: u64,
     rate: f64,
-    ceiling: f64,
-    next: Instant,
+    base: Duration,
+    rtt: Duration,
+    previous: f64,
+    minimum: Duration,
+    since: Instant,
     checked: Instant,
-    sent: usize,
-    received: usize,
+    next: Instant,
+}
+
+impl Budget {
+    fn new(now: Instant, rtt: Duration) -> Self {
+        Self {
+            done: BTreeMap::new(),
+            sent: 0,
+            read: 0,
+            sampled: 0,
+            rate: PACKET as f64 / SLICE.as_secs_f64(),
+            base: rtt,
+            rtt,
+            previous: 0.,
+            minimum: rtt,
+            since: now,
+            checked: now,
+            next: now,
+        }
+    }
+
+    fn update(&mut self, read: u64, now: Instant, rtt: Duration) {
+        if self.read == 0 {
+            self.checked = now;
+            self.sampled = read;
+        }
+        self.read = read;
+        self.minimum = self.minimum.min(rtt);
+        self.base = self.base.min(rtt);
+        if now.duration_since(self.since) >= Duration::from_secs(1) {
+            self.base = self.minimum;
+            self.minimum = rtt;
+            self.since = now;
+        }
+        let elapsed = now.duration_since(self.checked);
+        if elapsed < rtt.max(FRAME) {
+            return;
+        }
+        let received = self.read - self.sampled;
+        let delivered = received as f64 / elapsed.as_secs_f64();
+        let headroom = FRAME / 2;
+        let queue = rtt.saturating_sub(self.base);
+        let peak = self.previous.max(delivered);
+        self.previous = delivered;
+        self.rtt = rtt;
+        if queue > headroom {
+            let available = peak * elapsed.as_secs_f64() + CREDIT as f64;
+            self.rate = self
+                .rate
+                .min(available / (elapsed + queue.min(FRAME)).as_secs_f64());
+        } else if (received + CREDIT as u64) as f64
+            >= self.rate * (elapsed - headroom).as_secs_f64()
+        {
+            self.rate += self.rate * headroom.as_secs_f64() / (elapsed + headroom).as_secs_f64();
+        }
+        self.rate = self.rate.max(PACKET as f64 / FRAME.as_secs_f64());
+        self.checked = now;
+        self.sampled = self.read;
+    }
+
+    fn window(&self) -> u64 {
+        (self.rate * (self.rtt + FRAME).as_secs_f64()) as u64 + CREDIT as u64
+    }
 }
 
 impl Flow {
@@ -95,91 +216,78 @@ impl Flow {
             .downcast::<Pace>()
             .ok()
             .unwrap();
-        let now = Instant::now();
+        pace.1.store(SOUND_WINDOW as u64, Ordering::Relaxed);
         Self {
-            traffic: pace.1,
-            last: 0,
-            flying: 0,
-            rate: 420_000.,
-            ceiling: 125_000_000.,
-            next: now,
-            checked: now,
-            sent: 0,
-            received: 0,
+            window: pace.1,
+            budget: Mutex::new(Budget::new(Instant::now(), line.rtt())),
+            ready: super::pump::Bell::default(),
         }
     }
 
-    fn allowance(&mut self, line: &Connection) -> usize {
-        let now = Instant::now();
-        let acked = self.traffic.acked.load(Ordering::Relaxed);
-        self.flying = self
-            .flying
-            .saturating_sub(acked.saturating_sub(self.last) as usize);
-        self.received += acked.saturating_sub(self.last) as usize;
-        self.last = acked;
-        let base = line.min_rtt();
-        let elapsed = now.duration_since(self.checked);
-        if elapsed >= base.max(Duration::from_millis(20)) {
-            let extra = line.rtt().saturating_sub(base).as_secs_f64();
-            let delivered = self.received as f64 / elapsed.as_secs_f64();
-            let sent = self.sent as f64 / elapsed.as_secs_f64();
-            if extra > 0.006 || extra > 0.004 && self.rate > 500_000. {
-                if extra > 0.025 && sent > self.rate * 0.5 {
-                    self.ceiling = (self.rate * 0.7).max(128000.);
-                }
-                self.rate = (self.rate * 0.8).min(0.85 * delivered).max(128000.);
-            } else if extra < 0.00055 && sent > self.rate * 0.1 {
-                self.rate = (self.rate * 1.18).min(125_000_000.);
-            } else if extra < 0.0023 && sent > self.rate * 0.35 {
-                let growth = (0.003 / base.as_secs_f64()).clamp(0.04, 0.2);
-                self.rate = (self.rate * (1. + growth))
-                    .min(delivered * 1.8)
-                    .clamp(self.rate, 125_000_000.);
+    pub fn track(&self, stream: &SendStream) -> Receiver<()> {
+        let (tx, rx) = bounded(1);
+        self.budget
+            .lock()
+            .unwrap()
+            .done
+            .insert(stream.id().index(), tx);
+        rx
+    }
+
+    pub async fn receipts(&self, line: &Connection, mut stream: RecvStream) -> Result<(), ()> {
+        loop {
+            let mut receipt = [0; 16];
+            stream.read_exact(&mut receipt).await.map_err(|_| ())?;
+            let read = u64::from_le_bytes(receipt[..8].try_into().unwrap());
+            let index = u64::from_le_bytes(receipt[8..].try_into().unwrap());
+            let mut budget = self.budget.lock().unwrap();
+            if read < budget.read || read > budget.sent {
+                return Err(());
             }
-            self.rate = self.rate.min(self.ceiling);
-            self.ceiling *= 1. + elapsed.as_secs_f64() / 180.;
-            self.received = 0;
-            self.sent = 0;
-            self.checked = now;
+            budget.update(read, Instant::now(), line.rtt());
+            self.ready.ring();
+            if let Some(id) = index.checked_sub(1) {
+                budget
+                    .done
+                    .remove(&id)
+                    .ok_or(())?
+                    .try_send(())
+                    .map_err(|_| ())?;
+            }
         }
-        let window = (self.rate * (base.as_secs_f64() + 0.004)) as usize + 3600;
-        self.traffic
-            .window
-            .store(window as u64 + LEAST, Ordering::Relaxed);
-        let chunk = (self.rate * 0.001) as usize;
-        chunk
-            .clamp(1160, 64 << 10)
-            .min(window.saturating_sub(self.flying))
     }
 
-    pub async fn write(
-        flow: &smol::lock::Mutex<Self>,
-        line: &Connection,
-        stream: &mut SendStream,
-        mut bytes: &[u8],
-    ) -> Option<()> {
+    fn reserve(&self, len: usize) -> Option<(Instant, usize)> {
+        let mut budget = self.budget.lock().unwrap();
+        let window = budget.window();
+        self.window
+            .store(window + SOUND_WINDOW as u64, Ordering::Relaxed);
+        let available = window.saturating_sub(budget.sent - budget.read) as usize;
+        let chunk = ((budget.rate * SLICE.as_secs_f64()) as usize).max(PACKET);
+        let n = available.min(chunk).min(len);
+        if n == 0 {
+            return None;
+        }
+        let when = budget.next.max(Instant::now());
+        budget.next = when + Duration::from_secs_f64(n as f64 / budget.rate);
+        budget.sent += n as u64;
+        if n < available {
+            self.ready.ring();
+        }
+        Some((when, n))
+    }
+
+    pub async fn write(&self, stream: &mut SendStream, mut bytes: &[u8]) -> Option<()> {
         while !bytes.is_empty() {
-            let (when, n) = {
-                let mut flow = flow.lock().await;
-                let n = flow.allowance(line).min(bytes.len());
-                let now = Instant::now();
-                if n == 0 {
-                    (now + Duration::from_micros(400), 0)
-                } else {
-                    let when = flow.next.max(now - Duration::from_micros(300));
-                    flow.next = when + Duration::from_secs_f64(n as f64 / flow.rate);
-                    flow.flying += n;
-                    flow.sent += n;
-                    (when, n)
-                }
+            let Some((when, n)) = self.reserve(bytes.len()) else {
+                self.ready.wait().await;
+                continue;
             };
             if when > Instant::now() {
                 smol::Timer::at(when).await;
             }
-            if n != 0 {
-                stream.write_all(&bytes[..n]).await.ok()?;
-                bytes = &bytes[n..];
-            }
+            stream.write_all(&bytes[..n]).await.ok()?;
+            bytes = &bytes[n..];
         }
         Some(())
     }
@@ -187,6 +295,31 @@ impl Flow {
 
 impl Drop for Flow {
     fn drop(&mut self) {
-        self.traffic.window.store(0, Ordering::Relaxed);
+        self.window.store(0, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_reader_does_not_limit_the_next_second_on_a_fast_line() {
+        let mut now = Instant::now();
+        let cable = Duration::from_millis(1);
+        let mut budget = Budget::new(now, cable);
+        let slow = Duration::from_millis(280);
+        for _ in 0..40 {
+            now += slow;
+            budget.sent += CREDIT as u64;
+            budget.update(budget.sent, now, slow);
+        }
+        for _ in 0..60 {
+            now += FRAME;
+            budget.sent += budget.window().min(160_000);
+            budget.update(budget.sent, now, cable);
+        }
+        assert!(budget.window() >= 160_000);
+        assert!(budget.rate * FRAME.as_secs_f64() >= 160_000.);
     }
 }

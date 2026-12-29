@@ -1,0 +1,29 @@
+{
+  "main": "view",
+  "nodes": {
+    "lights": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Three Lights;\nfn draw(at: vec2f) -> vec4f {\n  let p = at - size * 0.5;\n  let r = saturate(158 - length(p - vec2f(0, -124)));\n  let g = saturate(158 - length(p - vec2f(-121, 85)));\n  let b = saturate(158 - length(p - vec2f(121, 85)));\n  let rgb = vec3f(r, g, b);\n  return vec4f(rgb + 0.07 * (rgb.yzx + rgb.zxy), max(r, max(g, b)));\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "planes": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Split Color Channels;\ninput picture: texture, \"The picture to split, with red on the Image output.\";\noutput green: texture, \"Green as shades of gray.\";\noutput blue: texture, \"Blue as shades of gray.\";\noutput alpha: texture, \"Opacity from black for transparent to white for opaque.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = sampleAt(picture, at);\n  green = vec4f(c.ggg, 1);\n  blue = vec4f(c.bbb, 1);\n  alpha = vec4f(c.aaa, 1);\n  return vec4f(c.rrr, 1);\n}\n\nfn sampleAt(picture: texture_2d<f32>, at: vec2f) -> vec4f {\n  if (all(vec2f(textureDimensions(picture)) == size)) {\n    return textureLoad(picture, vec2i(at), 0);\n  }\n  return look(picture, at);\n}"
+      },
+      "inputs": {"picture": "lights.image"}
+    },
+    "view": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Four Channels;\ninput red: texture;\ninput green: texture;\ninput blue: texture;\ninput alpha: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fract(at * 2 / size) * size;\n  let right = at.x > size.x * 0.5;\n  let bottom = at.y > size.y * 0.5;\n  var c = select(look(red, p), look(green, p), right);\n  if (bottom) { c = select(look(blue, p), look(alpha, p), right); }\n  let tint = select(select(vec3f(1, 0.34, 0.22), vec3f(0.1, 0.74, 0.52), right),\n                    select(vec3f(0.3, 0.54, 0.92), vec3f(1), right), bottom);\n  let edge = min(abs(at.x - size.x * 0.5), abs(at.y - size.y * 0.5));\n  let paper = select(vec3f(0.067, 0.161, 0.282), tint, edge < 5);\n  return toLight(vec4f(mix(paper, vec3f(1), c.r), 1));\n}",
+        "size": [1020, 680],
+        "resize": true
+      },
+      "inputs": {"red": "planes.image", "green": "planes.green", "blue": "planes.blue", "alpha": "planes.alpha"}
+    }
+  }
+}

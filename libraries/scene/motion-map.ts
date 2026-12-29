@@ -1,10 +1,11 @@
 import { boolean, input, node, output, texture, optional } from "@gemma/core";
-import { canvas, plate, readout } from "@gemma/ui";
+import { canvas, plate } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { vectors } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, fromRecord, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder, width, height } from "./finder.ts";
+import { resetRow } from "./panels.ts";
 import { sceneShape } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
 import { depthMatrix, scaleAt, viewOf, type View } from "./view.ts";
@@ -70,10 +71,10 @@ export default node({
   </svg>`,
   inputs: {
     scene: input(sceneShape, null, "The scene that Render drew."),
-    reset: input(optional(boolean()), null, "Forgets what was visible before while this is on."),
+    reset: input(optional(boolean()), false, "Forgets what was visible before while this is on."),
   },
   outputs: {
-    motionMap: output(texture(), "How far and which way each pixel moved."),
+    motionMap: output(texture(), "Offset to the previous picture in pixels, with red pointing right and green down."),
     seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
   },
   execute({ scene, reset }, { scene: before }) {
@@ -96,7 +97,7 @@ export default node({
         finder(p, scene && motionMap ? viewOf(scene.camera) : null, undefined, motionMap ?? undefined);
         if (motionMap) p.show(wheel, 9, height - 39, 30, 30, { stroke: "quiet", width: 1 });
       }).ports({ input: "scene", output: "motionMap" }),
-      readout(reset).ports({ input: "reset" }),
+      resetRow(width, reset),
       canvas(width, 64, p => {
         p.rect(0, 0, width, 64, "glass");
         if (!seenBefore) return p.show(null, 0, 0, width, 64);

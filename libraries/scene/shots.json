@@ -1703,6 +1703,10 @@
     }
   },
   "pick-object": {
+    "pending": {
+      "inputs": { "object0": "box.mesh" },
+      "nodes": { "box": { "kind": "mesh" } }
+    },
     "nodes": {
       "transform-3d": {
         "kind": "transform-3d",

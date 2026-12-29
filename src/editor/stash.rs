@@ -1,4 +1,5 @@
 mod cast;
+mod example;
 pub mod nodes;
 mod store;
 mod trash;
@@ -12,6 +13,7 @@ use super::{
     *,
 };
 pub use cast::{Cast, Cue};
+pub(super) use example::Examples;
 use gemma::{Channel, Config, Graph, Node, Sheet};
 use nodes::{Own, Twins};
 use serde_json::json;
@@ -23,8 +25,9 @@ pub use store::{
 };
 pub use trash::{Manifest, Note, Trashed, discard};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Saved {
+    example: Option<example::Files>,
     pub path: PathBuf,
     pub name: String,
     pub node: Option<String>,
@@ -194,6 +197,7 @@ impl Saved {
         let stem = Some(kind.stem.clone());
         let name = kind.metadata.name.clone();
         Self {
+            example: None,
             path: PathBuf::from("standing").join(json!([stem, config]).to_string()),
             name: name.clone(),
             node: Some(name),
@@ -410,7 +414,14 @@ impl Fit {
             catalog.ensure(doc, &node.kind)?;
         }
         clip.layout.complete(&clip.graph);
-        store::bring_files(&self.saved.path, &mut clip, doc, catalog, copies)?;
+        let assets = if let Some(files) = &self.saved.example {
+            files
+                .copy(&mut clip.graph, &catalog.sources.project.root)
+                .map_err(|e| e.to_string())?
+        } else {
+            store::bring_files(&self.saved.path, &mut clip, doc, catalog, copies)?;
+            None
+        };
         let mut nodes = clip.graph.nodes.iter();
         let kind = nodes.find(|node| node.id == main);
         let kind = kind.map(|node| node.kind.clone());
@@ -454,6 +465,9 @@ impl Fit {
         } else {
             doc.bring(clip.graph, canvas.as_deref())?
         };
+        if let Some(folder) = assets {
+            let _ = folder.keep();
+        }
         doc.copy_brought(&clip.brought, &ids);
         clip.layout.rename(&ids);
         self.saved.remember(

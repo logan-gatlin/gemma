@@ -1,3 +1,4 @@
+use super::super::palette::PACKAGES;
 use super::search::{Rank, Ranked, Search, Told, words};
 use crate::editor::{
     catalog::{Library, NodeKind},
@@ -10,18 +11,6 @@ use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
 };
-
-const ORDER: [&str; 9] = [
-    "@gemma/basics",
-    "@gemma/data",
-    "@gemma/math",
-    "@gemma/signals",
-    "@gemma/motion",
-    "@gemma/devices",
-    "@gemma/graphics",
-    "@gemma/scene",
-    "@gemma/sound",
-];
 
 pub const LOST: &str = "?";
 pub const LIKELY: &str = "!";
@@ -100,8 +89,8 @@ impl Sign {
     }
 
     fn place(&self) -> (usize, String, String) {
-        let mut order = [LIKELY].iter().chain(&ORDER);
-        let place = order.position(|package| *package == self.package);
+        let mut order = std::iter::once(LIKELY).chain(PACKAGES.map(|(package, _)| package));
+        let place = order.position(|package| package == self.package);
         let after = match &*self.package {
             SHELF => 1,
             "" => 2,
@@ -109,7 +98,7 @@ impl Sign {
             _ => 0,
         };
         (
-            place.unwrap_or(ORDER.len() + 1 + after),
+            place.unwrap_or(PACKAGES.len() + 1 + after),
             self.name.to_lowercase(),
             self.package.clone(),
         )
@@ -127,7 +116,7 @@ impl Item {
         }
     }
 
-    pub fn key(kind: &str, saved: &Saved) -> String {
+    fn key(kind: &str, saved: &Saved) -> String {
         format!("{kind}\n{}", saved.path.display())
     }
 

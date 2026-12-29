@@ -142,13 +142,19 @@ impl Node {
 }
 
 impl Graph {
-    pub fn channels<'a>(&'a self, specs: &'a Interfaces) -> impl Iterator<Item = Channel> {
+    fn fresh_channels<'a>(&'a self, specs: &'a Interfaces) -> impl Iterator<Item = Channel> {
         let sent = specs.values().flat_map(|spec| spec.tuned());
         let sent = sent.filter_map(|(_, send, name)| send.then_some(name));
         let sent: IndexSet<_> = sent.collect();
         let fresh = sent.into_iter().filter(|name| self.stored(name).is_none());
-        let fresh = fresh.map(|name| Channel::called(&name));
-        self.channels.iter().cloned().chain(fresh)
+        fresh.map(|name| Channel::called(&name))
+    }
+
+    pub fn channels<'a>(&'a self, specs: &'a Interfaces) -> impl Iterator<Item = Channel> {
+        self.channels
+            .iter()
+            .cloned()
+            .chain(self.fresh_channels(specs))
     }
 
     pub fn stored(&self, name: &str) -> Option<&Channel> {
@@ -161,8 +167,11 @@ impl Graph {
     }
 
     pub fn enroll(&mut self, specs: &Interfaces) {
-        self.channels = self.channels(specs).collect();
-        self.channels.sort_by(|a, b| a.name.cmp(&b.name));
+        let fresh: Vec<_> = self.fresh_channels(specs).collect();
+        if !fresh.is_empty() || !self.channels.is_sorted_by(|a, b| a.name <= b.name) {
+            self.channels.extend(fresh);
+            self.channels.sort_by(|a, b| a.name.cmp(&b.name));
+        }
     }
 
     pub(super) fn air(&self, node: &Node) -> Option<Air> {

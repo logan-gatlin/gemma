@@ -14,6 +14,18 @@ async fn node(kind: &str) -> impl FnMut(Value, Value) -> Values {
 }
 
 #[tokio::test]
+async fn a_number_series_hits_the_middle_and_keeps_whole_steps() {
+    let mut series = node("number-series").await;
+    let small = series(json!({}), json!({"from":0.1,"to":3.9,"count":7}));
+    assert_eq!(small["numbers"][3], 2);
+    let wide = series(
+        json!({}),
+        json!({"from":0,"to":18032430941577_i64,"count":1000}),
+    );
+    assert_eq!(wide["numbers"][501], 9043291192923_i64);
+}
+
+#[tokio::test]
 async fn item_counts_from_zero_and_gives_nothing_beyond_the_ends() {
     let mut item = node("item").await;
     for (index, expected) in [
@@ -56,6 +68,18 @@ async fn total_skips_empty_places_and_takes_vectors_apart() {
     let sum = total(json!({"way":"Sum"}), json!({"list":[3,null,1,5]}));
     assert_eq!(sum["value"], 9);
     assert_eq!(sum["soFar"], json!([3, null, 4, 9]));
+    let sum = total(json!({}), json!({"list":[1e16,1,-1e16]}));
+    assert_eq!(sum["value"], 1);
+    for way in ["Sum", "Mean"] {
+        let result = total(
+            json!({"way":way}),
+            json!({"list":[1e40,1e16,1,-1e16,-1,-1e40]}),
+        );
+        assert_eq!(result["value"], 0);
+        assert_eq!(result["soFar"][5], 0);
+    }
+    let mean = total(json!({"way":"Mean"}), json!({"list":[1e308,1e308]}));
+    assert_eq!(mean["value"], json!(1e308));
     let mut engine = Engine::new().unwrap();
     let source =
         "import total from 'NODE'; export default { ...total, inputs: { list: array(vector(2)) } }";

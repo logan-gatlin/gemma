@@ -1,0 +1,14 @@
+{
+  "main": "shader",
+  "description": "Fit two whole pictures side by side without stretching. Spare space stays transparent",
+  "tags": ["layout", "split screen", "two pictures", "pair", "collage", "diptych", "tile", "compare", "fit", "horizontal", "left and right", "beside"],
+  "nodes": {
+    "shader": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Side by Side;\ninput left: texture, \"The picture on the left.\";\ninput right: texture, \"The picture on the right.\";\n\nfn fit(picture: texture_2d<f32>, at: vec2f, room: vec2f) -> vec4f {\n  let sourceSize = vec2f(textureDimensions(picture));\n  if (all(room == sourceSize)) { return textureLoad(picture, vec2i(at), 0); }\n  let scale = room / sourceSize;\n  let uv = (at - room * 0.5) / (sourceSize * min(scale.x, scale.y)) + 0.5;\n  if (any(uv < vec2f(0)) || any(uv >= vec2f(1))) { return vec4f(0); }\n  return textureSampleLevel(picture, smoothly, uv, 0);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let cut = ceil(size.x * 0.5);\n  if (at.x < cut) { return fit(left, at, vec2f(cut, size.y)); }\n  let offset = vec2f(cut, 0);\n  return fit(right, at - offset, size - offset);\n}",
+        "resize": true
+      }
+    }
+  }
+}

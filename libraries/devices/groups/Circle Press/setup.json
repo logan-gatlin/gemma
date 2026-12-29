@@ -25,17 +25,12 @@
               "name": "Dot Product",
               "at": [880, 0],
               "inputs": { "A": "press-inner-apart.result", "B": "press-inner-apart.result" },
-              "outputs": { "Product": "press-inner-inner-sum.result" },
-              "ends": [[-480, 220], [3080, 120]],
+              "outputs": { "Product": "press-inner-inner-sum.value" },
+              "ends": [[-480, 220], [1320, 120]],
               "nodes": {
                 "press-inner-inner-second": { "kind": "@gemma/math#math", "at": [0, 480], "settings": {"op": "Multiply", "b": 1}, "inputs": {"a": "in.B"} },
                 "press-inner-inner-product": { "kind": "@gemma/math#math", "at": [440, 0], "settings": {"op": "Multiply"}, "inputs": {"a": "in.A", "b": "press-inner-inner-second.result"} },
-                "press-inner-inner-signs": { "kind": "@gemma/math#compare", "at": [880, 480], "inputs": {"a": "press-inner-inner-product.result"} },
-                "press-inner-inner-others": { "kind": "@gemma/basics#total", "at": [1320, 480], "settings": {"way": "Count"}, "inputs": {"list": "press-inner-inner-signs.result"} },
-                "press-inner-inner-first": { "kind": "@gemma/basics#item", "at": [880, 0], "inputs": {"list": "press-inner-inner-product.result"} },
-                "press-inner-inner-rest": { "kind": "@gemma/basics#item", "at": [1760, 480], "inputs": {"list": "press-inner-inner-product.result", "index": "press-inner-inner-others.soFar"} },
-                "press-inner-inner-total": { "kind": "@gemma/basics#total", "at": [2200, 480], "settings": {"way": "Sum"}, "inputs": {"list": "press-inner-inner-rest.item"} },
-                "press-inner-inner-sum": { "kind": "@gemma/math#math", "at": [2640, 0], "settings": {"op": "Add"}, "inputs": {"a": "press-inner-inner-first.item", "b": "press-inner-inner-total.value"} }
+                "press-inner-inner-sum": { "kind": "@gemma/basics#total", "at": [880, 0], "settings": { "axis": "Vector" }, "inputs": { "list": "press-inner-inner-product.result" } }
               }
             },
             "press-inner-root": { "kind": "@gemma/math#math", "at": [1320, 0], "settings": {"op": "Root"}, "inputs": {"a": "press-inner-square.Product"} }

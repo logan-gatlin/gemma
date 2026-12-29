@@ -40,7 +40,6 @@ pub(super) const CANVAS_CONTEXT: &str = "GemmaCanvas";
 const HOVER: Duration = Duration::from_millis(70);
 const RESTED: Duration = Duration::from_millis(900);
 const AT_ONCE: usize = 4;
-const FAR: f32 = 5.;
 const STANDS: usize = 160;
 const OPEN: Duration = Duration::from_millis(320);
 const PARKED: usize = 4;
@@ -82,6 +81,7 @@ impl Pages {
 enum On {
     Wall,
     Hero,
+    Example,
     Card,
     Sheet,
     Entry,
@@ -95,7 +95,9 @@ struct Press {
     key: String,
     from: Bounds<Pixels>,
     at: Pos,
-    opens: bool,
+    click: bool,
+    example: Option<Arc<Saved>>,
+    drag: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -506,6 +508,13 @@ impl Showroom {
         }
         self.over = spot.map(|spot| (spot, now));
         true
+    }
+
+    fn on_plus(&self, key: &str, at: Pos) -> bool {
+        self.drawn
+            .borrow()
+            .get(&(On::Example, key.into()))
+            .is_some_and(|bounds| bounds.contains(&at))
     }
 
     fn bounds_of(&self, key: &str) -> Option<Bounds<Pixels>> {
@@ -1102,12 +1111,10 @@ impl Editor {
             return;
         }
         room.unread = false;
-        let saved = self.all_saved().iter().map(|saved| saved.path.clone());
-        let saved = saved.collect();
-        let packages = self.worker.snapshot.project.packages.iter();
-        let packages = packages.map(|(name, package)| (name.clone(), package.dir.clone()));
-        let packages = packages.collect();
-        let found = cx.background_spawn(async move { Demos::read(packages, saved) });
+        let saved = self.all_saved().to_vec();
+        let project = self.worker.snapshot.project.clone();
+        let library = self.worker.library.clone();
+        let found = cx.background_spawn(async move { Demos::read(&project, &library, &saved) });
         self.showroom.reading = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
@@ -1277,6 +1284,16 @@ impl Editor {
         let layers: Vec<_> = layers.collect();
         let still = self.still(&demo, size);
         whole.children(still.as_ref().map(filled)).children(layers)
+    }
+
+    fn example_of(&self, item: &Item) -> Option<&Arc<Saved>> {
+        if !matches!(self.picker, Some(Picker::Add { .. }))
+            || self.laid.is_some()
+            || self.placement_issue(item).is_some()
+        {
+            return None;
+        }
+        self.demo_of(item)?.example.as_ref()
     }
 
     fn demo_of(&self, item: &Item) -> Option<&Demo> {
@@ -1515,7 +1532,7 @@ impl Editor {
             }
             "enter" | "return" => {
                 if let Some(item) = item {
-                    self.place(&item.key, None, window, cx);
+                    self.place_node(&item.key, window, cx);
                 }
             }
             "e" if cmd => {
@@ -1562,25 +1579,22 @@ impl Editor {
         Some((thing, at))
     }
 
-    pub(super) fn place_thing(
-        &mut self,
-        thing: &Thing,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = match thing {
-            Thing::Node(kind) => kind.clone(),
-            Thing::Saved(saved) => {
-                if let Some(trouble) = self.kinds().trouble(saved) {
-                    return self.refuse(trouble);
-                }
-                let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
-                let kind = kind.map(|kind| self.kinds().tile(kind).to_owned());
-                Item::key(kind.as_deref().unwrap_or_default(), saved)
-            }
-            Thing::Project(_) => return,
-        };
-        self.place(&key, None, window, cx);
+    fn placement_issue(&self, item: &Item) -> Option<&'static str> {
+        if item
+            .ware
+            .as_ref()
+            .is_some_and(|ware| ware.trouble.is_some())
+        {
+            Some("It cannot be placed here.")
+        } else if self.is_itself(item) && self.showroom.rack.state(item).is_none() {
+            Some("Choose what replaces it.")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn place_node(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.place(key, None, window, cx);
     }
 
     fn place(
@@ -1593,17 +1607,17 @@ impl Editor {
         let Some(item) = self.item(key) else {
             return;
         };
-        let kind = item.kind.as_str();
-        let usable = match &item.ware {
-            Some(ware) => ware.trouble.is_none(),
-            None => true,
-        };
-        let swaps = matches!(self.picker, Some(Picker::Swap(_)));
-        let same = swaps && self.is_itself(&item);
-        let saved = self.showroom.rack.state(&item).cloned();
-        if !usable || same && saved.is_none() {
+        if self.placement_issue(&item).is_some() {
             return;
         }
+        let example = press.as_ref().and_then(|press| press.example.clone());
+        let kind = if example.is_some() {
+            ""
+        } else {
+            item.kind.as_str()
+        };
+        let saved = example.or_else(|| self.showroom.rack.state(&item).cloned());
+        let same = self.is_itself(&item);
         self.focus.focus(window, cx);
         if let Some(saved) = &saved {
             self.ask_cast(saved, cx);
@@ -1615,7 +1629,7 @@ impl Editor {
             Some(Picker::Add { aim }) => {
                 let aim = self.aim_new(kind, saved.as_deref(), aim, view);
                 let initial = self.block_position(saved.as_deref(), kind, aim, view);
-                if let Some(press) = press {
+                if let Some(press) = press.filter(|press| press.drag) {
                     self.drag = Some(Drag::Create {
                         kind: kind.into(),
                         saved: saved.clone(),
@@ -1941,14 +1955,14 @@ impl Editor {
         if e.pressed_button != Some(MouseButton::Left) {
             self.showroom.press = None;
         }
-        if let Some(press) = &self.showroom.press {
-            let away = e.position - press.at;
-            if away.x.abs().max(away.y.abs()) > px(FAR) {
-                let press = self.showroom.press.take().expect("a press");
-                let key = press.key.clone();
-                self.place(&key, Some(press), window, cx);
-                return;
-            }
+        if let Some(press) = &self.showroom.press
+            && placement::dragged(e.position - press.at)
+        {
+            let mut press = self.showroom.press.take().expect("a press");
+            press.drag = true;
+            let key = press.key.clone();
+            self.place(&key, Some(press), window, cx);
+            return;
         }
         if self.showroom.point(e.position, Instant::now()) {
             self.redraw(cx);
@@ -1958,14 +1972,13 @@ impl Editor {
     fn press_again(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let clicked = self.showroom.clicked.take();
         let clicked = clicked.filter(|(_, at)| {
-            let away = e.position - *at;
             e.click_count == 2
                 && e.button == MouseButton::Left
-                && away.x.abs().max(away.y.abs()) <= px(FAR)
+                && !placement::dragged(e.position - *at)
         });
         if let Some((key, _)) = clicked {
             cx.stop_propagation();
-            self.place(&key, None, window, cx);
+            self.place_node(&key, window, cx);
         }
     }
 
@@ -1987,20 +2000,38 @@ impl Editor {
             .borrow()
             .get(&(on, key.clone()))
             .copied();
+        let example = if on == On::Hero {
+            self.item(&key)
+                .and_then(|item| self.example_of(&item).cloned())
+        } else {
+            None
+        };
+        let click = matches!(on, On::Wall | On::Sheet)
+            || example.is_some() && self.showroom.on_plus(&key, e.position);
         self.showroom.press = from.map(|from| Press {
             key,
             from,
             at: e.position,
-            opens: matches!(on, On::Wall | On::Sheet),
+            click,
+            example,
+            drag: false,
         });
         self.redraw(cx);
     }
 
-    fn let_go_in_library(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let room = &mut self.showroom;
-        if let Some(press) = room.press.take().filter(|press| press.opens) {
-            room.clicked = Some((press.key.clone(), press.at));
-            room.tell(press.key);
+    fn let_go_in_library(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(press) = self.showroom.press.take().filter(|press| press.click) {
+            if press.example.is_some() {
+                let here = self.showroom.under(e.position, Instant::now());
+                if here == Some((On::Hero, press.key.clone()))
+                    && self.showroom.on_plus(&press.key, e.position)
+                {
+                    self.place(&press.key.clone(), Some(press), window, cx);
+                }
+            } else {
+                self.showroom.clicked = Some((press.key.clone(), press.at));
+                self.showroom.tell(press.key);
+            }
         }
         self.redraw(cx);
     }
@@ -2014,7 +2045,11 @@ impl Editor {
         let over = self.showroom.over.as_ref();
         let item = over.and_then(|((_, key), _)| self.item(key));
         let whose = match item {
-            Some(item) => Whose::Thing(Self::thing(&item)),
+            Some(item) => {
+                let thing = Self::thing(&item);
+                let key = self.placement_issue(&item).is_none().then_some(item.key);
+                Whose::Thing(thing, key)
+            }
             None => match self.showroom.sign_under(e.position, now) {
                 Some(package) => Whose::Package(String::new(), package),
                 None => Whose::Library,
@@ -2027,6 +2062,8 @@ impl Editor {
         cx.stop_propagation();
         self.pointer = e.position;
         let room = &mut self.showroom;
+        room.press = None;
+        room.clicked = None;
         let x = f32::from(e.position.x);
         if room.speaks() {
             let most = f32::from(room.leaf.max_offset().y);

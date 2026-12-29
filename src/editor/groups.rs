@@ -7,7 +7,7 @@ use super::{
     workspace::Viewport,
     *,
 };
-use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes};
+use gemma::{Endpoint, Graph, NodeGroup, Place, Routes};
 
 const SMALLEST: f32 = 0.001;
 const FARTHEST: f32 = 2.;
@@ -424,20 +424,37 @@ impl Table<'_> {
     }
 }
 
+fn fed<'a>(snapshot: &'a Snapshot, group: &NodeGroup, port: &str, ends: &mut Vec<&'a Endpoint>) {
+    let inlet = group.inlet();
+    let inside = &snapshot.insides[&group.id];
+    for &i in &inside.wires {
+        let wire = &snapshot.graph.connections[i];
+        if wire.from.node != inlet || wire.from.port != port {
+            continue;
+        }
+        if snapshot.node(&wire.to.node).is_some() {
+            ends.push(&wire.to);
+        } else if let Some(inner) = snapshot.graph.group(&wire.to.node) {
+            fed(snapshot, inner, &wire.to.port, ends);
+        }
+    }
+}
+
 pub(super) fn doors<'a>(
-    graph: &Graph,
-    specs: &Interfaces,
+    snapshot: &Snapshot,
     displays: &'a BTreeMap<String, Arc<Display>>,
     group: &'a NodeGroup,
 ) -> Vec<Door<'a>> {
     let holds = |end: &Endpoint| {
-        let spec = specs.get(&end.node);
+        let spec = snapshot.interfaces.get(&end.node);
         spec.is_some_and(|spec| spec.config.contains_key(&end.port))
     };
+    let mut ends = Vec::new();
     let doors = group.inputs.iter().filter_map(|input| {
-        let fed = graph.fed(group, input);
-        let needy = fed.iter().find(|end| !holds(end));
-        let end = (*needy.or(fed.first())?).clone();
+        ends.clear();
+        fed(snapshot, group, input, &mut ends);
+        let needy = ends.iter().find(|end| !holds(end));
+        let end = (*needy.or(ends.first())?).clone();
         let surface = displays.get(&end.node)?.line(&end.port)?;
         Some(Door {
             input,
@@ -565,12 +582,11 @@ impl Editor {
 
     pub(super) fn regrouped(&self, changed: &HashSet<String>) -> Vec<String> {
         let (snapshot, displays) = (&self.worker.snapshot, &self.worker.previews.displays);
-        let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
-        let groups = graph.groups.iter().filter(|group| {
+        let groups = snapshot.graph.groups.iter().filter(|group| {
             let Some(card) = self.layouts.get(&group.id) else {
                 return false;
             };
-            let doors = doors(graph, specs, displays, group);
+            let doors = doors(snapshot, displays, group);
             let ends = doors.iter().map(|door| &door.end);
             !ends.eq(&card.doors)
                 || doors.iter().any(|door| changed.contains(&door.end.node))
@@ -1238,7 +1254,7 @@ mod tests {
             connections: wires
                 .map(|[from, to]| Connection::new(end(from), end(to)))
                 .collect(),
-            groups: vec![group("h", &["c"]), group("g", &["b", "h"])],
+            groups: vec![group("h", &["c"]), group("g", &["b", "h"])].into(),
             ..Graph::default()
         };
         let routes = graph.routes().unwrap();
@@ -1265,9 +1281,16 @@ mod tests {
                 }
                 (id.to_owned(), Arc::new(spec))
             });
-            let group = graph.group("g").unwrap();
+            let snapshot = Snapshot::of(
+                graph.clone(),
+                specs.into(),
+                Default::default(),
+                Default::default(),
+            )
+            .unwrap();
+            let group = snapshot.graph.group("g").unwrap();
             let displays = displays.clone().into();
-            let doors = doors(&graph, &specs.into(), &displays, group);
+            let doors = doors(&snapshot, &displays, group);
             let ends: Vec<_> = doors.iter().map(|door| &*door.end.node).collect();
             assert_eq!(ends, [shown]);
         }
@@ -1427,7 +1450,7 @@ mod tests {
             for card in [&id, &group.inlet(), &group.outlet()] {
                 let (spec, width) = (&specs[card], &|_: &str, _| px(60.));
                 let layout = if *card == id {
-                    CardLayout::group(spec, "", vec![], width)
+                    CardLayout::group(spec, vec![], width)
                 } else {
                     CardLayout::terminals(spec, "", None, None, width)
                 };

@@ -1,0 +1,39 @@
+{
+  "source": "dd30461c22d253209d6844a94e4fb60b",
+  "main": "motion",
+  "description": "True when a patch of the camera picture changes in a tenth of a second. Sudden changes of light also count",
+  "tags": ["motion detection", "detect movement", "motion", "moving", "camera", "webcam", "sensor", "motion switch", "trigger", "frame difference", "change", "video", "boolean"],
+  "nodes": {
+    "motion": {
+      "name": "Motion Detected",
+      "at": [0, 0],
+      "inputs": {"Picture": null},
+      "outputs": {"Moving": "moving.result"},
+      "ends": [[-450, 130], [2650, 130]],
+      "nodes": {
+        "sample": {
+          "kind": "shader",
+          "at": [0, 0],
+          "settings": {
+            "source": "name Camera Sample;\ninput picture: texture, \"The live picture.\";\n\nfn draw(at: vec2f) -> vec4f {\n  var sum = vec4f(0);\n  for (var y = -1; y <= 1; y++) {\n    for (var x = -1; x <= 1; x++) {\n      sum += look(picture, at + 0.75 * vec2f(f32(x), f32(y)));\n    }\n  }\n  return sum / 9;\n}",
+            "size": [256, 144],
+            "resize": true
+          },
+          "inputs": {"picture": "in.Picture"}
+        },
+        "earlier": {"kind": "@gemma/signals#delay", "at": [460, 420], "settings": {"delay": 0.1}, "inputs": {"value": "sample.image"}},
+        "change": {
+          "kind": "shader",
+          "at": [850, 0],
+          "settings": {
+            "source": "name Changed Areas;\ninput current: texture, \"The latest sample.\";\ninput previous: texture, \"The earlier sample.\";\n\nfn draw(at: vec2f) -> vec4f {\n  if (any(textureDimensions(previous) != textureDimensions(current))) {\n    return vec4f(0);\n  }\n  let a = toScreen(look(current, at));\n  let b = toScreen(look(previous, at));\n  if (a.a == 0 || b.a == 0) { return vec4f(0); }\n  let delta = abs(a.rgb * a.a - b.rgb * b.a);\n  let changed = max(delta.r, max(delta.g, delta.b)) > 0.14;\n  return vec4f(vec3f(f32(changed)), 1);\n}"
+          },
+          "inputs": {"current": "sample.image", "previous": "earlier.value"}
+        },
+        "areas": {"kind": "find-blobs", "at": [1320, 0], "settings": {"smallest": 16}, "inputs": {"image": "change.image"}},
+        "count": {"kind": "@gemma/basics#total", "at": [1780, 0], "settings": {"way": "Count"}, "inputs": {"list": "areas.blobs"}},
+        "moving": {"kind": "@gemma/math#compare", "at": [2200, 0], "inputs": {"a": "count.value"}}
+      }
+    }
+  }
+}

@@ -1,12 +1,7 @@
 import { boolean, input, node, number, output, optional, delta } from "@gemma/core";
+import { roundoff } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { dashboard } from "./dashboard.ts";
-
-function add(sum: number, rest: number, more: number) {
-  const next = sum + more;
-  if (!Number.isFinite(next)) return { sum, rest };
-  return { sum: next, rest: rest + (Math.abs(sum) >= Math.abs(more) ? sum - next + more : more - next + sum) };
-}
 
 export default node({
   name: "Accumulate", accent: "#7bbcff",
@@ -18,13 +13,16 @@ export default node({
   </svg>`,
   inputs: {
     rate: input(number({ unit: "/s" }), 1, "How much is added in a second."),
-    reset: input(optional(boolean()), null, "Goes back to 0 and stays there while this is on."),
+    reset: input(optional(boolean()), false, "Goes back to 0 and stays there while this is on."),
   },
   outputs: { total: output(number(), "Everything added so far.") },
   execute({ reset }, { sum = 0, rest = 0, rate: before, reset: held }) {
     if (reset) return { sum: 0, rest: 0, total: 0 };
-    const more = held ? 0 : (before ?? 0) * delta(), next = more ? add(sum, rest, more) : { sum, rest };
-    return { ...next, total: next.sum + next.rest };
+    const more = held ? 0 : (before ?? 0) * delta(), next = sum + more;
+    rest += roundoff(sum, more, next);
+    const total = next + rest;
+    if (!Number.isFinite(total)) throw "The total is too large. Lower Rate or reset the total.";
+    return { sum: next, rest, total };
   },
   display: ({ rate, reset }, { total = null }) => plate(field("rate"), dashboard(rate, total, reset)),
 });

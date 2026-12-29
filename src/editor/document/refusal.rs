@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gemma::{Endpoint, Error, Graph, GraphError, Node, NodeGroup, Place, Routes, words};
+use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place, Routes, words};
 
 use super::Document;
 
@@ -60,10 +60,10 @@ fn doorway(graph: &Graph, from: &Endpoint, to: &Endpoint) -> Option<Endpoint> {
 impl Document {
     pub(in crate::editor) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
-            Some(Place::Node(Node {
-                name: Some(name), ..
-            })) => name.clone(),
             Some(Place::Node(node)) => {
+                if let Some(name) = &node.name {
+                    return name.clone();
+                }
                 let name = self.live.name(&node.kind).unwrap_or(&node.kind);
                 let spec = self.live.interfaces().get(id);
                 spec.map_or(name, |spec| spec.title(name)).into()

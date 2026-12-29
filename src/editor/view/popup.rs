@@ -132,14 +132,8 @@ impl Editor {
             self.focus_channels(window, cx);
         } else if self.authoring.editing() {
             self.authoring.refocus();
-        } else if self.file_bar.read(cx).choosing() {
-            self.focus_browser(window, cx);
-        } else if self.file_bar.read(cx).browsing() {
-            self.focus_gallery(window, cx);
-        } else if self.picker.is_some() {
-            self.focus_search(window, cx);
         } else {
-            self.focus.focus(window, cx);
+            self.focus_view(window, cx);
         }
         cx.notify();
     }
