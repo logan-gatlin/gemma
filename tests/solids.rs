@@ -966,7 +966,7 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
                 "The surface is too large",
             ),
         ],
-        &[json!({"view":[0, 91]})],
+        &[],
     );
 }
 

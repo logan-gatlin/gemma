@@ -15,19 +15,18 @@ export function node<
   return definition;
 }
 
-type Saying<T> = Pick<Setting<T>, "label" | "check">;
 type Described<P, V> = P & { readonly value: V; readonly words: string };
 type Default<T> = T extends Vector4 ? keyof Color[3] extends keyof T[3] ? T | Vector3 : T
   : T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Default<Item> | null)[] : T
   : T extends Table<unknown> ? { [K in keyof T]: Default<T[K]> } : T;
-export function input<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>> & E): Described<Input<T, V>, V> {
-  return { input: type, value, words, label: options?.label, check: options?.check };
+export function input<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: { readonly label?: string } & E): Described<Input<T, V>, V> {
+  return { input: type, value, words, label: options?.label };
 }
 export function output<T, E extends object = {}>(type: Kind<T, false> | undefined, words = "", options?: { readonly label?: string } & E): Output<T> & { readonly words: string } {
   return { output: type, words, label: options?.label };
 }
-export function setting<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>> & E): Described<Setting<T, V>, V> {
-  return { setting: type, value, words, label: options?.label, check: options?.check };
+export function setting<T, const V extends NoInfer<Default<T>> | null = null, E extends object = {}>(type: Kind<T>, value = null as V, words = "", options?: { readonly label?: string } & E): Described<Setting<T, V>, V> {
+  return { setting: type, value, words, label: options?.label };
 }
 
 const kindOf = <T>(shape: Shape) => shape as Kind<T>;

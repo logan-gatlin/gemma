@@ -8,6 +8,12 @@ pub type Interfaces = std::collections::BTreeMap<String, std::sync::Arc<Interfac
 pub type Ports = IndexMap<String, Shape>;
 pub type Config = Values;
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CodeError {
+    pub message: String,
+    pub place: Option<(usize, usize)>,
+}
+
 pub type Length = Option<u32>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -393,8 +399,6 @@ pub struct Could {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Refused {
     pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub place: Option<(usize, usize)>,
     pub value: Value,
 }
 

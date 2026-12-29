@@ -21,8 +21,8 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     let parse = r#"export default { inputs: { text: string() }, outputs: { value: any() },
         execute: ({ text }) => ({ value: JSON.parse(text) }) };"#;
     let half = r#"export default {
-        settings: { on: setting(boolean(), true, "", { check(on) { if (!on) JSON.parse("😀"); } }) }, outputs: { half: string(), text: string() },
-        execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
+        settings: { on: setting(boolean(), true) }, outputs: { half: string(), text: string() },
+        execute: ({ on }) => on ? ({ half: "😀"[0], text: "C:\\ud83d" }) : JSON.parse("😀"),
         display: (_, {half,text}) => gp.text(half).child(gp.text(text)),
     };"#;
     let nodes = json!({
@@ -46,7 +46,9 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     );
     graph.nodes[2].config.insert("on".into(), json!(false));
     live.update(&graph).unwrap();
-    let error = &live.interfaces()["h"].refused["on"].message;
+    live.advance_to(ms(6), 100).unwrap();
+    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+    let error = &frame.errors["h"];
     assert!(error.contains('\u{fffd}'), "{error}");
     let progress = live.advance_to(ms(6), 100).unwrap();
     assert_eq!(progress.tick, live.advance_to(ms(6), 100).unwrap().tick);

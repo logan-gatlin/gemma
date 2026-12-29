@@ -337,9 +337,8 @@ async fn sizes_that_run_out_of_range_stay_usable() {
             }
         }
     }
-    for bad in [json!({"shape": "Cone"}), json!({"view": [0, 91]})] {
-        assert_ne!(refused(&mut engine, "mesh", &bad), "", "{bad}");
-    }
+    let bad = json!({"shape": "Cone"});
+    assert_ne!(refused(&mut engine, "mesh", &bad), "", "{bad}");
     let result = |engine: &mut Engine, settings: Value, inputs: Value| {
         engine.execute("mesh", &config(settings), &config(inputs))
     };

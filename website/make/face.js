@@ -40,15 +40,10 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [], shader }) {
+async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [] }) {
   const desk = new Desk(call, { source, nodes, cables, files, groups });
   try {
     if (!await desk.open()) return { faults: desk.faults };
-    if (shader) {
-      const verdict = await calls.check(desk.stage, nodes[0].id, "source", nodes[0].config.source, PATIENCE);
-      if (verdict === "late") return { problem: `The shader is not checked after ${PATIENCE / 60_000} minutes` };
-      if (verdict?.message) return { problem: verdict.message };
-    }
     return await render(desk, nodes, cables, groups, positions, time);
   } finally { await desk.close(); }
 }

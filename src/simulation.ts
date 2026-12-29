@@ -452,7 +452,7 @@ export default (api: Surroundings) => {
         steps++;
         if (committed?.(state.samples, clocks.position(state.clock)) || !this.compiled && document !== api.live()) break;
       }
-      const owed = exact && !steps && target === state.clock.tick && wanted.some(({ id }) => state.samples.get(id)?.late);
+      const owed = (exact || !requested && !mode) && !steps && target === state.clock.tick && wanted.some(({ id }) => state.samples.get(id)?.late);
       if (owed) {
         const due = wanted.filter(step => state.samples.get(step.id)?.late || !keeps(step) && !beside(step, this.compiled));
         yield* runTick(due, state, base.samples, strict, hold, exact, this.compiled ? undefined : this.plan);

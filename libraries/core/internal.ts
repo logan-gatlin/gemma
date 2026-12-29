@@ -537,6 +537,7 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
 }
 
 interface Inner<Given, Out> {
+  compileWGSL?(text: string): "pending" | null | { readonly message: string; readonly place?: Vector2 };
   readonly plays?: boolean | readonly string[];
   readonly saves?: boolean;
   readonly ahead?: string;

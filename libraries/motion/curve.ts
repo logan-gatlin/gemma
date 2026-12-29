@@ -4,6 +4,11 @@ import { canvas, field, plate, row } from "@gemma/ui";
 import { board, height, keypad, speedometer, width } from "./curve-board.ts";
 import * as curve from "./keys.ts";
 
+function problem(keys: readonly { readonly at: number }[]) {
+  if (keys.length < 2) return "A curve needs two keys";
+  if (keys.some(({ at }, i) => i && at <= keys[i - 1].at)) return "Each key needs a later time than the one before it";
+}
+
 export default node({
   whole: "each",
   name: "Curve", accent: "#ffb45c",
@@ -15,10 +20,7 @@ export default node({
     <path d="M2.7 11.7h3.4v3.4H2.7ZM11.9 2.9h3.4v3.4h-3.4Z" fill="currentColor" stroke="none"/>
   </svg>`,
   settings: {
-    keys: setting(curve.kind, [{ at: 0, value: 0, shape: "Bezier" }, { at: 1, value: 1, shape: "Bezier" }], "", { check(keys) {
-      const reason = curve.flaw(keys);
-      if (reason) throw reason;
-    } }),
+    keys: setting(curve.kind, [{ at: 0, value: 0, shape: "Bezier" }, { at: 1, value: 1, shape: "Bezier" }]),
     speed: setting(boolean(), false),
     selected: setting(number({ min: 0, step: 1 }), 1),
   },
@@ -28,9 +30,12 @@ export default node({
   },
   outputs: { value: output(number(), "How high the curve is there.") },
   execute({ progress, keys }) {
+    const fault = problem(dense(keys));
+    if (fault) throw fault;
     return { value: progress === null ? null : curve.sample(dense(keys), progress) };
   },
   display({ keys: points, selected: wanted, progress, frames: length, speed }, { value }) {
+    if (problem(dense(points))) return plate(field("progress").ports({ output: "value" }));
     const frames = Math.round(length ?? 0);
     const keys = dense(points), selected = Math.min(Math.floor(wanted), keys.length - 1), shown = { keys, frames, selected, stretch: Math.min(selected, keys.length - 2), progress, value }, [min, max] = curve.span(keys, selected);
     return plate(

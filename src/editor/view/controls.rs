@@ -4,7 +4,7 @@ use super::writing::Writing;
 use super::*;
 use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Laid, Move, Sweep, Target};
 use crate::editor::digits::Digits;
-use crate::editor::display::{Display, LongText, Surface, legible};
+use crate::editor::display::{CodeError, Display, LongText, Surface, legible};
 use crate::editor::pull::{Draw, Scrub};
 use crate::editor::surface::Area;
 use gpui::ContentMask;
@@ -517,12 +517,23 @@ impl Editor {
             let field = locked(print.child(words));
             return Self::chooses(field, card.id, cx);
         }
+        let refused = card
+            .spec
+            .refused
+            .get(&sheet.binding)
+            .map(|fault| CodeError {
+                message: fault.message.clone(),
+                place: None,
+            });
         self.text_field(
             (Target::new(card.id, &sheet.binding), scale),
             sheet,
             (
                 card.spec.written(&sheet.binding).and_then(|v| v.as_str()),
-                card.spec.refused.get(&sheet.binding),
+                refused.as_ref().or(display
+                    .code_error
+                    .as_ref()
+                    .filter(|_| sheet.language.code())),
             ),
             cx,
         )

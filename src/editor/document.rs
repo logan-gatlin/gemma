@@ -968,7 +968,7 @@ mod tests {
             ),
             (
                 "small",
-                "{ settings: { out: setting(number({ min: 0 }), 0, '', { check(n) { if (n > 9) throw 'Too large'; } }) }, outputs: { out: number() }, execute: (given) => given }",
+                "{ settings: { out: setting(choice(0, 1, 2), 0) }, outputs: { out: number() }, execute: (given) => given }",
             ),
         ] {
             engine

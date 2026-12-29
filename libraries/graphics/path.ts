@@ -1,7 +1,7 @@
 import { dense, array, choice, gp, input, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
 import { loose, memo, literal } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
-import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareRule, view } from "./board.ts";
+import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareSize, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { through } from "./outlines.ts";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt, type Contour, type Knot } from "./knots.ts";
@@ -150,7 +150,7 @@ export default node({
     handles: setting(array(union(vector(4), literal(null))), []),
     selected: setting(union(number(), literal(null))),
     ends: setting(choice("Open", "Closed"), "Open"),
-    square: setting(number(), null, "", { check: squareRule }),
+    square: setting(squareSize, null),
   },
   inputs: { points: input(array(vector(2, { step: 10 })), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
   outputs: { path: output(path(), "The curve.") },

@@ -20,7 +20,7 @@ export default node({
   name: "Switch", description: "Pass on one of several values, by its number or the first that is not empty",
   tags: ["if", "condition", "branch", "select", "choice", "index", "coalesce", "fallback", "choose", "multiplexer", "mux", "seed"],
   settings: {
-    chosen: setting(string(), null, "", { check(name) { if (!/^case(0|[1-9][0-9]*)$/.test(name)) throw "This is not a row of the switch"; } }),
+    chosen: setting(string(), null),
   },
   inputs: {
     index: input(optional(union(boolean(), number())), null, "Which value passes, counted from 0 at the top."),

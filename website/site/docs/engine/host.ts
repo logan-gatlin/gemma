@@ -1,4 +1,4 @@
-import type { Core, Def, Dispatch, Files as Graphics, Given, Makes, Refusal, Results, Telling } from "../../../../src/types.ts";
+import type { Core, Def, Dispatch, Files as Graphics, Given, Makes, Results, Telling } from "../../../../src/types.ts";
 import type { Bench, Parts } from "../../../../page/stand.js";
 import type { Calls, Commands, Files, Frame, Note, Request } from "./api.js";
 import type { Canvas, CardInfo, Layout } from "./view.js";
@@ -446,13 +446,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       const [home] = homesOf.get(stage)!;
       home.around.inputs.set(control, value);
       home.handle(["touch", [[control, value]]]);
-    },
-    async check(stage, id, key, text, patience = 4000) {
-      for (const until = wall() + patience; wall() < until; await stirred(50)) {
-        const answer: "late" | true | Refusal = JSON.parse(written(homesOf.get(stage)![0].handle(["check", id, key, text])));
-        if (answer !== "late") return answer;
-      }
-      return "late";
     },
     windows(stage, told, sizes) {
       const [{ windows, leaves, handle }] = homesOf.get(stage)!;

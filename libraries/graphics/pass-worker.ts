@@ -45,7 +45,7 @@ export interface Order {
   readonly mipmaps: ReadonlySet<number>; readonly last: readonly number[]; readonly ended: readonly number[]; readonly patient: boolean;
 }
 interface Greeting { readonly signals: Int32Array; readonly note: Uint8Array; readonly card: number }
-interface Trial { readonly check: string; readonly slot: Slot }
+interface Trial { readonly compile: string; readonly slot: Slot }
 type Message = Greeting | Order | Trial | { readonly renew: true };
 export type Card = Door<Message, never> & { unref(): void };
 type Desk = Door<never, Message | { readonly port: Desk }>;
@@ -947,7 +947,7 @@ async function perform(client: Client, message: Order) {
   return reads;
 }
 
-async function judge({ check: code, slot }: Trial) {
+async function compile({ compile: code, slot }: Trial) {
   if (!device && kind >= 0) await building(open);
   if (!device) return settle(slot, -4);
   try {
@@ -1001,7 +1001,7 @@ function listen(port: Desk) {
     if (!("signals" in data)) {
       const own = client, work = turn.then(async () => {
         if ("renew" in data) over = false;
-        else if ("check" in data) return judge(data);
+        else if ("compile" in data) return compile(data);
         else if (own) return answer(own, data);
       });
       turn = work;

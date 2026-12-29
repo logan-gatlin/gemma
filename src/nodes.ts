@@ -29,7 +29,7 @@ export default (given: Given) => {
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
   const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, supplied, kept, sameValue, Reading } = values, fail: Fail = values.fail;
-  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf, doubtful, judged } = kinds;
+  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf } = kinds;
   const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, opening, unpack, briefly, pictures } = media, { isPicture } = pictures;
   const {
     each, disable, warned, devices, sound, reels, viewer, film, eyes, savers, handing, tools, runNode, resolveValues, buildPlan,
@@ -1047,7 +1047,7 @@ export default (given: Given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, readWarnings, works, Simulation, groups, radio });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, previewSnapshot, forgetRows, uiAction, aim, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -1156,14 +1156,13 @@ export default (given: Given) => {
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg, config);
       case "traceValues": return traceValues();
-      case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":
         return clearDefinition();
       case "register":
         return register(arg, module?.default as Module["default"], payload);
       case "recoverPorts":
         return recoverPorts();
-      case "judged": return background.settle(arg, () => !doubtful()).then(() => JSON.stringify(judged()));
+      case "compileWGSL": return JSON.stringify(known(arg).compileWGSL!(config));
       case "misfits":
         return JSON.stringify(misfits(arg, config));
       case "print": return JSON.stringify(print(arg));

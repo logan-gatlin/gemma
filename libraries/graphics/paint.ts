@@ -1,7 +1,7 @@
 import { dense, choice, color, gp, input, node, number, output, rgba, vector, type Color, type Pull, type Sets, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
 import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
-import { around, clip, fitBoard, glass, gripLook, hairline, picture, plot, squareRule, view } from "./board.ts";
+import { around, clip, fitBoard, glass, gripLook, hairline, picture, plot, squareSize, view } from "./board.ts";
 import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { dash as dashedPath, tapered } from "./stroke.ts";
@@ -110,7 +110,7 @@ export default node({
     handles: handlesSetting,
     cap: setting(choice(...caps), "Flat"),
     join: setting(choice(...joins), "Sharp"),
-    square: setting(number(), null, "", { check: squareRule }),
+    square: setting(squareSize, null),
   },
   inputs({ dash, gradient }) {
     const blends = Object.keys(typeOf<object>("fill") ?? {}).length > 1;

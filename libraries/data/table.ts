@@ -42,11 +42,12 @@ function place({ table: { names, rows: lines }, top, left }: View) {
 export default node({
   name: "Table",
   settings: {
-    table: setting(struct({ names: array(string()), rows: array(array(string())) }), { names: ["Name", "Value"], rows: [] } as Sheet, "", { check(table: Sheet) { if (!table.names.length) throw "A table needs a name for a column"; } }),
+    table: setting(struct({ names: array(string()), rows: array(array(string())) }), { names: ["Name", "Value"], rows: [] } as Sheet),
     top: setting(number({ min: 0, step: 1 }), 0),
     left: setting(number({ min: 0, step: 1 }), 0),
   },
   outputs({ table }) {
+    if (!table.names.length) throw "A table needs a name for a column";
     const titles = columnsOf(table.names);
     const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
     return { data: output(array(record), "One record for each row, with the columns as names.") };

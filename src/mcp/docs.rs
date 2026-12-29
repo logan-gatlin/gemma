@@ -725,7 +725,7 @@ pub fn schema() -> Value {
         "type": "object",
         "properties": {
             "search": {"type": "string", "description": "Words or a name in code, e.g. \"run once per item\" or \"optional\""},
-            "read": {"type": "string", "description": "A page or a part of one, e.g. \"ports\", \"ports#check\" or its link"}
+            "read": {"type": "string", "description": "A page or a part of one, e.g. \"ports\", \"ports#inputs\" or its link"}
         },
         "additionalProperties": false
     })

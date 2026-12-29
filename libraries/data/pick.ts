@@ -1,14 +1,14 @@
-import { gp, dense, any, array, boolean, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
+import { string, choice, gp, dense, any, array, boolean, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
 import { canvas, plate, words, type Pen } from "@gemma/ui";
 import { column, clamp, diagram, equalValues, forward, recordPage, scrollPicture, type RecordFields, type RecordSample } from "@gemma/core/internal.ts";
-import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
+import { gather, given, isColor, isRecord, pickType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 const width = 296, bar = 32, pitch = 27, rows = 7, strip = 51, lane = 24;
 const example = { city: "Oslo", hour: 12, rain: 0.2, wind: 4 };
 const selection: readonly Picked[] = [{ port: "rain", path: ["rain"], type: "number", lists: 0 }];
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
 
-const isPath = (path: unknown): path is Path => Array.isArray(path) && path.every(step => step === true || typeof step === "string" || Number.isInteger(step) && step >= 0);
+const pathType = array(union(string(), number({ min: 0, step: 1 }), choice(true)));
 const nameOf = (path: Path) => path.findLast(step => step !== true);
 const holder = (path: Path) => path.slice(0, path.findLastIndex(step => step !== true)).findLast(step => typeof step === "string");
 
@@ -130,18 +130,18 @@ function cell(p: Pen, value: unknown, color: boolean, x: number, y: number, room
 export default node({
   name: "Pick",
   settings: {
-    picks: setting(any() as Kind<readonly Picked[]>, [], "", { check(picks: readonly Picked[]) {
-      const known = Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
-        isPath(path) && isType(type) && Number.isInteger(lists) && lists >= 0 && lists < 16);
-      if (!known || new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
-    } }),
-    place: setting(any() as Kind<Path>, [], "", { check(path: Path) { if (!isPath(path)) throw "A path is a list of names and places"; } }),
+    picks: setting(array(struct({ port: string(), path: pathType, type: pickType, lists: number({ min: 0, max: 15, step: 1 }) })), []),
+    place: setting(pathType, []),
     tree: setting(boolean(), false),
     left: setting(number({ min: 0, step: 1 }), 0),
     top: setting(number({ min: 0 }), 0),
   },
   inputs: { data: input(union(any(), struct({}), array(struct({}))), null, "The record, or list of records, to take values from.") },
-  outputs: ({ picks }) => Object.fromEntries(picks.map(pick => [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label: pick.port })])),
+  outputs({ picks }) {
+    if (picks.some(({ port, lists, path }) => !port || port.includes(".") || !Number.isInteger(lists) || path.some(step => typeof step === "number" && !Number.isInteger(step))) ||
+      new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
+    return Object.fromEntries(picks.map(pick => [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label: pick.port })]));
+  },
   execute(givenValues) {
     const { picks: chosen, top, left, tree, place } = givenValues, picks = dense(chosen), page = recordPage("data");
     const output = Object.fromEntries(picks.map(chosen => {

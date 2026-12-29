@@ -1,9 +1,10 @@
-import { dense, number, node, output, type Vector2, setting } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
+import { dense, output, type Vector2, setting } from "@gemma/core";
 import { field, plate, type Pen } from "@gemma/ui";
-import { plot, squareRule, view } from "@gemma/graphics/board.ts";
+import { plot, squareSize, view } from "@gemma/graphics/board.ts";
 import { isColumn, type Data } from "@gemma/graphics/pass.ts";
-import { arrived, controls, feed } from "@gemma/graphics/program.ts";
-import { judge, moved, sourceType, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
+import { arrived, bindings, controls, feed } from "@gemma/graphics/program.ts";
+import { diagnose, running, moved, sourceType, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
 import { forceShape } from "./shapes.ts";
 
 interface Pushed { readonly ways: readonly Vector2[]; readonly tracks: readonly (readonly Vector2[])[] }
@@ -68,6 +69,7 @@ function drawn(p: Pen, { ways, tracks }: Pushed) {
 }
 
 export default node({
+  compileWGSL: text => diagnose(text, pushing),
   name: ({ source }) => program(source).title ?? "Force",
   description: "Push particles with WGSL code: gravity, wind, a swirl. Its input lines become ports and controls",
   tags: ["curl", "particles", "pop", "gravity", "acceleration", "fall", "wind", "vortex", "attractor", "turbulence", "noise", "drag", "wgsl"],
@@ -76,25 +78,23 @@ export default node({
     <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>
   </svg>`,
   settings: {
-    source: setting(sourceType, initial, "", { check: async (text: string) => judge(text, pushing) }),
-    square: setting(number(), 100, "", { check: squareRule }),
+    source: setting(sourceType, initial),
+    square: setting(squareSize, 100),
   },
   inputs: ({ source }) => program(source).ports,
   outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
   execute(given) {
-    const { source } = given, made = program(source);
-    if (made.fault !== null) throw made.fault;
-    const fed = feed(made, arrived(made, given));
-    if (!fed) return null;
+    const { source } = given, made = running(source, pushing), values = arrived(made, given);
+    const fed = feed(made, values);
+    if (!fed) return { force: null };
     return { force: {
-      push: source, numbers: fed.numbers,
-      images: fed.images.map(picture => picture ? { picture } : {}), lists: fed.lists.map(numbers => ({ numbers: Array.from(numbers) })),
+      push: source, ...bindings(fed),
     }, pushes: ({ square }, { force }) => force && arrows(force, square) };
   },
-  display({ source, square }, { pushes, error }) {
+  display({ source, square }, { pushes }) {
     return plate(
       plot({ ...paper, square }, p => {
-        if (pushes && !error) drawn(p, pushes);
+        if (pushes) drawn(p, pushes);
         else p.show(null, 0, 0, paper.width, paper.height);
       }).ports({ output: "force" }),
       field("source"), ...controls(program(source).inputs),

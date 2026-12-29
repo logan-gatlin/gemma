@@ -1,7 +1,7 @@
 import { dense, all, gp, input, node, number, output, transform, vector, type Transform, type Vector2, type View, setting, typeOf } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { vectors } from "@gemma/core/internal.ts";
-import { apart, fitBoard, outline, plot, squareRule, view } from "./board.ts";
+import { apart, fitBoard, outline, plot, squareSize, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure } from "./measure.ts";
@@ -72,7 +72,7 @@ export default node({
     <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>
     <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
   </svg>`,
-  settings: { square: setting(number(), null, "", { check: squareRule }) },
+  settings: { square: setting(squareSize, null) },
   inputs: {
     path: input(path(), null, "The path to follow."),
     progress: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far along the path to go, from 0 to 1."),

@@ -24,12 +24,13 @@ export const tracker = <More>(model: Model<More>, { name, description, tags, ico
   name, description, tags, icon, accent: "#ffd166",
   downloads: model.parts,
   settings: {
-    picks: setting(array(choice(...all)), [], "", { check(list) { if (new Set(list).size < list.length) throw `Every ${pick} is picked once`; } }),
+    picks: setting(array(choice(...all)), []),
   },
   inputs: { image: input(texture(), null, whole), count: input(number({ step: 1 }), usual, about) },
-  outputs: ({ picks }): Table<Output> => ({
-    ...outputs, ...Object.fromEntries(picks.map(name => [name, kindOf?.(name) ?? output(vector(2), `Where this ${pick} is in the picture.`, { label: name })])),
-  }),
+  outputs({ picks }): Table<Output> {
+    if (new Set(picks).size < picks.length) throw `Every ${pick} is picked once`;
+    return { ...outputs, ...Object.fromEntries(picks.map(name => [name, kindOf?.(name) ?? output(vector(2), `Where this ${pick} is in the picture.`, { label: name })])) };
+  },
   async execute(given, last: Remembered) {
     const { image } = given, picks = dense(given.picks), found = await tracked(given, last, model);
     foresee?.();

@@ -10,7 +10,7 @@ use crate::editor::{
     buffer,
     catalog::{Destination, NodeKind, node_at},
     controls::{Entry, Field, Input, Target},
-    display::{Blank, Language, LongText, Page, Paper, Piece},
+    display::{Blank, CodeError, Language, LongText, Page, Paper, Piece},
     layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK, TextField},
     sources::path_of,
 };
@@ -153,6 +153,12 @@ fn filled(pieces: &[Piece]) -> AnyElement {
 
 type Place = (usize, usize);
 
+fn letter_offset(line: &str, column: usize) -> usize {
+    line.char_indices()
+        .nth(column.saturating_sub(1))
+        .map_or(line.len(), |(at, _)| at)
+}
+
 struct Excerpt {
     text: String,
     mark: Option<Range<usize>>,
@@ -175,18 +181,19 @@ fn excerpt(value: &str, page: &Page, rows: usize, place: Option<Place>) -> Optio
         }
         let mut rest = own;
         if index + 1 == line && !own.is_empty() {
-            let at = column.clamp(1, own.len()) - 1;
+            let at = letter_offset(own, column).min(own.len() - 1);
             let (before, after) = own.split_at(own.floor_char_boundary(at));
             let letter = |c: char| c.is_alphanumeric() || c == '_';
             let one = after.chars().next().map_or(0, char::len_utf8);
             let word = after.find(|c| !letter(c)).unwrap_or(after.len()).max(one);
             let before = clean(before);
-            let reach = before.chars().count() + after[..word].chars().count();
+            let word: String = clean(&after[..word]).chars().take(256).collect();
+            let reach = before.chars().count() + word.chars().count();
             match reach.saturating_sub(page.columns()) {
                 0 => text.push_str(&before),
                 over => text.extend(iter::once('…').chain(before.chars().skip(over + 1))),
             }
-            mark = Some(text.len()..text.len() + word);
+            mark = Some(text.len()..text.len() + word.len());
             rest = after;
         }
         text.extend(clean(rest).chars().take(256));
@@ -563,12 +570,18 @@ impl Editor {
                 .then(|| field.name.clone()),
             icon: Some(definition.icon.clone()),
         };
-        let dest = Destination::Text(target.clone());
+        let dest = Destination::Text(target);
+        let display = self.worker.previews.displays.get(id);
+        let fault = display.and_then(|display| display.code_error.as_ref());
+        let preview = (definition.metadata.compiles_wgsl && field.key == "source")
+            .then(|| self.worker.compiler(self.node_kind(id).unwrap().to_owned()));
         let draft = cx.new(|cx| {
-            let ask = self.worker.checker(target);
             let mut draft = Draft::new(dest, title, field.language, &text, window, cx);
             draft.teach(field.help.clone(), window);
-            draft.with_checker(ask, cx)
+            draft.preview = preview;
+            draft.annotate(fault.filter(|_| field.language.code()));
+            draft.preview(cx);
+            draft
         });
         self.begin_edit(draft, window, cx);
     }
@@ -577,7 +590,7 @@ impl Editor {
         &self,
         (target, scale): (Target, f32),
         words: &LongText,
-        (value, fault): (Option<&str>, Option<&gemma::Refused>),
+        (value, fault): (Option<&str>, Option<&CodeError>),
         cx: &mut Context<Self>,
     ) -> Div {
         let (name, language, page) = (words.label.as_deref(), words.language, &words.page);
@@ -1010,7 +1023,7 @@ mod tests {
             wrap: false,
             ..Page::default()
         };
-        let marked = |value, place| {
+        let marked = |value: &str, place| {
             let Excerpt { text, mark } = excerpt(value, &page, 3, Some(place)).unwrap();
             (text[mark.unwrap()].to_owned(), text)
         };
@@ -1019,8 +1032,13 @@ mod tests {
             marked("a\n\tb = gain;", (2, 6)),
             says("gain", "a\n  b = gain;")
         );
-        assert_eq!(marked("é = ü;", (1, 4)), says("=", "é = ü;"));
+        assert_eq!(marked("é = ü;", (1, 3)), says("=", "é = ü;"));
         assert_eq!(marked("fn a(", (1, 6)), says("(", "fn a("));
+        assert_eq!(marked("界界界bad", (1, 4)).0, "bad");
+        assert_eq!(
+            marked(&format!("{}\n}}", "w".repeat(500)), (1, 1)).0,
+            "w".repeat(256)
+        );
         let long = "1\n2\n3\n4\n5\nsix\n7\n8";
         assert_eq!(marked(long, (6, 1)), says("six", "5\nsix\n7…"));
         let wide = "return one * two;";

@@ -1,7 +1,7 @@
 import { dense, choice, color, gp, input, node, number, output, rgba, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
 import { filled, keysOf } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
-import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareRule, toneFor, view } from "./board.ts";
+import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareSize, toneFor, view } from "./board.ts";
 import { boxOf, drawing, drawings } from "./drawing.ts";
 import { weights } from "./font.ts";
 import { boundedColor } from "./stops.ts";
@@ -49,7 +49,7 @@ export default node({
     weight: setting(choice(...weights), "Regular"),
     align: setting(choice("Left", "Center", "Right"), "Center"),
     unit: setting(choice(...keysOf(units)), "Letters"),
-    square: setting(number(), null, "", { check: squareRule }),
+    square: setting(squareSize, null),
   },
   inputs: {
     text: input(string(), "", "The text to set."),

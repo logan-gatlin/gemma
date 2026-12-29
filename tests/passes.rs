@@ -3,7 +3,7 @@ use crate::{
     common::{graphics, library_node, needs_graphics, node_path},
     patience::until,
 };
-use gemma::{Engine, LiveGraph, MediaBuffer, Presenter, Verdict};
+use gemma::{Engine, LiveGraph, MediaBuffer, Presenter};
 use gemma_shared::system::{read_at, write_at};
 use serde_json::{Value, json};
 use std::{
@@ -451,15 +451,15 @@ fn covered(picture: MediaBuffer, width: usize) -> Vec<String> {
     rows.map(|row| row.chunks(4).map(mark).collect()).collect()
 }
 
-fn verdict(live: &mut LiveGraph, text: &str) -> Verdict {
-    until(|| match live.check("shader", "source", text).unwrap() {
-        Poll::Ready(verdict) => Ok(verdict),
-        Poll::Pending => Err("a verdict"),
+fn shader_error(live: &mut LiveGraph, text: &str) -> Option<(String, Option<(usize, usize)>)> {
+    until(|| match live.compile_wgsl("shader", text).unwrap() {
+        Poll::Ready(result) => Ok(result.map(|error| (error.message, error.place))),
+        Poll::Pending => Err("shader compilation"),
     })
 }
 
 #[tokio::test]
-async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_place() {
+async fn a_pass_reads_an_empty_picture_as_transparent() {
     let Some(mut engine) = library(&["shader"]).await else {
         return;
     };
@@ -473,22 +473,45 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
     plan.run().unwrap();
     let image = plan.read_buffer("sum", "image", None).unwrap();
     assert_eq!(first(image), [51, 102, 153, 255]);
-    drop(plan);
-    let nodes = graph(json!({"shader":{"kind":"shader"}}));
+}
+
+#[tokio::test]
+async fn a_shader_shows_the_bad_line_and_keeps_running_the_last_program_in_a_show() {
+    let Some(engine) = library(&["shader"]).await else {
+        return;
+    };
+    let color = "input red: f32 = 1;\nfn draw(at: vec2f) -> vec4f { return vec4f(red, 0, 0, 1); }";
+    let nodes = graph(json!({"shader":{"kind":"shader","settings":{"source":color}}}));
     let mut live = engine.live(&nodes).unwrap();
+    live.perform(true).unwrap();
+    let ids = ["shader".to_owned()];
+    live.step().unwrap();
+    live.refresh(&ids).unwrap();
+    let broken = color.replace("red, 0", "oops, 0").replace("= 1", "");
+    for bad in [&broken[..], "input invalid;", "input error: f32 = 0;"] {
+        assert!(shader_error(&mut live, bad).is_some());
+        live.step().unwrap();
+        live.refresh(&ids).unwrap();
+        assert_eq!(live.interfaces()["shader"].config["source"], color);
+        assert_eq!(
+            first(live.read_buffer("shader", "image", None).unwrap()),
+            [255, 0, 0, 255]
+        );
+    }
     let code = "input image: texture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
     let level = code.replace("texture", "map = 0.5");
     for code in [code, &level] {
-        assert_eq!(verdict(&mut live, code), Verdict::Sound(true));
+        assert_eq!(shader_error(&mut live, code), None);
     }
     let noted = "/* ü */ input image: texture; input gain :f32=1,0 to 2 px,\"One; /* two */\"; // name Wrong;\n/* input never: f32;\n/* gemma */ name Never; */\ninput rows: array< vec2f >;\ninput distance: f32;\nfn draw(at: vec2f) -> vec4f { return look(image, at) * gain; }";
-    assert_eq!(verdict(&mut live, noted), Verdict::Sound(true));
+    assert_eq!(shader_error(&mut live, noted), None);
     for (right, wrong, line, column, word) in [
-        ("* ü", "* u", 5, 43, "'u'"),
-        ("* ü;\n}", "* ü;", 5, 46, "'}'"),
+        ("* ü", "* u", 5, 42, "'u'"),
+        ("* ü;\n}", "* ü;", 5, 44, "'}'"),
         ("input gain", "input image", 2, 1, "image is there twice"),
-        ("input gain", "/* ü */ input look", 2, 10, "look is taken"),
+        ("input gain", "/* ü */ input look", 2, 9, "look is taken"),
         ("gain", "max", 2, 1, "max is taken"),
+        ("gain", "error", 2, 1, "error is taken"),
         ("input gain", "input gemmaGain", 2, 1, "kept for Gemma"),
         ("input gain", "input 2nd", 2, 1, "2nd can't be a name"),
         ("gain: f32", "gain: flat", 2, 1, "no type flat for"),
@@ -532,17 +555,11 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
         ),
         ("ü = gain", "gemmaGain = gain", 5, 7, "kept for Gemma"),
     ] {
-        let found = verdict(&mut live, &code.replace(right, wrong));
-        let Verdict::Fault { message, place } = found else {
-            panic!("{wrong}: {found:?}")
-        };
+        let (message, place) = shader_error(&mut live, &code.replace(right, wrong)).unwrap();
         assert!(message.contains(word), "{message}");
         assert_eq!(place, Some((line, column)), "{message}");
     }
-    let found = verdict(&mut live, &code.replace("draw", "drawn"));
-    let Verdict::Fault { message, place } = found else {
-        panic!("{found:?}")
-    };
+    let (message, place) = shader_error(&mut live, &code.replace("draw", "drawn")).unwrap();
     assert!(message.starts_with("Expected fn draw"), "{message}");
     assert_eq!(place, None);
 }

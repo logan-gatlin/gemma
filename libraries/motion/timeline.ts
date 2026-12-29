@@ -28,10 +28,7 @@ export default node({
   tags: ["timing", "sequence", "overlap", "frames", "playhead", "scrub", "layers", "schedule", "progress", "animation", "step", "loop"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round"><path stroke-width="3" d="M2 4h5M6 9h7M11 14h5"/><path stroke-width="1.4" d="M9 1v16"/></svg>`,
   settings: {
-    bars: setting(array(bar), initial, "", { check(bars) {
-      if (!bars.length) throw "A timeline needs a bar";
-      for (const { from, to } of bars) if (!Number.isInteger(from) || !Number.isInteger(to) || from >= to) throw "A bar ends at least one frame after it starts";
-    } }),
+    bars: setting(array(bar), initial),
     parked: setting(number({ min: -1, step: 1 }), -1),
     loop: setting(boolean(), true),
   },
@@ -40,10 +37,14 @@ export default node({
     frames: input(number({ min: 2, step: 1 }), defaultFrames, "The length in frames."),
     rate: input(number({ min: 1, unit: "fps" }), 24, "The number of frames in a second."),
   },
-  outputs: ({ bars }) => ({
-    frame: output(number(), "The frame at the playhead, starting at zero."),
-    ...Object.fromEntries(dense(bars).map(({ name }, i) => [port(i), output(number(), "Progress from 0 at the start of this bar to 1 at its end.", { label: title(name, i) })])),
-  }),
+  outputs({ bars }) {
+    if (!bars.length) throw "A timeline needs a bar";
+    for (const { from, to } of bars) if (!Number.isInteger(from) || !Number.isInteger(to) || from >= to) throw "A bar ends at least one frame after it starts";
+    return {
+      frame: output(number(), "The frame at the playhead, starting at zero."),
+      ...Object.fromEntries(dense(bars).map(({ name }, i) => [port(i), output(number(), "Progress from 0 at the start of this bar to 1 at its end.", { label: title(name, i) })])),
+    };
+  },
   execute({ bars, frames, rate, time, parked, loop }) {
     if (frames === null || rate === null || time === null) return null;
     const count = lengthOf(frames), last = count - 1;

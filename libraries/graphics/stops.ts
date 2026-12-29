@@ -21,7 +21,7 @@ export function places(stops: Held, names: readonly string[], { ends = false }: 
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
 
-export const handlesSetting = setting(any() as Kind<Held>, {}, "", { check(handles) { if (!handles || !Object.values(handles).every(n => n >= 0 && n <= 1)) throw "Every handle lies between 0 and 1"; } });
+export const handlesSetting = setting(any() as Kind<Held>, {});
 export const stopsPort = input(optional(array(number())), null, "Where each color lies from 0 to 1, instead of the handles.");
 
 export type Listed = readonly (number | null)[] | null | undefined;

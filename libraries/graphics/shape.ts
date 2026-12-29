@@ -1,7 +1,7 @@
 import { dense, choice, gp, input, node, number, output, vector, type Sets, type Vector2, setting, typeOf } from "@gemma/core";
 import { filled, keysOf } from "@gemma/core/internal.ts";
 import { field, moved, plate } from "@gemma/ui";
-import { clip, fitBoard, handle, kept, limits, outline, pitch, plot, slide, squareRule, view } from "./board.ts";
+import { clip, fitBoard, handle, kept, limits, outline, pitch, plot, slide, squareSize, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.ts";
 import { path } from "./knots.ts";
@@ -41,7 +41,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linejoin="round">
     <circle cx="6.4" cy="6.4" r="4.6" stroke="#6db8ff"/><path d="M7.5 9.5H16V16H7.5Z" stroke="#ffd27a"/>
   </svg>`,
-  settings: { shape: setting(choice(...names), "Rectangle"), square: setting(number(), null, "", { check: squareRule }) },
+  settings: { shape: setting(choice(...names), "Rectangle"), square: setting(squareSize, null) },
   inputs: ({ shape }) => ({
     position: input(vector(2, { step: 10 }), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture."),
     width: input(number({ step: 10 }), 400, "How wide the shape is."),

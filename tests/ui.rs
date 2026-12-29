@@ -234,7 +234,7 @@ async fn a_field_shows_the_value_of_the_file_that_its_setting_refuses() {
             count: setting(number({ max: 9 }), 3),
             move: setting(vector(3), [1, 2, 3]),
             way: setting(choice("In turn", "Together"), "In turn"),
-            word: setting(string(), "good", "", { check(word) { if (word === "bad") throw "Never say bad."; } }),
+            word: setting(string(), "good"),
           },
           outputs: { sum: number() },
           execute: ({count}) => ({ sum: count }),

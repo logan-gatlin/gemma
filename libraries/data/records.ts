@@ -1,4 +1,4 @@
-import { any, array, boolean, color, number, string, type Color, type Kind, type Table } from "@gemma/core";
+import { any, array, boolean, choice, color, number, string, type Color, type Kind, type Table } from "@gemma/core";
 import { plural, kindsOf, mediaIn, shades } from "@gemma/core/internal.ts";
 import { words } from "@gemma/ui";
 
@@ -15,7 +15,8 @@ const labels: Table<string> = { number: "a number", string: "a text", boolean: "
 const own = Object.hasOwn, known = (value: unknown) => value !== null && value !== undefined;
 export const isColor = (value: unknown): value is Color => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
 
-export const isType = (name: unknown): name is Type => typeof name === "string" && own(types, name);
+export const pickType = choice(...Object.keys(types) as Type[]);
+const isType = (name: unknown): name is Type => typeof name === "string" && own(types, name);
 const isObject = (value: unknown): value is Record<string, unknown> => known(value) && typeof value === "object" && !Array.isArray(value);
 export const isRecord = (value: unknown): value is Record<string, unknown> => isObject(value) && !mediaIn(value, false) && !ArrayBuffer.isView(value);
 

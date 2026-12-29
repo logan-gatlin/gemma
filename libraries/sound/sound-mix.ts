@@ -68,7 +68,7 @@ export default node({
   </svg>`,
   settings: {
     solo: setting(string(), ""),
-    faders: setting(any() as Kind<Table<number>>, {}, "", { check(faders) { if (!Object.values(faders).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } }),
+    faders: setting(any() as Kind<Table<number>>, {}),
   },
   inputs: {
     sound: () => input(optional(array(sound())), null, "A sound to mix in."),

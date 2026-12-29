@@ -1,7 +1,7 @@
 import { gp, input, node, number, output, setting, transform, typeOf, union, vector, optional, type Pull, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { clamp, loose, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words, column, type Pen } from "@gemma/ui";
-import { squareRule } from "@gemma/graphics/board.ts";
+import { squareSize } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { finder, height as glass, width } from "./finder.ts";
 import { aim, cameraShape, cameras, lensFault, lensShape, optics, stand, viewOf, type Camera, type Lens, type View } from "./view.ts";
@@ -146,7 +146,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
-  settings: { square: setting(number(), 200, "", { check: squareRule }) },
+  settings: { square: setting(squareSize, 200) },
   inputs: {
     position: input(union(vector(3), transform(3)), stand.position, "Where the camera stands, or a transform for it to follow."),
     target: input(vector(3), stand.target, "The point it looks at."),

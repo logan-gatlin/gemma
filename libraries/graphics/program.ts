@@ -3,7 +3,7 @@ import { light, shades } from "@gemma/core/internal.ts";
 import { boundedColor } from "./stops.ts";
 import { field } from "@gemma/ui";
 import type { Stored } from "./pass-worker.ts";
-import { check, fromRecord, isPicture, kindOf, levelsOf, paintedOf } from "./pass.ts";
+import { compile, fromRecord, isPicture, kindOf, levelsOf, paintedOf } from "./pass.ts";
 
 type Worth = number | boolean | Numbers | Color;
 export type Fed = Worth | readonly Worth[] | Float32Array | Picture;
@@ -22,6 +22,7 @@ interface Tongue {
   place(i: number): string; lacks?(bare: string, inputs: readonly Entry[]): readonly [words: string, at: number] | null;
 }
 export type Program = ReturnType<typeof read>;
+export interface Problem { readonly message: string; readonly place?: Vector2 }
 const gap = "[ \\t]*", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+", mostNumbers = 500, room = 24;
 const paints = `fn toScreen(color: vec4f) -> vec4f { return vec4f(displayRGB(color.rgb / max(color.a, 1e-5)), color.a); }
 fn toLight(color: vec4f) -> vec4f { return vec4f(linearRGB(color.rgb) * color.a, color.a); }`;
@@ -147,7 +148,7 @@ function read(code: string, { taken, tools, begin = "", results, place, most, la
   let fault = null as string | null, spot: Vector2 | undefined, title: string | undefined, body = "", bare = "";
   const placeOf = (at: number): Vector2 => {
     const lines = code.slice(0, at).split("\n");
-    return [lines.length, 1 + bytes(lines[lines.length - 1])];
+    return [lines.length, 1 + [...lines[lines.length - 1]].length];
   };
   function blame(words: string, at: Vector2) {
     if (fault !== null) return;
@@ -222,7 +223,7 @@ const kinds: Help = [["f32 i32 bool vec2f vec3f vec4f color texture gray map arr
 const colors: Help = [["toScreen(color)", "Its screen colors, from 0 to 1"], ["toLight(color)", "Back again, for maps too"]];
 
 export function language({ hint, words, ...tongue }: Omit<Tongue, "most"> & Partial<Pick<Tongue, "most">> & { readonly hint: string; readonly words: Help }) {
-  const known = new Map<string, Program>(), tools = tongue.tools + "\n" + paints, taken = ["source", ...tongue.taken, ...ownNames(tools + "\n" + light.wgsl)];
+  const known = new Map<string, Program>(), tools = tongue.tools + "\n" + paints, taken = ["source", "error", ...tongue.taken, ...ownNames(tools + "\n" + light.wgsl)];
   const help: Help = [...heads, ...tongue.results ? [["output glow: texture;", "One more output"] as const, ["output depth: f32;", "An output with one exact number per pixel, or two as vec2f"] as const] : [], ...kinds, ...words, ...colors];
   function program(code: string) {
     let made = known.get(code);
@@ -233,23 +234,44 @@ export function language({ hint, words, ...tongue }: Omit<Tongue, "most"> & Part
     }
     return made;
   }
-  return {
-    program,
-    sourceType: string({ language: "wgsl", help }),
-    async judge(text: string, shader: (made: Program) => string) {
-      const made = program(text), { fault, spot, body, declared } = made;
-      if (fault !== null) throw { message: fault.split("\n")[0], place: spot };
-      const whole = shader(made), found = await check(whole);
-      if (!found) return;
+  const compiled = new WeakMap<Program, (poll: boolean) => Problem | null | "pending">();
+  function prepare(text: string, made: Program, shader: (made: Program) => string) {
+    const { fault, spot, body, declared } = made;
+    if (fault !== null) return () => ({ message: fault.split("\n")[0], place: spot });
+    const whole = shader(made), result = compile(whole);
+    return (poll: boolean): Problem | null | "pending" => {
+      const found = result(poll);
+      if (found === "pending") return found;
+      if (!found) return null;
       const { message } = found, before = whole.slice(0, whole.indexOf(made.code)).split("\n").length - 1 + declared.length, lines = body.split("\n");
       const places = found.places.map(([line, column]): Vector2 => [line - before, column]), place = places.find(([line]) => line > -declared.length && line <= lines.length);
       const named = place && declared[declared.length - 1 + place[0]];
-      if (named) throw { message: `The name ${named.name} is taken. Choose another one.`, place: named.place };
-      if (place) throw { message, place };
-      if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
-      throw { message, place: [lines.length, bytes(lines[lines.length - 1]) + 1] };
-    },
-  };
+      if (named) return { message: `The name ${named.name} is taken. Choose another one.`, place: named.place };
+      if (place) {
+        const [line, column] = place;
+        const prefix = new TextEncoder().encode(text.split("\n")[line - 1]).subarray(0, column - 1);
+        return { message, place: [line, [...new TextDecoder().decode(prefix)].length + 1] };
+      }
+      if (places[0]?.[0] !== lines.length + 1) return { message: hint + " — " + message };
+      return { message, place: [lines.length, [...text.split("\n").at(-1)!].length + 1] };
+    };
+  }
+  function diagnose(text: string, shader: (made: Program) => string, poll = true) {
+    const made = program(text);
+    let read = compiled.get(made);
+    if (!read) {
+      const result = prepare(text, made, shader);
+      let found: Problem | null | "pending" = "pending";
+      compiled.set(made, read = poll => found === "pending" ? found = result(poll) : found);
+    }
+    return read(poll);
+  }
+  function running(text: string, shader: (made: Program) => string) {
+    const problem = diagnose(text, shader, false);
+    if (problem) throw problem;
+    return program(text);
+  }
+  return { program, diagnose, running, sourceType: string({ language: "wgsl", help }) };
 }
 
 const flat = new Map<number, Picture>();
@@ -286,6 +308,10 @@ export function feed({ settings, textures, arrays }: Program, values: Table<unkn
   });
   return { numbers, images, lists: buffers };
 }
+export function bindings({ numbers, images, lists }: NonNullable<ReturnType<typeof feed>>) {
+  return { numbers, images: images.map(picture => picture ? { picture } : {}), lists: lists.map(numbers => ({ numbers: Array.from(numbers) })) };
+}
+
 export const arrived = ({ arrays }: Program, inputs: Table<unknown>): Table<unknown> =>
   ({ ...inputs, ...Object.fromEntries(arrays.filter(({ name }) => inputs[name] === undefined).map(({ name }) => [name, []])) });
 export function packed({ integers }: Program, numbers: Numbers, first: Numbers = []) {

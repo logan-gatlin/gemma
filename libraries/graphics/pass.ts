@@ -846,13 +846,16 @@ export async function awaited(column: Data) {
   await card.stand(column.slot.cells, 0, 0);
 }
 
-export async function check(code: string) {
+export function compile(code: string) {
   start();
-  if (Atomics.load(signals, KIND) < 0) return null;
-  const slot = slotOf(0), { cells, note } = slot;
-  worker?.postMessage({ check: code, slot });
-  await card.stand(cells, 0, 0);
-  if (Atomics.load(cells, 0) !== -1) return null;
-  const words = card.words(note), places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)];
-  return { message: /\berror: ([^\n]+)/.exec(words)?.[1] ?? words, places: places.map(([, line, column]) => [Number(line), Number(column)] as const) };
+  const slot = slotOf(0), { cells } = slot;
+  if (Atomics.load(signals, KIND) >= 0) worker?.postMessage({ compile: code, slot });
+  return (poll: boolean) => {
+    const status = Atomics.load(signals, KIND) < 0 ? -4 : poll ? Atomics.load(cells, 0) : card.wait(cells, 0, 0, builds);
+    if (!status) return "pending" as const;
+    if (poll && status === -4) throw card.words(note) || "WebGPU could not compile the shader.";
+    if (status !== -1) return null;
+    const words = card.words(slot.note), places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)];
+    return { message: /\berror: ([^\n]+)/.exec(words)?.[1] ?? words, places: places.map(([, line, column]) => [Number(line), Number(column)] as const) };
+  };
 }

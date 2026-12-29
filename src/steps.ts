@@ -746,8 +746,13 @@ export default (api: Shared & Values & Kinds & Media) => {
       }
       const { kind, sources, actual: shapes, typed, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], ring = false, interface: spec } = entry;
       const { config, groups, labels, words, refused, locals: own = {}, ...ports } = spec, connected = Object.freeze(Object.keys(sources)), inputs = mapRecord(spec.inputs, "inputs", common), outputs = mapRecord(spec.outputs, "outputs", common);
-      const known = definitions.get(kind) ?? fail(kind, "unknown node kind"), { slots: declares, values, judge, facts: { types, def: { names } } } = declared(known, config, [...connected, ...Object.keys(inputs)], typed);
-      const def: Instance = { ...known, names, connected };
+      const known = definitions.get(kind) ?? fail(kind, "unknown node kind");
+      const { slots: declares, values, facts: { types, def: { names } } } = entry.portError !== undefined
+        ? { slots: {}, values: {}, facts: { types: {}, def: { names: {} } } }
+        : declared(known, config, [...connected, ...Object.keys(inputs)], typed);
+      const def: Instance = entry.portError !== undefined
+        ? { ...known, names, connected, background: false, generator: false, whole: undefined, saves: false, display: null, execute() { throw entry.portError; } }
+        : { ...known, names, connected };
       const bindings = Object.keys(inputs).map((name): readonly [string, Source | null] => [
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
@@ -829,7 +834,6 @@ export default (api: Shared & Values & Kinds & Media) => {
         slots,
         limits,
         types,
-        judge,
         shapes,
         outputs,
         entry: { ...entry, signature },
@@ -930,7 +934,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         const taken = spread && draft.inputs || inputs;
         const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
           raw, inputs: taken, value, offered: draft.offered, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-          events: draft.events, ordered: draft.ordered, route: draft.route, retention: draft.retention, diagram: draft.diagram,
+          events: draft.events, ordered: draft.ordered, route: draft.route, retention: draft.retention, diagram: draft.diagram, place: draft.place,
           tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, drawn,
           previous: { inputs: taken, outputs: value, state: draft.state ?? null },
         };
@@ -958,7 +962,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         if (required) throw strictly(step, draft.dependency ? new Retold(draft.dependency.message, draft.dependency.by) : error);
         const text = excuse(effectsOf(draft), error, clock);
         if (strict && text && text !== old?.error) warned.push([step.id, text]);
-        return { raw, inputs, tick, fault: text, files: draft.effects?.files, report: draft.reported, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
+        return { raw, inputs, tick, fault: text, place: troubleOf(error).place ?? draft.place, files: draft.effects?.files, report: draft.reported, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
           previous: troubleOf(error).passing === "gone" ? null : spread && previous?.state ? { ...previous, state: { ...previous.state, by: null } } : previous };
       } finally {
         reads.end(whole);

@@ -1,4 +1,4 @@
-import { any, boolean, dense, gp, input, number, optional, output, setting, struct, typeOf, type Kind, type Pull, type Table } from "@gemma/core";
+import { array, string, boolean, dense, gp, input, number, optional, output, setting, struct, typeOf, type Kind, type Pull, type Table } from "@gemma/core";
 import { cellEdit, clamp, kindOf, kindsOf, memo, node, played, playPress, rises, take } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { isColor, isRecord } from "./records.ts";
@@ -83,11 +83,7 @@ export default node({
     <rect x="2" y="2.5" width="14" height="5" rx="1.5"/><rect x="2" y="10.5" width="14" height="5" rx="1.5"/><path d="M5 5h2m-2 8h6"/>
   </svg>`,
   settings: {
-    slots: setting(any() as Kind<Bank>, [], "", { check(slots: Bank) {
-      if (!Array.isArray(slots) || !slots.every(({ id, name, values, colors }) => Number.isSafeInteger(id) && id >= 0 &&
-        typeof name === "string" && !issue(values) && Array.isArray(colors) && colors.every(key => typeof key === "string" && isColor(values[key]))) ||
-        new Set(slots.map(slot => slot.id)).size !== slots.length) throw "Each look needs its own pad and a complete record";
-    } }),
+    slots: setting(array(struct({ id: number({ min: 0, step: 1 }), name: string(), values: struct({}), colors: array(string()) })) as Kind<Bank>, []),
     landing: setting(number({ step: 1 }), -1),
   },
   inputs: {

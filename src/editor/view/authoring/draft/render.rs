@@ -204,11 +204,12 @@ impl Draft {
             Destination::File { .. } => "Save",
             Destination::Text(_) => "Apply",
         };
-        let state = match self.checker.says() {
-            _ if self.error.is_some() => None,
-            Some(true) => Some(row().gap(px(6.)).child(dot(GREEN)).child(said("Valid"))),
-            Some(false) => Some(said("Checking…")),
-            None => None,
+        let state = match &self.preview {
+            Some(_) if self.running.is_some() => Some(said("Checking…")),
+            Some(_) if self.error.is_none() => {
+                Some(row().gap(px(6.)).child(dot(GREEN)).child(said("Valid")))
+            }
+            _ => None,
         };
         let finds = self.tool.is_some();
         let code = self.buffer.language.code();

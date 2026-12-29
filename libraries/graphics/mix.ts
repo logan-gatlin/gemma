@@ -29,7 +29,7 @@ export default node({
   whole: "each",
   name: "Mix",
   settings: {
-    faders: setting(any() as Kind<Table<number>>, {}, "", { check(weights) { if (!Object.values(weights).every(n => n >= 0 && n < Infinity)) throw "Every weight is at least 0"; } }),
+    faders: setting(any() as Kind<Table<number>>, {}),
   },
   inputs: {
     color: () => input(optional(color()), null, "A color to mix in."),

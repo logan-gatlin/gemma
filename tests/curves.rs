@@ -137,35 +137,13 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
 }
 
 #[tokio::test]
-async fn keyframes_reject_broken_settings_with_a_reason() {
+async fn keyframes_keep_their_limits_and_refuse_unknown_shapes() {
     let mut engine = engine("curve").await;
-    for (keys, reason) in [
-        (json!([]), "two keys"),
-        (json!([{"at":0,"value":0}]), "two keys"),
-        (
-            json!([{"at":0.5,"value":0},{"at":0.5,"value":1}]),
-            "in order",
-        ),
-        (
-            json!([{"at":0,"value":0},{"at":1.5,"value":1}]),
-            "between 0 and 1",
-        ),
-        (
-            json!([{"at":0,"value":0},{"at":1,"value":4}]),
-            "between -0.5 and 1.5",
-        ),
-        (
-            json!([{"at":0,"value":0,"out":[-0.1,0]},{"at":1,"value":1}]),
-            "Arms must not",
-        ),
-        (
-            json!([{"at":0,"value":0,"shape":"wavy"},{"at":1,"value":1}]),
-            "shape",
-        ),
-    ] {
-        let error = refused(&mut engine, "curve", &json!({"keys": keys}));
-        assert!(error.contains(reason), "{keys}: {error}");
-    }
+    let keys = json!([{"at":-1,"value":-2},{"at":2,"value":4}]);
+    assert_eq!(sample(&mut engine, &keys, 0.), Some(-0.5));
+    assert_eq!(sample(&mut engine, &keys, 1.), Some(1.5));
+    let keys = json!([{"at":0,"value":0,"shape":"wavy"},{"at":1,"value":1}]);
+    assert!(refused(&mut engine, "curve", &json!({"keys": keys})).contains("shape"));
 }
 
 #[tokio::test]

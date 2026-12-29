@@ -62,7 +62,7 @@ export function stand({ load, sound, core, clocks, telling, wall, toolkit, toolk
   const dispatch = load("nodes")({
     make: sound ? { ...make, sound } : make,
     core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet: { take: placed, give() {} }, graphics, ...telling,
-    resolve, denied, disk: { stamp: () => "", look: async () => "", opened }, defaultHz, inputs, mute, programs, office, calm: true, sure: true, spawn, recording, using, addressed,
+    resolve, denied, disk: { stamp: () => "", look: async () => "", opened }, defaultHz, inputs, mute, programs, office, calm: true, spawn, recording, using, addressed,
   });
   const ask = dispatch;
   if (toolkit) ask(["installUi", null, limited]);

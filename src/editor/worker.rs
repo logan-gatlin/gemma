@@ -25,7 +25,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Routes, Values, Verdict,
+    Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Routes, Values,
     devices::{Devices, Wish},
     project::moved,
 };
@@ -463,7 +463,6 @@ enum Job {
     Freeze(Box<dyn FnOnce(&mut LiveGraph) -> bool + Send>),
     Play(crate::peers::Play),
     Browse(mpsc::Receiver<Study>),
-    Check(Target, String, mpsc::Sender<Verdict>),
     Refusal(WireSource, Endpoint, mpsc::Sender<Option<String>>),
     News,
     Windows,
@@ -1383,7 +1382,6 @@ fn serve(
     let mut asked = vec![];
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
-    let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
     let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
@@ -1420,15 +1418,7 @@ fn serve(
             let _ = still.send(Still { picture, late });
             false
         });
-        if let Some((Target { node, key }, text, verdict)) = &checking {
-            let found = doc.live.check(node, key, text);
-            if let Poll::Ready(found) = found.unwrap_or(Poll::Ready(Verdict::Unknown)) {
-                let _ = verdict.send(found);
-                checking = None;
-            }
-        }
-        let judged = doc.live.judged().unwrap_or(Poll::Ready(false));
-        if judged == Poll::Ready(true) {
+        if doc.live.retuned() {
             let _ = replies.unbounded_send(Reply::SourcesChanged(Checks::new()));
         }
         if tired
@@ -1436,8 +1426,6 @@ fn serve(
             && !doc.windows.play()
             && portraits.is_empty()
             && poses.is_empty()
-            && checking.is_none()
-            && judged.is_ready()
         {
             tired = false;
             clock.sleep(&mut doc.live);
@@ -1563,8 +1551,8 @@ fn serve(
         let look = clock.sleep_until_look(now);
         let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
         let room = wait.into_iter().chain(look).chain(shows).min();
-        let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
-        let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
+        let develops = !portraits.is_empty() || !poses.is_empty();
+        let developing = develops.then_some(DEVELOPING);
         clock.account();
         let report_later = clock.lender.is_some() && !clock.progress.pending && now < report_due;
         if let Some(lender) = &clock.lender
@@ -1655,7 +1643,6 @@ fn serve(
             | Job::Cards(_)
             | Job::Ask(_)
             | Job::Browse(_)
-            | Job::Check(..)
             | Job::Refusal(..)
             | Job::News
             | Job::Windows
@@ -1735,9 +1722,6 @@ fn serve(
             continue;
         } else if let Job::Ask(ask) = job {
             ask(&mut doc.live);
-            continue;
-        } else if let Job::Check(target, text, verdict) = job {
-            checking = Some((target, text, verdict));
             continue;
         } else if let Job::Refusal(wire, end, told) = job {
             let _ = told.send(doc.refusal(wire, end));
@@ -2231,6 +2215,10 @@ impl Pace {
         far.into_iter().skip(room).map(|(id, _)| id)
     }
 }
+
+type Compilation = Result<Poll<Option<gemma::CodeError>>, gemma::Error>;
+pub type Compiler =
+    Arc<dyn Fn(Arc<str>) -> futures::channel::oneshot::Receiver<Compilation> + Send + Sync>;
 
 pub struct Worker {
     pub owner: gemma::profiler::Owner,
@@ -3432,6 +3420,20 @@ impl Worker {
         answer
     }
 
+    pub fn compiler(&self, kind: String) -> Compiler {
+        let jobs = Arc::downgrade(&self.jobs);
+        Arc::new(move |text| {
+            let (tell, answer) = futures::channel::oneshot::channel();
+            let kind = kind.clone();
+            if let Some(jobs) = jobs.upgrade() {
+                let _ = jobs.send(Job::Ask(Box::new(move |live| {
+                    let _ = tell.send(live.compile_wgsl(&kind, &text));
+                })));
+            }
+            answer
+        })
+    }
+
     pub fn ask<T: Send + 'static>(
         &self,
         ask: impl FnOnce(&mut LiveGraph) -> T + Send + 'static,
@@ -3493,17 +3495,6 @@ impl Worker {
         let (told, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Refusal(wire, end, told));
         answer
-    }
-
-    pub fn checker(&self, target: Target) -> impl Fn(String) -> mpsc::Receiver<Verdict> + 'static {
-        let jobs = Arc::downgrade(&self.jobs);
-        move |text| {
-            let (verdict, answer) = mpsc::channel();
-            if let Some(jobs) = jobs.upgrade() {
-                let _ = jobs.send(Job::Check(target.clone(), text, verdict));
-            }
-            answer
-        }
     }
 
     pub fn obsolete(&self, reply: &Reply) -> bool {
@@ -4040,10 +4031,9 @@ mod tests {
     async fn saved_workspaces_do_not_depend_on_the_sample_colors() {
         let (folder, paths) = Paths::fixture();
         let color = folder.path().join("nodes/color.js");
-        let source = std::fs::read_to_string(&color).unwrap().replace(
-            "input(number(), 30)",
-            "input(number(), 30, '', { check(hue) { if (hue === 8) throw 'no red'; } })",
-        );
+        let source = std::fs::read_to_string(&color)
+            .unwrap()
+            .replace("input(number(), 30)", "input(choice(30, 120), 30)");
         std::fs::write(&color, source).unwrap();
         {
             let (mut worker, mut events) = Worker::start_at(paths.clone());
@@ -4156,41 +4146,6 @@ mod tests {
         worker.leave(false)();
         let kept = Workspace::read(&file).unwrap().graph;
         assert!(kept.same(&serde_json::from_str(saved).unwrap()));
-    }
-
-    #[tokio::test]
-    async fn a_value_in_the_file_that_a_late_check_refuses_gives_way_to_the_first_one() {
-        let (folder, paths) = Paths::fixture();
-        std::fs::write(
-            folder.path().join("nodes/word.js"),
-            r#"const check = async word => { if (word === "bad") throw new Error("Never say bad."); };
-            export default {
-              settings: { word: setting(string(), "good", "", { check }) },
-              outputs: { value: number() },
-              execute: ({ word }) => ({ value: word.length }),
-              display: (_, {value}) => gp.text(value) }"#,
-        )
-        .unwrap();
-        let file = folder.path().join("workspace.json");
-        let saved = r#"{"nodes":{"n":{"kind":"word","settings":{"word":"bad"}}}}"#;
-        std::fs::write(&file, saved).unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        let ids = ["n".to_owned()];
-        worker.receive(next(&mut events).await).unwrap();
-        while worker.snapshot.interfaces["n"].refused.is_empty() {
-            worker.request(ids.to_vec(), None);
-            worker.receive(next(&mut events).await).unwrap();
-        }
-        let spec = &worker.snapshot.interfaces["n"];
-        assert!(spec.refused["word"].message.starts_with("Never say bad."));
-        assert_eq!(spec.written("word"), Some(&"bad".into()));
-        assert_eq!(worker.snapshot.graph.nodes[0].config["word"], "bad");
-        drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(reading(&worker, "n"), 4.);
-        worker.set_field("n", "word", "good".into());
-        assert!(worker.snapshot.interfaces["n"].refused.is_empty());
-        drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.snapshot.graph.nodes[0].config["word"], "good");
     }
 
     #[tokio::test]
@@ -6577,19 +6532,15 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        let share = |share: f64| serde_json::json!({"color0": share});
         let press = Instant::now();
-        worker.scrub_field("mix-3", "weights", share(-1.), press);
+        worker.scrub_field("color-1", "hue", "red".into(), press);
         let refused = next_from_graph(&mut worker, &mut events).await;
-        worker.scrub_field("mix-3", "weights", share(0.2), press);
+        worker.scrub_field("color-1", "hue", 120.into(), press);
         let error = worker.receive(refused).unwrap_err();
-        assert!(error.text.contains("Every weight"), "{error:?}");
+        assert!(error.text.to_lowercase().contains("hue"), "{error:?}");
         for _ in 0..2 {
-            assert_eq!(
-                worker.snapshot.interfaces["mix-3"].config["weights"],
-                share(0.2)
-            );
-            drain(&mut worker, &mut events, &["mix-3".into()]).await;
+            assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 120);
+            drain(&mut worker, &mut events, &["color-1".into()]).await;
         }
     }
 
@@ -6598,15 +6549,12 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        worker.set_field("mix-3", "weights", serde_json::json!({"color0":-1}));
+        worker.set_field("color-1", "hue", "red".into());
         worker.request(vec![], None);
         worker.set_field("color-1", "brightness", serde_json::json!(0.95));
         let error = refused(&mut worker, &mut events).await;
-        assert!(error.text.contains("Every weight"), "{error:?}");
-        assert_eq!(
-            worker.snapshot.interfaces["mix-3"].config["weights"],
-            serde_json::json!({})
-        );
+        assert!(error.text.to_lowercase().contains("hue"), "{error:?}");
+        assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 8);
         assert_eq!(
             worker.snapshot.interfaces["color-1"].config["brightness"],
             0.95

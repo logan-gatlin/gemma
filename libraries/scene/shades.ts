@@ -1,6 +1,6 @@
 import { framed, language } from "@gemma/graphics/program.ts";
 
-export const { program, judge, sourceType } = language({
+export const { program, diagnose, running, sourceType } = language({
   begin: "size = gemmaView.size;", taken: ["shade"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { textures: 11, lists: 3 },
   place: (i: number) => `@group(2) @binding(${i + 1})`,
   tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSample(picture, gemmaSmooth, vec2f(uv.x, 1 - uv.y)); }

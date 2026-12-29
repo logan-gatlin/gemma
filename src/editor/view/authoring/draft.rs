@@ -1,5 +1,5 @@
-mod check;
 mod imports;
+mod preview;
 pub(super) use imports::Origin;
 mod render;
 mod search;
@@ -9,7 +9,7 @@ use super::{
     surface::{Shown, Surface},
     *,
 };
-use check::Checker;
+use crate::editor::worker::Compiler;
 use gemma::project::moved;
 use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
 use gpui_component::input::RopeExt;
@@ -145,7 +145,8 @@ pub(super) struct Draft {
     disk: Disk,
     reading: Option<gpui::Task<()>>,
     pub error: Option<Diagnostic>,
-    checker: Checker,
+    pub preview: Option<Compiler>,
+    running: Option<gpui::Task<()>>,
     pub matches: Vec<Range<usize>>,
     tool: Option<Search>,
     find_origin: Selection,
@@ -210,7 +211,8 @@ impl Draft {
             disk: Disk::Same,
             reading: None,
             error: None,
-            checker: Checker::default(),
+            preview: None,
+            running: None,
             matches: vec![],
             tool: None,
             find_origin: Selection::default(),
@@ -321,7 +323,7 @@ impl Draft {
                         this.mode = Mode::Changed;
                         this.answer = 0;
                     } else {
-                        this.check_and_publish(cx);
+                        this.publish(cx);
                     }
                 }
                 cx.notify();
@@ -392,11 +394,6 @@ impl Draft {
                 self.reading = None;
                 self.confirm(Mode::Editing, window, cx);
             }
-            Mode::Checking if self.checker.stop() => {
-                self.mode = Mode::Editing;
-                self.check(cx);
-                cx.notify();
-            }
             Mode::Checking => {
                 self.mode = Mode::Stopping;
                 cx.emit(DraftEvent::Stop);
@@ -422,25 +419,24 @@ impl Draft {
         if !self.writable() || self.installing {
             return;
         }
+        if self.preview.is_some() && self.running.is_none() && self.error.is_some() {
+            return;
+        }
         self.confirm(Mode::Reading, window, cx);
+        if self.running.is_some() {
+            return;
+        }
         if matches!(self.destination, Destination::File { .. }) {
             self.refresh(true, cx);
         } else {
-            self.check_and_publish(cx);
-        }
-    }
-
-    fn check_and_publish(&mut self, cx: &mut Context<Self>) {
-        self.mode = Mode::Checking;
-        self.error = None;
-        if self.checker.settled() {
             self.publish(cx);
-        } else {
-            self.ask_after(Duration::ZERO, cx);
         }
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
+        self.mode = Mode::Checking;
+        self.running = None;
+        self.error = None;
         let mut dest = self.destination.clone();
         if let Destination::File { expected, .. } = &mut dest
             && self.disk == Disk::Gone
@@ -484,7 +480,7 @@ impl Draft {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.imports = None;
         self.error = None;
-        self.check(cx);
+        self.preview(cx);
         self.drag = None;
         self.refresh_matches();
         self.interact(false, cx);

@@ -1,7 +1,7 @@
 import { dense, choice, input, node, number, output, setting, typeOf, type Pull } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { clamp, filled } from "@gemma/core/internal.ts";
-import { fitBoard, outline, plot, squareRule, view } from "./board.ts";
+import { fitBoard, outline, plot, squareSize, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure, trim } from "./measure.ts";
@@ -35,7 +35,7 @@ export default node({
     <path d="M6 9C7 6.6 8.2 7 9 9S11 11.4 12 9" stroke="#b18cff" stroke-width="2"/>
     <path d="M5.8 3.6H3.6v10.8h2.2M12.2 3.6h2.2v10.8h-2.2" stroke="#ffd27a" stroke-linejoin="round"/>
   </svg>`,
-  settings: { contours: setting(choice(...orders), "In turn"), square: setting(number(), null, "", { check: squareRule }) },
+  settings: { contours: setting(choice(...orders), "In turn"), square: setting(squareSize, null) },
   inputs: {
     path: input(path(), null, "The path to cut."),
     start: input(number({ span: [0, 1], unit: "%" }), 0, "Where the kept part begins, from 0 to 1 along the path."),

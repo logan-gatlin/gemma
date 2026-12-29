@@ -1,6 +1,6 @@
-import { input, node, output, type Mesh, setting, typeOf } from "@gemma/core";
+import { input, output, type Mesh, setting, typeOf } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { light, memo, plural } from "@gemma/core/internal.ts";
+import { node, light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { about, computeColumns } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -15,7 +15,7 @@ fn place(v: Vertex) -> vec3f {
   let push = amount * v.normal;
   return v.position + push;
 }`;
-const { program, judge, sourceType } = language({
+const { program, diagnose, running, sourceType } = language({
   taken: ["mesh", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
@@ -81,6 +81,7 @@ function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullab
 }
 
 export default node({
+  compileWGSL: text => diagnose(text, moving),
   name: ({ source }) => program(source).title ?? "Deform",
   description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
   tags: ["place", "vertex", "vertices", "shader", "mesh", "displacement", "bend", "wgsl", "displace", "bumps", "dents", "ripples", "surface"],
@@ -88,18 +89,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
   </svg>`,
-  settings: { source: setting(sourceType, initial, "", { check: async (text: string) => judge(text, moving) }) },
+  settings: { source: setting(sourceType, initial) },
   inputs: ({ source }) => ({
     mesh: input(geometry, null, "The mesh to reshape."),
     ...program(source).ports,
   }),
   outputs: () => ({ result: output(typeOf("mesh"), "The reshaped mesh.") }),
   execute(given) {
-    const { source, mesh } = given, made = program(source);
-    if (made.fault !== null) throw made.fault;
+    const { source } = given, made = running(source, moving), values = arrived(made, given);
     foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
-    const fed = feed(made, arrived(made, given));
-    if (!mesh || !fed) return null;
+    const { mesh } = given, fed = feed(made, values);
+    if (!mesh || !fed) return { result: null };
     needTriangles(mesh);
     return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
   },

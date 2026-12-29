@@ -39,6 +39,8 @@ pub struct Popup {
     pub surface: Option<Surface>,
 }
 
+pub use gemma::CodeError;
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Display {
@@ -56,6 +58,7 @@ pub struct Display {
     pub busy: bool,
     pub error: Option<String>,
     pub media_error: Option<String>,
+    pub code_error: Option<CodeError>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -84,6 +87,7 @@ impl Display {
             && self.busy == other.busy
             && self.error == other.error
             && self.media_error == other.media_error
+            && self.code_error == other.code_error
     }
 
     pub fn same_layout(&self, other: &Self) -> bool {

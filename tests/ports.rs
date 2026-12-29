@@ -55,29 +55,22 @@ fn a_limit_from_a_setting_holds_a_cable_at_once() {
 
 #[test]
 fn a_saved_value_that_does_not_fit_gives_way_to_the_first_one() {
-    let high = "check(n) { if (n > 7) throw 'Too high'; }";
     let body = format!(
         "inputs: () => ({{ x: optional(any()),
-            ...typeOf('x')?.type === 'number' && {{ v: input(number(), 4, '', {{ {high} }}) }} }}), {TOLD}"
+            ...typeOf('x')?.type === 'number' && {{ v: input(number(), 4) }} }}), {TOLD}"
     );
     let held = format!(
         "settings: {{ limit: setting(number({{ max: 5 }}), 2) }},
         inputs: ({{ limit }}) => ({{ x: input(number({{ max: limit }}), 1), ...limit > 6 && {{ more: input(number(), 4) }} }}), {TOLD}"
     );
-    let late = "settings: { v: setting(number(), 4, '', { async check(n) { if (n > 7) throw 'Too high'; } }) },
-        inputs: ({ v }) => ({ ...v > 7 && { x: input(number(), 1) } }),
-        outputs: { v: number() }, execute: ({ v }) => ({ v })";
-    let mut engine = engine(&[GIVES, ("reveals", &body), ("held", &held), ("late", late)]);
+    let mut engine = engine(&[GIVES, ("reveals", &body), ("held", &held)]);
     let nodes = json!({
         "s": {"kind": "gives"},
-        "n": {"kind": "reveals", "settings": {"v": 11}, "inputs": {"x": "s.v"}},
+        "n": {"kind": "reveals", "settings": {"v": "eleven"}, "inputs": {"x": "s.v"}},
     });
     assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"x":1,"v":4}"#);
     let nodes = json!({"n": {"kind": "held", "settings": {"limit": 7, "x": 10}}});
     assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"limit":5,"x":5}"#);
-
-    let nodes = json!({"n": {"kind": "late", "settings": {"v": 11}}});
-    assert_eq!(ran(&mut engine, nodes.clone(), "n")["v"], 4);
 }
 
 #[test]
@@ -144,10 +137,6 @@ fn every_function_of_a_node_sees_the_same_types_and_rows() {
             inputs: { v: optional(any()), row: () => optional(typeOf('v') ?? number()) }",
         ),
         (
-            "checked",
-            "inputs: { v: optional(any()), x: input(number(), 1, '', { check(n) { if (n > 4 && typeOf('v')) throw 'Too high'; } }) }",
-        ),
-        (
             "counts",
             &format!(
                 "inputs: () => ({{ row: i => i < 2 ? number() : optional(number()),
@@ -171,12 +160,6 @@ fn every_function_of_a_node_sees_the_same_types_and_rows() {
         spec(json!({"s": words, "n": {"kind": "follows", "inputs": {"v": "s.v", "row0": null}}}));
     assert_eq!(fed.title(""), "string");
     assert_eq!(json!(fed.inputs["row0"]), json!({"type": "string"}));
-    let alone = spec(json!({"n": {"kind": "checked", "settings": {"x": 9}}}));
-    assert_eq!(alone.config["x"], 9);
-    let fed = spec(
-        json!({"s": words, "n": {"kind": "checked", "settings": {"x": 9}, "inputs": {"v": "s.v"}}}),
-    );
-    assert_eq!(fed.config["x"], 1);
 
     let mut told = |inputs: Value, kind: &str| {
         let nodes = json!({"s": {"kind": "gives"}, "n": {"kind": kind, "inputs": inputs}});

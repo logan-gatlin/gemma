@@ -1351,7 +1351,7 @@ mod tests {
             "broken".into(),
             r#"
             export default {
-                settings: { size: setting(number(), 1, "", { check() { throw new Error("missing data"); } }) },
+                settings() { throw new Error("missing data"); },
                 outputs: () => ({foo: number(), bar: string()}),
                 execute: () => ({foo: 8, bar: "wrong"})
             }
@@ -1366,7 +1366,7 @@ mod tests {
             .unwrap();
         let rejected = entry.rejected.as_ref().unwrap();
         assert!(rejected.placeholder);
-        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at check"));
+        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at settings"));
         assert!(doc.live.metadata(key).is_none());
         catalog.ensure(&mut doc, key).unwrap();
         let id = doc.add(key).unwrap();
@@ -1430,12 +1430,12 @@ mod tests {
         let mut files = catalog.sources.clone();
         let original = files.nodes["color"].clone();
         let links = doc.graph.connections.clone();
-        let checked =
-            r#"input(number(), 30, "", { check(hue) { if (hue === 8) throw "too red"; } })"#;
-        let changed = original.replace("input(number(), 30)", checked).replace(
-            r##"accent: "#ff927d","##,
-            "execute: () => ({color:[0,1,0,1]}),",
-        );
+        let changed = original
+            .replace("input(number(), 30)", "input(choice(30, 120), 30)")
+            .replace(
+                r##"accent: "#ff927d","##,
+                "execute: () => ({color:[0,1,0,1]}),",
+            );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
         files.nodes.insert("mix".into(), mix);

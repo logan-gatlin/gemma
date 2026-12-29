@@ -1,4 +1,4 @@
-import { gp, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
+import { gp, number, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
 import { clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
 import { data, lightness, markup, once, type Drawing, type Sheet } from "./drawing.ts";
@@ -6,10 +6,6 @@ import { flatten, mapped, type Path } from "./knots.ts";
 
 export const pitch = 22;
 export const scaleHeight = 25;
-
-export function squareRule(square: number) {
-  if (!(square > 0)) throw "A square needs a size above 0";
-}
 
 interface Ruled extends Size { readonly square: number; readonly shown?: number }
 export const view = ({ square, shown = square, ...size }: Ruled) => gp.view(size, pitch / shown);
@@ -27,6 +23,7 @@ function reaches(size: Size, box: Vector4 | null) {
   return { near, whole };
 }
 const smallest = 1e-6, biggest = 5e9;
+export const squareSize = number({ min: smallest });
 export function scaleFor(chosen: number, least = smallest, most = biggest) {
   const low = roundUp(clamp(least, smallest, biggest)), high = clamp(most, low, biggest);
   const step = roundUp(clamp(chosen, low, biggest)), fresh = step <= high ? step : low;

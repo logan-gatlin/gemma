@@ -138,7 +138,7 @@ export default {
         r#"export default {
     name: "Mix",
     settings: {
-      weights: setting(any(), {}, "", { check(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } }),
+      weights: setting(any(), {}),
     },
     inputs: { color: () => input(optional(color()), null) },
     outputs: { mixed: color() },

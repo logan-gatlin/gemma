@@ -400,6 +400,7 @@ export default (api: Surroundings) => {
       if (reply.skipped) return;
       if (reply.passing === "late") throw { message: reply.error ?? "", passing: "late" } satisfies Fault;
       if (reply.readFault && draft.film) watch.blame?.(new Retold(reply.readFault.message, reply.readFault.by), false);
+      draft.place = reply.place;
       if (reply.error) throw new Retold(reply.error);
       const [returned, state] = (reply.opened ?? unpack(reply, run.handles)).value as readonly [unknown, unknown];
       Object.assign(draft, { state: freezeTree(state), error: reply.sentence ?? reply.cleanup?.[0], fault: reply.fault });
@@ -555,11 +556,11 @@ export default (api: Surroundings) => {
         const { value, media, handles: all } = pack([returned, face ? draft.state : null], { known: handles, cuts: true, numberOf: numbered });
         if (local && !draft.skipped && !task.closing && task.ticking !== false && !current.controller.signal.aborted) memory = { inputs: received, outputs: returned, state: draft.state };
         held = holding(all) ? all : [];
-        message = { value, media, turn: ++turn, passing: !!draft.effects?.passing, fault: draft.fault, sentence: draft.error, remembers: draft.runner?.media.remembers };
+        message = { value, media, turn: ++turn, passing: !!draft.effects?.passing, fault: draft.fault, place: draft.place, sentence: draft.error, remembers: draft.runner?.media.remembers };
       } catch (error) {
         message = error instanceof Retold && error.failed && error.by !== draft?.step?.id && draft?.step
           ? { value: [emptyOutputs(draft.step.outputs), null] }
-          : { error: trace(error), passing: troubleOf(error).passing };
+          : { error: trace(error), passing: troubleOf(error).passing, place: troubleOf(error).place };
       }
       step = draft?.step ?? step;
       pictures.rest();

@@ -548,7 +548,6 @@ async fn settings_outside_their_choices_are_refused() {
         ("weight", json!("Black")),
         ("align", json!("Justify")),
         ("unit", json!("Glyphs")),
-        ("square", json!(0)),
     ] {
         let error = refused(&mut engine, "text-layout", &json!({key: wrong}));
         assert!(error.to_lowercase().contains(key), "{key}: {error}");

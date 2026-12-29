@@ -142,7 +142,6 @@ export class Bench {
   declare wires?: Record<string, Angles>;
   declare halos?: HTMLElement[];
   declare grips: string[];
-  declare verdict?: { said: string; line?: number };
   declare wokeUp?: () => void;
   declare painted?: () => void;
   declare sorry?: HTMLElement;
@@ -255,21 +254,9 @@ export class Bench {
     this.paint();
     this.tell();
     if (this.desk && this.visible !== false) run(this);
-    this.judged();
   }
 
   clearLines() { this.lines = {}; }
-
-  async judged() {
-    const { example: { slot }, desk, code } = this;
-    this.verdict = undefined;
-    if (!slot || !desk) return;
-    const verdict = await call("check", desk.stage!, this.id, slot, code.trimEnd()).catch(() => true as const);
-    if (this.desk !== desk || this.code !== code || typeof verdict !== "object" || !verdict?.message) return;
-    this.verdict = { said: verdict.message, line: verdict.place?.[0] };
-    this.shownNote = undefined;
-    this.telling();
-  }
 
   emptied() {
     this.desk?.close().catch(() => {});
@@ -418,7 +405,6 @@ export class Bench {
     if (code !== undefined) await desk.update(false);
     this.dirty = true;
     this.wokeUp?.();
-    if (slot && code !== undefined) this.judged();
     return true;
   }
   async feed(name: string, values: Record<string, unknown>) {
@@ -527,7 +513,7 @@ export class Bench {
     const { desk } = this;
     if (!desk) return;
     const { id } = this, node = desk.node(id), note = desk.note(id), spec = desk.interfaces[id], error = desk.errors[id] ?? desk.displays[id]?.error, wrong = Object.values(desk.wrong[id] ?? {})[0] ?? this.wrong;
-    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note.got, note.gave, note.kept, node.given, fault, this.stale, desk.outside]);
+    const fault = error || wrong || "", line = this.example.slot ? desk.displays[id]?.code_error?.place?.[0] : note.fell?.[0], shown = JSON.stringify([note.got, note.gave, note.kept, node.given, fault, line, this.stale, desk.outside]);
     if (this.shownNote !== shown) {
       this.shownNote = shown;
       const row = (name: string, parts: Content) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port: string, said?: string) => [el("b", null, port), " ", said];
@@ -544,10 +530,9 @@ export class Bench {
       if (this.toldTree && this.told.firstChild) patch(this.told.firstChild, this.toldTree, tree);
       else this.told.replaceChildren(make(tree));
       this.toldTree = tree;
-      if (!this.stale && verdict) this.complain(fault, verdict.line && this.example.title, verdict.line, this.pane);
-      else if (!this.stale) this.complain(fault, error && note.fell?.[0] && this.example.title, note.fell?.[0], this.pane);
+      if (!this.stale) this.complain(fault, error && line && this.example.title, line, this.pane);
     }
-    const fell = verdict?.line ? { [verdict.line]: plain(fault) } : error && note.fell?.length ? { [note.fell[0]]: plain(error) } : {};
+    const fell = error && line ? { [line]: plain(error) } : {};
     if (!this.stale && JSON.stringify(fell) !== JSON.stringify(this.lines)) {
       this.lines = fell;
       this.written();

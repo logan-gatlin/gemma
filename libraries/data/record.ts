@@ -26,12 +26,13 @@ const rulesOf = (value: unknown): Limits => typeof value !== "number" ? {} : { f
 export default node({
   name: "Record",
   settings: {
-    fields: setting(array(struct({ id: number(), name: string(), text: string() })), [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }], "", { check(fields: Fields) {
-      if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
-      if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
-    } }),
+    fields: setting(array(struct({ id: number({ min: 0, step: 1 }), name: string(), text: string() })), [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }]),
   },
-  inputs: ({ fields }) => Object.fromEntries(typed(fields).map(({ port, title, value }) => [port, input(optional(any()), value, "The value to keep under this name.", { label: title })])),
+  inputs({ fields }) {
+    if (fields.some(({ id }) => !Number.isInteger(id))) throw "A record needs a whole number for each port";
+    if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
+    return Object.fromEntries(typed(fields).map(({ port, title, value }) => [port, input(optional(any()), value, "The value to keep under this name.", { label: title })]));
+  },
   outputs({ fields }) {
     const kinds = typed(fields).map(({ port, title, type }): [string, Kind] => {
       const given = typeOf<Kind>(port);

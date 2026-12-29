@@ -1,6 +1,6 @@
 import { input, number, output, setting, transform, union, vector, type Vector2 } from "@gemma/core";
 import { node } from "@gemma/core/internal.ts";
-import { squareRule } from "@gemma/graphics/board.ts";
+import { squareSize } from "@gemma/graphics/board.ts";
 import { column, field, plate, row } from "@gemma/ui";
 import { placed } from "./placing.ts";
 import { sheet } from "./sheet.ts";
@@ -22,7 +22,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 15V3m-2 2l2-2 2 2M3 15h12m-2-2l2 2-2 2M7.5 10.5l3.4-5 5 3.4"/>
   </svg>`,
-  settings: { square: setting(number(), 100, "", { check: squareRule }) },
+  settings: { square: setting(squareSize, 100) },
   inputs: {
     position: input(vector(2), [0, 0], "Where it goes, in pixels right of and above the middle."),
     rotation: input(number(), 0, "How far it is turned, in degrees."),

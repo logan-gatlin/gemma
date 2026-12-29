@@ -281,7 +281,6 @@ async fn rejects_malformed_definitions_and_shapes() {
         "export default {execute: 1}",
         "export default {settings: { x: setting(any(), {type:'number',default:NaN}) }, inputs() {}, outputs() {}, execute(){}}",
         "export default {settings: { x: setting(number(), 1) }, inputs() {}, outputs() {}, execute(){}}",
-        r#"export default {settings: { x: setting(number(), 1, "", { check(x) { if (x > 0) throw "no"; } }) } }"#,
         "export default {display: {}, inputs() {}, outputs() {}, execute(){}}",
     ] {
         assert!(
@@ -1901,13 +1900,13 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         }
         export default {
           settings: {
-            point: setting(any(), v, "", { check(point) { if (!Array.isArray(point) || !point.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) throw "invalid"; } }),
+            point: setting(vector(1), v),
           },
           inputs(config) {check(config); v[0] = 4; return {};},
           outputs(config) {check(config); return {p:vector()};},
           execute(given){check(given);return {p:given.point};}
         }"#;
-    for invalid in ["[NaN]", "[Infinity]", "['1']", "[2]", "[,,]", "0"] {
+    for invalid in ["[NaN]", "[Infinity]", "['1']", "[1,2]", "[,,]", "0"] {
         assert!(
             engine
                 .register("v", source.replace("[0.5]", invalid))
@@ -1920,7 +1919,7 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(plan.run().unwrap()["n"]["p"], json!([0.5]));
     drop(plan);
-    for invalid in [json!([1.5]), json!([-1]), json!([null]), json!("abc")] {
+    for invalid in [json!([1, 2]), json!([false]), json!([null]), json!("abc")] {
         g.nodes[0].config.insert("point".into(), invalid);
         assert_eq!(engine.check(&g).unwrap()["n"].refused.len(), 1);
         let first = engine.compile(&g).unwrap().run().unwrap();
@@ -1958,32 +1957,56 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         plan.refresh(&["n".into()]).unwrap();
         assert_eq!(plan.results()["n"]["told"], told);
     }
+}
 
-    for (kind, key, fields) in [
-        (
-            "strict",
-            "code",
-            "settings: { code: setting(string(), 'fine', '', { check }) }",
-        ),
-        (
-            "codes",
-            "code1",
-            "inputs: { code: () => input(optional(string()), 'fine', '', { check }) }",
-        ),
-    ] {
-        let source = format!(
-            "async function check(code) {{ if (code.includes('bad')) throw {{ message: 'Never say bad', place: [2, 3] }}; }}
-            export default {{ {fields} }}"
-        );
-        plan.register(kind, &source).await.unwrap();
-        let (mut g, ids) = (single(kind), ["n".to_owned()]);
-        for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
-            g.nodes[0].config.insert(key.into(), code.into());
-            plan.update(&g).unwrap();
-            until(|| plan.judged().unwrap().is_ready());
-            plan.update(&g).unwrap();
-            let frame = look(&mut plan, &ids, None);
-            assert_eq!(frame.errors.get("n").map(String::as_str), error, "{kind}");
+#[test]
+fn broken_ports_keep_their_settings_and_can_be_reset() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"export default {
+        settings: { columns: setting(array(string()), ["a"]) },
+        inputs({ columns }) { if (!columns.length) throw "A column needs a name"; return { x: number() }; },
+        outputs: { count: number() },
+        execute({ columns }) { return { count: columns.length } }
+    }"#;
+    engine.register_at("table", source, None).unwrap();
+    let mut g = single("table");
+    g.nodes[0].config.insert("columns".into(), json!([]));
+    let ids = ["n".to_owned()];
+    let mut live = engine.live(&g).unwrap();
+    live.refresh(&ids).unwrap();
+    assert_eq!(live.interfaces()["n"].config["columns"], json!([]));
+    let frame = look(&mut live, &ids, None);
+    assert!(live.errors()["n"].contains("A column needs a name"));
+    assert!(frame.displays["n"]["error"].is_null());
+    g.nodes[0].config.clear();
+    live.update(&g).unwrap();
+    live.refresh(&ids).unwrap();
+    assert_eq!(live.results()["n"]["count"], 1);
+    assert!(live.errors().is_empty());
+}
+
+#[test]
+fn an_execution_error_marks_the_source_without_replacing_it() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"export default {
+        settings: { code: setting(string({ language: "javascript" }), "ok") },
+        execute({ code }) { if (code !== "ok") throw { message: "Unknown name", place: [2, 3] }; }
+    }"#;
+    engine.register_at("source", source, None).unwrap();
+    let mut g = single("source");
+    let ids = ["n".to_owned()];
+    let mut live = engine.live(&g).unwrap();
+    for text in ["so\n  bad", "ok"] {
+        g.nodes[0].config.insert("code".into(), text.into());
+        live.update(&g).unwrap();
+        live.refresh(&ids).unwrap();
+        assert_eq!(live.interfaces()["n"].config["code"], text);
+        let frame = look(&mut live, &ids, None);
+        let error = &frame.displays["n"]["code_error"];
+        if text == "ok" {
+            assert!(error.is_null());
+        } else {
+            assert_eq!(*error, json!({"message": "Unknown name", "place": [2, 3]}));
         }
     }
 }
@@ -2926,39 +2949,6 @@ async fn declarative_checks_validate_defaults_and_overrides_before_ports() {
     assert_eq!(ports.config["cost1"], 9);
 }
 
-#[tokio::test]
-async fn a_check_reaches_every_input_of_a_group_and_of_a_function() {
-    for (kind, own, first, inputs) in [
-        (
-            "group",
-            "cost1",
-            6,
-            "{ cost: i => input(i < 2 ? number() : optional(number()), 5 + i, '', { check }) }",
-        ),
-        (
-            "open",
-            "size",
-            5,
-            "() => ({ size: input(number(), 5, '', { check }) })",
-        ),
-    ] {
-        let mut engine = Engine::new().unwrap();
-        let source = format!(
-            "function check(n) {{ if (n < 1) throw 'No less than one'; }}
-            export default {{ inputs: {inputs} }}"
-        );
-        engine.register(kind, source).await.unwrap();
-        let given = |n: u32| Values::from([(own.into(), json!(n))]);
-        let fresh = engine.resolve(kind, &Values::new()).unwrap();
-        assert_eq!(fresh.config[own], first);
-        assert_eq!(engine.resolve(kind, &given(2)).unwrap().config[own], 2);
-        let error = refused(&mut engine, kind, &json!({own: 0}));
-        assert!(error.contains("No less than one"), "{error}");
-        let mut live = engine.live(&Graph::default()).unwrap();
-        assert_eq!(live.misfits(kind, &given(0)).unwrap(), [own]);
-    }
-}
-
 async fn counted() -> (Engine, Graph) {
     let mut engine = Engine::for_editor(
         include_str!("../src/prelude.ts"),
@@ -3293,7 +3283,6 @@ fn port_getters_are_read_only_for_their_side() {
     class Result {
         get output() { return number(); }
         get label() { return "Count"; }
-        get check() { throw "no check"; }
         get value() { throw "no default"; }
     }
     let called = false;

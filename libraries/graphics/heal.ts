@@ -136,7 +136,7 @@ export default node({
     <g transform="rotate(-45 9 9)"><rect x=".6" y="5.2" width="16.8" height="7.6" rx="3.8"/><rect x="6" y="5.2" width="6" height="7.6" fill="currentColor" fill-opacity=".3"/><path d="M3 9h1m10 0h1"/></g>
   </svg>`,
   settings: {
-    spots: setting(array(spot), [], "", { check(spots) { if (spots.some(s => !s.path.length)) throw "A spot needs a point"; } }),
+    spots: setting(array(spot), []),
     editing: setting(boolean(), false),
     selected: setting(number({ min: -1, step: 1 }), -1),
     radius: setting(radius, 0.03), clone: setting(boolean(), false),
@@ -149,6 +149,7 @@ export default node({
     warm();
     foreseePass(() => [magnify]);
     if (!image) return { image: null, view: null, picked: last.picked ?? [] };
+    if (dense(spots).some(spot => !spot.path.length)) throw "A spot needs a point";
     const result = spots.length ? mend(image, dense(spots), last.picked ?? []) : { image, picked: [] };
     const { start, scale } = frame(image, zoom, place);
     return { ...result, view: pass(magnify, { image: result.image, start, scale, size: [width, height] }).image };

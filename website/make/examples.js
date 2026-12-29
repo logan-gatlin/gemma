@@ -47,7 +47,7 @@ export async function example(block, state = {}, check = false) {
     kind = "preview";
   }
   const config = shader ? { ...settings, source } : settings;
-  const made = await face({ nodes: [{ id: "a", kind, config, given: inputs }], files, time: at, check, shader });
+  const made = await face({ nodes: [{ id: "a", kind, config, given: inputs }], files, time: at, check });
   const { problem, faults = {}, wrong = {}, cards = {}, interfaces, pictures } = made;
   const card = cards.a, spec = interfaces?.a;
   if (spec) for (const [key, names, known] of [["setting", Object.keys(settings), spec.config], ["input", Object.keys(inputs), spec.inputs], ["output", output ? [output] : [], spec.outputs]]) {
@@ -55,5 +55,6 @@ export async function example(block, state = {}, check = false) {
   }
   const issue = problem ?? Object.values(faults)[0] ?? card?.error ?? Object.values(wrong).flatMap(ports => Object.values(ports))[0];
   if (issue || !card) throw new Error(issue?.message ?? issue ?? "No face");
+  if (shader && output && !Object.keys(pictures).length) throw new Error("No picture at output " + output);
   return { ...card, pictures };
 }

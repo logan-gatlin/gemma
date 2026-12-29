@@ -2,7 +2,7 @@ import { dense, any, array, choice, gp, input, node, number, output, points, rgb
 import { memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { canvas, column, field, moved, plate, readout, row } from "@gemma/ui";
-import { fitBoard, handle, outline, pitch, plot, scaleFor, scaleHeight, squareRule, view } from "@gemma/graphics/board.ts";
+import { fitBoard, handle, outline, pitch, plot, scaleFor, scaleHeight, squareSize, view } from "@gemma/graphics/board.ts";
 import { copied, reachOf, type Solid } from "./copies.ts";
 import { preview } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
@@ -190,7 +190,7 @@ export default node({
     layout: setting(choice(...layouts), "Grid"),
     plane: setting(choice(...planeNames), "Wall"),
     turn: setting(choice("Follow", "Upright"), "Follow"),
-    square: setting(number(), null, "", { check: squareRule }),
+    square: setting(squareSize, null),
     view: viewSetting,
   },
   inputs({ layout: chosen }) {

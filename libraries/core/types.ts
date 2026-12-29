@@ -123,10 +123,10 @@ export interface Door<Sent, Taken> {
   addEventListener(event: "close", heard: () => void): void;
 }
 
-interface Said<T> { readonly label?: string; check?(value: T): void | Promise<void> }
-export interface Input<T = unknown, V = unknown> extends Said<T> { readonly input: Kind<T>; readonly value?: V; readonly words?: string }
+interface Said { readonly label?: string }
+export interface Input<T = unknown, V = unknown> extends Said { readonly input: Kind<T>; readonly value?: V; readonly words?: string }
 export interface Output<T = unknown> { readonly output: Kind<T, false> | undefined; readonly words?: string; readonly label?: string }
-export interface Setting<T = unknown, V = unknown> extends Said<T> { readonly setting: Kind<T>; readonly value?: V; readonly words?: string }
+export interface Setting<T = unknown, V = unknown> extends Said { readonly setting: Kind<T>; readonly value?: V; readonly words?: string }
 export type Group<P = Input | Kind> = (i: number, count: number) => P;
 export type Inputs = Table<Input | Kind | Group | false | null | undefined>;
 export type Outputs = Table<Output | Kind<unknown, false> | false | undefined>;

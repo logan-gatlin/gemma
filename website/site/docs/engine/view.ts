@@ -42,6 +42,7 @@ export interface Part extends Pick<Body, "id" | "port" | "shows"> {
 }
 export interface Display extends Pick<Drawing, "moving"> {
   card: { [K in keyof Card]: Ref<Part> };
+  code_error?: { message: string; place?: number[] };
   counts?: Record<string, number>[]; driven?: Results; error?: string;
 }
 export interface Sign { name: string; icon?: string; kind?: string; color: string; ink: string; lost?: boolean; arrow: string }

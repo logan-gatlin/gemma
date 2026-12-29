@@ -1030,9 +1030,8 @@ async fn a_missing_value_leaves_no_copies() {
         assert!(copies(&inputs).is_null(), "{key}");
     }
 
-    for config in [json!({"held":"Top"}), json!({"view":[0, 91]})] {
-        assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
-    }
+    let config = json!({"held":"Top"});
+    assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
 }
 
 #[tokio::test]

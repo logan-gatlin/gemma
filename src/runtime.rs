@@ -111,6 +111,8 @@ impl Pull {
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
+    #[serde(default)]
+    pub compiles_wgsl: bool,
     pub name: String,
     pub name_is_default: bool,
     pub config: Config,
@@ -221,17 +223,6 @@ pub struct TracedRun {
 pub struct TraceCapture {
     pub time: f64,
     pub runs: HashMap<String, TracedRun>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-#[serde(untagged)]
-pub enum Verdict {
-    Fault {
-        message: String,
-        place: Option<(usize, usize)>,
-    },
-    Sound(bool),
-    Unknown,
 }
 
 struct Memo<T> {
@@ -440,11 +431,6 @@ impl Settled {
             && self.seen.len() == steps.len()
             && (self.seen.iter().zip(steps)).all(|(seen, step)| seen.holds(step, interfaces))
     }
-}
-
-struct Judged {
-    waits: bool,
-    refused: bool,
 }
 
 struct Wiring {
@@ -769,6 +755,7 @@ impl Engine {
         &mut self,
         graph: &Graph,
         previous: Option<&Resolved>,
+        recover: bool,
     ) -> Result<(Resolved, Vec<Arc<PlanStep>>), Error> {
         self.ports.inputs.next_round();
         self.ports.outputs.next_round();
@@ -796,7 +783,8 @@ impl Engine {
             }
             let steps = group.steps.iter();
             let seen = steps.map(|step| Seen::new(step, &interfaces)).collect();
-            let made = self.settle_loosely(group.steps, feedback, &mut interfaces, known)?;
+            let made =
+                self.settle_loosely(group.steps, feedback, &mut interfaces, known, recover)?;
             plan.extend(made.iter().map(|(_, step)| step.clone()));
             let same = Settled {
                 feedback,
@@ -830,16 +818,49 @@ impl Engine {
         feedback: bool,
         interfaces: &mut Interfaces,
         known: Option<&Interfaces>,
+        recover: bool,
     ) -> Result<Made, Error> {
+        let mut broken = Vec::new();
         loop {
             let error = match self.settle(&steps, feedback, interfaces, known) {
-                Err(Error::Graph(error)) => error,
-                Err(error) => self.blame(&steps, feedback, interfaces, error)?,
-                done => return done,
+                Ok(mut made) => {
+                    if broken.is_empty() {
+                        return Ok(made);
+                    }
+                    broken.append(&mut made);
+                    return Ok(broken);
+                }
+                Err(Error::Graph(error)) => Ok(error),
+                Err(error) => self.blame(&steps, feedback, interfaces, error),
             };
             for step in &steps {
                 interfaces.remove(&step.node.id);
             }
+            let error = match error {
+                Err(Error::Resolve { id, kind, message })
+                    if recover && self.config(&kind).is_some() =>
+                {
+                    let Some(at) = steps.iter().position(|step| step.node.id == id) else {
+                        return Err(Error::Resolve { id, kind, message });
+                    };
+                    let step = steps.remove(at);
+                    let spec = Arc::new(Interface {
+                        config: (*step.node.config).clone(),
+                        ..Interface::default()
+                    });
+                    let json = gemma_shared::json(&json!({
+                        "id": id, "kind": kind, "title": step.node.name, "owner": step.owner,
+                        "sources": {}, "actual": {}, "typed": {}, "interface": spec, "portError": message,
+                    }));
+                    interfaces.insert(id.clone(), spec.clone());
+                    broken.push((spec, Arc::new(PlanStep { id, kind, json })));
+                    if steps.is_empty() {
+                        return Ok(broken);
+                    }
+                    continue;
+                }
+                other => other?,
+            };
             let one = error.is_loop();
             let mut loosened = false;
             for step in &mut steps {
@@ -1246,38 +1267,13 @@ impl Engine {
         Ok(spec)
     }
 
-    fn judged(&mut self, patience: Duration) -> Result<Judged, Error> {
-        let answer = self.request(json!(["judged", patience.as_millis() as u64]));
-        let (waits, refused) = decode(answer.map_err(Error::Execution)?)?;
-        if refused {
-            self.ports.inputs = Memo::default();
-            self.ports.tried = Memo::default();
-        }
-        Ok(Judged { waits, refused })
-    }
-
-    fn resolve_surely(&mut self, graph: &Graph) -> Result<(Resolved, Vec<Arc<PlanStep>>), Error> {
-        loop {
-            let made = self.resolve_graph(graph, None)?;
-            let refused = loop {
-                let judged = self.judged(Duration::from_millis(100))?;
-                if judged.refused || !judged.waits {
-                    break judged.refused;
-                }
-            };
-            if !refused {
-                return Ok(made);
-            }
-        }
-    }
-
     pub fn check(&mut self, graph: &Graph) -> Result<Interfaces, Error> {
-        let (resolved, _) = self.resolve_surely(graph)?;
+        let (resolved, _) = self.resolve_graph(graph, None, false)?;
         Ok(resolved.strict()?.interfaces)
     }
 
     pub fn compile(&mut self, graph: &Graph) -> Result<CompiledGraph<'_>, Error> {
-        let (resolved, plan) = self.resolve_surely(graph)?;
+        let (resolved, plan) = self.resolve_graph(graph, None, false)?;
         self.compiled(graph.ticks.into(), resolved.strict()?, plan)
     }
 
@@ -1290,7 +1286,7 @@ impl Engine {
         graph: &Graph,
         ticks: FrameRate,
     ) -> Result<CompiledGraph<'_>, Error> {
-        let (resolved, plan) = self.resolve_surely(graph)?;
+        let (resolved, plan) = self.resolve_graph(graph, None, false)?;
         self.compiled(ticks, resolved, plan)
     }
 
@@ -1316,13 +1312,13 @@ impl Engine {
     }
 
     pub fn recorded(&mut self, graph: &Graph) -> Result<(Interfaces, Vec<u8>), Error> {
-        let (resolved, plan) = self.resolve_surely(graph)?;
+        let (resolved, plan) = self.resolve_graph(graph, None, false)?;
         let plan = crate::bun::recorded(plan, graph.ticks);
         Ok((resolved.interfaces, plan))
     }
 
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
-        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        let (resolved, plan) = self.resolve_graph(graph, None, true)?;
         let resolved = resolved.strict()?;
         self.install("live", plan, graph.ticks, vec![])?;
         Ok(LiveGraph {
@@ -1332,7 +1328,6 @@ impl Engine {
             sound_delays: None,
             thin: BTreeMap::new(),
             resolved,
-            judging: true,
             retuned: false,
             broadcasts: Broadcasts::new(),
             results: BTreeMap::new(),
@@ -1394,7 +1389,6 @@ pub struct LiveGraph {
     pub sound_delays: Option<BTreeMap<String, u32>>,
     thin: BTreeMap<String, BTreeMap<String, u8>>,
     resolved: Resolved,
-    judging: bool,
     retuned: bool,
     pub broadcasts: Broadcasts,
     results: BTreeMap<String, Values>,
@@ -1692,30 +1686,8 @@ impl LiveGraph {
         decode(found.map_err(Error::Execution)?)
     }
 
-    pub fn check(&mut self, node: &str, key: &str, text: &str) -> Result<Poll<Verdict>, Error> {
-        let found = self.engine.request(json!(["check", node, key, text]));
-        match found.map_err(Error::Execution)? {
-            Response::Json(json) if json == b"\"late\"" => Ok(Poll::Pending),
-            found => decode(found).map(Poll::Ready),
-        }
-    }
-
-    pub fn judged(&mut self) -> Result<Poll<bool>, Error> {
-        if std::mem::take(&mut self.retuned) {
-            return Ok(Poll::Ready(true));
-        }
-        if !std::mem::take(&mut self.judging) {
-            return Ok(Poll::Ready(false));
-        }
-        let Judged { waits, refused } = self.engine.judged(Duration::ZERO)?;
-        self.judging = waits;
-        if refused {
-            self.resolved.settled.clear();
-        }
-        Ok(match waits && !refused {
-            true => Poll::Pending,
-            false => Poll::Ready(refused),
-        })
+    pub fn retuned(&mut self) -> bool {
+        std::mem::take(&mut self.retuned)
     }
 
     pub fn stale(&self) -> bool {
@@ -1754,7 +1726,7 @@ impl LiveGraph {
     }
 
     pub fn rehearse(&mut self, graph: &Graph, shown: bool) -> Result<Rehearsal, Error> {
-        let (resolved, plan) = self.engine.resolve_graph(graph, None)?;
+        let (resolved, plan) = self.engine.resolve_graph(graph, None, true)?;
         if !shown {
             return Ok((resolved.interfaces, BTreeMap::new()));
         }
@@ -1768,6 +1740,21 @@ impl LiveGraph {
     pub fn misfits(&mut self, kind: &str, config: &Values) -> Result<Vec<String>, Error> {
         let result = self.engine.request(json!(["misfits", kind, config]));
         decode(result.map_err(Error::Execution)?)
+    }
+
+    pub fn compile_wgsl(
+        &mut self,
+        kind: &str,
+        text: &str,
+    ) -> Result<Poll<Option<crate::CodeError>>, Error> {
+        let answer = self
+            .engine
+            .request(json!(["compileWGSL", kind, text]))
+            .map_err(Error::Execution)?;
+        match answer {
+            Response::Json(json) if json == b"\"pending\"" => Ok(Poll::Pending),
+            found => decode(found).map(Poll::Ready),
+        }
     }
 
     pub fn validation(&self, overlay: Option<(&Path, &str)>) -> Result<Self, Error> {
@@ -1859,7 +1846,9 @@ impl LiveGraph {
     }
 
     pub fn prepare(&mut self, graph: &Graph) -> Result<Prepared, Error> {
-        let (resolved, plan) = self.engine.resolve_graph(graph, Some(&self.resolved))?;
+        let (resolved, plan) = self
+            .engine
+            .resolve_graph(graph, Some(&self.resolved), true)?;
         Ok(Prepared {
             resolved,
             plan,
@@ -2002,7 +1991,6 @@ impl LiveGraph {
             self.ticks = ticks;
         }
         self.resolved = resolved;
-        self.judging = true;
         self.idle_requests = None;
         Ok(())
     }

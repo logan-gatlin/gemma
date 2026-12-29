@@ -218,6 +218,9 @@ export default (api: Surroundings) => {
 
   function fault(one: Draft, error: unknown, location: Group["trail"], moment: Clock | null) {
     const text = excuse(effectsOf(one), error, moment);
+    let draft = one;
+    while (draft.outer) draft = draft.outer;
+    draft.place ??= troubleOf(error).place;
     lost(location, one, text);
     failed(one, text);
     return text;

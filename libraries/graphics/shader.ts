@@ -1,9 +1,10 @@
-import { node, output, texture, typeOf, type Output, type Picture, type Table, setting, boolean } from "@gemma/core";
+import { node } from "@gemma/core/internal.ts";
+import { output, texture, typeOf, setting, boolean } from "@gemma/core";
 import { field, plate, readout, screen } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
 import { isPicture } from "./pass.ts";
 import { arrived, controls } from "./program.ts";
-import { codeOf, judge, program, shaded, sourceType, type Inputs } from "./shading.ts";
+import { codeOf, diagnose, running, program, shaded, sourceType, type Inputs } from "./shading.ts";
 import { extent, pixels, sizePort } from "./size.ts";
 
 const start = `input image: texture, "The texture to work on.";
@@ -12,6 +13,7 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 export default node({
+  compileWGSL: text => diagnose(text, codeOf),
   name: ({ source }) => program(source).title ?? "Shader",
   description: "Make or change a texture with WGSL code. Its input lines become ports and controls",
   tags: ["wgsl", "gpu", "code", "program", "effect", "filter", "post", "generator", "raymarching", "image pass", "frame pass", "glsl", "pixel"],
@@ -20,20 +22,21 @@ export default node({
     <rect x="1.5" y="2.5" width="15" height="13" rx="2"/><path d="M6.5 6.5 4 9l2.5 2.5M11.5 6.5 14 9l-2.5 2.5M9.8 5.5l-1.6 7"/>
   </svg>`,
   settings: {
-    source: setting(sourceType, start, "", { check: async (text: string) => judge(text, codeOf) }),
+    source: setting(sourceType, start),
     resize: setting(boolean(), false),
   },
   inputs: ({ source }) => ({
     ...program(source).ports,
     size: sizePort,
   }),
-  outputs: ({ source }): Table<Output<Picture>> => ({
+  outputs: ({ source }) => ({
     image: output(texture(), "The texture that the code makes."),
     ...Object.fromEntries(program(source).outputs.map(({ name, words }) => [name, output(texture(), words)])),
   }),
   execute({ source, resize, size, ...inputs }) {
-    const made = program(source), given = arrived(made, inputs), own = typeOf("size") || resize || !made.textures.some(({ name }) => isPicture(given[name]));
-    if (made.fault === null) foresee(() => [codeOf(made)]);
+    const made = running(source, codeOf), given = arrived(made, inputs);
+    const own = typeOf("size") || resize || !made.textures.some(({ name }) => isPicture(given[name]));
+    foresee(() => [codeOf(made)]);
     return shaded(source, { ...given, size: own ? pixels(size) : undefined } as Inputs);
   },
   display(given, now) {

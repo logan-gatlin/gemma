@@ -1,21 +1,21 @@
 import { fileFilters, literal } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
-import type { Check, Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Step, Values, Verdict } from "./types.ts";
+import type { Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Step, Values } from "./types.ts";
 
 type Form = "setting" | "input" | "output";
 interface Now {
   readonly ports: Ports; readonly slots: Table<Slot>; readonly order: readonly string[]; readonly groups: Table<Group>; readonly unused: readonly string[]; readonly stray: readonly string[]; readonly refused: Table<Refused>;
-  readonly config: Config; readonly values: Config; readonly locals: Config; readonly wants: Table<Kind>; readonly facts: Facts; judge(name: string, value: unknown): Verdict | null;
+  readonly config: Config; readonly values: Config; readonly locals: Config; readonly wants: Table<Kind>; readonly facts: Facts;
 }
 type Written = Partial<Omit<Def, "name" | "receiver">> & {
   readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
 };
-interface Inner { readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"]; readonly whole?: Def["whole"] }
+interface Inner { readonly compileWGSL?: Def["compileWGSL"]; readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"]; readonly whole?: Def["whole"] }
 
 export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
-  const { core, lists, watch, atKey: own, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
+  const { core, lists, watch, atKey: own, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace } = api, fail: Fail = api.fail;
   const { freezeTree, dictionary: table } = lists;
   const definitions = new Map<string, Def>(), inner = Symbol.for("gemma.inner");
   let lastDefinition: Pick<Written, "settings" | "inputs" | "outputs"> & { receiver: object } | null;
@@ -35,15 +35,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const isAsync = (made: unknown) => Object.prototype.toString.call(made) === "[object AsyncFunction]";
 
-  function checkOf(check: unknown, path: string): Check | undefined {
-    if (check === undefined) return;
-    if (typeof check !== "function") return fail(path, "expected a function that throws a sentence for a wrong value");
-    if (isAsync(check)) return { waits: true, asks: value => check(value) };
-    return { waits: false, asks(value) {
-      if (check(value) !== undefined) fail(path, "a check throws a sentence when it can't use the value, and gives nothing back");
-    } };
-  }
-
   const defaultIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
     <path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
   </svg>`;
@@ -60,13 +51,13 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   function slotOf(given: Config, form: Form, path: string): Slot {
     const { [form]: raw, words = "", label } = given;
-    const { value = null, check } = form === "output" ? {} : given;
+    const { value = null } = form === "output" ? {} : given;
     if (typeof words !== "string") fail(path, "expected words that say what it does");
     if (label !== undefined && (typeof label !== "string" || !label.trim())) fail(path, "expected a label to print");
     const type = raw === undefined ? ANY : shape(raw, path, form !== "output"), free = type.type === "optional", inner = type.optional ?? type;
     const first = value === null ? null : suited(inner, snapshot(value, path), path);
     const written = (free ? (raw as Kind).optional : raw) as Kind | undefined;
-    return { kind: inner, written, value: first, words: words.trim(), label: label as string | undefined, free, held: form !== "output" && (form === "setting" || free || first !== null), check: checkOf(check, path + ".check") };
+    return { kind: inner, written, value: first, words: words.trim(), label: label as string | undefined, free, held: form !== "output" && (form === "setting" || free || first !== null) };
   }
 
   const made = new Set<unknown>(Object.values(core));
@@ -168,44 +159,11 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     for (let turn = 0; ; turn++) {
       const now = within({ ...facts, read: heard.types, plugs: names }, () => {
         if (turn) ports = ask(def.declares, values, heard);
-        const about = (name: string) => [[...heard.values].filter(key => key !== name).map(key => values[key] ?? null), [...heard.types].map(key => typeOf(key) ?? null)];
-        return settle(def, ports, saved, names, given, (name, check, value) => within({ ...facts, read: heard.types }, () => judge(def, about(name), name, check, value)));
+        return settle(def, ports, saved, names, given);
       });
       const same = [...heard.values].every(key => sameValue(values[key], now.values[key])) && [...heard.types].every(name => sameValue(within(facts, () => typeOf(name)), within(now.facts, () => typeOf(name))));
       if (turn > 7 || (turn || !def.open) && same) return now;
       ({ values, facts } = now);
-    }
-  }
-
-  const doubts = new Set<Promise<void>>();
-  let news = false;
-  const doubtful = () => doubts.size > 0;
-  function judged() {
-    const told = news;
-    news = false;
-    return [doubtful(), told];
-  }
-
-  function judge({ verdicts }: Def, about: unknown, name: string, { waits, asks }: Check, value: unknown): Verdict {
-    const key = waits ? JSON.stringify([about, name, value]) : "", known = verdicts.get(key);
-    if (known) return known;
-    const refusal = (error: unknown) => ({ message: trace(error), place: troubleOf(error).place });
-    const tell = (verdict: Verdict) => {
-      if (verdicts.size === MOST) for (const [oldest] of verdicts) if (verdicts.size === MOST) verdicts.delete(oldest);
-      if (waits) verdicts.set(key, verdict);
-      return verdict;
-    };
-    try {
-      const answer = asks(value);
-      if (!waits) return true;
-      const doubt = (answer as Promise<unknown>).then(() => { tell(true); }, error => {
-        news = true;
-        tell(refusal(error));
-      }).finally(() => { doubts.delete(doubt); });
-      doubts.add(doubt);
-      return tell("late");
-    } catch (error) {
-      return tell(refusal(error));
     }
   }
 
@@ -258,7 +216,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     return { members: [...known].sort((a, b) => place(a) - place(b)), min, stays };
   }
 
-  function settle(def: Def, ports: Ports, saved: Config, names: readonly string[], given: Table<Kind>, asks: (name: string, check: Check, value: unknown) => Verdict): Now {
+  function settle(def: Def, ports: Ports, saved: Config, names: readonly string[], given: Table<Kind>): Now {
     const { known } = def, slots = table<Slot>(), groups = table<Group>(), unused: string[] = [], stray: string[] = [], refused = table<Refused>();
     const config = table<unknown>(), values = table<unknown>(), locals = table<unknown>(), types = table<Kind>(), rows = table<readonly string[]>();
     function open(name: string, slot: Slot, covered: boolean, called = name) {
@@ -271,12 +229,9 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
       config[name] = slot.value;
       if (wanted !== undefined && !sameValue(wanted, slot.value)) try {
-        const value = suited(slot.kind, wanted, called), verdict = covered || !slot.check || slot.check.waits && sure || asks(name, slot.check, value);
-        if (typeof verdict === "object") throw verdict;
-        config[name] = value;
+        config[name] = suited(slot.kind, wanted, called);
       } catch (error) {
-        const { place } = troubleOf(error), line = place && typeof wanted === "string" && wanted.split("\n")[place[0] - 1]?.trim();
-        if (!covered) refused[name] = { message: trace(error) + (line ? "\n" + line : ""), place, value: wanted };
+        if (!covered) refused[name] = { message: trace(error), value: wanted };
       }
       if (!covered) values[name] = config[name];
     }
@@ -318,10 +273,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     }
     return {
       ports, slots, order, groups, unused, stray, refused, config: freezeTree(config), values: freezeTree(values), locals, wants: Object.fromEntries(order.map(key => [key, taken(slots[key].kind)])), facts: freezeTree({ types, def: { names: rows } }),
-      judge(name, value) {
-        const check = own(slots, name)?.check;
-        return check ? asks(name, check, value) : null;
-      },
     };
   }
 
@@ -337,7 +288,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       accent = "#85bfff",
       execute = () => null,
       display = null,
-    } = definition, name = givenName === undefined ? kind : givenName, { plays = false, saves = false, downloads = () => [], ahead, starts, instead = {}, whole }: Inner = Reflect.get(definition, inner) ?? {};
+    } = definition, name = givenName === undefined ? kind : givenName, { compileWGSL, plays = false, saves = false, downloads = () => [], ahead, starts, instead = {}, whole }: Inner = Reflect.get(definition, inner) ?? {};
     if (typeof name !== "function" && (typeof name !== "string" || !name.trim())) fail("name", "expected a title, or a function of the settings that gives one");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -371,18 +322,18 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     let first: Ports;
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
-      declares, first, fixedSettings: typeof settings !== "function", known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: givenName === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      receiver: definition, execute, display, accent, plays, saves, ahead, whole,
+      declares, first, fixedSettings: typeof settings !== "function", known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, ...typeof name === "function" ? { name } : { title: givenName === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
+      receiver: definition, compileWGSL, execute, display, accent, plays, saves, ahead, whole,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
     if (open) def.known = explored(def);
-    within({ ...facts, read: heard.types }, () => { for (const [key, value] of Object.entries(config)) if (value !== null && !slots[key].check?.waits) slots[key].check?.asks(value); });
     for (const [key, port] of Object.entries(ports.inputs)) if (typeof outputs === "object" && typeof port === "function" && Object.hasOwn(outputs, key)) fail("inputs." + key, "a group can't share its name with an output");
     definitions.set(kind, def);
     return JSON.stringify({
       name: within({ ...facts, read: heard.types }, () => titled(def, config)) ?? (typeof name === "string" ? name.trim() : kind),
       name_is_default: givenName === undefined,
+      compiles_wgsl: !!compileWGSL,
       saves,
       ahead,
       instead,
@@ -646,5 +597,5 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     }, BRIEF);
   }
 
-  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf, saidKind, within, shape, doubtful, judged, declaration: () => declaringValues };
+  return { definitions, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, couldGive, typeOf, plugged, kindOf, saidKind, within, shape, declaration: () => declaringValues };
 };
