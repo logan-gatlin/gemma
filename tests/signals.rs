@@ -1,4 +1,5 @@
-use crate::common::{graph, library_node, node_path, refused};
+use crate::common::{graph, library_node, refused, with_defaults};
+use crate::fixture::Fixture;
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Values};
@@ -12,19 +13,19 @@ async fn library(names: &[&str]) -> Engine {
     engine
 }
 
-#[tokio::test]
-async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
+#[test]
+fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "gain",
-            r#"export default {
-        inputs: { factor: input(number(), 2), mode: input(choice("x","y"), "x") },
-        outputs: {result: number()},
-        execute: ({ factor }) => ({result: factor})
+            r#"export default class {
+        factor = 2;
+        mode = "x";
+        static test = 'fields factor:number mode:{"type":"choice","union":[{"type":"literal","literal":"x"},{"type":"literal","literal":"y"}]}; in factor mode; out result:number';
+        execute(rows) { return rows.map(({ factor }) => ({result: factor})); }
     }"#,
         )
-        .await
         .unwrap();
     assert_eq!(engine.config("gain").unwrap()["factor"], 2);
     let config = Values::from([("factor".into(), json!(7))]);
@@ -34,66 +35,83 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
         (Values::from([("factor".into(), Value::Null)]), Value::Null),
     ] {
         assert_eq!(
-            engine.execute("gain", &config, &values).unwrap()["result"],
+            engine.execute("gain", &config, &values).unwrap()["result"][0],
             expected
         );
     }
     assert_ne!(refused(&mut engine, "gain", &json!({"mode": "z"})), "");
     engine
-        .register("empty", "export default {outputs:{value:number()}}")
-        .await
+        .fixture("empty", "export default class { static test = 'out value:number'; execute() { return [{ value: null }]; } }")
         .unwrap();
     let mut g = graph(json!({
         "a":{"kind":"empty"},
-        "b":{"kind":"gain","settings":{"factor":7},"inputs":{"factor":"a.value"}}
+        "b":{"kind":"gain","values":{"factor":7},"inputs":{"factor":"a.value"}}
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["b".to_string()];
     let frame = look(&mut live, &ids, None);
     assert!(frame.displays["b"]["driven"]["factor"].is_null());
     live.refresh(&ids).unwrap();
-    assert!(live.results()["b"]["result"].is_null());
+    assert!(live.results()["b"]["result"][0].is_null());
     g.connections.clear();
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["b"]["result"], 7);
+    assert_eq!(live.results()["b"]["result"][0], 7);
 }
 
-#[tokio::test]
-async fn local_union_accepts_more_than_the_type_of_its_default() {
+#[test]
+fn local_union_accepts_more_than_the_type_of_its_default() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "selector",
-            r#"export default {
-        inputs: { index: input(union(number(), boolean()), 0) },
-        outputs: { value: number() },
-        execute: ({ index }) => ({value: Number(index)})
+            r#"export default class {
+        index = 0;
+        static test = 'fields index:number|boolean; in index; out value:number';
+        execute(rows) { return rows.map(({ index }) => ({value: Number(index)})); }
     }"#,
         )
-        .await
         .unwrap();
     let config = Values::from([("index".into(), json!(true))]);
     assert_eq!(
-        engine.execute("selector", &config, &Values::new()).unwrap()["value"],
+        engine.execute("selector", &config, &Values::new()).unwrap()["value"][0],
         1
     );
 }
 
 #[tokio::test]
-async fn wired_switch_index_uses_visible_positions_after_removal() {
+async fn switch_keeps_its_socket_but_a_wired_index_counts_visible_positions() {
     let mut engine = library(&["switch"]).await;
-    let config = Values::from([("chosen".into(), json!("case1"))]);
+    let config = Values::new();
     let mut inputs = Values::from([("case1".into(), json!(20)), ("case2".into(), json!(30))]);
     assert_eq!(
-        engine.execute("switch", &config, &inputs).unwrap()["selected"],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
         20
     );
-    inputs.insert("index".into(), json!(true));
+    let config = Values::from([("chosen".into(), json!("case2"))]);
+    inputs.insert("case3".into(), json!(40));
     assert_eq!(
-        engine.execute("switch", &config, &inputs).unwrap()["selected"],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
         30
     );
+    inputs.insert("index".into(), json!(2));
+    assert_eq!(
+        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
+        40
+    );
+}
+
+#[tokio::test]
+async fn choosing_a_case_saves_its_key_and_auto_clears_it() {
+    let engine = library(&["switch"]).await;
+    let mut switch = Hand::new(engine, graph(json!({"s":{"kind":"switch"}})));
+    let press = json!({"gesture":"press","x":5,"y":5});
+    let second = &switch.grips("press")[2].0;
+    switch.act(second, press.clone());
+    assert_eq!(switch.saved("chosen"), "case1");
+    let auto = &switch.grips("press")[0].0;
+    switch.act(auto, press);
+    assert_eq!(switch.saved("chosen"), "");
 }
 
 #[tokio::test]
@@ -115,22 +133,18 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
             ("case2".into(), json!("min")),
         ]);
         assert_eq!(
-            engine.execute("switch", &Values::new(), &inputs).unwrap()["selected"],
+            engine.execute("switch", &Values::new(), &inputs).unwrap()["selected"][0],
             value
         );
     }
 }
 
-#[tokio::test]
-async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
+#[test]
+fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
     let mut engine = Engine::new().unwrap();
-    let source = "import hold from 'NODE'; export default { ...hold, inputs: { ...hold.inputs, value: input(number(), 0) } }";
-    engine
-        .register("hold", source.replace("NODE", &node_path("hold")))
-        .await
-        .unwrap();
+    with_defaults(&mut engine, "hold", json!({"value": 0}));
     let hold = |value: i32, open: bool| {
-        graph(json!({"h":{"kind":"hold","settings":{"value":value,"open":open}}}))
+        graph(json!({"h":{"kind":"hold","values":{"value":value,"open":open}}}))
     };
     let mut live = engine.live(&hold(42, true)).unwrap();
     for (value, open, expected) in [(42, true, 42), (17, false, 42), (17, true, 17)] {
@@ -138,7 +152,7 @@ async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
         live.step().unwrap();
         live.refresh(&["h".into()]).unwrap();
         assert!(live.errors().is_empty());
-        assert_eq!(live.results()["h"]["value"], expected);
+        assert_eq!(live.results()["h"]["value"][0], expected);
     }
 }
 
@@ -146,11 +160,11 @@ async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
 async fn a_gray_typed_into_a_color_keeps_its_hue() {
     let g = graph(json!({"on":{"kind":"color"}}));
     let mut hand = Hand::new(library(&["color"]).await, g);
-    let hue = hand.setting("hue").clone();
+    let hue = hand.saved("hue").clone();
     let field = hand.grips("edit")[0].0.clone();
     hand.act(&field, json!({"text":"#808080"}));
     assert_eq!(
-        (hand.setting("hue"), hand.setting("saturation")),
+        (hand.saved("hue"), hand.saved("saturation")),
         (&hue, &json!(0))
     );
 }
@@ -159,41 +173,46 @@ async fn a_gray_typed_into_a_color_keeps_its_hue() {
 async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
     let mut engine = library(&["color"]).await;
     for (color, opacity) in [
+        (json!([0, 1, 0]), json!(1)),
         (json!([0, 1, 0, 1]), json!(1)),
         (json!([0, 1, 0, 0.5]), json!(0.5)),
     ] {
-        let g = graph(json!({"c":{"kind":"color","settings":{"color":color}}}));
+        let values = gemma::swatch(&color).unwrap();
+        let g = graph(json!({"c":{"kind":"color","values":values}}));
         let result = engine.compile(&g).unwrap().run().unwrap();
-        assert_eq!(result["c"]["color"], json!([0, 1, 0, opacity]));
+        assert_eq!(result["c"]["color"][0], json!([0, 1, 0, opacity]));
     }
 }
 
 #[tokio::test]
 async fn color_has_one_output_and_preserves_opacity_while_disabled() {
     let mut engine = library(&["color"]).await;
-    let mut g = graph(json!({"c":{"kind":"color","settings":{"hue":480,"opacity":0.25}}}));
+    let mut g = graph(json!({"c":{"kind":"color","values":{"hue":480,"opacity":0.25}}}));
     for alpha in [false, true, false, true] {
         g.nodes[0].config.insert("alpha".into(), json!(alpha));
         let mut plan = engine.compile(&g).unwrap();
         let spec = &plan.interfaces()["c"];
-        assert_eq!(spec.unused.contains("opacity"), !alpha);
+        assert!(spec.inputs.contains_key("opacity"));
         assert_eq!(spec.outputs.len(), 1);
         let opacity = if alpha { json!(0.25) } else { json!(1) };
-        assert_eq!(plan.run().unwrap()["c"]["color"], json!([0, 1, 0, opacity]));
+        assert_eq!(
+            plan.run().unwrap()["c"]["color"][0],
+            json!([0, 1, 0, opacity])
+        );
     }
 }
 
-#[tokio::test]
-async fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
+#[test]
+fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
     let mut engine = Engine::new().unwrap();
-    let source = "import cue from 'NODE'; export default { ...cue, inputs: { ...cue.inputs, names: input(array(string()), []), keys: input(array(string()), []), select: input(number(), 0) } }";
-    engine
-        .register("cue-list", source.replace("NODE", &node_path("cue-list")))
-        .await
-        .unwrap();
+    with_defaults(
+        &mut engine,
+        "cue-list",
+        json!({"names": [], "keys": [], "select": 0}),
+    );
     let cues = |names: &[&str], select: i32, go: bool| {
         graph(
-            json!({"stage":{"kind":"cue-list","settings":{"names":names,"keys":names,"select":select,"go":go}}}),
+            json!({"stage":{"kind":"cue-list","values":{"names":names,"keys":names,"select":select,"go":go}}}),
         )
     };
     let names = &["Lights", "Song", "Bow"];
@@ -203,7 +222,7 @@ async fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
         live.update(&cues(names, select, go)).unwrap();
         live.refresh(&["stage".into()]).unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        let result = &live.results()["stage"];
+        let result = crate::common::row(&live.results()["stage"]);
         assert_eq!(
             json!([result["live"], result["next"], result["taken"]]),
             expected
@@ -232,26 +251,31 @@ async fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
         live.update(&request).unwrap();
         live.step().unwrap();
         live.refresh(&["stage".into()]).unwrap();
-        assert_eq!(live.results()["stage"]["live"], 0);
-        assert_eq!(live.results()["stage"]["taken"], false);
+        assert_eq!(live.results()["stage"]["live"][0], 0);
+        assert_eq!(live.results()["stage"]["taken"][0], false);
     }
-    let mut press = cues(names, 1, true);
-    press.nodes[0].config.insert("pressed".into(), json!(true));
-    live.update(&press).unwrap();
-    live.step().unwrap();
-    live.refresh(&["stage".into()]).unwrap();
-    assert_eq!(live.results()["stage"]["live"], 1);
-    assert_eq!(live.results()["stage"]["taken"], true);
+    let frame = look(&mut live, &["stage".into()], None);
+    let button = crate::hand::controls(&frame.displays["stage"], "drag")[0].0;
+    let press = json!({"gesture":"drag","begin":true,"x":5,"y":5,"dx":0,"dy":0});
+    live.ui_action("stage", button, &press).unwrap();
+    let tick = live.step().unwrap();
+    live.refresh_at(
+        &["stage".into()],
+        std::time::Duration::from_secs_f64(tick.time),
+    )
+    .unwrap();
+    assert_eq!(live.results()["stage"]["live"][0], 1);
+    assert_eq!(live.results()["stage"]["taken"][0], true);
     for (keys, labels, go) in [
         (["a", "b", "c"], ["A", "Flight", "A"], false),
         (["c", "a", "b"], ["A", "A", "Flight"], true),
     ] {
         let mut request = cues(&labels, 2, go);
         request.nodes[0].config.insert("keys".into(), json!(keys));
-        live.update(&request).unwrap();
         live.step().unwrap();
+        live.update(&request).unwrap();
         live.refresh(&["stage".into()]).unwrap();
     }
-    assert_eq!(live.results()["stage"]["live"], 0);
-    assert_eq!(live.results()["stage"]["taken"], true);
+    assert_eq!(live.results()["stage"]["live"][0], 0);
+    assert_eq!(live.results()["stage"]["taken"][0], true);
 }

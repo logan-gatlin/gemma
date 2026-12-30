@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use crate::{
     patience::{LONG, arrives, until},
     shown::look,
@@ -16,7 +17,7 @@ use std::{
 
 const TICK: (&str, &str) = (
     "tick",
-    "export default { outputs: { n: number() }, execute: () => ({ n: performance.now() }) }",
+    "export default class { static test = 'out n:number'; execute() { return [{ n: performance.now() }]; } }",
 );
 
 struct Lab(tempfile::TempDir, Duration);
@@ -41,12 +42,12 @@ impl Lab {
         for (kind, source) in nodes {
             let source = format!(
                 r#"import {{ appendFileSync, existsSync }} from "node:fs";
-                import {{ again, exporting, report, watchFile }} from "@gemma/core/internal.ts";
+                import {{ again, exporting, nodeError, number, report, reported, vector, watchFile }} from "@gemma/core/internal.ts";
                 const log = text => appendFileSync("log", text + " ");
                 const file = async name => {{ while (!existsSync(name)) await Bun.sleep(1); }};
                 {source}"#
             );
-            engine.register_at(kind, &source, None).unwrap();
+            engine.fixture(kind, source).unwrap();
         }
         engine
     }
@@ -102,9 +103,13 @@ impl Live {
     }
 
     fn read(&mut self, id: &str) -> Value {
+        crate::common::row(self.columns(id))
+    }
+
+    fn columns(&mut self, id: &str) -> &gemma::Values {
         let time = Duration::from_millis(self.tick.unwrap_or_default());
         self.graph.refresh_at(&[id.into()], time).unwrap();
-        json!(self.graph.results()[id])
+        &self.graph.results()[id]
     }
 
     fn play(&mut self, at: u64) -> Progress {
@@ -158,7 +163,7 @@ fn plan(mut graph: Value) -> Graph {
 }
 
 #[test]
-fn a_tick_waits_for_io_and_cpu_work_together_then_supplies_their_answers() {
+fn a_tick_waits_for_io_then_supplies_the_answer() {
     let lab = Lab::new();
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.local_addr().unwrap());
@@ -171,62 +176,57 @@ fn a_tick_waits_for_io_and_cpu_work_together_then_supplies_their_answers() {
         answers.recv().unwrap();
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n42").unwrap();
     });
-    let fetch =
-        "export default { settings: { url: setting(string(), '') }, outputs: { n: number() },
-        async execute({ url }) {
+    let fetch = "export default class {
+        url = '';
+        static test = 'fields url:string; in url; out n:number';
+        async execute([{ url }]) {
             const response = await fetch(url, { signal: signal() });
-            return { n: await response.json() };
-        } }";
-    let spin = "export default { outputs: { n: number() },
-        async execute() {
-            log('spinning');
-            let n = 0;
-            for (let i = 0; i < 1e5; i++) n = (n + i) % 7;
-            while (!existsSync('go')) Bun.sleepSync(1);
-            return { n: 40 + n };
-        } }";
-    let plus = "export default { inputs: { a: number(), b: number() }, outputs: { n: number() },
-        execute: ({a,b}) => ({ n: a+b }) }";
+            return [{ n: await response.json() }];
+        }
+    }";
+    let plus = "export default class {
+        static test = 'in a:number b:number; out n:number';
+        execute(rows) { return rows.map(({a,b}) => ({ n: a+b })); }
+    }";
     let mut live = lab.live(
-        &[TICK, ("fetch", fetch), ("spin", spin), ("plus", plus)],
+        &[TICK, ("fetch", fetch), ("plus", plus)],
         json!({"nodes":{
             "clock":{"kind":"tick"},
-            "fetch":{"kind":"fetch","settings":{"url":url}},
-            "spin":{"kind":"spin"},
-            "plus":{"kind":"plus","inputs":{"a":"fetch.n","b":"spin.n"}}
+            "fetch":{"kind":"fetch","values":{"url":url}},
+            "plus":{"kind":"plus","inputs":{"a":"fetch.n","b":"clock.n"}}
         }}),
     );
     assert!(live.graph.try_step().unwrap().pending);
     arrives(&request);
-    lab.logs(1);
     let progress = live
         .graph
         .advance_to(Duration::from_millis(500), 1)
         .unwrap();
     assert!(progress.pending && progress.tick.is_none() && progress.next.is_none());
     assert_eq!(progress.steps, 0);
-    assert!(live.busy("fetch") && live.busy("spin"));
+    assert!(live.busy("fetch"));
     assert!(!live.busy("clock"));
     answer.send(()).unwrap();
-    lab.create("go");
     assert_eq!(live.step().tick, Some(0));
     assert_eq!(live.read("clock"), json!({"n":0}));
-    assert_eq!(live.read("plus"), json!({"n":85}));
+    assert_eq!(live.read("plus"), json!({"n":42}));
     assert_eq!(live.read("fetch"), json!({"n":42}));
-    assert_eq!(live.read("spin"), json!({"n":43}));
     assert!(!live.busy("fetch"));
 }
 
 #[test]
-fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
+fn only_a_tick_with_a_new_value_starts_a_run() {
     let lab = Lab::new();
-    let job = "export default {
-        settings: { m: setting(number(), 0) }, inputs: { n: input(number(), 1) }, outputs: { n: number() },
-        async execute({ n, m }) {
+    let job = "export default class {
+        m = 0;
+        n = 1;
+        static test = 'fields m:number n:number; in m n; out n:number';
+        async execute([{ n, m }]) {
             log(n + ':' + m);
-            return { n: n + m };
-        } }";
-    let graph = |config| json!({"nodes":{"job":{"kind":"job","settings":config}}});
+            return [{ n: n + m }];
+        }
+    }";
+    let graph = |config| json!({"nodes":{"job":{"kind":"job","values":config}}});
     let mut live = lab.live(&[("job", job)], graph(json!({})));
     let ids = ["job".to_string()];
     let mut presenter = Presenter::default();
@@ -257,7 +257,7 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
     };
     run(&mut live);
     assert_eq!(lab.log(), "1:0 ");
-    live.update(graph(json!({"m":0})));
+    live.update(graph(json!({})));
     run(&mut live);
     assert_eq!(lab.log(), "1:0 ");
     live.update(graph(json!({"m":5})));
@@ -274,25 +274,27 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
 #[test]
 fn a_pause_stops_the_time_but_no_run() {
     let lab = Lab::new();
-    let job = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() },
-        async execute({ n }) {
+    let job = "export default class {
+        n = 1;
+        static test = 'fields n:number; in n; out n:number';
+        async execute([{ n }]) {
             log(n);
             await file('go' + n);
             if (n === 2) throw Error('no luck');
-            return { n: 10 * n };
-        } }";
-    let next = "export default { inputs: { n: number() }, outputs: { n: number() },
-        execute: ({ n }) => ({ n: n && n + 1 }) }";
-    let count = "export default { inputs: { n: number() }, outputs: { n: number() },
-        execute: ({ n }, last) => ({ n: (last.n ?? -1) + 1 }) }";
+            return [{ n: 10 * n }];
+        }
+    }";
+    let next = "export default class {
+        static test = 'in n:number; out n:number';
+        execute(rows) { return rows.map(({ n }) => ({ n: n && n + 1 })); }
+    }";
     let graph = |n: u32| {
         json!({"nodes":{
-            "job":{"kind":"job","settings":{"n":n}},
-            "next":{"kind":"next","inputs":{"n":"job.n"}},
-            "count":{"kind":"count","inputs":{"n":"job.n"}}
+            "job":{"kind":"job","values":{"n":n}},
+            "next":{"kind":"next","inputs":{"n":"job.n"}}
         }})
     };
-    let nodes = [TICK, ("job", job), ("next", next), ("count", count)];
+    let nodes = [TICK, ("job", job), ("next", next)];
     let mut live = lab.live(&nodes, json!({"nodes":{"tick":{"kind":"tick"}}}));
     live.step();
     for (n, shown) in [(1, Some(11)), (2, None), (3, Some(31))] {
@@ -309,37 +311,37 @@ fn a_pause_stops_the_time_but_no_run() {
         assert_eq!(live.error("job").contains("no luck"), n == 2);
         assert!(!live.look().io_changed);
     }
-    assert_eq!(live.read("count"), json!({"n":0}));
-    for _ in 0..3 {
-        live.step();
-    }
-    assert_eq!(live.read("count"), json!({"n":0}));
     live.update(graph(1));
     live.look();
     live.settle();
     live.step();
-    assert_eq!(live.read("count"), json!({"n":1}));
+    assert_eq!(live.read("next"), json!({"n":11}));
     assert_eq!(lab.log(), "1 2 3 1 ");
 }
 
 #[test]
 fn an_edit_upstream_of_a_waiting_reader_aborts_its_signal() {
     let lab = Lab::new();
-    let job = "export default { inputs: { n: number() }, outputs: { n: number() },
-        async execute({ n }) {
+    let job = "export default class {
+        static test = 'in n:number; out n:number';
+        async execute([{ n }]) {
             if (n === 1) await new Promise(resolve => {
                 signal().addEventListener('abort', () => { log('stop'); resolve(); });
                 log('start');
             });
-            return { n };
-        } }";
-    let source = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() }, execute: (given) => given }";
-    let reader = "export default { inputs: { n: number() }, outputs: { count: number() },
-        execute({ n }, { count = 0 }) { log('saw' + n); return { count: count + 1 }; } }";
+            return [{ n }];
+        }
+    }";
+    let source = "export default class { n = 1; static test = 'fields n:number; in n; out n:number'; execute(given) { return given; } }";
+    let reader = "export default class {
+        static test = 'in n:number; out count:number';
+        count = 0;
+        execute([{ n }]) { log('saw' + n); return [{ count: ++this.count }]; }
+    }";
     let graph = |n: u32, other: u32| {
         json!({"nodes":{
-            "source":{"kind":"source","settings":{"n":n}},
-            "other":{"kind":"source","settings":{"n":other}},
+            "source":{"kind":"source","values":{"n":n}},
+            "other":{"kind":"source","values":{"n":other}},
             "job":{"kind":"job","inputs":{"n":"source.n"}},
             "reader":{"kind":"reader","inputs":{"n":"job.n"}}
         }})
@@ -367,14 +369,20 @@ fn an_edit_upstream_of_a_waiting_reader_aborts_its_signal() {
 #[test]
 fn a_wait_preserves_each_press_release_and_request_to_run_again() {
     let lab = Lab::new();
-    let button = "export default { settings: { down: setting(boolean(), false) }, outputs: { down: boolean() },
-        execute({ down }) { return { down }; } }";
-    let job = "export default { outputs: { n: number() },
-        async execute(given, { n = 0 }) {
-            if (!n) { log('start'); await file('go'); }
-            return { n: n + 1 };
-        } }";
-    let graph = |down| json!({"nodes":{"key":{"kind":"button","settings":{"down":down}},"job":{"kind":"job"}}});
+    let button = "export default class {
+        down = false;
+        static test = 'fields down:boolean; in down; out down:boolean';
+        execute([{ down }]) { return [{ down }]; }
+    }";
+    let job = "export default class {
+        static test = 'out n:number';
+        n = 0;
+        async execute() {
+            if (!this.n) { log('start'); await file('go'); }
+            return [{ n: ++this.n }];
+        }
+    }";
+    let graph = |down| json!({"nodes":{"key":{"kind":"button","values":{"down":down}},"job":{"kind":"job"}}});
     let mut live = lab.live(&[("button", button), ("job", job)], graph(false));
     live.begin();
     lab.logs(1);
@@ -401,11 +409,17 @@ fn a_wait_preserves_each_press_release_and_request_to_run_again() {
 #[test]
 fn a_release_already_in_the_queue_cannot_cancel_the_press() {
     let lab = Lab::new();
-    let key = "export default { settings: { down: setting(boolean(), false) }, outputs: { down: boolean() },
-        execute({ down }) { return { down }; } }";
-    let count = "export default { inputs: { down: boolean() }, outputs: { n: number() },
-        async execute({ down }, { n = 0 }) { signal(); return { n: n + Number(down) }; } }";
-    let graph = |down| json!({"nodes":{"key":{"kind":"key","settings":{"down":down}},"count":{"kind":"count","inputs":{"down":"key.down"}}}});
+    let key = "export default class {
+        down = false;
+        static test = 'fields down:boolean; in down; out down:boolean';
+        execute([{ down }]) { return [{ down }]; }
+    }";
+    let count = "export default class {
+        static test = 'in down:boolean; out n:number';
+        n = 0;
+        async execute([{ down }]) { signal(); return [{ n: this.n += Number(down) }]; }
+    }";
+    let graph = |down| json!({"nodes":{"key":{"kind":"key","values":{"down":down}},"count":{"kind":"count","inputs":{"down":"key.down"}}}});
     let mut live = lab.live(&[("key", key), ("count", count)], graph(false));
     live.step();
     live.update(graph(true));
@@ -419,64 +433,40 @@ fn a_release_already_in_the_queue_cannot_cancel_the_press() {
 }
 
 #[test]
-fn a_paused_edit_always_reads_committed_memory() {
-    let lab = Lab::new();
-    let job = "export default { settings: { x: setting(number(), 0) }, outputs: { n: number() },
-        async execute({ x }, { m = 0 }) { return { n: 10 * m + x, m: m + 1 }; } }";
-    let graph = |x| json!({"nodes":{"job":{"kind":"job","settings":{"x":x}}}});
-    let mut live = lab.live(&[("job", job)], graph(1));
-    live.step();
-    for x in 2..=4 {
-        live.update(graph(x));
-        until(|| !live.look().pending);
-        assert_eq!(live.read("job"), json!({"n": 10 + x}));
-    }
-    live.step();
-    assert_eq!(live.read("job"), json!({"n": 14}));
-}
-
-#[test]
 fn a_wait_holds_the_tick_and_the_next_tick_takes_the_latest_edit() {
     let lab = Lab::new();
-    let job = "export default { settings: { n: setting(number(), 0) }, outputs: { n: number() },
-        async execute({ n }, { state = 0 }) {
+    let job = "export default class {
+        n = 0;
+        static test = 'fields n:number; in n; out n:number';
+        state = 0;
+        async execute([{ n }]) {
             log(n);
             if (!n) await file('go');
-            return { n: state + n, state: state + 1 };
-        } }";
-    let heavy =
-        "export default { settings: { text: setting(string(), '') }, outputs: { n: number() },
-        async execute({ text }) {
-            log('heavy');
-            while (!existsSync('go')) Bun.sleepSync(1);
-            return { n: text.length };
-        } }";
-    let graph = |n| {
-        json!({"nodes":{
-            "job":{"kind":"job","settings":{"n":n}},
-            "heavy":{"kind":"heavy","settings":{"text":"x".repeat(5000)}}
-        }})
-    };
-    let mut live = lab.live(&[("job", job), ("heavy", heavy)], graph(0));
+            return [{ n: this.state++ + n }];
+        }
+    }";
+    let graph = |n| json!({"nodes":{"job":{"kind":"job","values":{"n":n}}}});
+    let mut live = lab.live(&[("job", job)], graph(0));
     live.begin();
-    lab.logs(2);
+    lab.logs(1);
     for n in 1..=4 {
         live.update(graph(n));
         assert!(live.look().pending);
     }
     lab.create("go");
     assert_eq!(live.step().tick, Some(0));
-    assert_eq!(live.read("heavy"), json!({"n":5000}));
     assert_eq!(live.step().tick, Some(1));
     assert_eq!(live.read("job"), json!({"n":5}));
-    assert_eq!(lab.log().replace("heavy ", ""), "0 4 ");
+    assert_eq!(lab.log(), "0 4 ");
 }
 
 #[test]
-fn a_changed_setting_before_the_first_signal_is_seen_when_the_run_subscribes() {
+fn a_changed_input_before_the_first_signal_is_seen_when_the_run_subscribes() {
     let lab = Lab::new();
-    let job = "export default { settings: { n: setting(number(), 0) }, outputs: { n: number() },
-        async execute({ n }) {
+    let job = "export default class {
+        n = 0;
+        static test = 'fields n:number; in n; out n:number';
+        async execute([{ n }]) {
             log(n);
             await file('go');
             if (!n) await new Promise(resolve => {
@@ -485,9 +475,10 @@ fn a_changed_setting_before_the_first_signal_is_seen_when_the_run_subscribes() {
                 if (s.aborted) done();
                 else s.addEventListener('abort', done);
             });
-            return { n };
-        } }";
-    let graph = |n| json!({"nodes":{"job":{"kind":"job","settings":{"n":n}}}});
+            return [{ n }];
+        }
+    }";
+    let graph = |n| json!({"nodes":{"job":{"kind":"job","values":{"n":n}}}});
     let mut live = lab.live(&[("job", job)], graph(0));
     live.begin();
     lab.logs(1);
@@ -503,7 +494,8 @@ fn a_changed_setting_before_the_first_signal_is_seen_when_the_run_subscribes() {
 #[test]
 fn changing_a_watched_file_aborts_the_pending_reader() {
     let lab = Lab::new();
-    let job = "export default { outputs: { n: number() },
+    let job = "export default class {
+        static test = 'out n:number';
         async execute() {
             watchFile('go');
             if (!existsSync('go')) {
@@ -511,10 +503,11 @@ fn changing_a_watched_file_aborts_the_pending_reader() {
                     signal().addEventListener('abort', () => { log('stop'); resolve(); });
                     log('start');
                 });
-                return { n: -1 };
+                return [{ n: -1 }];
             }
-            return { n: 7 };
-        } }";
+            return [{ n: 7 }];
+        }
+    }";
     let mut live = lab.live(&[("job", job)], json!({"nodes":{"job":{"kind":"job"}}}));
     assert!(live.look().pending);
     lab.logs(1);
@@ -528,44 +521,6 @@ fn changing_a_watched_file_aborts_the_pending_reader() {
 }
 
 #[test]
-fn a_node_goes_on_when_it_gets_a_port_or_loses_one() {
-    let lab = Lab::new();
-    let count = "export default { settings: { ports: setting(array(any()), []) },
-        outputs: ({ ports }) => ({ n: number(), ...Object.fromEntries(ports.map(name => [name, number()])) }),
-        EXECUTE({ ports }, { state = 0 }) {
-            const n = state + 1;
-            return { state: n, n, ...Object.fromEntries(ports.map(name => [name, -n])) };
-        } }";
-    let nodes = [
-        (
-            "now",
-            &*count
-                .replace("EXECUTE", "execute")
-                .replace("const n", "performance.now(); const n"),
-        ),
-        ("later", &*count.replace("EXECUTE", "async execute")),
-    ];
-    let graph = |ports: Value| {
-        json!({"nodes":{
-            "now":{"kind":"now","settings":{"ports":ports}},
-            "later":{"kind":"later","settings":{"ports":ports}}
-        }})
-    };
-    let mut live = lab.live(&nodes, graph(json!([])));
-    live.step();
-    live.settle();
-    assert_eq!(live.read("later"), json!({"n":1}));
-    live.update(graph(json!(["a"])));
-    assert_eq!(live.read("later"), json!({"n":1,"a":null}));
-    live.step();
-    live.settle();
-    assert_eq!(live.read("now"), json!({"n":4,"a":-4}));
-    assert_eq!(live.read("later"), json!({"n":2,"a":-2}));
-    live.update(graph(json!([])));
-    assert_eq!(live.read("later"), json!({"n":2}));
-}
-
-#[test]
 fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     let lab = Lab::new();
     let cases = [
@@ -573,47 +528,34 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
         ("throws", "throw Error('broken');", "broken"),
         (
             "mistypes",
-            "return { n: 'x' };",
+            "return [{ n: 'x' }];",
             "expected number, got string",
-        ),
-        (
-            "forgets",
-            "Promise.reject(Error('nobody waits')); await new Promise(() => {});",
-            "nobody waits",
-        ),
-        (
-            "fires",
-            "setTimeout(() => { throw Error('too late'); }); await new Promise(() => {});",
-            "too late",
-        ),
-        (
-            "exits",
-            "process.exit(3);",
-            "ended its own process with code 3",
         ),
     ];
     let sources = cases.map(|(kind, body, _)| {
         let source = format!(
-            "export default {{ settings: {{ fail: setting(boolean(), false) }}, outputs: {{ n: number() }},
-                async execute({{ fail }}) {{
+            "export default class {{
+                fail = false;
+                static test = 'fields fail:boolean; in fail; out n:number';
+                async execute([{{ fail }}]) {{
                     log('{kind}');
                     if (fail) {{ {body} }}
-                    return {{ n: 1 }};
-                }} }}"
+                    return [{{ n: 1 }}];
+                }}
+            }}"
         );
         (kind, source)
     });
     let mut nodes: Vec<_> = sources.iter().map(|(k, s)| (*k, s.as_str())).collect();
-    let plain =
-        "export default { outputs: { n: number() }, execute: () => Promise.resolve({ n: 1 }) }";
+    let plain = "export default class { static test = 'out n:number'; execute() { return Promise.resolve([{ n: 1 }]); } }";
     nodes.push(("plain", plain));
     nodes.push((
         "yields",
-        "export default { outputs: { n: number() }, *execute() { yield { n: 1 }; } }",
+        "export default class { static test = 'out n:number'; *execute() { yield [{ n: 1 }]; } }",
     ));
     let graph = |fail: bool| {
         let cases = cases.iter().map(|(kind, ..)| {
-            let node = json!({"kind":kind,"settings":{"fail":fail}});
+            let node = json!({"kind":kind,"values":{"fail":fail}});
             (*kind, node)
         });
         let mut nodes: Value = cases.collect();
@@ -648,26 +590,36 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     assert_eq!(live.read("plain"), json!({"n":null}));
     assert_eq!(
         live.error("plain"),
-        "execute gave back a promise. Write async in front of it."
+        "execute: expected a list of output records"
     );
     assert_eq!(live.read("yields"), json!({"n":null}));
     assert_eq!(
         live.error("yields"),
-        "execute gave back a generator. Write async in front of it."
+        "execute: expected a list of output records"
     );
 }
 
 #[test]
-fn a_worker_waits_in_place_for_each_row_and_keeps_the_clock() {
+fn an_async_run_waits_for_each_row_and_keeps_the_clock() {
     let lab = Lab::new();
-    let list = "export default { outputs: { x: array(number()) }, execute: () => ({x:[2,4].map(x => x + performance.now())}) }";
-    let plain = "export default { inputs: { x: number() }, outputs: { n: number() },
-        async execute({ x }) {
-            log('start' + x);
-            return file('go').then(() => { log('end' + x); return {n:x + performance.now()}; });
-        } }";
-    let next = "export default { inputs: { n: number() }, outputs: { n: number() },
-        execute: ({ n }) => ({ n: 10 * n }) }";
+    let list = "export default class { static test = 'out x:number[]'; execute() { return [{ x: [2, 4].map(x => x + performance.now()) }]; } }";
+    let plain = "export default class {
+        static test = 'in x:number; out n:number';
+        async execute(rows) {
+            const result = [];
+            for (const { x } of rows) {
+                log('start' + x);
+                await file('go');
+                log('end' + x);
+                result.push({ n: x + performance.now() });
+            }
+            return result;
+        }
+    }";
+    let next = "export default class {
+        static test = 'in n:number; out n:number';
+        execute(rows) { return rows.map(({ n }) => ({ n: 10 * n })); }
+    }";
     let mut live = lab.live(&[("list", list),("plain", plain),("next", next)],json!({"nodes":{
         "a":{"kind":"list"},"b":{"kind":"plain","inputs":{"x":"a.x"}},"c":{"kind":"next","inputs":{"n":"b.n"}}
     }}));
@@ -677,7 +629,10 @@ fn a_worker_waits_in_place_for_each_row_and_keeps_the_clock() {
     lab.create("go");
     for n in 0..3 {
         live.step();
-        assert_eq!(live.read("c"), json!({"n":[10*(2*n+2),10*(2*n+4)]}));
+        assert_eq!(
+            json!(live.columns("c")),
+            json!({"n":[10*(2*n+2),10*(2*n+4)]})
+        );
     }
     assert_eq!(
         lab.log(),
@@ -688,9 +643,11 @@ fn a_worker_waits_in_place_for_each_row_and_keeps_the_clock() {
 #[test]
 fn a_deleted_consumer_never_starts_when_its_input_arrives() {
     let lab = Lab::new();
-    let source = "export default { outputs: { n: number() },
-        async execute() { log('waiting'); await file('go'); return { n: 1 }; } }";
-    let sink = "export default { inputs: { n: number() }, async execute({ n }) { log(n); } }";
+    let source = "export default class {
+        static test = 'out n:number';
+        async execute() { log('waiting'); await file('go'); return [{ n: 1 }]; }
+    }";
+    let sink = "export default class { static test = 'in n:number'; async execute([{ n }]) { log(n); return [{}]; } }";
     let mut live = lab.live(
         &[("source", source), ("sink", sink)],
         json!({"nodes":{
@@ -710,12 +667,14 @@ fn a_deleted_consumer_never_starts_when_its_input_arrives() {
 #[test]
 fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
     let lab = Lab::new();
-    let job = "export default { outputs: { n: number() },
+    let job = "export default class {
+        static test = 'out n:number';
         async execute() {
             log('start');
             await new Promise(resolve => signal().addEventListener('abort', () => { log('stop'); resolve(); }));
-            return { n: 1 };
-        } }";
+            return [{ n: 1 }];
+        }
+    }";
     let graph = json!({"nodes":{"job":{"kind":"job"}}});
     let mut live = lab.live(&[("job", job)], graph.clone());
     let mut expected = String::new();
@@ -755,17 +714,19 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
 #[test]
 fn a_run_reads_the_time_of_the_tick_that_started_it() {
     let lab = Lab::new();
-    let late = "const port = { late: mesh({ ms: number() }) },
-        late = () => globalThis[Symbol.for('gemma.media')].lateMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
+    let late = "const late = () => globalThis[Symbol.for('gemma.media')].lateMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
     let job = format!(
-        "{late} export default {{ settings: {{ run: setting(number(), 0) }}, outputs: {{ ...port, times: vector() }},
-            async execute({{ run }}) {{
+        "{late} export default class {{
+            run = 0;
+            static test = 'fields run:number; in run; out late:mesh(ms:number) times:vector2';
+            async execute([{{ run }}]) {{
                 const before = performance.now();
                 await file('go' + run);
-                return {{ late: late(), times: [before, performance.now()] }};
-            }} }}"
+                return [{{ late: late(), times: [before, performance.now()] }}];
+            }}
+        }}"
     );
-    let graph = |run: u32| json!({"nodes":{"job":{"kind":"job","settings":{"run":run}}}});
+    let graph = |run: u32| json!({"nodes":{"job":{"kind":"job","values":{"run":run}}}});
     let check = |live: &mut Live, tick: u8| {
         live.settle();
         assert_eq!(live.read("job")["times"], json!([tick, tick]));
@@ -792,19 +753,27 @@ fn a_run_reads_the_time_of_the_tick_that_started_it() {
 #[test]
 fn a_failed_send_does_not_consume_the_trigger() {
     let lab = Lab::new();
-    let send = "export default {
-        settings: { text: setting(string(), '') }, inputs: { send: input(number(), 0) },
-        outputs: { sent: string() },
-        async execute({ text, send }, { send: before = send, count = 0 }) {
-            if (send === before) return;
-            log(text);
-            if (text === 'bad') throw Error('refused');
-            return { sent: count + 1 + text, count: count + 1 };
-        } }";
+    let send = "export default class {
+        text = '';
+        send = 0;
+        static test = 'fields text:string send:number; in text send; out sent:string';
+        count = 0;
+        sent = null;
+        async execute([{ text, send }]) {
+            this.before ??= send;
+            if (send !== this.before) {
+                log(text);
+                if (text === 'bad') throw Error('refused');
+                this.sent = ++this.count + text;
+                this.before = send;
+            }
+            return [{ sent: this.sent }];
+        }
+    }";
     let graph = |text: &str, send: u32| {
         json!({"nodes":{"send":{
             "kind":"send",
-            "settings":{"text":text,"send":send}
+            "values":{"text":text,"send":send}
         }}})
     };
     let mut live = lab.live(&[("send", send)], graph("a", 7));
@@ -830,28 +799,33 @@ fn a_failed_send_does_not_consume_the_trigger() {
 #[test]
 fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let lab = Lab::within(LONG);
-    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: texture(), n: number() },
-        async execute({ n }) {
+    let job = "export default class {
+        n = 1;
+        static test = 'fields n:number; in n; out depth:texture n:number';
+        async execute([{ n }]) {
             log(exporting() && n);
             if (n < 0) throw Error('negative');
             await Bun.sleep(5);
-            return { depth: { width: 2, height: 1, data: new Float32Array([n, 2]) }, n: 2 * n };
-        } }";
-    let timed = "export default { inputs: { n: number() }, outputs: { ms: number() },
-        async execute({ n }) { await 0; return { ms: n + performance.now() }; } }";
-    let list = "export default { outputs: { n: array(number()) }, execute: () => ({ n: [performance.now(), performance.now() + 1] }) }";
+            return [{ depth: { width: 2, height: 1, data: new Float32Array([n, 2]) }, n: 2 * n }];
+        }
+    }";
+    let timed = "export default class {
+        static test = 'in n:number; out ms:number';
+        async execute(rows) { await 0; return rows.map(({ n }) => ({ ms: n + performance.now() })); }
+    }";
+    let list = "export default class { static test = 'out n:number[]'; execute() { return [{ n: [0, 1].map(i => performance.now() + i) }]; } }";
     let mut engine = lab.engine(&[("job", job), ("timed", timed), ("list", list)]);
     let values = |n: i32| serde_json::from_value(json!({"n":n})).unwrap();
     let samples = |n: f32| MediaBuffer::F32(vec![n, 2.]);
     let run = |engine: &mut Engine, n| engine.execute("job", &Default::default(), &values(n));
-    assert_eq!(run(&mut engine, 3).unwrap()["n"], 6);
+    assert_eq!(run(&mut engine, 3).unwrap()["n"][0], 6);
     assert!(
         run(&mut engine, -1)
             .unwrap_err()
             .to_string()
             .contains("negative")
     );
-    assert_eq!(run(&mut engine, 4).unwrap()["n"], 8);
+    assert_eq!(run(&mut engine, 4).unwrap()["n"][0], 8);
     assert_eq!(
         engine.read_buffer("job", "depth", Some("r32f")).unwrap(),
         samples(4.)
@@ -859,7 +833,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     assert_eq!(lab.log(), "3 -1 4 ");
 
     let graph = json!({"nodes":{
-        "job":{"kind":"job","settings":{"n":5}},
+        "job":{"kind":"job","values":{"n":5}},
         "timed":{"kind":"timed","inputs":{"n":"list.n"}},
         "list":{"kind":"list"}
     }});
@@ -868,7 +842,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
         let outputs = graph.run().unwrap();
         assert_eq!(
             (&outputs["job"]["n"], &outputs["timed"]["ms"]),
-            (&json!(10), &json!([2 * ms, 2 * ms + 1]))
+            (&json!([10]), &json!([2 * ms, 2 * ms + 1]))
         );
     }
     for ms in [700, 20] {
@@ -883,31 +857,30 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
 }
 
 #[test]
-fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
+fn an_async_run_returns_the_same_handles_for_old_data() {
     let lab = Lab::new();
     let source =
-        "export default { outputs: { mesh: mesh({ position: vector(3) }), picture: texture(), empty: points({ position: vector(3) }) },
-        execute: () => ({
+        "export default class {
+        static test = 'out mesh:mesh(position:vector3) picture:texture empty:points(position:vector3)';
+        execute() { return [{
             mesh: { position: [1, 2, 3, 4, 5, 6, 7, 8, 9], label: { kind: 'mesh' } },
             empty: { length: 0, position: [], weight: [], label: 'empty' },
             picture: { width: 1, height: 1, label: 'picture', data: () => new Uint8Array([9, 8, 7, 255]) },
-        }) }";
-    let job = "export default {
-        settings: { scale: setting(number(), 2) },
-        inputs: { mesh: mesh({ position: vector(3) }), picture: texture(), empty: points({ position: vector(3) }) },
-        outputs: {
-            mesh: mesh({ position: vector(3) }), same: mesh({ position: vector(3) }), red: number(),
-            data: struct({ picture: texture(), text: string() }),
-        },
-        async execute({ mesh, picture, empty, scale }) {
+        }]; }
+    }";
+    let job = "export default class {
+        scale = 2;
+        static test = 'fields scale:number; in scale mesh:mesh(position:vector3) picture:texture empty:points(position:vector3); out mesh:mesh(position:vector3) same:mesh(position:vector3) red:number data:record(picture:texture,text:string)';
+        async execute([{ mesh, picture, empty, scale }]) {
             const position = mesh.position.map(n => n * scale);
             const [red] = picture.data;
-            return {
+            return [{
                 mesh: { position }, same: mesh, red: red / 255,
                 data: { picture, text: '\\0 5', labels: [mesh.label.kind, picture.label, empty.label, empty.position.length + empty.weight.length] },
-            };
-        } }";
-    let watch = "export default { inputs: { same: any() }, execute({ same }) { log(same ? 'mesh' : 'none'); return {}; } }";
+            }];
+        }
+    }";
+    let watch = "export default class { static test = 'in same:unknown'; execute([{ same }]) { log(same ? 'mesh' : 'none'); return [{}]; } }";
     let graph = |scale: f32| {
         json!({"nodes":{
             "source":{"kind":"source"},
@@ -915,7 +888,7 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
             "job":{
                 "kind":"job",
                 "inputs":{"mesh":"source.mesh","picture":"source.picture","empty":"source.empty"},
-                "settings":{"scale":scale}
+                "values":{"scale":scale}
             }
         }})
     };
@@ -946,43 +919,41 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
 }
 
 #[test]
-fn media_on_demand_are_made_and_moved_once_for_all_runs() {
+fn an_async_run_leaves_media_lazy_until_the_first_read() {
     let lab = Lab::new();
-    let ports = "const ports = { mesh: mesh({ x: vector(3) }), picture: texture() };";
-    let source = format!(
-        "{ports} globalThis.SharedArrayBuffer = new Proxy(SharedArrayBuffer, {{
-            construct(target, [size]) {{ if (size > 8) log(size); return new target(size); }},
-        }});
-        export default {{ outputs: ports, execute: () => ({{
-            mesh: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
-            picture: {{ width: 2, height: 2, data: () => {{ log('picture'); return new Uint8Array(16); }} }},
-        }}) }}"
-    );
-    let job = format!(
-        "{ports} export default {{ settings: {{ scale: setting(number(), 1) }}, inputs: ports, outputs: {{ ...ports, scaled: ports.mesh }},
-            async execute(given) {{
-                if (!given.mesh) return null;
-                const {{ mesh, scale }} = given;
-                const columns = () => ({{ x: mesh.x.map(x => x * scale) }});
-                return {{ mesh: given.mesh, picture: given.picture, scaled: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, columns, 1) }};
-            }} }}"
-    );
+
+    let source = "export default class {
+            static test = 'out mesh:mesh(x:vector3) picture:texture';
+            execute() { return [{
+            mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: vector(3) }, () => { log('mesh'); return { x: [1, 2, 3] }; }, 1),
+            picture: { width: 2, height: 2, data: () => { log('picture'); return new Uint8Array(16); } },
+        }]; }
+        }";
+    let job = "export default class {
+            scale = 1;
+            static test = 'fields scale:number; in mesh:mesh(x:vector3) picture:texture scale; out mesh:mesh(x:vector3) picture:texture scaled:mesh(x:vector3)';
+            async execute([given]) {
+                if (!given.mesh) return [{ mesh: null, picture: null, scaled: null }];
+                const { mesh, scale } = given;
+                const columns = () => ({ x: mesh.x.map(x => x * scale) });
+                return [{ mesh: given.mesh, picture: given.picture, scaled: globalThis[Symbol.for('gemma.media')].lateMesh({ x: vector(3) }, columns, 1) }];
+            } }";
     let graph = |scale: f32| {
         json!({"nodes":{
             "source":{"kind":"source"},
             "a":{
                 "kind":"job",
                 "inputs":{"mesh":"source.mesh","picture":"source.picture"},
-                "settings":{"scale":scale}
+                "values":{"scale":scale}
             },
             "b":{
                 "kind":"job",
                 "inputs":{"mesh":"a.scaled","picture":"a.picture"},
-                "settings":{"scale":scale}
+                "values":{"scale":scale}
             }
         }})
     };
-    let mut live = lab.live(&[("source", &source), ("job", &job)], graph(2.));
+    let mut live = lab.live(&[("source", source), ("job", job)], graph(2.));
     for scale in [2., 10.] {
         live.update(graph(scale));
         live.step();
@@ -1002,15 +973,16 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
             let x = live.graph.read_buffer(id, "scaled", Some("x")).unwrap();
             assert_eq!(x, MediaBuffer::F32([1., 2., 3.].map(|n| n * factor).into()));
         }
-        assert_eq!(lab.log(), "mesh 12 picture 16 ");
+        assert_eq!(lab.log(), "mesh ");
     }
 }
 
 #[test]
 fn a_busy_card_gets_the_samples_of_its_ports() {
-    let port = "const port = { mesh: mesh({ x: number() }) },
-        late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";
-    let source = format!("{port} export default {{ outputs: port, execute: () => late(5) }}");
+    let port = "const late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";
+    let source = format!(
+        "{port} export default class {{ static test = 'out mesh:mesh(x:number)'; execute() {{ return [late(5)]; }} }}"
+    );
     for (reads, shown) in [
         ("x(given)", ["true:5", "false:5"]),
         ("x(outputs.mesh)", ["true:none", "false:6"]),
@@ -1021,12 +993,14 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
     ] {
         let lab = Lab::new();
         let job = format!(
-            "{port} export default {{ inputs: {{ given: port.mesh }}, outputs: port,
-                async execute() {{ await file('go'); return late(6); }},
-                display({{ given }}, outputs) {{
+            "{port} export default class {{
+                static test = 'in given:mesh(x:number); out mesh:mesh(x:number)';
+                async execute() {{ await file('go'); return [late(6)]; }}
+                display({{ given }}) {{ const outputs = all().outputs[0] ?? {{}};
                     const x = mesh => mesh ? mesh.x[0] : 'none';
                     return gp.text(String({reads}));
-                }} }}"
+                }}
+            }}"
         );
         let graph = json!({"nodes":{
             "source":{"kind":"source"},
@@ -1059,17 +1033,20 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
 #[test]
 fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
     let lab = Lab::new();
-    let job = "export default { settings: { go: setting(number(), 0) }, outputs: { n: number() },
-        async execute({ go }) {
-            if (go) return { n: 1 };
+    let job = "export default class {
+        go = 0;
+        static test = 'fields go:number; in go; out n:number';
+        async execute([{ go }]) {
+            if (go) return [{ n: 1 }];
             for (const last of [3, 500]) {
                 for (let done = 0; done <= last; done++) report({ done });
                 await file('go' + last);
             }
             throw RangeError('no luck');
-        },
-        display: (_, { done, error }) => gp.text([done, error].join(':')) }";
-    let node = |go| json!({"nodes":{"job":{"kind":"job","settings":{"go":go}}}});
+        }
+        display() { return gp.text([reported().done, nodeError()].join(':')); }
+    }";
+    let node = |go| json!({"nodes":{"job":{"kind":"job","values":{"go":go}}}});
     let mut live = lab.live(&[("job", job)], node(0));
     let mut presenter = Presenter::default();
     let describe = |display: &Value| {
@@ -1108,85 +1085,25 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
 }
 
 #[test]
-fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
-    let lab = Lab::new();
-    let node = "let made = 0;
-        export default { settings: { side: setting(string(), 'left') }, outputs: { n: number() },
-            execute() {
-                const n = performance.now();
-                return { n, way: n % 2 ? 'odd' : 'even', note({ side }, { n, way }) {
-                    if (n === 3) throw 'no luck';
-                    return `${++made} ${n} ${side} ${way}`;
-                } };
-            },
-            display: (_, { note, error }) => gp.text(note + ':' + error) }";
-    let graph = |side: &str| json!({"nodes":{"n":{"kind":"node","settings":{"side":side}}}});
-    let mut live = lab.live(&[("node", node)], graph("left"));
-    for (steps, side, text) in [
-        (3, "left", "1 2 left even:null"),
-        (0, "left", "1 2 left even:null"),
-        (1, "left", "null:no luck"),
-        (2, "left", "2 5 left odd:null"),
-        (0, "right", "3 5 right odd:null"),
-    ] {
-        for _ in 0..steps {
-            live.step();
-        }
-        live.update(graph(side));
-        let frame = look(&mut live.graph, &["n".into()], None);
-        let card = frame.displays["n"].to_string();
-        assert!(card.contains(text), "{text}: {card}");
-    }
-}
-
-#[test]
-fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
-    let lab = Lab::new();
-    let list = "export default { outputs: { all: array(number()), image: texture() }, execute: () => ({ all: [4, 5], image: { width: 1, height: 1, data: Uint8Array.of(4) } }) }";
-    let job = "export default { inputs: { x: number(), image: texture() }, outputs: { n: number() },
-        async execute({ x, image }) {
-            report({ seen: Float32Array.of(x), preview: image });
-            await file('go');
-            if (x === 5) throw RangeError('no luck');
-            return { n: x };
-        },
-        display: (_, { seen, preview, error }) => gp.text(seen?.[0] + ':' + error + ':' + (preview && glance(preview)?.data[0])) }";
-    let graph = json!({"nodes":{
-        "list":{"kind":"list"},
-        "job":{"kind":"job","inputs":{"x":"list.all","image":"list.image"}}
-    }});
-    let mut live = lab.live(&[("list", list), ("job", job)], graph);
-    live.begin();
-    for text in ["4:null:4", "4:Item 1: no luck:4"] {
-        until(|| {
-            live.look();
-            let frame = look(&mut live.graph, &["job".into()], None);
-            let card = frame.displays["job"].to_string();
-            if card.contains(text) {
-                Ok(())
-            } else {
-                Err(format!("{text}: {card}"))
-            }
-        });
-        lab.create("go");
-    }
-}
-
-#[test]
 fn an_input_that_cannot_be_made_is_no_run_to_remember() {
     let lab = Lab::new();
     let source =
-        "export default { settings: { fail: setting(boolean(), false) }, outputs: { mesh: mesh({ x: number() }) },
-        execute({ fail }) {
+        "export default class {
+        fail = false;
+        static test = 'fields fail:boolean; in fail; out mesh:mesh(x:number)';
+        execute([{ fail }]) {
             const columns = () => { if (fail) throw Error('no mesh'); return { x: [1] }; };
-            return { mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, 1) };
-        } }";
-    let job =
-        "export default { inputs: { mesh: mesh({ x: number() }) }, outputs: { runs: number() },
-        async execute({ mesh }, { count = 0 }) { return { runs: count + 1, count: count + 1 }; } }";
+            return [{ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, 1) }];
+        }
+    }";
+    let job = "export default class {
+        static test = 'in mesh:mesh(x:number); out runs:number';
+        count = 0;
+        async execute([{ mesh }]) { this.count += mesh.x[0]; return [{ runs: this.count }]; }
+    }";
     let graph = |fail: bool| {
         json!({"nodes":{
-            "source":{"kind":"source","settings":{"fail":fail}},
+            "source":{"kind":"source","values":{"fail":fail}},
             "job":{"kind":"job","inputs":{"mesh":"source.mesh"}}
         }})
     };
@@ -1196,44 +1113,26 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
         live.step();
         live.settle();
         assert_eq!(live.read("job"), json!({"runs":runs}));
-        assert_eq!(live.error("job").contains("no mesh"), fail);
+        let failed = live.graph.errors().values().any(|e| e.contains("no mesh"));
+        assert_eq!(failed, fail, "{:?}", live.graph.errors());
     }
 }
 
 #[test]
-fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
-    let lab = Lab::within(Duration::from_millis(200));
-    let source = "export default { settings: { ends: setting(boolean(), false) }, outputs: { picture: texture() },
-        execute: ({ ends }) => ({ picture: { width: 1, height: 1, data: () => { while (!ends) Bun.sleepSync(1); return new Uint8Array(4); } } }) }";
-    let job = "export default { inputs: { picture: texture() }, outputs: { size: number() },
-        async execute({ picture }) {
-            return picture && { size: picture.data.length };
-        } }";
-    let graph = |ends: bool| {
-        json!({"nodes":{
-            "source":{"kind":"source","settings":{"ends":ends}},
-            "job":{"kind":"job","inputs":{"picture":"source.picture"}}
-        }})
-    };
-    let mut live = lab.live(&[("source", source), ("job", job)], graph(false));
-    let _ = live.graph.step();
-    assert!(live.graph.settle(LONG).unwrap());
-    live.update(graph(true));
-    live.step();
-    live.settle();
-    let faults = json!(live.graph.errors());
-    assert_eq!((live.read("job"), faults), (json!({"size":4}), json!({})));
-}
-
-#[test]
-fn a_spread_picture_crosses_a_worker_behind_a_record_port() {
+fn an_async_run_receives_a_picture_inside_a_record() {
     let lab = Lab::new();
-    let source = "export default { outputs: { picture: texture() },
-        execute: () => ({ picture: { width: 1, height: 1, data: Uint8Array.of(7), desk: 'wood' } }) }";
-    let spread = "export default { inputs: { picture: texture() }, outputs: { copy: struct({ width: number() }) },
-        execute: ({ picture }) => ({ copy: { ...picture, tag: 6 } }) }";
-    let job = "export default { inputs: { copy: struct({ width: number() }) }, outputs: { picture: texture(), info: any() },
-        async execute({ copy }) { return { picture: copy, info: [copy.data[0], copy.tag, copy.desk] }; } }";
+    let source = "export default class {
+        static test = 'out picture:texture';
+        execute() { return [{ picture: { width: 1, height: 1, data: Uint8Array.of(7), desk: 'wood' } }]; }
+    }";
+    let spread = "export default class {
+        static test = 'in picture:texture; out copy:record(width:number)';
+        execute(rows) { return rows.map(({ picture }) => ({ copy: { ...picture, tag: 6 } })); }
+    }";
+    let job = "export default class {
+        static test = 'in copy:record(width:number); out picture:texture info:unknown';
+        async execute([{ copy }]) { return [{ picture: copy, info: [copy.data[0], copy.tag, copy.desk] }]; }
+    }";
     let kinds = [("source", source), ("spread", spread), ("job", job)];
     let mut live = lab.live(
         &kinds,
@@ -1248,45 +1147,22 @@ fn a_spread_picture_crosses_a_worker_behind_a_record_port() {
 }
 
 #[test]
-fn more_nodes_than_threads_take_turns() {
-    let lab = Lab::new();
-    let job = "export default { settings: { n: setting(number(), 0) }, outputs: { n: number() },
-        async execute({ n }) { log(n); await file(n ? 'go' : 'first'); return { n }; } }";
-    let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
-    let nodes: Value = (ids.iter().enumerate())
-        .map(|(n, id)| (id.as_str(), json!({"kind":"job","settings":{"n":n}})))
-        .collect();
-    let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
-    live.begin();
-    lab.logs(8);
-    lab.create("first");
-    until(|| {
-        live.look();
-        lab.log().contains(" 8")
-    });
-    assert_eq!(lab.log().split_whitespace().count(), 9);
-    lab.create("go");
-    live.settle();
-    for (n, id) in ids.iter().enumerate() {
-        assert_eq!(live.read(id), json!({"n":n}));
-    }
-}
-
-#[test]
 fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replaces_it() {
     let lab = Lab::new();
-    let list =
-        "export default { outputs: { all: array(number()) }, execute: () => ({ all: [4, 5] }) }";
-    let job = "export default { settings: { ends: setting(boolean(), true) }, inputs: { x: number() }, outputs: { n: number() },
-        async execute({ x, ends }) {
-            log((exporting() || (again() ? 'again' : 'first')) + x);
-            if (!ends) await new Promise(resolve => signal().addEventListener('abort', resolve));
-            return { n: x };
-        } }";
+    let list = "export default class { static test = 'out all:number[]'; execute() { return [{ all: [4, 5] }]; } }";
+    let job = "export default class {
+        ends = true;
+        static test = 'fields ends:boolean; in ends x:number; out n:number';
+        async execute(rows) {
+            for (const { x } of rows) log((exporting() || (again() ? 'again' : 'first')) + x);
+            if (!rows[0].ends) await new Promise(resolve => signal().addEventListener('abort', resolve));
+            return rows.map(({ x }) => ({ n: x }));
+        }
+    }";
     let graph = |ends: bool| {
         json!({"nodes":{
             "list":{"kind":"list"},
-            "job":{"kind":"job","inputs":{"x":"list.all"},"settings":{"ends":ends}}
+            "job":{"kind":"job","inputs":{"x":"list.all"},"values":{"ends":ends}}
         }})
     };
     let mut live = lab.live(&[("list", list), ("job", job)], graph(true));
@@ -1311,31 +1187,35 @@ fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replac
 }
 
 #[test]
-fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
+fn a_changed_file_refreshes_the_whole_list_even_in_a_pause() {
     let lab = Lab::new();
-    let names = "export default { settings: { all: setting(array(any()), []) }, outputs: { all: array(string()) }, execute: (given) => given }";
+    let names = "export default class { all = []; static test = 'fields all:string[]; in all; out all:string[]'; execute(rows) { return rows; } }";
     let job = "import { readFileSync } from 'node:fs';
-        export default { inputs: { name: string() }, outputs: { text: string() },
-        async execute({ name }) {
-            watchFile(name);
-            log(name);
-            return { text: readFileSync(name, 'utf8') };
-        } }";
+        export default class {
+        static test = 'in name:string; out text:string';
+        async execute(rows) {
+            return rows.map(({ name }) => {
+                watchFile(name);
+                log(name);
+                return { text: existsSync(name) ? readFileSync(name, 'utf8') : null };
+            });
+        }
+    }";
     fs::write(lab.path("a"), "1").unwrap();
     fs::write(lab.path("b"), "2").unwrap();
     let graph = |names: &[&str]| {
         json!({"nodes":{
-            "names":{"kind":"names","settings":{"all":names}},
+            "names":{"kind":"names","values":{"all":names}},
             "job":{"kind":"job","inputs":{"name":"names.all"}}
         }})
     };
     let mut live = lab.live(&[("names", names), ("job", job)], graph(&["a", "b", "c"]));
     live.step();
     live.settle();
-    assert_eq!(live.read("job"), json!({"text":["1", "2", null]}));
+    assert_eq!(json!(live.columns("job")), json!({"text":["1", "2", null]}));
     let expect = |live: &mut Live, text: Value, log: &str| {
         until(|| {
-            if live.read("job") == json!({ "text": text }) {
+            if json!(live.columns("job")) == json!({ "text": text }) {
                 return Ok(());
             }
             let progress = live.look();
@@ -1345,40 +1225,15 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
         assert_eq!(lab.log(), log);
     };
     fs::write(lab.path("b"), "two").unwrap();
-    expect(&mut live, json!(["1", "two", null]), "a b c b ");
+    expect(&mut live, json!(["1", "two", null]), "a b c a b c ");
     fs::write(lab.path("c"), "3").unwrap();
-    expect(&mut live, json!(["1", "two", "3"]), "a b c b b c ");
+    expect(&mut live, json!(["1", "two", "3"]), "a b c a b c a b c ");
 
-    live.update(graph(&["c", "x", "a", "b"]));
-    live.step();
-    assert_eq!(live.read("job"), json!({"text":["3", null, "1", "two"]}));
-    live.settle();
-    assert_eq!(live.read("job"), json!({"text":["3", null, "1", "two"]}));
-    live.update(graph(&["c", "a", "b"]));
-    live.step();
-    let moved = json!({"text":["3", "1", "two"]});
-    assert_eq!(live.read("job"), moved);
-    live.settle();
-    assert_eq!(
-        (live.read("job"), lab.log()),
-        (moved.clone(), "a b c b b c c x a b a b ".into())
-    );
-    let many: Vec<_> = (0..70).map(|i| format!("n{i}")).collect();
-    for name in &many {
-        fs::write(lab.path(name), name).unwrap();
-    }
-    let many: Vec<_> = many.iter().map(String::as_str).collect();
-    for names in [&many[..], &many[1..]] {
-        let before = lab.log();
-        live.update(graph(names));
-        live.step();
-        live.settle();
-        assert_eq!(lab.log(), format!("{before}{} ", names.join(" ")));
-    }
     live.update(graph(&["c", "a", "b", "a"]));
     live.step();
     live.settle();
     let moved = json!({"text":["3", "1", "two", "1"]});
+    assert_eq!(json!(live.columns("job")), moved);
 
     let all = lab.log().split_whitespace().count() + 4;
     let away = tempfile::tempdir_in("target").unwrap();
@@ -1389,7 +1244,7 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     live.graph.move_to(&old, &new, false).unwrap();
     until(|| {
         live.look();
-        assert_eq!(live.read("job"), moved);
+        assert_eq!(json!(live.columns("job")), moved);
         let log = fs::read_to_string(new.join("log")).unwrap();
         let runs = log.split_whitespace().count();
         if runs < all { Err(runs) } else { Ok(()) }
@@ -1416,18 +1271,21 @@ fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
     });
 
     let lab = Lab::new();
-    let source =
-        "export default { settings: { text: setting(string(), 'one'), save: setting(number(), 0) },
-        outputs: { text: string(), save: number() }, execute: (given) => given }";
+    let source = "export default class {
+        text = 'one';
+        save = 0;
+        static test = 'fields text:string save:number; in text save; out text:string save:number';
+        execute(given) { return given; }
+    }";
     let nodes = [("forecast", forecast), ("save", save), ("source", source)];
     let graph = |text: &str, save: i32| {
         json!({"nodes":{
-            "forecast":{"kind":"forecast","settings":{"address":address}},
-            "source":{"kind":"source","settings":{"text":text,"save":save}},
+            "forecast":{"kind":"forecast","args":{"address":address}},
+            "source":{"kind":"source","values":{"text":text,"save":save}},
             "save":{
                 "kind":"save",
                 "inputs":{"text":"source.text","save":"source.save"},
-                "settings":{"file":lab.path("notes.txt")}
+                "args":{"file":lab.path("notes.txt")}
             }
         }})
     };
@@ -1481,25 +1339,32 @@ fn native_output_never_reaches_the_responses() {
             worker.onerror = reject;
         }});
         worker.terminate();
-        export default {{ outputs: {{ n: number(), calm: any(), big: texture() }}, execute() {{
+        export default class {{
+            static test = 'out n:number calm:unknown big:texture';
+            execute() {{
             const calm = [answer, shout("line\n"), shout("m12\n"), shout("j part ")];
             const child = Bun.spawnSync(["sh", "-c", "printf 'e part of a child '"], {{ stdio: ["ignore", "inherit", "inherit"] }});
             console.log("console");
             const big = {{ width: 600, height: 500, data: new Float32Array(300_000).fill(performance.now()) }};
-            return {{ n: performance.now(), calm: [...calm, child.success], big }};
-        }} }}"#
+            return [{{ n: performance.now(), calm: [...calm, child.success], big }}];
+        }}
+        }}"#
     );
     let thread = format!(
         r#"{SHOUT}
-        export default {{ inputs: {{ n: input(number(), 0) }}, outputs: {{ n: number(), calm: any() }}, async execute({{ n }}) {{
+        export default class {{
+            n = 0;
+            static test = 'fields n:number; in n; out n:number calm:unknown';
+            async execute([{{ n }}]) {{
             const calm = [shout("line of a thread\n"), shout("j part of a thread ")];
             await Bun.sleep(1);
-            return {{ n: 2 * n, calm: [...calm, shout("b7\n")] }};
-        }} }}"#
+            return [{{ n: 2 * n, calm: [...calm, shout("b7\n")] }}];
+        }}
+        }}"#
     );
     let graph = json!({"nodes":{
         "main":{"kind":"main"},
-        "thread":{"kind":"thread","settings":{"n":21}}
+        "thread":{"kind":"thread","values":{"n":21}}
     }});
     let mut live = lab.live(&[("main", &main), ("thread", &thread)], graph);
     for _ in 0..5 {
@@ -1525,17 +1390,19 @@ fn native_output_never_reaches_the_responses() {
 #[test]
 fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
     let lab = Lab::new();
-    let source =
-        "export default { settings: { die: setting(boolean(), false) }, outputs: { n: number() },
-        execute({ die }) {
+    let source = "export default class {
+        die = false;
+        static test = 'fields die:boolean; in die; out n:number';
+        execute([{ die }]) {
             if (die) {
                 Bun.spawn(['sleep', '90'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();
                 process.kill(process.pid, 'SIGKILL');
                 for (;;) {}
             }
-            return { n: performance.now() };
-        } }";
-    let graph = |die: bool| json!({"nodes":{"node":{"kind":"node","settings":{"die":die}}}});
+            return [{ n: performance.now() }];
+        }
+    }";
+    let graph = |die: bool| json!({"nodes":{"node":{"kind":"node","values":{"die":die}}}});
     let mut live = lab.live(&[("node", source)], graph(false));
     live.step();
     live.update(graph(true));
@@ -1549,106 +1416,30 @@ fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
     assert_eq!(live.read("node")["n"], tick);
 }
 
-const NATIVE: &str = "if (!Bun.isMainThread) {
-        log('+');
-        process.on('exit', () => log('-'));
-        try { process.dlopen({ exports: {} }, './missing.node'); } catch {}
-    }
-    const block = name => { while (!existsSync(name)) Bun.sleepSync(1); };";
-
-#[test]
-fn idle_threads_stay_open_however_many_nodes_take_turns() {
-    let lab = Lab::new();
-    let job = "if (!Bun.isMainThread) log('+');
-        export default { settings: { n: setting(number(), 0) }, outputs: { n: number() },
-            async execute({ n }) { return { n: n }; } }";
-    let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
-    let graph = |round: usize| {
-        let node = |(n, id): (usize, &String)| {
-            (
-                id.clone(),
-                json!({"kind":"job","settings":{"n":n + 100 * round}}),
-            )
-        };
-        json!({"nodes":ids.iter().enumerate().map(node).collect::<Value>()})
-    };
-    let mut live = lab.live(&[("job", job)], graph(0));
-    for round in 0..6 {
-        live.update(graph(round));
-        live.step();
-        live.settle();
-        for (n, id) in ids.iter().enumerate() {
-            assert_eq!(live.read(id), json!({"n":n + 100 * round}));
-        }
-    }
-    assert_eq!(lab.log(), "+ ".repeat(12));
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn an_ended_thread_leaves_no_file_open() {
-    let lab = Lab::new();
-    let job = |name: &str| {
-        format!(
-            "import {{ readdirSync, readlinkSync }} from 'node:fs';
-            const link = id => {{ try {{ return readlinkSync('/proc/self/fd/' + id); }} catch {{ return ''; }} }};
-            export default {{ outputs: {{ {name}: number() }}, async execute() {{
-                return {{ {name}: readdirSync('/proc/self/fd').map(link).filter(file => file.includes('/task/')).length }};
-            }} }}"
-        )
-    };
-    let graph = |kind: &str| json!({"nodes":{"job":{"kind":kind}}});
-    let mut live = lab.live(&[("a", &job("a")), ("b", &job("b"))], graph("a"));
-    for kind in ["a", "b", "a", "b", "a", "b"] {
-        live.update(graph(kind));
-        live.step();
-        live.settle();
-        let open = live.read("job")[kind].as_u64();
-        assert!(open.is_some_and(|open| open <= 1), "{open:?} files");
-    }
-}
-
-#[test]
-fn native_work_ends_before_its_thread_and_holds_up_no_other() {
-    let lab = Lab::new();
-    let job = format!(
-        "{NATIVE} export default {{ outputs: {{ n: number() }},
-            async execute() {{ log('<'); block('go'); log('>'); return {{ n: 1 }}; }} }}"
-    );
-    let next = "export default { outputs: { n: number() }, execute: async () => ({ n: 2 }) }";
-    let graph = |kind: &str| json!({"nodes":{"job":{"kind":kind}}});
-    let mut live = lab.live(&[("job", &job), ("next", next)], graph("job"));
-    live.begin();
-    assert_eq!(lab.logs(2), "+ < ");
-    live.update(graph("next"));
-    live.step();
-    live.settle();
-    assert_eq!(live.read("job"), json!({"n":2}));
-    lab.create("go");
-    until(|| {
-        live.graph.settle(Duration::ZERO).unwrap();
-        let log = lab.log();
-        if log == "+ < > - " { Ok(()) } else { Err(log) }
-    });
-    live.step();
-    assert_eq!(live.read("job"), json!({"n":2}));
-}
-
 #[test]
 fn a_node_can_turn_into_another_kind_with_the_same_code() {
     let lab = Lab::new();
     let module = lab.path("shared.js");
-    let source =
-        "export const node = { settings: { n: setting(number(), 1) }, outputs: { n: number() },
-        execute: async ({ n }) => ({ n }) };";
+    let source = "export const node = class {
+        n = 1;
+        static test = 'fields n:number; in n; out n:number';
+        async execute(rows) { return rows; }
+    };";
     fs::write(&module, source).unwrap();
     let module = module.real().unwrap();
     let shared = format!("export {{ node as default }} from {module:?};");
-    let graph = |kind: &str, n: u32| json!({"nodes":{"job":{"kind":kind,"settings":{"n":n}}}});
-    let mut live = lab.live(
-        &[("first", &shared), ("second", &shared)],
-        graph("first", 1),
-    );
+    let graph = |kind: &str, n: u32| json!({"nodes":{"job":{"kind":kind,"values":{"n":n}}}});
+    let mut engine = lab.engine(&[]);
+    let signature = crate::fixture::signature(source).unwrap();
+    for kind in ["first", "second"] {
+        engine
+            .register_signed_at(kind, &shared, None, Some(&signature))
+            .unwrap();
+    }
+    let mut live = Live {
+        graph: engine.live(&plan(graph("first", 1))).unwrap(),
+        tick: None,
+    };
     for (kind, n) in [("first", 1), ("second", 2)] {
         live.update(graph(kind, n));
         live.step();
@@ -1658,123 +1449,28 @@ fn a_node_can_turn_into_another_kind_with_the_same_code() {
 }
 
 #[test]
-fn an_edit_during_native_work_waits_for_the_same_thread() {
-    let lab = Lab::within(Duration::from_millis(300));
-    let job = format!(
-        "{NATIVE} export default {{ settings: {{ n: setting(number(), 0) }}, outputs: {{ n: number() }},
-            async execute({{ n }}) {{
-                if (n === 0) {{ report({{ state: 'old' }}); log('<'); block('go'); await 0; log('>'); }}
-                return {{ n }};
-            }},
-            display: (_, {{ state }}) => gp.text(state ?? 'new') }}"
-    );
-    let graph = |n: u32| json!({"nodes":{"job":{"kind":"job","settings":{"n":n}}}});
-    let mut live = lab.live(&[("job", &job)], graph(0));
-    let shows = |live: &mut Live, text: &str| {
-        live.begin();
-        let frame = look(&mut live.graph, &["job".into()], None);
-        frame.displays["job"].to_string().contains(text)
-    };
-    until(|| shows(&mut live, "old"));
-    live.update(graph(3));
-    assert!(shows(&mut live, "old"));
-    lab.create("go");
-    live.settle();
-    live.step();
-    assert_eq!(live.read("job"), json!({"n":3}));
-    assert_eq!(lab.log(), "+ < > ");
-}
-
-#[test]
-fn threads_share_a_worker_that_outlives_them() {
-    let lab = Lab::new();
-    let log = "const { appendFileSync } = require('node:fs'), log = text => appendFileSync('log', text + ' ');";
-    fs::write(
-        lab.path("shared.js"),
-        format!(
-            "import {{ clamp }} from '@gemma/core/internal.ts';
-            {log} log('+');
-            function listen(port) {{
-                port.onmessage = ({{ data }}) => {{
-                    if (data.port) return listen(data.port);
-                    Atomics.store(data.cell, 0, clamp(7 * data.n, 0, 700));
-                    Atomics.notify(data.cell, 0);
-                }};
-                port.addEventListener('close', () => log('closed'));
-            }}
-            listen(self);"
-        ),
-    )
-    .unwrap();
-    let job = "const cell = new Int32Array(new SharedArrayBuffer(4));
-        let port;
-        const ask = n => {
-            port ??= globalThis[Symbol.for('gemma.connect')]('file://' + process.cwd() + '/shared.js');
-            Atomics.store(cell, 0, 0);
-            port.postMessage({ cell, n });
-            if (Atomics.wait(cell, 0, 0, 5000) === 'timed-out') throw Error('no answer');
-            return cell[0];
-        };
-        export default { settings: { n: setting(number(), 1), hang: setting(boolean(), false) }, outputs: { n: number() },
-            async execute(given) {
-                const n = ask(given.n);
-                if (given.hang) { log('hangs'); while (true) { Bun.sleepSync(10); ask(1); } }
-                return { n };
-            } }";
-    let mut engine = lab.engine(&[("job", job), ("again", job)]);
-    let values = serde_json::from_value(json!({"n":6})).unwrap();
-    let alone = engine.execute("job", &values, &Default::default());
-    assert_eq!(alone.unwrap()["n"], 42);
-    let graph = |a: &str, n: u32, hang: bool| {
-        json!({"nodes":{
-            "a":{"kind":a,"settings":{"n":n,"hang":hang}},
-            "b":{"kind":"job","settings":{"n":n + 1}}
-        }})
-    };
-    let live = engine.live(&plan(graph("job", 1, false))).unwrap();
-    let mut live = Live {
-        graph: live,
-        tick: None,
-    };
-    let mut check = |kind: &str, n: u32| {
-        live.update(graph(kind, n, false));
-        live.step();
-        live.settle();
-        assert_eq!(live.read("a"), json!({"n":7 * n}));
-        assert_eq!(live.read("b"), json!({"n":7 * n + 7}));
-        live.update(graph(kind, n, true));
-        live.begin();
-        until(|| lab.log().matches("hangs").count() >= n as usize);
-    };
-    check("job", 1);
-    check("again", 2);
-    check("job", 3);
-    drop(live);
-    until(|| lab.log().matches("closed").count() >= 2);
-    assert_eq!(lab.log().matches('+').count(), 1, "{:?}", lab.log());
-}
-
-#[test]
 fn a_node_in_the_background_can_pass_and_process_samples() {
     let lab = Lab::new();
-    let source = "import { node } from '@gemma/core/internal.ts'; export default node({ saves: true, async execute() {} })";
-    let error = lab
-        .engine(&[])
-        .register_at("bad", source, None)
-        .unwrap_err();
+    let source = "import { internal } from '@gemma/core/internal.ts'; export default class { static test = ''; static [internal] = { saves: true }; async execute() { return [{}]; } }";
+    let error = lab.engine(&[]).fixture("bad", source).unwrap_err();
     assert!(error.to_string().contains("has no saver"), "{error}");
     let nodes = [
         (
             "source",
-            "export default { outputs: { s: sound() }, execute: () => ({
-            s: {rate:44100, samples:Float32Array.of(1.25, -0.5), label:'one'} }) }",
+            "export default class {
+            static test = 'out s:sound';
+            execute() { return [{
+            s: {rate:44100, samples:Float32Array.of(1.25, -0.5), label:'one'} }]; }
+        }",
         ),
         (
             "takes",
-            "export default { inputs: { s: sound() }, outputs: { heard: any() },
-            async execute({s}) { await Promise.resolve();
-                return {heard:[s.rate, s.label, s.samples instanceof Float32Array, ...s.samples]};
-            } }",
+            "export default class {
+            static test = 'in s:sound; out heard:unknown';
+            async execute([{s}]) { await Promise.resolve();
+                return [{heard:[s.rate, s.label, s.samples instanceof Float32Array, ...s.samples]}];
+            }
+        }",
         ),
     ];
     let graph = json!({"nodes":{
@@ -1792,20 +1488,23 @@ fn a_node_in_the_background_can_pass_and_process_samples() {
 
 fn shy(nature: &str, late: &str) -> String {
     format!(
-        "export default {{ inputs: {{ i: number(), n: number() }}, outputs: {{ runs: number() }},
-        {nature}execute({{ i, n }}, last) {{
+        "export default class {{
+        static test = 'in i:number n:number; out runs:number';
+        runs = 0;
+        {nature}execute(rows) {{
             const {{ card }} = globalThis[Symbol.for('gemma.media')];
-            if (i === 1 && {late}) {{
+            if (rows.some(({{ i, n }}) => i === 1) && {late}) {{
                 log('late');
                 throw card.trouble('late');
             }}
-            return {{ runs: (last.runs ?? 0) + 1 }};
+            this.runs++;
+            return rows.map(() => ({{ runs: this.runs }}));
         }} }}"
     )
 }
 const TRIO: (&str, &str) = (
     "trio",
-    "export default { outputs: { i: array(number()) }, execute: () => ({ i: [0, 1, 2] }) }",
+    "export default class { static test = 'out i:number[]'; execute() { return [{ i: [0, 1, 2] }]; } }",
 );
 
 fn trio() -> Value {
@@ -1823,7 +1522,7 @@ fn trio() -> Value {
 fn a_list_with_an_item_that_the_card_keeps_waiting_runs_whole_or_not_at_all() {
     for nature in ["", "async "] {
         let lab = Lab::new();
-        let shy = shy(nature, "last.runs && !existsSync('come')");
+        let shy = shy(nature, "this.runs && !existsSync('come')");
         let mut live = lab.live(&[TICK, TRIO, ("shy", &shy)], trio()).graph;
         let mut tick = 0;
         let mut runs = |least: u64, log: &str| {
@@ -1850,7 +1549,7 @@ fn a_list_with_an_item_that_the_card_keeps_waiting_runs_whole_or_not_at_all() {
 }
 
 #[test]
-fn a_rehearsal_ends_when_the_card_is_still_at_work_for_a_thread() {
+fn a_rehearsal_ends_when_the_card_is_still_at_work_for_an_async_node() {
     let lab = Lab::new();
     let shy = shy("async ", "true");
     let mut live = lab.live(&[TICK, TRIO, ("shy", &shy)], trio()).graph;
@@ -1861,12 +1560,14 @@ fn a_rehearsal_ends_when_the_card_is_still_at_work_for_a_thread() {
 #[test]
 fn a_step_can_wait_while_its_face_is_drawn_and_finishes_only_once() {
     let lab = Lab::new();
-    let source = "export default { outputs: { n: number() },
+    let source = "export default class {
+        static test = 'out n:number';
         async execute() {
             log('began');
             await file('go');
-            return { n: 1 };
-        } }";
+            return [{ n: 1 }];
+        }
+    }";
     let mut live = lab.live(&[("job", source)], json!({"nodes":{"job":{"kind":"job"}}}));
     let waiting = live.graph.try_step().unwrap();
     assert!(waiting.pending && waiting.next.is_none() && waiting.look.is_some());
@@ -1884,15 +1585,17 @@ fn a_step_can_wait_while_its_face_is_drawn_and_finishes_only_once() {
 }
 
 #[test]
-fn a_step_waits_for_a_shader_of_a_node_with_its_own_thread() {
+fn a_step_waits_for_a_shader_of_an_async_node() {
     let lab = Lab::new();
     let source = "let tries = 0;
-        export default { inputs: { n: number() }, outputs: { n: number() },
-        async execute({ n }) {
+        export default class {
+        static test = 'in n:number; out n:number';
+        async execute([{ n }]) {
             const { card } = globalThis[Symbol.for('gemma.media')];
-            if (n !== 1 || ++tries === 3) return { n };
+            if (n !== 1 || ++tries === 3) return [{ n }];
             throw card.trouble('late');
-        } }";
+        }
+    }";
     let graph =
         json!({"nodes":{"tick":{"kind":"tick"},"shy":{"kind":"shy","inputs":{"n":"tick.n"}}}});
     let mut live = lab.live(&[TICK, ("shy", source)], graph);
@@ -1909,17 +1612,22 @@ fn a_step_waits_for_a_shader_of_a_node_with_its_own_thread() {
 #[test]
 fn a_list_that_was_short_for_a_run_that_never_happened_has_all_its_rows_again() {
     let lab = Lab::new();
-    let list = "export default { settings: { n: setting(array(number()), []) }, outputs: { n: array(number()) },
-        execute: ({ n }) => ({ n }) }";
-    let slow = "export default { inputs: { n: number() }, outputs: { n: number() },
-        async execute({ n }) {
+    let list = "export default class {
+        n = [];
+        static test = 'fields n:number[]; in n; out n:number[]';
+        execute(rows) { return rows; }
+    }";
+    let slow = "export default class {
+        static test = 'in n:number; out n:number';
+        async execute(rows) {
             const { card } = globalThis[Symbol.for('gemma.media')];
             if (existsSync('late')) throw card.trouble('late');
-            return { n: 10 * n };
-        } }";
+            return rows.map(({ n }) => ({ n: 10 * n }));
+        }
+    }";
     let graph = |n: &[u32]| {
         json!({"nodes":{
-            "list":{"kind":"list","settings":{"n":n}},
+            "list":{"kind":"list","values":{"n":n}},
             "slow":{"kind":"slow","inputs":{"n":"list.n"}}
         }})
     };
@@ -1932,7 +1640,7 @@ fn a_list_that_was_short_for_a_run_that_never_happened_has_all_its_rows_again() 
             live.look();
             assert!(live.graph.settle(LONG).unwrap());
         }
-        live.read("slow")["n"].clone()
+        live.columns("slow")["n"].clone()
     };
     assert_eq!(goes(&[1, 2, 3], 2), json!([10, 20, 30]));
     lab.create("late");
@@ -1941,16 +1649,16 @@ fn a_list_that_was_short_for_a_run_that_never_happened_has_all_its_rows_again() 
 }
 
 #[test]
-fn optional_fields_stay_absent_in_a_worker() {
+fn optional_fields_stay_absent_in_an_async_run() {
     let lab = Lab::new();
-    let source = r#"const row = struct({ ["__proto__"]: number(), constructor: optional(number()) });
-    export default {
-        settings: { one: setting(row, { ["__proto__"]: 3 }) },
-        outputs: { rows: array(row), checked: number() },
-        async execute({ one }, last) {
+    let source = r#"export default class {
+        one = { ["__proto__"]: 3 };
+        static test = 'fields one:record(__proto__:number,constructor?:number); in one; out rows:record(__proto__:number,constructor?:number)[] checked:number';
+        async execute([{ one }]) {
             if (one.constructor !== undefined) throw "inherited";
-            if (!last.rows) return { rows: Array(64).fill(one) };
-            return { checked: last.rows.every(item => item.constructor === undefined) ? last.rows[0].__proto__ : -1 };
+            const checked = this.rows?.every(item => item.constructor === undefined) ? this.rows[0].__proto__ : null;
+            this.rows = Array(64).fill(one);
+            return [{ rows: this.rows, checked }];
         }
     }"#;
     let mut live = lab.live(
@@ -1959,7 +1667,7 @@ fn optional_fields_stay_absent_in_a_worker() {
     );
     live.step();
     assert_eq!(live.read("n")["rows"][0]["__proto__"], 3);
-    live.update(json!({"nodes":{"n":{"kind":"sample","settings":{"one":{"__proto__":4}}}}}));
+    live.update(json!({"nodes":{"n":{"kind":"sample","values":{"one":{"__proto__":4}}}}}));
     live.step();
     assert_eq!(live.read("n")["checked"], 3);
 }
@@ -1967,18 +1675,16 @@ fn optional_fields_stay_absent_in_a_worker() {
 #[test]
 fn an_async_generator_keeps_its_node_instance() {
     let lab = Lab::new();
-    let source = r#"import { node } from "@gemma/core/internal.ts";
-    class Sample {
+    let source = r#"export default class {
         #size = 7;
-        get inputs() { return { n: input(number(), this.#size) }; }
-        outputs() { return { result: number({ min: this.#size }) }; }
-        async *execute({ n }) {
+        n = this.#size;
+        static test = 'fields n:number; in n; out result:number';
+        async *execute([{ n }]) {
             await Promise.resolve();
-            yield { result: n + this.#size };
-            return { result: this.#size };
+            yield [{ result: n + this.#size }];
+            return [{ result: this.#size }];
         }
-    }
-    export default node(new Sample())"#;
+    }"#;
     let mut live = lab.live(
         &[("sample", source)],
         json!({"nodes":{"n":{"kind":"sample"}}}),
@@ -1992,19 +1698,20 @@ fn an_async_generator_keeps_its_node_instance() {
 #[test]
 fn a_yield_answers_this_tick_and_return_ends_a_turn() {
     let lab = Lab::new();
-    let job =
-        "export default { settings: { n: setting(number(), 0) }, outputs: { value: number() },
-        async *execute({ n }) {
+    let job = "export default class {
+        n = 0;
+        static test = 'fields n:number; in n; out value:number';
+        async *execute([{ n }]) {
             log('start');
             await Bun.sleep(2);
-            const now = yield { value: n };
-            yield { value: now.n + n };
-            yield;
-            return;
-        } }";
-    let graph = |n| json!({"nodes":{"a":{"kind":"job","settings":{"n":n}}}});
+            const [now] = yield [{ value: n }];
+            yield [{ value: now.n + n }];
+            return [{ value: n }];
+        }
+    }";
+    let graph = |n| json!({"nodes":{"a":{"kind":"job","values":{"n":n}}}});
     let mut live = lab.live(&[("job", job)], graph(3));
-    for (n, value) in [(3, 3), (4, 7), (5, 7), (6, 7), (7, 7)] {
+    for (n, value) in [(3, 3), (4, 7), (5, 3), (6, 6), (7, 13)] {
         live.update(graph(n));
         live.step();
         assert_eq!(
@@ -2020,80 +1727,47 @@ fn a_yield_answers_this_tick_and_return_ends_a_turn() {
 #[test]
 fn a_suspended_run_can_subscribe_to_the_fields_it_read_and_gets_closed_on_deletion() {
     let lab = Lab::new();
-    let job = "export default { settings: { n: setting(number(), 0), other: setting(number(), 0) }, outputs: { value: number() },
-        async *execute({ n }) {
+    let job = "export default class {
+        n = 0;
+        other = 0;
+        static test = 'fields n:number other:number; in n other; out value:number';
+        async *execute([{ n }]) {
             const stop = signal();
             try {
-                for (let i=0;;i++) yield { value: n+i };
+                for (let i=0;;i++) yield [{ value: n+i }];
             } finally {
                 await Bun.sleep(5);
                 log(n + ':' + stop.aborted);
             }
-        } }";
-    let graph = |n, other| json!({"nodes":{"a":{"kind":"job","settings":{"n":n,"other":other}}}});
+        }
+    }";
+    let graph = |n, other| json!({"nodes":{"a":{"kind":"job","values":{"n":n,"other":other}}}});
     let mut live = lab.live(&[("job", job)], graph(2, 0));
     live.step();
     live.update(graph(2, 1));
     live.step();
     assert_eq!(live.read("a"), json!({"value":3}));
     live.update(graph(8, 1));
-    assert_eq!(lab.logs(1), "2:true ");
     live.step();
+    assert_eq!(lab.logs(1), "2:true ");
     assert_eq!(live.read("a"), json!({"value":8}));
     live.update(json!({"nodes":{}}));
     assert_eq!(lab.logs(2), "2:true 8:true ");
 }
 
 #[test]
-fn an_open_item_follows_its_id_and_finishes_when_removed() {
-    let lab = Lab::new();
-    let source = "export default { outputs: { list: array(struct({ id: number() })), one: struct({ id: number() }) },
-        execute() {
-            const tick = performance.now();
-            return { one: { id: 7 }, list: Array.from({ length: tick ? 99 : 100 }, (_, i) => ({ id: tick ? 99-i : i })) };
-        } }";
-    let job =
-        "export default { inputs: { item: struct({ id: number() }) }, outputs: { value: number() },
-        async *execute({ item: { id } }) {
-            try {
-                for (let i=0;;i++) {
-                    await Promise.resolve();
-                    yield { value: id + 100*i };
-                }
-            } finally { log(id); }
-        } }";
-    let graph =
-        json!({"nodes":{"data":{"kind":"list"},"a":{"kind":"job","inputs":{"item":"data.list"}}}});
-    let mut live = lab.live(&[("list", source), ("job", job)], graph);
-    live.step();
-    assert_eq!(live.read("a")["value"], json!((0..100).collect::<Vec<_>>()));
-    live.step();
-    assert_eq!(
-        live.read("a")["value"],
-        json!((101..200).rev().collect::<Vec<_>>())
-    );
-    assert_eq!(lab.log(), "0 ");
-    live.update(
-        json!({"nodes":{"data":{"kind":"list"},"a":{"kind":"job","inputs":{"item":"data.one"}}}}),
-    );
-    live.step();
-    assert_eq!(live.read("a")["value"], 7);
-    assert_eq!(lab.log().split_whitespace().count(), 100);
-    live.update(json!({"nodes":{}}));
-    lab.logs(101);
-}
-
-#[test]
 fn a_signal_first_requested_after_a_yield_knows_what_changed() {
     let lab = Lab::new();
-    let job =
-        "export default { settings: { n: setting(number(), 0) }, outputs: { value: number() },
-        async *execute({ n }) {
-            yield { value: n };
+    let job = "export default class {
+        n = 0;
+        static test = 'fields n:number; in n; out value:number';
+        async *execute([{ n }]) {
+            yield [{ value: n }];
             log(signal().aborted);
-            return { value: -1 };
-        } }";
-    let graph = |n| json!({"nodes":{"a":{"kind":"job","settings":{"n":n}}}});
+            return [{ value: -1 }];
+        }
+    }";
+    let graph = |n| json!({"nodes":{"a":{"kind":"job","values":{"n":n}}}});
     let mut live = lab.live(&[("job", job)], graph(3));
     live.step();
     live.update(graph(5));
@@ -2105,118 +1779,20 @@ fn a_signal_first_requested_after_a_yield_knows_what_changed() {
 }
 
 #[test]
-fn generators_follow_the_same_rows_as_memory_and_abort_one_at_a_time() {
-    let lab = Lab::new();
-    let source = "export default { outputs: { xs: array(struct({ id: number() })) },
-        execute() { return {xs: (performance.now() ? [1,1] : [1,0]).map(id => ({id}))}; } }";
-    let job = "export default { inputs: { x: struct({ id: number() }) }, outputs: { n: number() },
-        async *execute({ x: {id} }) {
-            try { for (let i=0;;i++) {
-                if (i && !id) signal();
-                yield { n: id*10+i };
-            } } finally { log(id); }
-        } }";
-    let mut engine = lab.engine(&[("source", source), ("job", job)]);
-    let graph = plan(json!({"nodes":{
-        "s":{"kind":"source"}, "n":{"kind":"job","inputs":{"x":"s.xs"}}
-    }}));
-    let mut film = engine.compile(&graph).unwrap();
-    for (ms, values) in [(0, [10, 0]), (1, [11, 0]), (2, [12, 10]), (0, [10, 0])] {
-        let outputs = film.run_at(Duration::from_millis(ms)).unwrap();
-        assert_eq!(outputs["n"]["n"], json!(values));
-    }
-    film.finish().unwrap();
-    assert_eq!(lab.log(), "0 1 1 1 0 ");
-}
-
-#[test]
-fn a_fault_on_the_first_tick_finishes_each_started_item() {
-    let lab = Lab::new();
-    let source =
-        "export default { outputs: { xs: array(number()) }, execute: () => ({ xs: [1,2,3] }) }";
-    let job = "import { write } from '@gemma/core';
-        export default { inputs: { x: number() }, outputs: { n: number() },
-        async *execute({ x }) {
-            try {
-                if (x===2) throw 'primary';
-                yield { n: x };
-            } finally {
-                write('record?append', String(x));
-                if (x===1) { write('gone/info', 'closing'); throw 'trailer'; }
-            }
-        } }";
-    let mut engine = lab.engine(&[("source", source), ("job", job)]);
-    let graph = plan(json!({"nodes":{
-        "s":{"kind":"source"}, "n":{"kind":"job","inputs":{"x":"s.xs"}}
-    }}));
-    let mut film = engine.compile(&graph).unwrap();
-    let error = film.run().unwrap_err().to_string();
-    assert!(
-        error.contains("Item 1: primary")
-            && error.contains("trailer")
-            && error.contains("n: There is no such folder: gone"),
-        "{error}"
-    );
-    assert_eq!(fs::read_to_string(lab.path("record")).unwrap(), "21");
-}
-
-#[test]
-fn recovery_can_leave_the_last_accepted_output_untouched() {
-    let lab = Lab::new();
-    let source = "export default { outputs: { n: number(), row: array(any()) },
-        execute() { const n = performance.now(); return {n, row: [n===2?'bad':n]} } }";
-    for style in ["", "async ", "async *"] {
-        let job = "export default { inputs: { x: number() }, outputs: { y: number(), before: number() },
-            STYLEexecute({x},last) {
-                if (x===1 || x===2) throw 'unavailable';
-                if (x===0) return { y: 17, count: 23 };
-                const held = all()[1], past = key => Array.isArray(held[key]) ? held[key][0] : held[key];
-                if (last.x !== 0 || last.y !== 17 || last.count !== 23 || past('x') !== 0 || past('y') !== 17) throw 'lost memory';
-                return { before: last.y };
-            } }".replace("STYLE", style);
-        let mut live = lab.live(
-            &[("source", source), ("job", &job)],
-            json!({"nodes":{
-                "s":{"kind":"source"},
-                "one":{"kind":"job","inputs":{"x":"s.n"}},
-                "many":{"kind":"job","inputs":{"x":"s.row"}}
-            }}),
-        );
-        live.step();
-        for _ in 0..2 {
-            live.step();
-            assert_eq!(live.read("one")["y"], Value::Null);
-            assert_eq!(live.read("many")["y"], json!([null]));
-        }
-        live.step();
-        assert_eq!(
-            live.read("one"),
-            json!({"y":17,"before":17}),
-            "{} {:?}",
-            style,
-            live.error("one")
-        );
-        assert_eq!(
-            live.read("many"),
-            json!({"y":[17],"before":[17]}),
-            "{} {:?}",
-            style,
-            live.error("many")
-        );
-    }
-}
-
-#[test]
 fn only_a_marked_group_can_finish_a_tick_while_another_is_working() {
     let lab = Lab::new();
-    let slow = "export default { inputs: { x: number() }, outputs: { n: number() },
-        async execute({ x }) {
+    let slow = "export default class {
+        static test = 'in x:number; out n:number';
+        async execute([{ x }]) {
             log('start');
-            while (!existsSync('go')) Bun.sleepSync(1);
-            return { n: x ?? -1 };
-        } }";
-    let read = "export default { inputs: { a: number(), b: number() }, outputs: { n: number(), m: number() },
-        execute: ({a,b}) => ({ n: a ?? -2, m: b ?? -3 }) }";
+            await file('go');
+            return [{ n: x ?? -1 }];
+        }
+    }";
+    let read = "export default class {
+        static test = 'in a:number b:number; out n:number m:number';
+        execute(rows) { return rows.map(({a,b}) => ({ n: a ?? -2, m: b ?? -3 })); }
+    }";
     let nodes = [TICK, ("slow", slow), ("read", read)];
     let graph = json!({"nodes":{
         "clock":{"kind":"tick"},
@@ -2242,7 +1818,7 @@ fn only_a_marked_group_can_finish_a_tick_while_another_is_working() {
     let mut engine = lab.engine(&nodes);
     let mut film = engine.compile(&plan(graph)).unwrap();
     assert_eq!(
-        json!(film.run_at(Duration::ZERO).unwrap()["end"]),
+        crate::common::row(&film.run_at(Duration::ZERO).unwrap()["end"]),
         json!({"n":0,"m":0})
     );
 }
@@ -2250,14 +1826,16 @@ fn only_a_marked_group_can_finish_a_tick_while_another_is_working() {
 #[test]
 fn time_in_a_marked_group_begins_at_its_first_answer_and_includes_later_waits() {
     let lab = Lab::new();
-    let slow = "export default { outputs: { n: number(), d: number(), i: number() },
+    let slow = "export default class {
+        static test = 'out n:number d:number i:number';
         async *execute() {
             for (let i=0;; i++) {
                 log('turn' + i);
                 await file('go' + i);
-                yield { n: performance.now(), d: delta(), i };
+                yield [{ n: performance.now(), d: delta(), i }];
             }
-        }}";
+        }
+    }";
     let mut live = lab.live(
         &[TICK, ("slow", slow)],
         json!({"nodes":{
@@ -2289,9 +1867,11 @@ fn time_in_a_marked_group_begins_at_its_first_answer_and_includes_later_waits() 
 #[test]
 fn a_marked_group_can_pass_the_parent_and_use_its_own_last_value() {
     let lab = Lab::new();
-    let slow = "export default { outputs: { n: number() }, async execute(){ await file('free'); return {n:1} }}";
-    let fast = "export default { outputs: { n: number(), i:number() },
-        execute(_,last){return {n:performance.now(),i:(last.i??-1)+1}}
+    let slow = "export default class { static test = 'out n:number'; async execute() { await file('free'); return [{n:1}] } }";
+    let fast = "export default class {
+        static test = 'out n:number i:number';
+        i = 0;
+        execute() { return [{ n: performance.now(), i: this.i++ }]; }
     }";
     let mut live = lab.live(
         &[("fast", fast), ("slow", slow)],
@@ -2318,16 +1898,20 @@ fn a_marked_group_can_pass_the_parent_and_use_its_own_last_value() {
 #[test]
 fn a_marked_group_shares_channels_when_its_whole_tick_is_ready() {
     let lab = Lab::new();
-    let send = "import { write } from '@gemma/core'; export default {outputs:{ n:number() }, async *execute(){
+    let send = "import { write } from '@gemma/core'; export default class {
+        static test = 'out n:number';
+        async *execute() {
         for (let n = 1;; n++) {
             write('channel:test', n);
             log('started'+n);
             await file('go'+n);
-            yield { n };
+            yield [{ n }];
         }
-    }}";
-    let receive = "import { read } from '@gemma/core'; export default { outputs:{ value:number() },
-        execute(){ return { value:read('channel:test') ?? -1 }; }
+    }
+    }";
+    let receive = "import { read } from '@gemma/core'; export default class {
+        static test = 'out value:number';
+        execute() { return [{ value:read('channel:test') ?? -1 }]; }
     }";
     let mut live = lab.live(
         &[("send", send), ("receive", receive)],
@@ -2355,19 +1939,21 @@ fn a_marked_group_shares_channels_when_its_whole_tick_is_ready() {
 #[test]
 fn a_waiting_group_holds_the_picture_and_mesh_it_started_with() {
     let lab = Lab::new();
-    let source = "export default { outputs:{ picture:texture(), shape:mesh({position:vector(3)}), n:number() },
-        execute(){
+    let source = "export default class {
+        static test = 'out picture:texture shape:mesh(position:vector3) n:number';
+        execute() {
             const n=performance.now();
-            return { picture:{ width:1, height:1, data:()=>new Uint8Array([n,0,0,255]) },
-                shape:{ position:[n,1,2,3,4,5,6,7,8] }, n };
+            return [{ picture:{ width:1, height:1, data:()=>new Uint8Array([n,0,0,255]) },
+                shape:{ position:[n,1,2,3,4,5,6,7,8] }, n }];
         }
     }";
-    let check = "export default { inputs:{ picture:texture(), shape:mesh({position:vector(3)}) }, outputs:{ result:any() },
-        async execute({picture,shape}){
-            if(!picture || !shape) return {result:[]};
+    let check = "export default class {
+        static test = 'in picture:texture shape:mesh(position:vector3); out result:unknown';
+        async execute([{picture,shape}]) {
+            if(!picture || !shape) return [{result:[]}];
             log('received');
             await file('view');
-            return {result:[picture.data[0],shape.position[0]]};
+            return [{result:[picture.data[0],shape.position[0]]}];
         }
     }";
     let nodes = [("source", source), ("check", check)];
@@ -2394,16 +1980,20 @@ fn a_waiting_group_holds_the_picture_and_mesh_it_started_with() {
     let mut film = engine.compile(&plan(graph)).unwrap();
     for n in 0..3 {
         let outputs = film.run_at(Duration::from_millis(n)).unwrap();
-        assert_eq!(outputs["b"]["result"], json!([n, n]));
+        assert_eq!(outputs["b"]["result"][0], json!([n, n]));
     }
 }
 
 #[test]
 fn removing_the_last_mark_keeps_a_waiting_parent_run() {
     let lab = Lab::new();
-    let slow = "export default { outputs: { n:number() }, async execute(_,last) {
-        log('begin'); await file('end'); return { n:(last.n??0)+1 };
-    }}";
+    let slow = "export default class {
+        static test = 'out n:number';
+        n = 0;
+        async execute() {
+            log('begin'); await file('end'); return [{ n: ++this.n }];
+    }
+    }";
     let plan = |marked| {
         json!({"nodes":{"slow":{"kind":"slow"},
         "g":{"independent":marked,"nodes":{"clock":{"kind":"tick"}}}}})
@@ -2420,9 +2010,13 @@ fn removing_the_last_mark_keeps_a_waiting_parent_run() {
 #[test]
 fn changing_the_mark_keeps_each_parent_nodes_memory() {
     let lab = Lab::new();
-    let count = "export default { outputs: { n:number() }, execute(_,last) {
-        performance.now(); return { n:(last.n??0)+1 };
-    }}";
+    let count = "export default class {
+        static test = 'out n:number';
+        n = 0;
+        execute() {
+            performance.now(); return [{ n: ++this.n }];
+    }
+    }";
     let plan = |marked| {
         json!({"nodes":{
         "a":{"kind":"count"},"b":{"kind":"count"},
@@ -2442,8 +2036,10 @@ fn changing_the_mark_keeps_each_parent_nodes_memory() {
 fn a_cancelled_write_is_visible_only_to_the_call_that_made_it() {
     let lab = Lab::new();
     let sender = "import { read, write } from '@gemma/core';
-        export default { inputs: { t: number() }, settings: { v: setting(number(), 0) }, outputs: { y: number() },
-        async execute({ v,t }) {
+        export default class {
+        v = 0;
+        static test = 'fields v:number; in v t:number; out y:number';
+        async execute([{ v,t }]) {
             const stop = signal();
             write('channel:X', 100 + t);
             if (t === 2) {
@@ -2451,11 +2047,12 @@ fn a_cancelled_write_is_visible_only_to_the_call_that_made_it() {
                 await new Promise(resolve => stop.addEventListener('abort', resolve));
                 log('aborted');
             }
-            return { y: 100 + t + v };
-        }}";
+            return [{ y: 100 + t + v }];
+        }
+    }";
     let receiver = "import { read } from '@gemma/core';
-        export default { outputs: { y: number() }, execute(){ return { y:read('channel:X') }; } }";
-    let graph = |v| json!({"nodes":{"time":{"kind":"tick"},"a":{"kind":"sender","settings":{"v":v},"inputs":{"t":"time.n"}},"r":{"kind":"receiver"}}});
+        export default class { static test = 'out y:number'; execute() { return [{ y:read('channel:X') }]; } }";
+    let graph = |v| json!({"nodes":{"time":{"kind":"tick"},"a":{"kind":"sender","values":{"v":v},"inputs":{"t":"time.n"}},"r":{"kind":"receiver"}}});
     let mut live = lab.live(
         &[TICK, ("sender", sender), ("receiver", receiver)],
         graph(0),
@@ -2475,48 +2072,22 @@ fn a_cancelled_write_is_visible_only_to_the_call_that_made_it() {
 }
 
 #[test]
-fn a_skipped_item_holds_the_gap_and_the_next_omission_recovers_its_output() {
-    let lab = Lab::new();
-    let list = "export default { outputs:{ x:array(number()) }, execute(){ return {x:[performance.now()]}; } }";
-    let job = "export default { settings:{ v: setting(number(),0) }, inputs:{ x:number() }, outputs:{ y:number() },
-        async execute({ x,v }) {
-            if (!x) return {y:10};
-            if (x === 1) throw 'missing';
-            if (x === 2) await new Promise(resolve => {
-                signal().addEventListener('abort', resolve);
-                log(v);
-            });
-            return {};
-        }}";
-    let graph = |v| json!({"nodes":{"s":{"kind":"list"},"a":{"kind":"job","settings":{"v":v},"inputs":{"x":"s.x"}}}});
-    let mut live = lab.live(&[("list", list), ("job", job)], graph(0));
-    live.step();
-    live.step();
-    assert_eq!(live.read("a"), json!({"y":[null]}));
-    assert!(live.error("a").contains("missing"));
-    live.begin();
-    assert_eq!(lab.logs(1), "0 ");
-    live.update(graph(1));
-    live.step();
-    assert_eq!(live.read("a"), json!({"y":[null]}));
-    assert!(live.error("a").contains("missing"));
-    live.step();
-    assert_eq!(live.read("a"), json!({"y":[10]}));
-    assert_eq!(live.error("a"), "");
-}
-
-#[test]
 fn a_waiting_group_does_not_publish_a_sender_that_was_replaced() {
     let lab = Lab::new();
-    let send = "import { write } from '@gemma/core'; export default { outputs:{ x:number() },
-        execute(){ write('channel:X',700); return { x:1 }; }
+    let send = "import { write } from '@gemma/core'; export default class {
+        static test = 'out x:number';
+        execute() { write('channel:X',700); return [{ x:1 }]; }
     }";
-    let blank = "export default { outputs:{ x:number() }, execute(){ return { x:2 }; } }";
-    let delay = "export default { inputs:{ x:number() }, outputs:{}, async execute({x}){
-        log(x); await file('go');
-    }}";
-    let hear = "import { read } from '@gemma/core'; export default { outputs:{ x:number() },
-        execute(){ return { x:read('channel:X') ?? -1 }; }
+    let blank =
+        "export default class { static test = 'out x:number'; execute() { return [{ x:2 }]; } }";
+    let delay = "export default class {
+        static test = 'in x:number';
+        async execute([{x}]) {
+        log(x); await file('go'); return [{}]; }
+    }";
+    let hear = "import { read } from '@gemma/core'; export default class {
+        static test = 'out x:number';
+        execute() { return [{ x:read('channel:X') ?? -1 }]; }
     }";
     let scene = |kind| {
         json!({"nodes":{

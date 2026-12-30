@@ -88,5 +88,5 @@ export default (api: Surroundings) => {
     timer = setTimeout(show, 0);
   }
 
-  return { houses, leave, show, soon };
+  return { houses, leave, show, soon, close() { clearTimeout(timer); } };
 };

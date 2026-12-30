@@ -1,25 +1,22 @@
-import { all, choice, input, output, transform, transforms, union, vector, type Kind, type Output, type Sets, type Transform, type Vector2, type Vector3, setting, typeOf } from "@gemma/core";
-import { node, plural, spaces, vectors } from "@gemma/core/internal.ts";
+import { all, transforms, type Kind, type Handler, type Points, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { plugged, plural, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
 import { field, plate, readout, row, type Pen } from "@gemma/ui";
 import { handle } from "@gemma/graphics/board.ts";
 import { isColumn } from "@gemma/graphics/pass.ts";
 import { carried } from "./carried.ts";
 import { columnOf } from "./internal.ts";
-import { isPlaced, likeThese, plain, placesOf, placesShape, withoutGaps, type Places, type Settled } from "./places.ts";
+import { plain, placesOf, withoutGaps, type Place, type Settled } from "./places.ts";
 import { depths } from "./placing.ts";
 import { picked } from "./posed.ts";
 import { scope, shifted, type Point } from "./scope.ts";
 
-const kinds = ["Point", "Direction", "Normal"] as const, ways = ["To world", "To local"] as const;
 interface Asked { readonly through: Transform | null; readonly point: Point | null }
 
-const lengths = (shape: Kind): (2 | 3)[] => shape.union ? shape.union.flatMap(lengths) : [shape.length === 2 ? 2 : 3];
+const carry: Readonly<Record<ApplyTransform["kind"], (by: Transform, point: Point) => Point>> = { Point: spaces.point, Direction: spaces.direction, Normal: spaces.normal };
 
-const carry: Readonly<Record<(typeof kinds)[number], (by: Transform, point: Point) => Point>> = { Point: spaces.point, Direction: spaces.direction, Normal: spaces.normal };
-
-function convert({ through, point, kind, to }: Asked & { readonly kind: (typeof kinds)[number]; readonly to: string }) {
+function convert({ through, point, kind, to }: Asked & { readonly kind: ApplyTransform["kind"]; readonly to: ApplyTransform["to"] }) {
   if (!through || point === null) return null;
-  const by = to === ways[0] ? through : transforms.inverse(through);
+  const by = to === "To world" ? through : transforms.inverse(through);
   if (!by) return null;
   const value = carry[kind](by, point);
   if (!value.every(Number.isFinite)) throw "The result is too large";
@@ -28,8 +25,8 @@ function convert({ through, point, kind, to }: Asked & { readonly kind: (typeof 
 
 const operand = ({ point, through, wired }: Asked & { readonly wired: boolean }): Point | null => wired || !through || through.z || !point ? point : [point[0], point[1]];
 
-const either = union(transform(2), transform(3)), across = 288, shown = 128;
-const placed = () => isPlaced(typeOf("point"));
+const across = 288, shown = 128;
+const placed = (value: Row["point"] | Settled): value is Cloud | Settled => !!value && (!Array.isArray(value) || typeof value[0] !== "number");
 const seen = (through: Transform | null, places: Settled) => {
   const position = columnOf(places, "position"), step = Math.max(1, places.length / shown);
   const flat = isColumn(position) ? picked(position, shown, 3) : Array.from({ length: Math.min(shown, places.length) }, (_, i) => Array.from(position.subarray(3 * Math.floor(i * step), 3 * Math.floor(i * step) + 3))).flat();
@@ -51,42 +48,53 @@ function arrow(p: Pen, from: Vector2, end: Vector2, stroke: string, normal: bool
   p.path([vectors.plus(from, way, 6), vectors.plus(vectors.plus(from, way, 6), side, 6), vectors.plus(from, side, 6)], { ...look, width: 1 });
 }
 
-export default node({
-  whole: "each",
-  name: "Apply Transform",
-  description: "Carry a point, places, a direction or a normal through a transform, or back",
-  tags: ["places", "points", "scan", "mirror", "move", "turn", "direction", "transform", "point", "normal", "matrix", "vector", "attach", "attachment", "local", "world", "space", "inverse"],
-  accent: "#ffb45c",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 16V9M2 16h7M5.5 12.5l8-8M9.3 4H14v4.7"/><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/>
-  </svg>`,
-  settings: { kind: setting(choice(...kinds), "Point"), to: setting(choice(...ways), "To world") },
-  inputs: {
-    transform: input(either, null, "The move to carry it through."),
-    point: input(union(vector(2), vector(3), placesShape), [0, 0, 0], "The point, places, direction or normal to carry."),
-  },
-  outputs(): { readonly result: Output<Point | Settled> } {
-    if (placed()) return { result: output(likeThese(typeOf("point")) as Kind<Settled>, "What it becomes.") };
-    const point = typeOf<Kind>("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
-    return { result: output(unique.length > 1 ? union(...unique.map(n => vector(n))) : vector(unique[0]), "What it becomes.") };
-  },
-  execute({ transform: through, point: given, kind, to }) {
-    if (!placed()) return { result: convert({ through, point: operand({ point: given as Point | null, through, wired: !!typeOf("point") }), kind, to }) };
-    const by = through && (to === ways[0] ? through : transforms.inverse(through));
-    if (!given) return { result: null };
-    const places = plain(placesOf(given as Places));
-    return { result: by && carried(places, by), pairs: () => seen(by, places) };
-  },
-  display({ point: own, transform: through, kind, to }, { result, pairs: some }) {
-    const many = placed(), wired = !!typeOf("point"), shape = typeOf<Kind>("transform"), given = many ? null : own as Point | null, point = operand({ point: given, through, wired });
-    const pairs: (readonly [Point, Point | null])[] = many ? some || [] : [];
-    if (!many) {
-      const [inputs, outputs] = all<{ point: Point[] }, { result: Point[] }>();
-      if (Array.isArray(inputs.point) && Array.isArray(outputs.result)) inputs.point.forEach((v, i) => {
-        if (pairs.length < shown && i !== outputs.item && Array.isArray(v) && Array.isArray(outputs.result[i])) pairs.push([v, outputs.result[i]]);
-      });
+type Cloud = Points<Place> | readonly (Place | null)[];
+type Row<T = Transform, P = Point | Cloud> = {
+  /** The move to carry it through. */
+  transform: T | null;
+  /** The point, places, direction or normal to carry. */
+  point: P | null;
+};
+
+type Result<T, P> = {
+  /** The point, places, direction or normal in world or local coordinates. */
+  result: (P extends Cloud ? Settled : T extends Transform<2> ? P : Vector3) | null;
+};
+
+export default class ApplyTransform<T extends Transform = Transform, P extends Point | Cloud = Point | Cloud> {
+  static meta = {
+    name: "Apply Transform",
+    description: "Carry a point, places, a direction or a normal through a transform, or back",
+    tags: ["places", "points", "scan", "mirror", "move", "turn", "direction", "transform", "point", "normal", "matrix", "vector", "attach", "attachment", "local", "world", "space", "inverse"],
+    accent: "#ffb45c",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 16V9M2 16h7M5.5 12.5l8-8M9.3 4H14v4.7"/><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/>
+    </svg>`,
+  };
+  point: Point = [0, 0, 0];
+  kind: "Point" | "Direction" | "Normal" = "Point";
+  to: "To world" | "To local" = "To world";
+
+  execute(rows: readonly Row<T, P>[]): Result<T, P>[] {
+    const { kind, to } = this, wired = plugged("point");
+    return rows.map(({ transform, point }) => {
+      if (!placed(point)) return { result: convert({ through: transform, point: operand({ point, through: transform, wired }), kind, to }) };
+      const by = transform && (to === "To world" ? transform : transforms.inverse(transform));
+      return { result: by ? carried(plain(placesOf(point)), by) : null };
+    }) as Result<T, P>[];
+  }
+
+  display({ point: own, transform: through }: Row) {
+    const { kind, to } = this;
+    const { inputs, outputs, index } = all<ApplyTransform>(), result = outputs[index]?.result ?? null;
+    const many = placed(own), wired = plugged("point"), shape = typeOf<Kind>("transform"), given = many ? null : own, point = operand({ point: given, through, wired });
+    const by = through && (to === "To world" ? through : transforms.inverse(through));
+    const pairs: (readonly [Point, Point | null])[] = many && own ? seen(by, plain(placesOf(own))) : [];
+    if (!many) for (let i = 0; i < inputs.length && pairs.length < shown; i++) {
+      const before = inputs[i].point, after = outputs[i]?.result;
+      if (i !== index && before && after && !placed(before) && !placed(after)) pairs.push([before, after]);
     }
-    const solid = !!shape && depths(shape).includes(3) || (many ? pairs.some(([at]) => at[2]) : wired && point?.length === 3), vector = !many && kind !== "Point", after = many ? null : result as Point | null;
+    const solid = (through ? !!through.z : !!shape && depths(shape).includes(3)) || (many ? pairs.some(([at]) => at[2]) : wired && point?.length === 3), vector = !many && kind !== "Point", after = placed(result) ? null : result;
     const board = scope(solid, [...pairs.flat(), point, after].filter(at => at !== null), wired ? 0.1 : vector ? 0.5 : 50, (p, at, unit) => {
       const zero = at([0, 0]);
       const show = (a: Point, b: Point | null | undefined, faint: boolean) => {
@@ -104,16 +112,16 @@ export default node({
       pairs.forEach(([a, b]) => show(a, b, true));
       if (!point) return;
       show(point, after, false);
-      const onDrag: Sets = { point: by => by.dx || by.dy ? shifted([point[0], point[1], point[2] ?? given?.[2] ?? 0], by, unit, solid) : given };
-      handle(p, at(point), { dot: "hand", onDrag });
+      const onDrag: Handler = by => ({ point: by.dx || by.dy ? shifted([point[0], point[1], point[2] ?? given?.[2] ?? 0], by, unit, solid) : given });
+      handle(p, at(point), { dot: "hand", onDrag: wired ? { point } : onDrag });
     });
-    const step = vector ? 0.01 : 1, folded = to === ways[1] && through && !transforms.inverse(through);
-    const place = many ? readout(own && plural(withoutGaps(own as Places).length, "place"), { color: "cable" }).width(across)
+    const step = vector ? 0.01 : 1, folded = through && !by;
+    const place = many ? readout(own && plural(withoutGaps(own).length, "place"), { color: "cable" }).width(across)
       : row(...["X", "Y", "Z"].slice(0, solid ? 3 : 2).map((label, i) => field("point." + i, { label, step }).width(solid ? 91 : 140)));
     board.ports({ input: "transform" });
     return plate(
       place.ports({ input: "point" }), many && !folded ? board.ports({ output: "result" }) : board,
       folded ? readout("× 0").ports({ output: "result" }) : !many && field(">result"), !many && field("kind", { label: "" }), field("to", { label: "" }),
     );
-  },
-});
+  }
+}

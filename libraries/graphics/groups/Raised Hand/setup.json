@@ -14,14 +14,14 @@
         "track": {
           "kind": "track-body",
           "at": [0, 0],
-          "settings": { "picks": ["Left wrist", "Left shoulder", "Right wrist", "Right shoulder"] },
+          "values": { "picks": ["Left wrist", "Left shoulder", "Right wrist", "Right shoulder"] },
           "inputs": { "image": "in.Image" }
         },
-        "wrist": { "kind": "@gemma/basics#item", "at": [560, 0], "settings": { "index": 1 }, "inputs": { "list": "track.Left wrist" } },
-        "shoulder": { "kind": "@gemma/basics#item", "at": [560, 260], "settings": { "index": 1 }, "inputs": { "list": "track.Left shoulder" } },
+        "wrist": { "kind": "@gemma/basics#item", "at": [560, 0], "values": { "index": 1 }, "inputs": { "list": "track.Left wrist" } },
+        "shoulder": { "kind": "@gemma/basics#item", "at": [560, 260], "values": { "index": 1 }, "inputs": { "list": "track.Left shoulder" } },
         "left": { "kind": "@gemma/math#compare", "at": [1080, 60], "inputs": { "a": "wrist.item", "b": "shoulder.item" } },
-        "wrist-2": { "kind": "@gemma/basics#item", "at": [560, 520], "settings": { "index": 1 }, "inputs": { "list": "track.Right wrist" } },
-        "shoulder-2": { "kind": "@gemma/basics#item", "at": [560, 780], "settings": { "index": 1 }, "inputs": { "list": "track.Right shoulder" } },
+        "wrist-2": { "kind": "@gemma/basics#item", "at": [560, 520], "values": { "index": 1 }, "inputs": { "list": "track.Right wrist" } },
+        "shoulder-2": { "kind": "@gemma/basics#item", "at": [560, 780], "values": { "index": 1 }, "inputs": { "list": "track.Right shoulder" } },
         "right": { "kind": "@gemma/math#compare", "at": [1080, 580], "inputs": { "a": "wrist-2.item", "b": "shoulder-2.item" } }
       }
     }

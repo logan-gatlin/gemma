@@ -130,7 +130,7 @@ pub(super) struct Layout {
     positions: BTreeMap<String, Spot>,
     found: BTreeSet<String>,
     order: Vec<String>,
-    pub(super) closed: BTreeMap<String, Vec<String>>,
+    pub(super) plugs: Vec<Socket>,
     pub(super) camera: Option<View>,
     pub(super) exposure: gemma::Exposure,
 }
@@ -237,7 +237,7 @@ impl Viewport {
 pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &Path)) -> Values {
     let mut left = Values::new();
     for file in files.iter().filter(|file| file.role != FileRole::Target) {
-        let Some(value) = node.config.get(&file.key) else {
+        let Some(value) = node.saved(&file.key) else {
             continue;
         };
         let Some(path) = value.pointer(&file.at).and_then(Value::as_str) else {
@@ -296,7 +296,22 @@ impl From<Sheet> for Workspace {
                 positions: sheet.places,
                 found: BTreeSet::new(),
                 order: sheet.order,
-                closed: sheet.closed,
+                plugs: sheet
+                    .closed
+                    .into_iter()
+                    .flat_map(|(node, ports)| {
+                        ports.into_iter().map(move |port| {
+                            let output = port.strip_prefix(LEAVING);
+                            Socket {
+                                endpoint: Endpoint {
+                                    node: node.clone(),
+                                    port: output.unwrap_or(&port).to_owned(),
+                                },
+                                input: output.is_none(),
+                            }
+                        })
+                    })
+                    .collect(),
                 camera: sheet.view,
                 exposure: gemma::Exposure {
                     fps: sheet.fps.unwrap_or_default(),
@@ -380,6 +395,15 @@ impl Workspace {
     pub fn sheet(&self) -> Sheet {
         let layout = &self.layout;
         let there = |id: &str| self.graph.place(id).is_some();
+        let mut closed = BTreeMap::<String, Vec<String>>::new();
+        for Socket { endpoint, input } in &layout.plugs {
+            let names = closed.entry(endpoint.node.clone()).or_default();
+            names.push(if *input {
+                endpoint.port.clone()
+            } else {
+                format!("{LEAVING}{}", endpoint.port)
+            });
+        }
         let mut brought = self.brought.clone();
         brought.retain(|id, main| there(id) && there(main));
         Sheet {
@@ -391,7 +415,7 @@ impl Workspace {
             graph: self.graph.clone(),
             places: layout.positions.clone(),
             order: layout.order.clone(),
-            closed: layout.closed.clone(),
+            closed,
             brought,
             resources: if self.graph.groups.iter().any(|g| g.variants.is_some()) {
                 self.resources.clone()
@@ -464,8 +488,10 @@ impl Workspace {
                 .map_or(&kind.interface, Arc::as_ref);
             if let Some(fields) = gemma::Resources::of(spec) {
                 self.resources.insert(node.id.clone(), fields);
-                self.titles
-                    .insert(node.id.clone(), spec.title(&kind.metadata.name).to_owned());
+                self.titles.insert(
+                    node.id.clone(),
+                    node.name.as_ref().unwrap_or(&kind.metadata.name).clone(),
+                );
             }
         }
     }
@@ -483,7 +509,11 @@ impl Workspace {
                 let title = self.titles.get(node.id).map_or(node.id, String::as_str);
                 for slot in &fields.files {
                     visit(
-                        node.config,
+                        if node.args.contains_key(&slot.key) {
+                            node.args
+                        } else {
+                            node.config
+                        },
                         &Pick {
                             node: node.id.to_owned(),
                             title: title.to_owned(),
@@ -563,28 +593,20 @@ impl Layout {
     pub fn new(
         positions: &HashMap<String, Pos>,
         order: &[String],
-        closed: &[Socket],
+        plugs: &[Socket],
         view: Option<View>,
     ) -> Self {
-        let mut layout = Self {
+        Self {
             positions: positions
                 .iter()
                 .map(|(id, p)| (id.clone(), xy(*p)))
                 .collect(),
             found: BTreeSet::new(),
             order: order.to_vec(),
-            closed: BTreeMap::new(),
+            plugs: plugs.to_vec(),
             camera: view,
             exposure: gemma::Exposure::default(),
-        };
-        for Socket { endpoint, input } in closed {
-            let ports = layout.closed.entry(endpoint.node.clone()).or_default();
-            ports.push(match input {
-                true => endpoint.port.clone(),
-                false => format!("{LEAVING}{}", endpoint.port),
-            });
         }
-        layout
     }
 
     pub(super) fn move_from(&mut self, before: &Self, id: &str) {
@@ -597,22 +619,6 @@ impl Layout {
         let places = self.positions.iter();
         let places = places.map(|(id, [x, y])| (id.clone(), pos(*x as f32, *y as f32)));
         places.collect()
-    }
-
-    pub(super) fn sockets(&self) -> Vec<Socket> {
-        let ports = self.closed.iter();
-        let ports = ports.flat_map(|(node, ports)| ports.iter().map(move |port| (node, port)));
-        let sockets = ports.map(|(node, port)| {
-            let output = port.strip_prefix(LEAVING);
-            Socket {
-                endpoint: Endpoint {
-                    node: node.clone(),
-                    port: output.unwrap_or(port).to_owned(),
-                },
-                input: output.is_none(),
-            }
-        });
-        sockets.collect()
     }
 
     pub fn stack(&self) -> &[String] {
@@ -631,18 +637,18 @@ impl Layout {
 
     pub fn replace_inside(&mut self, group: &str, inside: &HashSet<String>, mut clip: Layout) {
         self.positions.retain(|id, _| !inside.contains(id));
-        self.closed.retain(|id, _| !inside.contains(id));
+        self.plugs.retain(|p| !inside.contains(&p.endpoint.node));
         self.order.retain(|id| !inside.contains(id));
         clip.forget(&[group.to_owned()]);
         self.positions.extend(clip.positions);
-        self.closed.extend(clip.closed);
+        self.plugs.extend(clip.plugs);
         self.order.extend(clip.order);
     }
 
     pub fn forget(&mut self, ids: &[String]) {
         self.positions.retain(|id, _| !ids.contains(id));
         self.order.retain(|id| !ids.contains(id));
-        self.closed.retain(|id, _| !ids.contains(id));
+        self.plugs.retain(|p| !ids.contains(&p.endpoint.node));
     }
 
     pub fn rename(&mut self, ids: &HashMap<String, String>) {
@@ -655,7 +661,14 @@ impl Layout {
                 .collect()
         }
         self.positions = renamed(&mut self.positions, ids);
-        self.closed = renamed(&mut self.closed, ids);
+        self.plugs.retain_mut(|p| {
+            let id = &mut p.endpoint.node;
+            let Some(next) = ids.get(id) else {
+                return false;
+            };
+            id.clone_from(next);
+            true
+        });
         self.order = self
             .order
             .iter()
@@ -669,7 +682,15 @@ impl Layout {
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
         let ids: Vec<_> = nodes.chain(groups).collect();
         let mut remaining: HashSet<_> = ids.iter().map(String::as_str).collect();
-        self.closed.retain(|id, _| remaining.contains(&**id));
+        self.plugs
+            .retain(|p| remaining.contains(p.endpoint.node.as_str()));
+        self.plugs.sort_by(|a, b| {
+            (&a.endpoint.node, a.input, &a.endpoint.port).cmp(&(
+                &b.endpoint.node,
+                b.input,
+                &b.endpoint.port,
+            ))
+        });
         self.positions.retain(|id, _| remaining.contains(&**id));
         self.order.retain(|id| remaining.remove(&**id));
         let missing = ids.iter().filter(|id| remaining.contains(id.as_str()));
@@ -818,7 +839,7 @@ impl Editor {
     }
 
     fn current_layout(&self, view: Option<View>) -> Layout {
-        let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, view);
+        let mut layout = Layout::new(&self.positions, &self.order, &self.controls.plugs, view);
         layout.exposure = self.exposure();
         layout
     }
@@ -835,9 +856,8 @@ impl Editor {
     }
 
     pub(super) fn add_layout(&mut self, layout: Layout) {
-        let closed = layout.sockets();
-        self.controls.closed.extend(closed);
         self.positions.extend(layout.places());
+        self.controls.plugs.extend(layout.plugs);
         self.order.extend(layout.order);
     }
 
@@ -938,7 +958,7 @@ impl Editor {
             )
         });
         self.crowd = seats.collect();
-        self.controls.closed = layout.sockets();
+        self.controls.plugs = layout.plugs;
         *self.order = layout.order;
     }
 }
@@ -1672,7 +1692,7 @@ mod tests {
         assert_eq!(page["ticks"], 125);
         assert!(page["nodes"].as_object().unwrap().keys().eq(&order));
         assert_eq!(page["nodes"]["color-1"]["kind"], "color");
-        assert_eq!(page["nodes"]["button-4"]["settings"]["pressed"], true);
+        assert_eq!(page["nodes"]["button-4"]["values"]["pressed"], true);
         assert_eq!(doc.graph.nodes[3].config["pressed"], true);
         let (mut fresh, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         let reloaded = Workspace::parse(encoded.as_bytes()).unwrap();

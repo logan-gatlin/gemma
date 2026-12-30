@@ -1,3 +1,4 @@
+import type { Kind } from "@gemma/core";
 import { escapeName } from "@gemma/core/internal.ts";
 import { canvas, type Pen } from "@gemma/ui";
 
@@ -16,7 +17,7 @@ export function browser(p: Pen, x: number, y: number, w: number, h: number) {
   }
 }
 
-export function script(value: unknown, name: string, way: "in" | "out") {
+export function script(value: unknown, name: string, way: "in" | "out", type?: Kind) {
   const key = JSON.stringify(name), call = way === "in" ? `scene.set(${key}, …)` : `scene.get(${key})`;
   const page = way === "in" ? 9 : height - tall - 9, shown = way === "in" ? height - strip - 8 : 8, gap = way === "in" ? page + tall : shown + strip;
   return canvas(width, height, p => {
@@ -25,6 +26,6 @@ export function script(value: unknown, name: string, way: "in" | "out") {
     p.show("<script>", 18, page + bar + 3, 80, 14, { color: "faint", font: "code", size: 11, align: "start" });
     p.show(call, 18, page + bar + 17, width - 36, 16, { color: "bright", font: "code", size: 12, align: "start" });
     p.path(`M${width / 2} ${gap + 3}v9m-4.5 -4.5l4.5 4.5l4.5 -4.5`, { stroke: "cable", width: 1.8 });
-    p.show(value, 12, shown, width - 24, strip, { size: 22, color: "cable" });
+    p.show(value, 12, shown, width - 24, strip, { size: 22, color: "cable", type });
   }).ports({ [way === "in" ? "output" : "input"]: "value", at: (shown + strip / 2) / height });
 }

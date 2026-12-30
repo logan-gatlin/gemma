@@ -546,8 +546,14 @@ impl Catalog {
                 created.push((path, source));
             }
             let mut test = self.sources.engine()?;
-            test.register_at(&stem, &entry.source, Some(&dest))
-                .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
+            let types = self.sources.check(Some((&dest, &entry.source)), None);
+            test.register_signed_at(
+                &stem,
+                &entry.source,
+                Some(&dest),
+                types.signature(&dest)?.as_deref(),
+            )
+            .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
             test.template(&stem, &[]).map_err(|e| e.to_string())?;
             let source = Some(&*entry.source);
             let added = modified
@@ -794,11 +800,21 @@ mod tests {
             "export const twice = (value:number) => value * 2;",
         )
         .unwrap();
-        fs::write(root.join("nodes/scale.ts"),r#"
+        fs::write(
+            root.join("nodes/scale.ts"),
+            r#"
           import { twice } from "../modules/double.ts";
-          import { number, input } from "@gemma/core";
-          export default {name:"Scale",inputs: { n:input(number(),2) },outputs:{scaled:number()},execute:({ n })=>({scaled:twice(n)})};
-        "#).unwrap();
+          import { gp } from "@gemma/core";
+          export default class {
+            static meta = { name: "Scale" };
+            n = 2;
+            static test = 'fields n:number; in n; out scaled:number';
+            execute(given) { return given.map(({ n }) => ({ scaled: twice(n) })); }
+            display() { return gp.text(this.n); }
+          }
+        "#,
+        )
+        .unwrap();
         let package = "@me/filters";
         let empty = Project::open(root).unwrap();
         assert!(create(&empty, "../oops", None).is_err());
@@ -823,7 +839,10 @@ mod tests {
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         saved.apply(&mut doc, &mut library).unwrap();
         doc.live.refresh(&[doc.graph.nodes[0].id.clone()]).unwrap();
-        assert_eq!(doc.live.results()[&doc.graph.nodes[0].id]["scaled"], 4);
+        assert_eq!(
+            doc.live.results()[&doc.graph.nodes[0].id]["scaled"],
+            json!([4])
+        );
         assert!(
             library
                 .usage("@gemma/core")
@@ -855,7 +874,11 @@ mod tests {
                 Destination::NewIn(package.into()),
                 r#"
             import { triple } from "./triple.ts";
-            export default {name:"Triple",outputs:{n:number()},execute:()=>({n:triple(10)})};
+            export default class {
+              static meta = { name: "Triple" };
+              static test = 'out n:number';
+              execute() { return [{ n: triple(10) }]; }
+            }
         "#
                 .into(),
             )
@@ -877,7 +900,11 @@ mod tests {
         fs::write(path, twice).unwrap();
         let scale = r#"
             import { twice } from "./double.ts";
-            export default {name:"Scale",outputs:{n:number()},execute:()=>({n:twice(2)})};
+            export default class {
+              static meta = { name: "Scale" };
+              static test = 'out n:number';
+              execute() { return [{ n: twice(2) }]; }
+            }
         "#;
         library
             .apply(&mut doc, Destination::NewIn(package.into()), scale.into())
@@ -924,7 +951,7 @@ mod tests {
         let create = Action::Create(package.into());
         catalog(&paths).manage(&create).unwrap();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
-        let four = "export default {name:'Four',outputs:{n:number()},execute:()=>({n:4})};";
+        let four = "export default class { static meta = { name: 'Four' } }";
         let dest = Destination::NewIn(package.into());
         library.apply(&mut doc, dest, four.into()).unwrap();
         library.manage(&Action::Pack(package.into())).unwrap();
@@ -1006,7 +1033,11 @@ mod tests {
             Destination::NewIn("lib".into()),
             r#"
             import {answer} from "plain-helper";
-            export default {name:"Answer",outputs:{value:number()},execute:()=>({value:answer})};
+            export default class {
+              static meta = { name: "Answer" };
+              static test = 'out value:number';
+              execute() { return [{ value: answer }]; }
+            }
         "#
             .into(),
         )
@@ -1084,8 +1115,8 @@ mod tests {
         let (_folder, paths) = project();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         let saved = json!({"nodes":{
-            "a":{"kind":"missing#source","settings":{"n":42}},
-            "b":{"kind":"missing#sink","inputs":{"n":"a.value"},"settings":{"caption":"kept"}}
+            "a":{"kind":"missing#source","values":{"n":42}},
+            "b":{"kind":"missing#sink","inputs":{"n":"a.value"},"values":{"caption":"kept"}}
         }});
         let workspace = Workspace::parse(saved.to_string().as_bytes()).unwrap();
         workspace.apply(&mut doc, &mut library).unwrap();
@@ -1104,8 +1135,18 @@ mod tests {
         library.manage(&Action::Create("missing".into())).unwrap();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         for source in [
-            r#"export default {name:"Source",settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({ n })=>({value:n})};"#,
-            r#"export default {name:"Sink",settings: { caption: setting(string(), "") },inputs: { n:number() },outputs:{result:number()},execute:({ n })=>({result:n})};"#,
+            r#"export default class {
+                static meta = { name: "Source" };
+                n = 0;
+                static test = 'fields n:number; in n; out value:number';
+                execute(given) { return given.map(({ n }) => ({ value: n })); }
+              }"#,
+            r#"export default class {
+                static meta = { name: "Sink" };
+                caption = "";
+                static test = 'fields caption:string; in caption n:number; out result:number';
+                execute(given) { return given.map(({ n }) => ({ result: n })); }
+              }"#,
         ] {
             library
                 .apply(
@@ -1117,7 +1158,7 @@ mod tests {
         }
         captured.apply(&mut doc, &mut library).unwrap();
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], 42);
+        assert_eq!(doc.live.results()["b"]["result"], json!([42]));
     }
 
     #[test]
@@ -1128,7 +1169,11 @@ mod tests {
             .unwrap();
         let library = paths.root.join("libraries/broken");
         let source = r#"import {work} from "./lost.ts";
-            export default {settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({ n })=>({value:work(n)})};"#;
+            export default class {
+                n = 0;
+                static test = 'fields n:number; in n; out value:number';
+                execute(given) { return given.map(({ n }) => ({ value: work(n) })); }
+              }"#;
         fs::write(library.join("source.ts"), source).unwrap();
         fs::write(
             library.join("package.json"),
@@ -1138,10 +1183,17 @@ mod tests {
         )
         .unwrap();
         fs::create_dir(paths.root.join("nodes")).unwrap();
-        fs::write(paths.root.join("nodes/sink.js"),r#"
-            export default {inputs: { n:number() },outputs:{result:number()},execute:({ n })=>({result:n??7})};"#).unwrap();
+        fs::write(
+            paths.root.join("nodes/sink.js"),
+            r#"
+            export default class {
+                static test = 'in n:number; out result:number';
+                execute(given) { return given.map(({ n }) => ({ result: n ?? 7 })); }
+              }"#,
+        )
+        .unwrap();
         let saved = json!({"nodes":{
-            "a":{"kind":"broken#source","settings":{"n":21}},
+            "a":{"kind":"broken#source","values":{"n":21}},
             "b":{"kind":"sink","inputs":{"n":"a.value"}}
         }});
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
@@ -1152,7 +1204,7 @@ mod tests {
         assert!(entry.rejected.as_ref().unwrap().trace.contains("lost.ts"));
         assert_eq!(entry.source.as_ref(), source);
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], 7);
+        assert_eq!(doc.live.results()["b"]["result"], json!([7]));
         let captured = Workspace::capture(
             &doc.graph,
             &lib.entries,
@@ -1169,7 +1221,7 @@ mod tests {
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         captured.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], 42);
+        assert_eq!(doc.live.results()["b"]["result"], json!([42]));
     }
 
     #[test]
@@ -1179,7 +1231,7 @@ mod tests {
             .manage(&Action::Create("local".into()))
             .unwrap();
         let mut files = paths.read().unwrap();
-        let source = Some("export default {};");
+        let source = Some("export default class {}");
         files.save("local#one", None, source).unwrap();
         assert!(paths.read().unwrap() == files);
         let whole = files.clone();
@@ -1231,7 +1283,11 @@ mod tests {
             expected: None,
         };
         catalog
-            .apply(&mut doc, dest, "export default {name:'Fixed'};".into())
+            .apply(
+                &mut doc,
+                dest,
+                "export default class { static meta = { name: 'Fixed' } }".into(),
+            )
             .unwrap();
         assert!(path.exists());
         assert!(paths.read().unwrap() == catalog.sources);
@@ -1255,7 +1311,11 @@ mod tests {
                 paths.root.join("nodes").join(format!("{name}.js")),
                 r#"
               import {value} from "../modules/shared.ts";
-              export default {name:"Test "+value,outputs:{n:number()},execute:()=>({n:value})};
+              export default class {
+                static meta = { name: "Test " + value };
+                static test = 'out n:number';
+                execute() { return [{ n: value }]; }
+              }
             "#,
             )
             .unwrap();
@@ -1273,7 +1333,7 @@ mod tests {
         assert!(error.contains("value"), "{error}");
         assert_eq!(fs::read_to_string(&module).unwrap(), original);
         doc.live.refresh(std::slice::from_ref(&id)).unwrap();
-        assert_eq!(doc.live.results()[&id]["n"], 2);
+        assert_eq!(doc.live.results()[&id]["n"], json!([2]));
         catalog
             .apply(
                 &mut doc,
@@ -1299,16 +1359,34 @@ mod tests {
     fn removing_and_readding_a_direct_library_keeps_the_working_half_of_the_graph() {
         let (_folder, paths) = project();
         fs::create_dir(paths.root.join("nodes")).unwrap();
-        fs::write(paths.root.join("nodes/sink.ts"),r#"
-          export default {inputs: { n:number() }, outputs:{value:number()}, execute:({ n })=>({value:n===null?0:n+1})};
-        "#).unwrap();
+        fs::write(
+            paths.root.join("nodes/sink.ts"),
+            r#"
+          export default class {
+            static test = 'in n:number; out value:number';
+            execute(given) { return given.map(({ n }) => ({ value: n === null ? 0 : n + 1 })); }
+          }
+        "#,
+        )
+        .unwrap();
         catalog(&paths)
             .manage(&Action::Create("numbers".into()))
             .unwrap();
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
-        lib.apply(&mut doc,Destination::NewIn("numbers".into()),r#"
-            export default {name:"Start",inputs: { n:input(number(),1) },outputs:{n:number()},execute:({ n })=>({n:n})};
-        "#.into()).unwrap();
+        lib.apply(
+            &mut doc,
+            Destination::NewIn("numbers".into()),
+            r#"
+            export default class {
+              static meta = { name: "Start" };
+              n = 1;
+              static test = 'fields n:number; in n; out n:number';
+              execute(given) { return given.map(({ n }) => ({ n })); }
+            }
+        "#
+            .into(),
+        )
+        .unwrap();
         lib.manage(&Action::Version {
             owner: "numbers".into(),
             version: "1.2.3".into(),
@@ -1325,7 +1403,7 @@ mod tests {
         })
         .unwrap();
         let workspace = json!({"nodes":{
-            "value":{"kind":"numbers#start","settings":{"n":41}},
+            "value":{"kind":"numbers#start","values":{"n":41}},
             "sink":{"kind":"sink","inputs":{"n":"value.n"}}
         }});
         let workspace = Workspace::parse(workspace.to_string().as_bytes()).unwrap();
@@ -1334,7 +1412,7 @@ mod tests {
         assert!(!lib.entries.contains_key("numbers#start"));
         workspace.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["sink".into()]).unwrap();
-        assert_eq!(doc.live.results()["sink"]["value"], 0);
+        assert_eq!(doc.live.results()["sink"]["value"], json!([0]));
         let saved = Workspace::capture(
             &doc.graph,
             &lib.entries,
@@ -1352,6 +1430,6 @@ mod tests {
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         saved.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["sink".into()]).unwrap();
-        assert_eq!(doc.live.results()["sink"]["value"], 42);
+        assert_eq!(doc.live.results()["sink"]["value"], json!([42]));
     }
 }

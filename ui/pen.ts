@@ -26,7 +26,7 @@ const { painted, inWords, isColored } = (() => {
       return { size, bare: colors.dial(null, {}, size) };
     });
     if (!onDrag) return wheel.bare;
-    const { kind, value } = currentCard(), keys = Object.keys(onDrag);
+    const { kind, value } = currentCard(), keys = controlsOf(onDrag);
     const channel = (unit: string) => keys.find(key => members(kind(key)).some(k => k.type === "number" && k.unit === unit));
     const angle = channel("°"), strength = channel("%");
     const both = angle && strength, [turn, reach] = (both ? [[angle], [strength]] : [keys, keys]).map(names => 1 - instruments.loose(names));
@@ -88,10 +88,10 @@ const { painted, inWords, isColored } = (() => {
     }
 
     const locked = ({ onPress, onDrag, onRightPress }: PenLook) => {
-      const names = [onPress, onDrag, onRightPress].flatMap(sets => sets ? Object.keys(sets) : []);
+      const names = [onPress, onDrag, onRightPress].flatMap(controlsOf);
       return names.length > 0 && names.every(currentCard().wired);
     };
-    const cabled = ({ onPress, onDrag }: PenLook) => 1 - instruments.loose(Object.keys(onDrag || onPress || {}));
+    const cabled = ({ onPress, onDrag }: PenLook) => 1 - instruments.loose(controlsOf(onDrag || onPress));
     const handed = ({ onPress, onDrag, onRightPress }: PenLook) => onPress !== undefined || !!(onDrag || onRightPress);
     function answering(element: Element, { onPress, onDrag, onRightPress, cursor, id }: PenLook, place: Area) {
       element.area = place;
@@ -278,7 +278,7 @@ const { painted, inWords, isColored } = (() => {
       const port = name === undefined ? undefined : placeOf(name), typed = port ? currentCard().kind(port.key, port.output) : kind;
       const choices = optionsOf(onPress ? members(typed) : [], look.names);
       if (onPress && choices.options.length) {
-        const wired = locked({ onPress }), sets = (value: Literal): Sets => Object.fromEntries(Object.entries(onPress).map(([name, set]) => [name, typeof set === "function" ? (pull: object) => (set as (pull: object) => unknown)({ ...pull, value }) : set]));
+        const wired = locked({ onPress }), sets = (value: Literal): Sets => typeof onPress === "function" ? pull => onPress({ ...pull, value }) : Object.fromEntries(Object.entries(onPress).map(([name, set]) => [name, typeof set === "function" ? (pull: object) => (set as (pull: object) => unknown)({ ...pull, value }) : set]));
         const keys = choices.options.map((option, i) => ({ option, print: choices.labels[i] }));
         const { root } = select({ binding: name ?? id ?? `${x},${y}`, groups: [{ keys }], width, tall: height, sets }, value, wired);
         return mount(new Element({ children: [root as Data] }));
@@ -382,11 +382,31 @@ const { painted, inWords, isColored } = (() => {
   const inWords = (value: unknown, unit?: string, kind = currentCard().kindOf(value)): string => isNumber(value) ? instruments.numberText(value, { ...formatOf({ unit }), digits: 6 })
     : isColored(value, kind) ? gp.hex(value).toUpperCase() : typeof value === "string" ? value : instruments.caption(value, { letters: 48, shape: kind });
 
-  const painted = (width: number, height: number, paint: (p: Pen) => void) => instruments.face(width, height, p => {
-    const pen = penOf(p);
-    paint(pen);
-    pen.finish();
-  }).size(width, height).shrink(0) as Element;
+  function painted(width: number, height: number, paint: Parameters<Kit["canvas"]>[2]) {
+    const tag = Object.prototype.toString.call(paint);
+    if (tag === "[object AsyncFunction]" || tag === "[object AsyncGeneratorFunction]") throw TypeError("Canvas painting must be synchronous");
+    const pending = tag === "[object GeneratorFunction]" && currentCard().canvases;
+    if (pending) {
+      const draw = new Drawing();
+      function* work() {
+        const pen = penOf(instruments.tools({ width, height, draw }));
+        const steps = paint(pen);
+        if (steps) yield* steps;
+        pen.finish();
+      }
+      pending.push(work());
+      return instruments.face(width, height, p => Object.assign(p.draw, draw)).size(width, height).shrink(0) as Element;
+    }
+    return instruments.face(width, height, p => {
+      const pen = penOf(p);
+      const result = paint(pen);
+      if (result && "then" in Object(result)) throw TypeError("Canvas painting must be synchronous");
+      if (result && typeof result.next === "function") {
+        while (!result.next().done) {}
+      }
+      pen.finish();
+    }).size(width, height).shrink(0) as Element;
+  }
   return { painted, inWords, isColored };
 })();
 
@@ -396,11 +416,11 @@ function grid(p: Pen, left: number, top: number, right: number, bottom: number, 
   p.path([...up, ...across].join(""), { stroke: "faint", opacity: 0.4 });
 }
 
-function runKey(port: "start" | "reset", down: boolean, width: number) {
+function runKey(port: "start" | "reset", down: boolean, width: number, press?: (held: boolean) => void) {
   const key = (width: number) => painted(width, 34, p => {
     const x = width / 2, y = down ? 19 : 16, play = port === "start";
     p.rect(0, 0, width, 34, given({ fill: down ? "down" : "key", color: play ? "#c5261e" : undefined }));
     p.path(play ? `M${x - 5} ${y - 7}l12 7 -12 7Z` : `M${x + 6} ${y - 7}l-10 7 10 7ZM${x - 7} ${y - 7}h2.5v14h-2.5Z`, { fill: play ? "#ffffff" : "bright" });
-  }).onDrag({ [port + "Pressed"]: ({ held }) => held }).cursor("pointer");
+  }).onDrag(({ held }) => press ? press(held) : { [port + "Pressed"]: held }).cursor("pointer");
   return Object.assign(key(width), { button: { port, make: (width: number) => ({ width, height: 34, root: key(width) }) } });
 }

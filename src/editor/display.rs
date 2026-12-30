@@ -220,12 +220,19 @@ fn drawn(spec: SvgSpec) -> Result<Arc<gpui::RenderImage>, String> {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum ImagePixels {
+    Shared(u64),
+    Inline(String),
+}
+
+#[derive(Deserialize)]
 struct ImageSpec {
     width: u32,
     height: u32,
     #[serde(default)]
     markup: String,
-    pixels: Option<u32>,
+    pixels: Option<ImagePixels>,
     #[serde(default)]
     columns: u32,
     #[serde(default)]
@@ -268,9 +275,18 @@ impl TryFrom<ImageSpec> for SvgImage {
         if !(1..=1024).contains(&width) || !(1..=1024).contains(&height) {
             return Err("SVG dimensions must be between 1 and 1024".into());
         }
-        if let Some(number) = spec.pixels {
-            let print = super::parts::print(number).ok_or("image: the pixels are missing")?;
-            let texture = pixels(print.to_vec(), spec.columns, spec.rows)?;
+        if let Some(source) = spec.pixels {
+            use base64::{Engine as _, prelude::BASE64_STANDARD};
+            let bytes = match source {
+                ImagePixels::Shared(number) => super::parts::print(number)
+                    .ok_or("image: the pixels are missing")?
+                    .to_vec(),
+                ImagePixels::Inline(data) => {
+                    let packed = BASE64_STANDARD.decode(data).map_err(|e| e.to_string())?;
+                    zstd::bulk::decompress(&packed, 4 * 2048 * 2048).map_err(|e| e.to_string())?
+                }
+            };
+            let texture = pixels(bytes, spec.columns, spec.rows)?;
             return Ok(Self {
                 width,
                 height,

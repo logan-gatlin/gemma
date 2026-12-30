@@ -253,10 +253,11 @@ impl Parcel {
         files.whole &= !inventory.serves;
         workspace.graph.update_project(|node| {
             if node.kind == "@gemma/devices#web-server" {
-                let folder =
-                    node.config.get("serve").and_then(|value| value.as_str()) == Some("Folder");
-                node.config
-                    .shift_remove(if folder { "page" } else { "folder" });
+                let serve = node.args.get("serve").or_else(|| node.config.get("serve"));
+                let folder = serve.and_then(|value| value.as_str()) == Some("Folder");
+                for map in [node.args, node.config] {
+                    map.shift_remove(if folder { "page" } else { "folder" });
+                }
             }
         });
         workspace

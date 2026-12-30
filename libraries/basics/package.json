@@ -19,7 +19,7 @@
     "name": "Basics",
     "groups": {
       "Set by hand": ["button", "number", "text", "toggle"],
-      "Make a list": ["chain", "list", "number-series", "repeat"],
+      "Make a list": ["chain", "list", "vector", "number-series", "repeat"],
       "Take from a list": ["filter", "find", "item", "previous-item", "sort", "total"],
       "Text": ["join-text", "split-text"]
     },
@@ -29,6 +29,7 @@
       "button": "./button.ts",
       "toggle": "./toggle.ts",
       "list": "./list.ts",
+      "vector": "./vector.ts",
       "repeat": "./repeat.ts",
       "number-series": "./number-series.ts",
       "item": "./item.ts",

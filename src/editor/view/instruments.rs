@@ -340,6 +340,7 @@ fn key(scale: f32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
     use gemma::ui_metrics::DISPLAY_RADIUS;
     use serde_json::Value;
 
@@ -348,13 +349,12 @@ mod tests {
         let mut engine =
             gemma::Engine::for_editor(include_str!("../../prelude.ts"), catalog::BUDGET).unwrap();
         engine
-            .register(
+            .fixture(
                 "corners",
                 r#"
             import { canvas } from "@gemma/ui";
-            export default { display: () => canvas(200, 68, p => p.rect(0, 0, 200, 68, "glass")) }"#,
+            export default class { static test = ''; display() { return canvas(200, 68, p => p.rect(0, 0, 200, 68, "glass")); } }"#,
             )
-            .await
             .unwrap();
         let mut live = engine.live(&Default::default()).unwrap();
         let (_, display) = live.template("corners", &[]).unwrap();

@@ -5,6 +5,8 @@ import type ferry from "./ferry.ts";
 import type { Options, Progress } from "./simulation.ts";
 import type { Clock, Given, Plan, Simulation, Source, State, Values } from "./types.ts";
 
+const block = (column: unknown) => Array.isArray(column) && column.length === 1 && plainSound(column[0]) ? column[0] : column;
+
 type Work = ReturnType<Simulation["advance"]>;
 interface Crossing { readonly reader: string; readonly stream: Stream; readonly wire: Source; readonly key: string; readonly previous?: { owner: string; key: string }; readonly id: string; readonly from: string; readonly to: string; readonly last: boolean; readonly late: boolean }
 interface Delivery { readonly value: unknown; readonly before: unknown; readonly raw: unknown; readonly fresh: boolean; readonly received: boolean }
@@ -288,7 +290,7 @@ export default (api: Surroundings) => {
       for (const { imports } of here()) for (const crossing of imports) if (crossing.id === id && away.has(crossing.from)) {
         owner = crossing.from;
         if (sound) {
-          crossing.stream.take(value, delivery.at);
+          crossing.stream.take(block(value), delivery.at);
           measure(owner, crossing.to, crossing.stream);
         }
       }
@@ -308,7 +310,7 @@ export default (api: Surroundings) => {
       const offered = !!clock && (previous ? !!delivery?.fresh : sample?.tick === clock.tick && !!sample.offered?.has(wire.port));
       const value = previous ? delivery?.value : sample?.value[wire.port];
       if (!away.has(to)) {
-        if (offered) stream.offer(value, clock);
+        if (offered) stream.offer(block(value), clock);
       } else if (delivery || sample) {
         const load = loads.get(id);
         if (load) load.to.add(to);
@@ -318,7 +320,7 @@ export default (api: Surroundings) => {
     for (const [id, { value, offered, to }] of loads) {
       const at = group.clock.ms + group.origin * 1000;
       if (!heard(value)) ferry.give(id, value, to, false, group.id, at);
-      else if (offered && (clock?.delta || !plainSound(value))) ferry.give(id, value, to, true, group.id, at);
+      else if (offered && (clock?.delta || !plainSound(block(value)))) ferry.give(id, value, to, true, group.id, at);
     }
   }
 
@@ -348,7 +350,8 @@ export default (api: Surroundings) => {
     function read(crossing: Crossing) {
       const { wire, key, last, late, stream, reader } = crossing;
       const raw = incoming(crossing), received = stream.ready, prior = group.sent.get(key);
-      const before = stream.read(raw, clocks, next, now), value = late ? prior?.before ?? null : before;
+      const packet = stream.read(block(raw), clocks, next, now);
+      const before = plainSound(packet) ? Object.freeze([packet]) : packet, value = late ? prior?.before ?? null : before;
       const fresh = late ? !!prior?.received : received;
       sent.set(key, { value, before, raw, received, fresh });
       if (last) {

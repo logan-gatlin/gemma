@@ -1,0 +1,11 @@
+{
+  "main": "list",
+  "description": "A place in space, from three numbers",
+  "tags": ["place", "vector", "xyz", "3d", "point", "coordinates", "combine"],
+  "nodes": {
+    "list": {
+      "kind": "vector",
+      "inputs": { "in0": null, "in1": null, "in2": null }
+    }
+  }
+}

@@ -6,13 +6,13 @@
     "envelope": {
       "kind": "envelope",
       "at": [0, 0],
-      "settings": { "attack": 0.005, "sustain": 1, "release": 0.025 }
+      "values": { "attack": 0.005, "sustain": 1, "release": 0.025 }
     },
     "math": {
       "kind": "@gemma/math#math",
       "at": [440, 0],
       "inputs": { "b": "envelope.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     }
   }
 }

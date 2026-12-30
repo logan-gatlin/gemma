@@ -5,10 +5,9 @@
     "tally": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "lit": "switch.selected", "total": "counter.total" },
-      "settings": {
+      "values": {
         "source": "name Tally;\ninput total: f32;\ninput lit: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, navy, p.x - 300);\n  c = over(c, mix(deep, coral, lit), ball(p, vec2f(150, 340), 92));\n  if (lit > 0.5) { c = over(c, coral, ring(p, vec2f(150, 340), 118, 12)); }\n  for (var i = 0; i < i32(round(total)); i++) {\n    let row = f32(i / 5);\n    let y = 190 + 300 * row;\n    let k = f32(i % 5);\n    if (i % 5 < 4) { c = over(c, navy, pill(p, vec2f(440 + 130 * k, y - 95), vec2f(440 + 130 * k, y + 95), 17)); }\n    else { c = over(c, coral, pill(p, vec2f(370, y + 70), vec2f(900, y - 70), 17)); }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "counter": {
@@ -18,33 +17,33 @@
     "signal": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "math.result", "b": "b-2.value" },
-      "settings": { "op": "<" }
+      "values": { "op": "<" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.18 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 0.18 } },
     "compare": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "math-2.result", "b": "b-4.value" },
-      "settings": { "op": ">" }
+      "values": { "op": ">" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b-3.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
-    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 3.85 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 4 } },
+    "b-4": { "kind": "@gemma/basics#number", "values": { "value": 3.85 } },
     "switch": {
       "kind": "switch",
       "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "signal.result" }
     },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+    "number": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
   }
 }

@@ -30,3 +30,14 @@ export function between(a: unknown, b: unknown, part: number): unknown {
   }
   return Object.fromEntries(Object.entries(a).map(([key, item]) => [key, (key === "rotation" ? turned : between)(item, (b as Table<unknown>)[key] ?? null, part)]));
 }
+
+export function identities(rows: readonly { readonly value?: unknown }[]) {
+  if (!rows.length || !rows[0].value || typeof rows[0].value !== "object") return;
+  const ids = new Map<string | number, number>();
+  for (let i = 0; i < rows.length; i++) {
+    const id = (rows[i].value as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" && typeof id !== "number" || ids.has(id)) return;
+    ids.set(id, i);
+  }
+  return ids;
+}

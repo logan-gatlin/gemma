@@ -1,10 +1,10 @@
-import { choice, gp, input, node, number, output, setting, texture, typeOf, union, vector, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
-import { filled, memo } from "@gemma/core/internal.ts";
+import { all, gp, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { filled, memo, plugged } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, steady } from "@gemma/ui";
 import { sampled } from "./monitor.ts";
 import { grip, guide } from "./ring.ts";
 import { kindOf, later, pixelsAs } from "./pass.ts";
-import { edgeKinds, taps, type Edges } from "./resample.ts";
+import { taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const push = (seen: string) => `input map: texture;
@@ -138,44 +138,60 @@ function pad(amount: number | Vector2 | null) {
     p.path(`M${middle[0]} 6V${side - 6}M6 ${middle[1]}H${side - 6}`, { stroke: "faint" });
     if (amount === null) return;
     const tip: Vector2 = [middle[0] + way[0] / span * room, middle[1] - way[1] / span * room], limits = { min: -span, max: span, stops: [0] };
-    guide(p, gp.trail([middle, tip]), !!typeOf("amount"), middle);
-    grip(p, tip, { amount: ({ dx, dy }) => typeof amount === "number" ? moved(amount, dx - dy, span / room, limits)
-      : [moved(amount[0], dx, span / room, limits), moved(amount[1], -dy, span / room, limits)] });
+    guide(p, gp.trail([middle, tip]), plugged("amount"), middle);
+    grip(p, tip, "amount", ({ dx, dy }) => ({ amount: typeof amount === "number" ? moved(amount, dx - dy, span / room, limits)
+      : [moved(amount[0], dx, span / room, limits), moved(amount[1], -dy, span / room, limits)] }));
   });
 }
 
-export default node({
-  name: "Warp",
-  description: "Push the pixels of a picture as far as the colors of a map say",
-  tags: ["displace", "distort", "displacement map", "liquify", "bend", "ripple", "glass", "refraction", "turbulent displace", "heat haze", "wave"],
-  accent: "#c9a2ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 2H16V16H2Z" fill="currentColor" fill-opacity=".2"/><path d="M6.7 2C9.5 6.5 4 11.5 6.7 16M11.3 2C14.1 6.5 8.6 11.5 11.3 16M2 6.7C6.5 9.5 11.5 4 16 6.7M2 11.3C6.5 14.1 11.5 8.6 16 11.3"/>
-  </svg>`,
-  settings: { edges: setting(choice(...edgeKinds), "Held") },
-  inputs: {
-    image: input(texture(), null, "The picture to push around."),
-    map: input(texture(), null, "Which way each pixel is pushed: red for across, green for up."),
-    amount: input(union(vector(2), number()), [100, 100], "How far the pixels are pushed at most, in pixels."),
-  },
-  outputs: { image: output(texture(), "The pushed picture.") },
-  execute(given) {
-    const { edges } = given;
-    foreseePass(() => [code(edges)]);
-    if (!filled(given)) return null;
-    const { image, map, amount } = given, far = both(amount);
-    return { image: far.every(n => !n) ? image : later(image, [map], () => {
-      const [across, up] = reachOf(map, image, far);
-      return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
-    }) };
-  },
-  display({ image, map, amount }, last) {
+type Row = {
+  /** The picture to push around. */
+  image: Picture | null;
+  /** Which way each pixel is pushed: red for across, green for up. */
+  map: Picture | null;
+  /** How far the pixels are pushed at most, in pixels. */
+  amount: Vector2 | number | null;
+};
+
+type Result = {
+  /** The pushed picture. */
+  image: Picture | null;
+};
+
+export default class Warp {
+  static meta = {
+    name: "Warp",
+    description: "Push the pixels of a picture as far as the colors of a map say",
+    tags: ["displace", "distort", "displacement map", "liquify", "bend", "ripple", "glass", "refraction", "turbulent displace", "heat haze", "wave"],
+    accent: "#c9a2ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 2H16V16H2Z" fill="currentColor" fill-opacity=".2"/><path d="M6.7 2C9.5 6.5 4 11.5 6.7 16M11.3 2C14.1 6.5 8.6 11.5 11.3 16M2 6.7C6.5 9.5 11.5 4 16 6.7M2 11.3C6.5 14.1 11.5 8.6 16 11.3"/>
+    </svg>`,
+  };
+  amount: Vector2 | number = [100, 100];
+  edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Held";
+
+  execute(given: readonly Row[]): Result[] {
+    const { edges } = this;
+    if (given.length) foreseePass(() => [code(edges)]);
+    return given.map((row: Row) => {
+      if (!filled(row)) return { image: null };
+      const { image, map, amount } = row, far = both(amount);
+      return { image: far.every(n => !n) ? image : later(image, [map], () => {
+        const [across, up] = reachOf(map, image, far);
+        return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
+      }) };
+    });
+  }
+
+  display({ image, map, amount }: Row) {
+    const { outputs, index } = all<Warp>(), result = outputs[index];
     const scalar = map && measured(map);
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
-      if (!image || !map || amount === null) return p.show(last.image, 12, 12, face.width - 24, face.height - 24);
+      if (!image || !map || amount === null) return p.show(result?.image, 12, 12, face.width - 24, face.height - 24);
       const frame = gp.fit(image, face, 12), net = thread(map, image, reachOf(map, image, both(amount)), frame.box);
-      p.show(net === undefined ? map : last.image, ...frame.box);
+      p.show(net === undefined ? map : result?.image, ...frame.box);
       if (!net) return;
       p.path(net, { stroke: "#0b101370", width: 2.6 });
       p.path(net, { stroke: "bright", opacity: 0.8 });
@@ -184,5 +200,5 @@ export default node({
     const push = scalar ? field("amount", { names: ["Across", "Up"], unit: "×", step: 0.01 })
       : row(pad(amount), typeof amount === "number" ? one("amount", "Amount") : column(one("amount.0", "Across"), one("amount.1", "Up"))).ports({ input: "amount" });
     return plate(panel, push, field("edges"));
-  },
-});
+  }
+}

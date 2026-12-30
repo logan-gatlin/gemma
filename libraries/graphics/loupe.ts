@@ -1,4 +1,4 @@
-import { boolean, choice, input, node, number, optional, setting, texture, toScreen, vector, type Picture, type Pull, type Vector2 } from "@gemma/core";
+import { all, toScreen, type Picture, type Vector2, type Range } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { lab } from "./matrices.ts";
@@ -44,42 +44,59 @@ function framing(image: Picture, place: Vector2, zoom: string) {
   return { by, point, start, counts };
 }
 
-export default node({
-  name: "Loupe", accent: "#b7c4ff",
-  description: "Inspect pixels at actual size. Drag to pan, or slide the line to compare two pictures",
-  tags: ["zoom", "1:1", "viewer", "focus", "compare", "before and after", "clipping", "Lab", "safe areas"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-    <circle cx="7.5" cy="7.5" r="5.5" fill="currentColor" fill-opacity=".25"/><path d="m11.5 11.5 4.5 4.5M5.4 7.5h4.2M7.5 5.4v4.2"/>
-  </svg>`,
-  settings: {
-    zoom: setting(choice("100%", "200%", "400%"), "100%"),
-    place: setting(vector(2, limits), [0.5, 0.5]),
-    split: setting(number(limits), 0.5),
-    clipped: setting(boolean(), false),
-    safe: setting(boolean(), false),
-  },
-  inputs: {
-    image: input(texture(), null, "The picture to inspect."),
-    other: input(optional(texture()), null, "Another picture of the same size, on the left of the line."),
-  },
-  outputs: {},
-  execute({ image, other, zoom, place, split, clipped }) {
+const readings = new WeakMap<Loupe, string[]>();
+
+type Row = {
+  /** The picture to inspect. */
+  image: Picture | null;
+  /** Another picture of the same size, on the left of the line. */
+  other?: Picture | null;
+};
+
+export default class Loupe {
+  static meta = {
+    name: "Loupe", accent: "#b7c4ff",
+    description: "Inspect pixels at actual size. Drag to pan, or slide the line to compare two pictures",
+    tags: ["zoom", "1:1", "viewer", "focus", "compare", "before and after", "clipping", "Lab", "safe areas"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <circle cx="7.5" cy="7.5" r="5.5" fill="currentColor" fill-opacity=".25"/><path d="m11.5 11.5 4.5 4.5M5.4 7.5h4.2M7.5 5.4v4.2"/>
+    </svg>`,
+  };
+  zoom: "100%" | "200%" | "400%" = "100%";
+  place: readonly [Range<0, 1>, Range<0, 1>] = Object.freeze([0.5, 0.5]);
+  split: Range<0, 1> = 0.5;
+  clipped = false;
+  safe = false;
+
+  execute(given: readonly Row[]) {
     foreseePass(() => [code, probe]);
-    if (!image) return { view: null, sample: null };
-    if (other && !alike(image, other)) throw `The pictures must be the same size. They are ${extent(image)} and ${extent(other)}`;
-    const { by, point, start } = framing(image, place, zoom), line = other ? Math.round(width * split) : 0;
-    const view = pass(code, { image, other: other ?? image, start, zoom: by, line, clipped, size: [width, height] }).image;
-    return { view, sample: reading(other && line > width / 2 ? other : image, point) };
-  },
-  display({ image, other, zoom, place, split, safe }, { view, sample, error }) {
-    const ready = image && view && !error && (!other || alike(image, other));
+    const samples: string[] = [];
+    readings.set(this, samples);
+    return given.map(({ image, other }, i) => {
+      if (image && other && !alike(image, other)) throw `The pictures must be the same size. They are ${extent(image)} and ${extent(other)}`;
+      if (image) {
+        const { point } = framing(image, this.place, this.zoom);
+        samples[i] = reading(other && Math.round(width * this.split) > width / 2 ? other : image, point);
+      }
+      return {};
+    });
+  }
+
+  display({ image, other }: Row) {
+    const { zoom, place, split, clipped, safe } = this;
+    const frame = image && (!other || alike(image, other)) && framing(image, place, zoom);
+    const line = other ? Math.round(width * split) : 0;
+    const view = image && frame && pass(code, { image, other: other ?? image, start: frame.start, zoom: frame.by, line, clipped, size: [width, height] })?.image;
+    const sample = image && frame && readings.get(this)?.[all<Loupe>().index];
     const picture = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
-      if (!ready || !image) return;
+      if (!view || !image || !frame) return;
       p.show(view, 0, 0, width, height);
-      const { by, counts, start } = framing(image, place, zoom);
-      p.rect(0, 0, width, height, { cursor: "grab", onDrag: { place: ({ dx, dy }) =>
-        counts.map((n, i) => n ? clamp(place[i] - (i ? dy : dx) / (n * by)) : place[i]) } });
+      const { by, counts, start } = frame;
+      p.rect(0, 0, width, height, { cursor: "grab", onDrag: ({ dx, dy }) => {
+        const shift = (axis: 0 | 1, byPixels: number) => counts[axis] ? clamp(place[axis] - byPixels / (counts[axis] * by)) : place[axis];
+        this.place = [shift(0, dx), shift(1, dy)];
+      } });
       if (safe) for (const margin of [0.05, 0.1]) {
         const w = image.width * by, h = image.height * by;
         p.rect(start[0] + margin * w, start[1] + margin * h, (1 - 2 * margin) * w, (1 - 2 * margin) * h, { stroke: "#ffffff99", width: 1 });
@@ -92,13 +109,13 @@ export default node({
         p.rect(x, 0, 1, height, "bright");
         p.rect(grip - 10, 6, 20, 14, { radius: 6, fill: "glass", stroke: "bright", width: 1 });
         p.path(`M${grip - 3} 10l-3 3 3 3M${grip + 3} 10l3 3-3 3`, { stroke: "bright", width: 1.4 });
-        p.rect(grip - 11, 0, 22, height, { cursor: "ew-resize", onDrag: { split: ({ dx }: Pull) => moved(split, dx, 1 / width, limits) } });
+        p.rect(grip - 11, 0, 22, height, { cursor: "ew-resize", onDrag: ({ dx }) => { this.split = moved(split, dx, 1 / width, limits); } });
       }
     }).overflowHidden().ports({ input: "image" });
     const meter = canvas(width, 26, p => {
       p.rect(0, 0, width, 26, "glass");
-      if (ready && sample) p.show(sample, 8, 0, width - 16, 26, { size: 14, color: "cable" });
+      if (sample) p.show(sample, 8, 0, width - 16, 26, { size: 14, color: "cable" });
     }).ports({ input: "other" });
     return plate(picture, meter, row(field("zoom", { label: "" }).width(185), field("clipped").width(148), field("safe", { label: "Safe areas" }).width(165)));
-  },
-});
+  }
+}

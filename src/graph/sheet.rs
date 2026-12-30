@@ -175,10 +175,14 @@ pub struct Item {
     pub at: Option<Spot>,
     #[serde(skip_serializing_if = "IndexMap::is_empty")]
     pub inputs: Inputs,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub pinned: BTreeSet<String>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub outputs: Option<Inputs>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
-    pub settings: Option<Settings>,
+    pub args: Option<Settings>,
+    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
+    pub values: Option<Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<Resources>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -530,7 +534,9 @@ impl Opening {
                 ("item", item.item.is_some()),
                 ("error", item.error.is_some()),
                 ("kind", grouped && item.kind.is_some()),
-                ("settings", grouped && item.settings.is_some()),
+                ("pinned", grouped && !item.pinned.is_empty()),
+                ("args", grouped && item.args.is_some()),
+                ("values", grouped && item.values.is_some()),
                 ("outputs", !grouped && item.outputs.is_some()),
                 ("ends", !grouped && item.ends.is_some()),
                 ("paper", !grouped && item.paper.is_some()),
@@ -579,6 +585,14 @@ impl Opening {
                     return flaw(&[word, port], unnamed(port));
                 }
             }
+            if let Some((at, port)) = item
+                .pinned
+                .iter()
+                .enumerate()
+                .find(|(_, port)| !names_port(port))
+            {
+                return flaw(&["pinned", &at.to_string()], unnamed(port));
+            }
             let bare = |port: &String| names_port(port.strip_prefix(LEAVING).unwrap_or(port));
             if let Some(at) = item.closed.iter().position(|port| !bare(port)) {
                 return flaw(&["closed", &at.to_string()], unnamed(&item.closed[at]));
@@ -602,7 +616,7 @@ impl Opening {
             }
             let ports = |ports: &Inputs| ports.keys().cloned().collect();
             let inputs = ports(&item.inputs);
-            let mut open = BTreeSet::new();
+            let mut open = item.pinned;
             for (port, cable) in item.inputs {
                 match cable {
                     Some(cable) => self.plug(cable, &id, port),
@@ -639,7 +653,8 @@ impl Opening {
                     self.sheet.resources.insert(id.clone(), resources);
                 }
                 self.sheet.graph.nodes.push(Node {
-                    config: item.settings.unwrap_or_default(),
+                    args: item.args.unwrap_or_default(),
+                    config: item.values.unwrap_or_default(),
                     member: super::Member {
                         id,
                         kind: item.kind.unwrap_or_default(),
@@ -951,13 +966,16 @@ impl Sheet {
             match self.graph.place(id)? {
                 Place::Node(node) => {
                     for port in &node.open {
-                        inputs.entry(port.clone()).or_default();
+                        if inputs.entry(port.clone()).or_default().is_some() {
+                            item.pinned.insert(port.clone());
+                        }
                     }
                     inputs.sort_by(|a, _, b, _| numbered(a).cmp(&numbered(b)));
                     item.kind = Some(node.kind.clone());
                     item.resources = self.resources.get(id).cloned();
                     item.name.clone_from(&node.name);
-                    item.settings = Some(node.config.clone()).filter(|own| !own.is_empty());
+                    item.args = Some(node.args.clone()).filter(|own| !own.is_empty());
+                    item.values = Some(node.config.clone()).filter(|own| !own.is_empty());
                     item.inputs = inputs;
                 }
                 Place::Group(group) => {
@@ -1132,7 +1150,8 @@ mod tests {
       "kind": "@gemma/basics#color",
       "name": "Warm",
       "at": [0, -80],
-      "settings": { "transmits": "channel:Warm", "hue": 20, "description": 42 },
+      "args": { "transmits": "channel:Warm" },
+      "values": { "hue": 20, "description": 42 },
       "closed": ["hue", ">color"],
       "brought": "lantern"
     },
@@ -1156,6 +1175,8 @@ mod tests {
         let sheet = Sheet::read(text, Form::Setup).unwrap();
         assert_eq!(sheet.text(), text);
         let graph = &sheet.graph;
+        assert_eq!(graph.nodes[0].args["transmits"], "channel:Warm");
+        assert_eq!(graph.nodes[0].config.len(), 2);
         assert_eq!(graph.groups[0].inputs, ["Color", "Size"]);
         assert!(graph.connections.iter().any(|wire| wire.late));
         assert!(graph.nodes[1].open.contains("point2"));
@@ -1186,7 +1207,7 @@ mod tests {
                 r#"a second "a""#,
             ),
             (
-                "\"a\": {\"kind\": \"k\", \"settings\": {\"x\": {\n\"y\": 1,\n>\"y\": 2}}}",
+                "\"a\": {\"kind\": \"k\", \"values\": {\"x\": {\n\"y\": 1,\n>\"y\": 2}}}",
                 r#"a second "y""#,
             ),
             (
@@ -1210,8 +1231,8 @@ mod tests {
                 "unknown field `outputs`",
             ),
             (
-                "\"g\": {\"nodes\": {},\n>\"settings\": {}}",
-                "unknown field `settings`",
+                "\"g\": {\"nodes\": {},\n>\"values\": {}}",
+                "unknown field `values`",
             ),
             (
                 ">\"b\": {\"at\": [0, 0]}",
@@ -1361,7 +1382,7 @@ mod tests {
     fn order_matters_but_zero_has_no_sign() {
         let graph = |inputs: &str, zero: &str| -> Graph {
             let text = format!(
-                r#"{{"nodes": {{"a": {{"kind": "k", "settings": {{"x": {zero}}}}},
+                r#"{{"nodes": {{"a": {{"kind": "k", "values": {{"x": {zero}}}}},
                 "g": {{"inputs": {inputs}, "nodes": {{}}}}}}}}"#
             );
             Sheet::read(&text, Form::Project).unwrap().graph

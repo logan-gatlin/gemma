@@ -249,6 +249,10 @@ export class Stream {
     }
     const first = this.ready ? this.queue[0] : current;
     if (!plainSound(first)) {
+      if (this.rate && Array.isArray(first) && first.length === 1 && first[0] === null) {
+        const count = clocks.span(this.rate, clock).count;
+        if (Number.isSafeInteger(count) && count * 8 <= limit) return Object.freeze({ rate: this.rate, samples: stereo(count) });
+      }
       this.behind = 0;
       return this.ready ? this.drop() : size(current) ? null : current;
     }

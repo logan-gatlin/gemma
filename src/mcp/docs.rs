@@ -20,7 +20,7 @@ struct Files;
 
 static BOOK: LazyLock<Book> = LazyLock::new(Book::open);
 static CALL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\.?[a-zA-Z_$][\w$.]*\(.*\)$").unwrap());
+    LazyLock::new(|| Regex::new(r"^\.?[a-zA-Z_$][\w$.]*(?:<.*>(?:\(.*\))?|\(.*\))$").unwrap());
 static NAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\.?[a-zA-Z_$][\w$]*(\.[\w$]+)*$").unwrap());
 
@@ -214,11 +214,24 @@ fn slugged(text: &str) -> String {
 }
 
 fn key(sign: &str) -> &str {
-    sign.split('(').next().unwrap_or(sign)
+    sign.split(['(', '<']).next().unwrap_or(sign)
 }
 
 fn names(title: &str) -> impl Iterator<Item = &str> {
-    title.split(", ").map(key)
+    let mut depth = 0_usize;
+    title
+        .split(move |c| match c {
+            '(' | '<' => {
+                depth += 1;
+                false
+            }
+            ')' | '>' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => c == ',' && depth == 0,
+        })
+        .map(|part| key(part.trim()))
 }
 
 fn heading(line: &str) -> Option<(usize, &str)> {
@@ -309,10 +322,18 @@ fn marked(ids: &mut HashSet<String>, text: &str) -> String {
 }
 
 fn copied(mut lines: Vec<String>) -> Vec<String> {
-    let (mut inside, mut plan, mut notes) = (false, false, vec![]);
+    let (mut inside, mut plan, mut notes) = (false, None, vec![]);
     for line in &mut lines {
         if !fenced(line) {
-            if plan && let Some((code, note)) = line.split_once(" | ") {
+            let start = line.trim_start();
+            let typed = plan.as_deref() == Some("ts")
+                || plan.as_deref() == Some("js")
+                    && (start.starts_with("/*") || start.starts_with('*'));
+            let mark = if typed { "  | " } else { " | " };
+            if plan.is_some()
+                && let Some((code, note)) = line.split_once(mark)
+                && !code.trim().is_empty()
+            {
                 notes.push(format!("- `{}`: {}", code.trim(), note.trim()));
                 *line = code.trim_end().to_owned();
             }
@@ -324,10 +345,10 @@ fn copied(mut lines: Vec<String>) -> Vec<String> {
             let mut words = line[3..].split_whitespace();
             let first = words.next().unwrap_or_default();
             let kind = words.next().filter(|_| first == "plan").unwrap_or(first);
-            plan = first == "plan" && kind != "files";
+            plan = (first == "plan" && kind != "files").then(|| kind.to_owned());
             *line = format!("{mark}{}", if kind == "files" { "text" } else { kind });
         } else {
-            plan = false;
+            plan = None;
             if !notes.is_empty() {
                 *line = format!("{line}\n\nAbout these lines:\n{}", notes.join("\n"));
                 notes.clear();
@@ -337,7 +358,7 @@ fn copied(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
-fn read(slug: &str, source: &str, entries: &mut Vec<Entry>) -> Page {
+fn read(slug: &str, source: &str, chapter: Option<&str>, entries: &mut Vec<Entry>) -> Page {
     let lines: Vec<String> = source.lines().map(str::to_owned).collect();
     let blocks = blocks(&lines);
     let end = |at: usize, least: usize| {
@@ -366,6 +387,10 @@ fn read(slug: &str, source: &str, entries: &mut Vec<Entry>) -> Page {
         Block::Heading(1, title) => words(&inline(title)),
         _ => slug.to_owned(),
     };
+    let title = match chapter {
+        Some(name) => format!("{name} {}", title.to_lowercase()),
+        None => title,
+    };
     let mut ids = HashSet::new();
     let mut entry = |id, title, kind, (said, more), lines| {
         let page = slug.to_owned();
@@ -386,19 +411,23 @@ fn read(slug: &str, source: &str, entries: &mut Vec<Entry>) -> Page {
             lines: copied(lines),
         };
     }
+    let mut tables = Vec::new();
+    let mut record = None;
     for (at, (range, block)) in blocks.iter().enumerate().skip(1) {
+        if let Block::Table(rows) = block {
+            tables.push((range, rows, record.clone()));
+        }
         let Block::Heading(level, text) = block else {
             continue;
         };
         let parts = inline(text);
         if *level != 2 && matches!(parts[0], Part::Link(_)) {
+            record = None;
             continue;
         }
         let said = words(&parts);
-        let named = *level != 2
-            && (CALL.is_match(&said)
-                || NAME.is_match(&said)
-                    && !said.starts_with(|first: char| first.is_ascii_uppercase()));
+        let named = *level != 2 && (CALL.is_match(&said) || NAME.is_match(&said));
+        record = (named && NAME.is_match(&said)).then(|| format!("{said}."));
         let id = marked(&mut ids, if named { key(&said) } else { &said });
         let kind = if named { Kind::Name } else { Kind::Part };
         entry(
@@ -427,12 +456,13 @@ fn read(slug: &str, source: &str, entries: &mut Vec<Entry>) -> Page {
             _ => {}
         }
     }
-    for (range, block) in &blocks {
-        let Block::Table(rows) = block else { continue };
+    for (range, rows, record) in tables {
         let head = cells(&lines[range.start]);
-        let owner = match head.first().map(|cell| words(cell)).as_deref() {
-            Some("Function") => "",
-            Some("Method") => ".",
+        let column = head.first().map(|cell| words(cell));
+        let owner = match (column.as_deref(), record.as_deref()) {
+            (Some("Function" | "Type"), _) => "",
+            (Some("Method"), _) => ".",
+            (Some("Field"), Some(owner)) => owner,
             _ => continue,
         };
         for &row in rows {
@@ -545,19 +575,21 @@ impl Book {
             String::from_utf8(file.data.into_owned()).expect("text")
         };
         let front = file("index.md");
-        let listed = Regex::new(r"(?m)^- \[[^\]]+\]\((\w+)\.md\)").unwrap();
-        let listed = listed
-            .captures_iter(&front)
-            .map(|found| found[1].to_owned());
-        let order: Vec<_> = std::iter::once(FRONT.to_owned()).chain(listed).collect();
+        let link = Regex::new(r"^- \[[^\]]+\]\((\w+)\.md\)").unwrap();
+        let listed = front.lines().filter_map(|line| {
+            if let Some((2, name)) = heading(line) {
+                return Some((format!("{}_intro", slugged(name)), Some(name)));
+            }
+            Some((link.captures(line)?[1].to_owned(), None))
+        });
+        let mut order = vec![];
         let mut entries = vec![];
-        let page = |slug: &String| {
-            (
-                slug.clone(),
-                read(slug, &file(&format!("{slug}.md")), &mut entries),
-            )
-        };
-        let pages = order.iter().map(page).collect();
+        let mut pages = HashMap::new();
+        for (slug, chapter) in std::iter::once((FRONT.to_owned(), None)).chain(listed) {
+            let page = read(&slug, &file(&format!("{slug}.md")), chapter, &mut entries);
+            pages.insert(slug.clone(), page);
+            order.push(slug);
+        }
         let more: HashMap<String, String> =
             serde_json::from_str(&file("words.json")).expect("words for the search");
         for entry in &mut entries {
@@ -731,7 +763,7 @@ pub fn schema() -> Value {
     })
 }
 
-pub const TOLD: &str = "The docs of Gemma as they stand on its website: how to write nodes in JavaScript, TypeScript or WGSL, and how to lay out projects. Give `search` for the best part in full and links to others, `read` for a whole page or part, neither for the list of pages. Every part comes with the exact link to it: give these links to the user as references.";
+pub const TOLD: &str = "The Gemma website explains how to write nodes in JavaScript, TypeScript or WGSL and how to lay out projects. Give `search` for the best part in full and links to others, `read` for a whole page or part, neither for the list of pages. Give the link that accompanies each part as a reference. For a specific node, look it up in the library or inspect its card for its actual fields and ports. For compiled classes, the execute row types declare the ports. The outer arrays are batches. A cable may carry a union if at least one member fits. Other rows give a warning.";
 
 pub fn answer(with: &Value) -> Result<String, String> {
     let given = |key: &str| {
@@ -784,7 +816,23 @@ mod tests {
         let code = page.split("```json\n").nth(1).unwrap();
         let (code, notes) = code.split_once("\n```").unwrap();
         serde_json::from_str::<Value>(code).unwrap();
-        assert!(notes.contains("- `\"speed\": {`: The id of this Number"));
+        assert!(notes.contains("- `\"amount\": {`: Node id"));
+    }
+
+    #[test]
+    fn typed_examples_keep_the_union_in_the_code() {
+        let code = copied(vec![
+            "```plan ts drawn".into(),
+            "  value: number | null;  | Amount".into(),
+            "```".into(),
+        ]);
+        assert_eq!(
+            names("Range<Min, Max>, Several<T>").collect::<Vec<_>>(),
+            ["Range", "Several"]
+        );
+        assert_eq!(code[0], "```ts");
+        assert_eq!(code[1], "  value: number | null;");
+        assert!(code[2].ends_with("`value: number | null;`: Amount"));
     }
 
     #[test]

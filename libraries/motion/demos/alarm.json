@@ -5,41 +5,40 @@
     "bell": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "left": "math.result", "ringing": "switch.selected", "time": "clock.elapsed" },
-      "settings": {
+      "values": {
         "source": "name Bell;\ninput left: f32;\ninput ringing: f32;\ninput time: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(deep, yellow, ringing);\n  let shake = ringing * 0.12 * sin(time * 75);\n  let hub = vec2f(510, 380);\n  let q = mat2x2f(cos(shake), sin(shake), -sin(shake), cos(shake)) * (p - hub);\n  let side = vec2f(abs(q.x), q.y);\n  if (ringing > 0.5) {\n    c = over(c, white, min(ring(side, vec2f(150, -200), 130, 20), ring(side, vec2f(150, -200), 180, 20)) + 1e3 * f32(dot(normalize(side - vec2f(150, -200)), normalize(vec2f(1, -0.8))) < 0.8));\n  }\n  c = over(c, navy, pill(side, vec2f(120, 180), vec2f(170, 250), 18));\n  c = over(c, coral, max(ball(side, vec2f(150, -170), 92), dot(side - vec2f(150, -170), normalize(vec2f(-0.75, 1)))));\n  c = over(c, navy, length(q) - 226);\n  c = over(c, cream, length(q) - 192);\n  let turn = fract(atan2(q.x, -q.y) / 6.2831853 + 1);\n  if (turn < left) { c = over(c, coral, length(q) - 164); }\n  c = over(c, navy, pill(q, vec2f(0), 164 * vec2f(sin(6.2831853 * left), -cos(6.2831853 * left)), 10));\n  c = over(c, navy, length(q) - 22);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "alarm.remaining", "b": "b-3.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
     "alarm": {
       "kind": "alarm",
       "inputs": { "start": "start.result" },
-      "settings": { "duration": 2.2 }
+      "values": { "duration": 2.2 }
     },
     "start": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "math-2.result", "b": "b-2.value" },
-      "settings": { "op": "<" }
+      "values": { "op": "<" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "clock": { "kind": "clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.1 } },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 2.2 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 0.1 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 2.2 } },
     "switch": {
       "kind": "@gemma/signals#switch",
       "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "alarm.ringing" }
     },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+    "number": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
   }
 }

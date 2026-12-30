@@ -8,7 +8,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX",
         "revision": {
           "name": "onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX",

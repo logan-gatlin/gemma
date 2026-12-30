@@ -8,7 +8,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "Xenova/modnet",
         "revision": {
           "name": "Xenova/modnet",

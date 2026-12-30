@@ -1,5 +1,5 @@
-import { choice, number, struct, vector, type Size, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
-import { memo, vectors } from "@gemma/core/internal.ts";
+import type { Size, ValueOf, Vector2, Vector3 } from "@gemma/core";
+import { choice, memo, number, struct, vector, vectors } from "@gemma/core/internal.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 export type Camera = ValueOf<typeof cameraShape>;

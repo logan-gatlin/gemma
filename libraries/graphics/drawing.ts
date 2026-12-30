@@ -1,29 +1,30 @@
-import { array, choice, color, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Color, type Vector4 } from "@gemma/core";
-import { clamp, light, memo } from "@gemma/core/internal.ts";
-import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
+import type { Kind, Numbers, Transform, ValueOf, Vector2, Color, Vector4 } from "@gemma/core";
+import { array, choice, clamp, color, light, memo, number, optional, struct, union, vector } from "@gemma/core/internal.ts";
+import { bounds as pathBounds, mapped as mappedPath, pathShape, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
 import { boundedColor, finer, type Stop } from "./stops.ts";
 import { dash, outline, penOf } from "./stroke.ts";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
 export const caps = ["Flat", "Round", "Square"] as const, joins = ["Sharp", "Round", "Cut"] as const;
-const paint = union(color(), struct({
+const gradient = struct({
   gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
-}, "gradient"));
+}, "gradient");
+const paint: Kind<Color | Gradient, false> = union(color(), gradient);
 const shape = struct({
   layers: array(struct({
-    path: union(array(struct({ path: path(), at: vector(6) })), path()),
+    path: union(array(struct({ path: pathShape, at: vector(6) })), pathShape),
     fill: optional(paint),
     stroke: optional(struct({
       paint, width: number(), dash: array(number()), offset: number(),
       cap: choice(...caps), join: choice(...joins),
     }, "stroke")),
   })),
-}, "drawing"), type: typeof shape = { ...shape, type: "drawing" };
-export const drawing = () => type;
-export type Drawing = ValueOf<typeof type>;
+}, "drawing");
+export const drawingShape: typeof shape = { ...shape, type: "drawing" };
+export type Drawing = ValueOf<typeof drawingShape>;
 export type Layer = Drawing["layers"][number];
 export type Paint = ValueOf<typeof paint>;
-export type Gradient = Exclude<Paint, Numbers>;
+export interface Gradient extends ValueOf<typeof gradient> {}
 export type Part = { readonly path: Path; readonly at: Matrix };
 export type Look = ReturnType<typeof lookOf>;
 

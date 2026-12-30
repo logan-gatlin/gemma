@@ -1,7 +1,7 @@
-import { any, array, boolean, gp, input, node, optional, output, read, string, typeOf, union, write } from "@gemma/core";
-import { mediaIn, plural, sendLamp, soon } from "@gemma/core/internal.ts";
+import { all, gp, read, write } from "@gemma/core";
+import { mediaIn, plugged, plural, sendLamp, soon, string } from "@gemma/core/internal.ts";
 import { canvas, plate, travel, words } from "@gemma/ui";
-import { arrivals, latest } from "./arrivals.ts";
+import { Changes } from "./arrivals.ts";
 import { addressOf, unveiled, veiled } from "./web-address.ts";
 
 const glow = 150, width = 244, row = 44, cord = 76, glass = 2 * row + cord, strip = 34, height = glass + 13 + strip;
@@ -33,37 +33,73 @@ function heard(address: `wss://${string}`) {
   }
 }
 
-const nothing = { message: null, arrived: [], connected: false, lost: null, odd: null, to: null, said: null, until: 0 };
+interface Socket {
+  message: string | null;
+  connected: boolean;
+  lost: string | null;
+  odd: string | null;
+  to: string;
+  said: string | null;
+  until: number;
+}
 
-export default node({
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 6h13m-3-3 3 3M16 12H3m3-3-3 3 3 3"/>
-  </svg>`,
-  accent: "#ffb45c",
-  name: "WebSocket", description: "Talk with a chat, a home automation or another program over the network",
-  tags: ["ws", "wss", "network", "message", "chat", "json", "obs", "home assistant", "twitch", "stream", "live", "server", "api", "send", "receive", "internet", "web", "socket", "input", "output"],
-  inputs: {
-    message: input(optional(union(any(), array(any()))), null, "What to send when it changes and after each new connection, as JSON unless it is a text."),
-    address: input(string(), "", "Where the other program listens, such as wss://example.com/chat."),
-  },
-  outputs: {
-    message: output(string(), "The newest text message of this connection."),
-    connected: output(boolean(), "On while the other program is there."),
-    arrived: arrivals(string(), "text message"),
-  },
-  execute({ message, address: given }, last) {
-    const address = given === null ? null : addressOf(given);
-    if (!address) return nothing;
-    const same = last.to === address, { connected, lost, came, news } = heard(address), text = written(message), stays = same && connected && !!last.connected;
-    let said = stays ? last.said ?? null : null;
-    if (stays && text !== said) said = text === null || write(`${address}${address.includes("?") ? "&" : "?"}append`, text) ? text : said;
-    const old = same && !connected || stays ? last : nothing, odd = news === undefined ? old.odd ?? null : news;
-    const until = news !== undefined ? performance.now() + glow : same ? last.until ?? 0 : 0, lit = until > 0 && performance.now() < until;
-    if (lit || connected && !stays) soon();
-    return { message: latest(came, old.message, "message"), arrived: came, connected, lost, odd, to: address, said, until: lit ? until : 0 };
-  },
-  display({ message, address }, { message: latest, connected, lost, odd, said, until }) {
-    const wired = !!typeOf("address"), shown = veiled(address ?? "");
+type Row<T> = {
+  /** What to send when it changes and after each new connection, as JSON unless it is a text. */
+  message?: T | null;
+  /** Where the other program listens, such as wss://example.com/chat. */
+  address: string | null;
+};
+
+type Result = {
+  /** The newest text message of this connection. */
+  message: string | null;
+  /** On while the other program is there. */
+  connected: boolean | null;
+  /** Every text message since the last picture, in order. */
+  arrived: readonly (string | null)[] | null;
+};
+
+export default class Websocket<T = unknown> {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 6h13m-3-3 3 3M16 12H3m3-3-3 3 3 3"/>
+    </svg>`,
+    accent: "#ffb45c",
+    name: "WebSocket",
+    description: "Talk with a chat, a home automation or another program over the network",
+    tags: ["ws", "wss", "network", "message", "chat", "json", "obs", "home assistant", "twitch", "stream", "live", "server", "api", "send", "receive", "internet", "web", "socket", "input", "output"],
+  };
+  message?: T;
+  address = "";
+  protected sockets: Socket[] = [];
+
+  execute(given: readonly Row<T>[]): Result[] {
+    this.sockets.length = given.length;
+    const changes = new Changes();
+    const rows = given.map(({ message, address: input }, i) => {
+      const address = input === null ? null : addressOf(input);
+      if (!address) {
+        delete this.sockets[i];
+        return { message: null, connected: false, arrived: [] };
+      }
+      const before = this.sockets[i]?.to === address ? this.sockets[i] : undefined;
+      const { connected, lost, came, news } = heard(address), text = written(message), stays = connected && before?.connected;
+      let said = stays ? before.said : null;
+      if (stays && text !== said && (text === null || write(address + (address.includes("?") ? "&" : "?") + "append", text))) said = text;
+      const old = !connected || stays ? before : undefined, odd = news === undefined ? old?.odd ?? null : news;
+      const until = news !== undefined ? performance.now() + glow : before?.until ?? 0, lit = until > 0 && performance.now() < until;
+      if (lit || connected && !stays) soon();
+      came.forEach((message, at) => changes.add(at, i, { message }));
+      const received = came.at(-1) ?? old?.message ?? null;
+      this.sockets[i] = { message: received, connected, lost, odd, to: address, said, until: lit ? until : 0 };
+      return { message: received, arrived: came, connected };
+    });
+    return changes.send(rows, "message");
+  }
+
+  display({ message, address }: Row<T>) {
+    const { message: latest, connected, lost, odd, said, until } = this.sockets[all().index] ?? {};
+    const wired = plugged("address"), shown = veiled(address ?? "");
     const apart = travel("apart", connected ? 0 : open), plug = socket - apart, ink = connected ? "cable" : "faint";
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, glass, "glass");
@@ -80,12 +116,12 @@ export default node({
       const note = connected ? odd : apart > open - 6 ? lost : null;
       if (note) p.show(note, socket - open / 2 - 70, line + 22, 140, 18, { size: 12, color: "hand" });
       p.show(shown, 0, height - strip, width - 30, strip, wired ? { fill: "glass", color: "cable", align: "start", type: string() } : {
-        fill: "paper", align: "start", type: string({ hint: "wss://…" }), onPress: { address: ({ value }) => unveiled(value as string, address ?? "") },
+        fill: "paper", align: "start", type: string({ hint: "wss://…" }), onPress: ({ value }) => ({ address: unveiled(value as string, address ?? "") }),
       });
       p.show(!!until, width - 22, height - strip, 22, strip, { color: "cable" });
     });
     return plate(gp.div().relative().size(width, height).children([face, sendLamp().absolute().left(width - 32).top(8)])
       .ports({ input: "message", at: row / 2 / height }).ports({ input: "address", at: (height - strip / 2) / height })
       .ports({ output: "connected", at: line / height }).ports({ output: "message", at: (row * 1.5 + cord) / height }).ports({ output: "arrived", at: (height - strip / 2) / height }));
-  },
-});
+  }
+}

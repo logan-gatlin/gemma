@@ -1,6 +1,6 @@
-import { input, node, number, output, sound, typeOf } from "@gemma/core";
+import { type Sound, type Seconds, type Percent } from "@gemma/core";
 import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
-import { period, soundSpan } from "@gemma/core/internal.ts";
+import { controlDrag, period, soundSpan, plugged } from "@gemma/core/internal.ts";
 import { incoming, settle, type Source } from "./samples.ts";
 import { canvas, field, moved, plate, steady, type Look } from "@gemma/ui";
 import { seconds, viewOf } from "./timeline.ts";
@@ -10,10 +10,10 @@ const shortest = 0.001, longest = 60, most = 0.98;
 
 function scope(time: number | null, feedback: number | null, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", view = steady(viewOf(time ?? 0, 2));
-  const grip = { cursor: "grab", onDrag: {
-    delay: ({ dx }) => time === null ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
-    feedback: ({ dy }) => feedback === null ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
-  } } satisfies Look;
+  const grip = { cursor: "grab", onDrag: controlDrag(["delay", "feedback"], ({ dx, dy }) => ({
+    delay: time === null ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
+    feedback: feedback === null ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
+  })) } satisfies Look;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
@@ -28,14 +28,14 @@ function scope(time: number | null, feedback: number | null, sounding: boolean) 
     }
     if (bars) p.path(bars, { stroke: color, width: weight });
     const x = rim + step, y = foot - Math.max(2, tall * feedback);
-    p.path([[x, foot - 2], [x, y]], { stroke: typeOf("delay") && typeOf("feedback") ? "cable" : "hand", width: weight });
+    p.path([[x, foot - 2], [x, y]], { stroke: plugged("delay") && plugged("feedback") ? "cable" : "hand", width: weight });
     p.circle(x, y, 7, { fill: "handle", color: "hand", ...grip });
   }).ports({ input: "sound", output: "sound" });
 }
 
 const page = 1024;
 type Pages = Record<number, Float32Array>;
-interface Echo extends Source {
+interface DelayLine extends Source {
   pages: Record<number, Pages>;
   at: number;
   time: Ramp;
@@ -45,8 +45,8 @@ interface Echo extends Source {
   quiet: number;
 }
 
-function line(last: Echo | undefined, rate: number) {
-  const pages = { ...last?.pages }, length = page * Math.ceil((rate * longest + 3) / page);
+function line(last: DelayLine | undefined, rate: number) {
+  const pages = last?.pages ?? {}, length = page * Math.ceil((rate * longest + 3) / page);
   let at = last?.at ?? 0;
   function get(back: number, side: number) {
     const i = at < back ? at + length - back : at - back;
@@ -65,8 +65,8 @@ function line(last: Echo | undefined, rate: number) {
     if (!target) {
       const group = at >> 15, block = pages[group]?.[index];
       if (left || right || block) {
-        if (pages[group] === last?.pages[group]) pages[group] = { ...pages[group] };
-        pages[group][index] = target = block?.slice() ?? stereo(page);
+        pages[group] ??= {};
+        pages[group][index] = target = block ?? stereo(page);
       }
     }
     if (target) {
@@ -78,46 +78,68 @@ function line(last: Echo | undefined, rate: number) {
   return { read, write, save: () => ({ at, pages }) };
 }
 
-export default node({
-  name: "Echo", accent: "#f0a35e",
-  description: "A sound and its repeats, each quieter than the one before",
-  tags: ["audio", "delay", "repeat", "feedback", "slapback", "dub", "tape", "effect", "bounce", "space"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-    <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
-  </svg>`,
-  inputs: {
-    sound: input(sound(), null, "The sound to repeat."),
-    delay: input(number({ min: shortest, max: longest, unit: "s" }), 0.3, "How long until the next repeat, in seconds."),
-    feedback: input(number({ min: 0, max: most, unit: "%" }), 0.5, "How loud each repeat is next to the one before, from 0 to 1."),
-  },
-  outputs: { sound: output(sound(), "The sound with its repeats.") },
-  execute({ sound, delay, feedback }, { echo }: { echo?: Echo }) {
-    const input = incoming(sound, echo);
-    if (!input || delay === null || feedback === null) return { sound: null, echo: null };
-    if (!sound && !echo) return { sound: input.sound, echo: null };
-    const { rate, samples: dry } = input.sound, last = echo?.rate === rate ? echo : undefined;
-    const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live);
-    const level = ramp(last?.level, feedback, frames, wait), goal = delay * rate;
-    const jump = last && last.time.goal !== goal && Math.abs(last.time.value - goal) > frames / 2;
-    const from = jump ? last.time.value : last?.from ?? goal, time = ramp(jump ? undefined : last?.time, goal, frames, wait);
-    const mix = ramp(jump ? ramp(undefined, 0, 0) : last?.mix, 1, Math.max(frames, Math.round(0.005 * rate)), wait);
-    const memory = line(last, rate), samples = stereo(dry.length / 2);
-    let quiet = last?.quiet ?? 0;
-    for (let i = 0; i < samples.length; i += 2) {
-      const distance = next(time), gain = next(level), share = next(mix);
-      for (let side = 0; side < 2; side++) {
-        let wet = memory.read(distance, side);
-        if (share < 1) wet = share * wet + (1 - share) * memory.read(from, side);
-        samples[i + side] = settle(dry[i + side] + gain * wet);
+type Row = {
+  /** The sound to repeat. */
+  sound: Sound | null;
+  /** How long until the next repeat, in seconds. */
+  delay: Seconds<0.001, 60> | null;
+  /** How loud each repeat is next to the one before, from 0 to 1. */
+  feedback: Percent<0, 0.98> | null;
+};
+
+type Result = {
+  /** The sound with its repeats. */
+  sound: Sound | null;
+};
+
+export default class Echo {
+  static meta = {
+    name: "Echo", accent: "#f0a35e",
+    description: "A sound and its repeats, each quieter than the one before",
+    tags: ["audio", "delay", "repeat", "feedback", "slapback", "dub", "tape", "effect", "bounce", "space"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
+    </svg>`,
+  };
+  private echoes: (DelayLine | undefined)[] = [];
+  delay: Seconds<0.001, 60> = 0.3;
+  feedback: Percent<0, 0.98> = 0.5;
+
+  execute(given: readonly Row[]): Result[] {
+    this.echoes.length = given.length;
+    return given.map(({ sound, delay, feedback }, index) => {
+      const echo = this.echoes[index];
+      const input = incoming(sound, echo);
+      if (!input || delay === null || feedback === null) {
+        this.echoes[index] = undefined;
+        return { sound: null };
       }
-      memory.write(samples[i], samples[i + 1]);
-      quiet = samples[i] || samples[i + 1] ? 0 : quiet + 1;
-    }
-    const done = input.ended && !mix.left && !time.left && quiet > goal + 2;
-    return {
-      sound: { ...input.sound, samples },
-      echo: done ? null : { ...input.source, ...memory.save(), time, level, from, mix, quiet },
-    };
-  },
-  display: ({ sound, delay, feedback }) => plate(scope(delay, feedback, sound !== null), field("delay"), field("feedback")),
-});
+      if (!sound && !echo) return { sound: input.sound };
+      const { rate, samples: dry } = input.sound, last = echo?.rate === rate ? echo : undefined;
+      const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live);
+      const level = ramp(last?.level, feedback, frames, wait), goal = delay * rate;
+      const jump = last && last.time.goal !== goal && Math.abs(last.time.value - goal) > frames / 2;
+      const from = jump ? last.time.value : last?.from ?? goal, time = ramp(jump ? undefined : last?.time, goal, frames, wait);
+      const mix = ramp(jump ? ramp(undefined, 0, 0) : last?.mix, 1, Math.max(frames, Math.round(0.005 * rate)), wait);
+      const memory = line(last, rate), samples = stereo(dry.length / 2);
+      let quiet = last?.quiet ?? 0;
+      for (let i = 0; i < samples.length; i += 2) {
+        const distance = next(time), gain = next(level), share = next(mix);
+        for (let side = 0; side < 2; side++) {
+          let wet = memory.read(distance, side);
+          if (share < 1) wet = share * wet + (1 - share) * memory.read(from, side);
+          samples[i + side] = settle(dry[i + side] + gain * wet);
+        }
+        memory.write(samples[i], samples[i + 1]);
+        quiet = samples[i] || samples[i + 1] ? 0 : quiet + 1;
+      }
+      const done = input.ended && !mix.left && !time.left && quiet > goal + 2;
+      this.echoes[index] = done ? undefined : { ...input.source, ...memory.save(), time, level, from, mix, quiet };
+      return { sound: { ...input.sound, samples } };
+    });
+  }
+
+  display({ sound, delay, feedback }: Row) {
+    return plate(scope(delay, feedback, sound !== null), field("delay"), field("feedback"));
+  }
+}

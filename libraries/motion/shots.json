@@ -1,6 +1,6 @@
 {
   "timeline": {
-    "parked": { "settings": { "parked": 57, "bars": [{ "name": "Fall", "from": 30, "to": 44 }, { "name": "Bounce", "from": 45, "to": 69 }, { "name": "Lettering", "from": 48, "to": 96 }] } }
+    "parked": { "values": { "bars": [{ "name": "Fall", "from": 30, "to": 44 }, { "name": "Bounce", "from": 45, "to": 69 }, { "name": "Lettering", "from": 48, "to": 96 }], "time": 2.375 } }
   },
   "clock": {
     "seconds": { "after": 14.125 },
@@ -17,10 +17,10 @@
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.01 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.01 } }
       }
     },
     "finished": {
@@ -30,16 +30,16 @@
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.01 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.01 } }
       }
     },
     "held": {
       "inputs": { "start": "start.on" },
       "after": 2.75,
-      "nodes": { "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } } }
+      "nodes": { "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "released": {
       "inputs": { "start": "compare.result" },
@@ -48,47 +48,47 @@
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 2.25 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 2.25 } }
       }
     },
     "looping": {
       "inputs": { "start": "start.on" },
-      "settings": { "duration": 0.8 },
+      "values": { "duration": 0.8 },
       "after": 2.2,
-      "nodes": { "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } } }
+      "nodes": { "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "wired": {
       "inputs": { "start": "start.on", "reset": "reset.on", "duration": "duration.value" },
       "after": 1,
       "nodes": {
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
-        "reset": { "kind": "@gemma/basics#toggle", "settings": { "on": false } },
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 1.5 } }
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } },
+        "reset": { "kind": "@gemma/basics#toggle", "values": { "on": false } },
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 1.5 } }
       }
     },
     "reset": {
       "inputs": { "start": "start.on", "reset": "reset.on" },
       "after": 0.35,
       "nodes": {
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
-        "reset": { "kind": "@gemma/basics#toggle", "settings": { "on": true } }
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } },
+        "reset": { "kind": "@gemma/basics#toggle", "values": { "on": true } }
       }
     },
     "reset-released": {
       "inputs": { "start": "start.on", "reset": "compare.result" },
       "after": 0.85,
       "nodes": {
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } },
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } }
       }
     },
     "empty": {
@@ -96,42 +96,41 @@
       "after": 0.4,
       "nodes": { "math": { "kind": "@gemma/math#math" } }
     },
-    "long": { "settings": { "duration": 1234567.890125 } }
+    "long": { "values": { "duration": 1234567.890125 } }
   },
   "curve": {
-    "fall": { "settings": { "frames": 24, "speed": true, "keys": [{ "at": 0, "value": 1, "out": [0.3333333333333333, 0] }, { "at": 1, "value": 0, "in": [-0.3333333333333333, 0.6666666666666666] }] } },
-    "guides": { "settings": { "keys": [{ "at": 0, "value": 0.12 }, { "at": 1, "value": -0.14 }] } },
+    "fall": { "values": { "speed": true, "frames": 24, "keys": [{ "at": 0, "value": 1, "out": [0.3333333333333333, 0] }, { "at": 1, "value": 0, "in": [-0.3333333333333333, 0.6666666666666666] }] } },
+    "guides": { "values": { "keys": [{ "at": 0, "value": 0.12 }, { "at": 1, "value": -0.14 }] } },
     "upper-guide": {
-      "settings": { "selected": 0, "keys": [{ "at": 0, "value": 1.12 }, { "at": 1, "value": 0 }] }
+      "values": { "selected": 0, "keys": [{ "at": 0, "value": 1.12 }, { "at": 1, "value": 0 }] }
     },
     "wired": {
       "inputs": { "progress": "progress.value" },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } } }
     },
     "settle": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
+      "values": {
         "keys": [
           { "at": 0, "value": 0, "out": [0.3333333333333333, 1] },
           { "at": 1, "value": 1, "in": [-0.3333333333333333, 0] }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } } }
     },
     "past": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
+      "values": {
         "keys": [
           { "at": 0, "value": 1, "out": [0.3333333333333333, -1.5] },
           { "at": 1, "value": 0, "in": [-0.3333333333333333, 0] }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } } }
     },
     "overshoot": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
-        "selected": 1,
+      "values": {
         "keys": [
           { "at": 0, "value": 0, "out": [0.18, 0] },
           { "at": 0.55, "value": 1.32, "in": [-0.16, 0], "out": [0.09, 0] },
@@ -139,11 +138,11 @@
           { "at": 1, "value": 1, "in": [-0.09, 0] }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.55 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.55 } } }
     },
     "mixed": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
+      "values": {
         "selected": 2,
         "keys": [
           { "at": 0, "value": 0 },
@@ -153,11 +152,11 @@
           { "at": 1, "value": 1 }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.45 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.45 } } }
     },
     "linear": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
+      "values": {
         "selected": 3,
         "keys": [
           { "at": 0, "value": 0 },
@@ -167,24 +166,22 @@
           { "at": 1, "value": 1 }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.93 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.93 } } }
     },
     "corner": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
-        "selected": 1,
+      "values": {
         "keys": [
           { "at": 0, "value": 0, "out": [0.1, 0.5] },
           { "at": 0.4, "value": 1, "in": [-0.2, 0], "out": [0.08, -0.6] },
           { "at": 1, "value": 0.5 }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.2 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.2 } } }
     },
     "on-key": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
-        "selected": 1,
+      "values": {
         "keys": [
           { "at": 0, "value": 0, "out": [0.18, 0] },
           { "at": 0.55, "value": 1.32, "in": [-0.16, 0], "out": [0.09, 0] },
@@ -192,12 +189,11 @@
           { "at": 1, "value": 1, "in": [-0.09, 0] }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.78 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.78 } } }
     },
     "beyond": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
-        "selected": 1,
+      "values": {
         "keys": [
           { "at": 0, "value": 0, "out": [0.18, 0] },
           { "at": 0.55, "value": 1.32, "in": [-0.16, 0], "out": [0.09, 0] },
@@ -205,11 +201,11 @@
           { "at": 1, "value": 1, "in": [-0.09, 0] }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": -12.5 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": -12.5 } } }
     },
     "many": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
+      "values": {
         "selected": 6,
         "keys": [
           { "at": 0.0, "value": 0.1 },
@@ -227,12 +223,11 @@
           { "at": 1.0, "value": 0.4 }
         ]
       },
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.52 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.52 } } }
     },
     "long": {
       "inputs": { "progress": "progress.value" },
-      "settings": {
-        "selected": 1,
+      "values": {
         "keys": [
           { "at": 0, "value": -0.123456789 },
           { "at": 0.123456789, "value": 1.23456789 },
@@ -240,7 +235,7 @@
         ]
       },
       "nodes": {
-        "progress": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+        "progress": { "kind": "@gemma/basics#number", "values": { "value": -1234567.891 } }
       }
     }
   },
@@ -248,17 +243,17 @@
     "running": { "after": 0.52 },
     "between": { "after": 0.8 },
     "drums": {
-      "settings": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, true, true, true, true] },
+      "values": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, true, true, true, true] },
       "after": 1.76
     },
     "blank": {
-      "settings": { "pads": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] },
+      "values": { "pads": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] },
       "after": 1.1
     },
     "wired": {
       "inputs": { "position": "tempo.barPosition" },
       "after": 0.62,
-      "nodes": { "tempo": { "kind": "tempo", "settings": { "tempo": 96 } } }
+      "nodes": { "tempo": { "kind": "tempo", "values": { "tempo": 96 } } }
     },
     "missing": {
       "inputs": { "position": "math.result" },
@@ -268,28 +263,28 @@
     "several": {
       "inputs": { "position": "list.value" },
       "after": 0.4,
-      "nodes": { "list": { "kind": "@gemma/basics#list", "settings": { "kind": "Vector", "in0": 1.1, "in1": 2.3 } } }
+      "nodes": { "list": { "kind": "@gemma/basics#vector", "values": { "in0": 1.1, "in1": 2.3 } } }
     }
   },
   "tempo": {
-    "receiving": { "settings": { "source": "MIDI In" } },
-    "sending": { "settings": { "source": "MIDI Out" }, "after": 1.2 },
+    "receiving": { "values": { "source": "MIDI In" } },
+    "sending": { "values": { "source": "MIDI Out" }, "after": 1.2 },
     "running": { "after": 1.32 },
     "one": { "after": 2.02 },
-    "waltz": { "settings": { "tempo": 172, "beatsPerBar": 3 }, "after": 0.9 },
-    "steps": { "settings": { "tempo": 98.4, "beatsPerBar": 16 }, "after": 5.2 },
+    "waltz": { "values": { "tempo": 172, "beatsPerBar": 3 }, "after": 0.9 },
+    "steps": { "values": { "tempo": 98.4, "beatsPerBar": 16 }, "after": 5.2 },
     "wired": {
       "inputs": { "tempo": "tempo-2.value", "beatsPerBar": "beatsPerBar.value" },
       "after": 1.1,
       "nodes": {
-        "tempo-2": { "kind": "@gemma/basics#number", "settings": { "value": 140 } },
-        "beatsPerBar": { "kind": "@gemma/basics#number", "settings": { "value": 5 } }
+        "tempo-2": { "kind": "@gemma/basics#number", "values": { "value": 140 } },
+        "beatsPerBar": { "kind": "@gemma/basics#number", "values": { "value": 5 } }
       }
     },
     "still": {
       "inputs": { "tempo": "tempo-2.value" },
       "after": 1,
-      "nodes": { "tempo-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } } }
+      "nodes": { "tempo-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } } }
     },
     "empty": {
       "inputs": { "tempo": "math.result" },
@@ -303,12 +298,12 @@
     "wired": {
       "inputs": { "rate": "rate.value" },
       "after": 0.25,
-      "nodes": { "rate": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } } }
+      "nodes": { "rate": { "kind": "@gemma/basics#number", "values": { "value": 0.5 } } }
     },
-    "fast": { "settings": { "rate": 4 }, "after": 0.1 }
+    "fast": { "values": { "rate": 4 }, "after": 0.1 }
   },
   "alarm": {
-    "counting": { "settings": { "duration": 90.5, "startPressed": true }, "after": 3.25 },
+    "counting": { "values": { "duration": 90.5, "start": true }, "after": 3.25 },
     "ringing": {
       "inputs": { "start": "compare.result" },
       "after": 1.2,
@@ -316,62 +311,62 @@
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.01 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.01 } }
       }
     },
     "looping": {
       "inputs": { "duration": "duration.value", "start": "start.on" },
       "after": 2.6,
       "nodes": {
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 1.25 } },
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } }
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 1.25 } },
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } }
       }
     },
     "reset": {
       "inputs": { "start": "start.on" },
-      "settings": { "resetPressed": true },
-      "nodes": { "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } } }
+      "values": { "reset": true },
+      "nodes": { "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "wired": {
       "inputs": { "duration": "duration.value", "start": "start.on", "reset": "reset.on" },
       "after": 2,
       "nodes": {
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 3598.76 } },
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
-        "reset": { "kind": "@gemma/basics#toggle", "settings": { "on": false } }
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 3598.76 } },
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } },
+        "reset": { "kind": "@gemma/basics#toggle", "values": { "on": false } }
       }
     },
-    "next-day": { "settings": { "duration": 97845.678 } },
-    "long": { "settings": { "duration": 1234567.125 } },
+    "next-day": { "values": { "duration": 97845.678 } },
+    "long": { "values": { "duration": 1234567.125 } },
     "missing": {
       "inputs": { "duration": "sample.stored" },
       "nodes": {
         "sample": { "kind": "@gemma/signals#sample", "inputs": { "value": "value.value" } },
-        "value": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+        "value": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
       }
     }
   },
   "stagger": {
     "item": {
       "inputs": { "list": "distribute.places" },
-      "settings": { "from": "Item", "item": 2 },
-      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Line", "count": 7 } } }
+      "values": { "from": "Item", "item": 2 },
+      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "values": { "layout": "Line", "count": 7 } } }
     },
     "point": {
       "inputs": { "list": "distribute.places" },
-      "settings": { "from": "Point", "position": [24, 60, 0] },
-      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "settings": { "layout": "Line", "count": 7 } } }
+      "values": { "from": "Point", "position": [24, 60, 0] },
+      "nodes": { "distribute": { "kind": "@gemma/scene#distribute", "values": { "layout": "Line", "count": 7 } } }
     },
     "running": {
       "inputs": { "time": "time.value" },
-      "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.23 } } }
+      "nodes": { "time": { "kind": "@gemma/basics#number", "values": { "value": 0.23 } } }
     },
     "wired": {
       "inputs": { "time": "clock.elapsed", "list": "list.value" },
-      "settings": { "from": "Center" },
+      "values": { "from": "Center" },
       "after": 0.25,
       "nodes": {
         "clock": { "kind": "clock" },
@@ -387,85 +382,85 @@
             "in6": "number-7.value"
           }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
       }
     },
     "distance": {
       "inputs": { "time": "time.value", "list": "distribute.places" },
-      "settings": { "by": "Distance", "from": "Center", "delay": 0.12 },
+      "values": { "by": "Distance", "from": "Center", "delay": 0.12 },
       "nodes": {
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.42 } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 0.42 } },
         "distribute": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "count": 7, "rows": 5, "spacing": [1, 1] }
+          "values": { "count": 7, "rows": 5, "spacing": [1, 1] }
         }
       }
     },
     "one": {
       "inputs": { "time": "time.value", "list": "list.value" },
       "nodes": {
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 0.3 } },
         "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "number.value" } },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
       }
     },
     "empty": {
       "inputs": { "time": "time.value", "list": "list.value" },
       "nodes": {
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.1 } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 0.1 } },
         "list": { "kind": "@gemma/basics#list" }
       }
     },
     "many": {
       "inputs": { "time": "time.value", "list": "distribute.places" },
-      "settings": { "from": "Edges" },
+      "values": { "from": "Edges" },
       "nodes": {
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 6 } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 6 } },
         "distribute": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "layout": "Line", "count": 500 }
+          "values": { "layout": "Line", "count": 500 }
         }
       }
     },
     "instant": {
       "inputs": { "time": "time.value" },
-      "settings": { "each": 0, "delay": -0.09 },
-      "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.2 } } }
+      "values": { "each": 0, "delay": -0.09 },
+      "nodes": { "time": { "kind": "@gemma/basics#number", "values": { "value": 0.2 } } }
     },
     "no-position": {
       "inputs": { "list": "list.value" },
-      "settings": { "by": "Distance" },
+      "values": { "by": "Distance" },
       "error": "Some items have no position",
       "nodes": {
         "list": {
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "text.text", "in1": "text-2.text" }
         },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "A" } },
-        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "B" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "A" } },
+        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "B" } }
       }
     },
     "missing-time": {
       "inputs": { "time": "parse.data" },
       "nodes": {
         "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "null" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "null" } }
       }
     },
     "long": {
       "inputs": { "time": "time.value", "list": "distribute.places" },
-      "settings": { "delay": 1.2345678, "each": 98765.432, "from": "Last" },
+      "values": { "from": "Last", "delay": 1.2345678, "each": 98765.432 },
       "nodes": {
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 10000000 } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 10000000 } },
         "distribute": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "layout": "Line", "count": 4096 }
+          "values": { "layout": "Line", "count": 4096 }
         }
       }
     },
@@ -474,7 +469,7 @@
   "falloff": {
     "line": {
       "inputs": { "place": "grid.value" },
-      "settings": { "reach": -150, "fadeWidth": 400 },
+      "values": { "reach": -150, "fadeWidth": 400 },
       "nodes": {
         "grid": {
           "kind": "@gemma/basics#list",
@@ -494,105 +489,93 @@
           }
         },
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
         },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
         },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-7.value", "in1": "number-8.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value" }
         },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-8": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-5": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-9.value", "in1": "number-10.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-9.value", "in1": "number-10.value" }
         },
-        "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-9": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-10": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-6": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-11.value", "in1": "number-12.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-11.value", "in1": "number-12.value" }
         },
-        "number-11": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-11": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-7": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-13.value", "in1": "number-14.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-13.value", "in1": "number-14.value" }
         },
-        "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-14": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-13": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-14": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-8": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-15.value", "in1": "number-16.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-15.value", "in1": "number-16.value" }
         },
-        "number-15": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-16": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-15": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-16": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-9": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-17.value", "in1": "number-18.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-17.value", "in1": "number-18.value" }
         },
-        "number-17": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-18": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-17": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-18": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-10": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-19.value", "in1": "number-20.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-19.value", "in1": "number-20.value" }
         },
-        "number-19": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-20": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-19": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-20": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-11": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-21.value", "in1": "number-22.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-21.value", "in1": "number-22.value" }
         },
-        "number-21": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-22": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-21": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-22": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-12": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-23.value", "in1": "number-24.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-23.value", "in1": "number-24.value" }
         },
-        "number-23": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-24": { "kind": "@gemma/basics#number", "settings": { "value": -150 } }
+        "number-23": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-24": { "kind": "@gemma/basics#number", "values": { "value": -150 } }
       }
     },
     "circle": {
       "inputs": { "place": "distribute.places" },
-      "settings": { "shape": "Circle", "reach": 120, "fadeWidth": 180, "position": [-100, 50, 0] },
+      "values": { "shape": "Circle", "reach": 120, "fadeWidth": 180, "position": [-100, 50, 0] },
       "item": 14,
       "nodes": {
         "distribute": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "count": 7, "rows": 5, "spacing": [100, 100] }
+          "values": { "count": 7, "rows": 5, "spacing": [100, 100] }
         }
       }
     },
     "wave": {
       "inputs": { "place": "grid.value" },
-      "settings": { "mode": "Edge", "reach": 60, "fadeWidth": 150, "rotation": 35 },
+      "values": { "mode": "Edge", "reach": 60, "fadeWidth": 150, "rotation": 35 },
       "nodes": {
         "grid": {
           "kind": "@gemma/basics#list",
@@ -612,94 +595,82 @@
           }
         },
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
         },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
         },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-7.value", "in1": "number-8.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value" }
         },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-8": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-5": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-9.value", "in1": "number-10.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-9.value", "in1": "number-10.value" }
         },
-        "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-9": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-10": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-6": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-11.value", "in1": "number-12.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-11.value", "in1": "number-12.value" }
         },
-        "number-11": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-11": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-7": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-13.value", "in1": "number-14.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-13.value", "in1": "number-14.value" }
         },
-        "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-14": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-13": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-14": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-8": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-15.value", "in1": "number-16.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-15.value", "in1": "number-16.value" }
         },
-        "number-15": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-16": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-15": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-16": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-9": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-17.value", "in1": "number-18.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-17.value", "in1": "number-18.value" }
         },
-        "number-17": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-18": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-17": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-18": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-10": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-19.value", "in1": "number-20.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-19.value", "in1": "number-20.value" }
         },
-        "number-19": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-20": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-19": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-20": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-11": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-21.value", "in1": "number-22.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-21.value", "in1": "number-22.value" }
         },
-        "number-21": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-22": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-21": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-22": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-12": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-23.value", "in1": "number-24.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-23.value", "in1": "number-24.value" }
         },
-        "number-23": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-24": { "kind": "@gemma/basics#number", "settings": { "value": -150 } }
+        "number-23": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-24": { "kind": "@gemma/basics#number", "values": { "value": -150 } }
       }
     },
     "ground": {
       "inputs": { "place": "list.value" },
-      "settings": {
+      "values": {
         "shape": "Circle",
         "mode": "Edge",
         "reach": 180,
@@ -722,77 +693,68 @@
           }
         },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -200 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -200 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-4.value", "in1": "number-5.value", "in2": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-4.value", "in1": "number-5.value", "in2": "number-6.value" }
         },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-7.value", "in1": "number-8.value", "in2": "number-9.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value", "in2": "number-9.value" }
         },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 200 } },
-        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 200 } },
+        "number-8": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-9": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-5": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-10.value", "in1": "number-11.value", "in2": "number-12.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-10.value", "in1": "number-11.value", "in2": "number-12.value" }
         },
-        "number-10": { "kind": "@gemma/basics#number", "settings": { "value": -200 } },
-        "number-11": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-10": { "kind": "@gemma/basics#number", "values": { "value": -200 } },
+        "number-11": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-6": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-13.value", "in1": "number-14.value", "in2": "number-15.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-13.value", "in1": "number-14.value", "in2": "number-15.value" }
         },
-        "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-14": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-15": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-13": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-14": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-15": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-7": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-16.value", "in1": "number-17.value", "in2": "number-18.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-16.value", "in1": "number-17.value", "in2": "number-18.value" }
         },
-        "number-16": { "kind": "@gemma/basics#number", "settings": { "value": 200 } },
-        "number-17": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-18": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-16": { "kind": "@gemma/basics#number", "values": { "value": 200 } },
+        "number-17": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-18": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-8": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-19.value", "in1": "number-20.value", "in2": "number-21.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-19.value", "in1": "number-20.value", "in2": "number-21.value" }
         },
-        "number-19": { "kind": "@gemma/basics#number", "settings": { "value": -200 } },
-        "number-20": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-21": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-19": { "kind": "@gemma/basics#number", "values": { "value": -200 } },
+        "number-20": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-21": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-9": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-22.value", "in1": "number-23.value", "in2": "number-24.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-22.value", "in1": "number-23.value", "in2": "number-24.value" }
         },
-        "number-22": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-23": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-24": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-22": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-23": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-24": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-10": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-25.value", "in1": "number-26.value", "in2": "number-27.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-25.value", "in1": "number-26.value", "in2": "number-27.value" }
         },
-        "number-25": { "kind": "@gemma/basics#number", "settings": { "value": 200 } },
-        "number-26": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-27": { "kind": "@gemma/basics#number", "settings": { "value": 150 } }
+        "number-25": { "kind": "@gemma/basics#number", "values": { "value": 200 } },
+        "number-26": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-27": { "kind": "@gemma/basics#number", "values": { "value": 150 } }
       }
     },
     "driven": {
@@ -802,7 +764,7 @@
         "reach": "reach.value",
         "rotation": "rotation.value"
       },
-      "settings": { "mode": "Edge" },
+      "values": { "mode": "Edge" },
       "nodes": {
         "grid": {
           "kind": "@gemma/basics#list",
@@ -822,137 +784,121 @@
           }
         },
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
         },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
         },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-7.value", "in1": "number-8.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value" }
         },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-8": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-5": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-9.value", "in1": "number-10.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-9.value", "in1": "number-10.value" }
         },
-        "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-9": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-10": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-6": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-11.value", "in1": "number-12.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-11.value", "in1": "number-12.value" }
         },
-        "number-11": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-11": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-7": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-13.value", "in1": "number-14.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-13.value", "in1": "number-14.value" }
         },
-        "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-14": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-13": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-14": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-8": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-15.value", "in1": "number-16.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-15.value", "in1": "number-16.value" }
         },
-        "number-15": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-16": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-15": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-16": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-9": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-17.value", "in1": "number-18.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-17.value", "in1": "number-18.value" }
         },
-        "number-17": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-18": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-17": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-18": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-10": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-19.value", "in1": "number-20.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-19.value", "in1": "number-20.value" }
         },
-        "number-19": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-20": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-19": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-20": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-11": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-21.value", "in1": "number-22.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-21.value", "in1": "number-22.value" }
         },
-        "number-21": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-22": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-21": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-22": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-12": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-23.value", "in1": "number-24.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-23.value", "in1": "number-24.value" }
         },
-        "number-23": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-24": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-23": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-24": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-13": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-25.value", "in1": "number-26.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-25.value", "in1": "number-26.value" }
         },
-        "number-25": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-26": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "reach": { "kind": "@gemma/basics#number", "settings": { "value": 250 } },
-        "rotation": { "kind": "@gemma/basics#number", "settings": { "value": 20 } }
+        "number-25": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-26": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "reach": { "kind": "@gemma/basics#number", "values": { "value": 250 } },
+        "rotation": { "kind": "@gemma/basics#number", "values": { "value": 20 } }
       }
     },
     "hard": {
       "inputs": { "place": "list.value" },
-      "settings": { "fadeWidth": 0, "rotation": 90, "reach": 0 },
+      "values": { "fadeWidth": 0, "rotation": 90, "reach": 0 },
       "nodes": {
         "list": {
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "list-2.value", "in1": "list-3.value", "in2": "list-4.value" }
         },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": -200 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": -200 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
         },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
         },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 200 } }
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 200 } }
       }
     },
     "missing-place": {
       "inputs": { "place": "parse.data" },
-      "error": "Item 0 of Place is empty",
+      "error": "Place needs 2 or 3 numbers",
       "nodes": {
         "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "[null, 1]" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "[null, 1]" } }
       }
     },
     "missing-reach": {
@@ -976,144 +922,129 @@
           }
         },
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
         },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-4": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-3": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
         },
-        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-6": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-4": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-7.value", "in1": "number-8.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value" }
         },
-        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-7": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-8": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
         "list-5": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-9.value", "in1": "number-10.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-9.value", "in1": "number-10.value" }
         },
-        "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-9": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-10": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-6": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-11.value", "in1": "number-12.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-11.value", "in1": "number-12.value" }
         },
-        "number-11": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-11": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-7": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-13.value", "in1": "number-14.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-13.value", "in1": "number-14.value" }
         },
-        "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-14": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-13": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-14": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-8": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-15.value", "in1": "number-16.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-15.value", "in1": "number-16.value" }
         },
-        "number-15": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-16": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+        "number-15": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-16": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
         "list-9": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-17.value", "in1": "number-18.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-17.value", "in1": "number-18.value" }
         },
-        "number-17": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-        "number-18": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-17": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+        "number-18": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-10": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-19.value", "in1": "number-20.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-19.value", "in1": "number-20.value" }
         },
-        "number-19": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-20": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-19": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-20": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-11": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-21.value", "in1": "number-22.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-21.value", "in1": "number-22.value" }
         },
-        "number-21": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-        "number-22": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-21": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+        "number-22": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "list-12": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number-23.value", "in1": "number-24.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number-23.value", "in1": "number-24.value" }
         },
-        "number-23": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-24": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-23": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-24": { "kind": "@gemma/basics#number", "values": { "value": -150 } },
         "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "null" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "null" } }
       }
     },
     "long": {
       "inputs": { "place": "list.value" },
-      "settings": {
+      "values": {
+        "shape": "Circle",
         "position": [-12345.678, 98765.4321, -1.234e-05],
         "reach": 123456.789,
-        "fadeWidth": 4567.8912,
-        "shape": "Circle"
+        "fadeWidth": 4567.8912
       },
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 100000 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 110000.5 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 100000 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 110000.5 } }
       }
     },
     "parts": {
       "inputs": { "place": "list.value" },
-      "settings": { "reach": 100, "fadeWidth": 400 },
+      "values": { "reach": 100, "fadeWidth": 400 },
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 100 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 100 } }
       }
     },
     "open": {
       "inputs": { "place": "list.value" },
-      "settings": { "rotation": -30, "tilt": 15, "position": [50, -25, 100] },
+      "values": { "rotation": -30, "tilt": 15, "position": [50, -25, 100] },
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": -100 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 100 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": -100 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 100 } }
       }
     },
     "close": {
       "inputs": { "place": "distribute.places" },
-      "settings": { "shape": "Circle", "reach": 60, "fadeWidth": 80 },
+      "values": { "shape": "Circle", "reach": 60, "fadeWidth": 80 },
       "nodes": {
         "distribute": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "count": 5, "rows": 3, "spacing": [20, 20] }
+          "values": { "count": 5, "rows": 3, "spacing": [20, 20] }
         }
       }
     }
@@ -1121,94 +1052,93 @@
   "smooth": {
     "color": {
       "inputs": { "value": "color.color" },
-      "settings": { "rise": 0.8, "fall": 0.8 },
+      "values": { "rise": 0.8, "fall": 0.8 },
       "after": 5.4,
       "nodes": {
         "color": {
           "kind": "@gemma/graphics#color",
           "inputs": { "hue": "math.result" },
-          "settings": { "saturation": 0.8, "brightness": 0.95 }
+          "values": { "saturation": 0.8, "brightness": 0.95 }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "math-2.result", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "math-2": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value" },
-          "settings": { "op": "Round" }
+          "values": { "op": "Round" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 200 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 200 } }
       }
     },
     "glass": {
       "inputs": { "value": "color.color" },
-      "settings": { "rise": 0.8, "fall": 0.8 },
+      "values": { "rise": 0.8, "fall": 0.8 },
       "after": 5.4,
       "nodes": {
         "color": {
           "kind": "@gemma/graphics#color",
           "inputs": { "hue": "math.result" },
-          "settings": { "saturation": 0.8, "brightness": 0.95, "alpha": true, "opacity": 0.6 }
+          "values": { "alpha": true, "saturation": 0.8, "brightness": 0.95, "opacity": 0.6 }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "math-2.result", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "math-2": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value" },
-          "settings": { "op": "Round" }
+          "values": { "op": "Round" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 200 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 200 } }
       }
     },
     "place": {
       "inputs": { "value": "list.value" },
-      "settings": { "rise": 0.8, "fall": 0.4 },
+      "values": { "rise": 0.8, "fall": 0.4 },
       "after": 5.4,
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "math.result", "in1": "number.value", "in2": "math-2.result" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "math.result", "in1": "number.value", "in2": "math-2.result" }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value" },
-          "settings": { "op": "Round" }
+          "values": { "op": "Round" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
         "math-2": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "a.value", "b": "math-3.result" },
-          "settings": { "op": "Subtract" }
+          "values": { "op": "Subtract" }
         },
-        "a": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
+        "a": { "kind": "@gemma/basics#number", "values": { "value": 0.8 } },
         "math-3": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator-2.value" },
-          "settings": { "op": "Round" }
+          "values": { "op": "Round" }
         },
-        "oscillator-2": { "kind": "oscillator", "settings": { "rate": 0.4 } }
+        "oscillator-2": { "kind": "oscillator", "values": { "rate": 0.4 } }
       }
     },
     "switched": {
       "inputs": { "value": "compare.result" },
-      "settings": { "rise": 0.2, "fall": 0.9 },
+      "values": { "rise": 0.2, "fall": 0.9 },
       "after": 5.2,
       "nodes": {
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "oscillator.value", "b": "b.value" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.5 } }
       }
     },
     "moving": {
@@ -1218,41 +1148,41 @@
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.8 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 40 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.8 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 40 } }
       }
     },
     "wired": {
       "inputs": { "value": "value.value", "fall": "fall.value" },
-      "settings": { "rise": 0 },
+      "values": { "rise": 0 },
       "after": 1,
       "nodes": {
-        "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
-        "fall": { "kind": "@gemma/basics#number", "settings": { "value": 12 } }
+        "value": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } },
+        "fall": { "kind": "@gemma/basics#number", "values": { "value": 12 } }
       }
     },
     "long": {
       "inputs": { "value": "value.value" },
-      "settings": { "rise": 0.000001, "fall": 123456.789 },
+      "values": { "rise": 0.000001, "fall": 123456.789 },
       "after": 1,
       "nodes": {
-        "value": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+        "value": { "kind": "@gemma/basics#number", "values": { "value": -1234567.891 } }
       }
     }
   },
   "envelope": {
     "rising": {
       "inputs": { "start": "start.on" },
-      "settings": { "attack": 0.6 },
+      "values": { "attack": 0.6 },
       "after": 0.4,
-      "nodes": { "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } } }
+      "nodes": { "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "held": {
       "inputs": { "start": "start.on" },
       "after": 1.5,
-      "nodes": { "start": { "kind": "@gemma/basics#toggle", "settings": { "on": true } } }
+      "nodes": { "start": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "falling": {
       "inputs": { "start": "compare.result" },
@@ -1261,10 +1191,10 @@
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
       }
     },
     "wired": {
@@ -1275,13 +1205,13 @@
         "release": "release.value"
       },
       "nodes": {
-        "start": { "kind": "@gemma/basics#toggle", "settings": { "on": false } },
-        "attack": { "kind": "@gemma/basics#number", "settings": { "value": 0.02 } },
-        "sustain": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
-        "release": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+        "start": { "kind": "@gemma/basics#toggle", "values": { "on": false } },
+        "attack": { "kind": "@gemma/basics#number", "values": { "value": 0.02 } },
+        "sustain": { "kind": "@gemma/basics#number", "values": { "value": 0.3 } },
+        "release": { "kind": "@gemma/basics#number", "values": { "value": 4 } }
       }
     },
-    "flat": { "settings": { "attack": 0, "decay": 0, "sustain": 1, "release": 0 } }
+    "flat": { "values": { "attack": 0, "decay": 0, "sustain": 1, "release": 0 } }
   },
   "spring": {
     "color": {
@@ -1291,20 +1221,20 @@
         "color": {
           "kind": "@gemma/graphics#color",
           "inputs": { "hue": "math.result" },
-          "settings": { "saturation": 0.8, "brightness": 0.95 }
+          "values": { "saturation": 0.8, "brightness": 0.95 }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "math-2.result", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "math-2": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value" },
-          "settings": { "op": "Round" }
+          "values": { "op": "Round" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 200 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 200 } }
       }
     },
     "switched": {
@@ -1315,52 +1245,52 @@
           "kind": "@gemma/math#compare",
           "inputs": { "a": "oscillator.value", "b": "b.value" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.4 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.4 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.5 } }
       }
     },
     "moving": {
       "inputs": { "value": "math.result" },
-      "settings": { "settle": 1.5, "bounce": 0.7 },
+      "values": { "settle": 1.5, "bounce": 0.7 },
       "after": 4.3,
       "nodes": {
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "oscillator.value", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.8 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 40 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.8 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 40 } }
       }
     },
     "still": {
       "inputs": { "value": "value.value", "settle": "duration.value" },
-      "settings": { "bounce": 0 },
+      "values": { "bounce": 0 },
       "after": 1,
       "nodes": {
-        "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 12 } }
+        "value": { "kind": "@gemma/basics#number", "values": { "value": 0.35 } },
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 12 } }
       }
     },
     "endless": {
       "inputs": { "value": "compare.result" },
-      "settings": { "bounce": 1, "settle": 0.9 },
+      "values": { "bounce": 1, "settle": 0.9 },
       "after": 5.4,
       "nodes": {
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "oscillator.value", "b": "b.value" }
         },
-        "oscillator": { "kind": "oscillator", "settings": { "rate": 0.2 } },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+        "oscillator": { "kind": "oscillator", "values": { "rate": 0.2 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 0.5 } }
       }
     },
     "long": {
       "inputs": { "value": "value.value" },
-      "settings": { "settle": 123456.789 },
+      "values": { "settle": 123456.789 },
       "after": 1,
       "nodes": {
-        "value": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+        "value": { "kind": "@gemma/basics#number", "values": { "value": -1234567.891 } }
       }
     }
   },
@@ -1369,30 +1299,30 @@
     "running": {
       "inputs": { "rate": "rate.value" },
       "after": 3.4,
-      "nodes": { "rate": { "kind": "@gemma/basics#number", "settings": { "value": 12.5 } } }
+      "nodes": { "rate": { "kind": "@gemma/basics#number", "values": { "value": 12.5 } } }
     },
     "back": {
       "inputs": { "rate": "rate.value" },
       "after": 2.75,
-      "nodes": { "rate": { "kind": "@gemma/basics#number", "settings": { "value": -0.6 } } }
+      "nodes": { "rate": { "kind": "@gemma/basics#number", "values": { "value": -0.6 } } }
     },
     "still": {
       "inputs": { "rate": "rate.value" },
       "after": 1,
-      "nodes": { "rate": { "kind": "@gemma/basics#number", "settings": { "value": 0 } } }
+      "nodes": { "rate": { "kind": "@gemma/basics#number", "values": { "value": 0 } } }
     },
     "reset": {
       "inputs": { "rate": "rate.value", "reset": "reset.on" },
       "after": 2,
       "nodes": {
-        "rate": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
-        "reset": { "kind": "@gemma/basics#toggle", "settings": { "on": true } }
+        "rate": { "kind": "@gemma/basics#number", "values": { "value": 90 } },
+        "reset": { "kind": "@gemma/basics#toggle", "values": { "on": true } }
       }
     },
     "long": {
       "inputs": { "rate": "rate.value" },
       "after": 60,
-      "nodes": { "rate": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } } }
+      "nodes": { "rate": { "kind": "@gemma/basics#number", "values": { "value": -1234567.891 } } }
     }
   },
   "noise": {
@@ -1403,19 +1333,19 @@
     },
     "rough": {
       "inputs": { "place": "clock.elapsed" },
-      "settings": { "detail": 0.6, "seed": 3 },
+      "values": { "detail": 0.6, "seed": 3 },
       "after": 6.3,
       "nodes": { "clock": { "kind": "clock" } }
     },
     "wide": {
       "inputs": { "place": "clock.elapsed" },
-      "settings": { "size": 4 },
+      "values": { "size": 4 },
       "after": 6.3,
       "nodes": { "clock": { "kind": "clock" } }
     },
     "tight": {
       "inputs": { "place": "clock.elapsed" },
-      "settings": { "size": 0.2, "detail": 0.5 },
+      "values": { "size": 0.2, "detail": 0.5 },
       "after": 6.3,
       "nodes": { "clock": { "kind": "clock" } }
     },
@@ -1423,17 +1353,16 @@
       "inputs": { "place": "list.value", "detail": "detail.value", "seed": "seed.value" },
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 250 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
-        "detail": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
-        "seed": { "kind": "@gemma/basics#number", "settings": { "value": 12 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 250 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
+        "detail": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
+        "seed": { "kind": "@gemma/basics#number", "values": { "value": 12 } }
       }
     },
-    "long": { "settings": { "place": -1234567.891, "seed": -123456789, "detail": 1 } },
+    "long": { "values": { "place": -1234567.891, "seed": -123456789, "detail": 1 } },
     "missing": {
       "inputs": { "place": "math.result" },
       "nodes": { "math": { "kind": "@gemma/math#math" } }
@@ -1443,7 +1372,7 @@
       "after": 6.3,
       "nodes": {
         "clock": { "kind": "clock" },
-        "size": { "kind": "@gemma/basics#number", "settings": { "value": 3 } }
+        "size": { "kind": "@gemma/basics#number", "values": { "value": 3 } }
       }
     }
   },
@@ -1455,113 +1384,112 @@
         "trig": {
           "kind": "@gemma/math#trig",
           "inputs": { "angle": "math.result" },
-          "settings": { "op": "Sin" }
+          "values": { "op": "Sin" }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 230 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 230 } }
       }
     },
     "point": {
       "inputs": { "value": "list.value" },
-      "settings": { "back": 1.5, "count": 16 },
+      "values": { "back": 1.5, "count": 16 },
       "after": 3,
       "nodes": {
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "trig.result", "in1": "trig-2.result" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "trig.result", "in1": "trig-2.result" }
         },
         "trig": {
           "kind": "@gemma/math#trig",
           "inputs": { "angle": "math.result" },
-          "settings": { "op": "Cos" }
+          "values": { "op": "Cos" }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 170 } },
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 170 } },
         "trig-2": {
           "kind": "@gemma/math#trig",
           "inputs": { "angle": "math-2.result" },
-          "settings": { "op": "Sin" }
+          "values": { "op": "Sin" }
         },
         "math-2": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "clock-2.elapsed", "b": "b-2.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "clock-2": { "kind": "clock" },
-        "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 255 } }
+        "b-2": { "kind": "@gemma/basics#number", "values": { "value": 255 } }
       }
     },
     "still": {
       "inputs": { "value": "value.value" },
       "after": 2,
-      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 4 } } }
+      "nodes": { "value": { "kind": "@gemma/basics#number", "values": { "value": 4 } } }
     },
     "started": {
       "inputs": { "value": "clock.elapsed", "back": "duration.value" },
       "after": 0.6,
       "nodes": {
         "clock": { "kind": "clock" },
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 2 } }
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 2 } }
       }
     },
     "switched": {
       "inputs": { "value": "compare.result" },
-      "settings": { "back": 2, "count": 24 },
+      "values": { "back": 2, "count": 24 },
       "after": 3,
       "nodes": {
         "compare": {
           "kind": "@gemma/math#compare",
           "inputs": { "a": "trig.result", "b": "b-2.value" },
-          "settings": { "op": "<" }
+          "values": { "op": "<" }
         },
         "trig": {
           "kind": "@gemma/math#trig",
           "inputs": { "angle": "math.result" },
-          "settings": { "op": "Sin" }
+          "values": { "op": "Sin" }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 230 } },
-        "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 230 } },
+        "b-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } }
       }
     },
     "text": {
       "inputs": { "value": "value.text" },
       "after": 2,
-      "nodes": { "value": { "kind": "@gemma/basics#text", "settings": { "text": "hello" } } }
+      "nodes": { "value": { "kind": "@gemma/basics#text", "values": { "text": "hello" } } }
     },
     "long": {
       "inputs": { "value": "trig.result" },
-      "settings": { "back": 60, "count": 1000 },
+      "values": { "back": 60, "count": 1000 },
       "after": 9,
       "nodes": {
         "trig": {
           "kind": "@gemma/math#trig",
           "inputs": { "angle": "math.result" },
-          "settings": { "op": "Sin" }
+          "values": { "op": "Sin" }
         },
         "math": {
           "kind": "@gemma/math#math",
           "inputs": { "a": "clock.elapsed", "b": "b.value" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "clock": { "kind": "clock" },
-        "b": { "kind": "@gemma/basics#number", "settings": { "value": 230 } }
+        "b": { "kind": "@gemma/basics#number", "values": { "value": 230 } }
       }
     }
   },
@@ -1570,30 +1498,30 @@
       "inputs": { "value": "oscillator.value" },
       "nodes": { "oscillator": { "kind": "oscillator" } }
     },
-    "take": { "settings": { "file": "tests/images/hand.json" }, "after": 1.2 },
+    "take": { "values": { "file": "tests/images/hand.json" }, "after": 1.2 },
     "trimmed": {
       "inputs": { "time": "time.value" },
-      "settings": {
+      "values": {
         "file": "tests/images/hand.json",
         "loop": false,
         "trim": { "start": 0.6, "end": 2.5, "of": 66 }
       },
       "after": 1.2,
-      "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.9 } } }
+      "nodes": { "time": { "kind": "@gemma/basics#number", "values": { "value": 0.9 } } }
     },
     "wired": {
       "inputs": { "record": "record.on", "time": "time.value", "file": "file.text" },
       "nodes": {
-        "record": { "kind": "@gemma/basics#toggle", "settings": { "on": false } },
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 1.5 } },
-        "file": { "kind": "@gemma/basics#text", "settings": { "text": "tests/images/hand.json" } }
+        "record": { "kind": "@gemma/basics#toggle", "values": { "on": false } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 1.5 } },
+        "file": { "kind": "@gemma/basics#text", "values": { "text": "tests/images/hand.json" } }
       }
     },
     "led": {
       "inputs": { "progress": "progress.value" },
-      "settings": { "file": "tests/images/hand.json" },
+      "values": { "file": "tests/images/hand.json" },
       "after": 1.2,
-      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 1 } } }
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 1 } } }
     }
   }
 }

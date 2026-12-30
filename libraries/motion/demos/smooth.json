@@ -5,16 +5,15 @@
     "lines": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "after": "history-2.history", "before": "history.history" },
-      "settings": {
+      "values": {
         "source": "name Lines;\ninput before: array<f32>;\ninput after: array<f32>;\n\nconst last = 880.0;\nfn spot(i: i32, value: f32, count: i32) -> vec2f { return vec2f(last * f32(i) / f32(count - 1), 590 - 480 * value); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(ink, navy, 200 - p.y);\n  let here = i32(round(p.x / last * f32(beforeCount - 1)));\n  var one = 1e6;\n  var two = 1e6;\n  for (var i = max(here - 4, 1); i <= min(here + 4, beforeCount - 1); i++) {\n    one = min(one, pill(p, spot(i - 1, before[i - 1], beforeCount), spot(i, before[i], beforeCount), 7));\n    two = min(two, pill(p, spot(i - 1, after[i - 1], afterCount), spot(i, after[i], afterCount), 11));\n  }\n  let end = beforeCount - 1;\n  c = over(c, pale, min(one, length(p - spot(end, before[end], beforeCount)) - 34));\n  c = over(c, coral, min(two, length(p - spot(end, after[end], afterCount)) - 48));\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "history": {
       "kind": "history",
       "inputs": { "value": "steps.item" },
-      "settings": { "back": 3, "count": 121 }
+      "values": { "back": 3, "count": 121 }
     },
     "steps": {
       "kind": "@gemma/basics#item",
@@ -29,37 +28,37 @@
         "in3": "number-4.value"
       }
     },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.15 } },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
-    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
-    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number": { "kind": "@gemma/basics#number", "values": { "value": 0.15 } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 0.8 } },
+    "number-3": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
+    "number-4": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-2.result", "b": "b-2.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result" },
-      "settings": { "op": "Floor" }
+      "values": { "op": "Floor" }
     },
     "math-3": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
     "clock": { "kind": "clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 0.75 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 4 } },
     "history-2": {
       "kind": "history",
       "inputs": { "value": "smooth.result" },
-      "settings": { "back": 3, "count": 121 }
+      "values": { "back": 3, "count": 121 }
     },
     "smooth": {
       "kind": "smooth",
       "inputs": { "value": "steps.item" },
-      "settings": { "rise": 0.5, "fall": 0.5 }
+      "values": { "rise": 0.5, "fall": 0.5 }
     }
   }
 }

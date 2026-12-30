@@ -1,9 +1,9 @@
-import { array, boolean, struct, vector, type Numbers, type ValueOf, type Vector, type Vector2, type Vector4 } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import type { Kind, Numbers, ValueOf, Vector, Vector2, Vector4 } from "@gemma/core";
+import { array, boolean, clamp, struct, vector } from "@gemma/core/internal.ts";
 
-const shape = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path"), type: typeof shape = { ...shape, type: "path" };
-export const path = () => type;
-export type Path = ValueOf<typeof type>;
+const shape = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path");
+export interface Path extends ValueOf<typeof shape> {}
+export const pathShape: Kind<Path, false> = { ...shape, type: "path" };
 export type Contour = Path["contours"][number];
 export type Knot = Contour["knots"][number];
 export type Matrix = Vector<6>;

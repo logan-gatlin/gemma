@@ -40,8 +40,8 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [] }) {
-  const desk = new Desk(call, { source, nodes, cables, files, groups });
+async function draw({ source, nodes, cables = [], files, signatures, time = 0, positions, groups = [] }) {
+  const desk = new Desk(call, { source, nodes, cables, files, signatures, groups });
   try {
     if (!await desk.open()) return { faults: desk.faults };
     return await render(desk, nodes, cables, groups, positions, time);
@@ -49,7 +49,7 @@ async function draw({ source, nodes, cables = [], files, time = 0, positions, gr
 }
 
 async function render(desk, nodes, cables, groups, positions, time) {
-  const end = performance.now() + PATIENCE, making = () => desk.late || desk.went.pending;
+  const end = performance.now() + PATIENCE, making = () => desk.late || desk.went.pending || Object.values(desk.displays).some(display => display.busy);
   const play = async limit => {
     await desk.play(limit);
     while (making() && performance.now() < end) {
@@ -81,12 +81,12 @@ async function render(desk, nodes, cables, groups, positions, time) {
   const terminals = (group, window) => calls.terminals(desk.interfaces[group.id], group.name, window);
   const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, cables, sizes, groups, terminals) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, cables, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
   const narrow = several ? nested(stacked, ids, cables, sizes, groups, terminals) : { places, size, first: size?.[0] }, [{ wires, cables: drawn }, { cables: close }] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts })), cards = {};
-  const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, layouts, wires)) }));
+  const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, layouts, wires, cap)) }));
   for (const id of ids) {
-    const { kind, config, given } = desk.node(id), display = desk.displays[id], layout = desk.layouts[id], error = faultOf(id);
+    const node = desk.node(id), { kind, args, config, given } = node, display = desk.displays[id], layout = desk.layouts[id], error = faultOf(id);
     const plugged = { ...Object.fromEntries(Object.keys(given).map(port => [">" + port, [0]])), ...wires[id] };
     const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
-    cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config } } })) };
+    cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, plugs: node, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config, ...args } } })) };
   }
   const told = { cards, frames, layouts, pictures, size, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, interfaces: desk.interfaces };
   return told;

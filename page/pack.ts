@@ -45,9 +45,6 @@ const project = new Set(files.filter(file => !shipped(file)));
 const foreign = new Set([...project].map(file => dirname(file)));
 let scanning = project.size > 0;
 const trimmable = (path: string) => !scanning && shipped(path) && !project.has(path);
-const portsOf = new Map(files.map(path => [path, new Set<string>()]));
-for (const { kinds, live: [, entries] } of allScenes) for (const { kind, interface: spec } of entries)
-  for (const port of Object.keys(spec.outputs)) portsOf.get(files[kinds[kind]])!.add(port);
 const toolkit = new Set<string>(), emitted = new Set<string>();
 const folders: (readonly [name: string, folder: string])[] = [["/gemma/", libraries], ...Array.from(foreign, (folder, i) => [`/project/${i}/`, folder] as const)];
 const placed = (file: string) => folders.flatMap(([name, folder]) => {
@@ -104,13 +101,13 @@ const readied = (core?: boolean, flat?: boolean): Bun.BunPlugin => ({
       if (trimmable(path)) {
         if (flat && path === source("mesh-worker"))
           text = new Bun.Transpiler({ loader, target: "browser", exports: { eliminate: ["drawMeshes"] } }).transformSync(text) + "\nexport const drawMeshes = undefined;";
-        if (/\bnode\s*\(/.test(text)) {
+        if (/\bexport\s+default\s+class\b/.test(text)) {
           const js = new Bun.Transpiler({ loader, target: "browser" }).transformSync(text);
-          text = lean(js, parse, portsOf.get(path));
+          text = lean(js, parse);
         }
       }
       if (!shipped(path) && !core && /\bgp\b|@gemma\/ui|gemma\.ui/.test(text)) toolkit.add(path);
-      if (text.includes("meta") || text.includes("__dirname") || text.includes("__filename")) {
+      if (/\bimport\s*\.\s*meta\b|\b__(?:dirname|filename)\b/.test(text)) {
         const file = placed(path), name = quoted(file), dir = quoted(dirname(file)), url = quoted(moduleUrl(file));
         const define = { "import.meta.url": url, "import.meta.path": name, "import.meta.filename": name, "import.meta.dir": dir, "import.meta.dirname": dir, __filename: name, __dirname: dir };
         text = new Bun.Transpiler({ loader, target: "browser", define }).transformSync(text);
@@ -319,8 +316,8 @@ function slot(config: Table<unknown>, key: string, at: string, change?: (text: s
 function leanest({ title: ___, sourceGroups: ____, interface: { labels: { inputs: labels }, words: _, refused: __, wgsl, config, locals, ...spec }, ...step }: Step, root: string): Step {
   for (const { key, at, role } of spec.files ?? []) slot(config, key, at, text => masked(text, root, role === "folder"));
   for (const [key, at] of wgsl ?? []) slot(config, key, at, shader);
-  const own = locals && Object.fromEntries(Object.keys(locals).map(key => [key, config[key]]));
-  return { ...step, interface: { ...spec, config, locals: own, labels: { inputs: labels } } };
+  const saved = (fields?: Table<unknown>) => fields && Object.fromEntries(Object.keys(fields).map(key => [key, Object.hasOwn(config, key) ? config[key] : fields[key]]));
+  return { ...step, interface: { ...spec, config, args: saved(spec.args), values: saved(spec.values), locals: saved(locals), labels: { inputs: labels } } };
 }
 const nameless = ({ interface: { files: _, speakers: __, labels, ...spec }, ...step }: Step): Step => ({ ...step, interface: { ...spec, labels: { inputs: Object.fromEntries(Object.keys(labels.inputs).map(port => [port, port])) } } });
 const tight = (text: string) => text.replace(/\\n|\s/g, "");
@@ -365,9 +362,11 @@ for (const { kept: chosen, ...task } of allScenes) {
   }
   const skipped = all.filter(({ id, kind, interface: spec }) => !roots.has(id) && foreign.has(dirname(files[kinds[kind]])) && !Object.keys(spec.outputs).length);
   const unavailable = [...devices].filter(([id, kinds]) => roots.has(id) || kinds.has("server:")).map(([id, kinds]) => [id, refusal(kinds)] as const);
-  faults[task.name] = [...unavailable, ...told(trialFaults).filter(([id]) => !roots.has(id)), ...skipped.map(({ id }) => [id, "The page leaves this node out. It has no outputs and sent no sound in the trial run. Use a Speaker to include sound."] as const)];
   const used = all.filter(({ id }) => roots.has(id));
-  scenes.push({ ...task, cache, kinds: Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]])), live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });
+  faults[task.name] = [...unavailable, ...told(trialFaults).filter(([id]) => !roots.has(id)), ...skipped.map(({ id }) => [id, "The page leaves this node out. It has no outputs and sent no sound in the trial run. Use a Speaker to include sound."] as const)];
+  const included = Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]]));
+  const signatures = Object.fromEntries(Object.entries(task.signatures).filter(([kind]) => Object.hasOwn(included, kind)));
+  scenes.push({ ...task, cache, kinds: included, signatures, live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });
 }
 
 async function planned({ name, root, recorded, still, cache, ...scene }: typeof scenes[number], rehearse: typeof follow): Promise<Plan> {
@@ -397,14 +396,14 @@ async function planned({ name, root, recorded, still, cache, ...scene }: typeof 
   const computed = steps.flatMap(({ id, interface: { config, files } }) => {
     const paths = reads.get(id);
     if (!paths) return [];
-    const settings = new Set(files?.map(({ key, at }) => fileName(slot(config, key, at) ?? "")));
+    const chosen = new Set(files?.map(({ key, at }) => fileName(slot(config, key, at) ?? "")));
     const names = [...paths].filter(path => {
       const file = address(path);
-      return (Object.hasOwn(assets, file) || Object.hasOwn(tracks, file)) && !settings.has(path);
+      return (Object.hasOwn(assets, file) || Object.hasOwn(tracks, file)) && !chosen.has(path);
     });
     if (!names.length) return [];
     const seen = list.format(names.map(path => `“${shownIn(path)}”`));
-    return [[id, `The trial run read ${seen}, so choose any other files in this node’s file settings to include them in the export.`] as const];
+    return [[id, `The trial run read ${seen}, so choose any other files in this node’s file arguments to include them in the export.`] as const];
   });
   const use = (path = "") => { for (let at = path; at && !used.has(at); at = dirname(at)) used.add(at); };
   for (const path of [...Object.keys(assets), ...Object.keys(tracks)]) use(real(path));

@@ -1,4 +1,5 @@
-import { points, vector, type Bounds, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import type { Bounds, Transform, Vector2, Vector3 } from "@gemma/core";
+import { points, vector } from "@gemma/core/internal.ts";
 import { columnIn, fading, floats, looseness, middlesOf, snugOf, toldOf, type Held } from "./dots.ts";
 import { joinedOnCard, row, spotsOnCard } from "./on-card.ts";
 import { product, rowOf, rowsOf, spanOf } from "./recipe.ts";

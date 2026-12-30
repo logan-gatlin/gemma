@@ -197,6 +197,7 @@ impl CardLayout {
             other.bounds.size.height.into(),
         ) && alike(&self.strips, &other.strips)
             && self.names == other.names
+            && self.ports.dimmed == other.ports.dimmed
             && self.sockets().all(|(input, _, name)| {
                 match (self.socket(input, name), other.socket(input, name)) {
                     (Some(a), Some(b)) => near(a, b),
@@ -221,6 +222,12 @@ impl CardLayout {
             }
         }
         for (input, index, name) in to.sockets() {
+            let before = self.ports.dim(input, name);
+            let after = to.ports.dim(input, name);
+            if before != after {
+                shown.ports.dimmed[usize::from(!input)]
+                    .insert(name.clone(), before + (after - before) * t);
+            }
             let port = (input, name.clone());
             let drift = drift(&shown.strips, &to.strips, &port);
             if input {

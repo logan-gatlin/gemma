@@ -1,14 +1,23 @@
-import { string, choice, gp, dense, any, array, boolean, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
+import { all, gp, type Kind, type Several, type Range, type Step } from "@gemma/core";
 import { canvas, plate, words, type Pen } from "@gemma/ui";
-import { column, clamp, diagram, equalValues, forward, recordPage, scrollPicture, type RecordFields, type RecordSample } from "@gemma/core/internal.ts";
-import { gather, given, isColor, isRecord, pickType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
+import { column, clamp, diagram, equalValues, forward, isColor, isRecord, recordPage, scrollPicture, typeOf, type RecordFields } from "@gemma/core/internal.ts";
+import { gather, given, look, measure, pickFrom, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
+
+type Row<T> = {
+  /** The record, or list of records, to take values from. */
+  data: T | null;
+};
+
+type Result = {
+  /** The value under this name. */
+  value: Several<unknown>;
+};
 
 const width = 296, bar = 32, pitch = 27, rows = 7, strip = 51, lane = 24;
 const example = { city: "Oslo", hour: 12, rain: 0.2, wind: 4 };
 const selection: readonly Picked[] = [{ port: "rain", path: ["rain"], type: "number", lists: 0 }];
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
 
-const pathType = array(union(string(), number({ min: 0, step: 1 }), choice(true)));
 const nameOf = (path: Path) => path.findLast(step => step !== true);
 const holder = (path: Path) => path.slice(0, path.findLastIndex(step => step !== true)).findLast(step => typeof step === "string");
 
@@ -16,7 +25,7 @@ function portFor(path: Path, taken: readonly string[]) {
   const clean = (step: string | number) => String(step).replaceAll(".", " ").trim().slice(0, 60).toWellFormed();
   const name = clean(nameOf(path) ?? "value") || "value", above = holder(path);
   const plain = typeof nameOf(path) === "number" && above ? clean(above) + " " + name : name;
-  const safe = (key: string) => key === "error" || key.startsWith(">") ? "value " + key : key;
+  const safe = (key: string) => key.startsWith(">") ? "value " + key : key;
   const base = safe(plain), qualified = above && safe(clean(above) + " " + name);
   if (!taken.includes(base)) return base;
   if (qualified && !taken.includes(qualified)) return qualified;
@@ -78,10 +87,7 @@ function windowOf({ length, fields }: Page, picks: readonly Picked[], place: Pat
   return { start, count, fields: fields.filter(([name]) => show.has(name)) };
 }
 
-function sampled(page: Page, sample: RecordSample | null, picks: readonly Picked[], place: Path, tree: boolean, top: number, left: number) {
-  const range = windowOf(page, picks, place, tree, top, left);
-  return sample && sample.start === range.start && equalValues(sample.fields, range.fields) ? sample.rows.slice(0, range.count) : [];
-}
+const pages = new WeakMap<Pick<unknown>, NonNullable<ReturnType<typeof recordPage>>>();
 
 function fromPage(page: NonNullable<ReturnType<typeof recordPage>>, pick: Picked) {
   const { path, type, lists } = pick, [row, name, ...rest] = path;
@@ -128,44 +134,50 @@ function cell(p: Pen, value: unknown, color: boolean, x: number, y: number, room
   p.show(text, x, y, room, pitch, { size: 12, color: value == null ? "faint" : "cable" });
 }
 
-export default node({
-  name: "Pick",
-  settings: {
-    picks: setting(array(struct({ port: string(), path: pathType, type: pickType, lists: number({ min: 0, max: 15, step: 1 }) })), []),
-    place: setting(pathType, []),
-    tree: setting(boolean(), false),
-    left: setting(number({ min: 0, step: 1 }), 0),
-    top: setting(number({ min: 0 }), 0),
-  },
-  inputs: { data: input(union(any(), struct({}), array(struct({}))), null, "The record, or list of records, to take values from.") },
-  outputs({ picks }) {
-    if (picks.some(({ port, lists, path }) => !port || port.includes(".") || !Number.isInteger(lists) || path.some(step => typeof step === "number" && !Number.isInteger(step))) ||
-      new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
-    return Object.fromEntries(picks.map(pick => {
-      const name = nameOf(pick.path), label = typeof name === "string" && pick.port === "value " + name ? name : pick.port;
-      return [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label })];
-    }));
-  },
-  execute(givenValues) {
-    const { picks: chosen, top, left, tree, place } = givenValues, picks = dense(chosen), page = recordPage("data");
-    const output = Object.fromEntries(picks.map(chosen => {
-      const pick = given(typeOf("data"), chosen), { port, path: [every, name, ...rest], type, lists } = pick;
-      if (page) return [port, fromPage(page, pick)];
-      const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
-      return [port, whole ?? pickFrom(givenValues.data, pick)];
-    }));
-    if (!page) return { ...output, ".rows": () => null };
-    diagram({ fields: page.fields, length: page.length });
-    return { ...output, ".rows": () => {
-      const { start, count, fields } = windowOf(page, picks, dense(place), tree, top, left);
-      return page.read(start, count, fields);
-    } };
-  },
-  display(givenValues, last) {
-    const { picks: chosen, place: path, tree, left, top: wanted } = givenValues;
-    const shape = typeOf<Kind>("data"), sample = !shape && !chosen.length, page = diagram<Page>();
-    const picks = sample ? selection : dense(chosen), place = sample ? [] : dense(path);
-    const data: unknown = sample ? example : page ? sampled(page, last[".rows"] as RecordSample | null, picks, place, tree, wanted, left) : givenValues.data;
+export default class Pick<T> {
+  static meta = {
+    name: "Pick",
+    description: "Take values out of a record or a list of records",
+    tags: ["column", "select", "field", "property", "key", "record", "json", "csv", "data", "extract", "get", "path", "attribute", "table", "rows", "inspect"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 3.6h7M2 9h4.4M2 14.4h7"/><path d="M9.6 9h6.4m-2.6-2.6L16 9l-2.6 2.6" /><circle cx="8" cy="9" r="1" fill="currentColor"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+  picks: readonly Picked[] = [];
+  place: Path = Object.freeze([]);
+  tree = false;
+  left: Range<0> & Step<1> = 0;
+  top: Range<0> = 0;
+
+  execute(rows: readonly Row<T>[]): Result[] {
+    const { picks: chosen } = this;
+    if (chosen.some(({ port, lists, path }) => !port || port.includes(".") || !Number.isInteger(lists) || path.some(step => typeof step === "number" && !Number.isInteger(step))) ||
+      new Set(chosen.map(({ port }) => port)).size < chosen.length) throw "Every value that is picked needs a path, a type and a name of its own";
+    const page = rows.length === 1 && recordPage("data");
+    if (page) {
+      pages.set(this, page);
+      diagram({ fields: page.fields, length: page.length });
+    } else pages.delete(this);
+    const shape = typeOf<Kind>("data"), picks = chosen.map(pick => given(shape, pick));
+    return rows.map(row => ({ value: picks.map(pick => {
+      const { path: [every, name, ...rest], type, lists } = pick;
+      if (page) return fromPage(page, pick);
+      const whole = rows.length === 1 && every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
+      return whole ?? pickFrom(row.data, pick);
+    }) }));
+  }
+
+  display(row: Row<T>) {
+    const view = all<Pick<T>>(), output = view.outputs[view.index]?.value;
+    const { picks: chosen, tree, left, top: wanted } = this;
+    const shape = typeOf<Kind>("data"), sample = !shape && !chosen.length, page = pages.get(this);
+    const picks = sample ? selection : chosen, place = sample ? [] : this.place;
+    let data: unknown = sample ? example : row.data;
+    if (page) {
+      const { start, count, fields } = windowOf(page, picks, place, tree, wanted, left);
+      data = page.read(start, count, fields)?.rows.slice(0, count) ?? [];
+    }
     const seen = look(data, place), whole = gather(data, seen.place, 1)[0], deep = seen.place.length > 0;
     let names = page && !deep ? page.fields.map(([name]) => name) : seen.steps;
     const branch: Path = page && !deep ? [true] : seen.path;
@@ -181,10 +193,14 @@ export default node({
     const height = bed + strip * picks.length;
     const remove = (port: string) => picks.filter(pick => pick.port !== port);
     const picked = (path: Path) => picks.find(pick => equalValues(pick.path, path));
-    const toggle = (path: Path, tint = tintAt(shape, path, data)) => ({ picks: () => {
+    const visit = (path: Path) => () => {
+      this.place = path;
+      this.top = this.left = 0;
+    };
+    const toggle = (path: Path, tint = tintAt(shape, path, data)) => () => {
       const old = picked(path);
-      return old ? remove(old.port) : [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }];
-    } });
+      return { picks: old ? remove(old.port) : [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }] };
+    };
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, bar, "glass");
       p.rect(0, bar + 3, width, glass, "glass");
@@ -195,11 +211,11 @@ export default node({
         else p.show(!!picked([]), 7, 9, 20, 14, { color: "hand" });
         p.show(route(p, seen.place, 13, room), 32, 0, room, bar, { size: 13, align: "start", color: "quiet" });
         p.show(size, 36 + room, 0, end - room - 48, bar, { size: 13, align: "end", color: "cable" });
-        if (!sample) p.rect(0, 0, end, bar, { onPress: deep ? { place: look(data, seen.place.slice(0, -1)).place, top: 0, left: 0 } : toggle([]) });
+        if (!sample) p.rect(0, 0, end, bar, { onPress: deep ? visit(look(data, seen.place.slice(0, -1)).place) : toggle([]) });
         if (grid?.most) for (const dir of [-1, 1]) {
           const x = end + (dir < 0 ? 0 : 27), next = clamp(grid.left + dir * across, 0, grid.most);
           p.path(`M${x + 13 - dir * 2} 11l${dir * 5} 5 ${-dir * 5} 5`, { stroke: next === grid.left ? "faint" : "hand", width: 2 });
-          if (next !== grid.left) p.rect(x, 0, 27, bar, { onPress: { left: next } });
+          if (next !== grid.left) p.rect(x, 0, 27, bar, { onPress: () => { this.left = next; } });
         }
         if (table) {
           const x = width - 34;
@@ -210,7 +226,7 @@ export default node({
               p.rect(x + 13, y, 13, 3, "hand");
             } else for (let j = 0; j < 3; j++) p.rect(x + 7 + j * 7, y, 5, 3, "hand");
           }
-          p.rect(x, 0, 34, bar, { onPress: { tree: !tree, top: 0, left: 0 } });
+          p.rect(x, 0, 34, bar, { onPress: () => { this.tree = !tree; this.top = this.left = 0; } });
         }
       }
       if (!count) p.show(null, 0, bar + 3, width, glass);
@@ -244,20 +260,20 @@ export default node({
         if (sample) continue;
         const split = nested ? 30 : inner ? right - 24 : right;
         p.rect(3, y, split - 3, pitch, { onPress: toggle(path, tint) });
-        if (inner) p.rect(split, y, right - split, pitch, { onPress: { place: path, top: 0 } });
+        if (inner) p.rect(split, y, right - split, pitch, { onPress: visit(path) });
       }
       if (most) {
         const x = width - 28, start = bar + 30, track = glass - 54, span = Math.max(18, track * capacity / count);
         p.rect(x + 8, start, 9, track, "hole");
         p.rect(x + 9, start + top / most * (track - span), 7, span, { radius: 3, fill: "steel" });
-        p.rect(x, start, 24, track, { cursor: "ns-resize", onDrag: { top: ({ dy }) => clamp(Math.round(top + dy * most / (track - span)), 0, most) } });
-        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", x, dir < 0 ? start - 24 : start + track, 24, 24, { color: "quiet", size: 18, onPress: { top: clamp(top + dir, 0, most) } });
+        p.rect(x, start, 24, track, { cursor: "ns-resize", onDrag: ({ dy }) => { this.top = clamp(Math.round(top + dy * most / (track - span)), 0, most); } });
+        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", x, dir < 0 ? start - 24 : start + track, 24, 24, { color: "quiet", size: 18, onPress: () => { this.top = clamp(top + dir, 0, most); } });
       }
       picks.forEach((pick, i) => {
-        const { port, path } = pick, y = bed + i * strip + 5, value = sample || page ? pickFrom(data, pick) : last[port], tint = tintAt(shape, path, data);
+        const { port, path } = pick, y = bed + i * strip + 5, value = sample || page ? pickFrom(data, pick) : output?.[i], tint = tintAt(shape, path, data);
         const wrong = data == null ? null : trouble(data, given(shape, pick));
         p.rect(0, y, width, strip - 5, "glass");
-        if (!sample) p.show("×", 3, y, 27, strip - 5, { size: 18, color: "quiet", onPress: { picks: () => remove(port) } });
+        if (!sample) p.show("×", 3, y, 27, strip - 5, { size: 18, color: "quiet", onPress: () => ({ picks: remove(port) }) });
         p.show(route(p, path, 12, width - 44), 32, y + 4, width - 44, 16, { size: 12, color: "quiet", align: "start" });
         if (!wrong && value && tint && !tint.lists) swatches(p, gather(data, path, 9), 32, y + 30, width - 44, true);
         else p.show(wrong ?? (typeof value === "number" ? value : plain(values(value))), 32, y + 20, width - 44, 20, {
@@ -266,19 +282,15 @@ export default node({
       });
       if (sample) p.rect(0, 0, width, height, { fill: "#13232580", radius: 4 });
     }).ports({ input: "data", at: (bar + 3 + glass / 2) / height });
-    if (!sample) picks.forEach(({ port }, i) => panel.ports({ output: port, at: (bed + i * strip + 28) / height }));
+    if (!sample) picks.forEach(({ port, path }, i) => {
+      const name = nameOf(path), label = typeof name === "string" && port === "value " + name ? name : port;
+      panel.ports({ output: "value" + i, label, at: (bed + i * strip + 28) / height });
+    });
     if (most) {
       const list = gp.div().absolute().left(0).top(bar + 3).size(width, glass);
-      scrollPicture(list, { top: ({ dy }) => clamp(Math.min(wanted, most) - dy, 0, most) });
+      scrollPicture(list, ({ dy }) => { this.top = clamp(Math.min(wanted, most) - dy, 0, most); });
       panel.child(list);
     }
     return plate(panel);
-  },
-
-  description: "Take values out of a record or a list of records",
-  tags: ["column", "select", "field", "property", "key", "record", "json", "csv", "data", "extract", "get", "path", "attribute", "table", "rows", "inspect"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 3.6h7M2 9h4.4M2 14.4h7"/><path d="M9.6 9h6.4m-2.6-2.6L16 9l-2.6 2.6" /><circle cx="8" cy="9" r="1" fill="currentColor"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+  }
+}

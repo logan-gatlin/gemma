@@ -3,14 +3,14 @@
   "description": "Drag Orbit on Camera to see the splats form the room. Open a PLY or SPLAT in Point Cloud. Live web playback needs WebGPU",
   "tags": ["gaussian splat", "3dgs", "point cloud", "scan", "camera", "ply"],
   "nodes": {
-    "lens": { "kind": "lens", "at": [-1240, 0], "settings": { "viewAngle": 38 } },
+    "lens": { "kind": "lens", "at": [-1240, 0], "values": { "viewAngle": 38 } },
     "camera": {
       "kind": "camera",
       "at": [-780, 0],
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [863, 582, 1480], "target": [-21, -111, 2] }
+      "values": { "position": [863, 582, 1480], "target": [-21, -111, 2] }
     },
-    "cloud": { "kind": "point-cloud", "at": [-780, 720], "settings": { "file": "files/room.splat" } },
+    "cloud": { "kind": "point-cloud", "at": [-780, 720], "values": { "file": "files/room.splat" } },
     "render": {
       "kind": "render",
       "at": [-220, 300],

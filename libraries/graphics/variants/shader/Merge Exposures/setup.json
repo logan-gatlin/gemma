@@ -5,7 +5,7 @@
   "nodes": {
     "merge": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Merge Exposures;\ninput image: texture, \"The longer exposure.\";\ninput dark: texture, \"The same picture at a shorter exposure.\";\ninput stops: f32 = 2, 0 to 12 EV, \"The difference in stops between the two exposures.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let a = look(image, at);\n  let b = look(dark, at);\n  if (b.a <= 0) { return a; }\n  if (a.a <= 0) { return vec4f(b.rgb * exp2(stops), b.a); }\n  let peak = max(a.r, max(a.g, a.b)) / max(a.a, 1e-5);\n  let recovered = b.rgb * exp2(stops) / b.a;\n  let cover = max(a.a, b.a);\n  let share = (cover - a.a + min(a.a, b.a) * smoothstep(0.6, 0.95, peak)) / cover;\n  return vec4f(mix(a.rgb / a.a, recovered, share) * cover, cover);\n}"
       }
     }

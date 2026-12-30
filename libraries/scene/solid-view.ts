@@ -1,8 +1,8 @@
-import { gp, type Drawing, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { gp, type Drawing, type Mesh, type Numbers, type Handler, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { nodeError, vectors } from "@gemma/core/internal.ts";
 import { canvas, type Pen } from "@gemma/ui";
 import { gripLook, handle } from "@gemma/graphics/board.ts";
-import { behind, measures, orbit, shade, spin } from "./orbit.ts";
+import { behind, measures, orbit, shade, spin, type Orbit } from "./orbit.ts";
 import { digits } from "./viewer.ts";
 import type { Cap, Section, Spot, Wall } from "./section.ts";
 
@@ -20,8 +20,8 @@ export interface Body {
   readonly bands: readonly { readonly plan: Points; readonly toward: Numbers; readonly normal: Normal }[];
   place(point: number, ring: number): Vector3; flat(point: number): Vector2; outward(end: boolean): Vector3; onCap(point: Vector2, end: boolean): Vector3; wallId(wall: Wall): number; capId(cap: Cap, end: boolean): number;
 }
-export interface Handle { readonly at: Vector2; readonly way?: Vector2 | null; readonly onDrag: Sets }
-interface Glass { readonly view: Vector2; readonly preview: boolean; readonly mesh?: Mesh | null; readonly error?: string | null; readonly scale?: number; readonly note: string | null }
+export interface Handle { readonly at: Vector2; readonly way?: Vector2 | null; readonly onDrag: Handler | Sets }
+interface Glass { readonly preview: boolean; readonly mesh?: Mesh | null; readonly scale?: number; readonly note: string | null }
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 const width = 322, height = 228, center = [width / 2, 106], radius = 94;
 const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5;
@@ -255,12 +255,13 @@ function picture(eye: Sight, bodies: readonly Body[], sorted: boolean) {
   return paths;
 }
 
-export function solidGlass({ view, preview, mesh, scale, note, error }: Glass, paint: (draw: Drawing) => void, handles: readonly Handle[] = [], measure?: (p: Pen) => void) {
+export function solidGlass(node: Orbit, { preview, mesh, scale, note }: Glass, paint: (draw: Drawing) => void, handles: readonly Handle[] = [], measure?: (p: Pen) => void) {
+  const error = nodeError();
   const board = gp.div().relative().size(width, height).overflowHidden()
     .child(canvas(width, height, p => p.rect(0, 0, width, height, "glass")));
   if (!error) board.child(gp.canvas(({ draw }) => paint(draw), { width, height }).absolute().inset(0).opacity(preview ? 0.48 : 1));
   const glass = canvas(width, height, p => {
-    p.rect(0, 0, width, height, { onDrag: spin(view), cursor: "grab" });
+    p.rect(0, 0, width, height, { onDrag: spin(node), cursor: "grab" });
     if (error || note) return void p.show(error || note, 6, 0, width - 12, height, { color: error ? "#ff7a66" : "#b1c4c4", size: 13 });
     measures(p, width, height, scale, mesh);
     measure?.(p);

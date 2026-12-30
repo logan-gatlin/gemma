@@ -5,6 +5,7 @@ import type { Content, Tag } from "./card.js";
 import { follow, unpack } from "../../../page/facts.js";
 import { Cable } from "./cables.js";
 import { boundTo, el, make, painter, patch } from "./card.js";
+import { Checker } from "./check.js";
 import { Desk } from "./engine/desk.js";
 import { compiled, cut } from "./engine/script.js";
 import { hands } from "./hands.js";
@@ -48,7 +49,7 @@ function run(bench: Bench) {
   }
 }
 
-let cap: Canvas | undefined;
+export let cap: Canvas | undefined;
 
 const sign = (d: string) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">${d}</svg>`;
 const signs = {
@@ -126,6 +127,7 @@ export class Bench {
   declare hovered?: string;
   declare stale?: string | false;
   declare turn?: object;
+  declare checker?: Checker;
   declare pane: Pane;
   declare panes?: Map<string, Pane>;
   declare example: Sample;
@@ -218,13 +220,27 @@ export class Bench {
     const mine = this.turn = {}, before = this.desk;
     let good = false, fault: Fault | undefined, desk: Desk | undefined;
     try {
-      desk = new Desk(call, this.given(!anew && before?.interfaces ? before : undefined));
+      const project = this.given(!anew && before?.interfaces ? before : undefined);
+      const edits = this.changedCode();
+      if (edits) {
+        const checked = await (this.checker ??= new Checker()).check(edits);
+        if (this.turn !== mine) return;
+        Object.assign(project, checked, { files: { ...project.files, ...checked.files } });
+      }
+      desk = new Desk(call, project);
       cap ??= await call("cap").catch(() => undefined);
       good = await desk.open();
       cap ??= await call("cap").catch(() => undefined);
       if (good) {
         desk.time = this.clock;
         await desk.play(1000, this.clock ? "advance" : "live");
+        if (edits) for (const { id, kind } of desk.nodes) {
+          const message = desk.errors[id] ?? desk.displays[id]?.error;
+          if (!message || !desk.signatures?.[kind]) continue;
+          fault = { message, line: desk.notes[kind]?.fell?.[0], file: this.fileOf(kind) };
+          good = false;
+          break;
+        }
       } else fault = { message: Object.values(desk.faults)[0] };
     } catch (error) {
       [good, fault] = [false, faultOf(error)];
@@ -298,20 +314,29 @@ export class Bench {
     return true;
   }
 
+  fileOf(kind: string) { return kind + (this.example.language === "ts" ? ".ts" : ".js"); }
+
+  changedCode(): Files | undefined {
+    const { own, slot, nodes, id } = this.example;
+    if (own && !slot && this.edits.has(id)) return { [this.fileOf(nodes[0].kind)]: this.code };
+  }
+
   given(before?: Desk): Example {
     const { example } = this;
     return {
       nodes: example.nodes.map(node => {
         const old = before?.node(node.id);
-        return { ...node, config: { ...node.config, ...old?.config, ...example.slot && { [example.slot]: this.code.trimEnd() } }, given: { ...node.given, ...old?.given } };
+        return { ...node, config: { ...node.config, ...old?.config, ...example.slot && { [example.slot]: this.code.trimEnd() } }, args: { ...node.args, ...old?.args }, given: { ...node.given, ...old?.given } };
       }),
-      cables: example.cables, files: example.own ? { [example.nodes[0].kind + ".js"]: this.code } : example.files,
+      cables: example.cables, files: example.files, signatures: example.signatures, lines: example.lines,
     };
   }
   async blamed(fault: Fault, desk?: Desk): Promise<Place> {
+    if (fault.line) return fault;
     const said = fault.message, rows = this.code.split("\n");
     if (/^SyntaxError|Unexpected|Invalid|missing/.test(said)) return { line: await where(this.code).catch(() => undefined) };
-    const told = said.split((desk ?? this.example).nodes[0].kind + ".js:").slice(1).map(rest => parseInt(rest)).find(line => line <= rows.length), key = /^(?:[\w$]+\.)*([\w$]+):/.exec(said)?.[1];
+    const kind = (desk ?? this.example).nodes[0].kind;
+    const told = said.split(this.fileOf(kind) + ":").slice(1).map(rest => desk?.original(kind, parseInt(rest)) ?? parseInt(rest)).find(line => line <= rows.length), key = /^(?:[\w$]+\.)*([\w$]+):/.exec(said)?.[1];
     return { line: told ?? (rows.findIndex(row => key && new RegExp(`(^|[\\s,{])${key.replace(/\$/g, "\\$&")}\\s*[:(,]`).test(row)) + 1 || undefined) };
   }
 
@@ -380,19 +405,27 @@ export class Bench {
   }
 
   async act(id: string, name: string, event: Gesture) {
-    const desk = this.desk!, changed = await call("act", desk.stage!, id, name, event);
-    if (changed && Object.keys(changed).length) await this.set(id, changed);
+    const desk = this.desk!, { values, free } = await call("act", desk.stage!, id, name, event);
+    if (free.length || Object.keys(values).length) await this.set(id, { ...values, ...Object.fromEntries(free.map(key => [key, undefined])) });
     else this.dirty = true;
   }
   async set(id: string, changed: Record<string, unknown>): Promise<true | void> {
     const desk = this.desk!, node = desk.node(id);
-    if (Object.keys(changed).every(key => JSON.stringify(node.config[key] ?? desk.interfaces[id].config[key]) === JSON.stringify(changed[key]))) return;
-    const { slot, source } = this.example, code = slot ? changed[slot] : undefined, before = node.config;
-    node.config = { ...before, ...changed };
+    const { slot, source } = this.example, code = slot ? changed[slot] : undefined, { args, config } = node;
+    const next = { args: { ...args }, config: { ...config } };
+    let edited = false;
+    for (const [key, value] of Object.entries(changed)) {
+      const saved = Object.hasOwn(desk.facts[node.kind]?.args ?? {}, key) || Object.hasOwn(args, key) ? next.args : next.config;
+      if (JSON.stringify(saved[key]) === JSON.stringify(value)) continue;
+      if (value === undefined) delete saved[key]; else saved[key] = value;
+      edited = true;
+    }
+    if (!edited) return;
+    Object.assign(node, next);
     if (code === undefined) try {
       await desk.update(false);
     } catch (error) {
-      node.config = before;
+      Object.assign(node, { args, config });
       this.dirty = desk.whole = true;
       return this.failed(new Error(`${desk.titles[id]}: ${faultOf(error).message}`));
     }
@@ -441,7 +474,7 @@ export class Bench {
       const card = this.cards.get(id) ?? this.cards.set(id, {}).get(id)!, spot = this.spots?.(id) ?? fit;
       const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints });
       const error = desk.errors[id] ?? display.error, wires = { ...this.wires?.[id], ...Object.fromEntries(Object.keys(node.given).map(port => [">" + port, [this.leads.get(port)?.angle ?? 0]])) };
-      const draw = () => paint({ id, layout: desk.layouts[id], display, facts: desk.facts[kind], wires, fault: error, stale: this.staleOf?.(id) ?? !!this.stale, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...node.config } } });
+      const draw = () => paint({ id, plugs: node, layout: desk.layouts[id], display, facts: desk.facts[kind], wires, fault: error, stale: this.staleOf?.(id) ?? !!this.stale, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...node.config, ...node.args } } });
       const now = draw();
       if (card.dom?.isConnected) card.dom = patch(card.dom, card.tree!, now);
       else {
@@ -581,6 +614,7 @@ export class Bench {
   }
 
   later(act: () => void) {
+    this.turn = undefined;
     clearTimeout(this.typing);
     this.typing = window.setTimeout(act, 300);
   }

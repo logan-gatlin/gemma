@@ -1,4 +1,4 @@
-import { node, number, output, setting, read } from "@gemma/core";
+import { all, read } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
@@ -21,26 +21,37 @@ function drawn(page: number): Place {
   return [at, most, screen, start, long, clamp(at, start, start + long - screen), screen, 0, screen];
 }
 
-export default node({
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="5.2" y="1.8" width="7.6" height="14.4" rx="3.8"/><path d="M9 5v2.6M7.4 11.4 9 13l1.6-1.6"/>
-  </svg>`,
-  accent: "#ffb45c",
-  name: "Scroll", description: "Follow how far a web page has scrolled",
-  tags: ["web", "website", "html", "browser", "page", "scrollbar", "wheel", "parallax", "sticky", "progress", "section", "scrub", "input"],
-  settings: { page: setting(number(), 0) },
-  outputs: {
-    section: output(number(), "How far the scene has come through its section of the page, from 0 to 1."),
-    window: output(number(), "How far the scene has moved up through the window, from 0 below it to 1 above it."),
-    page: output(number(), "How far down the page is, from 0 to 1."),
-    position: output(number(), "How far down the page is, in pixels."),
-  },
-  execute({ page }) {
+type Result = {
+  /** How far the scene has come through its section of the page, from 0 to 1. */
+  section: number | null;
+  /** How far the scene has moved up through the window, from 0 below it to 1 above it. */
+  window: number | null;
+  /** How far down the page is, from 0 to 1. */
+  page: number | null;
+  /** How far down the page is, in pixels. */
+  position: number | null;
+};
+
+export default class Scroll {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5.2" y="1.8" width="7.6" height="14.4" rx="3.8"/><path d="M9 5v2.6M7.4 11.4 9 13l1.6-1.6"/>
+    </svg>`,
+    accent: "#ffb45c",
+    name: "Scroll",
+    description: "Follow how far a web page has scrolled",
+    tags: ["web", "website", "html", "browser", "page", "scrollbar", "wheel", "parallax", "sticky", "progress", "section", "scrub", "input"],
+  };
+  page = 0;
+
+  execute(): Result[] {
     const at = read("page:Scroll");
-    return scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(page));
-  },
-  display(given, outputs) {
-    const page = outputs.page ?? given.page, frame = top + clamp(page) * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
+    return [scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(this.page))];
+  }
+
+  display() {
+    const view = all<Scroll>(), outputs = view.outputs[view.index] ?? {};
+    const page = outputs.page ?? this.page, frame = top + clamp(page) * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
     const rows = ["section", "window", "page", "position"] as const, line = height / rows.length;
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -55,10 +66,10 @@ export default node({
       p.rect(left + wide + 1, frame + step / 2 - 12, 10, 24, { fill: "handle", color: "hand", radius: 4 });
       rows.forEach((name, i) => p.show(outputs[name], 122, i * line + 6, width - 134, line - 12, {
         align: "end", size: 19, unit: name === "position" ? "px" : "%",
-        ...name === "page" && page === given.page && { type: "page", min: 0, max: 1, step: 0.001 },
+        ...name === "page" && page === this.page && { type: "page", min: 0, max: 1, step: 0.001 },
       }));
-    }).cursor("ns-resize").onDrag({ page: ({ y }) => Math.round(1000 * clamp((y - top - step / 2) / (tall - step))) / 1000 }, { follows: true });
+    }).cursor("ns-resize").onDrag(({ y }) => ({ page: Math.round(1000 * clamp((y - top - step / 2) / (tall - step))) / 1000 }), { follows: true });
     rows.forEach((output, i) => face.ports({ output, at: (i + 0.5) / rows.length }));
     return plate(face);
-  },
-});
+  }
+}

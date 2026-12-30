@@ -19,7 +19,7 @@ struct Facts<'a> {
     flowing: Arc<HashSet<Endpoint>>,
     floating: Vec<Cow<'a, str>>,
     selected: Cow<'a, HashSet<String>>,
-    closed: Cow<'a, [Socket]>,
+    plugs: Cow<'a, [Socket]>,
     chosen: Option<Cow<'a, Connection>>,
     wire: Option<Cow<'a, Connection>>,
     port: Option<Cow<'a, Socket>>,
@@ -33,10 +33,15 @@ fn own<T: ToOwned + ?Sized>(held: Cow<'_, T>) -> Cow<'static, T> {
 
 impl Facts<'_> {
     fn agrees(&self, other: &Facts, id: &str) -> bool {
-        let own = |socket: &&Socket| socket.endpoint.node == id;
-        let port = |facts: &Facts| facts.port.as_deref().is_some_and(|port| own(&port));
+        let own = |plug: &&Socket| plug.endpoint.node == id;
+        let port = |facts: &Facts| {
+            facts
+                .port
+                .as_deref()
+                .is_some_and(|port| port.endpoint.node == id)
+        };
         self.selected.contains(id) == other.selected.contains(id)
-            && (self.closed.iter().filter(own)).eq(other.closed.iter().filter(own))
+            && (self.plugs.iter().filter(own)).eq(other.plugs.iter().filter(own))
             && (self.port == other.port || !port(self) && !port(other))
     }
 
@@ -46,7 +51,7 @@ impl Facts<'_> {
             flowing: self.flowing,
             floating: self.floating.into_iter().map(own).collect(),
             selected: own(self.selected),
-            closed: own(self.closed),
+            plugs: own(self.plugs),
             chosen: self.chosen.map(own),
             wire: self.wire.map(own),
             port: self.port.map(own),
@@ -113,15 +118,18 @@ impl Basis {
         if !whole {
             return None;
         }
+        let mut looks = self.misfits != snapshot.misfits || self.lists != snapshot.lists;
         let cards = self.cards.iter().zip(&plan.cards).map(|(old, card)| {
             let id = &editor.order[card.card];
             let spec = snapshot.interfaces.get(id).filter(|_| old.id == *id)?;
             let mates = Arc::ptr_eq(spec, &old.spec) || mates(spec, &old.spec);
-            Some(!mates || editor.layouts[id].ports != old.ports)
+            let ports = &editor.layouts[id].ports;
+            looks |= ports.dimmed != old.ports.dimmed;
+            Some(!mates || *ports != old.ports)
         });
         Some(Turned {
             cards: cards.collect::<Option<_>>()?,
-            looks: self.misfits != snapshot.misfits || self.lists != snapshot.lists,
+            looks,
         })
     }
 }
@@ -180,9 +188,8 @@ impl Laid {
         };
         turned.looks |=
             kept.flowing != facts.flowing || kept.chosen != facts.chosen || kept.wire != facts.wire;
-        let marked = kept.selected != facts.selected
-            || kept.closed != facts.closed
-            || kept.port != facts.port;
+        let marked =
+            kept.selected != facts.selected || kept.plugs != facts.plugs || kept.port != facts.port;
         if marked {
             for (card, turned) in plan.cards.iter().zip(&mut turned.cards) {
                 *turned |= !kept.agrees(facts, &editor.order[card.card]);
@@ -274,7 +281,7 @@ impl Editor {
             flowing: self.worker.previews.flowing.clone(),
             floating,
             selected: Cow::Borrowed(&self.selected),
-            closed: Cow::from(&self.controls.closed),
+            plugs: Cow::from(&self.controls.plugs),
             chosen: self.selected_wire.as_ref().map(Cow::Borrowed),
             wire: self.hovered_wire.as_ref().map(Cow::Borrowed),
             port: self.hovered_port.as_ref().map(Cow::Borrowed),

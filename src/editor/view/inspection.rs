@@ -71,10 +71,7 @@ impl Editor {
                 continue;
             };
             let name = match place {
-                Place::Node(node) => node
-                    .name
-                    .as_deref()
-                    .unwrap_or_else(|| self.worker.title(snapshot, node)),
+                Place::Node(node) => self.worker.title(node),
                 Place::Group(_) => &titles[id.as_str()],
                 Place::Inlet(_) => "Inputs",
                 Place::Outlet(_) => "Outputs",

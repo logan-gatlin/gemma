@@ -5,7 +5,10 @@
     "picture": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "level": "loud.level", "since": "since.result" },
-      "settings": { "source": "name Pad;\ninput level: f32;\ninput since: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let swell = smoothstep(0, 0.42, level);\n  let turn = since * 1.570796;\n  var c = mix(deep, coral, 0.25 + 0.5 * swell);\n  let sun = vec2f(510, 330 - 110 * swell);\n  c = mix(c, yellow, 0.25 * edge(ball(p, sun, 150 + 70 * swell)));\n  c = over(c, yellow, ball(p, sun, 128));\n  let tints = array<vec3f, 4>(sky, blue, deep, navy);\n  for (var i = 0; i < 4; i++) {\n    let n = f32(i);\n    let tall = (12 + 34 * swell) * (1 - 0.12 * n);\n    let y = 372 + 82 * n + tall * sin(p.x * (0.0092 - 0.0012 * n) + turn * select(-1.0, 1.0, i % 2 == 0) + n * 1.9);\n    c = over(c, tints[i], (y - p.y) * 0.95);\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst sky = vec3f(0.56, 0.72, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n", "size": [1020, 680], "resize": true }
+      "values": {
+        "source": "name Pad;\ninput level: f32;\ninput since: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let swell = smoothstep(0, 0.42, level);\n  let turn = since * 1.570796;\n  var c = mix(deep, coral, 0.25 + 0.5 * swell);\n  let sun = vec2f(510, 330 - 110 * swell);\n  c = mix(c, yellow, 0.25 * edge(ball(p, sun, 150 + 70 * swell)));\n  c = over(c, yellow, ball(p, sun, 128));\n  let tints = array<vec3f, 4>(sky, blue, deep, navy);\n  for (var i = 0; i < 4; i++) {\n    let n = f32(i);\n    let tall = (12 + 34 * swell) * (1 - 0.12 * n);\n    let y = 372 + 82 * n + tall * sin(p.x * (0.0092 - 0.0012 * n) + turn * select(-1.0, 1.0, i % 2 == 0) + n * 1.9);\n    c = over(c, tints[i], (y - p.y) * 0.95);\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst sky = vec3f(0.56, 0.72, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680]
+      }
     },
     "pad": {
       "name": "Pad",
@@ -14,26 +17,26 @@
       "nodes": {
         "pad-root": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Hertz", "a": 45 },
+          "values": { "op": "Hertz", "a": 45 },
           "inputs": { "a": "in.Pitch" }
         },
         "pad-ratios": {
           "kind": "@gemma/basics#list",
-          "settings": { "kind": "Vector", "in0": 0.997, "in1": 1.003, "in2": 1.495, "in3": 1.501, "in4": 1.994, "in5": 2.005 }
+          "values": { "in0": 0.997, "in1": 1.003, "in2": 1.495, "in3": 1.501, "in4": 1.994, "in5": 2.005 }
         },
         "pad-pitches": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "pad-ratios.value", "b": "pad-root.result" }
         },
         "pad-tones": {
           "kind": "tone",
-          "settings": { "wave": "Saw" },
+          "values": { "wave": "Saw" },
           "inputs": { "frequency": "pad-pitches.result" }
         },
         "pad-sides": {
           "kind": "@gemma/basics#list",
-          "settings": { "in0": -0.7, "in1": 0.7, "in2": 0.5, "in3": -0.5, "in4": -0.9, "in5": 0.9 }
+          "values": { "in0": -0.7, "in1": 0.7, "in2": 0.5, "in3": -0.5, "in4": -0.9, "in5": 0.9 }
         },
         "pad-wide": {
           "kind": "pan",
@@ -41,27 +44,27 @@
         },
         "pad-together": {
           "kind": "sound-mix",
-          "settings": { "faders": { "sound0": 0.2 } },
+          "values": { "faders": { "sound0": 0.2 } },
           "inputs": { "sound0": "pad-wide.sound" }
         },
         "pad-swell": {
           "kind": "@gemma/motion#envelope",
-          "settings": { "attack": 0.8, "decay": 0.5, "sustain": 0.9, "release": 1.5 },
+          "values": { "attack": 0.8, "decay": 0.5, "sustain": 0.9, "release": 1.5 },
           "inputs": { "start": "in.Start" }
         },
         "pad-open": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply", "b": 1100 },
+          "values": { "op": "Multiply", "b": 1100 },
           "inputs": { "a": "pad-swell.value", "b": "in.Filter" }
         },
         "pad-soft": {
           "kind": "sound-filter",
-          "settings": { "pass": "Low", "resonance": 0.7 },
+          "values": { "pass": "Low", "resonance": 0.7 },
           "inputs": { "sound": "pad-together.mixed", "frequency": "pad-open.result" }
         },
         "pad-swelling": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "pad-soft.sound", "b": "pad-swell.value" }
         }
       }
@@ -76,12 +79,12 @@
     "since": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Mod", "b": 4 }
+      "values": { "op": "Mod", "b": 4 }
     },
     "on": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "since.result" },
-      "settings": { "op": "<", "b": 1.8 }
+      "values": { "op": "<", "b": 1.8 }
     }
   }
 }

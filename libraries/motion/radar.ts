@@ -1,6 +1,6 @@
-import { gp, transforms, type Numbers, type Sets, type Vector2, type Vector3, typeOf } from "@gemma/core";
+import { gp, transforms, type Numbers, type Handler, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
-import { clamp, vectors } from "@gemma/core/internal.ts";
+import { clamp, controlDrag, typeOf, vectors } from "@gemma/core/internal.ts";
 import { boundsOf } from "./elements.ts";
 
 const width = 245, height = 256;
@@ -208,29 +208,29 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
   const covered = held && [seat, tip].some(spot => spot && Math.hypot(held[0] - spot[0], held[1] - spot[1]) < 17);
   const square: Vector2 | null = covered ? [held[0], held[1] + (held[1] < plot.h / 2 ? 22 : -22)] : held;
   const { right, up, through } = view, { slope, below, rise } = section;
-  const grip = (at: Vector2, onDrag: Sets) => {
+  const grip = (at: Vector2, onDrag: Handler) => {
     p.circle(...at, 6.5, { fill: "handle", color: "#ffb45c", onDrag, cursor: "grab" });
     p.circle(...at, 11, { onDrag, cursor: "grab" });
   };
   if (square && direction) {
-    const onDrag: Sets = { fadeWidth: ({ dx, dy }) => {
+    const onDrag: Handler = controlDrag("fadeWidth", ({ dx, dy }) => {
       const shift = dot([dx, -dy], direction);
-      if (field.normal) return moved(field.soft, shift, slope * unit, { min: 0 });
-      if (!shift) return field.soft;
-      return Math.max(0, Math.hypot(Math.max(0, outer + shift * unit), below) - field.reach);
-    } };
+      if (field.normal) return { fadeWidth: moved(field.soft, shift, slope * unit, { min: 0 }) };
+      if (!shift) return { fadeWidth: field.soft };
+      return { fadeWidth: Math.max(0, Math.hypot(Math.max(0, outer + shift * unit), below) - field.reach) };
+    });
     p.rect(square[0] - 6, square[1] - 6, 12, 12, { radius: 2, fill: "handle", color: "#d6ffff", onDrag, cursor: "grab" });
     p.circle(...square, 11, { onDrag, cursor: "grab" });
   }
   if (tip) p.path([seat, tip], { stroke: !typeOf("reach") || angle ? "#ffb45caa" : "#80efd6aa", width: 1.2 });
   const [x, y] = seat;
   p.path(`M${x - 10} ${y}h20M${x} ${y - 10}v20`, { stroke: typeOf("position") ? "#80efd6" : "#ffb45c", width: 1.4 });
-  grip(seat, { position: ({ dx, dy }) => {
-    if (!dx && !dy) return position;
+  grip(seat, controlDrag("position", ({ dx, dy }) => {
+    if (!dx && !dy) return { position };
     const next = [...field.center];
     for (const [[axis, sign], way] of [[right, dx], [up, -dy]] as const) next[axis] = moved(next[axis], sign * way, unit);
-    return next;
-  } });
+    return { position: next };
+  }));
   if (!tip || !lever) return;
   const initial = Math.hypot(...lever), turn = (dx: number, dy: number) => {
     const pulled = plus(lever, [dx * unit, -dy * unit]), length = Math.hypot(...pulled);
@@ -247,13 +247,10 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
       rotation: Math.hypot(normal[0], normal[1]) > 1e-9 ? degrees(Math.atan2(normal[1], normal[0]), rotation) : rotation,
     };
   };
-  grip(tip, {
-    reach: ({ dx, dy }) => {
-      if (!dx && !dy) return field.reach;
-      const by = [dx * unit, -dy * unit], difference = Math.hypot(...plus(lever, by)) - initial;
-      if (!field.normal) return Math.hypot(Math.max(0, distance + difference), below);
-      return moved(field.reach, side * (angle ? difference : dot(by, lever) / initial) / unit, slope * unit);
-    },
-    ...angle && { tilt: ({ dx, dy }) => turn(dx, dy).tilt, rotation: ({ dx, dy }) => turn(dx, dy).rotation },
-  });
+  grip(tip, controlDrag(angle ? ["reach", "rotation", "tilt"] : "reach", ({ dx, dy }) => {
+    const by = [dx * unit, -dy * unit], difference = Math.hypot(...plus(lever, by)) - initial;
+    const reach = !dx && !dy ? field.reach : !field.normal ? Math.hypot(Math.max(0, distance + difference), below)
+      : moved(field.reach, side * (angle ? difference : dot(by, lever) / initial) / unit, slope * unit);
+    return { reach, ...angle && turn(dx, dy) };
+  }));
 }

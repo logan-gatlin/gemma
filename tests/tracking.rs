@@ -1,16 +1,23 @@
-use crate::common::{every_ms, node_path};
+use crate::common::{every_ms, node_path, signature};
+use crate::fixture::Fixture;
 use gemma::{LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
-fn settled(kinds: &[(&str, &str)], nodes: Value) -> LiveGraph {
+fn settled(kinds: &[(&str, &str, Option<&str>)], nodes: Value) -> LiveGraph {
     let project = Project::open(ROOT).unwrap();
     let mut engine = project.engine(&Default::default()).unwrap();
-    for (kind, source) in kinds {
+    for (kind, source, tracker) in kinds {
         let source = source.replace("ROOT", ROOT);
-        engine.register_at(kind, &source, None).unwrap();
+        if let Some(name) = tracker {
+            engine
+                .register_signed_at(kind, &source, None, Some(signature(name)))
+                .unwrap();
+        } else {
+            engine.fixture(kind, source).unwrap();
+        }
     }
     let graph = every_ms(nodes);
     let ids: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
@@ -25,9 +32,9 @@ fn settled(kinds: &[(&str, &str)], nodes: Value) -> LiveGraph {
 
 #[test]
 fn a_mask_lies_where_the_joints_are() {
-    let photo = "export default {
-        outputs: { image: texture() },
-        execute: () => ({ image: { width: 100, height: 60, data: new Uint8Array(24000).fill(255) } }),
+    let photo = "export default class {
+        static test = 'out image:texture';
+        execute() { return [{ image: { width: 100, height: 60, data: new Uint8Array(24000).fill(255) } }]; }
     };";
     let person = format!(
         "import {{ body }} from '{}';
@@ -35,13 +42,16 @@ fn a_mask_lies_where_the_joints_are() {
         export default person(body);",
         node_path("track-body")
     );
-    let picks = json!({ "picks": ["Nose", "Left hip"] });
+    let picks = json!({ "picks": ["Nose"] });
     let mut graph = settled(
-        &[("photo", photo), ("person", &person)],
+        &[
+            ("photo", photo, None),
+            ("person", &person, Some("track-body")),
+        ],
         json!({
             "photo": { "kind": "photo" },
-            "one": { "kind": "person", "settings": picks, "inputs": { "image": "photo.image" } },
-            "none": { "kind": "person", "settings": picks },
+            "one": { "kind": "person", "values": picks, "inputs": { "image": "photo.image" } },
+            "none": { "kind": "person", "values": picks },
         }),
     );
     let MediaBuffer::Bytes(mask) = graph.read_buffer("one", "mask", Some("r8")).unwrap() else {
@@ -49,23 +59,23 @@ fn a_mask_lies_where_the_joints_are() {
     };
     let results = graph.results();
     let at = |name: &str| {
-        let [x, y] = [0, 1].map(|i| results["one"][name][i].as_f64().unwrap());
+        let [x, y] = [0, 1].map(|i| results["one"][name][0][i].as_f64().unwrap());
         mask[100 * (30.0 - y) as usize + (50.0 + x) as usize]
     };
     assert_eq!((at("Nose"), at("Left hip"), mask[0]), (255, 0, 0));
     for port in ["bodies", "bones", "mask", "Nose"] {
-        assert_eq!(results["none"][port], Value::Null, "{port}");
+        assert_eq!(results["none"][port], json!([null]), "{port}");
     }
 }
 
 #[test]
 fn a_tilted_face_is_found_where_it_was_drawn() {
-    let photo = "import { boolean, input, texture } from '@gemma/core';
-        import { portrait } from 'ROOT/tests/fixtures/tracking.js';
+    let photo = "import { portrait } from 'ROOT/tests/fixtures/tracking.js';
         const empty = { width: 200, height: 120, data: new Uint8Array(96000).fill(255) };
-        export default {
-            inputs: { shown: input(boolean(), true) }, outputs: { image: texture() },
-            execute: ({ shown }) => ({ image: shown ? portrait() : empty }),
+        export default class {
+            shown = true;
+            static test = 'fields shown:boolean; in shown; out image:texture';
+            execute(rows) { return rows.map(({ shown }) => ({ image: shown ? portrait() : empty })); }
         };";
     let face = format!(
         "import {{ face }} from '{}';
@@ -75,13 +85,13 @@ fn a_tilted_face_is_found_where_it_was_drawn() {
     );
     let picks = json!({ "picks": ["Right pupil", "Left pupil", "Upper lip"] });
     let graph = settled(
-        &[("photo", photo), ("face", &face)],
+        &[("photo", photo, None), ("face", &face, Some("track-face"))],
         json!({
             "photo": { "kind": "photo" },
-            "wall": { "kind": "photo", "settings": { "shown": false } },
-            "one": { "kind": "face", "settings": picks, "inputs": { "image": "photo.image" } },
-            "nobody": { "kind": "face", "settings": picks, "inputs": { "image": "wall.image" } },
-            "none": { "kind": "face", "settings": picks },
+            "wall": { "kind": "photo", "values": { "shown": false } },
+            "one": { "kind": "face", "values": picks, "inputs": { "image": "photo.image" } },
+            "nobody": { "kind": "face", "values": picks, "inputs": { "image": "wall.image" } },
+            "none": { "kind": "face", "values": picks },
         }),
     );
     let results = graph.results();
@@ -90,20 +100,23 @@ fn a_tilted_face_is_found_where_it_was_drawn() {
         ("Left pupil", 4.0, 8.0),
         ("Upper lip", -20.0, -16.0),
     ] {
-        let [across, up] = [0, 1].map(|i| results["one"][name][i].as_f64().unwrap());
+        let [across, up] = [0, 1].map(|i| results["one"][name][0][i].as_f64().unwrap());
         assert!((across - x).hypot(up - y) < 2.0, "{name}: {across}, {up}");
-        assert_eq!(results["nobody"][name], Value::Null);
+        assert_eq!(results["nobody"][name], json!([null]));
     }
-    assert_eq!(results["nobody"]["faces"], json!([]));
+    assert_eq!(results["nobody"]["faces"], json!([[]]));
     for port in ["faces", "outlines", "mesh", "Upper lip"] {
-        assert_eq!(results["none"][port], Value::Null, "{port}");
+        assert_eq!(results["none"][port], json!([null]), "{port}");
     }
 }
 
 #[test]
 fn a_small_model_is_read_with_all_its_weights() {
     let source = "import { net } from 'ROOT/tests/fixtures/tracking.js';
-        export default { outputs: { found: array(boolean()) }, execute: () => ({ found: net() }) };";
-    let graph = settled(&[("net", source)], json!({ "net": { "kind": "net" } }));
-    assert_eq!(graph.results()["net"]["found"], json!([true, true, true]));
+        export default class { static test = 'out found:boolean[]'; execute() { return [{ found: net() }]; } }";
+    let graph = settled(
+        &[("net", source, None)],
+        json!({ "net": { "kind": "net" } }),
+    );
+    assert_eq!(graph.results()["net"]["found"], json!([[true, true, true]]));
 }

@@ -1,5 +1,5 @@
-import { array, color, number, optional, points, struct, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
-import { clamp, keysOf, kindsOf, memo, spaces, type Rows } from "@gemma/core/internal.ts";
+import type { Color, Fields, Kind, Numbers, Points, Table, Transform, ValueOf, Vector3, Vector4 } from "@gemma/core";
+import { array, clamp, color, keysOf, memo, number, optional, points, spaces, struct, union, vector, type Rows } from "@gemma/core/internal.ts";
 import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
 import { about, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -12,7 +12,9 @@ import { boundedColor, type Stop } from "@gemma/graphics/stops.ts";
 export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
 export type Listed = Points<{ readonly [name in string]?: unknown }>;
-export type Places = Listed | readonly (ValueOf<typeof spot> | null)[];
+type SpotsList = readonly (ValueOf<typeof spot> | null)[];
+export type Spots = Points<Place> | SpotsList;
+export type Places = Listed | SpotsList;
 export type Framed = ValueOf<typeof framesShape>;
 export type Frames = readonly (Transform | null)[] | Framed;
 export type Settled = ValueOf<typeof settled>;
@@ -27,7 +29,7 @@ export const place = {
   color: maybe(color()), opacity: maybe(number()),
 };
 export const named = { ...place, id: maybe(number()) };
-export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot)), placesShape = union(spots, array(struct(place, "place")));
+export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot));
 const axis = union(vector(3), vector(2)), axes = { x: axis, y: axis, z: optional(vector(3)), origin: axis };
 export const framesShape = points(axes, "transform");
 export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(), opacity: number() }, settled = points(whole);
@@ -117,11 +119,6 @@ export const plain = memo((places: Settled): Settled => {
   const { points: kinds, columns, length } = about(places as Listed), kept = plainIn(kinds as Table<Kind>), names = keysOf(kept);
   return names.length === Object.keys(kinds).length ? places : fromRecord(points(kept), { length, ...Object.fromEntries(names.map(name => [name, columns[name]])) }) as unknown as Settled;
 });
-export const kindsWithin = (kind?: Kind): readonly Kind[] => kindsOf(kind).flatMap(one => one.type === "array" ? kindsWithin(one.items) : [one]);
-const fieldsOf = ({ type, items, fields }: Kind) => (type === "points" ? items?.fields : fields) ?? {};
-export const isPlaced = (kind?: Kind) => kindsWithin(kind).some(one => fieldsOf(one).position);
-export const likeThese = (...kinds: readonly (Kind | undefined)[]) =>
-  points({ ...Object.assign({}, ...kinds.flatMap(kindsWithin).map(one => one.type === "points" && plainIn(fieldsOf(one)))) as object, ...whole }, "place");
 
 export const isFrames = (elements: Places | Frames): elements is Frames => {
   if (isTable(elements)) return !!about(elements).points.origin;

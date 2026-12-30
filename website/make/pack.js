@@ -127,7 +127,7 @@ function tight(parts) {
   step(parts);
   return promise;
 }
-const KEPT = ["fonts/noto-bold.woff2", "docs/fonts/adwaita.woff2", "fonts/cascadia.woff2", "art/fall.avif", "art/share.jpg"], SPENT = /^(docs\/)?(\w+\.(js|css|json|html|svg)|engine\/\w+\.js|fonts\/[\w-]+\.woff2|art\/\w+\.(json|bin|svg)|art\/title\.avif)$/;
+const KEPT = ["engine/checker.js", "fonts/noto-bold.woff2", "docs/fonts/adwaita.woff2", "fonts/cascadia.woff2", "art/fall.avif", "art/share.jpg"], SPENT = /^(docs\/)?(\w+\.(js|css|json|html|svg)|engine\/\w+\.js|fonts\/[\w-]+\.woff2|art\/\w+\.(json|bin|svg)|art\/title\.avif)$/;
 export async function pack(files) {
   const made = { ...await front(files), ...await docs(files) }, room = out + "-pages", names = [], told = [];
   rmSync(room, { recursive: true, force: true });

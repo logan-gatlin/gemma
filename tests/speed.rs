@@ -154,6 +154,7 @@ fn tests_wait_only_with_the_functions_that_count_it() {
 fn tests_take_library_nodes_only_with_the_function_that_counts_them() {
     let mut files = Vec::new();
     sources(&root().join("tests"), &mut files);
+    files.retain(|file| file.extension().is_some_and(|kind| kind == "rs"));
     let nodes = shipped().nodes.values();
     let nodes: Vec<_> = nodes
         .map(|file| file.strip_prefix(root()).unwrap().to_str().unwrap())

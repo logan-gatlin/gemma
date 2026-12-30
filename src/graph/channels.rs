@@ -2,7 +2,7 @@ use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::HashMap};
 
-use super::{Endpoint, Graph, Node};
+use super::{Connection, Endpoint, Graph, Node};
 use crate::{Interface, Interfaces, Ports, Shape};
 
 pub const TRANSMITTER: &str = "@gemma/signals#transmitter";
@@ -64,12 +64,8 @@ pub struct Air {
 }
 
 impl Air {
-    pub(super) fn address(&self) -> &str {
+    pub(crate) fn address(&self) -> &str {
         &self.address
-    }
-
-    pub(super) fn said(&self) -> Option<&Shape> {
-        self.said.as_ref()
     }
 
     pub(crate) fn fill(&self, typed: &mut Ports, fed: Option<&Shape>) {
@@ -132,12 +128,12 @@ impl Interface {
 impl Node {
     fn transmits(&self) -> Option<Cow<'_, str>> {
         (self.kind == TRANSMITTER).then_some(())?;
-        Channel::from_address(self.config.get("transmits")?.as_str()?)
+        Channel::from_address(self.saved("transmits")?.as_str()?)
     }
 
     pub(super) fn receives(&self) -> Option<Cow<'_, str>> {
         (self.kind == RECEIVER).then_some(())?;
-        Channel::from_address(self.config.get("receives")?.as_str()?)
+        Channel::from_address(self.saved("receives")?.as_str()?)
     }
 }
 
@@ -228,10 +224,13 @@ impl Graph {
     }
 
     pub fn feed(&self, sender: &Node) -> Option<&Endpoint> {
+        self.feed_wire(sender).map(|wire| &wire.from)
+    }
+
+    pub(super) fn feed_wire(&self, sender: &Node) -> Option<&Connection> {
         (sender.kind == TRANSMITTER).then_some(())?;
         let end = on_air(&sender.id);
-        let mut wires = self.connections.iter();
-        wires.find(|wire| wire.to == end).map(|wire| &wire.from)
+        self.connections.iter().find(|wire| wire.to == end)
     }
 
     pub(super) fn transmitter(&self, name: &str) -> Option<&Node> {

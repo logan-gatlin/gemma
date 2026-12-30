@@ -30,7 +30,7 @@
           "kind": "@gemma/data#pick",
           "at": [0, 0],
           "inputs": { "data": "in.People" },
-          "settings": {
+          "values": {
             "picks": [
               { "port": "x", "path": [0, "position", 0], "type": "number", "lists": 0 },
               { "port": "y", "path": [0, "position", 1], "type": "number", "lists": 0 }
@@ -38,10 +38,9 @@
           }
         },
         "xy": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [528, 0],
-          "inputs": { "in0": "first.x", "in1": "first.y" },
-          "settings": { "kind": "Vector" }
+          "inputs": { "in0": "first.value0", "in1": "first.value1" }
         },
         "point": {
           "kind": "@gemma/graphics#map-floor",
@@ -49,9 +48,9 @@
           "inputs": { "position": "xy.value", "camera": "in.Camera", "plan": "in.Plan" }
         },
         "middle": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [1056, 820],
-          "settings": { "kind": "Vector", "in0": 0, "in1": 0 }
+          "values": { "in0": 0, "in1": 0 }
         },
         "last": {
           "kind": "@gemma/signals#switch",
@@ -67,14 +66,14 @@
           "kind": "@gemma/motion#smooth",
           "at": [2816, 0],
           "inputs": { "value": "room.result", "rise": "in.Calm", "fall": "in.Calm" },
-          "settings": { "rise": 0.25, "fall": 0.25 }
+          "values": { "rise": 0.25, "fall": 0.25 }
         }
       }
     },
     "floor": {
       "kind": "transform-3d",
       "at": [-660, 220],
-      "settings": { "rotation": [-90, 0, 0] }
+      "values": { "rotation": [-90, 0, 0] }
     }
   }
 }

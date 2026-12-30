@@ -7,12 +7,13 @@ pub fn open(text: &str, form: Form) -> Result<Value, String> {
     let sheet = Sheet::read(text, form)?;
     let graph = &sheet.graph;
     let nodes = graph.nodes.iter().map(
-        |node| json!({"id": node.id, "kind": node.kind, "title": node.name, "config": node.config}),
+        |node| json!({"id": node.id, "kind": node.kind, "title": node.name, "args": node.args, "config": node.config, "closed": sheet.closed.get(&node.id)}),
     );
     let groups = graph.groups.iter().map(|group| {
         json!({
             "id": group.id, "name": group.name, "members": group.members,
             "inputs": group.inputs, "outputs": group.outputs,
+            "closed": sheet.closed.get(&group.id),
         })
     });
     Ok(json!({
@@ -25,6 +26,7 @@ pub fn open(text: &str, form: Form) -> Result<Value, String> {
 struct Card {
     id: String,
     kind: String,
+    args: Settings,
     config: Settings,
 }
 
@@ -53,9 +55,11 @@ impl Edits {
         let graph = &mut sheet.graph;
         for card in self.nodes {
             if let Some(node) = graph.nodes.iter_mut().find(|node| node.id == card.id) {
+                node.args = card.args;
                 node.config = card.config;
             } else {
                 let mut node = Node::new(&card.id, &card.kind);
+                node.args = card.args;
                 node.config = card.config;
                 graph.nodes.push(node);
             }

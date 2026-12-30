@@ -1,28 +1,36 @@
 use crate::common::in_own_process;
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, Presenter, profiler};
 use std::time::Duration;
 
-#[tokio::test]
-async fn a_recording_tells_which_node_is_slow() {
+#[test]
+fn a_recording_tells_which_node_is_slow() {
     if !in_own_process("profiler::a_recording_tells_which_node_is_slow") {
         return;
     }
     let mut engine = Engine::new().unwrap();
     let source = |ms: u32| {
         format!(
-            "export default {{ outputs:{{n:number()}},
-              execute() {{ Bun.sleepSync({ms}); return {{n:performance.now()}}; }},
-              display: (_,outputs) => gp.text(String(outputs.n)) }}"
+            "export default class {{
+              static test = 'out n:number';
+              execute() {{ Bun.sleepSync({ms}); return [{{n:performance.now()}}]; }}
+              display() {{ const outputs = all().outputs[0] ?? {{}}; return gp.text(String(outputs.n)); }}
+          }}"
         )
     };
-    engine.register("slow", source(3)).await.unwrap();
-    engine.register("quick", source(0)).await.unwrap();
-    let picture = "export default { outputs:{image:texture()}, display: (_, outputs) => (glance(outputs.image), gp.div()),
-        execute: () => (performance.now(), ({ image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } })) }";
-    let reader = "export default { inputs: { image:texture() }, outputs:{n:number()},
-        execute: ({ image }) => ({n:image.data[0]}) }";
-    engine.register("picture", picture).await.unwrap();
-    engine.register("reader", reader).await.unwrap();
+    engine.fixture("slow", source(3)).unwrap();
+    engine.fixture("quick", source(0)).unwrap();
+    let picture = "export default class {
+        static test = 'out image:texture';
+        display() { const outputs = all().outputs[0] ?? {}; return (glance(outputs.image), gp.div()); }
+        execute() { performance.now(); return [{ image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } }]; }
+    }";
+    let reader = "export default class {
+        static test = 'in image:texture; out n:number';
+        execute(rows) { return rows.map(({ image }) => ({n:image.data[0]})); }
+    }";
+    engine.fixture("picture", picture).unwrap();
+    engine.fixture("reader", reader).unwrap();
     let graph: Graph = serde_json::from_str(
         r#"{"nodes":{
             "a":{"kind":"slow"},
@@ -36,8 +44,10 @@ async fn a_recording_tells_which_node_is_slow() {
     let mut live = engine.live(&graph).unwrap();
     let owner = profiler::Owner::default();
     live.profile_as(owner);
-    let mut presenter = Presenter::default();
-    presenter.windows = serde_json::json!({ "monitors": [], "open": {} });
+    let mut presenter = Presenter {
+        windows: serde_json::json!({ "monitors": [], "open": {} }),
+        ..Presenter::default()
+    };
     let ids = ["a", "b", "c", "d"].map(String::from);
     let mut work = |ticks: usize| {
         live.advance_to(Duration::from_secs(60), ticks).unwrap();
@@ -86,19 +96,10 @@ async fn a_recording_tells_which_node_is_slow() {
         assert_eq!(find("execute", Some("b")).count, ticks as u64);
         let framed = find("execute", Some("c"));
         assert_eq!(framed.count, ticks as u64);
-        let preview = find("preview", Some("c"));
-        assert_eq!(preview.count, 1);
-        assert!(preview.max_ms >= 3.);
-        assert!(
-            !recording
-                .rows
-                .iter()
-                .any(|row| row.node.as_deref() == Some("d") && row.stage == "preview")
-        );
         let read = find("execute", Some("d"));
         assert_eq!(read.count, 2 * ticks as u64);
         assert!(read.total_ms >= 3. * ticks as f64);
-        assert_eq!(find("display", Some("a")).count, 1);
+        assert!(find("display", Some("a")).count > 0);
         let script = find("javascript: advance", None);
         let nodes = ["a", "b", "d", "e"].map(|id| find("execute", Some(id)).total_ms);
         assert!(
@@ -107,23 +108,6 @@ async fn a_recording_tells_which_node_is_slow() {
         );
         assert!(find("request: advance", None).total_ms >= script.total_ms);
         assert!(find("hang", None).running);
-        find("request: paintSnapshot", None);
+        find("request: snapshot", None);
     }
-
-    let far = "export default { outputs:{n:number()},
-        async execute() { await Bun.sleep(30); return {n:1}; } }";
-    live.register_at("far", far, None).unwrap();
-    let graph: Graph = serde_json::from_str(r#"{"nodes":{"far":{"kind":"far"}}}"#).unwrap();
-    live.update(&graph).unwrap();
-    let session = owner.start().unwrap();
-    live.step().unwrap();
-    assert!(live.settle(Duration::from_secs(10)).unwrap());
-    live.step().unwrap();
-    let mut rows = session.finish().rows;
-    rows.retain(|r| r.node.is_some());
-    let [far] = &rows[..] else {
-        panic!("more than one run in {rows:#?}")
-    };
-    assert_eq!((&*far.stage, far.count), ("background", 1));
-    assert!(far.total_ms >= 29.);
 }

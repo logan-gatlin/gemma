@@ -41,16 +41,21 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
     use gemma::{Endpoint, Values};
     use serde_json::json;
 
-    const WHOLE: &str = r#"export default {
-        settings: { size: setting(number(), 1), weights: setting(any(), {}) },
-        inputs: { in: () => input(optional(number()), null) },
-        outputs: { sum: number() }, execute: () => ({ sum: 1 }) }"#;
-    const HALF: &str = r#"export default {
-        settings: { size: setting(string(), "big") },
-        outputs: { total: number() }, execute: () => ({ total: 1 }) }"#;
+    const WHOLE: &str = r#"export default class {
+        size = 1;
+        weights = {};
+        static test = 'fields size:number weights:unknown; in size weights in*?:number; out sum:number';
+        execute() { return [{ sum: 1 }]; }
+    }"#;
+    const HALF: &str = r#"export default class {
+        size = "big";
+        static test = 'fields size:string; in size; out total:number';
+        execute() { return [{ total: 1 }]; }
+    }"#;
 
     fn port(node: &str, port: &str) -> Endpoint {
         Endpoint {
@@ -60,7 +65,7 @@ mod tests {
     }
 
     fn write(doc: &mut Document, kind: &str, code: &str) -> Graph {
-        doc.live.register_at(kind, code, None).unwrap();
+        doc.live.fixture(kind, code).unwrap();
         let mut graph = doc.graph.clone();
         let mut nodes = graph.nodes.iter_mut();
         nodes.find(|node| node.id == "sum").unwrap().kind = kind.into();
@@ -70,14 +75,14 @@ mod tests {
 
     async fn wired() -> Document {
         let mut doc = Document::demo().await.unwrap();
-        doc.live.register_at("whole", WHOLE, None).unwrap();
+        doc.live.fixture("whole", WHOLE).unwrap();
         let graph = json!({"nodes":{
             "a":{"kind":"number"},
             "b":{"kind":"number"},
             "sum":{
                 "kind":"whole",
                 "inputs":{"in2":null,"in0":"a.value","in1":"b.value"},
-                "settings":{"size":5,"weights":{"in0":3,"in1":2}}
+                "values":{"size":5,"weights":{"in0":3,"in1":2}}
             },
             "end":{"kind":"math","inputs":{"a":"sum.sum"}}
         }});
@@ -101,7 +106,11 @@ mod tests {
         assert!(doc.misfits(&doc.routes()).is_empty());
         let spec = &doc.live.interfaces()["sum"];
         let covered: Vec<_> = spec.unused.iter().map(String::as_str).collect();
-        assert_eq!(covered, ["in0", "in1", "in2", "weights"]);
+        assert_eq!(covered, ["in0", "in1", "in2"]);
+        assert_eq!(
+            half.nodes[2].config["weights"],
+            before.nodes[2].config["weights"]
+        );
         assert!(spec.gone.contains("sum"));
         assert_eq!(spec.config["size"], "big");
         doc.set("a", Values::from([("value".into(), json!(7))]))

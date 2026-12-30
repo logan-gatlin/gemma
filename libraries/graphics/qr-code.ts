@@ -1,5 +1,5 @@
-import { input, node, output, string, texture, typeOf } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
+import { type PictureSource } from "@gemma/core";
+import { memo, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { codeOf, longest, outline, type Code } from "./qr.ts";
 
@@ -32,24 +32,39 @@ function printed({ side, dark }: Code) {
   return { width: size, height: size, data };
 }
 
-export default node({
-  name: "QR Code",
-  description: "Turn a link or text into a code to scan",
-  tags: ["qr", "barcode", "scan", "link", "url", "address", "phone", "camera", "website", "wifi", "ticket", "poster", "matrix code"],
-  accent: "#e9eef0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M2.2 2.2H7.2V7.2H2.2ZM10.8 2.2H15.8V7.2H10.8ZM2.2 10.8H7.2V15.8H2.2Z"/><path d="M10 10h2.4v2.4H10ZM14.2 10h2.4v2.4h-2.4ZM12.1 12.1h2.4v2.4h-2.4ZM10 14.2h2.4v2.4H10ZM14.2 14.2h2.4v2.4h-2.4Z" fill="currentColor" stroke="none"/>
-  </svg>`,
-  inputs: { text: input(string(), "", "The link or text to encode.") },
-  outputs: { image: output(texture(), "The code in black on white.") },
-  execute({ text }) {
-    if (!text) return { image: null };
-    const code = read(text);
-    if (!code) throw `Too long for a code. ${longest} plain letters fit`;
-    return { image: printed(code) };
-  },
-  display({ text }) {
-    const blank = !text && !typeOf("text"), code = text ? read(text) : null;
+type Row = {
+  /** The link or text to encode. */
+  text: string | null;
+};
+
+type Result = {
+  /** The code in black on white. */
+  image: PictureSource | null;
+};
+
+export default class QRCode {
+  static meta = {
+    name: "QR Code",
+    description: "Turn a link or text into a code to scan",
+    tags: ["qr", "barcode", "scan", "link", "url", "address", "phone", "camera", "website", "wifi", "ticket", "poster", "matrix code"],
+    accent: "#e9eef0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M2.2 2.2H7.2V7.2H2.2ZM10.8 2.2H15.8V7.2H10.8ZM2.2 10.8H7.2V15.8H2.2Z"/><path d="M10 10h2.4v2.4H10ZM14.2 10h2.4v2.4h-2.4ZM12.1 12.1h2.4v2.4h-2.4ZM10 14.2h2.4v2.4H10ZM14.2 14.2h2.4v2.4h-2.4Z" fill="currentColor" stroke="none"/>
+    </svg>`,
+  };
+  text = "";
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ text }) => {
+      if (!text) return { image: null };
+      const code = read(text);
+      if (!code) throw `Too long for a code. ${longest} plain letters fit`;
+      return { image: printed(code) };
+    });
+  }
+
+  display({ text }: Row) {
+    const blank = !text && !plugged("text"), code = text ? read(text) : null;
     return plate(
       canvas(side, side, p => {
         p.rect(0, 0, side, side, { fill: "#ffffff", radius: 5, lift: 2 });
@@ -58,5 +73,5 @@ export default node({
       }).ports({ output: "image" }),
       field("text", { rows: 3 }),
     );
-  },
-});
+  }
+}

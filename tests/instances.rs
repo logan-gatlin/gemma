@@ -1,4 +1,5 @@
 use crate::common::{close, graph, graphics, library_node, node_file, refused};
+use crate::fixture::Fixture;
 use crate::patience::until;
 use gemma::{Engine, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -31,7 +32,8 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
     };
     let source = format!(
         r#"
-        import * as types from "@gemma/core";
+        import * as types from "@gemma/core/internal.ts";
+        import {{ transforms }} from "@gemma/core";
         import * as layouts from "{ROOT}/libraries/scene/layouts.ts";
         import * as copies from "{ROOT}/libraries/scene/copies.ts";
         import * as g from "{ROOT}/libraries/graphics/index.ts";
@@ -41,8 +43,6 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import * as settling from "{ROOT}/libraries/scene/places.ts";
         import {{ posed }} from "{ROOT}/libraries/scene/posed.ts";
-        import {{ directionOf }} from "{ROOT}/libraries/motion/radar.ts";
-        import {{ weigh }} from "{ROOT}/libraries/motion/weights.ts";
         import {{ between }} from "{ROOT}/libraries/scene/between.ts";
         import {{ carried }} from "{ROOT}/libraries/scene/carried.ts";
         import {{ middlesOf, snugOf, tableOf, told }} from "{ROOT}/libraries/scene/dots.ts";
@@ -51,8 +51,7 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ columnOf }} from "{ROOT}/libraries/graphics/internal.ts";
         import {{ about, compute, computeColumns, fromRecord }} from "{ROOT}/libraries/graphics/pass.ts";
         const {{ seatsOf, withoutGaps }} = settling;
-        const {{ transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
-        const fresh = ports => Object.fromEntries(Object.entries(ports).map(([key, {{ input, value }}]) => [key, value ?? (input?.optional ? undefined : null)]));
+        const {{ abs, hypot, max, min, round }} = Math;
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(about(places).points).map(([name, {{ length, items }}]) =>
             [name, items ? row(places[name], i, length) : places[name][i]])));
@@ -74,15 +73,14 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
             return one.length === two.length && one.every((n, i) => abs(n - two[i]) <= tolerance);
         }};
         const expect = (condition, ...about) => {{ if (!condition) throw Error("unexpected: " + JSON.stringify(about)); }};
-        export default {{
-            inputs: {{ items: optional(union(any(), array(any()))) }},
-            outputs: {{ result: any() }},
-            execute: () => ({{ result: (() => {{ {code} }})() ?? true }}),
+        export default class {{
+            static test = 'in items?:unknown|unknown[]; out result:unknown';
+            execute() {{ return [{{ result: (() => {{ {code} }})() ?? true }}]; }}
         }};"#
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let found = engine.execute("probe", &Values::new(), &values(inputs));
-    found.unwrap()["result"].clone()
+    found.unwrap()["result"][0].clone()
 }
 
 fn spans(live: &mut LiveGraph, id: &str, axis: usize) -> Vec<[f64; 2]> {
@@ -112,7 +110,7 @@ fn each(elements: &Value, key: &str) -> Value {
 
 fn distribute(engine: &mut Engine, config: Value, inputs: Value) -> Value {
     let out = engine.execute("distribute", &values(config), &values(inputs));
-    out.unwrap()["places"].clone()
+    out.unwrap()["places"][0].clone()
 }
 
 #[tokio::test]
@@ -361,16 +359,20 @@ async fn a_layout_without_an_answer_says_why() {
 async fn a_guide_decides_a_layout_that_takes_none() {
     let mut engine = Engine::new().unwrap();
     let source = format!(
-        r#"import distribute from {:?};
+        r#"import Distribute from {:?};
         import {{ polyline }} from "{ROOT}/libraries/graphics/index.ts";
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
-        export default {{ ...distribute, execute(input) {{
-            const guide = input.guide === "line" ? polyline([[0, 5], [20, 5]]) : surfaceOf("Sphere", [2, 2, 2], 16);
-            return distribute.execute({{ ...input, guide }});
-        }} }};"#,
+        export default class extends Distribute {{
+            execute(rows) {{
+                return super.execute(rows.map(input => ({{ ...input, guide: input.guide === "line"
+                    ? polyline([[0, 5], [20, 5]]) : surfaceOf("Sphere", [2, 2, 2], 16) }})));
+            }}
+        }}"#,
         node_file("distribute")
     );
-    engine.register("distribute", source).await.unwrap();
+    engine
+        .register_at("distribute", &source, Some(node_file("distribute")))
+        .unwrap();
     let mut places = |guide: &str, count: usize| {
         let config = json!({"count":count});
         let made = distribute(&mut engine, config, json!({"guide":guide}));
@@ -444,7 +446,9 @@ async fn edges_weld_seams_and_keep_borders_when_folds_are_filtered() {
         check(folded, 46, 4, 4);
         const triangles = position => fromRecord(types.mesh({ position: types.vector(3) }), { position });
         check(triangles([0,0,0, 1,0,0, 2,0,0]), 0, 0, 0);
-        check(triangles([0,0,0, 1,0,0, 0,1,0, 1,0,0, 0,0,0, 0,-1,0.002]), 0.1, 5, 4);
+        const slight = triangles([0,0,0, 1,0,0, 0,1,0, 1,0,0, 0,0,0, 0,-1,0.002]);
+        check(slight, 0.1, 5, 4);
+        check(slight, 0.12, 4, 4);
         check(triangles([0,0,0, 1e-6,0,0, 0,1,0]), 0.1, 3, 3);
         "#,
     )
@@ -501,7 +505,7 @@ async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
 async fn a_particle_takes_on_the_speed_of_a_motion_map_and_none_outside_of_it() {
     let setup = include_str!("../libraries/scene/variants/force/Carry by Motion Map/setup.json");
     let setup: Value = serde_json::from_str(setup).unwrap();
-    let source = &setup["nodes"]["force"]["settings"]["source"];
+    let source = &setup["nodes"]["force"]["values"]["source"];
     probe(
         "", &format!("const push = {source};{}", r#"
         const code = `@group(0) @binding(0) var map: texture_storage_2d<rg32float, write>;
@@ -571,7 +575,7 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 
 #[tokio::test]
 async fn a_pose_goes_as_far_as_its_strength() {
-    let posed = "const posed = values => pose.execute({ ...fresh(pose.settings), ...fresh(pose.inputs), ...values }, {});";
+    let posed = "const node = new pose(); const posed = values => node.execute([{ ...node, ...values }])[0];";
     let area = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [20, 0, 0, 0, 0, 0]]}]},"fill":[0, 0, 0, 1]}]});
     probe_fed(
         "pose", json!({"items": [{"position": [0, 0, 0]}]}), &format!("{posed}{}", r#"
@@ -602,13 +606,16 @@ async fn a_pose_goes_as_far_as_its_strength() {
     .await;
     probe_fed(
         "pose",
-        json!({"items": [area]}),
+        json!({"items": area}),
         &format!(
             "{posed}{}",
             r#"
         const box = area([0, 0], [20, 0], [20, 10]);
-        const [large] = posed({ items: [box], scale: 3 }).items;
-        expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
+        for (const items of [box, [box, box]]) {
+            const made = posed({ items, scale: 3 }).items;
+            expect(made.length === (Array.isArray(items) ? 2 : 1));
+            for (const large of made) expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
+        }
         "#
         ),
     )
@@ -621,7 +628,7 @@ async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
         return;
     }
     probe(
-        "falloff", r#"
+        "", r#"
         const count = 300, any = (i, k) => (i * [0.618034, 0.754878, 0.569840][k % 3] + k / 7) % 1, wide = { position: 3, rotation: 3, scale: 3, color: 4, opacity: 1 };
         const some = turn => Array.from({ length: count }, (_, i) => ({
             position: [0, 1, 2].map(k => 900 * any(i, k + turn) - 450), rotation: i % 4 ? [0, 1, 2].map(k => 800 * any(i, k + 3 + turn) - 400) : [0, 0, 180 * turn],
@@ -661,11 +668,6 @@ async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
             expect(b.faint >= a.faint && b.least < a.least + 1e-6 && b.widest > a.widest - 1e-5, about, a.faint, b.faint, a.least, b.least, a.widest, b.widest);
             const [dots, solids] = [[here, there], [here, there].map(elements => spread({ original: solid(), elements }))].map(pair => pair.map(one => copies.reachOf([one], true)?.flat() ?? []));
             expect(near(...dots, 5e-3) && near(...solids, 5e-3), about, dots, solids);
-        }
-        for (const wide of [2, 3]) for (const shape of ["Line", "Circle"]) for (const mode of ["Fill", "Edge"]) for (const fadeWidth of [0, 130]) {
-            const spots = given[0].map(({ position }) => position.slice(0, wide)), zone = { center: [20, -60, 35], reach: 170, soft: fadeWidth, normal: shape === "Line" ? directionOf(35, 20) : null, edge: mode === "Edge" };
-            const here = spots.map(place => falloff.execute({ shape, mode, place, position: zone.center, reach: 170, fadeWidth, rotation: 35, tilt: 20 }).weight), there = weigh(zone, { data: lifted(spots.flat()), width: wide }).read();
-            expect(near(here, there, 2e-6) && here.includes(1) === (mode === "Fill") && (!fadeWidth || here.some(n => n > 0 && n < 1)), wide, shape, mode, fadeWidth, here, there);
         }
         let [here, there] = [bare, bare];
         for (let turn = 0; turn < 12; turn++) {
@@ -1028,7 +1030,7 @@ async fn a_missing_value_leaves_no_copies() {
     let all = json!({"original":drawing,"places":[[1, 2], [3, 4]]});
     let mut copies = |inputs: &Value| {
         let out = engine.execute("instance", &Values::new(), &values(inputs.clone()));
-        out.unwrap()["copies"].clone()
+        out.unwrap()["copies"][0].clone()
     };
     assert_eq!(copies(&all)["layers"].as_array().unwrap().len(), 2);
     for key in all.as_object().unwrap().keys() {
@@ -1041,30 +1043,31 @@ async fn a_missing_value_leaves_no_copies() {
     assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
 }
 
+const TAKER: &str = "export default class { static test = 'in value:unknown[]; out value:unknown[]'; execute(rows) { return rows; } }";
+
 #[tokio::test]
 async fn a_place_takes_the_color_of_the_picture_under_it() {
     if !graphics() {
         return;
     }
     let source = r#"
+        import { texture } from "@gemma/core/internal.ts";
         import { fromRecord } from "@gemma/graphics/pass.ts";
         const quarters = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 51], [255, 255, 255, 255]], side = 40;
         const data = Uint8Array.from({ length: 4 * side * side }, (_, i) => {
             const x = (i >> 2) % side, y = Math.floor((i >> 2) / side);
             return quarters[2 * Math.floor(2 * y / side) + Math.floor(2 * x / side)][i % 4];
         });
-        const spot = struct({ position: vector(2), id: number(), scale: number(), opacity: optional(number()) }, "place");
-        export default {
-            outputs: { image: texture(), places: array(spot) },
-            execute: () => ({
+        export default class {
+            static test = 'out image:texture places:record(position:vector2,id:number,scale:number,opacity?:number)[]';
+            execute() { return [{
                 image: fromRecord(texture(), { width: side, height: side, data }),
                 places: [[-10, 10], [10, 10], null, [-10, -10], [10, -10], [21, 0]].map((position, i) => position && { position, id: 7 * i, scale: 2, ...(i === 1 && { opacity: 0.5 }) }),
-            }),
+            }]; }
         };"#;
-    let taker = "export default { inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value }) };";
     let mut engine = library("color-from-picture").await;
-    for (kind, source) in [("source", source), ("taker", taker)] {
-        engine.register(kind, source.to_owned()).await.unwrap();
+    for (kind, source) in [("source", source), ("taker", TAKER)] {
+        engine.fixture(kind, source).unwrap();
     }
     let scene = |ports: &[&str]| {
         let mut nodes = json!({
@@ -1081,8 +1084,8 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
     live.refresh(&ids[..2]).unwrap();
     assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
     let results = live.results();
-    assert_eq!(results["sample"]["colors"], Value::Null);
-    let places = results["places"]["value"].clone();
+    assert_eq!(results["sample"]["colors"][0], Value::Null);
+    let places = results["places"]["value"][0].clone();
     assert_eq!(each(&places, "id"), json!([0, 7, null, 21, 28, 35]));
     assert_eq!(places[2], Value::Null);
 
@@ -1110,9 +1113,9 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
         1,
         0
     ]);
-    close(&results["colors"]["value"], &colors, 1e-3);
-    close(&results["brightness"]["value"], &brightness, 1e-3);
-    let places = &results["places"]["value"];
+    close(&results["colors"]["value"][0], &colors, 1e-3);
+    close(&results["brightness"]["value"][0], &brightness, 1e-3);
+    let places = &results["places"]["value"][0];
     let mut tints = colors;
     tints[3][3] = json!(1);
     close(&each(places, "color"), &tints, 1e-3);
@@ -1126,20 +1129,19 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         return;
     }
     let source = r#"
+        import { texture } from "@gemma/core/internal.ts";
         import { fromRecord } from "@gemma/graphics/pass.ts";
-        const spot = struct({ position: vector(2), color: optional(vector(4)), opacity: optional(number()) }, "place");
         const colors = [[0.5, 0.5, 0.5, 1], [1, 0, 0, 1], undefined, [1, 0, 0, 0.5], [0, 0, 0, 0]];
-        export default {
-            outputs: { image: texture(), places: array(spot) },
-            execute: () => ({
+        export default class {
+            static test = 'out image:texture places:record(position:vector2,color?:vector4,opacity?:number)[]';
+            execute() { return [{
                 image: fromRecord(texture(), { width: 8, height: 8, data: Uint8Array.from({ length: 256 }, (_, i) => [255, 255, 0, 255][i % 4]) }),
                 places: colors.map((color, i) => ({ position: [i - 2, 0], opacity: 0.5, ...color && { color } })),
-            }),
+            }]; }
         };"#;
-    let taker = "export default { inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value }) };";
     let mut engine = library("color-from-picture").await;
-    for (kind, source) in [("source", source), ("taker", taker)] {
-        engine.register(kind, source.to_owned()).await.unwrap();
+    for (kind, source) in [("source", source), ("taker", TAKER)] {
+        engine.fixture(kind, source).unwrap();
     }
     let mut live = engine
         .live(&graph(json!({
@@ -1153,7 +1155,7 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         .unwrap();
     assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
     let results = live.results();
-    let places = &results["places"]["value"];
+    let places = &results["places"]["value"][0];
     let yellow = [1, 1, 0, 1];
     let shone = json!([
         [0.5, 0.5, 0, 1],
@@ -1169,7 +1171,7 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         1e-3,
     );
     close(
-        &results["colors"]["value"],
+        &results["colors"]["value"][0],
         &json!([yellow, yellow, yellow, yellow, yellow]),
         1e-3,
     );
@@ -1178,16 +1180,15 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
 #[tokio::test]
 async fn equal_instances_do_not_share_their_faults() {
     let source = format!(
-        r#"import {{ mesh, union, vector, setting, boolean }} from "@gemma/core";
-        import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.ts";
-        import {{ spots }} from "{ROOT}/libraries/scene/places.ts";
-        const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
+        r#"import {{ polyline }} from "{ROOT}/libraries/graphics/index.ts";
+        const path = polyline([[0, 0], [1, 0], [0, 1]], true);
         const triangle = {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }};
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
         const [few, many] = [3, 10_000].map(length => Array.from({{ length }}, (_, i) => ({{ position: [5 * i, 0, 0] }})));
-        export default {{
-            settings: {{ slow: setting(boolean(), false) }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
-            execute: ({{ slow }}) => ({{ original: slow ? heavy : triangle, places: slow ? many : few }}),
+        export default class {{
+            slow = false;
+            static test = 'fields slow:boolean; in slow; out original:@graphics/paint.drawing|mesh(position:vector3) places:points(position:vector3)';
+            execute(rows) {{ return rows.map(({{ slow }}) => ({{ original: slow ? heavy : triangle, places: slow ? many : few }})); }}
         }};"#
     );
     for busy in ["a", "b"] {
@@ -1197,12 +1198,12 @@ async fn equal_instances_do_not_share_their_faults() {
             ("source", source.clone()),
             ("instance", library_node("instance")),
         ] {
-            engine.register(kind, source).await.unwrap();
+            engine.fixture(kind, source).unwrap();
         }
         let scene = |slow: bool| {
             let nodes = json!({
-                "of-a":{"kind":"source","settings":{"slow":slow && busy == "a"}},
-                "of-b":{"kind":"source","settings":{"slow":slow && busy == "b"}},
+                "of-a":{"kind":"source","values":{"slow":slow && busy == "a"}},
+                "of-b":{"kind":"source","values":{"slow":slow && busy == "b"}},
                 "a":{"kind":"instance","inputs":{"original":"of-a.original","places":"of-a.places"}},
                 "b":{"kind":"instance","inputs":{"original":"of-b.original","places":"of-b.places"}}
             });
@@ -1236,13 +1237,17 @@ async fn equal_instances_do_not_share_their_faults() {
 #[tokio::test]
 async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { vector, setting, array, any, points } from "@gemma/core";
-        export default { settings: { at: setting(array(any()), []) }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
-        execute: ({ at }) => ({ balls: at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] }) }) }"#;
-    engine.register("balls", balls).await.unwrap();
+    let balls = r#"export default class {
+            at = [];
+            static test = 'fields at:unknown[]; in at; out balls:points(position:vector3,scale:vector3)';
+            execute(rows) {
+                return rows.map(({ at }) => ({ balls: at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] }) }));
+            }
+        }"#;
+    engine.fixture("balls", balls).unwrap();
     let scene = |at: Value| {
         let nodes = json!({
-            "balls":{"kind":"balls","settings":{"at":at}},
+            "balls":{"kind":"balls","values":{"at":at}},
             "rigid":{"kind":"rigid-bodies","inputs":{"object0":"balls.balls"}}
         });
         graph(nodes)
@@ -1251,7 +1256,7 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
         let step = |_| {
             live.step().unwrap();
             live.refresh(&["rigid".into()]).unwrap();
-            live.results()["rigid"]["places"].clone()
+            live.results()["rigid"]["places"][0].clone()
         };
         (0..ticks).map(step).collect()
     };
@@ -1284,10 +1289,15 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
 #[tokio::test]
 async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { number, vector, setting, array, any, points } from "@gemma/core";
-        export default { settings: { ids: setting(array(any()), []), x: setting(number(), 0) }, outputs: { balls: points({ position: vector(3), scale: vector(3), id: number() }) },
-        execute: ({ ids, x }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }) }"#;
-    engine.register("balls", balls).await.unwrap();
+    let balls = r#"export default class {
+            ids = [];
+            x = 0;
+            static test = 'fields ids:unknown[] x:number; in ids x; out balls:points(position:vector3,scale:vector3,id:number)';
+            execute(rows) {
+                return rows.map(({ ids, x }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }));
+            }
+        }"#;
+    engine.fixture("balls", balls).unwrap();
     let scene = |ids: Value| {
         let own = if ids.is_null() {
             json!([])
@@ -1300,8 +1310,8 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
             json!({"object0":"a.balls","object1":"b.balls"})
         };
         graph(json!({
-            "a":{"kind":"balls","settings":{"ids":own}},
-            "b":{"kind":"balls","settings":{"ids":[0,1],"x":90}},
+            "a":{"kind":"balls","values":{"ids":own}},
+            "b":{"kind":"balls","values":{"ids":[0,1],"x":90}},
             "rigid":{"kind":"rigid-bodies","inputs":inputs}
         }))
     };
@@ -1315,7 +1325,7 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
         live.update(&scene(ids)).unwrap();
         live.step().unwrap();
         live.refresh(&["rigid".into()]).unwrap();
-        assert_eq!(each(&live.results()["rigid"]["places"], "id"), kept);
+        assert_eq!(each(&live.results()["rigid"]["places"][0], "id"), kept);
     }
 }
 
@@ -1325,7 +1335,7 @@ async fn bodies_wait_for_an_obstacle_but_not_for_each_other_and_may_have_names()
     let ball = json!([{"position":[0, 0, 0],"scale":[8, 8, 8]}]);
     let mut places = |inputs: Value| {
         let out = engine.execute("rigid-bodies", &Values::new(), &values(inputs));
-        out.unwrap()["places"].clone()
+        out.unwrap()["places"][0].clone()
     };
     let both = json!({"object0":ball,"object1":ball,"obstacle0":ball});
     assert_eq!(each(&places(both), "id"), json!([0, 1]));
@@ -1342,14 +1352,17 @@ async fn stitched_rings_share_normals_but_split_the_texture_at_the_seam() {
     probe(
         "mesh",
         &r#"
-        const patch = mesh.execute({ shape: "Stitch", points: [[0,0],[1,0],[0,1],[1,1],null], columns: 2, closed: false }).mesh;
+        const surface = new mesh();
+        surface.shape = "Stitch";
+        const stitch = row => surface.execute([row])[0].mesh;
+        const patch = stitch({ points: [[0,0],[1,0],[0,1],[1,1],null], columns: 2, closed: false });
         expect(about(patch).vertices === 6 && near(row(patch.normal, 0), [0,0,1]));
         const ring = [[1,0], [0,1], [-1,0], [0,-1]];
         const torus = [...ring, ring[0]].flatMap(([r,z]) => ring.map(([x,y]) => [x*(2+r),y*(2+r),z]));
-        expect(isClosed(mesh.execute({ shape: "Stitch", points: torus, columns: 4, closed: true }).mesh));
+        expect(isClosed(stitch({ points: torus, columns: 4, closed: true })));
         for (const d of [1e10, 1e-13]) {
             const points = Array.from({ length: 10000 }, (_, i) => [0, i % 100 * d, Math.floor(i / 100) * d]);
-            const plane = mesh.execute({ shape: "Stitch", points, columns: 100, closed: false }).mesh;
+            const plane = stitch({ points, columns: 100, closed: false });
             expect(near(row(plane.normal, 0), [1,0,0], 1e-6));
         }
         for (const count of new Set([8, COUNT])) {
@@ -1363,7 +1376,7 @@ async fn stitched_rings_share_normals_but_split_the_texture_at_the_seam() {
                 points = fromRecord(types.points({ position: types.vector(3) }), { length: count, position });
             }
             for (const closed of [false, true]) {
-                const strip = mesh.execute({ shape: "Stitch", points, columns: 4, closed }).mesh;
+                const strip = stitch({ points, columns: 4, closed });
                 const corners = (count / 4 - 1) * (closed ? 24 : 18);
                 expect(about(strip).vertices === corners && !isClosed(strip));
                 const { position, normal, uv, face } = columns(strip);

@@ -45,7 +45,7 @@ function cells(row, line) {
 
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 function picture(block) {
-  const match = /^(?:plan\s+)?(?:js|wgsl)\s+drawn(?:\s+(.*))?$/.exec(block.info);
+  const match = /^(?:plan\s+)?(?:js|ts|wgsl)\s+drawn(?:\s+(.*))?$/.exec(block.info);
   if (!match) return;
   try {
     const value = JSON.parse(match[1] ?? "{}"), states = Array.isArray(value) ? value : [value];
@@ -53,7 +53,7 @@ function picture(block) {
     for (const state of states) {
       if (!record(state)) throw new Error("A state must be an object");
       for (const [key, item] of Object.entries(state)) {
-        if (key === "settings" || key === "inputs") {
+        if (key === "args" || key === "values" || key === "inputs") {
           if (!record(item)) throw new Error(`${key} must be an object`);
         } else if (key === "output") {
           if (typeof item !== "string" || !item) throw new Error("Give an output name");

@@ -1,23 +1,43 @@
-import { boolean, input, optional, setting } from "@gemma/core";
 import { rises, runKey } from "@gemma/core/internal.ts";
 
-const ports = ["start", "reset"] as const;
-type Way = typeof ports[number];
-type Pressed = { readonly [K in `${Way}Pressed`]: boolean };
-type Given = Pressed & { readonly [K in Way]?: boolean | null };
+type Given = { readonly start?: boolean | null; readonly reset?: boolean | null };
 
-export const key = (port: Way, down: boolean, width: number) => runKey(port, down, width).ports({ input: port });
+export class Button {
+  down = false;
+  pressed = false;
 
-export const keys = {
-  settings: { startPressed: setting(boolean(), false), resetPressed: setting(boolean(), false) },
-  inputs: {
-    start: input(optional(boolean()), null, "Starts a run when this turns on, and repeats it while it stays on."),
-    reset: input(optional(boolean()), null, "Stops the run and sets it back while this is on."),
-  },
-  read: (given: Given, last: Partial<Given>) => ({
-    held: given.start || given.startPressed,
-    pressed: rises(given, last, "start") || given.startPressed && !last.startPressed,
-    reset: given.reset || given.resetPressed,
-  }),
-  display: (given: Given, width: number) => ports.map(port => key(port, given[`${port}Pressed`] || given[port] === true, width)),
-};
+  read() {
+    const { pressed } = this;
+    this.pressed = false;
+    return pressed;
+  }
+
+  press(held: boolean) {
+    if (held && !this.down) this.pressed = true;
+    this.down = held;
+  }
+
+  key(port: "start" | "reset", on: boolean | null | undefined, width: number) {
+    return runKey(port, this.down || !!on, width, held => this.press(held)).ports({ input: port });
+  }
+}
+
+export class Transport {
+  start = new Button();
+  reset = new Button();
+  before: (boolean | null | undefined)[] = [];
+
+  read(count: number) {
+    const start = this.start.read(), reset = this.reset.read() || this.reset.down;
+    this.before.length = count;
+    return (given: Given, index: number) => {
+      const pressed = start || rises(given, { start: this.before[index] }, "start");
+      this.before[index] = given.start;
+      return { held: this.start.down || given.start, pressed, reset: reset || given.reset };
+    };
+  }
+
+  display(given: Given, width: number) {
+    return [this.start.key("start", given.start, width), this.reset.key("reset", given.reset, width)];
+  }
+}

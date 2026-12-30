@@ -141,7 +141,7 @@ impl Variants {
                         .and_then(|s| s.trim_start_matches('~').strip_prefix("in."))
                         && (ports.is_empty() || ports.iter().any(|k| k == port))
                     {
-                        if let Some(value) = item.settings.as_ref().and_then(|s| s.get(key)) {
+                        if let Some(value) = item.values.as_ref().and_then(|s| s.get(key)) {
                             controls.push(format!("{port} › {key} = {value}"));
                         }
                         if let Some(nodes) = &item.nodes {
@@ -220,7 +220,6 @@ impl Variants {
         for (name, shape) in &mut outside.outputs {
             if let Some(locked) = self.outputs.get(name).filter(|s| !s.is_open()) {
                 *shape = locked.clone();
-                outside.could.remove(name);
                 outlet.inputs.insert(name.clone(), locked.clone());
             }
         }
@@ -387,12 +386,12 @@ impl Items {
                 item.normalize(&exposed, visit, false);
             } else {
                 visit(id, item);
-                if let Some(values) = &mut item.settings {
+                if let Some(values) = &mut item.values {
                     for key in exposed {
                         values.shift_remove(&key);
                     }
                     if values.is_empty() {
-                        item.settings = None;
+                        item.values = None;
                     }
                 }
                 item.resources = None;

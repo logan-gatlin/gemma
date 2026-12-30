@@ -420,7 +420,7 @@ impl Editor {
                 if window.default_prevented() {
                     return;
                 }
-                let numeric = field.rules.is_some();
+                let numeric = field.dial_rules().is_some();
                 if numeric {
                     this.worker.begin_drag(&field.target.node);
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {

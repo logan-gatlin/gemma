@@ -1,10 +1,10 @@
-import { address, gp, input, node, number, output, read, setting, signal, type Vector2 } from "@gemma/core";
-import { filePicker, vectorFile, warn } from "@gemma/core/internal.ts";
+import { all, warn, gp, read, signal, type Vector2, type Address, type Range, type Step } from "@gemma/core";
+import { filePicker, number, vectorFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { blank, plot } from "./board.ts";
-import { boxOf, data, drawing, drawings, gathered, lightness, mapped, markup, repaint, type Layer, type Paint } from "./drawing.ts";
-import { path, type Matrix, type Path } from "./knots.ts";
-import { pieces, type Piece } from "./pieces.ts";
+import { boxOf, data, drawings, gathered, lightness, mapped, markup, repaint, type Layer, type Paint, type Drawing } from "./drawing.ts";
+import { type Matrix, type Path } from "./knots.ts";
+import { type Piece } from "./pieces.ts";
 
 interface Part {
   readonly name: string;
@@ -46,39 +46,67 @@ function unpack({ parts, skipped }: Document) {
     way: simple ? mapped(layers[i], at).layers.map(({ path }) => data(gathered(path))).join("") : "",
   }));
   const preview = { image, scale, center, targets, simple, tone: lightness(drawing) > 0.68 ? 1 : 0 };
-  return { drawing, path, textPieces, skipped, preview };
+  return { drawing, path, textPieces, preview: { ...preview, skipped } };
 }
 
+type Preview = ReturnType<typeof unpack>["preview"];
+const previews = new WeakMap<VectorFile, (Preview | undefined)[]>();
 const sheet = { width: 328, height: 206 };
 
-export default node({
-  name: "Vector File", accent: "#a5d86e",
-  description: "Read an SVG drawing and separate its named parts",
-  tags: ["svg", "import", "logo", "lettering", "illustration", "outlines", "path", "groups", "typography", "file"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M3 2h8l4 4v10H3ZM11 2v4h4M5 13Q8 6 13 10"/><path d="M4 12h2v2H4ZM12 9h2v2h-2Z" fill="currentColor"/>
-  </svg>`,
-  settings: { selected: setting(number({ min: -1, step: 1 }), -1) },
-  inputs: { file: input(address(".svg"), "", "The SVG file to open.") },
-  outputs: {
-    drawing: output(drawing(), "The whole drawing with its colors."),
-    path: output(path(), "The outlines of the filled shapes and strokes."),
-    textPieces: output(pieces(), "Each group or shape in order, with its SVG id as text.", { label: "Parts" }),
-  },
-  async execute({ file }) {
-    if (!file?.trim()) return null;
-    const bytes = read(file);
-    if (!bytes) return null;
-    return unpack(await vectorFile(bytes, signal()) as Document);
-  },
-  display({ selected }, last) {
-    const preview: ReturnType<typeof unpack>["preview"] | undefined = last.drawing ? last.preview : undefined;
+type Row = {
+  /** The SVG file to open. */
+  file: Address<".svg"> | null;
+};
+
+type Result = {
+  /** The whole drawing with its colors. */
+  drawing: Drawing | null;
+  /** The outlines of the filled shapes and strokes. */
+  path: Path | null;
+  /** Each group or shape in order, with its SVG id as text. @label Parts */
+  textPieces: readonly (Piece | null)[] | null;
+};
+
+export default class VectorFile {
+  static meta = {
+    name: "Vector File",
+    accent: "#a5d86e",
+    description: "Read an SVG drawing and separate its named parts",
+    tags: ["svg", "import", "logo", "lettering", "illustration", "outlines", "path", "groups", "typography", "file"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M3 2h8l4 4v10H3ZM11 2v4h4M5 13Q8 6 13 10"/><path d="M4 12h2v2H4ZM12 9h2v2h-2Z" fill="currentColor"/>
+    </svg>`,
+  };
+  file: Address<".svg"> = "";
+  selected: Range<-1> & Step<1> = -1;
+
+  async execute(given: readonly Row[]): Promise<Result[]> {
+    const results = [], views: (Preview | undefined)[] = [];
+    const running = signal();
+    for (const { file } of given) {
+      const bytes = file?.trim() && read(file);
+      if (!bytes) {
+        views.push(undefined);
+        results.push({ drawing: null, path: null, textPieces: null });
+        continue;
+      }
+      const { preview, ...result } = unpack(await vectorFile(bytes, running) as Document);
+      views.push(preview);
+      results.push(result);
+    }
+    if (!running.aborted) previews.set(this, views);
+    return results;
+  }
+
+  display() {
+    const { selected } = this, { outputs, index } = all<VectorFile>();
+    const preview = outputs[index]?.drawing ? previews.get(this)?.[index] : undefined;
     const parts = preview?.targets ?? [], chosen = parts[selected];
     const face = plot({ ...sheet, sheet: (p, size) => blank(p, size, preview?.tone), picture: preview && gp.svg(preview.image, sheet) }, p => {
       if (!preview || !parts.length) return void p.show(null, 0, 0, sheet.width, sheet.height);
       if (preview.simple) {
         parts.forEach(({ way }, i) => {
-          if (way) p.path(way, { fill: "#ffffff00", ...i === selected && { stroke: "#00bca5", width: 2 }, cursor: "pointer", onPress: { selected: i === selected ? -1 : i } });
+          if (way) p.path(way, { fill: "#ffffff00", ...i === selected && { stroke: "#00bca5", width: 2 }, cursor: "pointer", onPress: () => { this.selected = i === selected ? -1 : i; } });
         });
         return;
       }
@@ -87,22 +115,22 @@ export default node({
         const [left, bottom, right, top] = chosen.box, [x, y] = view.at([left, top]);
         p.rect(x, y, Math.max(1, (right - left) * view.scale), Math.max(1, (top - bottom) * view.scale), { stroke: "#00bca5", width: 2 });
       }
-      p.rect(0, 0, sheet.width, sheet.height, { cursor: "pointer", onDrag: { selected: ({ x, y }) => {
+      p.rect(0, 0, sheet.width, sheet.height, { cursor: "pointer", onDrag: ({ x, y }) => {
         const [u, v] = view.from([x, y]);
-        return parts.findLastIndex(({ box: [l, b, r, t] }) => l <= u && u <= r && b <= v && v <= t);
-      } } });
+        this.selected = parts.findLastIndex(({ box: [l, b, r, t] }) => l <= u && u <= r && b <= v && v <= t);
+      } });
     });
     const strip = canvas(sheet.width, 34, p => {
       p.rect(0, 0, sheet.width, 34, "glass");
       if (chosen) p.show(chosen.text, 10, 0, sheet.width - 124, 34, { color: "bright", align: "start", size: 14 });
       if (preview && !preview.simple) {
-        p.show(chosen ? selected + 1 : 0, sheet.width - 112, 2, 60, 30, { id: "part", type: number({ min: 0, max: parts.length, step: 1 }), onPress: { selected: ({ value }) => value - 1 } });
+        p.show(chosen ? selected + 1 : 0, sheet.width - 112, 2, 60, 30, { id: "part", type: number({ min: 0, max: parts.length, step: 1 }), onPress: ({ value }) => { this.selected = value - 1; } });
         p.show("/ " + parts.length, sheet.width - 50, 0, 48, 34, { size: 13, color: "cable" });
         return;
       }
       p.show(chosen ? `${selected + 1} / ${parts.length}` : parts.length + (parts.length === 1 ? " part" : " parts"), 10, 0, sheet.width - 20, 34, { align: "end", size: 13, color: "cable" });
     });
-    const skipped: readonly string[] = preview ? last.skipped ?? [] : [];
+    const skipped = preview?.skipped ?? [];
     return plate(
       face.ports({ output: "drawing" }).ports({ output: "path" }),
       strip.ports({ output: "textPieces" }),
@@ -111,5 +139,5 @@ export default node({
       }),
       field("file", filePicker({ hint: "Choose an SVG", endings: ["svg"] })),
     );
-  },
-});
+  }
+}

@@ -6,59 +6,63 @@
     "ring": {
       "kind": "@gemma/scene#distribute",
       "at": [-3900, 0],
-      "settings": { "layout": "Ring", "plane": "Floor", "count": 2, "radius": 295, "position": [0, -262, 0] }
+      "values": { "layout": "Ring", "plane": "Floor", "count": 2, "radius": 295, "position": [0, -262, 0] }
     },
     "blue": {
       "kind": "@gemma/scene#pose",
       "at": [-3100, 0],
       "inputs": { "items": "ring.places" },
-      "settings": { "color": [0.12, 0.79, 1, 1], "scale": [1.75, 1.75, 1.75], "opacity": 0.65 }
+      "values": { "color": [0.12, 0.79, 1, 1], "scale": [1.75, 1.75, 1.75], "opacity": 0.65 }
     },
-    "pair": { "kind": "number-series", "at": [-3070, 940], "settings": { "count": 2, "from": 0, "to": 1 } },
+    "pair": { "kind": "number-series", "at": [-3070, 940], "values": { "count": 2, "from": 0, "to": 1 } },
     "orange": {
       "kind": "@gemma/scene#pose",
       "at": [-2300, 0],
       "inputs": { "items": "blue.items", "strength": "pair.numbers" },
-      "settings": { "color": [1, 0.44, 0.16, 1], "scale": [1.45, 1.45, 1.45] }
+      "values": { "color": [1, 0.44, 0.16, 1], "scale": [1.45, 1.45, 1.45] }
     },
     "orbit": {
       "kind": "@gemma/scene#force",
       "at": [-2300, 940],
-      "settings": { "source": "name Orbit;\n\nfn push(p: Particle) -> vec3f {\n  return -16 * vec3f(p.position.x, 0, p.position.z);\n}" }
+      "values": { "source": "name Orbit;\n\nfn push(p: Particle) -> vec3f {\n  return -16 * vec3f(p.position.x, 0, p.position.z);\n}" }
     },
     "particles": {
       "kind": "@gemma/scene#particles",
       "at": [-1500, 0],
       "inputs": { "places": "orange.items", "force0": "orbit.force" },
-      "settings": { "rate": 1450, "life": 2, "velocity": [1180, 340, 0], "spread": 3.2, "variation": 0.09 }
+      "values": { "rate": 1450, "life": 2, "velocity": [1180, 340, 0], "spread": 3.2, "variation": 0.09 }
     },
     "compare": {
       "kind": "@gemma/math#compare",
       "at": [-980, 350],
       "inputs": { "a": "particles.age" },
-      "settings": { "op": "<", "b": 0.76 }
+      "values": { "op": "<", "b": 0.76 }
     },
     "filter": { "kind": "filter", "at": [-620, 0], "inputs": { "list": "particles.places", "keep": "compare.result" } },
     "lens": {
       "kind": "@gemma/scene#lens",
       "at": [-1100, -800],
-      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
     },
     "camera": {
       "kind": "@gemma/scene#camera",
       "at": [-620, -800],
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1400], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1400], "target": [0, 0, 0] }
     },
     "depth": { "kind": "@gemma/scene#project-point", "at": [-380, 360], "inputs": { "camera": "camera.camera", "place": "filter.kept" } },
-    "sort": { "kind": "sort", "at": [130, 0], "inputs": { "list": "filter.kept", "by": "depth.depth" }, "settings": { "way": "Falling" } },
-    "flat": { "kind": "@gemma/scene#surface-shader", "at": [100, 440], "settings": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" } },
+    "sort": { "kind": "sort", "at": [130, 0], "inputs": { "list": "filter.kept", "by": "depth.depth" }, "values": { "way": "Falling" } },
+    "flat": { "kind": "@gemma/scene#surface-shader", "at": [100, 440], "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" } },
     "render": { "kind": "@gemma/scene#render", "at": [560, 0], "inputs": { "camera": "camera.camera", "surfaceShader": "flat.surfaceShader", "object0": "sort.sorted" } },
     "night": {
       "kind": "@gemma/graphics#shader",
       "at": [1050, 0],
       "inputs": { "image": "render.image" },
-      "settings": { "size": [1020, 680], "resize": true, "source": "name Night;\ninput image: texture, \"The particles drawn by Render.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let ink = look(image, at);\n  return ink + (1 - ink.a) * vec4f(linearRGB(vec3f(0.035, 0.09, 0.175)), 1);\n}" }
+      "values": {
+        "source": "name Night;\ninput image: texture, \"The particles drawn by Render.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let ink = look(image, at);\n  return ink + (1 - ink.a) * vec4f(linearRGB(vec3f(0.035, 0.09, 0.175)), 1);\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
     }
   }
 }

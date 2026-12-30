@@ -5,7 +5,7 @@
   "nodes": {
     "shader": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Split Color Channels;\ninput picture: texture, \"The picture to split, with red on the Image output.\";\noutput green: texture, \"Green as shades of gray.\";\noutput blue: texture, \"Blue as shades of gray.\";\noutput alpha: texture, \"Opacity from black for transparent to white for opaque.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = sampleAt(picture, at);\n  green = vec4f(c.ggg, 1);\n  blue = vec4f(c.bbb, 1);\n  alpha = vec4f(c.aaa, 1);\n  return vec4f(c.rrr, 1);\n}\n\nfn sampleAt(picture: texture_2d<f32>, at: vec2f) -> vec4f {\n  if (all(vec2f(textureDimensions(picture)) == size)) {\n    return textureLoad(picture, vec2i(at), 0);\n  }\n  return look(picture, at);\n}"
       }
     }

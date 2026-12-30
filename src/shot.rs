@@ -26,7 +26,8 @@ package's package.json, or from nodes/shots.json. Without any NODE, every node i
 drawn, and only sheet.png and the pictures that something is wrong with are kept.
 
   --state NAME       only this state (may be repeated)
-  --set KEY=JSON     draw one custom state with this setting
+  --arg KEY=JSON     draw one custom state with this constructor argument
+  --set KEY=JSON     draw one custom state with this local input value
   --input PORT=JSON  the same, with this value on a cable to the input
   --at SECONDS       draw the simulation at exactly this time
   --zoom N           pixels per graph unit, from 0.25 to 4 (default 2)
@@ -85,10 +86,15 @@ impl Options {
             }
             match name.as_str() {
                 "--state" => options.states.push(value()?),
-                "--set" => {
+                "--arg" | "--set" => {
                     let (key, value) = pair(&name, &value()?)?;
                     let custom = options.custom.get_or_insert_default();
-                    custom.settings.get_or_insert_default().insert(key, value);
+                    let map = if name == "--arg" {
+                        &mut custom.args
+                    } else {
+                        &mut custom.values
+                    };
+                    map.get_or_insert_default().insert(key, value);
                 }
                 "--input" => {
                     let (key, value) = pair(&name, &value()?)?;
@@ -431,7 +437,7 @@ mod tests {
     fn arguments_accept_both_forms_and_bare_words() {
         let options = parse(&[
             "trig",
-            "--set",
+            "--arg",
             "unit=Degrees",
             "--set=copies=3",
             "--input",
@@ -444,9 +450,9 @@ mod tests {
         assert_eq!(options.nodes, ["trig"]);
         assert_eq!((options.zoom, options.at), (Some(3.), Some(1.5)));
         let custom = options.custom.unwrap();
-        let settings = custom.settings.unwrap();
-        assert_eq!(settings["unit"], json!("Degrees"));
-        assert_eq!(settings["copies"], json!(3));
+        let values = custom.values.unwrap();
+        assert_eq!(custom.args.unwrap()["unit"], json!("Degrees"));
+        assert_eq!(values["copies"], json!(3));
         assert_eq!(custom.inputs["value"].as_deref(), Some("source1.color"));
     }
 

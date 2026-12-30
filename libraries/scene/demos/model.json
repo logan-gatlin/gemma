@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -34,17 +33,17 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [550, 430, 850], "target": [0, 125, 0] }
+      "values": { "position": [550, 430, 850], "target": [0, 125, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 25, "size": [1020, 680] } },
-    "model": { "kind": "model", "settings": { "file": "tests/models/house.obj" } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 25, "size": [1020, 680] } },
+    "model": { "kind": "model", "values": { "file": "tests/models/house.obj" } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1,
         "rotation": -20,
         "tilt": 45,
@@ -54,7 +53,7 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

@@ -1,5 +1,5 @@
-import { mesh, number, vector, type Bounds, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
-import { memo, vectors } from "@gemma/core/internal.ts";
+import type { Bounds, Mesh, Numbers, Vector2, Vector3 } from "@gemma/core";
+import { memo, mesh, number, vector, vectors } from "@gemma/core/internal.ts";
 import { about, fromRecord, goOn, isColumn, type Built } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { allOf, boxAround, numbersOf, originOf } from "./moved.ts";

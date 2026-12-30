@@ -68,57 +68,61 @@ pub fn channel_name(
 }
 
 fn retune(
-    id: &str,
-    config: &mut gemma::Settings,
+    node: gemma::ProjectNode<'_>,
+    live: &gemma::LiveGraph,
     specs: &Interfaces,
     old: &str,
     new: &str,
     send_only: bool,
 ) {
-    let spec = specs.get(id);
-    for (key, send, name) in spec.into_iter().flat_map(|spec| spec.addressed()) {
-        if name == old && (send || !send_only) {
-            config.insert(key.to_owned(), new.into());
-        }
-    }
-    let dormant = |key: &String| {
-        spec.is_none_or(|spec| spec.stray.contains(key) && !spec.channels.contains_key(key))
+    let spec = specs.get(node.id);
+    let kind = live.metadata(node.kind);
+    let mut replace = |key: &str| {
+        let argument =
+            node.args.contains_key(key) || kind.is_some_and(|k| k.args.contains_key(key));
+        let map = if argument {
+            &mut *node.args
+        } else {
+            &mut *node.config
+        };
+        map.insert(key.to_owned(), new.into());
     };
-    for (key, value) in config.iter_mut().filter(|_| !send_only) {
-        let name = value.as_str().and_then(Channel::from_address);
-        if name.is_some_and(|name| name == old) && dormant(key) {
-            *value = new.into();
+    if let Some(resources) = node.resources {
+        resources.channels.retain(|key, (send, name)| {
+            if name != old || send_only && !*send {
+                return true;
+            }
+            replace(key);
+            let Some(next) = Channel::from_address(new) else {
+                return false;
+            };
+            *name = next.into_owned();
+            true
+        });
+        return;
+    }
+    let Some(spec) = spec else { return };
+    for (key, send, name) in spec.addressed() {
+        if name == old && (send || !send_only) {
+            replace(key);
         }
     }
-}
-
-fn redirect(
-    graph: &mut Graph,
-    specs: &Interfaces,
-    selected: impl Fn(&str) -> bool,
-    old: &str,
-    new: &str,
-) {
-    graph.update_project(|node| {
-        if !selected(node.id) {
-            return;
+    if !send_only {
+        let dormant = node
+            .args
+            .iter_mut()
+            .filter(|(key, _)| kind.is_some_and(|k| !k.args.contains_key(*key)));
+        let stray = node
+            .config
+            .iter_mut()
+            .filter(|(key, _)| spec.stray.contains(*key));
+        for (key, value) in dormant.chain(stray) {
+            let name = value.as_str().and_then(Channel::from_address);
+            if name.is_some_and(|name| name == old) && !spec.channels.contains_key(key) {
+                *value = new.into();
+            }
         }
-        if let Some(resources) = node.resources {
-            resources.channels.retain(|key, (_, name)| {
-                if name != old {
-                    return true;
-                }
-                node.config.insert(key.clone(), new.into());
-                let Some(next) = Channel::from_address(new) else {
-                    return false;
-                };
-                *name = next.into_owned();
-                true
-            });
-        } else if specs.contains_key(node.id) {
-            retune(node.id, node.config, specs, old, new, false);
-        }
-    });
+    }
 }
 
 impl Document {
@@ -184,7 +188,11 @@ impl Document {
             }
             let fresh = free_name(&name, &taken);
             let address = Channel::address(&fresh);
-            redirect(graph, specs, |id| new.contains(id), &name, &address);
+            graph.update_project(|node| {
+                if new.contains(node.id) {
+                    retune(node, &self.live, specs, &name, &address, false);
+                }
+            });
             taken.push(fresh.clone());
             graph.channels.push(Channel { name: fresh, ..own });
         }
@@ -229,7 +237,11 @@ impl Document {
             let mut nodes = graph.nodes.iter_mut();
             let node = nodes.find(|node| node.id == target.node).ok_or(NODE_GONE)?;
             let address = Channel::address(&name).into();
-            node.config.insert(target.key.clone(), address);
+            let argument = self
+                .live
+                .metadata(&node.kind)
+                .is_some_and(|m| m.args.contains_key(&target.key));
+            super::overrides(node, argument).insert(target.key.clone(), address);
         }
         self.commit(graph)?;
         Ok(name)
@@ -249,14 +261,18 @@ impl Document {
             ..format!("{channel} has a new transmitter. The old one is off the air.").into()
         });
         let mut graph = self.graph.clone();
-        for node in &mut graph.nodes {
+        graph.update_project(|node| {
             if node.id == target.node {
-                node.config
-                    .insert(target.key.clone(), Channel::address(channel).into());
-            } else if send {
-                retune(&node.member.id, &mut node.config, specs, channel, "", true);
+                let argument = self
+                    .live
+                    .metadata(node.kind)
+                    .is_some_and(|m| m.args.contains_key(&target.key));
+                let map = if argument { node.args } else { node.config };
+                map.insert(target.key.clone(), Channel::address(channel).into());
+            } else if send && node.resources.is_none() {
+                retune(node, &self.live, specs, channel, "", true);
             }
-        }
+        });
         self.commit_wires(graph, &[])?;
         self.note = lost;
         Ok(())
@@ -277,7 +293,7 @@ impl Document {
         let mut graph = self.graph.clone();
         if old != name {
             let address = Channel::address(&name);
-            redirect(&mut graph, specs, |_| true, old, &address);
+            graph.update_project(|node| retune(node, &self.live, specs, old, &address, false));
         }
         graph.channels.retain(|channel| channel.name != old);
         graph.channels.push(Channel { name, ..channel });
@@ -286,7 +302,8 @@ impl Document {
 
     pub fn drop_channel(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        redirect(&mut graph, self.live.interfaces(), |_| true, id, "");
+        graph
+            .update_project(|node| retune(node, &self.live, self.live.interfaces(), id, "", false));
         graph.channels.retain(|channel| channel.name != id);
         self.commit(graph)
     }
@@ -316,7 +333,11 @@ impl Document {
         let mut add = |graph: &mut Graph, kind: &str, at, key: &str, channel: &str| {
             let id = fresh_id(graph, kind, &mut next);
             let mut node = Node::new(&id, kind);
-            node.config
+            let argument = self
+                .live
+                .metadata(kind)
+                .is_some_and(|m| m.args.contains_key(key));
+            super::overrides(&mut node, argument)
                 .insert(key.to_owned(), Channel::address(channel).into());
             graph.nodes.push(node);
             if let Some(home) = &home {
@@ -452,6 +473,7 @@ fn lead(
 mod tests {
     use super::*;
     use crate::editor::document::excerpt;
+    use crate::fixture::Fixture;
     use gemma::{Freight, TRANSMITTER};
 
     fn cut(doc: &Document, card: &String) -> Graph {
@@ -460,15 +482,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pasted_channel_keeps_its_own_words_and_a_plain_setting_brings_none() {
-        const SENDER: &str = "export default { settings: {
-            out: setting(address('channel:', {save: true})),
-            note: setting(string())
-        } }";
+    async fn a_pasted_channel_keeps_its_own_words_and_a_plain_string_brings_none() {
+        const SENDER: &str = "export default class {
+            static test = 'args out:save(channel:); fields note:string; in note';
+            constructor(out = '') { this.out = out; }
+            note = '';
+        }";
         let mut desks = vec![];
         for word in ["theirs", "ours"] {
             let mut doc = Document::demo().await.unwrap();
-            doc.live.register("sender", SENDER).await.unwrap();
+            doc.live.fixture("sender", SENDER).unwrap();
             let id = doc.add("sender").unwrap();
             let beat = Channel::address("Beat");
             doc.set(&id, [("out".into(), beat.into())].into()).unwrap();
@@ -504,11 +527,14 @@ mod tests {
 
     async fn radio(names: &[(&str, bool)], words: &str) -> Document {
         let mut doc = Document::demo().await.unwrap();
-        for (kind, save) in [("sender", true), ("listener", false)] {
+        for (kind, mode) in [("sender", "save"), ("listener", "address")] {
             let node = format!(
-                "export default {{ settings: {{ on: setting(address('channel:', {{save: {save}}})) }} }}"
+                "export default class {{
+                    static test = 'args on:{mode}(channel:)';
+                    constructor(on = '') {{ this.on = on; }}
+                }}"
             );
-            doc.live.register(kind, &node).await.unwrap();
+            doc.live.fixture(kind, &node).unwrap();
         }
         for (name, sends) in names {
             let id = doc.add(if *sends { "sender" } else { "listener" }).unwrap();
@@ -525,7 +551,7 @@ mod tests {
 
     fn tuning(doc: &Document) -> Vec<String> {
         let nodes = doc.graph.nodes.iter();
-        let tuned = nodes.filter_map(|node| Some(node.config.get("on")?.as_str()?.to_owned()));
+        let tuned = nodes.filter_map(|node| Some(node.args.get("on")?.as_str()?.to_owned()));
         tuned.collect()
     }
 
@@ -571,14 +597,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_setting_that_is_gone_for_now_follows_its_channel() {
+    async fn an_argument_that_is_gone_for_now_follows_its_channel() {
         let mut doc = radio(&[("Beat", true)], "").await;
-        let bare = "export default { settings: { note: setting(string(), 'channel:Beat') } }";
-        doc.live.register("bare", bare).await.unwrap();
+        let bare = "export default class { note = 'channel:Beat'; static test = 'fields note:string; in note'; }";
+        doc.live.fixture("bare", bare).unwrap();
         doc.graph.nodes[3].kind = "bare".into();
         doc.commit(doc.graph.clone()).unwrap();
-        let id = doc.graph.nodes[3].id.clone();
-        assert!(doc.live.interfaces()[&id].stray.contains("on"));
+        assert_eq!(tuning(&doc), ["channel:Beat"]);
         doc.tell_channel("Beat", Channel::called("Pulse")).unwrap();
         assert_eq!(tuning(&doc), ["channel:Pulse"]);
         doc.drop_channel("Pulse").unwrap();
@@ -606,14 +631,16 @@ mod tests {
     async fn tuning_a_receiver_leaves_the_same_cards_transmitter_alone() {
         let mut doc = Document::demo().await.unwrap();
         doc.live
-            .register(
+            .fixture(
                 "both",
-                "export default { settings: {
-            transmits: setting(address('channel:', {save: true}), 'channel:Out'),
-            receives: setting(address('channel:'))
-        } }",
+                "export default class {
+                    static test = 'args transmits:save(channel:) receives:address(channel:)';
+                    constructor(transmits = 'channel:Out', receives = '') {
+                        this.transmits = transmits;
+                        this.receives = receives;
+                    }
+                }",
             )
-            .await
             .unwrap();
         let id = doc.add("both").unwrap();
         doc.live
@@ -626,18 +653,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_channel_follows_its_declared_setting_through_a_rename() {
+    async fn a_channel_follows_its_declared_argument_through_a_rename() {
         let mut doc = Document::demo().await.unwrap();
         doc.live
-            .register(
+            .fixture(
                 "desk",
-                "export default { settings: {
-            bus: setting(address('channel:', {save: true})),
-            monitor: setting(address('channel:')),
-            transmits: setting(string(), 'channel:Channel')
-        } }",
+                "export default class {
+                    static test = 'args bus:save(channel:) monitor:address(channel:); fields transmits:string; in transmits';
+                    constructor(bus = '', monitor = '') {
+                        this.bus = bus;
+                        this.monitor = monitor;
+                    }
+                    transmits = 'channel:Channel';
+                }",
             )
-            .await
             .unwrap();
         let id = doc.add("desk").unwrap();
         let target = Target::new(&id, "bus");
@@ -663,16 +692,16 @@ mod tests {
         for (kind, node) in [
             (
                 TRANSMITTER,
-                "settings: { transmits: setting(address('channel:', {save: true})) }, inputs: { value: union(any(), array(any())) }",
+                "static test = 'args transmits?:save(channel:); in value:unknown';",
             ),
             (
                 RECEIVER,
-                "settings: { receives: setting(address('channel:')) }, outputs: { value: any() }",
+                "static test = 'args receives?:address(channel:); out value:unknown'; execute() { return [{ value: null }]; }",
             ),
         ] {
             let node =
-                format!("export default {{ name: '{kind}', {node}, execute: () => ({{}}) }};");
-            doc.live.register(kind, &node).await.unwrap();
+                format!("export default class {{ static meta = {{ name: '{kind}' }}; {node} }}");
+            doc.live.fixture(kind, &node).unwrap();
         }
         let color = doc.add("color").unwrap();
         let [sender, other] = [(); 2].map(|()| doc.add(TRANSMITTER).unwrap());
@@ -718,7 +747,7 @@ mod tests {
         let channel = doc.new_channel(Some(&open)).unwrap();
         doc.drop_channel(&channel).unwrap();
         let left = doc.graph.nodes.iter().find(|node| node.id == other);
-        assert_eq!(left.unwrap().config["transmits"], "");
+        assert_eq!(left.unwrap().args["transmits"], "");
         assert!(doc.graph.channels.is_empty());
     }
 }

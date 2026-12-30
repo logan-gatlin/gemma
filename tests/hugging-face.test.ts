@@ -8,7 +8,7 @@ import { missing } from "../libraries/graphics/onnx-runtime.ts";
 
 const variants = ["Name a Picture", "Find Objects", "Match Words", "Depth Anything", "Portrait Mask", "Enlarge Twice"];
 const pins: Revision[] = await Promise.all(variants.map(async name =>
-  (await Bun.file(`libraries/graphics/variants/hugging-face/${name}/setup.json`).json()).nodes.model.settings.revision));
+  (await Bun.file(`libraries/graphics/variants/hugging-face/${name}/setup.json`).json()).nodes.model.values.revision));
 
 test("Speech keeps the voice band and rejects frequencies past 8 kHz across block boundaries", () => {
   for (const rate of [44100, 48000, 96000]) {

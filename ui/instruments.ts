@@ -360,6 +360,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, bearing, meter, kn
   }
   return { pane, inkOf, portCap, wrongInk, turning, bearing, meter, knobFace, meterFace, instruments: Object.freeze({
     ink, legend, ivory, glass, paper, mint, amber, red, low, dim, odd, axisInk, axisGlow, tint, travel, glow,
-    cabled, loose, swapped, face, numberText, crossKey, gauge, ...panels, ...prints,
+    cabled, loose, swapped, face, tools, numberText, crossKey, gauge, ...panels, ...prints,
   }) };
 })();

@@ -1,5 +1,5 @@
-import { number, points, vector, type Bounds, type Points, type ValueOf } from "@gemma/core";
-import { atMost } from "@gemma/core/internal.ts";
+import type { Bounds, Points, ValueOf } from "@gemma/core";
+import { atMost, number, points, vector } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { computeColumns, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";

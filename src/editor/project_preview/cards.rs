@@ -1,6 +1,6 @@
 use super::store::Store;
 use crate::editor::{display::Display, parts::Displays, sources::program};
-use gemma::{Graph, Interface, Interfaces, Metadata, Ports, PreviewFrame};
+use gemma::{Graph, Interfaces, Metadata, PreviewFrame};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
@@ -19,21 +19,14 @@ pub struct Cards {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Card {
-    interface: Interface,
-    kept: Ports,
-    spread: Vec<Vec<String>>,
-}
-
-#[derive(Serialize, Deserialize)]
 struct Page {
     program: String,
     written: [u8; 32],
     kinds: Named,
-    cards: BTreeMap<String, Card>,
+    cards: Interfaces,
     displays: BTreeMap<String, Arc<RawValue>>,
-    parts: HashMap<u32, Arc<RawValue>>,
-    prints: Vec<(u32, usize)>,
+    parts: HashMap<u64, Arc<RawValue>>,
+    prints: Vec<(u64, usize)>,
 }
 
 fn digest(graph: &Graph) -> Option<[u8; 32]> {
@@ -52,19 +45,11 @@ pub fn pack(
     interfaces: &Interfaces,
     frame: &PreviewFrame,
 ) -> Option<Vec<u8>> {
-    let card = |(id, interface): (&String, &Arc<Interface>)| {
-        let card = Card {
-            kept: interface.kept.clone(),
-            spread: interface.spread.clone(),
-            interface: Interface::clone(interface),
-        };
-        (id.clone(), card)
-    };
     let page = Page {
         program: program().into(),
         written: digest(written)?,
         kinds,
-        cards: interfaces.iter().map(card).collect(),
+        cards: interfaces.clone(),
         displays: frame.displays.clone(),
         parts: frame.parts.iter().map(|(n, p)| (*n, p.clone())).collect(),
         prints: frame.prints.iter().map(|(n, p)| (*n, p.len())).collect(),
@@ -100,18 +85,10 @@ pub fn unpack(bytes: &[u8], written: &Graph) -> Option<Cards> {
         prints.insert(number, Arc::new(print.to_vec()));
         rest = others;
     }
-    let interfaces = page.cards.into_iter().map(|(id, card)| {
-        let interface = Interface {
-            kept: card.kept,
-            spread: card.spread,
-            ..card.interface
-        };
-        (id, Arc::new(interface))
-    });
     let displays = Displays::default().decode(page.displays, page.parts.into(), prints.into());
     let cards = Cards {
         kinds: page.kinds,
-        interfaces: interfaces.collect(),
+        interfaces: page.cards,
         displays,
     };
     let known = |id| cards.interfaces.contains_key(id) && cards.displays.contains_key(id);

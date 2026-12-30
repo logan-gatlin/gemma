@@ -1,39 +1,53 @@
-import { dense, array, gp, input, node, optional, output, texture } from "@gemma/core";
+import { all, dense, gp, type Picture, type Several } from "@gemma/core";
 import { plural } from "@gemma/core/internal.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { picture, plot } from "./board.ts";
-import { drawing, stacked } from "./drawing.ts";
+import { stacked, type Drawing } from "./drawing.ts";
 import { isPicture } from "./pass.ts";
 import { paint } from "./picture.ts";
-import { extent, pixels, sizePort } from "./size.ts";
+import { extent, pixels, type Dimensions } from "./size.ts";
 
 const { ceil, max } = Math;
 const table = { width: 264, height: 184 }, area = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";
 
-export default node({
-  name: "Cel",
-  description: "Lay drawings on a transparent sheet to get an image",
-  tags: ["picture", "image", "transparent", "alpha", "texture", "rgba", "render", "rasterize", "frame", "layers", "pixels", "canvas", "resolution"],
-  accent,
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.5" stroke-linejoin="round">
-    <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
-  </svg>`,
-  inputs: {
-    drawing: (i, count) => input(optional(array(drawing())), null, "A drawing to lay on the sheet, from back to front.", { label: count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i }),
-    size: sizePort,
-  },
-  outputs: { image: output(texture(), "The sheet as a picture.") },
-  execute(given) {
-    const size = pixels(given.size);
-    if (!size) return null;
-    const [width, height] = size, drawings = stacked(Object.values(given.drawing));
-    return { image: paint(drawings, { width, height }) };
-  },
-  display({ drawing, size }, { image }) {
+type Row = {
+  /** A drawing to lay on the sheet, from back to front. */
+  drawing: Several<readonly (Drawing | null)[] | null>;
+  /** The width and height of the new picture, in pixels, or a picture to take them from. */
+  size: Dimensions | Picture | null;
+};
+
+type Result = {
+  /** The sheet as a picture. */
+  image: Picture | null;
+};
+
+export default class Cel {
+  static meta = {
+    name: "Cel",
+    description: "Lay drawings on a transparent sheet to get an image",
+    tags: ["picture", "image", "transparent", "alpha", "texture", "rgba", "render", "rasterize", "frame", "layers", "pixels", "canvas", "resolution"],
+    accent,
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
+    </svg>`,
+  };
+  size: Dimensions = [1920, 1080];
+  execute(rows: readonly Row[]): Result[] {
+    return rows.map(given => {
+      const size = pixels(given.size);
+      if (!size) return { image: null };
+      const [width, height] = size, drawings = stacked(given.drawing);
+      return { image: paint(drawings, { width, height }) };
+    });
+  }
+
+  display({ drawing, size }: Row) {
+    const { outputs, index } = all<Cel>(), image = outputs[index]?.image;
     const sheet = pixels(size), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], area);
     const frame = { width: max(3, ceil(w)), height: max(3, ceil(h)) };
     const layers = sheet && image && gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
-      .child(picture(dense(stacked(Object.values(drawing))), frame, { scale }).left((w - frame.width) / 2).top((h - frame.height) / 2));
+      .child(picture(dense(stacked(drawing)), frame, { scale }).left((w - frame.width) / 2).top((h - frame.height) / 2));
     const face = plot({
       ...table, picture: layers,
       sheet({ draw }) {
@@ -56,12 +70,13 @@ export default node({
     });
     return plate(
       face.ports({ output: "image" }),
-      ...Object.entries(drawing).map(([input, list]) => {
-        const count = list && (list.length === 1 && list[0] ? plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
-        return readout(count, { color: "cable" }).ports({ input });
+      ...drawing.map((list, i) => {
+        const label = drawing.length === 1 ? "Drawing" : i === 0 ? "Back" : i === drawing.length - 1 ? "Front" : "Layer " + i;
+        const count = list && (list.length === 1 ? list[0] && plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
+        return readout(count, { color: "cable" }).ports({ input: "drawing" + i, label });
       }),
       gp.div().height(28).ports({ input: "drawing" }),
       isPicture(size) ? readout(extent(size), { color: "cable" }).ports({ input: "size" }) : field("size"),
     );
-  },
-});
+  }
+}

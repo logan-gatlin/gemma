@@ -1,66 +1,81 @@
 # Groups
 
-Put nodes inside a group to organize the graph.
+A group contains its own graph and exposes selected inputs and outputs to its parent.
+By default the nodes inside and outside a group run in the same tick, in cable order.
 
 ```json
 {
   "nodes": {
-    "speed": {
+    "source": {
       "kind": "@gemma/basics#number",
-      "settings": { "value": 12 }
+      "values": { "value": 75 }
     },
-    "pulse": {
-      "name": "Pulse",
-      "inputs": { "Rate": "speed.value" },
-      "outputs": { "Level": "wave.level" },
+    "percent": {
+      "name": "Percent",
+      "inputs": { "Amount": "source.value" },
+      "outputs": { "Share": "range.progress" },
       "ends": [[0, 0], [900, 0]],
       "nodes": {
-        "wave": {
-          "kind": "breath",
-          "inputs": { "pace": "in.Rate" }
+        "range": {
+          "kind": "@gemma/math#range",
+          "inputs": { "value": "in.Amount" }
         }
       }
     },
-    "echo": {
-      "kind": "breath",
-      "inputs": { "pace": "pulse.Level" }
+    "limit": {
+      "kind": "@gemma/math#clamp",
+      "inputs": { "value": "percent.Share" }
     }
   }
 }
 ```
 
-## Cross the group boundary
+## Group ports
 
-Use this [workspace](workspace.md) with [Breath](index.md). A group has its own `nodes` instead of a `kind`. Ordinary groups leave the calculation unchanged. Check the [node ids](workspace.md#node-entries) when you copy a group.
+A group has a `nodes` object in place of `kind`.
+Its internal [node ids](workspace.md#node-entries) share the workspace’s naming rules and must be unique across the file.
+The `ends` field gives the positions of the input and output ends inside the group.
 
-1. On the outside, `pulse.inputs` connects Rate to `speed.value`.
-2. Inside, `in` supplies the group’s inputs as outputs. Wave reads `in.Rate`.
-3. In `pulse.outputs`, expose `wave.level` under the name Level.
-4. An outside node can now read `pulse.Level`. In this example the Pace field on Echo should follow Wave’s Level.
+| Connection | Meaning |
+| --- | --- |
+| `"Amount": "source.value"` | The group receives 75 from Number on its Amount input. |
+| `"value": "in.Amount"` | Inside the group, the special id `in` exposes Amount to Range. |
+| `"Share": "range.progress"` | The group exposes the Progress output of Range as Share. |
+| `"value": "percent.Share"` | Outside the group, Clamp receives Share. |
 
-Use `ends` for the positions of the two ends inside the group. To share the group across projects, [include it in a package](packages.md#ready-made-groups).
+With Range’s default limits of 0 and 100, an Amount of 75 produces a Share of 0.75.
+A [package](packages.md#ready-made-groups) can make a saved group available in other projects.
 
-## Run independently
+## Independent groups
 
-Ordinary groups advance together. Make a group independent to keep the rest of the graph running while that group [waits](async.md#while-the-node-waits).
+An independent group can [wait for an async call](time.md#while-the-node-waits) while the rest of the graph advances.
+For example, a drawing can use the last complete hand positions while a tracking node processes another camera frame.
 
-Suppose an [async node](async.md) takes 50 milliseconds to find the hands in a camera picture. Put it in an independent group. While it works on the next picture, a node outside can keep drawing with the last hand positions.
-
-The mark changes which groups wait. It leaves every node on its usual thread. A plain `execute` runs on the main thread and holds up the whole graph while it calculates. Use `async execute` to run the calculation in a worker.
+Independence changes which groups wait.
+Synchronous `execute` still runs on the main thread and can block the whole graph.
+An `async execute` runs in a worker.
 
 ### independent
 
-Right-click Pulse and choose “Run independently”. A small clock appears on the group’s card. To switch back, right-click Pulse, choose “Runs here” and then “Run with parent”.
+The group’s `"independent": true` field corresponds to “Run independently” in the card’s context menu.
+A small clock marks the card.
+To restore the default, right-click Percent and choose “Runs here”, then “Run with parent”.
 
-In `workspace.json`, put `"independent": true` beside `"name": "Pulse"`. Remove `independent` to run Pulse with its parent again.
+An independent group has no separate rate setting.
+Its [live clock](time.md#live-playback) tracks the time between its own ticks.
+At the start of a tick each group reads the latest complete values from the others.
 
-The group has no separate rate setting. During [live playback](time.md#live-playback), its clock follows the time that passes between its own ticks.
+- Outputs are `null` until the first result is ready.
+- All outputs from the group belong to the same completed tick.
+  Two hand positions, for example, refer to the same frame.
+- A brief pulse can fall between receiving ticks.
+  A [running count](execute.md) preserves the number of presses.
+- [Sound](sound.md#between-independent-groups) crosses in order.
+  A receiving tick can take part of a block or combine several blocks.
 
-- Until the first result is ready, the group’s outputs give `null`.
-- A node outside gets the newest complete result. All the outputs come from the same tick, so the left and right hand positions always belong to the same picture.
-- A short pulse can come and go between two ticks of the receiving node. To catch every press, [count the presses](execute.md) inside the group and send the total.
-- For [sound](sound.md#between-independent-groups), Gemma keeps the frames in order and can split one block across several ticks.
+[Step](time.md#step) uses the same exchange rule.
+With Percent independent and the project at the start, Range has no value from Number on the first step.
+On the second it receives 75 and produces 0.75.
+Clamp receives 0.75 on the third step.
 
-[Step](time.md#live-playback) follows the same rule as Play. Each group reads the latest complete values from the others at the start of its tick.
-
-Try stepping from the start with Pulse marked. On the first step, Wave has no value from Speed yet. On the second, Wave gets 12 and gives its first number. Echo gets that number on the third step. When you [save a film](time.md#exact-runs), Gemma ignores the mark. Speed, Wave and Echo run in cable order from the first picture.
+During [film export](time.md#exact-runs), every group runs in cable order from the first tick.

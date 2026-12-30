@@ -234,7 +234,7 @@ impl Editor {
                 let node = snapshot.node(&end.node);
                 let name = match (nested, node) {
                     (Some(inner), _) => inner.name.clone(),
-                    (_, Some(node)) => self.worker.title(snapshot, node).to_owned(),
+                    (_, Some(node)) => self.worker.title(node).to_owned(),
                     _ => continue,
                 };
                 let kind = self.node_definition(&end.node);

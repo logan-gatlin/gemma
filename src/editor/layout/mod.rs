@@ -113,15 +113,58 @@ impl CardLayout {
         let Some(shown) = shown else {
             return Self::terminals(spec, title, Some(size(px(MIN_BODY), px(0.))), None, width);
         };
-        let mut legends = legends(spec, None, width);
-        let feet = feet(&legends);
-        let names = spec.inputs.keys().enumerate();
-        let absent = names.filter(|(_, name)| spec.vacant.contains(*name) && !shown.holds(name));
-        let absent: Vec<_> = absent.map(|(index, _)| index).collect();
-        legends.retain(|legend| !legend.input || !absent.contains(&legend.index));
-        let ports = PortLayout::new(0., feet).without(absent);
         let mut text_fields = vec![];
-        shown.visit(&mut |part| text_fields.extend(part.words.iter().map(TextField::from)));
+        let mut labels = HashMap::new();
+        shown.visit(&mut |part| {
+            text_fields.extend(part.words.iter().map(TextField::from));
+            for anchor in &part.anchors {
+                if let Some(label) = &anchor.label {
+                    for (input, port) in [(true, &anchor.input), (false, &anchor.output)] {
+                        if let Some(i) = port.as_ref().and_then(|key| row_of(spec, key, input)) {
+                            labels.insert((input, i), label.clone());
+                        }
+                    }
+                }
+            }
+        });
+        let mut legends = legends(spec, None, labels, width);
+        let feet = feet(&legends);
+        let mut absent = vec![];
+        let mut trailing = vec![];
+        legends.retain(|legend| {
+            let input = legend.input;
+            let ports = if input { &spec.inputs } else { &spec.outputs };
+            let name = ports
+                .get_index(legend.index)
+                .map(|(name, _)| name)
+                .or_else(|| {
+                    let group = legend.index.checked_sub(ports.len())?;
+                    spec.groups.get_index(group).map(|(name, _)| name)
+                });
+            let Some(name) = name else {
+                return true;
+            };
+            let hidden = shown.ports.hidden[usize::from(!input)].contains(name)
+                || input && spec.vacant.contains(name) && !shown.holds(name);
+            if hidden {
+                absent.push((input, legend.index));
+            } else if !input
+                && !shown.ports.outlets.is_empty()
+                && let Some(group) = spec.owner(false, name)
+                && let Some(&count) = shown.ports.outlets.get(group)
+                && let Ok(i) = name[group.len()..].parse::<usize>()
+                && i >= count
+            {
+                trailing.push(legend.index);
+            }
+            !hidden
+        });
+        let mut ports = PortLayout::new(0., feet).rows(absent, trailing);
+        ports.dimmed = shown
+            .ports
+            .dimmed
+            .each_ref()
+            .map(|side| side.iter().map(|name| (name.clone(), 1.)).collect());
         let mut card = Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
@@ -188,6 +231,31 @@ impl CardLayout {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_change_of_mode_fades_wired_ports_even_when_they_stay_put() {
+        let number = json!({"type":"number"});
+        let spec = serde_json::from_value(json!({
+            "config":{}, "inputs":{"x":number}, "outputs":{"y":number}
+        }))
+        .unwrap();
+        let mode = |dimmed| {
+            let face =
+                serde_json::from_value(json!({"root":{}, "ports":{"dimmed":dimmed}})).unwrap();
+            let mut card = CardLayout::new(&spec, Some(&face));
+            card.resolve_nested(&spec, &|_, _| px(0.), |_| Found {
+                size: size(px(320.), px(160.)),
+                rects: HashMap::new(),
+            });
+            card
+        };
+        let a = mode(json!([["x"], []]));
+        let b = mode(json!([[], ["y"]]));
+        assert!(!a.sits_like(&b));
+        let showing = a.toward(&b, 0.25);
+        assert_eq!(showing.ports.dim(true, "x"), 0.75);
+        assert_eq!(showing.ports.dim(false, "y"), 0.25);
+    }
 
     #[test]
     fn low_parts_of_a_plate_move_apart_until_their_rings_have_room() {

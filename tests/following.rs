@@ -1,4 +1,5 @@
 use crate::common::library_node;
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::{
@@ -17,26 +18,25 @@ async fn track(
     config: Value,
     value: &str,
     port: &str,
-) -> Vec<Values> {
-    let plain = if port == "start" {
-        "boolean()"
-    } else {
-        "number()"
-    };
+) -> Vec<Value> {
+    let plain = if port == "start" { "boolean" } else { "number" };
     let (shape, value) = value.split_once(" = ").unwrap_or((plain, value));
     let source = format!(
-        "export default {{ outputs: {{ value: {shape} }}, execute() {{
-            const t = performance.now() / 1000; return {{ value: {value} }}; }} }}"
+        "export default class {{
+            static test = 'out value:{shape}';
+            execute() {{
+            const t = performance.now() / 1000; return [{{ value: {value} }}]; }}
+        }}"
     );
     let of = FORMULAS.fetch_add(1, Ordering::Relaxed);
     let [from, to] = ["source", "node"].map(|kind| format!("{kind}{of}"));
-    engine.register(&from, source).await.unwrap();
+    engine.fixture(&from, source).unwrap();
     engine.register(&to, library_node(kind)).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({
         "ticks":hz,
         "nodes":{
             "source":{"kind":from},
-            "node":{"kind":to,"inputs":{port:"source.value"},"settings":config}
+            "node":{"kind":to,"inputs":{port:"source.value"},"values":config}
         }
     }))
     .unwrap();
@@ -44,7 +44,7 @@ async fn track(
     (0..=4 * hz)
         .map(|_| {
             let mut results: BTreeMap<String, Values> = plan.run().unwrap();
-            results.remove("node").unwrap()
+            crate::common::row(&results.remove("node").unwrap())
         })
         .collect()
 }
@@ -80,10 +80,13 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
 #[tokio::test]
 async fn smooth_goes_on_after_a_moment_without_its_rise() {
     let mut engine = Engine::new().unwrap();
-    let source = "export default { outputs: { value: number(), rise: number() }, execute() {
+    let source = "export default class {
+        static test = 'out value:number rise:number';
+        execute() {
         const t = performance.now() / 1000;
-        return { value: t < 1 ? 0 : 1, rise: t > 1.025 && t < 1.045 ? null : 1 }; } }";
-    engine.register("source", source).await.unwrap();
+        return [{ value: t < 1 ? 0 : 1, rise: t > 1.025 && t < 1.045 ? null : 1 }]; }
+    }";
+    engine.fixture("source", source).unwrap();
     engine
         .register("smooth", library_node("smooth"))
         .await
@@ -97,7 +100,7 @@ async fn smooth_goes_on_after_a_moment_without_its_rise() {
     }))
     .unwrap();
     let mut plan = engine.compile(&graph).unwrap();
-    let runs = (0..=110).map(|_| plan.run().unwrap()["smooth"]["result"].clone());
+    let runs = (0..=110).map(|_| plan.run().unwrap()["smooth"]["result"][0].clone());
     let shown: Vec<Value> = runs.collect();
     assert!(shown[103].is_null() && shown[104].is_null());
     near(&shown[110], 1. - 0.01f64.powf(0.08), "eight of ten steps");
@@ -108,7 +111,7 @@ async fn a_vector_and_a_color_glide_part_by_part_and_a_color_like_paint() {
     let mut engine = Engine::new().unwrap();
     let mut run = async |config: Value, value: &str| {
         let run = track(&mut engine, "smooth", 60, config, value, "value").await;
-        let numbers = |at: &Values| serde_json::from_value::<Vec<f64>>(at["result"].clone());
+        let numbers = |at: &Value| serde_json::from_value::<Vec<f64>>(at["result"].clone());
         run.iter()
             .map(|at| numbers(at).unwrap())
             .collect::<Vec<_>>()
@@ -124,14 +127,16 @@ async fn a_vector_and_a_color_glide_part_by_part_and_a_color_like_paint() {
         );
     };
     let (even, uneven) = (json!({"rise":0.5,"fall":0.5}), json!({"rise":0.5,"fall":1}));
-    let glide = "color() = t < 1 ? [1,0,0,1] : [0,0,1,0.5]";
+    let glide = "color = t < 1 ? [1,0,0,1] : [0,0,1,0.5]";
     let glass = run(even, glide).await;
     close(&glass[60], &[1., 0., 0., 1.]);
     close(&glass[75], &[0.1 / 0.55, 0., 0.45 / 0.55, 0.55]);
     let quick = run(json!({"rise":0.1,"fall":0.1}), glide).await;
     assert_eq!(quick[240], [0., 0., 1., 0.5]);
-    let place = "vector(2) = t < 1 ? [0,10] : [10,0]";
+    let place = "vector2 = t < 1 ? [0,10] : [10,0]";
     close(&run(uneven, place).await[90], &[9.9, 1.]);
+    let vector = run(json!({}), "vector3|color = [10,20,30]").await;
+    assert_eq!(vector[0], [10., 20., 30.]);
 }
 
 #[tokio::test]
@@ -166,8 +171,8 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
         }
     }
     for (value, highest) in [
-        ("vector(3) = t < 1 ? [0,0,0] : [1,1,1]", 1.6),
-        ("color() = t < 1 ? [0,0,0,1] : [1,1,1,1]", 1.),
+        ("vector3 = t < 1 ? [0,0,0] : [1,1,1]", 1.6),
+        ("color = t < 1 ? [0,0,0,1] : [1,1,1,1]", 1.),
     ] {
         let config = json!({"settle":0.5,"bounce":0.6});
         let run = track(&mut engine, "spring", 500, config, value, "value").await;
@@ -219,18 +224,18 @@ async fn history_reads_the_past_between_the_ticks() {
     }
 }
 
-async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Values {
+async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Value {
     let mut engine = Engine::new().unwrap();
     let source = format!(
-        "export default {{ outputs: {{ value: number() }}, execute: () => ({{ value: {value} }}) }}"
+        "export default class {{ static test = 'out value:number'; execute() {{ return [{{ value: {value} }}]; }} }}"
     );
-    engine.register("source", source).await.unwrap();
+    engine.fixture("source", source).unwrap();
     engine.register(kind, library_node(kind)).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({
         "ticks":120,
         "nodes":{
             "source":{"kind":"source"},
-            "node":{"kind":kind,"inputs":{port:"source.value"},"settings":config}
+            "node":{"kind":kind,"inputs":{port:"source.value"},"values":config}
         }
     }))
     .unwrap();
@@ -239,7 +244,7 @@ async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Val
     live.advance_to(half, 1000).unwrap();
     live.play_to(two).unwrap();
     live.refresh_at(&["node".into()], two).unwrap();
-    live.results()["node"].clone()
+    crate::common::row(&live.results()["node"])
 }
 
 #[tokio::test]
@@ -278,7 +283,7 @@ async fn noise_is_even_between_0_and_1_and_has_no_jumps() {
         "place",
     )
     .await;
-    let values = |run: &[Values]| -> Vec<f64> {
+    let values = |run: &[Value]| -> Vec<f64> {
         run.iter()
             .map(|out| out["value"].as_f64().unwrap())
             .collect()

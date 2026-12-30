@@ -265,7 +265,7 @@ fn tools() -> Vec<Tool> {
     vec![
         tool(
             "look",
-            "What the user sees now, as text: the cards with their names, settings, sockets and cables, what lies out of sight, which menu or page is open, who has control and your queue. With `at`, everything about one thing and what its menu has. A part of a card is written Card.Part, like Counter.Trigger; use these names everywhere.",
+            "What the user sees now, as text: the cards with their names, arguments, local values, sockets and cables, what lies out of sight, which menu or page is open, who has control and your queue. With `at`, everything about one thing and what its menu has. A part of a card is written Card.Part, like Counter.Trigger; use these names everywhere.",
             object(
                 json!({"at": {"type": "string", "description": "A card like \"Counter\", a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"canvas\", \"project\" or \"Gemma\"."}}),
                 &[],
@@ -273,7 +273,7 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "find",
-            "Search the library for nodes by name or by what they do. Tells what each one is for, its settings, inputs and outputs.",
+            "Search the library for nodes by name or by what they do. Tells what each one is for, its arguments, inputs and outputs.",
             object(
                 json!({"what": {"type": "string", "description": "Words, e.g. \"count\" or \"glow\"."}}),
                 &["what"],

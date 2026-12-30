@@ -1,5 +1,5 @@
-import { any, boolean, choice, number, input, output, sound, string, texture, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
-import { asClock, filePicker, mediaIn, recordKey, saver as openSaver, node, type Saver } from "@gemma/core/internal.ts";
+import { all, type Address, type Picture, type Range, type Sound, type Step, type Table } from "@gemma/core";
+import { asClock, plugged, filePicker, mediaIn, recordKey, soon, saver as openSaver, internal, type Saver } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { written } from "./formats.ts";
 
@@ -16,25 +16,25 @@ const stemOf = (file: string | null) => file?.trim().replace(/\.\w+$/, "") || "t
 
 const usual = (has: (thing: Thing) => boolean) => has("image") ? has("sound") ? "mp4" : "png" : has("sound") ? "wav" : "json";
 
-interface Given {
+type Target = Address<".png,.jpg,.exr,.mp4,.wav,.csv,.json", "save">;
+
+interface Given extends Row<unknown> {
   readonly savePressed: boolean; readonly depth: string; readonly ppi: number | null;
-  readonly image?: Picture | null; readonly sound?: Sound | null; readonly data?: unknown; readonly save?: boolean | null; readonly file: string | null;
 }
 
-const has = (name: string) => typeOf(name) !== undefined;
 function fileOf({ file }: Given, selected: boolean) {
-  if (file?.trim() || has("file")) return file ?? "";
-  return `take.${selected && has("image") ? "mp4" : usual(has)}`;
+  if (file?.trim() || plugged("file")) return file ?? "";
+  return `take.${selected && plugged("image") ? "mp4" : usual(plugged)}`;
 }
 
 function hindrance(given: Given, saver: Saver, file: string) {
   const ending = endingOf(file), needed = uses[ending]?.[0];
   if (saver.selected && !lasts(ending)) return "The name has to end in .mp4 or .wav.";
-  if (!given.file?.trim() && !things.some(has)) return "Connect a cable to Image, Sound or Data.";
+  if (!given.file?.trim() && !things.some(plugged)) return "Connect a cable to Image, Sound or Data.";
   if (!file) return "Give the file a name first.";
   if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
   if (given[needed] == null) {
-    if (!has(needed)) return `Connect a cable to ${named(needed)}.`;
+    if (!plugged(needed)) return `Connect a cable to ${named(needed)}.`;
     if (needed !== "sound" && !saver.selected) return `There is no ${needed} yet.`;
   }
   const held = needed === "data" && mediaIn(given.data);
@@ -58,7 +58,7 @@ function record(given: Given, saver: Saver) {
     const reason = check();
     if (reason) throw new Error(reason);
   }
-  const ending = endingOf(file), media = uses[ending], audio = media.includes("sound") && has("sound");
+  const ending = endingOf(file), media = uses[ending], audio = media.includes("sound") && plugged("sound");
   const text = media.includes("data") ? written(ending, given.data) : undefined;
   saver.start(file, given.file?.trim() ? undefined : "file", audio);
   if (text !== undefined) saver.text(text);
@@ -72,34 +72,65 @@ function record(given: Given, saver: Saver) {
 
 const width = 266, glass = width - 76, pitch = 27, height = 14 + pitch * endings.length, middle = height / 2;
 
-export default node({
-  name: "Save",
-  saves: true,
-  settings: {
-    savePressed: setting(boolean(), false),
-    depth: setting(choice("8 bit", "16 bit"), "8 bit"),
-    ppi: setting(number({ min: 1, max: 65535, step: 1 }), null, "Pixels per inch on paper."),
-  },
-  inputs({ file }) {
-    const wanted = !typeOf("file") && uses[endingOf(String(file))] || things;
-    return {
-      ...wanted.includes("image") && { image: input(optional(texture()), null, "The picture to save, or to film.") },
-      ...wanted.includes("sound") && { sound: input(optional(sound()), null, "The sound to save, or to put in the film.") },
-      ...wanted.includes("data") && { data: input(optional(union(any(), array(any()))), null, "The rows or values to save.") },
-      save: input(optional(boolean()), null, "Saves when this turns on; a film or a sound records until it turns off."),
-      file: input(address(endings.map(ending => "." + ending).join(), { save: true }), "", "The path of the file to write; its ending decides what is saved."),
-    };
-  },
-  outputs: { savedFile: output(string(), "The path of the file, once it is written.") },
-  execute(given) {
-    const saver = openSaver();
-    record(given, saver);
-    const { seconds, busy, name, saved } = saver;
-    return { savedFile: saved, seconds: seconds === null ? null : Math.floor(seconds), busy, name };
-  },
-  display(given, { savedFile, error, seconds = null, busy = false, name = null }) {
-    const { file, savePressed, save } = given, chosen = endingOf(file), wired = has("file"), first = usual(has);
-    const trouble = error && (wired || !file && !things.some(has) || uses[chosen]?.some(has));
+type Row<T> = {
+  /** The picture to save, or to film. */
+  image?: Picture | null;
+  /** The sound to save, or to put in the film. */
+  sound?: Sound | null;
+  /** The rows or values to save. */
+  data?: T | readonly (T | null)[] | null;
+  /** Saves when this turns on; a film or a sound records until it turns off. */
+  save?: boolean | null;
+  /** The path of the file to write; its ending decides what is saved. */
+  file: Target | null;
+};
+
+type Result = {
+  /** The path of the file, once it is written. */
+  savedFile: string | null;
+};
+
+export default class Save<T> {
+  static meta = {
+    name: "Save",
+    description: "Write a picture, film, sound or table to a file",
+    tags: ["export", "file", "record", "write", "render", "mp4", "png", "jpeg", "print", "ppi", "16 bit", "hdr", "exr", "wav", "csv", "openexr", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "film", "video", "audio", "spreadsheet"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 2.4v8m-3.2-3L9 10.6l3.2-3.2"/><path d="M2.6 10.6v4.8h12.8v-4.8"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+  static [internal] = { saves: true };
+  pressed = new Set<number>();
+  pending = new Set<number>();
+  depth: "8 bit" | "16 bit" = "8 bit";
+  ppi: Range<1, 65535> & Step<1> | null = null;
+  file: Target = "";
+  states: { seconds: number | null; busy: boolean; name: string | null; error: boolean }[] = [];
+
+  execute(given: readonly Row<T>[]): Result[] {
+    for (const set of [this.pressed, this.pending]) for (const index of set) if (index >= given.length) set.delete(index);
+    this.states.length = given.length;
+    return given.map((row, index) => {
+      const saver = openSaver(index), state = this.states[index] ??= { seconds: null, busy: false, name: null, error: false };
+      const held = this.pressed.has(index), pending = this.pending.delete(index);
+      if (pending && !held) soon();
+      state.error = true;
+      record({ ...row, depth: this.depth, ppi: this.ppi, savePressed: held || pending }, saver);
+      state.error = false;
+      state.seconds = saver.seconds === null ? null : Math.floor(saver.seconds);
+      state.busy = saver.busy;
+      state.name = saver.name;
+      return { savedFile: saver.saved };
+    });
+  }
+
+  display(given: Row<T>) {
+    const { outputs, index } = all<Save<T>>(), savedFile = outputs[index]?.savedFile;
+    const { seconds = null, busy = false, name = null, error = false } = this.states[index] ?? {};
+    const savePressed = this.pressed.has(index);
+    const { file, save } = given, chosen = endingOf(file), wired = plugged("file"), first = usual(plugged);
+    const trouble = error && (wired || !file && !things.some(plugged) || uses[chosen]?.some(plugged));
     const on = seconds !== null, down = savePressed || save === true && !on && busy;
     const title = name ?? "", paper = chosen === "png" || chosen === "jpg";
     const panel = canvas(width, height, p => {
@@ -111,7 +142,7 @@ export default node({
         p.show(title, 13, middle + 10, glass - 26, 20, { size: 13, color: "cable" });
         return;
       }
-      const ppi = density(given.ppi);
+      const ppi = density(this.ppi);
       if (paper && ppi && given.image) {
         const mm = (px: number) => Math.round(px * 25.4 / ppi * 10) / 10;
         const size = [mm(given.image.width) + " ×", mm(given.image.height) + " mm"];
@@ -126,17 +157,16 @@ export default node({
         if (!wired) p.rect(5, y, glass - 10, pitch, { cursor: "pointer", onPress: { file: `${stemOf(file)}.${ending}` } });
       });
     });
-    const key = recordKey("save", width - 34, middle, on, down);
-    rows.forEach((input, i) => { if (input in given) panel.ports({ input, at: (i + 0.5) / rows.length }); });
+    const key = recordKey("save", width - 34, middle, on, down, held => {
+      if (held) {
+        if (!this.pressed.has(index)) this.pending.add(index);
+        this.pressed.add(index);
+      } else this.pressed.delete(index);
+    });
+    rows.forEach((input, i) => panel.ports({ input, at: (i + 0.5) / rows.length }));
+    if (!wired && uses[chosen]) for (const name of things) if (!uses[chosen].includes(name)) panel.hide(name);
     const picker = filePicker({ hint: "Name, such as take.mp4", endings: [first, ...endings.filter(ending => ending !== first)] });
     return plate(panel.relative().child(key).ports({ output: "savedFile" }), field("file", picker),
       paper && row(chosen === "png" && field("depth", { label: "" }).width(132), field("ppi", { label: "PPI" }).width(chosen === "png" ? 127 : width)));
-  },
-
-  description: "Write a picture, film, sound or table to a file",
-  tags: ["export", "file", "record", "write", "render", "mp4", "png", "jpeg", "print", "ppi", "16 bit", "hdr", "exr", "wav", "csv", "openexr", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "film", "video", "audio", "spreadsheet"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M9 2.4v8m-3.2-3L9 10.6l3.2-3.2"/><path d="M2.6 10.6v4.8h12.8v-4.8"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+  }
+}

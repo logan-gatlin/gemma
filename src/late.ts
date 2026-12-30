@@ -1,6 +1,6 @@
 import type { Picture } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
-import type { Derived, Draft, Fail, Fault, Frame, Late, Pictures, Remote, Shared, Values } from "./types.ts";
+import type { Derived, Fail, Fault, Frame, Late, Pictures, Remote, Shared, Values } from "./types.ts";
 
 interface Surroundings extends Pick<Shared & Values, "clocks" | "enter" | "graph" | "leave" | "probe" | "Retold" | "trace" | "troubleOf" | "watch">, Pick<Pictures, "grow" | "hold" | "isPlain"> { readonly fail: Fail }
 
@@ -8,7 +8,6 @@ export default (api: Surroundings) => {
   "use strict";
   const { clocks, enter, graph, grow, hold, isPlain, leave, probe, Retold, trace, troubleOf, watch } = api, fail: Fail = api.fail;
 
-  const pairOf = ({ both, whole, at, outer, past }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer, past }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
 
   const making = new Set<object>();
   let preparing = false, previewing = false;
@@ -47,7 +46,7 @@ export default (api: Surroundings) => {
     readonly size: number;
     samples: T | null;
     #make: (() => T) | null;
-    #maker?: Pick<Frame, "id" | "step" | "raw"> | null;
+    #maker?: Pick<Frame, "id" | "step" | "raw" | "clock"> | null;
     #layered?: boolean;
     #expired?: string;
     readFault?: Fault;
@@ -62,8 +61,8 @@ export default (api: Surroundings) => {
       this.samples = samples;
       const { node } = watch;
       if (!make || !node?.raw) return;
-      const { id, step, raw } = node;
-      this.#maker = { id, step, raw };
+      const { id, step, raw, clock } = node;
+      this.#maker = { id, step, raw, clock };
     }
     get layered() {
       return this.#layered ??= !this.#outlives && !!this.#maker?.raw?.some(value => !isPlain(value));
@@ -74,10 +73,10 @@ export default (api: Surroundings) => {
       if (expired) throw new Retold(expired);
       const reader = watch.node, own = frame, shut = !!reader?.shut;
       if (reader) reader.shut = false;
-      if (own) enter(own.step, own.raw, { data: this });
+      if (own) enter(own.step, own.raw, { data: this, clock: own.clock });
       const start = probe.on ? probe.now() : 0;
       try {
-        const result = work();
+        const result = own?.clock ? clocks.within(own.clock, work, () => {}) : work();
         if (this.failed) throw this.failed;
         if (own) watch.finished++;
         return result;
@@ -177,5 +176,5 @@ export default (api: Surroundings) => {
   const isLate = <T extends object>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
   const isUnmade = (data: unknown): data is Unmade => data instanceof Unmade;
 
-  return { prepare, forFace, Undrawn, Unmade, isLate, isUnmade, pairOf };
+  return { prepare, forFace, Undrawn, Unmade, isLate, isUnmade };
 };

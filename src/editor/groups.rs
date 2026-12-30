@@ -474,7 +474,7 @@ pub(super) struct Sight<'a> {
 impl Worker {
     pub fn thing(&self, id: &str) -> Option<String> {
         let snapshot = &self.snapshot;
-        let node = snapshot.node(id).map(|node| self.title(snapshot, node));
+        let node = snapshot.node(id).map(|node| self.title(node));
         let group = || snapshot.graph.group(id).map(|group| &*group.name);
         node.or_else(group).map(str::to_owned)
     }
@@ -1098,7 +1098,7 @@ impl Editor {
             self.worker.queue(Edit::Group(
                 cards,
                 extent.center(),
-                self.controls.closed.clone(),
+                self.controls.plugs.clone(),
                 paper as u8,
             ));
         } else {
@@ -1160,11 +1160,43 @@ impl Editor {
         }
     }
 
-    pub(super) fn follow_ports(&mut self, next: &Graph) {
-        let graph = &self.worker.snapshot.graph;
-        for socket in &mut self.controls.closed {
+    pub(super) fn follow_ports(
+        &mut self,
+        next: &worker::Snapshot,
+        library: Option<&catalog::Library>,
+    ) {
+        let before = &self.worker.snapshot;
+        let kinds = &self.worker.library;
+        for socket in &mut self.controls.plugs {
+            let present = socket.stands(next);
             let end = &mut socket.endpoint;
-            let (Some(old), Some(new)) = (graph.group(&end.node), next.group(&end.node)) else {
+            let id = &end.node;
+            if let Some((was, now)) = before.node(id).zip(next.node(id)) {
+                let Some((old, new)) = before.interfaces.get(id).zip(next.interfaces.get(id))
+                else {
+                    continue;
+                };
+                if present && !new.covers(socket.input, &end.port) {
+                    continue;
+                }
+                let Some(kind) = kinds.get(&was.kind) else {
+                    continue;
+                };
+                let mut texts = document::changed_texts(old, new, Some(&kind.metadata));
+                if let Some(other) = library.and_then(|all| all.get(&now.kind))
+                    && kind.stem == other.stem
+                    && kind.source != other.source
+                {
+                    texts.push((&kind.source, &other.source));
+                }
+                if let Some([gone, come]) = document::renamed(old, new, socket.input, &texts)
+                    && end.port == *gone
+                {
+                    end.port.clone_from(come);
+                }
+                continue;
+            }
+            let (Some(old), Some(new)) = (before.graph.group(id), next.graph.group(id)) else {
                 continue;
             };
             let (old, new) = if socket.input {

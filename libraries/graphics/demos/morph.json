@@ -5,18 +5,18 @@
     "poster": {
       "kind": "shader",
       "inputs": { "image": "cel.image" },
-      "settings": {
+      "values": {
         "source": "name Poster;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * toLight(vec4f(0.045, 0.12, 0.21, 1));\n}",
         "size": [1020, 680],
         "resize": true
       }
     },
-    "cel": { "kind": "cel", "inputs": { "drawing0": "morph.shape" }, "settings": { "size": [1020, 680] } },
-    "paint": { "kind": "paint", "inputs": { "path": "stone.path" }, "settings": { "fill0": [1, 0.74, 0.16, 1], "thickness": 0 } },
+    "cel": { "kind": "cel", "inputs": { "drawing0": "morph.shape" }, "values": { "size": [1020, 680] } },
+    "paint": { "kind": "paint", "inputs": { "path": "stone.path" }, "values": { "fill0": [1, 0.74, 0.16, 1], "thickness": 0 } },
     "morph": { "kind": "morph", "inputs": { "from": "paint.drawing", "to": "letter.textPieces", "progress": "swing.value" } },
     "swing": { "kind": "@gemma/motion#oscillator" },
-    "stone": { "kind": "shape", "settings": { "shape": "Polygon", "sides": 5, "width": 660, "height": 540, "cornerRadius": 55 } },
-    "letter": { "kind": "text-layout", "inputs": { "text": "word.text" }, "settings": { "weight": "Bold", "size": 740, "color": [1, 0.74, 0.16, 1] } },
-    "word": { "kind": "@gemma/basics#text", "settings": { "text": "O" } }
+    "stone": { "kind": "shape", "values": { "shape": "Polygon", "sides": 5, "width": 660, "height": 540, "cornerRadius": 55 } },
+    "letter": { "kind": "text-layout", "inputs": { "text": "word.text" }, "values": { "weight": "Bold", "size": 740, "color": [1, 0.74, 0.16, 1] } },
+    "word": { "kind": "@gemma/basics#text", "values": { "text": "O" } }
   }
 }

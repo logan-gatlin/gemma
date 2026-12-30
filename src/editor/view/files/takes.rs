@@ -245,7 +245,7 @@ impl Editor {
             let snapshot = &self.worker.snapshot;
             let mut nodes = snapshot.graph.nodes.iter();
             let node = nodes.find(|node| node.id == from.node)?;
-            Some(self.worker.title(snapshot, node).to_owned())
+            Some(self.worker.title(node).to_owned())
         });
         let title = match card.flatten() {
             Some(card) => format!("{title} {card}"),

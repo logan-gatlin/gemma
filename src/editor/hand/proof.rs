@@ -119,7 +119,7 @@ impl Editor {
                 })
             }
             (Deed::Connect { from, to }, Sign::Joined) => {
-                if !worker.confirmed_setting(to.card.id.as_deref()?) {
+                if !worker.confirmed(to.card.id.as_deref()?) {
                     return None;
                 }
                 let line = format!("{} -> {}", from.name(), to.name());
@@ -129,7 +129,7 @@ impl Editor {
                 let Some(new) = self.setting(what) else {
                     return Some(Err(format!("{} is gone.", what.name())));
                 };
-                let landed = worker.confirmed_setting(what.card.id.as_deref()?);
+                let landed = worker.confirmed(what.card.id.as_deref()?);
                 let name = what.name();
                 if new == *old {
                     let stays = landed && spent > STAYS;
@@ -145,7 +145,7 @@ impl Editor {
             }
             (Deed::Press { card, .. }, Sign::Pushed(label, old)) => {
                 let id = card.id.as_deref()?;
-                if !worker.shows_edits(id) {
+                if !worker.confirmed(id) {
                     return None;
                 }
                 let new = self.settings(id);

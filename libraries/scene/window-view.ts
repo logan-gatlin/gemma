@@ -1,5 +1,5 @@
-import { gp, transforms, type Pull, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, loose, spaces, vectors } from "@gemma/core/internal.ts";
+import { gp, transforms, type Handler, type Pull, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, loose, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -27,7 +27,7 @@ export function room(eye: Vector3, size: Vector2 | null, frame: Transform<3>, fa
   const half = wide / 2 / unit, tall = high / 2 / unit;
   const spot: Vector2 = [clamp(center + x / unit, 10, plan - 10), clamp(wall + z / unit, wall + 14, height - 10)], rise = clamp(level - y / unit, 10, height - 10);
   const shift = (from: number, way: number, limits?: { readonly min: number }) => moved(from, way, square / pitch, limits);
-  const set = (place: (pull: Pull) => Vector3): Sets => ({ eye: pull => pull.dx || pull.dy ? tidy(spaces.point(frame, place(pull)), square) : eye });
+  const set = (place: (pull: Pull) => Vector3): Handler | Sets => typeOf("eye") ? { eye } : pull => ({ eye: pull.dx || pull.dy ? tidy(spaces.point(frame, place(pull)), square) : eye });
   const over = set(({ dx, dy }) => [shift(x, dx), y, shift(z, dy, { min: square / pitch })]), up = set(({ dy }) => [x, shift(y, -dy), z]);
   const onRightPress = { eye: home };
   return canvas(width, height, p => {

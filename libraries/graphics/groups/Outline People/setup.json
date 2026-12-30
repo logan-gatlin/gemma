@@ -21,7 +21,7 @@
         "track": {
           "kind": "track-body",
           "at": [0, 0],
-          "settings": {
+          "values": {
             "count": 4
           },
           "inputs": {
@@ -31,7 +31,7 @@
         "blur": {
           "kind": "blur",
           "at": [560, 0],
-          "settings": {
+          "values": {
             "radius": 6
           },
           "inputs": {
@@ -48,7 +48,7 @@
         "paint": {
           "kind": "paint",
           "at": [1680, 0],
-          "settings": {
+          "values": {
             "thickness": 10,
             "stroke": [1, 0.98, 0.95, 1],
             "join": "Round"

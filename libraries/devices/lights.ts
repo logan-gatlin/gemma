@@ -1,14 +1,15 @@
-import { array, choice, color, input, node, number, setting, string, typeOf, union, write, type Color, type Gappy, type Kind } from "@gemma/core";
-import { clamp, itemOf, kindsOf, plural } from "@gemma/core/internal.ts";
+import { warn, type Color, type Gappy, type Kind, type Range, type Step } from "@gemma/core";
+import { clamp, itemOf, kindsOf, plural, sendLights, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
-import { lines, protocol, universe, type Protocol } from "./dmx.ts";
-import { host, nowhere, sendTo } from "./network.ts";
+import { lines, universe, universeField, type Protocol } from "./dmx.ts";
+import { nowhere, sendTo } from "./network.ts";
 
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
 const most = 512;
+const destination = (protocol: Protocol) => protocol === "sACN" ? "" : "127.0.0.1";
 type Levels = Gappy<readonly (number | Color | readonly number[])[]>;
 const isColored = () => {
-  const lists = kindsOf(itemOf(typeOf("levels") as Kind | undefined)).filter(({ items }) => items);
+  const lists = kindsOf(itemOf(typeOf<Kind>("levels"))).filter(({ items }) => items);
   return lists.length > 0 && lists.every(({ name }) => name === "color");
 };
 const depths = ["8 bit", "16 bit", "Fine first"] as const;
@@ -49,11 +50,11 @@ function pack(levels: Levels, order: string, depth: Depth) {
   return { bytes, starts, colors, colored };
 }
 
-function shown({ bytes, starts }: ReturnType<typeof pack>, protocol: Protocol, host: string, universe: number) {
+function shown(index: number, { bytes, starts }: ReturnType<typeof pack>, protocol: Protocol, host: string, universe: number) {
   const { last, port } = lines[protocol];
   if (universe + starts.length - 1 > last) return `The last universe is ${last}`;
   const data = Uint8Array.from(bytes);
-  write("lights:", [Buffer.from(JSON.stringify({ protocol, host, port, universe })), ...starts.map((start, i) => data.subarray(start, starts[i + 1]))]);
+  sendLights(index, [Buffer.from(JSON.stringify({ protocol, host, port, universe })), ...starts.map((start, i) => data.subarray(start, starts[i + 1]))]);
   return null;
 }
 
@@ -62,13 +63,11 @@ function strip(order: string) {
   return canvas(width, 34, p => {
     [...order].forEach((letter, i) => {
       const x = i * pitch;
-      p.rect(x, 0, pitch - 3, 34, { fill: "handle", radius: 4, cursor: "grab", onDrag: {
-        order: ({ dx }) => {
-          const next = [...order];
-          next.splice(i, 1);
-          next.splice(clamp(i + Math.round(dx / pitch), 0, next.length), 0, letter);
-          return next.join("");
-        },
+      p.rect(x, 0, pitch - 3, 34, { fill: "handle", radius: 4, cursor: "grab", onDrag: ({ dx }) => {
+        const next = [...order];
+        next.splice(i, 1);
+        next.splice(clamp(i + Math.round(dx / pitch), 0, next.length), 0, letter);
+        return { order: next.join("") };
       } }, () => {
         p.show(letter, x, 0, pitch - 3, 30, { size: 15 });
         p.rect(x + 6, 26, pitch - 15, 3, { fill: tints[letter], radius: 1 });
@@ -78,37 +77,48 @@ function strip(order: string) {
   });
 }
 
-export default node({
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5.5 2.5h7l1 5h-9zM6 10.5 4.5 15M9 10.5V16m3-5.5 1.5 4.5"/>
-  </svg>`,
-  accent: "#ffb45c",
-  name: "Lights", description: "Set stage lights and lamps over the network",
-  tags: ["art-net", "artnet", "sacn", "e1.31", "e131", "streaming acn", "multicast", "lighting", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "output", "rgbw", "grb", "16 bit", "pixel mapping"],
-  settings: {
-    protocol: protocol("Art-Net"),
-    depth: setting(choice(...depths), "8 bit", "Send one byte per level or two, coarse first or fine first."),
-    order: setting(string(), "RGB", "Drag the colors into wiring order and add W to send the shared part of RGB to the white LED."),
-  },
-  inputs({ protocol }) {
-    const everyone = protocol === "sACN";
-    return {
-      levels: input(array(union(number(), color(), array(number()))), null, "Levels from 0 to 1 in channel order, or colors for RGB or RGBW lamps."),
-      sendTo: everyone
-        ? host("The network address of the lamp or its control box, or empty for every box on the universe.", "")
-        : host("The address of an Art-Net receiver that advertises a subscription to this universe."),
-      universe: universe(protocol),
-    };
-  },
-  outputs: {},
-  execute({ levels, sendTo: host, universe, protocol, order, depth }) {
-    const data = pack(levels ?? [], order, depth), to = host?.trim();
-    const error = !data.bytes.length || to === undefined || universe === null ? null
-      : !to && protocol === "Art-Net" ? nowhere : shown(data, protocol, to, Math.floor(universe));
-    if (error !== null || !data.bytes.length || to === undefined || universe === null) write("lights:", null);
-    return { error };
-  },
-  display({ levels, sendTo: host, protocol, order, depth }) {
+type Row = {
+  /** Levels from 0 to 1 in channel order, or colors for RGB or RGBW lamps. */
+  levels: readonly (number | Color | readonly (number | null)[] | null)[] | null;
+  /** The network address of the receiver, or blank for sACN multicast. */
+  sendTo?: string | null;
+  /** Which group of 512 channels, counted from 0 for Art-Net or 1 for sACN. */
+  universe?: Range<0, 63999> & Step<1> | null;
+};
+
+export default class Lights {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 2.5h7l1 5h-9zM6 10.5 4.5 15M9 10.5V16m3-5.5 1.5 4.5"/>
+    </svg>`,
+    accent: "#ffb45c",
+    name: "Lights",
+    description: "Set stage lights and lamps over the network",
+    tags: ["art-net", "artnet", "sacn", "e1.31", "e131", "streaming acn", "multicast", "lighting", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "output", "rgbw", "grb", "16 bit", "pixel mapping"],
+  };
+  protocol: "Art-Net" | "sACN" = "Art-Net";
+  universe?: number;
+  sendTo?: string;
+  depth: Depth = "8 bit";
+  order = "RGB";
+  streams = 0;
+
+  execute(given: readonly Row[]) {
+    for (let i = given.length; i < this.streams; i++) sendLights(i, null);
+    this.streams = given.length;
+    const { protocol, order, depth } = this;
+    return given.map(({ levels, sendTo: host = destination(protocol), universe: value }, i) => {
+      const data = pack(levels ?? [], order, depth), to = host?.trim();
+      const error = !data.bytes.length || to === undefined || value === null ? null
+        : !to && protocol === "Art-Net" ? nowhere : shown(i, data, protocol, to, universe(protocol, value));
+      if (error !== null || !data.bytes.length || to === undefined || value === null) sendLights(i, null);
+      if (error) warn(error);
+      return {};
+    });
+  }
+
+  display({ levels, sendTo: host }: Row) {
+    const { order, depth } = this;
     const { bytes, colors, colored } = pack(levels ?? [], order, depth), count = bytes.length;
     const board = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -126,6 +136,6 @@ export default node({
       p.show(plural(count, "channel"), left, height - foot, across, foot, { color: "quiet", size: 12, align: "start" });
     });
     return plate(board.ports({ input: "levels" }), colored && strip(wiring(order)), field("depth", { label: "" }),
-      field("protocol", { label: "" }), sendTo(host, protocol === "sACN" ? "Multicast" : undefined), field("universe"));
-  },
-});
+      field("protocol", { label: "" }), sendTo(host, this.protocol === "sACN" ? "Multicast" : undefined, destination(this.protocol)), universeField(this.protocol));
+  }
+}

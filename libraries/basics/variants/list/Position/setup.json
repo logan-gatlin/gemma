@@ -1,6 +1,0 @@
-{
-  "main": "list",
-  "description": "A place in a picture from two numbers, how far right and how far up from the middle",
-  "tags": ["place", "vector", "xy", "x and y", "2d", "point", "coordinates", "combine"],
-  "nodes": { "list": { "kind": "list", "settings": { "kind": "Vector" } } }
-}

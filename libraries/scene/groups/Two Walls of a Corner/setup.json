@@ -12,40 +12,40 @@
       "ends": [[-792, 528], [3080, 528]],
       "nodes": {
         "size": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [0, 0],
           "inputs": { "in0": "in.Width", "in1": "in.Height" },
-          "settings": { "kind": "Vector", "in0": 1600, "in1": 900 }
+          "values": { "in0": 1600, "in1": 900 }
         },
-        "half": { "kind": "@gemma/basics#number", "at": [-264, 704], "settings": { "value": 0.5 } },
+        "half": { "kind": "@gemma/basics#number", "at": [-264, 704], "values": { "value": 0.5 } },
         "less": {
           "kind": "@gemma/basics#number",
           "at": [-264, 1188],
-          "settings": { "value": -0.5 }
+          "values": { "value": -0.5 }
         },
         "right-end": {
           "kind": "@gemma/math#math",
           "at": [264, 484],
           "inputs": { "a": "half.value", "b": "in.Width" },
-          "settings": { "op": "Multiply", "b": 1600 }
+          "values": { "op": "Multiply", "b": 1600 }
         },
         "left-end": {
           "kind": "@gemma/math#math",
           "at": [264, 968],
           "inputs": { "a": "less.value", "b": "in.Width" },
-          "settings": { "op": "Multiply", "b": 1600 }
+          "values": { "op": "Multiply", "b": 1600 }
         },
         "left-middle": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [660, 968],
           "inputs": { "in0": "left-end.result" },
-          "settings": { "kind": "Vector", "in1": 0, "in2": 0 }
+          "values": { "in1": 0, "in2": 0 }
         },
         "right-middle": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [660, 484],
           "inputs": { "in2": "right-end.result" },
-          "settings": { "kind": "Vector", "in0": 0, "in1": 0 }
+          "values": { "in0": 0, "in1": 0 }
         },
         "left-screen": {
           "kind": "transform-3d",
@@ -56,7 +56,7 @@
           "kind": "transform-3d",
           "at": [1056, 308],
           "inputs": { "position": "right-middle.value" },
-          "settings": { "rotation": [0, -90, 0] }
+          "values": { "rotation": [0, -90, 0] }
         },
         "left-window": {
           "kind": "window",
@@ -66,7 +66,7 @@
             "eye": "in.Eye",
             "size": "size.value"
           },
-          "settings": { "eye": [-800, 0, 800] }
+          "values": { "eye": [-800, 0, 800] }
         },
         "right-window": {
           "kind": "window",
@@ -76,7 +76,7 @@
             "eye": "in.Eye",
             "size": "size.value"
           },
-          "settings": { "eye": [-800, 0, 800] }
+          "values": { "eye": [-800, 0, 800] }
         },
         "left-picture": {
           "kind": "render",

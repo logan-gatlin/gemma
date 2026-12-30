@@ -1,49 +1,67 @@
-import { dense, array, choice, input, number, output, setting, texture, vector, type Box, type Numbers, type Output, type Picture, type Remembered, type Table, type Vector2 } from "@gemma/core";
+import { all, type Numbers, type Picture, type Step, type Table, type Vector2 } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { node } from "@gemma/core/internal.ts";
+import { nodeError, reported } from "@gemma/core/internal.ts";
 import { board, glass, picture, strip, type Doll, type Figure, type Joints } from "./tracked-card.ts";
-import { tracked, type Model, type Tracking } from "./tracked.ts";
+import { tracked, type Model, type Followed, type Tracking } from "./tracked.ts";
 import type { Visible } from "./tracked-follow.ts";
-import { work } from "./model-card.ts";
+import { work, type Progress } from "./model-card.ts";
 
 interface Tracker<More> {
   readonly name: string; readonly description: string; readonly tags: readonly string[]; readonly icon: string;
-  readonly image: string; readonly count: readonly [usual: number, about: string]; readonly picks: readonly string[]; readonly pick?: string;
-  readonly outputs: Table<Output>; readonly jacks: Table<number>; readonly height: number; readonly chains: readonly Numbers[];
-  readonly kindOf?: (pick: string) => Output | undefined; readonly foresee?: () => void;
+  readonly count: number; readonly picks: readonly string[]; readonly pick?: string;
+  readonly jacks: Table<number>; readonly height: number; readonly chains: readonly Numbers[];
+  readonly foresee?: () => void;
   find(seen: Visible<More>, image: Picture): Table<unknown>;
   place(pick: string, seen: Visible<More>, image: Picture): Vector2 | Joints | null;
-  figures(last: Remembered, picked: readonly string[]): readonly Figure[];
-  dolls(last: Remembered): readonly Doll[];
+  details?(result: Table<unknown>, tracked: readonly (More | null)[]): Table<unknown>;
+  figures(result: Table<unknown>, picked: readonly string[]): readonly Figure[];
+  dolls(result: Table<unknown>): readonly Doll[];
 }
 
-interface Given extends Tracking { readonly picks: readonly (string | null)[] }
-export interface Run { execute(given: Given, last: Remembered): Promise<Table<unknown> | null>; display(given: Given, last: Remembered): Box }
+export const tracker = <Row extends Tracking, Result extends Table<unknown>, More = object>(model: Model<More>, { name, description, tags, icon, count: usual, picks: choices, pick = "joint", jacks, height, chains, foresee, find, place, details, figures, dolls }: Tracker<More>) => class TrackerNode {
+  static meta = { name, description, tags, icon, accent: "#ffd166" };
+  picks: readonly string[] = [];
+  count: Step<1> = usual;
+  readonly history: (Followed<More> | undefined)[] = [];
 
-export const tracker = <More>(model: Model<More>, { name, description, tags, icon, image: whole, count: [usual, about], picks: all, pick = "joint", outputs, jacks, height, chains, kindOf, foresee, find, place, figures, dolls }: Tracker<More>) => node({
-  name, description, tags, icon, accent: "#ffd166",
-  downloads: model.parts,
-  settings: {
-    picks: setting(array(choice(...all)), []),
-  },
-  inputs: { image: input(texture(), null, whole), count: input(number({ step: 1 }), usual, about) },
-  outputs({ picks }): Table<Output> {
+  async execute(given: readonly Row[]): Promise<Result[]> {
+    const { picks } = this;
+    for (const name of picks) if (!choices.includes(name)) throw `Unknown ${pick} “${name}”`;
     if (new Set(picks).size < picks.length) throw `Every ${pick} is picked once`;
-    return { ...outputs, ...Object.fromEntries(picks.map(name => [name, kindOf?.(name) ?? output(vector(2), `Where this ${pick} is in the picture.`, { label: name })])) };
-  },
-  async execute(given, last: Remembered) {
-    const { image } = given, picks = dense(given.picks), found = await tracked(given, last, model);
-    foresee?.();
-    if (!found || !image) return null;
-    const { state, seen } = found;
-    return { state, ...find(seen, image), ...Object.fromEntries(picks.map(name => [name, place(name, seen, image)])) };
-  },
-  display({ image, picks }, last: Remembered) {
-    const files = model.missing(), picked = dense(picks), view = files.length ? work(glass.width, glass.height, model, files, last) : picture(last.error ? null : image, figures(last, picked), chains);
-    return plate(
+    this.history.length = given.length;
+    const results: Table<unknown>[] = [];
+    let empty: Table<unknown> | undefined;
+    for (const [i, row] of given.entries()) {
+      const { image } = row, found = await tracked(row, this.history[i], model);
+      foresee?.();
+      this.history[i] = found?.state;
+      if (!found || !image) {
+        empty ??= Object.fromEntries([...Object.keys(jacks), ...choices].map(key => [key, null]));
+        results.push(empty);
+        continue;
+      }
+      const result = { ...find(found.seen, image) };
+      for (const name of choices) result[name] = place(name, found.seen, image);
+      results.push(result);
+    }
+    return results as Result[];
+  }
+
+  display(given: Row) {
+    return this.card(given, model);
+  }
+
+  card({ image }: Row, source: Model<More>) {
+    const { outputs, index } = all<TrackerNode>(), row = outputs[index] ?? {}, picked = this.picks;
+    const result = details ? details(row, this.history[index]?.all ?? []) : row;
+    const files = source.missing(), status = { error: nodeError(), progress: reported().progress as Progress | null };
+    const view = files.length ? work(glass.width, glass.height, source, files, status) : picture(status.error ? null : image, figures(result, picked), chains);
+    const face = plate(
       Object.entries(jacks).reduce((view, [output, at]) => view.ports({ output, at }), view.ports({ input: "image" })),
-      board(height, dolls(last), chains, picked), field("count", { min: 1, max: 20 }),
-      ...picked.map(name => strip(name, last[name], picked)),
+      board(height, dolls(result), chains, picked), field("count", { min: 1, max: 20 }),
+      ...picked.map(name => strip(name, row[name] as Vector2 | Joints | null, picked)),
     );
-  },
-}) as Run;
+    for (const name of choices) if (!picked.includes(name)) face.hide(name);
+    return face;
+  }
+};

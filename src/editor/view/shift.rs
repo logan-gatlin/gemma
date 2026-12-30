@@ -82,14 +82,29 @@ pub(super) struct Spun<'a> {
 }
 
 impl Editor {
+    fn port_dim(&self, end: &Endpoint, input: bool) -> f32 {
+        self.shown(&end.node)
+            .map_or(0., |card| card.ports.dim(input, &end.port))
+    }
+
     pub(in crate::editor) fn look_of(&self, wire: &Connection) -> Look {
         let snapshot = &self.worker.snapshot;
         Look {
             live: self.flows(wire),
+            dim: self
+                .port_dim(&wire.from, false)
+                .max(self.port_dim(&wire.to, true)),
             misfit: snapshot.misfit(&wire.to).is_some(),
             selected: self.selected_wire.as_ref() == Some(wire),
             hovered: self.hovered_wire.as_ref() == Some(wire),
-            strands: snapshot.lists.carried(&wire.to),
+            strands: snapshot.lists.carried(
+                &wire.to,
+                self.worker
+                    .previews
+                    .displays
+                    .get(&wire.to.node)
+                    .map(AsRef::as_ref),
+            ),
         }
     }
 
@@ -196,6 +211,7 @@ impl Editor {
                 Ring::output(false)
             };
             let jack = Jack {
+                dim: self.port_dim(plug.end, plug.input),
                 mount: mounts.mount(plug.end, plug.input)?,
                 seat: berth.moved(-room.origin),
                 ring,

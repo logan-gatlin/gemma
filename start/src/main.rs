@@ -27,6 +27,7 @@ fn play(show: &Show, file: &File) -> io::Result<io::Error> {
     gemma.arg("play").arg(place.join(PROJECT).join(&show.name));
     gemma.args(env::args_os().skip(1));
     gemma.env("GEMMA_LIBRARY", place.join(LIBRARY));
+    gemma.env("GEMMA_PACKED_TYPES", place.join("types.json"));
     if place.join("reads").is_file() {
         gemma.env("GEMMA_READS", place.join("reads"));
     }

@@ -1,9 +1,10 @@
-import { array, output, points, type Vector2 } from "@gemma/core";
-import { path } from "./knots.ts";
+import { type Picture, type Step, type Vector2 } from "@gemma/core";
+import { internal } from "@gemma/core/internal.ts";
+import type { Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
 import { wide, type Joints } from "./tracked-card.ts";
-import { flat, joint, modelOf, placed } from "./tracked.ts";
+import { flat, modelOf, placed } from "./tracked.ts";
 import { tracker } from "./tracked-node.ts";
 import type { Side as Turned } from "./tracked-hands.ts";
 
@@ -23,35 +24,51 @@ type Side = typeof sides[number];
 interface Known { readonly sides?: readonly (Side | null)[]; readonly hands?: readonly (Joints | null)[] | null }
 const sides = ["Left", "Right"] as const;
 const joints = ["wrist", "thumb base", "thumb knuckle", "thumb joint", "thumb tip",
-  ...["index", "middle", "ring", "little"].flatMap(finger => ["knuckle", "first joint", "second joint", "tip"].map(place => `${finger} ${place}`))];
+  ...(["index", "middle", "ring", "little"] as const).flatMap(finger => (["knuckle", "first joint", "second joint", "tip"] as const).map(place => `${finger} ${place}` as const))] as const;
 const bones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [0, 17, 18, 19, 20], [5, 9, 13, 17]];
 const sideOf = ({ right }: Turned) => sides[right > 0.5 ? 1 : 0];
 
 const back: Vector2[] = [[77, 152], [101, 138], [118, 120], [131, 102], [139, 84], [98, 84], [106, 56], [111, 38], [114, 20], [77, 78], [78, 49], [78, 30], [78, 12], [56, 83], [51, 55], [48, 37], [44, 20], [37, 94], [29, 74], [22, 58], [15, 42]];
 const drawn = [back, back.map(([x, y]): Vector2 => [wide - x, y])];
 
-export const hands = (from = model) => tracker(from, {
+export type Row = {
+  /** The picture to look for hands in. */
+  image: Picture | null;
+  /** How many hands to follow at the same time. */
+  count: Step<1> | null;
+};
+
+type Result = {
+  /** The 21 joints of every hand; a hand that is gone leaves its place empty. */
+  hands: readonly (Joints | null)[] | null;
+  /** The lines between the joints, ready to paint. */
+  bones: Path | null;
+} & {
+  /** Where this joint is in the picture. */
+  [Name in `${Side} ${typeof joints[number]}`]: Vector2 | null;
+} & {
+  /** The 21 joints of this hand. */
+  [Name in `${Side} hand`]: Joints | null;
+};
+
+export const hands = (from = model) => tracker<Row, Result, Turned>(from, {
   name: "Track Hands",
   description: "Find the hands in a picture and follow their fingers. Click a joint to give it a port",
   tags: ["hand tracking", "finger", "fingers", "fingertip", "palm", "gesture", "pinch", "mediapipe", "tracking", "pose", "skeleton", "landmarks", "camera", "interactive", "touchless", "tracker"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 9.4V3.6a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.8a1.2 1.2 0 0 1 2.4 0V8M10.8 8.2V4a1.2 1.2 0 0 1 2.4 0v6.4c0 3.4-1.8 5.6-4.6 5.6-2.3 0-3.3-1-4.4-2.9L2.6 10.4c-.8-1.5 1-2.6 2-1.3L6 11"/>
   </svg>`,
-  image: "The picture to look for hands in.", count: [2, "How many hands to follow at the same time."],
+  count: 2,
   picks: sides.flatMap(side => [`${side} hand`, ...joints.map(name => `${side} ${name}`)]), jacks: { hands: 1 / 3, bones: 2 / 3 }, height: 198, chains: bones,
-  outputs: {
-    hands: output(array(points(joint, "joint")), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
-    bones: output(path(), "The lines between the joints, ready to paint."),
-  },
-  kindOf: name => name.endsWith(" hand") ? output(points(joint, "joint"), "The 21 joints of this hand.", { label: name }) : undefined,
   find: (seen, image) => ({
-    sides: seen.map(one => one && sideOf(one)), hands: seen.map(one => one && placed(one.places, image)),
+    hands: seen.map(one => one && placed(one.places, image)),
     bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i], image)))) : [])),
   }),
   place(name, seen, image) {
-    const one = seen.find(one => one && name.startsWith(sideOf(one))), i = joints.indexOf(name.slice(name.indexOf(" ") + 1));
+    const one = seen.find(one => one && name.startsWith(sideOf(one))), finger = name.slice(name.indexOf(" ") + 1), i = joints.findIndex(joint => joint === finger);
     return !one ? null : i < 0 ? placed(one.places, image) : flat(one.places[i], image);
   },
+  details: ({ hands }: Known, tracked) => ({ hands, sides: hands?.map((hand, i) => hand && tracked[i] && sideOf(tracked[i])) }),
   figures: ({ hands, sides: seen = [] }: Known, picked) => hands?.flatMap((list, i) => {
     const side = seen[i];
     if (!list || !side) return [];
@@ -63,4 +80,6 @@ export const hands = (from = model) => tracker(from, {
   })),
 });
 
-export default hands();
+export default class TrackHands extends hands() {
+  static [internal] = { downloads: model.parts };
+}

@@ -44,11 +44,13 @@ impl Catalog {
                 continue;
             }
             Arc::make_mut(&mut sources.shared).remove(&to);
-            let project = Arc::make_mut(&mut sources.project);
-            let stems = project.nodes.iter().filter(|(_, path)| **path == to);
+            let stems = sources
+                .project
+                .nodes
+                .iter()
+                .filter(|(_, path)| **path == to);
             for stem in stems.map(|(stem, _)| stem.clone()).collect::<Vec<_>>() {
-                project.nodes.remove(&stem);
-                sources.nodes.remove(&stem);
+                sources.update_node(&stem, to.clone(), None);
             }
         }
         for folder in brought.folders.iter().rev() {
@@ -276,9 +278,7 @@ impl Sources {
         brought.make_room(&root.join("nodes")).map_err(failed)?;
         packages::write(&to, None, Some(source)).map_err(failed)?;
         brought.files.push((from, to.clone()));
-        let project = Arc::make_mut(&mut self.project);
-        project.nodes.insert(name.to_owned(), to);
-        self.nodes.insert(name.to_owned(), source.clone());
+        self.update_node(name, to, Some(source.clone()));
         Ok(())
     }
 }

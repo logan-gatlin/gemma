@@ -59,8 +59,8 @@ function put(path, { from, text: body }) {
   return false;
 }
 
-export function prepare() {
-  const files = new Map(), wrong = engine(files);
+export async function prepare() {
+  const files = new Map(), wrong = await engine(files);
   for (const [path, file] of files) put(path, file);
   return wrong;
 }
@@ -75,7 +75,7 @@ export async function build({ tell = () => {}, whole = true, packed = false } = 
     }
     files.set("icon.svg", { from: join(site, "icon.svg") });
     files.set("_headers", { text: headers });
-    wrong = engine(files);
+    wrong = await engine(files);
     missing = gallery(files);
     for (const path of files.keys()) save(path);
     const saved = new Set(files.keys());

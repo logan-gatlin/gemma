@@ -34,47 +34,49 @@ const WRONG: u32 = 0xb92a1a;
 const STARTERS: [(&str, &str); 3] = [
     (
         "Source",
-        r#"import { input, node, number, output } from "@gemma/core";
+        r#"type Row = { value: number | null };
 
-export default node({
-  name: "New node",
-  inputs: { value: input(number(), 1, "The number to give on.") },
-  outputs: { value: output(number(), "The same number.") },
-  execute: ({ value }) => ({ value: value }),
-});
+export default class {
+  static meta = { name: "New node" };
+
+  value = 1;
+
+  execute(given: readonly Row[]): Row[] {
+    return given.map(({ value }) => ({ value }));
+  }
+}
 "#,
     ),
     (
         "Transform",
-        r#"import { input, node, number, output } from "@gemma/core";
+        r#"type Row = { value: number | null; factor: number | null };
+type Result = { result: number | null };
 
-export default node({
-  name: "New node",
-  inputs: {
-    value: input(number(), null, "The number to multiply."),
-    factor: input(number(), 2, "How many times the number is taken."),
-  },
-  outputs: { result: output(number(), "The product.") },
-  execute({ value, factor }) {
-    if (value === null || factor === null) return null;
-    return { result: value * factor };
-  },
-});
+export default class {
+  static meta = { name: "New node" };
+
+  factor = 2;
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ value, factor }) => ({
+      result: value === null || factor === null ? null : value * factor,
+    }));
+  }
+}
 "#,
     ),
     (
         "Animated",
-        r#"import { node, number, output } from "@gemma/core";
-import { plate, readout } from "@gemma/ui";
+        r#"type Result = { value: number };
 
-export default node({
-  name: "New node",
-  outputs: { value: output(number(), "A wave between -1 and 1.") },
-  execute() {
-    return { value: Math.sin(performance.now() / 1000) };
-  },
-  display: (_, { value }) => plate(readout(value)),
-});
+export default class {
+  static meta = { name: "New node" };
+
+  execute(): Result[] {
+    const seconds = performance.now() / 1000;
+    return [{ value: Math.sin(seconds) }];
+  }
+}
 "#,
     ),
 ];
@@ -320,7 +322,7 @@ impl Editor {
 
     pub(super) fn node_title(&self, id: &str) -> Option<String> {
         let snapshot = &self.worker.snapshot;
-        Some(self.worker.title(snapshot, snapshot.node(id)?).to_owned())
+        Some(self.worker.title(snapshot.node(id)?).to_owned())
     }
 
     pub(super) fn node_definition(&self, id: &str) -> Option<&NodeKind> {
@@ -476,7 +478,10 @@ impl Editor {
         let typed = self.controls.written(&Input::Field(typed));
         let kept = || {
             let spec = self.worker.snapshot.interfaces.get(id)?;
-            Some(spec.written(&field.key)?.as_str()?.to_owned())
+            match spec.written(&field.key)? {
+                serde_json::Value::Null => Some(String::new()),
+                value => Some(value.as_str()?.to_owned()),
+            }
         };
         let typed = typed.map(|(entry, _)| entry.buffer.text.to_string());
         Some((field, typed.or_else(kept)?))
@@ -705,7 +710,7 @@ impl Editor {
                         .font_family(fonts::CODE)
                         .when(preview.is_none(), |s| s.text_color(rgb(0x5c645d)))
                         .truncate()
-                        .child(preview.unwrap_or_else(|| "Edit code…".into())),
+                        .child(preview.unwrap_or_else(|| page.hint.clone())),
                 ),
             )
         } else {
@@ -988,19 +993,30 @@ mod tests {
 
     #[tokio::test]
     async fn starters_run_with_defaults_and_keep_a_selectable_name() {
+        use gemma_shared::Real as _;
+        use serde_json::json;
         let mut engine = gemma::Engine::new().unwrap();
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().real().unwrap();
+        let checker = gemma::checker::Checker::default();
         for (kind, source) in STARTERS {
             assert!(source.contains("New node"));
-            engine.register(kind, source).await.unwrap();
+            let path = root.join(format!("{kind}.ts"));
+            let checked = checker.check(&root, [(path.as_path(), source)].into_iter(), None);
+            let signature = checked.signature(&path).unwrap().unwrap();
+            engine
+                .register_signed_at(kind, source, Some(&path), Some(&signature))
+                .unwrap();
             let empty = gemma::Values::new();
             let values = engine.execute(kind, &empty, &empty).unwrap();
             match kind {
-                "Source" => assert_eq!(values["value"], 1),
-                "Animated" => assert_eq!(values["value"].as_f64(), Some(0.)),
+                "Source" => assert_eq!(values["value"], json!([1])),
+                "Animated" => assert_eq!(values["value"], json!([0])),
                 "Transform" => {
-                    assert!(values["result"].is_null());
+                    assert_eq!(values["result"], json!([null]));
                     let inputs = gemma::Values::from([("value".into(), 3.into())]);
-                    assert_eq!(engine.execute(kind, &empty, &inputs).unwrap()["result"], 6);
+                    let scaled = engine.execute(kind, &empty, &inputs).unwrap();
+                    assert_eq!(scaled["result"], json!([6]));
                 }
                 _ => unreachable!(),
             }

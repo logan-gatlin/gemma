@@ -5,7 +5,10 @@
     "picture": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "since": "since.result" },
-      "settings": { "source": "name HiHat;\ninput since: f32;\n\nfn plate(p: vec2f, y: f32, up: f32, tilt: f32) -> f32 {\n  let q = vec2f(p.x - 510, p.y - y - tilt * (p.x - 510));\n  let x = q.x / 330;\n  let rise = up * (26 * (1 - x * x) + 40 * exp(-x * x * 60));\n  return max(abs(q.y + 0.5 * rise) - 5 - 0.5 * abs(rise), abs(q.x) - 330);\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hit = exp(-since * 16);\n  var c = cream;\n  let gap = 62 * smoothstep(0.02, 0.19, since) * (1 - smoothstep(0.2, 0.25, since));\n  let y = 356.0;\n  c = over(c, navy, pill(p, vec2f(510, 120), vec2f(510, 700), 9));\n  c = over(c, navy, pill(p, vec2f(510, 560), vec2f(400, 700), 9));\n  c = over(c, navy, pill(p, vec2f(510, 560), vec2f(620, 700), 9));\n  for (var i = 0; i < 6; i++) {\n    let side = select(-1.0, 1.0, i > 2);\n    let a = (f32(i % 3) - 1) * 0.5;\n    let way = vec2f(side * cos(a), sin(a));\n    let root = vec2f(510 + side * 350, y) + way * (20 + 70 * (1 - hit));\n    c = over(c, coral, pill(p, root, root + way * 46 * hit, 9 * hit) + 40 * edge(hit * 100 - 12));\n  }\n  c = over(c, deep, plate(p, y + 14, -1, 0));\n  c = over(c, yellow, plate(p, y - 6 - gap, 1, 0.02 * hit * sin(since * 70)));\n  c = over(c, coral, box(p, vec2f(488, y - 104 - gap), vec2f(532, y - 68 - gap), 8));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n", "size": [1020, 680], "resize": true }
+      "values": {
+        "source": "name HiHat;\ninput since: f32;\n\nfn plate(p: vec2f, y: f32, up: f32, tilt: f32) -> f32 {\n  let q = vec2f(p.x - 510, p.y - y - tilt * (p.x - 510));\n  let x = q.x / 330;\n  let rise = up * (26 * (1 - x * x) + 40 * exp(-x * x * 60));\n  return max(abs(q.y + 0.5 * rise) - 5 - 0.5 * abs(rise), abs(q.x) - 330);\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hit = exp(-since * 16);\n  var c = cream;\n  let gap = 62 * smoothstep(0.02, 0.19, since) * (1 - smoothstep(0.2, 0.25, since));\n  let y = 356.0;\n  c = over(c, navy, pill(p, vec2f(510, 120), vec2f(510, 700), 9));\n  c = over(c, navy, pill(p, vec2f(510, 560), vec2f(400, 700), 9));\n  c = over(c, navy, pill(p, vec2f(510, 560), vec2f(620, 700), 9));\n  for (var i = 0; i < 6; i++) {\n    let side = select(-1.0, 1.0, i > 2);\n    let a = (f32(i % 3) - 1) * 0.5;\n    let way = vec2f(side * cos(a), sin(a));\n    let root = vec2f(510 + side * 350, y) + way * (20 + 70 * (1 - hit));\n    c = over(c, coral, pill(p, root, root + way * 46 * hit, 9 * hit) + 40 * edge(hit * 100 - 12));\n  }\n  c = over(c, deep, plate(p, y + 14, -1, 0));\n  c = over(c, yellow, plate(p, y - 6 - gap, 1, 0.02 * hit * sin(since * 70)));\n  c = over(c, coral, box(p, vec2f(488, y - 104 - gap), vec2f(532, y - 68 - gap), 8));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680]
+      }
     },
     "hat": {
       "name": "Hi-Hat",
@@ -14,26 +17,26 @@
       "nodes": {
         "hat-hit": {
           "kind": "@gemma/motion#envelope",
-          "settings": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
+          "values": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
           "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
         },
         "hat-fade": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Power", "b": 2 },
+          "values": { "op": "Power", "b": 2 },
           "inputs": { "a": "hat-hit.value" }
         },
         "hat-hiss": {
           "kind": "tone",
-          "settings": { "wave": "Noise" }
+          "values": { "wave": "Noise" }
         },
         "hat-bright": {
           "kind": "sound-filter",
-          "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
+          "values": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
           "inputs": { "sound": "hat-hiss.sound", "frequency": "in.Frequency" }
         },
         "hat-tick": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "hat-bright.sound", "b": "hat-fade.result" }
         }
       }
@@ -44,12 +47,12 @@
     "since": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Mod", "b": 0.25 }
+      "values": { "op": "Mod", "b": 0.25 }
     },
     "on": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "since.result" },
-      "settings": { "op": "<", "b": 0.1 }
+      "values": { "op": "<", "b": 0.1 }
     }
   }
 }

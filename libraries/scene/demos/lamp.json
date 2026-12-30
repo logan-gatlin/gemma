@@ -9,9 +9,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 760, 900], "target": [0, 95, 0] }
+      "values": { "position": [0, 760, 900], "target": [0, 95, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 38, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 38, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -33,13 +33,13 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 6000, "height": 6000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 6000, "height": 6000, "divisions": 1 }
     },
     "transform-3d": {
       "kind": "transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
+    "material": { "kind": "material", "values": { "tint": [0.247, 0.447, 0.706, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -51,17 +51,17 @@
     "deform": {
       "kind": "deform",
       "inputs": { "mesh": "mesh-2.mesh", "tall": "tall.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
+    "tall": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
     "mesh-2": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
+      "values": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
     },
-    "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [-210, 150, -60] } },
-    "material-2": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "transform-3d-2": { "kind": "transform-3d", "values": { "position": [-210, 150, -60] } },
+    "material-2": { "kind": "material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -73,16 +73,16 @@
     "deform-2": {
       "kind": "deform",
       "inputs": { "mesh": "mesh-3.mesh", "tall": "tall-2.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-2": { "kind": "@gemma/basics#number", "settings": { "value": 220 } },
+    "tall-2": { "kind": "@gemma/basics#number", "values": { "value": 220 } },
     "mesh-3": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 220, "height": 220, "depth": 220, "divisions": 64 }
+      "values": { "shape": "Sphere", "width": 220, "height": 220, "depth": 220, "divisions": 64 }
     },
-    "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [-60, 110, 120] } },
+    "transform-3d-3": { "kind": "transform-3d", "values": { "position": [-60, 110, 120] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -93,10 +93,10 @@
     },
     "mesh-4": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 190, "height": 190, "depth": 190, "divisions": 32 }
+      "values": { "shape": "Sphere", "width": 190, "height": 190, "depth": 190, "divisions": 32 }
     },
-    "transform-3d-4": { "kind": "transform-3d", "settings": { "position": [150, 95, 60] } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "transform-3d-4": { "kind": "transform-3d", "values": { "position": [150, 95, 60] } },
+    "material-3": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-5": {
       "kind": "object",
       "inputs": {
@@ -108,16 +108,16 @@
     "deform-3": {
       "kind": "deform",
       "inputs": { "mesh": "mesh-5.mesh", "tall": "tall-3.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-3": { "kind": "@gemma/basics#number", "settings": { "value": 260 } },
+    "tall-3": { "kind": "@gemma/basics#number", "values": { "value": 260 } },
     "mesh-5": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 64 }
+      "values": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 64 }
     },
-    "transform-3d-5": { "kind": "transform-3d", "settings": { "position": [230, 130, -190] } },
+    "transform-3d-5": { "kind": "transform-3d", "values": { "position": [230, 130, -190] } },
     "object-6": {
       "kind": "object",
       "inputs": {
@@ -128,54 +128,51 @@
     },
     "mesh-6": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 60, "height": 60, "depth": 60, "divisions": 32 }
+      "values": { "shape": "Sphere", "width": 60, "height": 60, "depth": 60, "divisions": 32 }
     },
     "transform-3d-6": { "kind": "transform-3d", "inputs": { "position": "bulb.value" } },
     "bulb": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math.result", "in1": "number.value", "in2": "math-2.result" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math.result", "in1": "number.value", "in2": "math-2.result" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig.result", "b": "b-2.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "angle.result" },
-      "settings": { "op": "Cos" }
+      "values": { "op": "Cos" }
     },
     "angle": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 330 } },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 352 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 90 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 330 } },
+    "number": { "kind": "@gemma/basics#number", "values": { "value": 352 } },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-2.result", "b": "b-3.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-2": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "angle.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 150 } },
     "material-4": {
       "kind": "material",
       "inputs": { "surfaceShader": "surface-shader.surfaceShader" },
-      "settings": { "tint": [1, 0.773, 0.18, 1] }
+      "values": { "tint": [1, 0.773, 0.18, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
-      "settings": {
-        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
-      }
+      "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
     },
     "list-2": {
       "kind": "@gemma/basics#list",
@@ -184,17 +181,16 @@
     "lamp": {
       "kind": "lamp",
       "inputs": { "position": "place.value" },
-      "settings": { "cone": 360, "color": [1, 0.86, 0.6, 1], "intensity": 1.6, "shadows": true }
+      "values": { "cone": 360, "color": [1, 0.86, 0.6, 1], "intensity": 1.6, "shadows": true }
     },
     "place": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math.result", "in1": "number-2.value", "in2": "math-2.result" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math.result", "in1": "number-2.value", "in2": "math-2.result" }
     },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 310 } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 310 } },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.6, 0.75, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.6, 0.75, 1, 1] }
     }
   }
 }

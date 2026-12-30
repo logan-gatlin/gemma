@@ -1,5 +1,8 @@
 mod editor;
 mod export;
+#[cfg(test)]
+#[path = "../tests/fixture.rs"]
+mod fixture;
 mod fonts;
 mod glsl;
 mod icons;

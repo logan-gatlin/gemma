@@ -19,7 +19,7 @@ function shaded(source: string, names?: Names) {
     else {
       token.word = text;
       token.look = before === "." ? "p" : KIND.test(text) ? "f" : after === "(" ? "f" : "v";
-      if (after === "(" && before !== "fn" && names?.[text]?.to.startsWith("shaders")) token.name = text;
+      if (after === "(" && before !== "fn" && /^#(?:textures|scenes)\//.test(names?.[text]?.to ?? "")) token.name = text;
     }
   }
   return list;
@@ -38,20 +38,31 @@ function rowed(list: Word[]) {
 export function pieces(source: string, names?: Names, language?: string) {
   if (language === "wgsl") return rowed(shaded(source, names));
   const list: (Word & ReturnType<typeof tokens>[number])[] = tokens(source), solid = list.filter(({ type }) => type !== "space" && type !== "comment");
-  const own = source.includes("export default {") ? 1 : 0, made = new Set([...source.matchAll(MADE)].map(([, name]) => name));
-  let depth = 0;
+  const own = /\bexport\s+default\s+class\b/.test(source) ? 1 : 0, made = new Set([...source.matchAll(MADE)].map(([, name]) => name));
+  let depth = 0, meta = 0;
   for (const [i, token] of solid.entries()) {
     if (/^[{([]$/.test(token.text)) depth++;
     if (/^[})\]]$/.test(token.text)) depth--;
     const before = solid[i - 1]?.text, after = solid[i + 1]?.text;
+    if (token.text === "{" && before === "=" && solid[i - 2]?.text === "meta") meta = depth;
+    if (depth < meta) meta = 0;
     if (token.type === "string") {
       const word = token.text.slice(1, -1);
       if (simple.test(word)) token.word = word;
       if (after === ":") token.look = "p";
     }
     if (token.type !== "name") continue;
+    if (token.text === "type" && solid[i + 1]?.type === "name" && (!before || /^[{,;}]$|^(?:im|ex)port$/.test(before)) || token.text === "as" && after === "const") {
+      token.look = "k";
+      continue;
+    }
     token.word = token.text;
     token.look = after === "(" || after === "=>" ? "f" : before === "." || after === ":" ? "p" : "v";
+    if (meta && depth === meta && after === ":") {
+      const field = "meta." + token.text;
+      if (names && Object.hasOwn(names, field)) token.name = field;
+      continue;
+    }
     const whole = before !== "." ? token.text : solid[i - 2]?.type === "name" && names && Object.hasOwn(names, `${solid[i - 2].text}.${token.text}`) ? `${solid[i - 2].text}.${token.text}` : "." + token.text;
     if (made.has(whole) || after === ":" && depth !== own) continue;
     if (names && Object.hasOwn(names, whole) && (whole[0] !== "." || after === "(") && (after === "(" || !names[whole].sign.includes("("))) token.name = whole;

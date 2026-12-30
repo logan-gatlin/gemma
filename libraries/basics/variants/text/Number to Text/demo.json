@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image", "under": "over-2.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,7 +13,7 @@
     "over-2": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "bar-chart.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -22,15 +22,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 35.52000000000003,
         "saturation": 0.12807377049180327,
         "brightness": 0.976
@@ -39,7 +38,7 @@
     "bar-chart": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "numbers": "list.value" },
-      "settings": {
+      "values": {
         "source": "name Bar Chart;\ninput numbers: array<f32>, \"The numbers to draw, one bar each.\";\ninput low: f32 = 0, \"The number at the bottom.\";\ninput high: f32 = 100, \"The number at the top.\";\ninput gap: f32 = 0.2, 0 to 0.95 %, \"How wide the gaps between bars are, from 0 to 1.\";\ninput ink: color = #61e3c2, \"The color of the bars.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let count = f32(numbersCount);\n  let wide = size.x / max(count, 1);\n  let i = floor(at.x / wide);\n  if (i >= count || high == low) { return vec4f(0); }\n  let ends = saturate((vec2f(0, numbers[i32(i)]) - low) / (high - low)) * size.y;\n  let y = size.y - at.y;\n  let across = saturate(0.5 * wide * (1 - gap) - abs(at.x - (i + 0.5) * wide) + 0.5);\n  let up = saturate(y - min(ends.x, ends.y) + 0.5) * saturate(max(ends.x, ends.y) - y + 0.5);\n  return ink * across * up;\n}",
         "high": 125,
         "gap": 0.3,
@@ -56,10 +55,10 @@
         "in3": "number-4.value"
       }
     },
-    "number": { "kind": "number", "settings": { "value": 38 } },
-    "number-2": { "kind": "number", "settings": { "value": 64 } },
-    "number-3": { "kind": "number", "settings": { "value": 92 } },
-    "number-4": { "kind": "number", "settings": { "value": 51 } },
+    "number": { "kind": "number", "values": { "value": 38 } },
+    "number-2": { "kind": "number", "values": { "value": 64 } },
+    "number-3": { "kind": "number", "values": { "value": 92 } },
+    "number-4": { "kind": "number", "values": { "value": 51 } },
     "cel": {
       "kind": "@gemma/graphics#cel",
       "inputs": {
@@ -68,12 +67,12 @@
         "drawing2": "text-layout-3.drawing",
         "drawing3": "text-layout-4.drawing"
       },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "number-to-text.text" },
-      "settings": {
+      "values": {
         "size": 96,
         "weight": "Bold",
         "align": "Center",
@@ -84,13 +83,13 @@
     "number-to-text": {
       "kind": "text",
       "inputs": { "number": "number-5.value" },
-      "settings": { "text": "{number}%" }
+      "values": { "text": "{number}%" }
     },
-    "number-5": { "kind": "number", "settings": { "value": 38 } },
+    "number-5": { "kind": "number", "values": { "value": 38 } },
     "text-layout-2": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "number-to-text-2.text" },
-      "settings": {
+      "values": {
         "size": 96,
         "weight": "Bold",
         "align": "Center",
@@ -101,13 +100,13 @@
     "number-to-text-2": {
       "kind": "text",
       "inputs": { "number": "number-6.value" },
-      "settings": { "text": "{number}%" }
+      "values": { "text": "{number}%" }
     },
-    "number-6": { "kind": "number", "settings": { "value": 64 } },
+    "number-6": { "kind": "number", "values": { "value": 64 } },
     "text-layout-3": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "number-to-text-3.text" },
-      "settings": {
+      "values": {
         "size": 96,
         "weight": "Bold",
         "align": "Center",
@@ -118,13 +117,13 @@
     "number-to-text-3": {
       "kind": "text",
       "inputs": { "number": "number-7.value" },
-      "settings": { "text": "{number}%" }
+      "values": { "text": "{number}%" }
     },
-    "number-7": { "kind": "number", "settings": { "value": 92 } },
+    "number-7": { "kind": "number", "values": { "value": 92 } },
     "text-layout-4": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "number-to-text-4.text" },
-      "settings": {
+      "values": {
         "size": 96,
         "weight": "Bold",
         "align": "Center",
@@ -135,8 +134,8 @@
     "number-to-text-4": {
       "kind": "text",
       "inputs": { "number": "number-8.value" },
-      "settings": { "text": "{number}%" }
+      "values": { "text": "{number}%" }
     },
-    "number-8": { "kind": "number", "settings": { "value": 51 } }
+    "number-8": { "kind": "number", "values": { "value": 51 } }
   }
 }

@@ -1,4 +1,5 @@
-use crate::common::{graph, library_node, refused};
+use crate::common::{graph, library_node};
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use gemma_measure::{Vec3, cross, dot, length, minus};
 use serde_json::{Value, json};
@@ -79,7 +80,7 @@ fn config(value: Value) -> Values {
 
 fn surface(engine: &mut Engine, graph: &Graph, node: &str) -> Surface {
     let mut plan = engine.compile(graph).unwrap();
-    let faces = plan.run().unwrap()[node]["mesh"]["faces"].clone();
+    let faces = plan.run().unwrap()[node]["mesh"][0]["faces"].clone();
     let mut column = |key| match plan.read_buffer(node, "mesh", Some(key)).unwrap() {
         MediaBuffer::F32(data) => data,
         other => panic!("{other:?}"),
@@ -97,8 +98,12 @@ fn surface(engine: &mut Engine, graph: &Graph, node: &str) -> Surface {
     Surface { vertices, faces }
 }
 
+fn mesh(values: Value) -> Value {
+    json!({"kind":"mesh","values":values})
+}
+
 fn made(engine: &mut Engine, config: Value) -> Surface {
-    let graph = graph(json!({"m":{"kind":"mesh","settings":config}}));
+    let graph = graph(json!({"m":mesh(config)}));
     surface(engine, &graph, "m")
 }
 
@@ -338,13 +343,14 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         }
     }
     let bad = json!({"shape": "Cone"});
-    assert_ne!(refused(&mut engine, "mesh", &bad), "", "{bad}");
+    let checked = engine.check(&graph(json!({"m":mesh(bad)}))).unwrap();
+    assert!(checked["m"].refused.contains_key("shape"));
     let result = |engine: &mut Engine, settings: Value, inputs: Value| {
         engine.execute("mesh", &config(settings), &config(inputs))
     };
     assert_eq!(
-        result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"]["faces"],
-        result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"]["faces"]
+        result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"][0]["faces"],
+        result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"][0]["faces"]
     );
     for (given, used) in [(0., 1.), (2.6, 2.)] {
         let mut made = |n: f64| made(&mut engine, json!({ "divisions": n })).vertices.len();
@@ -353,14 +359,14 @@ async fn sizes_that_run_out_of_range_stay_usable() {
     assert!(result(&mut engine, json!({}), json!({"width": 1e31})).is_err());
     for missing in ["width", "height", "depth", "divisions"] {
         let result = result(&mut engine, json!({}), json!({missing: null})).unwrap();
-        assert!(result["mesh"].is_null(), "{missing}");
+        assert!(result["mesh"][0].is_null(), "{missing}");
     }
     let plane = result(
         &mut engine,
         json!({"shape": "Plane"}),
         json!({"depth": null}),
     );
-    assert!(!plane.unwrap()["mesh"].is_null());
+    assert!(!plane.unwrap()["mesh"][0].is_null());
 }
 
 #[tokio::test]
@@ -368,28 +374,29 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
     let mut engine = engine().await;
     let source = format!(
         r#"
-        import {{ array, input, number, vector }} from "@gemma/core";
-        import {{ Surface, surfacePoints }} from {:?};
-        export default {{
-            inputs: {{ mesh: Surface, spots: input(array(vector(3)), []) }},
-            outputs: {{ points: array(array(array(number()))) }},
-            execute({{ mesh, spots }}) {{
-                const find = surfacePoints(mesh);
-                return {{ points: spots.map(spot => {{
-                    const p = find(...spot);
-                    return p ? [p.position, p.normal, p.tangent, p.bitangent].map(v => [...v]) : [];
-                }}) }};
-            }},
-        }};"#,
+        import {{ surfacePoints }} from {:?};
+        export default class {{
+            spots = [];
+            static test = 'fields spots:vector3[]; in mesh:mesh(position:vector3,normal:vector3) spots; out points:number[][][]';
+            execute(given) {{
+                return given.map(({{ mesh, spots }}) => {{
+                    const find = surfacePoints(mesh);
+                    return {{ points: spots.map(spot => {{
+                        const p = find(...spot);
+                        return p ? [p.position, p.normal, p.tangent, p.bitangent].map(v => [...v]) : [];
+                    }}) }};
+                }});
+            }}
+        }}"#,
         concat!(env!("GEMMA_TEST_ROOT"), "/libraries/scene/surface.ts")
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let mut probe = |settings: Value, spots: Vec<[f64; 3]>| -> Vec<Vec<Vec3>> {
         let g = graph(json!({
-            "m":{"kind":"mesh","settings":settings},
-            "p":{"kind":"probe","settings":{"spots":spots},"inputs":{"mesh":"m.mesh"}}
+            "m":mesh(settings),
+            "p":{"kind":"probe","values":{"spots":spots},"inputs":{"mesh":"m.mesh"}}
         }));
-        let result = engine.compile(&g).unwrap().run().unwrap()["p"]["points"].clone();
+        let result = engine.compile(&g).unwrap().run().unwrap()["p"]["points"][0].clone();
         let points = result.as_array().unwrap().iter();
         points
             .map(|p| p.as_array().unwrap().iter().map(vec3).collect())

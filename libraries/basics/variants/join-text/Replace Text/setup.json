@@ -7,8 +7,8 @@
       "kind": "join-text",
       "at": [0, 0],
       "inputs": { "parts": "split.parts" },
-      "settings": { "mark": "new" }
+      "values": { "mark": "new" }
     },
-    "split": { "kind": "split-text", "at": [-440, 0], "settings": { "at": "Mark", "mark": "old" } }
+    "split": { "kind": "split-text", "at": [-440, 0], "values": { "at": "Mark", "mark": "old" } }
   }
 }

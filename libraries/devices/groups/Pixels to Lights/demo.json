@@ -4,7 +4,7 @@
     "wall": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "glow": "blur.image" },
-      "settings": {
+      "values": {
         "source": "name Wall;\ninput image: texture;\ninput glow: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let wall = toLight(vec4f(ink, 1)) + 1.4 * vec4f(look(glow, at).rgb, 0);\n  return vec4f(c.rgb + (1 - c.a) * wall.rgb, 1);\n}\n\nconst ink = vec3f(0.043, 0.114, 0.208);\n",
         "size": [1020, 680],
         "resize": true
@@ -13,11 +13,11 @@
     "blur": {
       "kind": "@gemma/graphics#blur",
       "inputs": { "image": "render.image" },
-      "settings": { "radius": 26 }
+      "values": { "radius": 26 }
     },
     "photo": {
       "kind": "@gemma/graphics#image",
-      "settings": { "file": "libraries/graphics/demos/photo.webp" }
+      "values": { "file": "libraries/graphics/demos/photo.webp" }
     },
     "pixels": {
       "name": "Pixels to Lights",
@@ -26,17 +26,17 @@
       "nodes": {
         "resize": {
           "kind": "@gemma/graphics#resize",
-          "settings": { "fit": "Fill", "size": [400, 240] },
+          "values": { "fit": "Fill", "size": [400, 240] },
           "inputs": { "image": "in.Image" }
         },
         "soft": {
           "kind": "@gemma/graphics#blur",
-          "settings": { "radius": 8 },
+          "values": { "radius": 8 },
           "inputs": { "image": "resize.image" }
         },
         "lamps": {
           "kind": "@gemma/scene#distribute",
-          "settings": { "count": 20, "rows": 12, "spacing": [20, 20] }
+          "values": { "count": 20, "rows": 12, "spacing": [20, 20] }
         },
         "sample": {
           "kind": "@gemma/scene#color-from-picture",
@@ -48,7 +48,7 @@
     "pose": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "pixels.Places" },
-      "settings": { "scale": [2.3, 2.3, 2.3] }
+      "values": { "scale": [2.3, 2.3, 2.3] }
     },
     "render": {
       "kind": "@gemma/scene#render",
@@ -57,12 +57,12 @@
     "camera": {
       "kind": "@gemma/scene#camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1000], "target": [0, 0, 0] }
     },
     "lens": {
       "kind": "@gemma/scene#lens",
-      "settings": { "projection": "Orthographic", "viewHeight": 268, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 268, "size": [1020, 680] }
     },
-    "light": { "kind": "@gemma/scene#ambient-light", "settings": { "intensity": 1 } }
+    "light": { "kind": "@gemma/scene#ambient-light", "values": { "intensity": 1 } }
   }
 }

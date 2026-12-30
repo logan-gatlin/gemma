@@ -1,5 +1,5 @@
-import { transforms, union, type Kind, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { transforms, type Kind, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { union, vectors } from "@gemma/core/internal.ts";
 
 export function depths(shape: Kind): (2 | 3)[] {
   if (shape.union) return [...new Set(shape.union.flatMap(depths))];
@@ -10,7 +10,6 @@ export const spread = <T>(all: readonly (2 | 3)[], shape: (dimensions: 2 | 3) =>
 export const finite = (value: object) => Object.values(value).every(part => Array.isArray(part) ? part.every(Number.isFinite) : Number.isFinite(part));
 
 export interface Placement<V extends Vector2 | Vector3> {
-  readonly square: number;
   readonly position: V | null;
   readonly rotation: (V extends Vector2 ? number : Vector3) | null;
   readonly scale: number | V | null;

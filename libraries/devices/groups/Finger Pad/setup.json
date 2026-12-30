@@ -10,13 +10,13 @@
       "outputs": { "Points": "held.kept", "Code": "qr.image" },
       "ends": [[-350, 150], [1380, 300]],
       "nodes": {
-        "server": { "kind": "web-server", "at": [0, 0], "settings": { "page": "files/pad.html" } },
+        "server": { "kind": "web-server", "at": [0, 0], "values": { "page": "files/pad.html" } },
         "qr": { "kind": "@gemma/graphics#qr-code", "at": [540, 440], "inputs": { "text": "server.link" } },
         "pick": {
           "kind": "@gemma/data#pick", "at": [530, 0], "inputs": { "data": "server.visitors" },
-          "settings": { "picks": [{ "port": "value", "path": [true, "value"], "type": "any", "lists": 0 }] }
+          "values": { "picks": [{ "port": "value", "path": [true, "value"], "type": "any", "lists": 0 }] }
         },
-        "held": { "kind": "@gemma/basics#filter", "at": [1000, 180], "inputs": { "list": "pick.value" } }
+        "held": { "kind": "@gemma/basics#filter", "at": [1000, 180], "inputs": { "list": "pick.value0" } }
       },
       "at": [0, 0]
     }

@@ -13,7 +13,7 @@ export default (weaver: Weaver) => {
   const LONG = 64, WIDE = 16, SHARED = 1024, KINDS: Readonly<Record<string, number>> = { string: -1, boolean: -2 }, MIXED = -3;
   type List = Packed | readonly unknown[];
   const layouts = new Map<string, Layout>();
-  const nests = new WeakSet(), views = new WeakMap<object, readonly unknown[]>(), owners = new WeakMap<object, Packed>();
+  const nests = new WeakSet(), views = new WeakMap<object, object>(), owners = new WeakMap<object, Packed>();
   const details = new WeakMap<Table, Details>(), short = (table: Table) => details.get(table) as Details;
   const supplied = new WeakMap<object, Table>(), tables = new WeakMap<object, Table>(), values = new WeakMap<object, List>(), columns = new WeakMap<Column, Strip>(), tokens = new WeakMap<Strip, Column>(), gaps = new WeakSet(), alone = new WeakMap<Cells, Packed | null>();
 
@@ -240,7 +240,7 @@ export default (weaver: Weaver) => {
   }
 
   const isPacked = (value: unknown) => value instanceof Packed;
-  const isNested = (value: unknown): value is readonly unknown[] => value !== null && typeof value === "object" && nests.has(value);
+  const isNested = (value: unknown): value is readonly unknown[] | Fields => value !== null && typeof value === "object" && nests.has(value);
 
   function pack(list: readonly unknown[], more: (list: readonly unknown[]) => Iterable<Layout | null> = () => []) {
     const { length } = list;
@@ -575,7 +575,14 @@ export default (weaver: Weaver) => {
   const kept: Partial<Record<Way, number>> = { flat: 2, solid: 3 };
   const turned: Record<Way, WeakMap<object, unknown>> = { flat: new WeakMap(), solid: new WeakMap(), number: new WeakMap(), text: new WeakMap() };
   const single: Record<Way, (value: unknown) => unknown> = { flat: value => value, solid: value => value, number: value => typeof value === "boolean" ? Number(value) : value, text: value => typeof value === "number" ? String(value) : value };
-  function turn(way: Way, value: unknown): unknown {
+  function turn(way: Way | { readonly vector: number }, value: unknown): unknown {
+    if (typeof way === "object") {
+      if (!Array.isArray(value) && !isPacked(value)) return value;
+      const list = isPacked(value) ? value.open() : value, width = way.vector;
+      if (list.length === width) return sole(list);
+      if (list.length % width) return value;
+      return seal(Array.from({ length: list.length / width }, (_, i) => list.slice(i * width, (i + 1) * width)));
+    }
     if (!Array.isArray(value) && !isPacked(value)) return single[way](value);
     const known = turned[way].get(value), size = kept[way], made = known ?? (size ? cut(way, size, value) : turnedEach(way, value));
     if (!known) turned[way].set(value, made);
@@ -629,6 +636,26 @@ export default (weaver: Weaver) => {
   const matches = (a: unknown, i: number, b: unknown, j: number, same: (a: unknown, b: unknown) => boolean) =>
     a === b && i === j || (isPacked(a) && isPacked(b) && a.layout === b.layout ? a.matches(i, b, j) : same(at(a, i), at(b, j)));
 
+  const isTable = (value: unknown): value is Table => values.has(value as object);
+  function expand(column: unknown): unknown {
+    if (!Array.isArray(column) && !isPacked(column)) return column;
+    if (column.length === 1) {
+      const value = at(column, 0);
+      if (value === null) return nulls(1);
+      if (isPacked(value) || Array.isArray(value)) return value;
+      if (isTable(value)) return values.get(value);
+    }
+    const flat: unknown[] = [];
+    for (let i = 0; i < column.length; i++) {
+      const item = at(column, i);
+      const row = isTable(item) ? values.get(item) : item;
+      if (isPacked(row) || Array.isArray(row) || isColumn(row)) {
+        for (let j = 0; j < row.length; j++) flat.push(at(row, j));
+      } else flat.push(row);
+    }
+    return gather(flat);
+  }
+
   function equal(a: unknown, b: unknown): boolean {
     if (!isPacked(a)) return isPacked(b) && equal(b, a);
     return isPacked(b) ? a.equals(b) : Array.isArray(b) && a.holds(b);
@@ -638,7 +665,17 @@ export default (weaver: Weaver) => {
     if (!isPacked(value) && !isNested(value)) return value;
     let list = views.get(value);
     if (!list) {
-      views.set(value, list = seal(isPacked(value) ? value.open() : value.map(open)));
+      if (isPacked(value)) list = seal(value.open());
+      else if (Array.isArray(value)) list = seal(value.map(open));
+      else {
+        const row = dictionary();
+        for (const [key, item] of Object.entries(value)) {
+          if (isPacked(item) || isNested(item)) Object.defineProperty(row, key, { enumerable: true, get: () => open(item) });
+          else row[key] = item;
+        }
+        list = own(row);
+      }
+      views.set(value, list);
       if (isPacked(value)) owners.set(list, value);
     }
     return list;
@@ -656,11 +693,17 @@ export default (weaver: Weaver) => {
   }
 
   return {
+    nested(record: object) { nests.add(record); },
     LONG, dictionary, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, opaque, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
     series, mask, indexed, asVector, SHARED, WIDE, readings, writer,
     scalarColumn(values: Float64Array | unknown[], type?: string) {
       if (values.length < SHARED) return;
       if (Array.isArray(values)) {
+        if (type === "number") {
+          for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i])) return;
+          const data = copied(values as number[], 0);
+          return data && new Packed([data], bareOf(0), values.length);
+        }
         if (type !== "boolean") return;
         const packed = pack(values);
         return isPacked(packed) && packed.layout === bareOf(-2) ? packed : undefined;
@@ -684,10 +727,10 @@ export default (weaver: Weaver) => {
     sizeOf: ({ held }: Packed, each: (item: unknown) => number) => held.reduce((sum, column) => sum + (column.byteLength ?? (column as unknown[]).reduce<number>((sum, item) => sum + each(item), 0)), 0),
     tell, supplied: (value: object) => supplied.get(value), tableOf: (value: Table) => values.get(value) ?? [],
     short,
-    isTyped, isColumn, columnFrom, typeOf, dataOf,
+    expand, isTyped, isColumn, columnFrom, typeOf, dataOf,
     numbersOf, tokenOf: (data: Strip) => tokens.get(data),
     far(value: Packed | Table) { return (isPacked(value) ? value : values.get(value) as Partial<Packed>).held?.filter(isFar) ?? []; },
-    stored: (list: unknown) => owners.get(list as object), isTable: (value: unknown): value is Table => values.has(value as object),
+    stored: (list: unknown) => owners.get(list as object), isTable,
     build: (entries: readonly Row[], length: number, fields?: Fields) => tell(named(packed(entries, length), fields), tabled(entries, length, fields)),
   };
 };

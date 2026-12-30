@@ -47,7 +47,7 @@ impl Editor {
             let kind = entry.map_or(&node.kind, |entry| &entry.stem);
             let info = NodeInfo {
                 kind: kind.clone(),
-                title: worker.title(&worker.snapshot, node).to_owned(),
+                title: worker.title(node).to_owned(),
                 file: worker.snapshot.project.nodes.get(kind).cloned(),
             };
             (node.id.clone(), info)

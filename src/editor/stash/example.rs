@@ -78,29 +78,28 @@ impl Files {
             names.insert(name, projects::home::within(root, &to)?);
         }
         graph.edit_project(|node| {
-            node.config.values_mut().try_for_each(|value| {
-                strings(value, &mut |text| {
-                    if let Some(to) = names.get(text) {
-                        text.clone_from(to);
-                    }
-                    io::Result::Ok(())
+            node.args
+                .values_mut()
+                .chain(node.config.values_mut())
+                .try_for_each(|value| {
+                    strings(value, &mut |text| {
+                        if let Some(to) = names.get(text) {
+                            text.clone_from(to);
+                        }
+                        io::Result::Ok(())
+                    })
                 })
-            })
         })?;
         Ok(Some(folder))
     }
 }
 
-fn local(kind: &NodeKind, settings: &Settings) -> bool {
+fn local(kind: &NodeKind, args: &Settings, values: &Settings) -> bool {
     if kind.metadata.downloads || !kind.interface.speakers.is_empty() {
         return false;
     }
-    let blank = |key: &str| {
-        settings
-            .get(key)
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
-    };
+    let saved = |key: &str| args.get(key).or_else(|| values.get(key));
+    let blank = |key: &str| saved(key).and_then(Value::as_str).is_none_or(str::is_empty);
     match split(&kind.stem) {
         ("@gemma/devices", "timecode-in") => blank("device"),
         ("@gemma/devices", "measure-page" | "page-in" | "scroll") => true,
@@ -109,8 +108,8 @@ fn local(kind: &NodeKind, settings: &Settings) -> bool {
         | ("@gemma/devices", _)
         | ("@gemma/graphics", "screen" | "virtual-webcam" | "video-input")
         | ("@gemma/sound", "sound-input" | "speaker") => false,
-        ("@gemma/motion", "tempo") => settings.get("source").is_none_or(|v| v == "Local"),
-        ("@gemma/motion", "tape") => settings.get("recordPressed") != Some(&Value::Bool(true)),
+        ("@gemma/motion", "tempo") => saved("source").is_none_or(|v| v == "Local"),
+        ("@gemma/motion", "tape") => true,
         _ => !kind.metadata.saves,
     }
 }
@@ -165,10 +164,7 @@ impl<'a> Paths<'a> {
     fn input(&mut self, node: &Node, key: &str, folder: bool) -> bool {
         match self.wire(node, key) {
             Some(wire) => self.known(wire, folder),
-            None => node
-                .config
-                .get(key)
-                .is_some_and(|v| self.literal(v, folder)),
+            None => node.saved(key).is_some_and(|v| self.literal(v, folder)),
         }
     }
 
@@ -212,12 +208,12 @@ impl<'a> Paths<'a> {
         if table.kind != "@gemma/data#table" || from.port != "data" {
             return None;
         }
-        let picks = pick.config.get("picks")?.as_array()?;
+        let picks = pick.saved("picks")?.as_array()?;
         let path = picks.iter().find(|p| p["port"] == port)?["path"].as_array()?;
         let [Value::Bool(true), Value::String(name)] = path.as_slice() else {
             return None;
         };
-        let data = table.config.get("table")?;
+        let data = table.saved("table")?;
         let index = data["names"].as_array()?.iter().position(|v| v == name)?;
         let rows = data["rows"].as_array()?;
         (!rows.is_empty() && rows.iter().all(|row| self.literal(&row[index], folder))).then_some(())
@@ -255,10 +251,10 @@ impl<'a> Examples<'a> {
         graph
             .edit_project(|node| {
                 let kind = self.nodes.get(node.kind.as_str()).ok_or(())?;
-                if !local(kind, node.config) {
+                if !local(kind, node.args, node.config) {
                     return Err(());
                 }
-                for (key, value) in node.config.iter_mut() {
+                for (key, value) in node.args.iter_mut().chain(node.config.iter_mut()) {
                     let slot = file_input(kind, key);
                     strings(value, &mut |text| {
                         files.collect(text, libraries, slot).ok_or(())

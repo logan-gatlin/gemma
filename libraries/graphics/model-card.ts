@@ -1,4 +1,3 @@
-import type { Remembered } from "@gemma/core";
 import { again, busy, exporting, report, wish } from "@gemma/core/internal.ts";
 import { canvas, travel, type Pen } from "@gemma/ui";
 import { megabytes, type Part, type Report } from "./onnx-files.ts";
@@ -7,7 +6,7 @@ export interface About { readonly what: string; readonly by: string; readonly li
 export interface Progress { readonly stage: string; readonly done?: number; readonly total?: number }
 
 export type Tell = (progress: Progress | null) => void;
-export interface Working extends Remembered { readonly progress?: Progress | null; readonly error?: string | null }
+export interface Working { readonly progress?: Progress | null; readonly error?: string | null }
 
 export const told: Tell = progress => report({ progress });
 

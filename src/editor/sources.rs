@@ -9,16 +9,18 @@ use super::{
 };
 use gemma::{
     Kit, Project, Scripts,
+    checker::{Analysis, Checker, source_path},
     project::{SCRIPTS, module_file, moved},
 };
 use gemma_shared::Real as _;
+use notify::{RecursiveMode, Watcher};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io, iter,
     path::{Component, Path, PathBuf},
-    sync::{Arc, LazyLock, mpsc},
+    sync::{Arc, LazyLock, OnceLock, mpsc},
     time::Duration,
 };
 
@@ -27,6 +29,20 @@ use held::Gemma;
 pub(super) use held::{program, release, remember_program};
 
 pub(super) use gemma::Code;
+
+#[derive(Clone, Default)]
+struct TypeCache {
+    checker: Checker,
+    checked: Arc<OnceLock<Arc<Analysis>>>,
+}
+
+impl PartialEq for TypeCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for TypeCache {}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Sources {
@@ -39,9 +55,93 @@ pub(super) struct Sources {
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
     gemma: Option<Gemma>,
+    types: TypeCache,
+    copies: Arc<BTreeMap<PathBuf, PathBuf>>,
 }
 
 impl Sources {
+    pub fn checked(&self) -> &Analysis {
+        self.types.checked.get_or_init(|| self.check(None, None))
+    }
+
+    fn in_package(&self, path: &Path) -> bool {
+        !self.copies.is_empty()
+            && self
+                .project
+                .packages
+                .values()
+                .any(|package| path.starts_with(&package.dir))
+    }
+
+    pub fn check(
+        &self,
+        node: Option<(&Path, &str)>,
+        module: Option<(&Path, &str)>,
+    ) -> Arc<Analysis> {
+        let entry = node.map(|(path, _)| source_path(path));
+        let node = entry.as_deref().zip(node.map(|(_, text)| text));
+        let imported = module.map(|(path, _)| source_path(path));
+        let module = imported.as_deref().zip(module.map(|(_, text)| text));
+        let shipped = gemma::project::libraries();
+        let nodes = self.project.nodes.iter().filter_map(|(key, path)| {
+            if shipped.is_some_and(|dir| path.starts_with(dir))
+                || node.is_some_and(|(file, _)| path == file)
+            {
+                return None;
+            }
+            Some((path.as_path(), self.nodes.get(key)?.as_str()))
+        });
+        let nodes = nodes.chain(node);
+        let mut known = BTreeMap::new();
+        if !node
+            .into_iter()
+            .chain(module)
+            .any(|(path, _)| self.in_package(path))
+        {
+            for (path, original) in self.copies.iter() {
+                if let Ok(Some(signature)) = gemma::signatures::shipped(original) {
+                    known.insert(path.clone(), signature.clone());
+                }
+            }
+        }
+        #[cfg(test)]
+        for (path, source) in nodes.clone() {
+            if let Some(signature) = crate::fixture::signature(source) {
+                known.insert(path.to_path_buf(), signature);
+            }
+        }
+        let files = nodes.filter(|(path, _)| !known.contains_key(*path));
+        let mut checked = self.types.checker.check(&self.project.root, files, module);
+        if !known.is_empty() {
+            Arc::make_mut(&mut checked).extend(known);
+        }
+        checked
+    }
+
+    pub fn can_recall(&self, stem: &str) -> bool {
+        self.ships(stem)
+            || self
+                .project
+                .nodes
+                .get(stem)
+                .is_some_and(|path| self.copies.contains_key(path))
+    }
+
+    pub fn same_node(&self, old: &Self, stem: &str) -> bool {
+        self.nodes.get(stem) == old.nodes.get(stem)
+            && self.checked().signature(&self.path(stem))
+                == old.checked().signature(&old.path(stem))
+    }
+
+    pub fn current(&self) -> bool {
+        self.checked().current()
+            && self.project.nodes.iter().all(|(key, path)| {
+                self.has_shipped(path)
+                    || fs::read_to_string(path).ok().as_ref() == self.nodes.get(key)
+                    || self.read_errors.contains_key(key)
+            })
+    }
+
     pub fn kept(&self) -> bool {
         self.gemma
             .as_ref()
@@ -87,25 +187,19 @@ impl Sources {
             add(name.as_bytes());
             add(source.as_bytes());
         }
-        let libraries = self.project.libraries.as_deref();
-        let ships = |path: &Path| libraries.is_some_and(|dir| path.starts_with(dir));
-        for (path, bytes) in self.shared.iter().chain(&self.project.manifests) {
-            if ships(path) {
-                add(path.as_os_str().as_encoded_bytes());
-                add(bytes);
+        if let Some(gemma) = &self.gemma {
+            for (file, bytes) in gemma.code.iter() {
+                if file.starts_with("libraries")
+                    && (module_file(file) || file.ends_with("package.json"))
+                {
+                    add(file.as_os_str().as_encoded_bytes());
+                    add(bytes);
+                }
             }
-        }
-        for (path, digest) in &self.imports {
-            if ships(path) {
-                add(path.as_os_str().as_encoded_bytes());
-                add(digest.as_deref().unwrap_or_default());
-            }
-        }
-        for (stem, source) in &self.nodes {
-            if ships(&self.path(stem)) {
-                add(stem.as_bytes());
-                add(self.path(stem).as_os_str().as_encoded_bytes());
-                add(source.as_bytes());
+        } else if let Some(root) = &self.project.libraries {
+            add(root.as_os_str().as_encoded_bytes());
+            if let Ok(data) = fs::read(root.join("signatures.json")) {
+                add(&data);
             }
         }
         hash.finalize().into()
@@ -118,6 +212,7 @@ impl Sources {
                 gemma,
                 ..self.clone()
             }
+            && self.checked() == other.checked()
     }
 
     pub fn engine(&self) -> Result<gemma::LiveGraph, String> {
@@ -133,15 +228,10 @@ impl Sources {
         .map_err(|e| e.to_string())
     }
 
-    pub fn needs_restart(&self, previous: &Self) -> bool {
+    pub fn changed_engine(&self, previous: &Self) -> bool {
         self.prelude != previous.prelude
             || self.scripts != previous.scripts
-            || self.shared != previous.shared
             || !same_manifests(&self.project.manifests, &previous.project.manifests)
-            || self.imports.iter().any(|(path, new)| {
-                let old = previous.imports.get(path);
-                old.is_some_and(|old| old != new)
-            })
             || self.project.packages != previous.project.packages
             || self.project.dependencies != previous.project.dependencies
             || self.project.workspaces != previous.project.workspaces
@@ -154,6 +244,25 @@ impl Sources {
             })
     }
 
+    pub fn needs_restart(&self, previous: &Self) -> bool {
+        self.changed_engine(previous)
+            || self.shared != previous.shared
+            || self.imports.iter().any(|(path, new)| {
+                let old = previous.imports.get(path);
+                old.is_some_and(|old| old != new)
+            })
+    }
+
+    pub fn imports(&self) -> BTreeSet<&PathBuf> {
+        self.imports
+            .keys()
+            .chain(self.shared.keys())
+            .chain(self.checked().paths())
+            .chain(self.project.nodes.values())
+            .filter(|path| !self.has_shipped(path))
+            .collect()
+    }
+
     pub fn move_to(&mut self, from: &Path, to: &Path) {
         let place = |path: &PathBuf| moved(path, from, to);
         let shared = self.shared.iter();
@@ -162,6 +271,8 @@ impl Sources {
         self.shared = Arc::new(shared.collect());
         self.imports = imports.map(|(path, text)| (place(&path), text)).collect();
         self.project = Arc::new(self.project.moved(from, to));
+        self.types = TypeCache::default();
+        self.copies = Arc::default();
         if let Some(gemma) = &mut self.gemma {
             gemma.base = place(&gemma.base);
         }
@@ -255,9 +366,18 @@ impl Sources {
         } else {
             done = packages::write(&path, expected, source)?;
         }
+        self.update_node(stem, path, source.map(str::to_owned));
+        Ok(done)
+    }
+
+    pub(super) fn update_node(&mut self, stem: &str, path: PathBuf, source: Option<String>) {
+        self.types.checked = Arc::default();
+        if self.in_package(&path) {
+            self.copies = Arc::default();
+        }
         self.read_errors.remove(stem);
         if let Some(source) = source {
-            self.nodes.insert(stem.to_owned(), source.to_owned());
+            self.nodes.insert(stem.to_owned(), source);
             Arc::make_mut(&mut self.project)
                 .nodes
                 .insert(stem.to_owned(), path);
@@ -265,7 +385,6 @@ impl Sources {
             self.nodes.remove(stem);
             Arc::make_mut(&mut self.project).nodes.remove(stem);
         }
-        Ok(done)
     }
 }
 
@@ -438,22 +557,75 @@ impl Paths {
         away: impl Fn() -> bool,
         notify: impl Fn(Option<&Sources>, Option<&Sources>) -> bool,
     ) {
+        let different = |left: &Result<Sources, String>, right: &Result<Sources, String>| {
+            left != right || matches!((left, right), (Ok(a), Ok(b)) if a.checked() != b.checked())
+        };
         let mut previous = sent.clone();
         let mut seen = Seen::default();
         let mut changed = false;
-        while matches!(
-            stop.recv_timeout(pace(Duration::from_millis(175))),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ) {
+        let thread = std::thread::current();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if event.is_ok_and(|event| !event.kind.is_access()) {
+                    thread.unpark();
+                }
+            })
+            .ok();
+        let mut watched = BTreeSet::new();
+        let root = source_path(&self.root);
+        let mut delay = Duration::ZERO;
+        loop {
+            std::thread::park_timeout(pace(delay));
+            if !matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                break;
+            }
+            delay = Duration::from_millis(175);
             if away() {
                 continue;
             }
             let last = previous.as_ref().ok();
-            if let Some(current) = seen.refresh(|used| self.read_tracked(last, used))
-                && current != previous
+            let current = seen.refresh(|used| {
+                let result = self.read_tracked(last, used);
+                if let Ok(files) = &result {
+                    used.extend(files.checked().paths().cloned());
+                }
+                if let Some(watcher) = &mut watcher {
+                    let directories = used
+                        .iter()
+                        .filter_map(|path| path.parent())
+                        .filter_map(|dir| {
+                            if dir.starts_with(&root) {
+                                Some(if cfg!(windows) {
+                                    root.clone()
+                                } else {
+                                    dir.to_owned()
+                                })
+                            } else {
+                                dir.ends_with(stash::NODES).then(|| dir.to_owned())
+                            }
+                        })
+                        .collect::<BTreeSet<_>>();
+                    for old in watched.difference(&directories) {
+                        let _ = watcher.unwatch(old);
+                    }
+                    for dir in directories.difference(&watched) {
+                        let mode = if cfg!(windows) && dir == &root {
+                            RecursiveMode::Recursive
+                        } else {
+                            RecursiveMode::NonRecursive
+                        };
+                        let _ = watcher.watch(dir, mode);
+                    }
+                    watched = directories;
+                }
+                result
+            });
+            if let Some(current) = current
+                && different(&current, &previous)
             {
                 previous = current;
-                changed = previous != sent;
+                changed = different(&previous, &sent);
+                delay = Duration::from_millis(24);
             } else if changed {
                 if !notify(sent.as_ref().ok(), previous.as_ref().ok()) {
                     break;
@@ -486,8 +658,14 @@ impl Paths {
         if self.root == Self::bare_home().root {
             fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
         }
-        let last = last.map(|last| &*last.project);
         let root = self.root.real().unwrap_or(self.root.clone());
+        let types = TypeCache {
+            checker: last
+                .map(|files| files.types.checker.clone())
+                .unwrap_or_else(|| Checker::for_project(&root)),
+            checked: Arc::default(),
+        };
+        let last = last.map(|last| &*last.project);
         let mut gemma = Gemma::around(&root, used);
         let mut kit = gemma.as_ref().map(|gemma| Kit::of(&gemma.code)).transpose();
         if kit.is_err() && gemma.as_ref().is_some_and(Gemma::misfits) {
@@ -505,6 +683,18 @@ impl Paths {
         if let Some(folder) = stash::folder(&project.root) {
             used.insert(folder.join(stash::NODES));
             project.nodes.extend(nodes::files(&folder));
+        }
+        if let Some(file) = std::env::var_os("GEMMA_PACKED_TYPES") {
+            let bytes = fs::read(file).map_err(|e| e.to_string())?;
+            let saved: BTreeMap<String, gemma::signatures::NodeSignature> =
+                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let mut analysis = Analysis::default();
+            analysis.extend(
+                saved
+                    .into_iter()
+                    .map(|(key, signature)| (path_of(&project, &key), signature)),
+            );
+            types.checked.get_or_init(|| Arc::new(analysis));
         }
         let before = last.map(|last| last.gone.iter().chain(&last.nodes));
         let gone = before.into_iter().flatten();
@@ -543,6 +733,8 @@ impl Paths {
             imports: BTreeMap::new(),
             shared: Arc::new(shared),
             gemma,
+            copies: Arc::default(),
+            types,
         };
         for (stem, path) in &files.project.nodes {
             let source = read(path).unwrap_or_else(|error| {
@@ -551,9 +743,63 @@ impl Paths {
             });
             files.nodes.insert(stem.clone(), source);
         }
+        files.copies = Arc::new(copies(&files, used).unwrap_or_default());
         imported(&mut files, used);
         Ok(files)
     }
+}
+
+fn copies(files: &Sources, used: &mut BTreeSet<PathBuf>) -> Option<BTreeMap<PathBuf, PathBuf>> {
+    let project = &files.project;
+    let bundled = gemma::project::libraries()?;
+    if project.libraries.as_deref() != Some(bundled)
+        || project.trouble().is_some()
+        || !project.missing.is_empty()
+        || !files.read_errors.is_empty()
+    {
+        return None;
+    }
+    let mut copies = BTreeMap::new();
+    let mut dirs = BTreeSet::new();
+    for (key, package) in &project.packages {
+        let Some(name) = key.strip_prefix("@gemma/") else {
+            continue;
+        };
+        if package.dir.starts_with(bundled)
+            || package.name != *key
+            || package.dependencies.keys().any(|dep| {
+                dep.starts_with("@gemma/")
+                    && !matches!(dep.as_str(), "@gemma/core" | "@gemma/ui")
+                    && !project.packages.contains_key(dep)
+            })
+        {
+            return None;
+        }
+        for dir in package.dir.ancestors() {
+            if !dirs.insert(dir) {
+                break;
+            }
+            for config in ["tsconfig.json", "jsconfig.json"] {
+                let path = dir.join(config);
+                used.insert(path.clone());
+                if path.exists() && !types::made(&path) {
+                    return None;
+                }
+            }
+            if dir == project.root {
+                break;
+            }
+        }
+        let source = bundled.join(name);
+        if !held::same_package(&source, &package.dir, used) {
+            return None;
+        }
+        for path in package.nodes.values() {
+            let shipped = source.join(path.strip_prefix(&package.dir).ok()?);
+            copies.insert(path.clone(), shipped);
+        }
+    }
+    Some(copies)
 }
 
 fn same_manifests(files: &Code, previous: &Code) -> bool {

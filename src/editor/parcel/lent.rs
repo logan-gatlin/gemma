@@ -1,6 +1,6 @@
 use super::{Hold, Workspace};
 use gemma::{Endpoint, Interfaces, Node, Place, Shape};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
@@ -12,21 +12,59 @@ pub struct Portion {
     pub specs: Interfaces,
 }
 
-fn shape(value: &mut Value) {
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(shape),
-        Value::Object(map) => {
-            if map.get("word").is_some_and(Value::is_string)
-                && let Some(word) = map.remove("word")
-            {
-                map.insert("type".into(), word);
-            }
-            if map.get("type").is_some_and(|kind| kind == "one") {
-                map.insert("type".into(), "any".into());
-            }
-            map.values_mut().for_each(shape);
+fn columns<'a>(fields: impl Iterator<Item = (&'a String, &'a Shape)>) -> String {
+    let fields = fields.map(|(name, kind)| format!("{}: {} | null", json!(name), shape(kind)));
+    format!("{{ {} }}", fields.collect::<Vec<_>>().join(", "))
+}
+
+fn shape(port: &Shape) -> String {
+    match port {
+        Shape::Any | Shape::One => "unknown".into(),
+        Shape::Number => "number".into(),
+        Shape::Boolean => "boolean".into(),
+        Shape::String | Shape::Address => "string".into(),
+        Shape::Texture => "Gemma.Picture".into(),
+        Shape::Sound => "Gemma.Sound".into(),
+        Shape::Vector {
+            name: Some(name), ..
+        } if name == "color" => "Gemma.Color".into(),
+        Shape::Vector {
+            length: Some(n @ 1..=4),
+            ..
+        } => format!("Gemma.Vector<{n}>"),
+        Shape::Vector { items, .. } | Shape::Array { items, .. } => format!("({})[]", shape(items)),
+        Shape::Points { items, .. } => format!("Gemma.Points<{}>", shape(items)),
+        Shape::Mesh { mesh } => {
+            let fields = mesh
+                .iter()
+                .map(|(name, kind)| format!("{}: Gemma.Kind<{}>", json!(name), shape(kind)));
+            format!(
+                "Gemma.Mesh<{{ {} }}>",
+                fields.collect::<Vec<_>>().join(", ")
+            )
         }
-        _ => {}
+        Shape::Record { fields, index, .. } => {
+            let fields = fields.iter().map(|(name, kind)| {
+                let mark = if matches!(kind, Shape::Optional { .. }) {
+                    "?"
+                } else {
+                    ""
+                };
+                format!("{}{mark}: {}", json!(name), shape(kind))
+            });
+            let keys = index
+                .iter()
+                .map(|kind| format!("[key: string]: {}", shape(kind)));
+            let columns = fields.chain(keys).collect::<Vec<_>>();
+            if columns.is_empty() {
+                "unknown".into()
+            } else {
+                format!("{{ {} }}", columns.join(", "))
+            }
+        }
+        Shape::Optional { optional } => shape(optional),
+        Shape::Literal { literal } => json!(literal).to_string(),
+        Shape::Union { union } => union.iter().map(shape).collect::<Vec<_>>().join(" | "),
     }
 }
 
@@ -137,15 +175,27 @@ impl Portion {
                         outputs.insert(&wire.from.port, output);
                     }
                 }
-                let mut body = json!({"inputs":inputs,"outputs":outputs});
-                shape(&mut body);
+                let given = columns(inputs.iter().map(|(key, kind)| (*key, kind)));
+                let result = columns(outputs.iter().map(|(key, kind)| (*key, *kind)));
+                let empty = outputs
+                    .keys()
+                    .map(|key| format!("{}: null", json!(key)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let kind = (1..)
                     .map(|i| format!("border-{i}"))
                     .find(|kind| names.insert(kind.clone()))
                     .unwrap();
                 hold.text(
-                    hold.own(&format!("nodes/{kind}.js")),
-                    format!("export default {body}"),
+                    hold.own(&format!("nodes/{kind}.ts")),
+                    format!(
+                        "import type * as Gemma from '@gemma/core';
+export default class {{
+    execute(rows: {given}[]): {result}[] {{
+        return rows.map(() => ({{ {empty} }}));
+    }}
+}}"
+                    ),
                 )?;
                 next.push(Node::new(&node.id, &kind));
             }

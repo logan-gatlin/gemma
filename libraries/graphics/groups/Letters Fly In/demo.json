@@ -5,7 +5,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,20 +14,19 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": { "hue": 213.77, "saturation": 0.7624, "brightness": 0.282 }
+      "values": { "hue": 213.77, "saturation": 0.7624, "brightness": 0.282 }
     },
     "cel": {
       "kind": "cel",
       "inputs": { "drawing0": "tinted.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "letters-fly-in": {
       "name": "Letters Fly In",
@@ -37,23 +36,23 @@
         "letters": {
           "kind": "text-layout",
           "inputs": { "text": "in.Text", "size": "in.Size" },
-          "settings": { "text": "Hello there", "size": 160, "weight": "Bold" }
+          "values": { "text": "Hello there", "size": 160, "weight": "Bold" }
         },
-        "area": { "kind": "shape", "settings": { "width": 1700, "height": 950 } },
+        "area": { "kind": "shape", "values": { "width": 1700, "height": 950 } },
         "scatter": {
           "kind": "@gemma/scene#distribute",
           "inputs": { "guide": "area.path", "items": "letters.textPieces" },
-          "settings": { "layout": "Scatter", "seed": 2 }
+          "values": { "layout": "Scatter", "seed": 2 }
         },
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "list": "letters.textPieces", "time": "in.Time" },
-          "settings": { "delay": 0.06, "each": 0.9 }
+          "values": { "delay": 0.06, "each": 0.9 }
         },
         "ease": {
           "kind": "@gemma/motion#curve",
           "inputs": { "progress": "stagger.progress" },
-          "settings": {
+          "values": {
             "keys": [
               { "at": 0, "value": 0, "shape": "Bezier" },
               { "at": 1, "value": 1, "shape": "Bezier" }
@@ -71,12 +70,12 @@
         "away": {
           "kind": "@gemma/math#linear-interpolate",
           "inputs": { "progress": "ease.value" },
-          "settings": { "toLow": 1, "toHigh": 0 }
+          "values": { "toLow": 1, "toHigh": 0 }
         },
         "pose": {
           "kind": "@gemma/scene#pose",
           "inputs": { "items": "flight.result", "strength": "away.result" },
-          "settings": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
+          "values": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
         },
         "instance": {
           "kind": "@gemma/scene#instance",
@@ -85,18 +84,18 @@
       },
       "at": [0, 0]
     },
-    "text": { "kind": "@gemma/basics#text", "settings": { "text": "GATHER\nROUND" } },
-    "size": { "kind": "@gemma/basics#number", "settings": { "value": 225 } },
+    "text": { "kind": "@gemma/basics#text", "values": { "text": "GATHER\nROUND" } },
+    "size": { "kind": "@gemma/basics#number", "values": { "value": 225 } },
     "clock": { "kind": "@gemma/motion#clock" },
     "time": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Subtract", "b": 0.1 }
+      "values": { "op": "Subtract", "b": 0.1 }
     },
     "tinted": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "letters-fly-in.Drawing" },
-      "settings": { "color": [1, 0.773, 0.18, 1] }
+      "values": { "color": [1, 0.773, 0.18, 1] }
     }
   }
 }

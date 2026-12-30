@@ -39,7 +39,7 @@
         "op": {
           "kind": "@gemma/data#pick",
           "at": [460, -420],
-          "settings": {
+          "values": {
             "picks": [
               {
                 "port": "op",
@@ -58,25 +58,23 @@
         "known": {
           "kind": "@gemma/math#compare",
           "at": [920, -420],
-          "settings": {
+          "values": {
             "op": ">",
             "b": 0
           },
           "inputs": {
-            "a": "op.op"
+            "a": "op.value0"
           }
         },
         "hello": {
           "kind": "@gemma/basics#text",
           "at": [920, -60],
-          "settings": {
-            "text": "{\"op\": 1, \"d\": {\"rpcVersion\": 1, \"eventSubscriptions\": 0}}"
-          }
+          "values": { "text": "{\"op\": 1, \"d\": {\"rpcVersion\": 1, \"eventSubscriptions\": 0}}" }
         },
         "which": {
           "kind": "@gemma/data#record",
           "at": [0, 260],
-          "settings": {
+          "values": {
             "fields": [
               { "id": 0, "name": "sceneName", "text": "" }
             ]
@@ -88,7 +86,7 @@
         "cut": {
           "kind": "@gemma/data#record",
           "at": [460, 260],
-          "settings": {
+          "values": {
             "fields": [
               { "id": 0, "name": "requestType", "text": "SetCurrentProgramScene" },
               { "id": 1, "name": "requestId", "text": "cut" },
@@ -102,7 +100,7 @@
         "order": {
           "kind": "@gemma/data#record",
           "at": [920, 260],
-          "settings": {
+          "values": {
             "fields": [
               { "id": 0, "name": "op", "text": "6" },
               { "id": 1, "name": "d", "text": "" }

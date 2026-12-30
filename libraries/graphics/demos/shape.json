@@ -4,7 +4,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 213.7674418604651,
         "saturation": 0.7624113475177304,
         "brightness": 0.282
@@ -37,16 +36,16 @@
         "drawing4": "paint-5.drawing",
         "drawing5": "paint-6.drawing"
       },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint": {
       "kind": "paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Rectangle",
         "width": 230,
         "height": 230,
@@ -57,20 +56,20 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "shape-2.path" },
-      "settings": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
     },
     "shape-2": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 230, "height": 230, "position": [0, 155] }
+      "values": { "shape": "Ellipse", "width": 230, "height": 230, "position": [0, 155] }
     },
     "paint-3": {
       "kind": "paint",
       "inputs": { "path": "shape-3.path" },
-      "settings": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
+      "values": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
     },
     "shape-3": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Polygon",
         "width": 230,
         "height": 230,
@@ -81,11 +80,11 @@
     "paint-4": {
       "kind": "paint",
       "inputs": { "path": "shape-4.path" },
-      "settings": { "fill0": [0.976, 0.925, 0.851, 1], "thickness": 0 }
+      "values": { "fill0": [0.976, 0.925, 0.851, 1], "thickness": 0 }
     },
     "shape-4": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Polygon",
         "width": 230,
         "height": 230,
@@ -96,11 +95,11 @@
     "paint-5": {
       "kind": "paint",
       "inputs": { "path": "shape-5.path" },
-      "settings": { "fill0": [0.247, 0.447, 0.706, 1], "thickness": 0 }
+      "values": { "fill0": [0.247, 0.447, 0.706, 1], "thickness": 0 }
     },
     "shape-5": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Rectangle",
         "width": 250,
         "height": 160,
@@ -111,11 +110,11 @@
     "paint-6": {
       "kind": "paint",
       "inputs": { "path": "shape-6.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-6": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Polygon",
         "width": 230,
         "height": 230,

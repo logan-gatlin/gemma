@@ -11,11 +11,11 @@
       "outputs": { "Image": "cel.image" },
       "ends": [[-440, 220], [1870, 220]],
       "nodes": {
-        "track": { "kind": "track-body", "at": [0, 0], "settings": { "count": 4 }, "inputs": { "image": "in.Image" } },
+        "track": { "kind": "track-body", "at": [0, 0], "values": { "count": 4 }, "inputs": { "image": "in.Image" } },
         "paint": {
           "kind": "paint",
           "at": [560, 0],
-          "settings": { "stroke": [1, 0.773, 0.18, 1], "thickness": 16, "cap": "Round", "join": "Round" },
+          "values": { "stroke": [1, 0.773, 0.18, 1], "thickness": 16, "cap": "Round", "join": "Round" },
           "inputs": { "path": "track.bones" }
         },
         "size": { "kind": "image-size", "at": [560, 560], "inputs": { "image": "in.Image" } },

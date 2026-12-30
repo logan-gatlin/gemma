@@ -165,14 +165,21 @@ function editedWords(event: Changed) {
   const text = String(editedNumber(event)), begun = valueAt(event.start[event.binding], event.path) as string;
   return !event.pixels ? begun : begun.includes(",") ? text.replace(".", ",") : text;
 }
-function editSetting(event: Changed & { readonly kind?: Kind }) {
+function editField(event: Changed & { readonly kind?: Kind }) {
   const { config, start, binding, path, rules, text, pixels, first, kind } = event, held = valueAt(config[binding], path);
+  if (rules?.json) {
+    if (typeof text !== "string") return {};
+    try { return { [binding]: replaceAt(config[binding], path, JSON.parse(text)) }; }
+    catch { throw "Enter a JSON value."; }
+  }
   const prefixes = kindsAt(kind, readPath(path)).flatMap(({ address }) => address === undefined ? [] : [address]);
-  const prefix = prefixes.find(prefix => typeof held === "string" && held.startsWith(prefix)) ?? prefixes[0];
+  const prefix = rules?.address ?? prefixes.find(prefix => typeof held === "string" && held.startsWith(prefix)) ?? prefixes[0];
   if (prefix !== undefined && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
   const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
   const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
   const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.read(text, Array.isArray(held) ? held[3] : undefined);
-  return { [binding]: replaceAt(config[binding], path, next) };
+  const vector = !Array.isArray(config[binding]) && path && members(kind).find(kind => kind.type === "vector");
+  const base = vector && vector.length ? Array(vector.length).fill(Math.max(vector.min ?? -Infinity, Math.min(0, vector.max ?? Infinity))) : config[binding];
+  return { [binding]: replaceAt(base, path, next) };
 }
-const settingActions = { "$gemma.color": colors.turn };
+const fieldActions = { "$gemma.color": colors.turn };

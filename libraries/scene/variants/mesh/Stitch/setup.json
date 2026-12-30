@@ -3,6 +3,6 @@
   "description": "Join rows of points into a ribbon, sheet or tube",
   "tags": ["skin", "grid", "strip", "trail", "rings", "surface", "mesh", "3d"],
   "nodes": {
-    "mesh": { "kind": "mesh", "settings": { "shape": "Stitch" } }
+    "mesh": { "kind": "mesh", "values": { "shape": "Stitch" } }
   }
 }

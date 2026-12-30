@@ -1,6 +1,6 @@
-import { dense, struct, union, vector, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
-import { atMost, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
-import { bounds, drawing } from "@gemma/graphics";
+import { dense, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
+import { atMost, itemOf, kindsOf, memo, mustMatch, spaces, struct, union, vector } from "@gemma/core/internal.ts";
+import { bounds } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
 import { breadth, copiedDots, copiedTable, dotsOf, enough, hasSplats, repeated, snugDots } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
@@ -11,9 +11,9 @@ import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Laid, ty
 import { boxesOnCard, row } from "./on-card.ts";
 import { home } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
-import { added, merged, product, recipes, rowOf, spanOf, transformAt, withCopies } from "./recipe.ts";
+import { added, merged, product, recipes, rowOf, spanOf, transformAt } from "./recipe.ts";
 import { around, meshBox, sixOf } from "./surface.ts";
-import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
+import { drawingShape, type Drawing, type Layer } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { objects, type Lines, type Material } from "./shapes.ts";
 
@@ -24,7 +24,7 @@ export type Solid = Geometry | Placed;
 type Original = Drawing | Solid | readonly (Solid | null)[];
 interface Making { broken?: boolean; extent?: Bounds | null }
 interface Copied<T> extends Making { readonly copies: T; readonly held: string }
-export const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
+export const piece = struct({ position: union(vector(2), vector(3)), drawing: drawingShape }, "text piece");
 export type Drawn = Gappy<Drawing | ValueOf<typeof piece>>;
 export type Drawings = readonly (Drawing | null)[];
 export const formsOf = (shape?: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
@@ -35,12 +35,6 @@ const placed = memo((geometry: Geometry) => objects.from({ geometry }));
 const isObject = (thing: Solid): thing is Placed => "geometry" in thing && !about(thing);
 export const geometryOf = (thing: Solid): Geometry => isObject(thing) ? thing.geometry : thing;
 export const placedOf = (thing: Solid): Placed => isObject(thing) ? thing : placed(thing);
-
-export function copiesOf<T>(shape: Kind<T>): Kind<T> {
-  if (shape.union) return union(...shape.union.map(copiesOf)) as Kind<T>;
-  if (isDrawn(shape)) return drawing() as Kind<T>;
-  return shape.mesh ? withCopies(shape.mesh) as Kind<T> : shape;
-}
 
 export const recipeOf = (mesh: object) => recipes.get(mesh);
 
@@ -75,7 +69,6 @@ function boxAt(thing: Solid, tight: boolean) {
 }
 export const reachOf = (things: readonly Solid[], tight = false) => around(things.map(thing => boxAt(thing, tight)));
 
-export const holds = ["Origin", "Middle", "Base"] as const;
 function anchorOf(held: string, reach: () => Bounds | null): Vector3 {
   const box = held === "Origin" ? null : reach();
   if (!box) return [0, 0, 0];

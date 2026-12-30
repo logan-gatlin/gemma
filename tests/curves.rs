@@ -1,4 +1,5 @@
 use crate::common::{library_node, refused};
+use crate::fixture::Fixture;
 use crate::hand::Hand;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
@@ -14,15 +15,15 @@ async fn engine(kind: &str) -> Engine {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
     for kind in ["fixed", kind] {
-        engine.register(kind, library_node(kind)).await.unwrap();
+        engine.fixture(kind, library_node(kind)).unwrap();
     }
     engine
 }
 
 fn sample(engine: &mut Engine, keys: &Value, position: f64) -> Option<f64> {
-    let config = Values::from([("keys".into(), keys.clone()), ("selected".into(), json!(0))]);
+    let config = Values::from([("keys".into(), keys.clone())]);
     let inputs = Values::from([("progress".into(), json!(position))]);
-    engine.execute("curve", &config, &inputs).unwrap()["value"].as_f64()
+    engine.execute("curve", &config, &inputs).unwrap()["value"][0].as_f64()
 }
 
 fn samples(engine: &mut Engine, keys: &Value) -> Vec<f64> {
@@ -52,9 +53,15 @@ struct Bench(Hand);
 
 impl Bench {
     async fn new(keys: Value, selected: usize) -> Self {
-        let node = json!({"kind":"curve","settings":{"keys":keys,"selected":selected}});
+        let node = json!({"kind":"curve","values":{"keys":keys}});
         let graph = serde_json::from_value(json!({"nodes":{"k":node}})).unwrap();
-        Self(Hand::new(engine("curve").await, graph))
+        let mut bench = Self(Hand::new(engine("curve").await, graph));
+        let point = &keys[selected];
+        bench.press(
+            point["at"].as_f64().unwrap(),
+            point["value"].as_f64().unwrap(),
+        );
+        bench
     }
 
     fn under(&mut self, way: &str, (x, y): (f64, f64)) -> String {
@@ -85,11 +92,14 @@ impl Bench {
     }
 
     fn keys(&self) -> Value {
-        self.0.setting("keys").clone()
+        self.0.saved("keys").clone()
     }
 
-    fn selected(&self) -> u64 {
-        self.0.setting("selected").as_u64().unwrap()
+    fn selected(&mut self) -> u64 {
+        let face = self.0.face().to_string();
+        (0..self.keys().as_array().unwrap().len() as u64)
+            .find(|i| face.contains(&format!("/{i}/value")))
+            .unwrap()
     }
 }
 
@@ -133,7 +143,7 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
     assert!((curve[100] - 0.5).abs() < 1e-9);
 
     let nothing = engine.execute("curve", &Values::new(), &Values::new());
-    assert!(nothing.unwrap()["value"].is_null());
+    assert!(nothing.unwrap()["value"][0].is_null());
 }
 
 #[tokio::test]
@@ -185,7 +195,8 @@ async fn a_press_on_the_wire_adds_a_key_that_changes_nothing_until_it_moves() {
 #[tokio::test]
 async fn keys_follow_the_hand_and_stop_at_their_neighbors_and_the_paper() {
     let mut bench = Bench::new(mixed(), 0).await;
-    assert_eq!(bench.press(0.3, 1.1), json!({"selected":1}));
+    assert_eq!(bench.press(0.3, 1.1), json!({}));
+    assert_eq!(bench.selected(), 1);
     assert_eq!(
         bench.press(0.3, 1.1),
         json!({}),
@@ -324,7 +335,7 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
         let output = engine
             .execute("linear-interpolate", &config, &inputs)
             .unwrap();
-        assert_eq!(output["result"].as_f64(), Some(expected));
+        assert_eq!(output["result"][0].as_f64(), Some(expected));
     }
     for name in ["progress", "toLow", "toHigh"] {
         let mut inputs = Values::from([("progress".into(), json!(0.5))]);
@@ -332,7 +343,7 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
         let output = engine
             .execute("linear-interpolate", &Values::new(), &inputs)
             .unwrap();
-        assert!(output["result"].is_null());
+        assert!(output["result"][0].is_null());
     }
 }
 
@@ -350,16 +361,17 @@ async fn range_places_a_value_between_two_ends() {
         let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);
         let output = engine.execute("range", &config, &inputs).unwrap();
-        assert_eq!(output["progress"].as_f64(), expected);
+        assert_eq!(output["progress"][0].as_f64(), expected);
     }
 }
 
 #[tokio::test]
 async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right_press() {
     let engine = engine("curves").await;
-    let card =
-        json!({"nodes":{"card":{"kind":"curves","settings":{"channel":"Red","selected":0}}}});
+    let card = json!({"nodes":{"card":{"kind":"curves"}}});
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
+    let red = &hand.grips("press")[1].0;
+    hand.act(red, json!({}));
     let close = |points: &Value, wanted: [[f64; 2]; 3]| {
         let found: Vec<[f64; 2]> = serde_json::from_value(points.clone()).unwrap();
         let near = |(a, b): (&[f64; 2], &[f64; 2])| (0..2).all(|i| (a[i] - b[i]).abs() < 0.01);
@@ -367,19 +379,17 @@ async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right
     };
     let (line, at) = &hand.grips("drag")[0];
     hand.drag(line, *at, &[[17.4, -42.6]]);
-    close(hand.setting("red"), [[0., 0.], [0.6, 0.7], [1., 1.]]);
+    close(hand.saved("red"), [[0., 0.], [0.6, 0.7], [1., 1.]]);
     let (_, at) = &hand.grips("rightPress")[1];
     let drag = hand.grips("drag");
     let grip = drag.iter().rev().find(|(_, p)| p == at).unwrap();
     hand.drag(&grip.0, *at, &[[900., -900.]]);
-    close(hand.setting("red"), [[0., 0.], [0.996, 1.], [1., 1.]]);
-    assert_eq!(hand.setting("selected"), 1);
+    close(hand.saved("red"), [[0., 0.], [0.996, 1.], [1., 1.]]);
     for left in [2, 2] {
         let first = &hand.grips("rightPress")[0].0;
         hand.act(first, json!({}));
-        assert_eq!(hand.setting("red").as_array().unwrap().len(), left);
+        assert_eq!(hand.saved("red").as_array().unwrap().len(), left);
     }
-    assert_eq!(hand.setting("selected"), 0);
 }
 
 #[tokio::test]
@@ -389,25 +399,25 @@ async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
     let (wheel, [x, y]) = &hand.grips("drag")[0];
     hand.drag(wheel, [x + 47., *y], &[]);
-    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0, 1]));
+    assert_eq!(*hand.saved("shadows"), json!([1, 0, 0, 1]));
     let wheel = &hand.grips("drag")[0].0;
     hand.drag(wheel, [x + 2., *y], &[]);
-    assert_eq!(*hand.setting("shadows"), json!([1, 1, 1, 1]));
+    assert_eq!(*hand.saved("shadows"), json!([1, 1, 1, 1]));
     for fine in [1., 0.1] {
         let (grip, [x, y]) = &hand.grips("drag")[1];
         for dx in [0., 2.] {
             let event = json!({"gesture":"drag","begin":dx == 0.,"x":x + 4. + dx,"y":y,"dx":dx,"dy":0,"fine":fine});
             hand.act(grip, event);
-            assert_eq!(hand.setting("shadows")[1] == 1, dx == 0. || fine == 1.);
+            assert_eq!(hand.saved("shadows")[1] == 1, dx == 0. || fine == 1.);
         }
     }
     hand.set(json!({"shadows":[1,1,1,0.25]}));
     let (grip, at) = &hand.grips("drag")[1];
     hand.drag(grip, *at, &[[50., 0.]]);
-    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0, 0.25]));
+    assert_eq!(*hand.saved("shadows"), json!([1, 0, 0, 0.25]));
     for (x, level) in [(103.5, 0.5), (74., 0.)] {
         let slider = &hand.grips("drag")[6].0;
         hand.drag(slider, [x, 15.], &[]);
-        assert_eq!(*hand.setting("middleLevel"), level);
+        assert_eq!(*hand.saved("middleLevel"), level);
     }
 }

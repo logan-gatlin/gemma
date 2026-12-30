@@ -85,7 +85,7 @@ type CachedPart = (Weak<RawValue>, Weak<dyn Any + Send + Sync>);
 struct Parts {
     json: Numbered<Arc<RawValue>>,
     prints: Prints,
-    decoded: HashMap<u32, CachedPart>,
+    decoded: HashMap<u64, CachedPart>,
     field_layout: Option<Root>,
     explaining: bool,
     #[cfg(test)]
@@ -96,7 +96,7 @@ thread_local! {
     static PARTS: RefCell<Parts> = RefCell::default();
 }
 
-pub fn print(number: u32) -> Option<Arc<Vec<u8>>> {
+pub fn print(number: u64) -> Option<Arc<Vec<u8>>> {
     PARTS.with_borrow(|parts| parts.prints.get(&number).cloned())
 }
 
@@ -109,7 +109,6 @@ pub fn field_layout(base: &Root) {
 }
 
 fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
-    let number = u32::try_from(number).ok()?;
     let (json, known, explaining) = PARTS.with_borrow(|parts| {
         let json = parts.json.get(&number)?;
         let known = parts.decoded.get(&number);
@@ -208,6 +207,7 @@ impl Displays {
 mod tests {
     use super::*;
     use crate::editor::surface::Drawing;
+    use crate::fixture::Fixture;
     use serde_json::json;
 
     fn raw(value: Value) -> Arc<RawValue> {
@@ -230,15 +230,14 @@ mod tests {
             gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
                 .unwrap();
         engine
-            .register_at(
+            .fixture(
                 "meter",
                 r#"import { field, plate } from "@gemma/ui";
-            export default {
-                outputs: { value: number() },
-                execute: () => ({ value: performance.now() >= 50 ? 1 : 0 }),
-                display: () => plate(field(">value"))
+            export default class {
+                static test = 'out value:number';
+                execute() { return [{ value: performance.now() >= 50 ? 1 : 0 }]; }
+                display() { return plate(field(">value")); }
             }"#,
-                None,
             )
             .unwrap();
         let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"meter"}}})).unwrap();
@@ -318,12 +317,12 @@ mod tests {
         let mut engine =
             gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
                 .unwrap();
-        engine.register_at("meter", r#"import { field, knob, plate, row } from "@gemma/ui";
-            export default {
-                outputs: { time: number({ unit: "s" }), angle: number() },
-                execute: () => ({ time: performance.now() / 1000 + 0.9, angle: performance.now() / 200 }),
-                display: () => plate(row(field("time"), knob("angle")))
-            }"#, None).unwrap();
+        engine.fixture("meter", r#"import { field, knob, plate, row } from "@gemma/ui";
+            export default class {
+                static test = 'out time:{"type":"number","unit":"s"} angle:number';
+                execute() { return [{ time: performance.now() / 1000 + 0.9, angle: performance.now() / 200 }]; }
+                display() { return plate(row(field("time"), knob("angle"))); }
+            }"#).unwrap();
         let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"meter"}}})).unwrap();
         let mut live = engine.live(&graph).unwrap();
         let ids = ["n".into()];
@@ -465,7 +464,7 @@ mod tests {
                 |image| json!({"image":image}),
             ),
         ] {
-            let read = |root, parts: HashMap<u32, Arc<RawValue>>| {
+            let read = |root, parts: HashMap<u64, Arc<RawValue>>| {
                 Displays::default().decode(
                     [("n".to_owned(), display(root))].into(),
                     parts.into(),

@@ -22,7 +22,7 @@ export function message(address: string, value: readonly (Argument | readonly (A
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }
 
-export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[], pulse: boolean) => void, depth = 0) {
+export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[], pulse: boolean, start: number) => void, depth = 0) {
   const bytes = Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength);
   let at = 0;
   function take(size: number) {
@@ -65,6 +65,6 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
     }
   } catch { return; }
   const values = parts.filter(value => typeof value !== "number" || Number.isFinite(value));
-  if (tapped) tell([true], true);
-  else if (values.length) tell(values, false);
+  if (tapped) tell([true], true, packet.byteOffset);
+  else if (values.length) tell(values, false, packet.byteOffset);
 }

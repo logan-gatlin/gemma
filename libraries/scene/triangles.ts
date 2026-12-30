@@ -1,5 +1,5 @@
-import { number, vector, type Kind, type Numbers } from "@gemma/core";
-import { atMost, meshOf } from "@gemma/core/internal.ts";
+import type { Kind, Numbers } from "@gemma/core";
+import { atMost, meshOf, number, vector } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { boundsOf, sealed } from "./surface.ts";
 

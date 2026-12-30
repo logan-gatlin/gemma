@@ -1,4 +1,5 @@
 use crate::common::graph;
+use crate::fixture::Fixture;
 use crate::{
     common::{graphics, library_node, needs_graphics, node_path},
     patience::until,
@@ -15,25 +16,28 @@ use std::{
 
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        settings: { color: setting(any(), [0, 0, 0, 1]), size: setting(array(number()), [4, 2]) }, outputs: { image: texture() },
-        execute: (given) => pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, given),
+    export default class {
+        color = [0, 0, 0, 1];
+        size = [4, 2];
+        static test = 'fields color:unknown size:number[]; in color size; out image:texture';
+        execute(rows) { return rows.map(given => given.color === null ? { image: null } : pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, given)); }
     };";
 const SUM: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
-        execute: (given) => pass(`input a: texture;
+    export default class {
+        static test = 'in a:texture b:texture; out image:texture';
+        execute(rows) { return rows.map(given => pass(`input a: texture;
             input b: texture;
-            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, given),
+            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, given)); }
     };";
 const SCALE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        settings: { factor: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: (given) => pass(`input image: texture;
+    export default class {
+        factor = 1;
+        static test = 'fields factor:number; in factor image:texture; out image:texture';
+        execute(rows) { return rows.map(given => pass(`input image: texture;
             input factor: f32;
-            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...given, ...given }),
+            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...given, ...given })); }
     };";
 const KINDS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -65,37 +69,39 @@ const KINDS: &str = "
             passed = vec4f(0.5, 0, 0, 1);
             return vec4f(seen[i32(at.x)], 0, 0, 1);
         }`;
-    export default {
-        outputs: { seen: array(number()), faults: array(string()) },
+    export default class {
+        static test = 'out seen:number[] faults:string[]';
         execute() {
             const white = { width: 20, height: 1, data: new Uint8Array(80).fill(255) }, read = image => [...image.data].filter((_, i) => i % 4 === 0);
             const pair = { width: 1, height: 1, data: new Float32Array([3, 4]) };
-            const inputs = {
+            const given = {
                 factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: undefined, white,
                 held: 9, drift: [0, 9], free: undefined, shut: null, pair, gaps: [null, [7, 8]], extraA: [2], extraB: [3], extraC: [4], extraD: [5],
             };
-            const { image, passed } = pass(code, inputs), seen = [...read(image), read(passed)[0]];
+            const { image, passed } = pass(code, given), seen = [...read(image), read(passed)[0]];
             const faults = [
                 { factor: undefined }, { turns: 3e9 }, { way: [1, 2, 3] }, { spots: 1 }, { spots: [[1, 2, 3], [1, 2]] }, { white: 1 }, { size: 8 }, { on: null }, { row: null },
             ].map(odd => {
-                try { return String(pass(code, { ...inputs, ...odd })); } catch ({ message }) { return message; }
+                try { return String(pass(code, { ...given, ...odd })); } catch ({ message }) { return message; }
             });
-            return { seen, faults };
-        },
+            return [{ seen, faults }];
+        }
     };";
 const GRAY: &str = "
-    export default {
-        settings: { format: setting(string(), 'r8'), level: setting(number(), 0) }, outputs: { image: texture() },
-        execute: ({ format, level }) => ({
+    export default class {
+        format = 'r8';
+        level = 0;
+        static test = 'fields format:string level:number; in format level; out image:texture';
+        execute(rows) { return rows.map(({ format, level }) => ({
             image: { width: 4, height: 2, data: format === 'rgba16f' ? new Float16Array(32).fill(level) : format === 'r32f' ? new Float32Array(8).fill(level) : new Uint8Array(8).fill(level) },
-        }),
+        })); }
     };";
-const LEVELS: &str = "export default {
-    outputs: { image: texture() },
-    execute: () => ({ image: { width: 256, height: 1, data: Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255) } }),
+const LEVELS: &str = "export default class {
+    static test = 'out image:texture';
+    execute() { return [{ image: { width: 256, height: 1, data: Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255) } }]; }
 };";
-const ANSWERS: &str = "export default {
-    outputs: { text: string() },
+const ANSWERS: &str = "export default class {
+    static test = 'out text:string';
     execute() {
         const { card } = globalThis[Symbol.for('gemma.media')];
         const note = new Uint8Array(new SharedArrayBuffer(16));
@@ -105,66 +111,70 @@ const ANSWERS: &str = "export default {
             cells[0] = status;
             try { return card.answer({ cells, note }); } catch ({ message, passing }) { return passing ?? message; }
         });
-        return { text: told.join() };
-    },
+        return [{ text: told.join() }];
+    }
 };";
 const TRAIL: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 16 * 1024 * 1024;
-    export default {
-        outputs: { image: texture(), taken: number() },
-        execute(_, last) { performance.now();
+    export default class {
+        static test = 'out image:texture taken:number';
+        image = null;
+        taken = 0;
+        execute() { performance.now();
             const { image } = pass(`input image: texture;
                 fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }`,
-                { size: [256, 256], image: last.image ?? null });
-            return { image, taken: Math.max(budget.taken, last.taken ?? 0) };
-        },
+                { size: [256, 256], image: this.image });
+            this.image = image;
+            this.taken = Math.max(budget.taken, this.taken);
+            return [{ image, taken: this.taken }];
+        }
     };";
 const STAGE: &str = "
     import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
-    import { delta, transforms, vector } from '@gemma/core';
+    import { transforms } from '@gemma/core';
+    import { mesh, vector } from '@gemma/core/internal.ts';
     import { cameras, objects } from '@gemma/scene';
-    import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
     const camera = cameras.from({ position: [0, 0, 5], target: [0, 0, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
     const map = data => ({ width: 8, height: 1, data: Float32Array.from(data) });
-    export default {
-        outputs: { scene: sceneShape },
+    export default class {
+        static test = 'out scene:@scene/render.scene';
         execute() {
             const tick = Math.round(performance.now() / 1000 / delta());
             geometry ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
-            return { scene: { camera, objects: [thing(tick), thing(0)],
-                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } };
-        },
+            return [{ scene: { camera, objects: [thing(tick), thing(0)],
+                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } }];
+        }
     };";
 const CROWD: &str = "
     import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
-    import { delta } from '@gemma/core';
+    import { mesh, vector } from '@gemma/core/internal.ts';
     import { copied } from 'ROOT/libraries/scene/copies.ts';
     import { cameras, objects } from '@gemma/scene';
-    import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
     const camera = cameras.from({ position: [0, 0, 5], target: [0, 0, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     const map = data => ({ width: 8, height: 1, data: Float32Array.from(data) });
     let square;
-    export default {
-        outputs: { scene: sceneShape },
+    export default class {
+        static test = 'out scene:@scene/render.scene';
         execute() {
             square ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
             const [id, across, seen] = Math.round(performance.now() / 1000 / delta()) % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
             const places = across.map((x, i) => ({ position: [x, 0, 0], id: id[i] }));
-            return { scene: { camera, objects: [objects.from({ geometry: copied(square, places, 'Origin').copies })], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
-        },
+            return [{ scene: { camera, objects: [objects.from({ geometry: copied(square, places, 'Origin').copies })], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } }];
+        }
     };";
 const VIEW: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     const swapped = image => pass(`input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }`, { image }).image;
     const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
-    export default {
-        settings: { swaps: setting(boolean(), false) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: ({ image, swaps }) => ({ image: image && swaps ? swapped(image) : image }),
-        display: ({image}, outputs) => gp.text('in ' + text(image)).child(gp.text('out ' + text(outputs.image))),
+    export default class {
+        swaps = false;
+        static test = 'fields swaps:boolean; in swaps image:texture; out image:texture';
+        execute(rows) { return rows.map(({ image, swaps }) => ({ image: image && swaps ? swapped(image) : image })); }
+        display({image}) { const outputs = all().outputs[0] ?? {}; return gp.text('in ' + text(image)).child(gp.text('out ' + text(outputs.image))); }
     };";
 const NARROW: &str = "
     import { readFileSync } from 'node:fs';
@@ -189,9 +199,9 @@ const NARROW: &str = "
 const DOOR: &str = "
     const name = Symbol.for('gemma.connect'), connect = globalThis[name];
     globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? new URL('./worker.js', import.meta.url) : url);";
-const PHOTO: &str = "export default {
-    outputs: { image: texture() },
-    execute: () => ({ image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }),
+const PHOTO: &str = "export default class {
+    static test = 'out image:texture';
+    execute() { return [{ image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }]; }
 };";
 const TURNS: &str = "
     import 'DIR/door.js';
@@ -199,18 +209,19 @@ const TURNS: &str = "
     import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 40 * 1024 * 1024;
     const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }`;
-    export default {
-        settings: { times: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: (given) => ({ image: Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) }),
-        display(_, { image }) { try { return gp.text(image && glance(image)?.data.slice(0, 4).join() || 'nothing'); } catch (error) { return gp.text(error.message); } },
+    export default class {
+        times = 1;
+        static test = 'fields times:number; in times image:texture; out image:texture';
+        execute(rows) { return rows.map(given => ({ image: given.image && Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) })); }
+        display() { const { image } = all().outputs[0] ?? {}; try { return gp.text(image && glance(image)?.data.slice(0, 4).join() || 'nothing'); } catch (error) { return gp.text(error.message); } }
     };";
 const AGAIN: &str = "
     import 'DIR/door.js';
     import { writeFileSync } from 'node:fs';
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     import { pictureOf } from 'ROOT/libraries/graphics/pass.ts';
-    export default {
-        outputs: { text: string() },
+    export default class {
+        static test = 'out text:string';
         execute() {
             const photo = { width: 1024, height: 1024, data: new Uint8Array(4 << 20).fill(255) }, told = [];
             for (const places of [1, 9]) {
@@ -219,47 +230,50 @@ const AGAIN: &str = "
                 writeFileSync('DIR/places', String(places));
                 try { told.push(ticket.take(true).data[0]); } catch ({ passing }) { told.push(passing); }
             }
-            return { text: told.join() };
-        },
+            return [{ text: told.join() }];
+        }
     };";
-const READER: &str = "export default {
-    inputs: { image: texture() }, outputs: { text: string() },
-    async execute({ image }) { return { text: glance(image).data.slice(0, 4).join() }; },
+const READER: &str = "export default class {
+    static test = 'in image:texture; out text:string';
+    async execute([{ image }]) { return [{ text: glance(image).data.slice(0, 4).join() }]; }
 };";
 const SWELL: &str = "
+    import { mesh, points, vector } from '@gemma/core/internal.ts';
     import { columnOf } from 'ROOT/libraries/graphics/internal.ts';
-    import { computeColumns } from 'ROOT/libraries/graphics/pass.ts';
+    import { computeColumns, fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     const code = `@group(0) @binding(1) var<storage, read> old: array<f32>;
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
-    export default {
-        outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
-        execute(_, { mesh, dots }) {
+    export default class {
+        static test = 'out mesh:mesh(position:vector3) dots:points(position:vector3)';
+        execute() {
             performance.now();
             const swollen = last => computeColumns({
                 code, groups: 1, tables: [last ? columnOf(last, 'position') : new Float32Array(9)], columns: { position: 9 },
             });
-            return { mesh: swollen(mesh), dots: { length: 3, ...swollen(dots) } };
-        },
+            this.mesh = fromRecord(mesh({ position: vector(3) }), swollen(this.mesh));
+            this.dots = fromRecord(points({ position: vector(3) }), { length: 3, ...swollen(this.dots) });
+            return [{ mesh: this.mesh, dots: this.dots }];
+        }
     };";
-const POINTS: &str = "export default {
-    inputs: { mesh: mesh({ position: vector(3) }), dots: array(struct({ position: vector(3) })) }, outputs: { text: string() },
-    async execute({ mesh, dots }) { return { text: [...mesh.position, dots[2].position].join() }; },
+const POINTS: &str = "export default class {
+    static test = 'in mesh:mesh(position:vector3) dots:points(position:vector3); out text:string';
+    async execute([{ mesh, dots }]) { return [{ text: [...mesh.position, ...dots.position.slice(6)].join() }]; }
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        outputs: { image: texture() },
-        execute: () => pass('fn draw(at: vec2f) -> vec4f { return torn; }', { size: [4, 2] }),
+    export default class {
+        static test = 'out image:texture';
+        execute() { return [pass('fn draw(at: vec2f) -> vec4f { return torn; }', { size: [4, 2] })]; }
     };";
-const EMPTY: &str =
-    "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
+const EMPTY: &str = "export default class { static test = 'out image:texture'; execute() { return [{ image: null }]; } };";
 
 const LINE: &str = "
+    import { texture } from '@gemma/core/internal.ts';
     import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     import { blur } from 'BLUR';
-    export default {
-        outputs: { radii: array(number()) },
+    export default class {
+        static test = 'out radii:number[]';
         execute() {
             const width = 601, height = 32, middle = 300;
             const line = fromRecord(texture(), { width, height, data: Uint8Array.from({ length: 4 * width * height }, (_, i) => (i >> 2) % width === middle ? 255 : 0) });
@@ -272,11 +286,12 @@ const LINE: &str = "
                 }
                 return 2 * Math.sqrt(spread / sum);
             });
-            return { radii };
-        },
+            return [{ radii }];
+        }
     };";
 
 const BLURS: &str = "
+    import { texture } from '@gemma/core/internal.ts';
     import { fromRecord, pixelsAs } from 'ROOT/libraries/graphics/pass.ts';
     import { lens } from 'ROOT/libraries/graphics/lens.ts';
     import { smearer } from 'ROOT/libraries/graphics/smear.ts';
@@ -292,8 +307,8 @@ const BLURS: &str = "
         line: image => line(image, 60, {}), stream: image => stream(image, motion, [1, 1]),
         surface: image => surface(image, 30, 0.1), fine: image => surface(image, 2, 0.1),
     };
-    export default {
-        outputs: { uneven: array(number()), reach: array(number()) },
+    export default class {
+        static test = 'out uneven:number[] reach:number[]';
         execute() {
             const seen = image => pixelsAs(image, 'rgba16f'), still = seen(glass);
             const uneven = Object.values(kinds).map(blur => seen(blur(glass)).reduce((most, n, i) => Math.max(most, Math.abs(n - still[i])), 0));
@@ -301,20 +316,22 @@ const BLURS: &str = "
                 const soft = seen(blur(spot)), row = Array.from({ length: width }, (_, x) => soft[4 * (width * 50 + x) + 3]);
                 return row.filter(n => n > Math.max(...row) / 2).length;
             });
-            return { uneven, reach };
-        },
+            return [{ uneven, reach }];
+        }
     };";
 
 const HEAP: &str = "
+    import { texture } from '@gemma/core/internal.ts';
     import { budget, fromRecord, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 1 << 30;
     const heap = [0, 1, 2].map(n => fromRecord(texture(), { width: 2000, height: 1500, data: new Uint8Array(12e6).fill(n) }));
-    export default {
-        outputs: { waiting: number(), heap: array(texture()) },
-        execute: () => ({ waiting: onTheirWay(heap).size, heap }),
+    export default class {
+        static test = 'out waiting:number heap:texture[]';
+        execute() { return [{ waiting: onTheirWay(heap).size, heap }]; }
     };";
 
 const LARGE: &str = "
+    import { texture } from '@gemma/core/internal.ts';
     import { budget, compute, fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     const photo = () => fromRecord(texture(), { width: 2048, height: 2048, data: new Uint8Array(16 << 20).fill(255) }), [drawn, merged] = [photo(), photo()];
     const code = value => `@group(0) @binding(0) var seen: texture_storage_2d<r32float, write>;
@@ -326,53 +343,54 @@ const LARGE: &str = "
     const plain = code(`@group(0) @binding(1) var photo: texture_2d<f32>;
         fn seenAt() -> vec4f { return textureLoad(photo, vec2u(9), 0) / f32(textureNumLevels(photo)); }`);
     const seen = (image, code, more) => compute({ width: 8, height: 8, images: [image], targets: { seen: 'r32f' }, code, ...more }).seen.data[0];
-    export default {
-        outputs: { seen: array(number()), taken: number() },
+    export default class {
+        static test = 'out seen:number[] taken:number';
         execute() {
             const first = seen(drawn, small, { mipmaps: true }), { taken } = budget;
-            return { taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] };
-        },
+            return [{ taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] }];
+        }
     };";
 
 const OPEN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { texture } from '@gemma/core/internal.ts';
     import { fromRecord, kindOf, later, levelsOf } from 'ROOT/libraries/graphics/pass.ts';
     const size = { width: 4, height: 2 }, made = globalThis.made = [];
     const kinds = { rgba8: [Uint8Array, 32], r8: [Uint8Array, 8], rgba16f: [Float16Array, 32], r32f: [Float32Array, 8], rg32f: [Float32Array, 16] };
-    export default {
-        settings: { kind: setting(string(), 'r8') }, outputs: { image: texture() },
-        execute({ kind }) {
+    export default class {
+        kind = 'r8';
+        static test = 'fields kind:string; in kind; out image:texture';
+        execute([{ kind }]) {
             const [List, length] = kinds[kind], image = fromRecord(texture(), { ...size, data: () => {
                 made.push(kind);
                 return new List(length).fill(1);
             } });
             const code = right => `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * 0.0 + ${right ? 1 : 0}.0; }`;
-            return { image: levelsOf(later(size, [image], () => pass(code(kindOf(image) === kind), { image }).image)) };
-        },
+            return [{ image: levelsOf(later(size, [image], () => pass(code(kindOf(image) === kind), { image }).image)) }];
+        }
     };";
 const MOVING: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0); }`;
-    export default {
-        outputs: { image: texture() },
+    export default class {
+        static test = 'out image:texture';
         execute() {
             const now = performance.now();
-            return pass(code, { image: { width: 1, height: 1, data: () => Uint8Array.of(now, 0, 0, 255) } });
-        },
+            return [pass(code, { image: { width: 1, height: 1, data: () => Uint8Array.of(now, 0, 0, 255) } })];
+        }
     };";
 const THERE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return look(image, at); }`;
-    export default {
-        outputs: { light: array(number()), back: array(number()), shown: array(number()) },
+    export default class {
+        static test = 'out light:number[] back:number[] shown:number[]';
         execute() {
             const { image } = pass(`fn draw(at: vec2f) -> vec4f { return vec4f(0.5, 0, 0, 0.5); }`, { size: [1, 1] });
             const light = image.data, back = pass(code, { image: { width: 1, height: 1, data: Float16Array.of(0.5, 0, 0, 0.5) } }).image.data;
-            return { light, back, shown: glance(image).data };
-        },
+            return [{ light, back, shown: glance(image).data }];
+        }
     };";
-const TALLY: &str =
-    "export default { outputs: { made: string() }, execute: () => ({ made: made.join() }) };";
+const TALLY: &str = "export default class { static test = 'out made:string'; execute() { return [{ made: made.join() }]; } };";
 
 async fn library(kinds: &[&str]) -> Option<Engine> {
     if !graphics() {
@@ -396,7 +414,7 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
         ("empty", EMPTY),
     ] {
         let source = source.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-        engine.register(kind, source).await.unwrap();
+        engine.fixture(kind, source).unwrap();
     }
     for kind in kinds {
         engine.register(kind, library_node(kind)).await.unwrap();
@@ -418,7 +436,7 @@ async fn a_pass_reports_light_beyond_the_half_float_range() {
         return;
     };
     for value in [65504i32, 65505, -70000] {
-        let graph = graph(json!({"shine":{"kind":"flat","settings":{"color":[0,value,0,1]}}}));
+        let graph = graph(json!({"shine":{"kind":"flat","values":{"color":[0,value,0,1]}}}));
         let mut plan = engine.compile(&graph).unwrap();
         plan.run().unwrap();
         let MediaBuffer::F32(data) = plan.read_buffer("shine", "image", Some("rgba16f")).unwrap()
@@ -464,7 +482,7 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
         return;
     };
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "flat":{"kind":"flat","values":{"color":[0.0331,0.1329,0.3185,1]}},
         "empty":{"kind":"empty"},
         "sum":{"kind":"sum","inputs":{"a":"empty.image","b":"flat.image"}}
     });
@@ -476,12 +494,79 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
 }
 
 #[tokio::test]
+async fn shader_parameters_use_their_names_and_reject_the_wrong_value_on_its_row() {
+    let Some(mut engine) = library(&["shader"]).await else {
+        return;
+    };
+    let source = r#"input gain: f32 = 0.25; input mask: texture, "Where to draw."; input data: array<f32>; input enabled: bool = true;
+output amount: f32, "The gain.";
+fn draw(at: vec2f) -> vec4f { amount = gain; return vec4f(gain, f32(dataCount), 0, 1); }"#;
+    let settings = json!({"source":source, "size":[2,2], "gain":0.5});
+    let single = graph(json!({"code":{"kind":"shader", "values":settings}}));
+    let specs = engine.check(&single).unwrap();
+    let spec = &specs["code"];
+    assert_eq!(
+        spec.inputs.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["image", "gain", "data", "enabled", "size"]
+    );
+    assert_eq!(spec.words(true, "image"), Some("Where to draw."));
+    assert_eq!(spec.words(false, "extras0"), Some("The gain."));
+    let both =
+        format!(r#"input under: texture; input image: texture, "The foreground."; {source}"#);
+    let specs = engine
+        .check(&graph(
+            json!({"code":{"kind":"shader", "values":{"source":both}}}),
+        ))
+        .unwrap();
+    assert_eq!(specs["code"].words(true, "image"), Some("The foreground."));
+    assert!(specs["code"].inputs.contains_key("under"));
+    let settings = serde_json::from_value(settings).unwrap();
+    for (inputs, gap) in [
+        (json!({}), false),
+        (json!({"data":[1,2,3],"gain":0.75}), false),
+        (json!({"gain":null}), true),
+        (json!({"enabled":12}), true),
+        (json!({"data":[1,"bad"]}), true),
+    ] {
+        let inputs = serde_json::from_value(inputs).unwrap();
+        let result = engine.execute("shader", &settings, &inputs).unwrap();
+        assert_eq!(result["image"][0].is_null(), gap, "{inputs:?}");
+    }
+    engine
+        .fixture(
+            "lists",
+            "export default class {
+                static test = 'out data:unknown[]';
+                execute() { return [[1], [{ n: 2 }], [3]].map(data => ({ data })); }
+            }",
+        )
+        .unwrap();
+    let mut plan = engine
+        .compile(&graph(json!({
+            "lists": {"kind":"lists"},
+            "code": {"kind":"shader", "values":settings, "inputs":{"data":"lists.data"}}
+        })))
+        .unwrap();
+    let values = plan.run().unwrap();
+    let images = values["code"]["image"].as_array().unwrap();
+    assert_eq!(
+        images.iter().map(Value::is_null).collect::<Vec<_>>(),
+        [false, true, false]
+    );
+    assert!(
+        plan.warned()
+            .iter()
+            .any(|(_, message)| message.contains("Item 2: data[0] has to be a number"))
+    );
+}
+
+#[tokio::test]
 async fn a_shader_shows_the_bad_line_and_keeps_running_the_last_program_in_a_show() {
     let Some(engine) = library(&["shader"]).await else {
         return;
     };
     let color = "input red: f32 = 1;\nfn draw(at: vec2f) -> vec4f { return vec4f(red, 0, 0, 1); }";
-    let nodes = graph(json!({"shader":{"kind":"shader","settings":{"source":color}}}));
+    let nodes = graph(json!({"shader":{"kind":"shader","values":{"source":color}}}));
     let mut live = engine.live(&nodes).unwrap();
     live.perform(true).unwrap();
     let ids = ["shader".to_owned()];
@@ -570,12 +655,12 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
         return;
     };
     let source = KINDS.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("kinds", source).await.unwrap();
+    engine.fixture("kinds", source).unwrap();
     let nodes = graph(json!({"kinds":{"kind":"kinds"}}));
     let values = engine.compile(&nodes).unwrap().run().unwrap();
     let results = &values["kinds"];
     assert_eq!(
-        results["seen"],
+        results["seen"][0],
         json!([
             3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 0, 0, 4, 2, 1, 8, 14, 0.5
         ])
@@ -591,7 +676,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
         "null",
         "null",
     ];
-    assert_eq!(results["faults"], json!(wanted));
+    assert_eq!(results["faults"][0], json!(wanted));
 }
 
 #[tokio::test]
@@ -600,15 +685,15 @@ async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
         return;
     };
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
-        "dim":{"kind":"scale","settings":{"factor":0.002},"inputs":{"image":"flat.image"}},
-        "lit":{"kind":"scale","settings":{"factor":1000},"inputs":{"image":"dim.image"}},
-        "mask":{"kind":"gray","settings":{"level":51}},
-        "half":{"kind":"scale","settings":{"factor":2},"inputs":{"image":"mask.image"}},
-        "depth":{"kind":"gray","settings":{"format":"r32f","level":4000}},
-        "near":{"kind":"scale","settings":{"factor":0.0001},"inputs":{"image":"depth.image"}},
-        "own":{"kind":"gray","settings":{"format":"rgba16f","level":1}},
-        "low":{"kind":"scale","settings":{"factor":0.2},"inputs":{"image":"own.image"}},
+        "flat":{"kind":"flat","values":{"color":[0.0331,0.1329,0.3185,1]}},
+        "dim":{"kind":"scale","values":{"factor":0.002},"inputs":{"image":"flat.image"}},
+        "lit":{"kind":"scale","values":{"factor":1000},"inputs":{"image":"dim.image"}},
+        "mask":{"kind":"gray","values":{"level":51}},
+        "half":{"kind":"scale","values":{"factor":2},"inputs":{"image":"mask.image"}},
+        "depth":{"kind":"gray","values":{"format":"r32f","level":4000}},
+        "near":{"kind":"scale","values":{"factor":0.0001},"inputs":{"image":"depth.image"}},
+        "own":{"kind":"gray","values":{"format":"rgba16f","level":1}},
+        "low":{"kind":"scale","values":{"factor":0.2},"inputs":{"image":"own.image"}},
         "levels":{"kind":"levels"},
         "same":{"kind":"scale","inputs":{"image":"levels.image"}}
     });
@@ -634,11 +719,11 @@ async fn light_comes_off_the_card_and_goes_back_unchanged() {
         return;
     };
     let source = THERE.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("there", source).await.unwrap();
+    engine.fixture("there", source).unwrap();
     let nodes = graph(json!({"there": {"kind": "there"}}));
     let results = engine.compile(&nodes).unwrap().run().unwrap();
     let light = json!([0.5, 0, 0, 0.5]);
-    let wanted = json!({"light": light, "back": light, "shown": [255, 0, 0, 128]});
+    let wanted = json!({"light": [light], "back": [light], "shown": [[255, 0, 0, 128]]});
     assert_eq!(json!(results["there"]), wanted);
 }
 
@@ -650,13 +735,13 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     let source = LINE
         .replace("ROOT", env!("GEMMA_TEST_ROOT"))
         .replace("BLUR", &node_path("blur"));
-    engine.register("line", source).await.unwrap();
+    engine.fixture("line", source).unwrap();
     let nodes = graph(json!({"line":{"kind":"line"}}));
     let mut live = engine.live(&nodes).unwrap();
     let radii: Vec<f64> = until(|| {
         live.step().unwrap();
         live.refresh(&["line".into()]).unwrap();
-        serde_json::from_value(live.results()["line"]["radii"].clone())
+        serde_json::from_value(live.results()["line"]["radii"][0].clone())
     });
     for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
         assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
@@ -669,14 +754,14 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
         return;
     };
     let source = BLURS.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("blurs", source).await.unwrap();
+    engine.fixture("blurs", source).unwrap();
     let nodes = graph(json!({"blurs":{"kind":"blurs"}}));
     let mut live = engine.live(&nodes).unwrap();
     let [uneven, reaches]: [Vec<f64>; 2] = until(|| {
         live.step().unwrap();
         live.refresh(&["blurs".into()]).unwrap();
         let results = &live.results()["blurs"];
-        serde_json::from_value(json!([results["uneven"], results["reach"]]))
+        serde_json::from_value(json!([results["uneven"][0], results["reach"][0]]))
     });
     assert!(uneven.iter().all(|n| *n < 0.004), "{uneven:?}");
     for (reach, wanted) in reaches.iter().zip([60., 60., 60., 60., 12., 12.]) {
@@ -690,10 +775,10 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
         return;
     };
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[1,0,0,1]}},
-        "whole":{"kind":"resize","settings":{"size":[8,8],"align":[0,1]},"inputs":{"image":"flat.image"}},
-        "fill":{"kind":"resize","settings":{"size":[3,3],"fit":"Fill"},"inputs":{"image":"flat.image"}},
-        "keep":{"kind":"resize","settings":{"size":[6,4],"fit":"Keep","align":[1,-1]},"inputs":{"image":"flat.image"}}
+        "flat":{"kind":"flat","values":{"color":[1,0,0,1]}},
+        "whole":{"kind":"resize","values":{"size":[8,8],"align":[0,1]},"inputs":{"image":"flat.image"}},
+        "fill":{"kind":"resize","values":{"fit":"Fill","size":[3,3]},"inputs":{"image":"flat.image"}},
+        "keep":{"kind":"resize","values":{"fit":"Keep","size":[6,4],"align":[1,-1]},"inputs":{"image":"flat.image"}}
     });
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     plan.run().unwrap();
@@ -713,8 +798,8 @@ async fn a_picture_lies_where_the_points_of_its_mesh_are() {
     };
     let points = json!([[-2, 4], [1, 4], [4, 4], [-2, -2], [1, -2], [4, -2]]);
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[1,0,0,1],"size":[8,8]}},
-        "mesh":{"kind":"mesh-warp","settings":{"grid":[3,2],"points":points},"inputs":{"image":"flat.image"}}
+        "flat":{"kind":"flat","values":{"color":[1,0,0,1],"size":[8,8]}},
+        "mesh":{"kind":"mesh-warp","values":{"grid":[3,2],"points":points},"inputs":{"image":"flat.image"}}
     });
     let g = graph(nodes);
     let mut plan = engine.compile(&g).unwrap();
@@ -730,7 +815,7 @@ async fn a_gradient_is_as_long_as_its_scale_around_its_position() {
         return;
     };
     let sizes = json!({"size": [2, 4], "position": [0, -1], "rotation": -90, "scale": 0.5});
-    let nodes = json!({"fade":{"kind":"gradient","settings":sizes}});
+    let nodes = json!({"fade":{"kind":"gradient","values":sizes}});
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     plan.run().unwrap();
     let MediaBuffer::Bytes(bytes) = plan.read_buffer("fade", "image", None).unwrap() else {
@@ -747,12 +832,12 @@ async fn a_removed_color_leaves_the_color_in_front_of_it() {
     };
     let share = |light: [f64; 3]| json!({"color": [light[0], light[1], light[2], 1]});
     let nodes = json!({
-        "screen":{"kind":"flat","settings":share([0., 0.448, 0.051])},
-        "edge":{"kind":"flat","settings":share([0.5, 0.724, 0.5255])},
-        "front":{"kind":"flat","settings":share([1., 1., 0.])},
-        "a":{"kind":"remove-color","settings":{"tolerance":0,"softness":1},"inputs":{"image":"screen.image"}},
-        "b":{"kind":"remove-color","settings":{"tolerance":0,"softness":1},"inputs":{"image":"edge.image"}},
-        "c":{"kind":"remove-color","settings":{"tolerance":0,"softness":1},"inputs":{"image":"front.image"}}
+        "screen":{"kind":"flat","values":share([0., 0.448, 0.051])},
+        "edge":{"kind":"flat","values":share([0.5, 0.724, 0.5255])},
+        "front":{"kind":"flat","values":share([1., 1., 0.])},
+        "a":{"kind":"remove-color","values":{"tolerance":0,"softness":1},"inputs":{"image":"screen.image"}},
+        "b":{"kind":"remove-color","values":{"tolerance":0,"softness":1},"inputs":{"image":"edge.image"}},
+        "c":{"kind":"remove-color","values":{"tolerance":0,"softness":1},"inputs":{"image":"front.image"}}
     });
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     plan.run().unwrap();
@@ -773,9 +858,9 @@ async fn transformed_pictures_move_like_drawings() {
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[1,0,0,1],"size":[6,4]}},
-        "moved":{"kind":"transform-image","settings":placed([1., 0.], [0., 1.], [2., 1.]),"inputs":{"image":"flat.image"}},
-        "turned":{"kind":"transform-image","settings":placed([0., 1.], [-1., 0.], [1., 0.]),"inputs":{"image":"flat.image"}}
+        "flat":{"kind":"flat","values":{"color":[1,0,0,1],"size":[6,4]}},
+        "moved":{"kind":"transform-image","values":placed([1., 0.], [0., 1.], [2., 1.]),"inputs":{"image":"flat.image"}},
+        "turned":{"kind":"transform-image","values":placed([0., 1.], [-1., 0.], [1., 0.]),"inputs":{"image":"flat.image"}}
     });
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     plan.run().unwrap();
@@ -788,12 +873,12 @@ async fn transformed_pictures_move_like_drawings() {
 async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
     let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
-    engine.register("answers", ANSWERS).await.unwrap();
+    engine.fixture("answers", ANSWERS).unwrap();
     let nodes = graph(json!({"answers":{"kind":"answers"}}));
     let mut live = engine.live(&nodes).unwrap();
     live.refresh(&["answers".into()]).unwrap();
     assert_eq!(
-        live.results()["answers"]["text"],
+        live.results()["answers"]["text"][0],
         "true,false,torn,crowded,late"
     );
 }
@@ -852,9 +937,9 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     };
     let nodes = json!({
         "trail":{"kind":"trail"},
-        "delay":{"kind":"delay","settings":{"delay":0.5},"inputs":{"value":"trail.image"}},
+        "delay":{"kind":"delay","values":{"delay":0.5},"inputs":{"value":"trail.image"}},
         "swell":{"kind":"swell"},
-        "late":{"kind":"delay","settings":{"delay":0.5},"inputs":{"value":"swell.mesh"}}
+        "late":{"kind":"delay","values":{"delay":0.5},"inputs":{"value":"swell.mesh"}}
     });
     let g = graph(nodes);
     let mut live = engine.live(&g).unwrap();
@@ -871,9 +956,9 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
         let points = live.read_buffer(node, port, Some("position")).unwrap();
         assert_eq!(points, MediaBuffer::F32(vec![grown; 9]), "{node}");
     }
-    let dots = json!(live.results()["swell"]["dots"]);
+    let dots = json!(live.results()["swell"]["dots"][0]);
     assert_eq!(dots[2]["position"].to_string(), "[100,100,100]");
-    let taken = live.results()["trail"]["taken"].as_u64().unwrap();
+    let taken = live.results()["trail"]["taken"][0].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
 }
 
@@ -897,12 +982,12 @@ impl Narrow {
             write(file, whole(text)).unwrap();
         }
         let mut engine = Engine::new().unwrap();
-        engine.register("photo", PHOTO).await.unwrap();
-        engine.register("turns", whole(TURNS)).await.unwrap();
-        engine.register("again", whole(AGAIN)).await.unwrap();
+        engine.fixture("photo", PHOTO).unwrap();
+        engine.fixture("turns", whole(TURNS)).unwrap();
+        engine.fixture("again", whole(AGAIN)).unwrap();
         let mut nodes = json!({"photo": {"kind": "photo"}});
         for (id, from, times) in turns {
-            nodes[id] = json!({"kind": "turns", "settings": {"times": times}, "inputs": {"image": format!("{from}.image")}});
+            nodes[id] = json!({"kind": "turns", "values": {"times": times}, "inputs": {"image": format!("{from}.image")}});
         }
         Self {
             live: engine.live(&graph(nodes)).unwrap(),
@@ -951,7 +1036,7 @@ async fn a_picture_without_room_says_so_at_one_node_and_comes_once_there_is_room
     let nodes = json!({"again":{"kind":"again"}});
     card.live.update(&graph(nodes)).unwrap();
     card.live.refresh(&["again".into()]).unwrap();
-    assert_eq!(card.live.results()["again"]["text"], "crowded,255");
+    assert_eq!(card.live.results()["again"]["text"][0], "crowded,255");
 }
 
 #[tokio::test]
@@ -975,16 +1060,16 @@ async fn a_picture_of_an_open_kind_is_made_once_and_only_for_a_look() {
         return;
     };
     let open = OPEN.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("open", open).await.unwrap();
-    engine.register("tally", TALLY).await.unwrap();
+    engine.fixture("open", open).unwrap();
+    engine.fixture("tally", TALLY).unwrap();
     let kinds = ["rgba8", "r8", "rgba16f", "r32f", "rg32f"];
     let tally = json!({"tally": {"kind": "tally"}});
     let mut nodes = tally.clone();
     for kind in kinds {
-        nodes[kind] = json!({"kind": "open", "settings": {"kind": kind}});
+        nodes[kind] = json!({"kind": "open", "values": {"kind": kind}});
     }
     let mut plan = engine.compile(&graph(nodes)).unwrap();
-    assert_eq!(plan.run().unwrap()["tally"]["made"], "");
+    assert_eq!(plan.run().unwrap()["tally"]["made"][0], "");
     for _ in 0..2 {
         for kind in kinds {
             let image = plan.read_buffer(kind, "image", None).unwrap();
@@ -993,7 +1078,7 @@ async fn a_picture_of_an_open_kind_is_made_once_and_only_for_a_look() {
     }
     drop(plan);
     let after = engine.compile(&graph(tally)).unwrap().run();
-    assert_eq!(after.unwrap()["tally"]["made"], kinds.join(","));
+    assert_eq!(after.unwrap()["tally"]["made"][0], kinds.join(","));
 }
 
 #[tokio::test]
@@ -1002,7 +1087,7 @@ async fn a_picture_made_of_one_that_asks_for_the_time_moves() {
         return;
     };
     let source = MOVING.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("moving", source).await.unwrap();
+    engine.fixture("moving", source).unwrap();
     let nodes = graph(json!({"moving":{"kind":"moving"}}));
     let mut plan = engine.compile(&nodes).unwrap();
     for at in [0, 50, 100, 200] {
@@ -1018,15 +1103,15 @@ async fn the_waiting_count_falls_by_one_live_and_is_zero_in_exports() {
         return;
     };
     let heap = HEAP.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("heap", heap).await.unwrap();
+    engine.fixture("heap", heap).unwrap();
     let nodes = graph(json!({"heap":{"kind":"heap"}}));
     let export = engine.compile(&nodes).unwrap().run().unwrap();
-    assert_eq!(export["heap"]["waiting"], 0);
+    assert_eq!(export["heap"]["waiting"][0], 0);
     let mut live = engine.live(&nodes).unwrap();
     for expected in [2, 1, 0] {
         until(|| {
             live.refresh(&["heap".into()]).unwrap();
-            let waiting = &live.results()["heap"]["waiting"];
+            let waiting = &live.results()["heap"]["waiting"][0];
             if *waiting == expected + 1 {
                 return false;
             }
@@ -1042,11 +1127,11 @@ async fn a_large_picture_is_on_the_card_once_and_comes_back_when_it_is_needed_ag
         return;
     };
     let large = LARGE.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("large", large).await.unwrap();
+    engine.fixture("large", large).unwrap();
     let nodes = graph(json!({"large":{"kind":"large"}}));
     let made = engine.compile(&nodes).unwrap().run().unwrap();
-    assert_eq!(made["large"]["seen"], json!([1, 1, 1, 1, 1, 1, 1]));
-    assert!(made["large"]["taken"].as_f64().unwrap() < 40.);
+    assert_eq!(made["large"]["seen"][0], json!([1, 1, 1, 1, 1, 1, 1]));
+    assert!(made["large"]["taken"][0].as_f64().unwrap() < 40.);
 }
 
 #[tokio::test]
@@ -1055,11 +1140,11 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
         return;
     };
     let source = VIEW.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("twin", source).await.unwrap();
+    engine.fixture("twin", source).unwrap();
     let painted = |kind: &str, color: Value, swaps: bool| {
         let nodes = json!({
-            "flat":{"kind":"flat","settings":{"color":color}},
-            "view":{"kind":kind,"settings":{"swaps":swaps},"inputs":{"image":"flat.image"}}
+            "flat":{"kind":"flat","values":{"color":color}},
+            "view":{"kind":kind,"values":{"swaps":swaps},"inputs":{"image":"flat.image"}}
         });
         graph(nodes)
     };
@@ -1104,12 +1189,12 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
     };
     let drift = "
         import { pass } from 'ROOT/libraries/graphics/index.ts';
-        export default {
-            outputs: { image: texture() },
-            execute: () => pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() }),
+        export default class {
+            static test = 'out image:texture';
+            execute() { return [pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() })]; }
         };";
     let drift = drift.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("drift", drift).await.unwrap();
+    engine.fixture("drift", drift).unwrap();
     let nodes = graph(json!({"drift":{"kind":"drift"}}));
     let mut live = engine.live(&nodes).unwrap();
     let cover = until(|| {
@@ -1123,12 +1208,12 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
 }
 
 #[tokio::test]
-async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
+async fn an_async_node_reads_a_picture_and_geometry_from_the_card() {
     let Some(engine) = library(&[]).await else {
         return;
     };
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "flat":{"kind":"flat","values":{"color":[0.0331,0.1329,0.3185,1]}},
         "good":{"kind":"reader","inputs":{"image":"flat.image"}},
         "torn":{"kind":"torn"},
         "bad":{"kind":"reader","inputs":{"image":"torn.image"}},
@@ -1139,8 +1224,11 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     live.step().unwrap();
     live.refresh_at(&["good", "bad", "points"].map(String::from), Duration::ZERO)
         .unwrap();
-    assert_eq!(live.results()["good"]["text"], "51,102,153,255");
-    assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1,1,1,1");
+    assert_eq!(live.results()["good"]["text"][0], "51,102,153,255");
+    assert_eq!(
+        live.results()["points"]["text"][0],
+        "1,1,1,1,1,1,1,1,1,1,1,1"
+    );
     let errors = live.errors();
     assert!(
         !errors.contains_key("good") && errors["bad"].contains("torn"),
@@ -1169,7 +1257,10 @@ impl Window {
     }
 
     fn read(&self, number: i32) -> Option<[[[u8; 4]; 4]; 4]> {
-        until(|| self.newest() / 4 == number);
+        until(|| {
+            let seen = self.newest() / 4;
+            (seen == number).then_some(()).ok_or((seen, number))
+        });
         let place = self.newest() as u64 % 4;
         (place < 3).then(|| {
             [0, 1, 2, 3].map(|row| {
@@ -1192,7 +1283,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
         .await
         .unwrap();
     let from = |kind: &str, config: Value| {
-        let picture = json!({"kind": kind, "settings": config});
+        let picture = json!({"kind": kind, "values": config});
         graph(
             json!({"picture": picture, "screen": {"kind": "screen", "inputs": {"image": "picture.image"}}}),
         )
@@ -1203,6 +1294,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     let mut live = engine.live(&showing(json!([1, 0, 0, 1]))).unwrap();
     let size = json!({"screen": {"width": 4, "height": 4, "name": "Left"}});
     let window = Window::open(&live.windows(&size).unwrap()["screen"]);
+    live.step().unwrap();
     let read = |number| window.read(number);
     assert_eq!(read(1), framed([255, 0, 0, 255]));
     if cfg!(target_os = "linux") {
@@ -1248,8 +1340,8 @@ async fn curves_bend_each_color_first_and_then_all_of_them() {
         "blue": [[1, 1], [0, 1]], "alpha": [[0, 0], [1, 0.8]],
     });
     let nodes = json!({
-        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
-        "curves":{"kind":"curves","settings":lines,"inputs":{"image":"flat.image"}}
+        "flat":{"kind":"flat","values":{"color":[0.0331,0.1329,0.3185,1]}},
+        "curves":{"kind":"curves","values":lines,"inputs":{"image":"flat.image"}}
     });
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     plan.run().unwrap();
@@ -1268,12 +1360,12 @@ async fn thicken_moves_a_round_edge_by_its_amount() {
     let disc = "
     const side = 200, cover = i => Math.min(1, Math.max(0, 30.5 - Math.hypot(i % side - 99.5, (i / side | 0) - 99.5)));
     const image = { width: side, height: side, data: Uint8Array.from({ length: 4 * side * side }, (_, i) => 255 * cover(i >> 2)) };
-    export default { outputs: { image: texture() }, execute: () => ({ image }) };";
-    engine.register("disc", disc).await.unwrap();
+    export default class { static test = 'out image:texture'; execute() { return [{ image }]; } };";
+    engine.fixture("disc", disc).unwrap();
     for amount in [3.5, 20., 60., -10.] {
         let nodes = json!({
             "disc":{"kind":"disc"},
-            "thicken":{"kind":"thicken","settings":{"amount":amount},"inputs":{"image":"disc.image"}}
+            "thicken":{"kind":"thicken","values":{"amount":amount},"inputs":{"image":"disc.image"}}
         });
         let mut plan = engine.compile(&graph(nodes)).unwrap();
         plan.run().unwrap();

@@ -48,6 +48,7 @@ pub struct Anchor {
     pub input: Option<String>,
     pub output: Option<String>,
     pub at: Option<f32>,
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -381,10 +382,10 @@ impl CardLayout {
         self.ports.width = size.width.into();
         self.cut_to(size);
         self.riders = (riders.into_iter())
-            .map(|(rider, ..)| {
+            .filter_map(|(rider, ..)| {
                 let Rider { input, index, .. } = rider;
-                let top = f32::from(self.ports.offset(input, index).y - rider.axis);
-                (rider.path, Ride { input, index, top })
+                let top = f32::from(self.ports.seat(input, index)?.at.y - rider.axis);
+                Some((rider.path, Ride { input, index, top }))
             })
             .collect();
         let mut places = vec![];

@@ -5,7 +5,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 213.7674418604651,
         "saturation": 0.7624113475177304,
         "brightness": 0.282
@@ -31,12 +30,12 @@
     "cel": {
       "kind": "cel",
       "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint": {
       "kind": "paint",
       "inputs": { "path": "knot.path" },
-      "settings": {
+      "values": {
         "thickness": 26,
         "stroke": [0.11, 0.294, 0.49, 1],
         "cap": "Round",
@@ -45,7 +44,7 @@
     },
     "knot": {
       "kind": "path",
-      "settings": {
+      "values": {
         "points": [
           [0, 0],
           [250, 210],
@@ -62,7 +61,7 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "trim-path.path" },
-      "settings": { "thickness": 54, "stroke": [1, 0.773, 0.18, 1], "cap": "Round", "join": "Round" }
+      "values": { "thickness": 54, "stroke": [1, 0.773, 0.18, 1], "cap": "Round", "join": "Round" }
     },
     "trim-path": {
       "kind": "trim-path",
@@ -71,20 +70,20 @@
     "end": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math.result", "b": "length.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-2.result", "b": "b.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
-    "length": { "kind": "@gemma/basics#number", "settings": { "value": 0.38 } }
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
+    "length": { "kind": "@gemma/basics#number", "values": { "value": 0.38 } }
   }
 }

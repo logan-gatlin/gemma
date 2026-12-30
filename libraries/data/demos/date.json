@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image", "under": "calendar.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,23 +13,22 @@
     "calendar": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "day": "date.day", "month": "date.month" },
-      "settings": {
+      "values": {
         "source": "name Calendar;\ninput day: f32;\ninput month: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = blue;\n  c = over(c, deep, box(p, vec2f(262, 82), vec2f(782, 652), 44));\n  c = over(c, white, box(p, vec2f(240, 60), vec2f(760, 630), 44));\n  c = over(c, coral, max(box(p, vec2f(240, 60), vec2f(760, 630), 44), p.y - 200));\n  for (var i = 0; i < 2; i++) { c = over(c, navy, pill(p, vec2f(370 + 260 * f32(i), 30), vec2f(370 + 260 * f32(i), 96), 15)); }\n  for (var i = 0; i < 12; i++) {\n    let spot = vec2f(296 + 37.1 * f32(i), 152);\n    c = over(c, select(mix(coral, navy, 0.25), white, i == i32(month) - 1), ball(p, spot, select(9.0, 16, i == i32(month) - 1)));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "date": { "kind": "date", "inputs": { "date": "date-2.text" } },
-    "date-2": { "kind": "@gemma/basics#text", "settings": { "text": "2026-06-21 10:10" } },
+    "date-2": { "kind": "@gemma/basics#text", "values": { "text": "2026-06-21 10:10" } },
     "cel": {
       "kind": "@gemma/graphics#cel",
       "inputs": { "drawing0": "text-layout.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "text.text" },
-      "settings": {
+      "values": {
         "size": 360,
         "weight": "Bold",
         "align": "Center",
@@ -40,7 +39,7 @@
     "text": {
       "kind": "@gemma/basics#text",
       "inputs": { "n": "date.day" },
-      "settings": { "text": "{n}" }
+      "values": { "text": "{n}" }
     }
   }
 }

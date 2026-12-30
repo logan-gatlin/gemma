@@ -1,5 +1,5 @@
-import { gp, number, type Box, type Drawing as Draw, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
+import { gp, type Box, type Drawing as Draw, type Handler, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
+import { controlDrag, clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
 import { data, lightness, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
@@ -23,7 +23,6 @@ function reaches(size: Size, box: Vector4 | null) {
   return { near, whole };
 }
 const smallest = 1e-6, biggest = 5e9;
-export const squareSize = number({ min: smallest });
 export function scaleFor(chosen: number, least = smallest, most = biggest) {
   const low = roundUp(clamp(least, smallest, biggest)), high = clamp(most, low, biggest);
   const step = roundUp(clamp(chosen, low, biggest)), fresh = step <= high ? step : low;
@@ -36,10 +35,10 @@ export function fitBoard(size: Size, box: Vector4 | null, chosen: number | null)
 }
 
 export const kept = (n: number, limit: number, from = 0) => ({ min: Math.min(n, -limit - from), max: Math.max(n, limit - from) });
-export function slide(position: Vector2, size: Ruled): Sets {
+export function slide(position: Vector2, size: Ruled): Handler {
   const most = limits(size, size.square);
   const shift = (way: number, axis: 0 | 1) => moved(position[axis], way, size.square / pitch, kept(position[axis], most[axis]));
-  return { position: ({ dx, dy }) => [shift(dx, 0), shift(-dy, 1)] };
+  return ({ dx, dy }) => ({ position: [shift(dx, 0), shift(-dy, 1)] });
 }
 
 interface Surface { readonly draw: Draw }
@@ -128,14 +127,16 @@ export function outline({ draw }: Surface, path: Path | null, { matrix }: Pick<V
 }
 
 interface Handle extends Pick<Look, "onDrag" | "onPress" | "onRightPress" | "cursor" | "id" | "opacity"> {
-  readonly cross?: boolean; readonly dot?: Look["color"]; readonly r?: number; readonly hitRadius?: number;
+  readonly port?: string | readonly string[]; readonly cross?: boolean; readonly dot?: Look["color"]; readonly r?: number; readonly hitRadius?: number;
 }
 export function gripLook(hitRadius: number, look: Look, hitCenter?: Vector2) {
   return { fill: "handle", cursor: "grab", ...look, hitRadius, hitCenter } as const;
 }
-export function handle(p: Pen, [x, y]: Vector2, { r = 6.5, hitRadius = 11, cross, dot = "bright", ...hand }: Handle) {
+export function handle(p: Pen, [x, y]: Vector2, { r = 6.5, hitRadius = 11, port, cross, dot = "bright", ...hand }: Handle) {
+  const keys = typeof port === "string" ? [port] : port ?? Object.keys(hand.onDrag || {});
+  if (port && typeof hand.onDrag === "function") hand.onDrag = controlDrag(keys, hand.onDrag);
   p.circle(x, y, r, gripLook(hitRadius, hand));
-  const opacity = (hand.opacity ?? 1) * loose(...Object.keys(hand.onDrag || {}));
+  const opacity = (hand.opacity ?? 1) * loose(...keys);
   if (cross) p.path(`M${x - r / 2} ${y}h${r}M${x} ${y - r / 2}v${r}`, { stroke: dot, width: 1.5, opacity });
   else p.circle(x, y, r * 0.33, { fill: dot, opacity });
 }
@@ -172,10 +173,11 @@ function ruler({ draw }: Surface, width: number, height: number, square: number)
 }
 
 interface Plot extends Size {
+  readonly zoomTo?: (square: number) => void;
   readonly square?: number; readonly least?: number; readonly most?: number;
   readonly sheet?: (p: Surface, size: Size) => void; readonly picture?: Box | null; readonly lines?: (p: Surface) => void;
 }
-function zoom(p: Pen, x: number, closer: boolean, onPress: Sets | false) {
+function zoom(p: Pen, x: number, closer: boolean, onPress: Handler | false) {
   p.rect(x, 2, 26, 21, { fill: "key", onPress }, () => {
     const u = x + 11.5, v = 10.3;
     p.path(`M${u + 4} ${v + 4}l4 3.6`, { stroke: "bright", width: 2.4 });
@@ -183,7 +185,7 @@ function zoom(p: Pen, x: number, closer: boolean, onPress: Sets | false) {
     p.path(`M${u - 2.6} ${v}h5.2` + (closer ? `M${u} ${v - 2.6}v5.2` : ""), { stroke: "bright", width: 1.4 });
   });
 }
-export function plot({ width, height, square, least = smallest, most = biggest, sheet = paper, picture, lines }: Plot, paint?: (p: Pen) => void) {
+export function plot({ width, height, square, zoomTo, least = smallest, most = biggest, sheet = paper, picture, lines }: Plot, paint?: (p: Pen) => void) {
   const size = { width, height }, tall = height + (square === undefined ? 0 : scaleHeight);
   const layer = (paint: (p: Surface) => void) => gp.canvas(paint, size).absolute().top(0).left(0).size(width, height);
   const back = layer(p => {
@@ -200,10 +202,15 @@ export function plot({ width, height, square, least = smallest, most = biggest, 
     draw.rect(width - 6, 1, 5, length, { fill: gp.linear("#060b0d00", "#060b0dc0", 90) });
     if (square !== undefined) ruler(p, width, height, square);
   }, { width, height: tall }).absolute().inset(0));
-  if (square !== undefined) front.child(canvas(width, scaleHeight, p => {
-    const out = roundUp(square * 1.5), into = roundUp(square / 2.5);
-    zoom(p, 5, false, out <= most && { square: out });
-    zoom(p, width - 31, true, into >= least && { square: into });
+  if (square !== undefined && zoomTo) front.child(canvas(width, scaleHeight, p => {
+    let current = square;
+    const change = (by: number) => {
+      const next = () => roundUp(current * by);
+      const fits = () => next() >= least && next() <= most;
+      return fits() && (() => { if (fits()) zoomTo(current = next()); });
+    };
+    zoom(p, 5, false, change(1.5));
+    zoom(p, width - 31, true, change(1 / 2.5));
   }).absolute().left(0).top(height));
   return framed(width, tall, back, picture, front).size(width, tall);
 }

@@ -1,20 +1,24 @@
+import type { NodeSignature } from "../../../../src/signatures.ts";
 import type { Shape } from "../../../../libraries/core/index.ts";
 import type { Cards, Config, Order, Results } from "../../../../src/types.ts";
 import type { Progress } from "../../../../src/simulation.ts";
 import type { Picture, Size } from "../monitor.js";
-import type { Canvas, CardInfo, Display, Group, Layout, Lead, Places, Route, Sign, Wire } from "./view.js";
+import type { Canvas, CardInfo, Display, Group, Layout, Lead, Places, Plugs, Route, Sign, Wire } from "./view.js";
 import type { Trace } from "./trace.js";
 
 export type Gesture = Parameters<Cards["uiAction"]>[2];
 export type Windows = NonNullable<NonNullable<Parameters<Cards["uiAction"]>[3]>["windows"]>;
 export type Went = Pick<Progress, "time" | "steps" | "tick" | "next" | "reached" | "running"> & { pending: boolean };
 export type Files = Record<string, string>;
-export interface Node {
-  id: string; kind: string; title?: string; config: Record<string, unknown>; given: Record<string, unknown>; path?: string[];
+export interface Node extends Plugs {
+  id: string; kind: string; title?: string; args: Record<string, unknown>; config: Record<string, unknown>; given: Record<string, unknown>; path?: string[];
 }
 export interface Graph { source?: string; nodes: Omit<Node, "given">[]; cables: Wire[] }
 export interface Project extends Graph { positions: Places; groups: Group[] }
+export type Signatures = Record<string, NodeSignature>;
 export interface Example {
+  signatures?: Signatures;
+  lines?: Record<string, number[]>;
   source?: string; nodes: (Pick<Node, "id" | "kind"> & Partial<Node>)[]; cables?: Wire[]; files?: Files; groups?: Group[];
 }
 export type Socket = Shape | { type: "one" };
@@ -46,7 +50,7 @@ type Fitting = { disk: number; ramp: string[] } | { sleeve: number[][]; ramp: st
 interface Shared {
   graph(stage: number, graph: Graph): Ports;
   advance(stage: number, time: number, limit: number): Went;
-  act(stage: number, id: string, name: string, event: Gesture): Results;
+  act(stage: number, id: string, name: string, event: Gesture): { values: Results; free: string[] };
   values(stage: number, ids: string[]): { values: Results; errors: Files };
   reset(stage: number): null;
   fit(pair: { wanted: Socket; given: Socket; taker: string; port: string }): { fits: boolean; how: string; sure: boolean; why?: string };
@@ -57,14 +61,14 @@ interface Shared {
   terminals(spec: Spec, name: string, window: number[]): Layout;
 }
 export interface Commands extends Shared, Drawing {
-  open(prelude: string, kinds: [string, string][]): { stage: number; wrong: Files };
+  open(prelude: string, kinds: [string, string, NodeSignature | null][]): { stage: number; wrong: Files };
   live: Shared["advance"]; step: Shared["advance"];
   close(stage: number): null;
   windows(stage: number, given: Windows): null;
   frame(stage: number, ids: string[], whole: boolean, held?: string[]): Omit<Frame, "prints"> & { prints: Record<string, boolean> };
 }
 export interface Calls extends Shared {
-  open(kinds: string[], files: Files, graph: Graph): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;
+  open(kinds: string[], files: Files, graph: Graph, signatures?: Signatures): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;
   play(stage: number, time: number, ids: string[], titles: Files, options?: { limit?: number; mode?: Mode; whole?: boolean; patience?: number; held?: string[] }): Promise<Played>;
   turn(stage: number, control: string, value: unknown): void;
   windows(stage: number, told: Windows, sizes: Record<string, Size>): void;

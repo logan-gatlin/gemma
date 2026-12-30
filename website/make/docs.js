@@ -8,8 +8,8 @@ import { namesOf } from "../site/docs/rank.js";
 import { example, staged } from "./examples.js";
 import { source, text } from "./kinds.js";
 
-const raw = text => ({ raw: text }), PLAIN = new Set(["color", "id", "look", "name", "pass", "path", "picture", "play", "sound", "view"]);
-const listing = ({ type, rows }) => type === "table" && rows.some(({ signs }) => signs);
+const raw = text => ({ raw: text }), PLAIN = new Set(["any", "boolean", "color", "id", "look", "name", "number", "pass", "path", "picture", "play", "sound", "string", "view"]);
+const listing = ({ type, rows, record }) => type === "table" && !record && rows.some(({ signs }) => signs);
 const COPY = el("button", { class: "copy", type: "button", title: "Copy", "aria-label": "Copy" });
 const SMALL = ["glass", "metal"], WIDE = 178, flat = ({ tag }) => tag === "dl" || tag === "table";
 
@@ -73,12 +73,12 @@ class Topic {
   table({ head, rows }) {
     const long = way => Math.max(9, Math.min(44, Math.max(...[head, ...rows].map(row => words(row[way] ?? []).length))));
     return el("table", head.length > 2 ? { style: `--rest:${head.slice(1).map((_, i) => `minmax(0,${long(i + 1)}fr)`).join(" ")}` } : null, head.some(cell => words(cell)) && el("thead", null, el("tr", null, head.map(cell => el("th", null, this.inline(cell))))),
-      el("tbody", null, rows.map(row => el("tr", null, row.map(cell => el("td", null, this.inline(cell)))))));
+      el("tbody", null, rows.map(row => el("tr", { id: row.id && this.to(row.id).slice(1) }, row.map(cell => el("td", null, this.inline(cell)))))));
   }
 
   async fence(block) {
     if (block.wrong) return this.wrong(block.line, block.wrong);
-    const known = { js: this.code, wgsl: this.code, json: this.code, text: this.code, plan: this.plan }[block.kind];
+    const known = { js: this.code, ts: this.code, wgsl: this.code, json: this.code, text: this.code, plan: this.plan }[block.kind];
     if (!known) return this.wrong(block.line, `there is no block called “${block.kind}”.`);
     const code = known.call(this, block);
     if (!block.drawn) return code;
@@ -111,7 +111,7 @@ class Topic {
       const { pictures, size: [width, height], title, html } = await example(block, state);
       for (const [name, bytes] of Object.entries(pictures)) this.docs.files.set("docs/prints/" + name, { text: Buffer.from(bytes, "base64") });
       const path = block.drawn ? "drawn" : block.path, fit = ["glass", "metal", "draw"].includes(path) ? 1 : Math.min(0.9, (block.drawn ? 232 : WIDE) / width);
-      const label = [title, state.output, state.at !== undefined && `at ${state.at} s`, ...Object.entries({ ...state.settings, ...state.inputs }).map(([key, value]) => `${key} ${JSON.stringify(value)}`)].filter(Boolean).join(", ");
+      const label = [title, state.output, state.at !== undefined && `at ${state.at} s`, ...[state.args, state.values, state.inputs].flatMap(values => Object.entries(values ?? {}).map(([key, value]) => `${key} ${JSON.stringify(value)}`))].filter(Boolean).join(", ");
       return el("div", { class: "shown", "data-on": path, style: `--w:${width}px;--h:${height}px;--fit:${Math.round(fit * 1000) / 1000}`, role: "img", "aria-label": block.drawn ? label : block.body.join(" ") }, el("div", { inert: true }, raw(html)));
     } catch (error) { return this.wrong(block.line, error.message); }
   }
@@ -149,10 +149,33 @@ class Topic {
     return made;
   }
   get plates() { const { ahead } = this.parts[0], end = ahead.findIndex(({ type }) => type !== "fence"); return end < 0 ? ahead : ahead.slice(0, end); }
+  properties({ ahead, rows }) {
+    const [meta] = rows, [fields, members, ...notes] = meta?.more ?? [];
+    if (ahead.length || rows.length !== 1 || meta.name !== "meta" || !meta.told || notes.some(block => block.type !== "text") ||
+        fields?.record !== "meta" || fields.head.length !== 2 || fields.rows.some(row => !row.id) ||
+        members?.type !== "table" || members.head.length !== 2 || words(members.head[0]) !== "Member") return;
+    const types = { name: "string", description: "string", tags: "string[]", icon: "string", accent: "string" };
+    const field = (key, name, type) => el("dt", null, el("a", { href: this.to(key) }, name), type && el("span", null, ": ", type));
+    const nested = fields.rows.map(row => {
+      const name = words(row[0]);
+      return el("div", { id: this.to(row.id).slice(1) }, field(row.id, name, types[name]), el("dd", null, this.inline(row[1])));
+    });
+    const body = members.rows.map(([member, role]) =>
+      el("tr", null, el("th", { scope: "row" }, this.inline(member)), el("td", null, this.inline(role))));
+    return el("div", { class: "part node-shape" },
+      el("dl", { id: this.to(meta.id).slice(1) }, field(meta.id, "static meta", "object"), el("dd", null, this.inline(meta.told.children)),
+        el("dd", { class: "nested" }, el("dl", null, nested))),
+      el("table", null, el("thead", null, el("tr", null, members.head.map(cell => el("th", { scope: "col" }, this.inline(cell))))), el("tbody", null, body)),
+      notes.length > 0 && el("div", { class: "prose" }, notes.map(note => el("p", null, this.inline(note.children)))));
+  }
   async told() {
     const made = [];
     let opening;
     for (const [i, { title, id, ahead, rows }] of this.parts.entries()) {
+      if (this.slug === "properties" && !i) {
+        const shape = this.properties(this.parts[i]);
+        if (shape) { made.push(shape); continue; }
+      }
       const own = await this.laid(i ? ahead : ahead.slice(this.plates.length), "prose");
       if (!i && own[0]?.attrs.class === "prose") opening = own.shift();
       for (const row of rows) own.push(...await this.entry(row));
@@ -165,17 +188,18 @@ class Topic {
 export async function docs(files, { made = () => {} } = {}) {
   const from = source();
   if (!existsSync(join(from, "index.md"))) return [];
-  const all = { files, pages: new Map(), names: {} };
+  const all = { files, pages: new Map(), names: Object.create(null) };
   for (const [slug, page] of pages(from)) all.pages.set(slug, new Topic(all, page));
   all.front = all.pages.get("index");
   all.groups = contents(all.front);
   all.project = new Set(all.groups.find(({ id }) => id === "project")?.pages.map(({ slug }) => slug));
   const listed = all.groups.flatMap(({ pages }) => pages).map(({ slug }) => all.pages.get(slug)).filter(Boolean), rowsOf = page => page.parts.flatMap(({ rows }) => rows).filter(({ name, to }) => name && !to);
   const rowed = (page, { name, said, id, told }) => all.names[name] ??= { slug: page.slug, to: page.to(id), sign: said, said: told ? words(told.children) : "", on: page.title };
-  for (const { rows } of all.pages.get("fields")?.fences ?? []) for (const { code, told } of rows ?? []) for (const [name] of code.matchAll(/\w+/g)) {
-    const page = told && all.pages.get(aim(told[0].to)?.page ?? "fields"), row = page && rowsOf(page).find(row => row.name === name);
+  const properties = all.pages.get("properties");
+  for (const { rows } of properties?.fences ?? []) for (const { code, told } of rows ?? []) for (const [name] of code.matchAll(/\w+/g)) {
+    const page = told && all.pages.get(aim(told[0].to)?.page ?? properties.slug), row = page && rowsOf(page).find(row => row.name === name);
     if (row) rowed(page, row);
-    else if (page && page.slug !== "fields") all.names[name] ??= { slug: page.slug, to: page.to(), sign: name, said: page.lead ? words(page.lead.children) : "", on: page.title };
+    else if (page && page !== properties) all.names[name] ??= { slug: page.slug, to: page.to(), sign: name, said: page.lead ? words(page.lead.children) : "", on: page.title };
   }
   for (const page of listed) for (const row of rowsOf(page)) rowed(page, row);
   for (const page of listed) for (const { type, rows } of page.all) if (type === "table") for (const { id, signs, said } of rows) for (const sign of signs ?? []) all.names[keyOf(sign)] ??= { slug: page.slug, to: page.to(id), sign, said, on: page.title };
@@ -195,7 +219,9 @@ export async function docs(files, { made = () => {} } = {}) {
 
 function searched(page) {
   const told = block => block.type === "text" ? words(block.children) : block.type === "list" ? block.items.flat().map(told).join(" ") : block.type === "quote" ? block.children.map(told).join(" ") : block.type === "table" ? block.rows.filter(({ signs }) => !signs).map(row => row.map(words).join(" ")).join(" ") : "";
-  const found = [{ page: page.title, to: page.to(), title: page.title, said: page.lead ? words(page.lead.children) : "", rest: page.parts[0].ahead.map(told).join(" ").trim() || undefined, kind: "page" }];
+  const chapter = page.docs.groups.find(({ pages }) => pages[0].slug === page.slug);
+  const label = chapter ? `${chapter.title} ${page.title.toLowerCase()}` : page.title;
+  const found = [{ page: label, to: page.to(), title: label, said: page.lead ? words(page.lead.children) : "", rest: page.parts[0].ahead.map(told).join(" ").trim() || undefined, kind: "page" }];
   for (const { title, id, ahead, rows } of page.parts) {
     for (const { type, children } of ahead) if (type === "text") for (const part of children) if (part.id) found.push({ page: page.title, to: page.to(part.id), title: words(part.children), said: words(children), kind: "part" });
     if (title) found.push({ page: page.title, to: page.to(id), title, said: ahead.map(told).join(" ").trim(), kind: "part" });

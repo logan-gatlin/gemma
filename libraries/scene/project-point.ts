@@ -1,13 +1,13 @@
-import { all, boolean, glance, gp, input, number, output, texture, vector, type Picture, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
-import { memo, node, raw } from "@gemma/core/internal.ts";
-import { pixelsAs, type Column } from "@gemma/graphics/pass.ts";
+import { all, glance, gp, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { memo, plugged } from "@gemma/core/internal.ts";
+import { pixelsAs } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
-import { place, positionOf } from "@gemma/motion/elements.ts";
+import { positionOf, type Location } from "@gemma/motion/elements.ts";
 import { canvas, field, plate, readout, type Pen } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { finder, width, height } from "./finder.ts";
 import { mount, type Mounted } from "./panels.ts";
-import { cameraShape, centerOf, covered, mapFits, project, projector, scaleAt, viewOf, type View } from "./view.ts";
+import { centerOf, covered, mapFits, project, projector, scaleAt, viewOf, type Camera, type View } from "./view.ts";
 
 interface Seen { readonly position: Vector2; readonly depth: number; readonly state: keyof typeof states }
 const states = {
@@ -19,16 +19,13 @@ const isClear = (camera: View, depthMap: Picture | null | undefined, margin: num
 const mapOf = memo((depthMap: Picture) => columnOf(depthMap, "r32f"));
 
 const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
-function survey(camera: View, depthMap: Picture | null | undefined, margin: number | null) {
-  const clear = isClear(camera, depthMap, margin), [width, height] = camera.frame, see = projector(camera);
-  const position: [number, number] = [0, 0], result = { position, depth: 0, visible: null as boolean | null };
-  return (point: Vector3) => {
+function survey(camera: View) {
+  const [width, height] = camera.frame, see = projector(camera);
+  return (point: Vector3, depthMap: Picture | null | undefined, margin: number | null) => {
     const seen = see(point);
-    position[0] = tidy(seen.position[0] - width / 2);
-    position[1] = tidy(height / 2 - seen.position[1]);
-    result.depth = seen.depth;
-    result.visible = clear ? seen.state === "visible" && !(depthMap && covered(camera, depthMap, mapOf(depthMap), seen, margin ?? 0)) : null;
-    return result;
+    const position: Vector2 = [tidy(seen.position[0] - width / 2), tidy(height / 2 - seen.position[1])];
+    const visible = isClear(camera, depthMap, margin) ? seen.state === "visible" && !(depthMap && covered(camera, depthMap, mapOf(depthMap), seen, margin ?? 0)) : null;
+    return { position, depth: seen.depth, visible };
   };
 }
 
@@ -89,9 +86,9 @@ function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mo
 
 function mark(p: Pen, { at }: Mounted, seen: readonly Seen[], size: number) {
   const cx = width / 2, cy = height / 2;
-  const marks = { visible: "", hidden: "", away: "", arrow: "" }, step = Math.max(1, Math.ceil(seen.length / dots));
-  for (let i = 0; i < seen.length; i += step) {
-    const { position, state } = seen[i], [x, y] = at(position), dx = x - cx, dy = y - cy;
+  const marks = { visible: "", hidden: "", away: "", arrow: "" };
+  for (const { position, state } of seen) {
+    const [x, y] = at(position), dx = x - cx, dy = y - cy;
     const reach = Math.min((width / 2 - 8) / Math.abs(dx), (height / 2 - 8) / Math.abs(dy));
     if (reach < 1) {
       const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip: Vector2 = [cx + dx * reach, cy + dy * reach];
@@ -111,70 +108,68 @@ function mark(p: Pen, { at }: Mounted, seen: readonly Seen[], size: number) {
   if (marks.visible) p.path(marks.visible, { stroke: "#0c1517", width: 1.4, fill: "cable" });
 }
 
-export default node({
-  name: "Project Point",
-  description: "Find where a 3D point falls in the frame of a camera, how deep it lies and whether the camera sees it",
-  tags: ["3d", "projection", "point", "position", "screen", "label", "2d", "depth", "overlay", "visible", "visibility", "hidden", "camera",
-    "occlusion", "scene", "annotation", "billboard", "anchor", "text"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>
-  </svg>`,
-  inputs: () => ({
-    camera: input(cameraShape, null, "The camera to look through."),
-    place: input(place, null, "The point in space to look for."),
-    depthMap: input(optional(texture()), null, "The depth map from Render, to notice things standing in front."),
-    ...typeOf("depthMap") !== undefined && { depthMargin: input(number(), 0, "How far a point may lie behind a surface and still count as seen.") },
-  }),
-  outputs: {
-    position: output(vector(2), "Where the point falls in the picture, in pixels right of and above the middle."),
-    depth: output(number(), "How far it is from the camera."),
-    visible: output(boolean(), "Whether the camera sees it."),
-  },
-  execute({ camera: given, place, depthMap, depthMargin = 0 }) {
-    const point = positionOf(place);
-    if (given === null || point === null) return null;
-    return survey(viewOf(given), depthMap, depthMargin)(point);
-  },
-  whole({ camera: given, depthMap, depthMargin = 0 }, preview) {
-    const places = raw<Column>("place") ?? raw<Column>("place", "position");
-    if (!places || !given || Array.isArray(given) || Array.isArray(depthMap) || Array.isArray(depthMargin)) return null;
-    const { width, data } = places, count = data.length / width;
-    if ((width !== 2 && width !== 3) || count < 1024) return null;
-    let camera: View;
-    try { camera = viewOf(given); } catch { return null; }
-    const measure = survey(camera, depthMap, depthMargin), points = data instanceof Float64Array ? data : data.read();
-    const position = new Float64Array(count * 2), depth = new Float64Array(count), visible = new Array<boolean | null>(count);
-    const point: [number, number, number] = [0, 0, 0];
-    for (let i = 0, at = 0; i < count; i++, at += width) {
-      point[0] = points[at];
-      point[1] = points[at + 1];
-      point[2] = width === 3 ? points[at + 2] : 0;
-      const seen = measure(point), x = seen.position[0], y = seen.position[1];
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(seen.depth)) return null;
-      position[2 * i] = x + 0;
-      position[2 * i + 1] = y + 0;
-      depth[i] = seen.depth;
-      visible[i] = seen.visible;
-    }
-    preview(dots);
-    return { position, depth, visible };
-  },
-  display({ camera: given, place, depthMap, depthMargin }, { visible }) {
-    const mapped = !!typeOf("depthMap"), camera = given && viewOf(given), point = positionOf(place);
-    const clear = camera && (!mapped || isClear(camera, depthMap, depthMargin ?? null));
+type Row = {
+  /** The camera to look through. */
+  camera: Camera | null;
+  /** The point in space to look for. */
+  place: Location | null;
+  /** The depth map from Render, to notice things standing in front. */
+  depthMap?: Picture | null;
+  /** How far a point may lie behind a surface and still count as seen. */
+  depthMargin: number | null;
+};
+
+type Result = {
+  /** Where the point falls in the picture, in pixels right of and above the middle. */
+  position: Vector2 | null;
+  /** How far it is from the camera. */
+  depth: number | null;
+  /** Whether the camera sees it. */
+  visible: boolean | null;
+};
+
+export default class ProjectPoint {
+  static meta = {
+    name: "Project Point",
+    description: "Find where a 3D point falls in the frame of a camera, how deep it lies and whether the camera sees it",
+    tags: ["3d", "projection", "point", "position", "screen", "label", "2d", "depth", "overlay", "visible", "visibility", "hidden", "camera",
+      "occlusion", "scene", "annotation", "billboard", "anchor", "text"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>
+    </svg>`,
+  };
+  depthMargin = 0;
+
+  execute(given: readonly Row[]): Result[] {
+    let previous: Camera | undefined, measure: ReturnType<typeof survey>;
+    return given.map(({ camera, place, depthMap, depthMargin }) => {
+      const point = positionOf(place);
+      if (!camera || !point) return { position: null, depth: null, visible: null };
+      if (camera !== previous) {
+        measure = survey(viewOf(camera));
+        previous = camera;
+      }
+      return measure(point, depthMap, depthMargin);
+    });
+  }
+
+  display({ camera: given, place, depthMap, depthMargin }: Row) {
+    const { inputs, outputs, index } = all<ProjectPoint>(), visible = outputs[index]?.visible;
+    const mapped = plugged("depthMap"), camera = given && viewOf(given), point = positionOf(place);
+    const clear = camera && (!mapped || isClear(camera, depthMap, depthMargin));
     const seen = camera && point && judged(camera, point, visible ?? null);
-    const [inputs, outputs] = all<{ place: unknown[] }, { visible: (boolean | null)[] }>();
     const view = canvas(width, height, p => {
       if (!camera) return finder(p, null);
       const frame = mount(camera, { width, height });
       finder(p, camera, () => {
         if (clear && depthMap) relief(p, camera, depthMap, frame);
       });
-      const others = Array.isArray(outputs.visible) && Array.isArray(inputs.place) ? inputs.place.flatMap((place, i) => {
-        const at = i === outputs.item ? null : positionOf(place);
-        return at ? [judged(camera, at, outputs.visible[i])] : [];
-      }) : [];
+      const others: Seen[] = [], step = Math.max(1, Math.ceil(inputs.length / dots));
+      for (let i = 0; i < inputs.length; i += step) {
+        const at = i === index ? null : positionOf(inputs[i].place);
+        if (at) others.push(judged(camera, at, outputs[i]?.visible ?? null));
+      }
       mark(p, frame, others, 1);
       if (!seen) return;
       mark(p, frame, [seen], 1.35);
@@ -185,12 +180,13 @@ export default node({
       }
     });
     const state = seen && clear ? states[seen.state] : camera && !clear && depthMap && depthMargin !== null ? "Wrong map shape" : null;
-    return plate(
+    const card = plate(
       view.ports({ input: "camera", at: 0.3 }).ports({ input: "place", at: 0.7 }),
       field(">position"), field(">depth"),
       readout(state, { color: visible ? "cable" : "quiet" }).ports({ output: "visible" }),
       mapped ? readout(extent(depthMap)).ports({ input: "depthMap" }) : field("depthMap"),
       mapped && field("depthMargin", { min: 0 }),
     );
-  },
-});
+    return mapped ? card : card.hide("depthMargin");
+  }
+}

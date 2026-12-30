@@ -1,5 +1,5 @@
-import { number, points, vector, type Bounds, type Kind, type Points, type Table, type Vector2 } from "@gemma/core";
-import { atMost, memo } from "@gemma/core/internal.ts";
+import type { Bounds, Kind, Points, Table, Vector2 } from "@gemma/core";
+import { atMost, memo, number, points, vector } from "@gemma/core/internal.ts";
 import { about, floats, fromRecord, isColumn, ranged, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { isTable, most, named, place, placesOf, rowsAt, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
@@ -25,6 +25,7 @@ function only(kept: Table<Kind>, places: Listed) {
   return fromRecord(points(kept), { length, ...Object.fromEntries(Object.keys(kept).filter(name => columns[name]).map(name => [name, columns[name]])) }) as unknown as Dots;
 }
 export const onlyDots = (places: Listed) => only(place, places);
+export const orientedDots = (places: Listed) => only({ position: whole.position, rotation: whole.rotation }, places);
 export const namedDots = (places: Listed) => only(about(places).points.id?.type === "number" ? named : place, places);
 
 export const enough = (count: number, things: string) => atMost(count, most, things);

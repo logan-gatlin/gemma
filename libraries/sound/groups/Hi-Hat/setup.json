@@ -13,30 +13,30 @@
         "hit": {
           "kind": "@gemma/motion#envelope",
           "at": [0, 480],
-          "settings": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
+          "values": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
           "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
         },
         "fade": {
           "kind": "@gemma/math#math",
           "at": [480, 480],
-          "settings": { "op": "Power", "b": 2 },
+          "values": { "op": "Power", "b": 2 },
           "inputs": { "a": "hit.value" }
         },
         "hiss": {
           "kind": "tone",
           "at": [0, 0],
-          "settings": { "wave": "Noise" }
+          "values": { "wave": "Noise" }
         },
         "bright": {
           "kind": "sound-filter",
           "at": [480, 0],
-          "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
+          "values": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
           "inputs": { "sound": "hiss.sound", "frequency": "in.Frequency" }
         },
         "tick": {
           "kind": "@gemma/math#math",
           "at": [960, 0],
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "bright.sound", "b": "fade.result" }
         }
       }

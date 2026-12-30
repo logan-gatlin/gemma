@@ -65,8 +65,7 @@ impl Document {
                     return name.clone();
                 }
                 let name = self.live.name(&node.kind).unwrap_or(&node.kind);
-                let spec = self.live.interfaces().get(id);
-                spec.map_or(name, |spec| spec.title(name)).into()
+                name.into()
             }
             Some(Place::Group(group)) => group.name.clone(),
             Some(Place::Inlet(_)) => "Inputs".into(),
@@ -117,10 +116,7 @@ impl Document {
     pub fn misfits(&self, routes: &Routes) -> Misplaced {
         let mut found = Misplaced::new();
         for (end, error) in self.graph.astray(routes, self.live.interfaces()) {
-            let text = match error {
-                GraphError::Complaint { message, .. } => message.into(),
-                error => self.explain(error, &self.graph, None).text,
-            };
+            let text = self.explain(error, &self.graph, None).text;
             found.entry(end.node).or_default().insert(end.port, text);
         }
         found
@@ -162,10 +158,6 @@ impl Document {
                     cards: vec![to.node, from.node],
                 }
             }
-            GraphError::Complaint { to, message, .. } => Refusal {
-                text: format!("{}: {message}", self.title(graph, &to.node)),
-                cards: vec![to.node],
-            },
             GraphError::FeedbackType(cards) => Refusal {
                 text: format!(
                     "The loop through {} turns its value into another kind on every round.",
@@ -183,6 +175,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
 
     fn port(node: &str, port: &str) -> Endpoint {
         Endpoint {
@@ -202,21 +195,25 @@ mod tests {
         let group = doc.group(&["color-2".into(), mix.clone()], &[], 0).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
-        assert_eq!(wrong.text, "Color takes a color, not a list of 2 numbers.");
+        assert_eq!(wrong.text, "Color takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
     }
 
     #[test]
-    fn a_list_of_itself_is_refused_by_the_name_of_its_card() {
+    fn a_list_of_itself_names_the_card_that_changes_kind() {
         let mut engine = gemma::Engine::new().unwrap();
-        let list = "export default { name: 'List', inputs: { in: any() },
-            outputs: () => ({ value: array(typeOf('in') ?? any()) }), execute: () => ({ value: [] }) }";
-        engine.register_at("list", list, None).unwrap();
+        let list = "export default class {
+            static meta = { name: 'List' };
+            static test = 'in in:T; out value:T[]'; execute(rows) { return rows.map(row => ({ value: [row.in] })); }
+        }";
+        engine.fixture("list", list).unwrap();
         let mut doc = Document::new(engine.live(&Graph::default()).unwrap());
         let list = doc.add("list").unwrap();
         let own = doc.connect(port(&list, "value"), port(&list, "in"));
+        let why = own.unwrap_err();
+        assert_eq!(why.cards, [list]);
         assert_eq!(
-            own.unwrap_err().text,
+            why.text,
             "The loop through List turns its value into another kind on every round."
         );
     }

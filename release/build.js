@@ -148,7 +148,7 @@ async function prepare() {
 
 if (!readdirSync("bundle").includes(`bun-${Bun.version}.sha256`)) throw new Error(`Bun ${Bun.version} is not the one that Gemma ships`);
 if (!existsSync(`${root}/${mark}`)) await (mac ? prepareMac : prepare)();
-install(place);
+install(place, system);
 if (system === "windows") {
   const { url, sha256 } = parts.runtime;
   await Bun.write(`${place}/tools/${basename(url)}`, await get(url, sha256));

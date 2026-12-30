@@ -23,19 +23,19 @@
         "resize": {
           "kind": "@gemma/graphics#resize",
           "at": [0, 0],
-          "settings": { "fit": "Fill", "size": [400, 240] },
+          "values": { "fit": "Fill", "size": [400, 240] },
           "inputs": { "image": "in.Image" }
         },
         "soft": {
           "kind": "@gemma/graphics#blur",
           "at": [520, 0],
-          "settings": { "radius": 8 },
+          "values": { "radius": 8 },
           "inputs": { "image": "resize.image" }
         },
         "lamps": {
           "kind": "@gemma/scene#distribute",
           "at": [0, 620],
-          "settings": { "count": 20, "rows": 12, "spacing": [20, 20] }
+          "values": { "count": 20, "rows": 12, "spacing": [20, 20] }
         },
         "sample": {
           "kind": "@gemma/scene#color-from-picture",

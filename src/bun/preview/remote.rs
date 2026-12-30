@@ -1,15 +1,29 @@
-use super::{Asks, Bun, Medium, Row, Rows};
+use super::{Bun, Plan, PreviewView, Sheet};
 use crate::{Connection, Endpoint};
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
+use serde_json::{Value, value::RawValue};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
+pub(super) struct Row {
+    values: Arc<RawValue>,
+    media: Vec<Arc<Medium>>,
+}
+
+struct Medium {
+    number: u64,
+    data: Arc<RawValue>,
+    blocks: Vec<Arc<Vec<u8>>>,
+}
+
+type Gesture = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct RemoteCards {
-    pub(super) rows: Rows,
+    gestures: HashMap<String, Gesture>,
+    pub(super) rows: HashMap<String, Arc<Row>>,
     pub(super) errors: BTreeMap<String, String>,
     pub(super) flowing: HashSet<Endpoint>,
     pub(super) sample: Option<(Connection, String)>,
@@ -17,14 +31,48 @@ pub struct RemoteCards {
 
 #[derive(Serialize, Deserialize)]
 struct Changes {
-    rows: Vec<(String, Box<RawValue>, Vec<u64>, bool)>,
-    media: Vec<(u64, Box<RawValue>, bool, Vec<usize>)>,
+    rows: Vec<(String, Arc<RawValue>, Vec<u64>)>,
+    media: Vec<(u64, Arc<RawValue>, Vec<usize>)>,
     errors: BTreeMap<String, String>,
     flowing: HashSet<Endpoint>,
     sample: Option<(Connection, String)>,
 }
 
 impl RemoteCards {
+    pub fn gestures(
+        &mut self,
+        ids: &[String],
+        send: impl Fn(Value) -> Result<Value, String> + Send + Sync + 'static,
+    ) {
+        let send: Gesture = Arc::new(send);
+        for id in ids {
+            self.gestures.insert(id.clone(), send.clone());
+        }
+    }
+
+    pub(super) fn keep(&mut self, plan: &Plan, before: &Plan) {
+        plan.keep(&mut self.rows, before);
+    }
+
+    pub(super) fn sheet(&self, visible: &[String]) -> Sheet {
+        let mut sheet = Sheet::default();
+        for id in visible {
+            let Some(row) = self.rows.get(id) else {
+                continue;
+            };
+            sheet.displays.insert(id.clone(), row.values.clone());
+            sheet.looked.insert(id.clone(), true);
+            for part in &row.media {
+                if let Some(bytes) = part.blocks.first() {
+                    Arc::make_mut(&mut sheet.prints).insert(part.number, bytes.clone());
+                } else {
+                    Arc::make_mut(&mut sheet.parts).insert(part.number, part.data.clone());
+                }
+            }
+        }
+        sheet
+    }
+
     pub fn retain(
         &mut self,
         visible: &[String],
@@ -69,15 +117,6 @@ impl RemoteCards {
         for (id, row) in &before.rows {
             self.rows.entry(id.clone()).or_insert_with(|| row.clone());
         }
-    }
-
-    pub fn last(&self) -> u64 {
-        self.rows
-            .values()
-            .flat_map(|r| &r.media)
-            .map(|m| m.number)
-            .max()
-            .unwrap_or(0)
     }
 
     fn media(&self) -> HashMap<u64, Arc<Medium>> {
@@ -134,7 +173,7 @@ impl RemoteCards {
                 continue;
             }
             let numbers = row.media.iter().map(|m| m.number).collect();
-            rows.push((id.clone(), row.values.clone(), numbers, row.plain));
+            rows.push((id.clone(), row.values.clone(), numbers));
             for m in &row.media {
                 media.insert(m.number, m);
             }
@@ -158,7 +197,6 @@ impl RemoteCards {
                     (
                         m.number,
                         m.data.clone(),
-                        m.picture,
                         m.blocks.iter().map(|b| b.len()).collect(),
                     )
                 })
@@ -189,7 +227,7 @@ impl RemoteCards {
             rest.split_at_checked(u32::from_le_bytes(length.try_into().ok()?) as usize)?;
         let changes: Changes = serde_json::from_slice(header).ok()?;
         let mut known = self.media();
-        for (number, data, picture, sizes) in changes.media {
+        for (number, data, sizes) in changes.media {
             let mut blocks = Vec::new();
             for size in sizes {
                 let (block, left) = rest.split_at_checked(size)?;
@@ -202,7 +240,6 @@ impl RemoteCards {
                     number,
                     data,
                     blocks,
-                    picture,
                 }),
             );
         }
@@ -210,7 +247,7 @@ impl RemoteCards {
             return None;
         }
         let mut rows = self.rows.clone();
-        for (id, values, numbers, plain) in changes.rows {
+        for (id, values, numbers) in changes.rows {
             if !visible.contains(&id) {
                 return None;
             }
@@ -218,15 +255,7 @@ impl RemoteCards {
                 .into_iter()
                 .map(|id| known.get(&id).cloned())
                 .collect::<Option<_>>()?;
-            rows.insert(
-                id,
-                Arc::new(Row {
-                    values,
-                    media,
-                    plain,
-                    remote: true,
-                }),
-            );
+            rows.insert(id, Arc::new(Row { values, media }));
         }
         self.rows = rows;
         self.errors = changes.errors;
@@ -243,22 +272,72 @@ impl Bun {
         visible: &[String],
         inside: &BTreeSet<String>,
         inspect: Option<&Connection>,
-        asks: Asks,
-        last: u64,
+        base: u64,
+        view: PreviewView,
     ) -> Result<RemoteCards, String> {
-        if self.samples.last < last {
-            self.samples.last = last;
+        if self.samples.peer != base {
+            self.samples.peer = base;
             self.samples.lost = true;
         }
         self.samples.checks = Some(inside.clone());
-        let shot = self.snapshot(visible.into(), inspect, false, false, asks, None);
+        let shot = self.snapshot(
+            visible.into(),
+            inspect,
+            false,
+            false,
+            &(view, Default::default()),
+        );
         self.samples.checks = None;
         let mut shot = shot?;
         shot.report
             .errors
             .retain(|id, _| visible.contains(id) || inside.contains(id));
+        let drawn = shot.direct;
+        let sent = &mut self.samples.sent;
+        let mut media = sent.media();
+        for (id, numbers) in drawn.used {
+            let Some(values) = drawn.displays.get(&id) else {
+                continue;
+            };
+            let mut parts = Vec::new();
+            for number in numbers {
+                if let Some(part) = media.get(&number) {
+                    parts.push(part.clone());
+                    continue;
+                }
+                let (data, blocks) = if let Some(bytes) = drawn.prints.get(&number) {
+                    (Arc::from(RawValue::NULL.to_owned()), vec![bytes.clone()])
+                } else {
+                    (
+                        drawn
+                            .parts
+                            .get(&number)
+                            .ok_or("Missing part of a card")?
+                            .clone(),
+                        vec![],
+                    )
+                };
+                let part = Arc::new(Medium {
+                    number,
+                    data,
+                    blocks,
+                });
+                parts.push(part.clone());
+                media.insert(number, part);
+            }
+            sent.rows.insert(
+                id,
+                Arc::new(Row {
+                    values: values.clone(),
+                    media: parts,
+                }),
+            );
+        }
         Ok(RemoteCards {
-            rows: shot.rows.into_iter().collect(),
+            rows: visible
+                .iter()
+                .filter_map(|id| Some((id.clone(), sent.rows.get(id)?.clone())))
+                .collect(),
             errors: shot.report.errors,
             flowing: shot
                 .flowing
@@ -267,48 +346,85 @@ impl Bun {
                 .cloned()
                 .collect(),
             sample: inspect.cloned().zip(shot.report.sample),
+            ..Default::default()
         })
     }
 
     pub(crate) fn borrow_cards(&mut self, cards: RemoteCards) {
-        if let Some(before) = &self.samples.remote {
-            for (id, row) in &before.rows {
-                if !cards.rows.contains_key(id) && row.picture() {
-                    self.samples.held.entry(id.clone()).or_insert(None);
-                }
-            }
-        }
         self.samples.remote = (!cards.rows.is_empty()
+            || !cards.gestures.is_empty()
             || !cards.flowing.is_empty()
             || !cards.errors.is_empty()
             || cards.sample.is_some())
         .then(|| Arc::new(cards));
     }
 
-    pub(crate) fn prepare_hand(&mut self, name: &str) -> Result<(), String> {
-        let Some(key) = name
-            .strip_prefix("$gemma.hand ")
-            .and_then(|v| v.rsplit_once(' '))
-            .and_then(|(_, key)| key.parse::<u64>().ok())
-        else {
-            return Ok(());
-        };
-        let Some((id, row)) = self.samples.actions.lock().unwrap().remote.remove(&key) else {
-            return Ok(());
-        };
-        let mut blocks = Vec::new();
-        let mut media = Vec::new();
-        let mut parts: Vec<_> = row.media.iter().collect();
-        parts.sort_by_key(|m| m.number);
-        for m in parts {
-            media.push((m.number, &m.data, blocks.len()));
-            blocks.extend(m.blocks.iter().map(|b| b.as_slice()));
-        }
-        let numbers = row.media.iter().map(|m| m.number).collect::<Vec<_>>();
-        let rows = [(id, &row.values, numbers, row.plain)];
-        let mut command =
-            serde_json::to_vec(&("offer", key, rows, media)).map_err(|e| e.to_string())?;
-        command.push(b'\n');
-        self.call(&command, &blocks).map(drop)
+    pub(crate) fn gesture(&self, id: &str, request: Value) -> Result<Value, String> {
+        let send = self
+            .samples
+            .remote
+            .as_ref()
+            .and_then(|cards| cards.gestures.get(id))
+            .ok_or("The computer showing this card is disconnected.")?;
+        send(request)
     }
+}
+
+#[test]
+fn a_card_sends_its_image_once_and_edits_the_instance_that_drew_it() {
+    use serde_json::json;
+    let mut engine = crate::Engine::for_editor(
+        include_str!("../../prelude.ts"),
+        std::time::Duration::from_secs(2),
+    )
+    .unwrap();
+    use crate::fixture::Fixture;
+    engine.fixture("tile", r#"
+        export default class {
+            value = 1;
+            static test = 'fields value:number; in value; out image:texture';
+            execute() { return [{image:{width:1,height:1,data:new Uint8Array([4,5,6,255])}}] }
+            display() { return gp.image(all().outputs[0].image, {width:4,height:4}).onPress(() => ({value: this.value + 1})) }
+        }
+    "#).unwrap();
+    let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"tile"}}})).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let visible = ["n".to_owned()];
+    live.refresh(&visible).unwrap();
+    let show = |live: &mut crate::LiveGraph| {
+        live.send_cards(
+            &visible,
+            &BTreeSet::new(),
+            None,
+            1 << 32,
+            PreviewView::default(),
+        )
+        .unwrap()
+    };
+    let first = show(&mut live);
+    let mut received = RemoteCards::default();
+    let data = first.changes(&received).unwrap();
+    received
+        .apply(&data, &visible, &BTreeSet::new(), None)
+        .unwrap();
+    let sheet = received.sheet(&visible);
+    assert_eq!(
+        sheet.prints.values().next().unwrap().as_slice(),
+        &[6, 5, 4, 255]
+    );
+    let hand = sheet
+        .parts
+        .values()
+        .map(|p| p.get())
+        .chain([sheet.displays["n"].get()])
+        .find_map(|part| {
+            let at = part.find("$gemma.hand ")?;
+            part[at..].split('"').next()
+        })
+        .unwrap();
+    assert!(show(&mut live).changes(&first).is_none());
+    let answer = live
+        .card_gesture(json!(["uiAction", "n", hand, {}, null]))
+        .unwrap();
+    assert_eq!(answer["values"]["value"], 2);
 }

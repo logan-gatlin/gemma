@@ -5,7 +5,10 @@
     "picture": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "since": "since.result", "place": "note.item" },
-      "settings": { "source": "name Pluck;\ninput since: f32;\ninput place: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  let ring = exp(-since * 9);\n  let notes = array<f32, 7>(67, 69, 72, 74, 76, 79, 81);\n  for (var i = 0; i < 7; i++) {\n    let x = 270 + 80 * f32(i);\n    let top = 130 + 46 * f32(i) - 30 * sin(f32(i) * 0.9);\n    let foot = 590.0;\n    let on = abs(notes[i] - place) < 0.5;\n    let y = saturate((p.y - top) / (foot - top));\n    let swing = select(0.0, 26 * ring * sin(3.14159 * y), on);\n    let tint = select(cream, mix(cream, yellow, saturate(ring * 3)), on);\n    let body = max(top - p.y, p.y - foot);\n    c = mix(c, tint, 0.3 * edge(max(abs(p.x - x) - 3 - swing, body)));\n    c = over(c, tint, max(abs(p.x - x - swing * cos(since * 110)) - 5, body));\n  }\n  c = over(c, coral, pill(p, vec2f(200, 110), vec2f(200, 600), 24));\n  c = over(c, coral, pill(p, vec2f(200, 600), vec2f(830, 600), 24));\n  var arch = 1e6;\n  for (var i = 0; i < 24; i++) {\n    let a = f32(i) / 24;\n    let b = f32(i + 1) / 24;\n    arch = min(arch, pill(p, vec2f(200 + 630 * a, 110 + 280 * a - 60 * sin(a * 5.4)), vec2f(200 + 630 * b, 110 + 280 * b - 60 * sin(b * 5.4)), 24));\n  }\n  c = over(c, coral, arch);\n  c = over(c, coral, pill(p, vec2f(830, 446), vec2f(830, 600), 24));\n  c = over(c, yellow, ball(p, vec2f(200, 110), 40));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n", "size": [1020, 680], "resize": true }
+      "values": {
+        "source": "name Pluck;\ninput since: f32;\ninput place: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  let ring = exp(-since * 9);\n  let notes = array<f32, 7>(67, 69, 72, 74, 76, 79, 81);\n  for (var i = 0; i < 7; i++) {\n    let x = 270 + 80 * f32(i);\n    let top = 130 + 46 * f32(i) - 30 * sin(f32(i) * 0.9);\n    let foot = 590.0;\n    let on = abs(notes[i] - place) < 0.5;\n    let y = saturate((p.y - top) / (foot - top));\n    let swing = select(0.0, 26 * ring * sin(3.14159 * y), on);\n    let tint = select(cream, mix(cream, yellow, saturate(ring * 3)), on);\n    let body = max(top - p.y, p.y - foot);\n    c = mix(c, tint, 0.3 * edge(max(abs(p.x - x) - 3 - swing, body)));\n    c = over(c, tint, max(abs(p.x - x - swing * cos(since * 110)) - 5, body));\n  }\n  c = over(c, coral, pill(p, vec2f(200, 110), vec2f(200, 600), 24));\n  c = over(c, coral, pill(p, vec2f(200, 600), vec2f(830, 600), 24));\n  var arch = 1e6;\n  for (var i = 0; i < 24; i++) {\n    let a = f32(i) / 24;\n    let b = f32(i + 1) / 24;\n    arch = min(arch, pill(p, vec2f(200 + 630 * a, 110 + 280 * a - 60 * sin(a * 5.4)), vec2f(200 + 630 * b, 110 + 280 * b - 60 * sin(b * 5.4)), 24));\n  }\n  c = over(c, coral, arch);\n  c = over(c, coral, pill(p, vec2f(830, 446), vec2f(830, 600), 24));\n  c = over(c, yellow, ball(p, vec2f(200, 110), 40));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680]
+      }
     },
     "pluck": {
       "name": "Pluck",
@@ -14,37 +17,37 @@
       "nodes": {
         "pluck-pitch": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Hertz", "a": 69 },
+          "values": { "op": "Hertz", "a": 69 },
           "inputs": { "a": "in.Pitch" }
         },
         "pluck-string": {
           "kind": "tone",
-          "settings": { "wave": "Saw" },
+          "values": { "wave": "Saw" },
           "inputs": { "frequency": "pluck-pitch.result" }
         },
         "pluck-pull": {
           "kind": "@gemma/motion#envelope",
-          "settings": { "attack": 0, "decay": 0.7, "sustain": 0, "release": 0.7 },
+          "values": { "attack": 0, "decay": 0.7, "sustain": 0, "release": 0.7 },
           "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
         },
         "pluck-fade": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Power", "b": 3 },
+          "values": { "op": "Power", "b": 3 },
           "inputs": { "a": "pluck-pull.value" }
         },
         "pluck-open": {
           "kind": "@gemma/math#linear-interpolate",
-          "settings": { "toLow": 250, "toHigh": 5000 },
+          "values": { "toLow": 250, "toHigh": 5000 },
           "inputs": { "progress": "pluck-fade.result" }
         },
         "pluck-soft": {
           "kind": "sound-filter",
-          "settings": { "pass": "Low", "resonance": 1 },
+          "values": { "pass": "Low", "resonance": 1 },
           "inputs": { "sound": "pluck-string.sound", "frequency": "pluck-open.result" }
         },
         "pluck-note": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "pluck-soft.sound", "b": "pluck-fade.result" }
         },
         "pluck-voices": {
@@ -59,31 +62,31 @@
     "since": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Mod", "b": 0.25 }
+      "values": { "op": "Mod", "b": 0.25 }
     },
     "on": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "since.result" },
-      "settings": { "op": "<", "b": 0.12 }
+      "values": { "op": "<", "b": 0.12 }
     },
     "whole": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Divide", "b": 0.25 }
+      "values": { "op": "Divide", "b": 0.25 }
     },
     "index": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "turn.result" },
-      "settings": { "op": "Mod", "b": 8 }
+      "values": { "op": "Mod", "b": 8 }
     },
     "turn": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "whole.result" },
-      "settings": { "op": "Floor" }
+      "values": { "op": "Floor" }
     },
     "notes": {
       "kind": "@gemma/basics#list",
-      "settings": { "in0": 69, "in1": 72, "in2": 76, "in3": 81, "in4": 79, "in5": 76, "in6": 74, "in7": 72 }
+      "values": { "in0": 69, "in1": 72, "in2": 76, "in3": 81, "in4": 79, "in5": 76, "in6": 74, "in7": 72 }
     },
     "note": {
       "kind": "@gemma/basics#item",

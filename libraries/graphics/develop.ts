@@ -1,4 +1,5 @@
-import { texture, type Picture, type Size, type Table, type Vector2 } from "@gemma/core";
+import type { Picture, Size, Table, Vector2 } from "@gemma/core";
+import { texture } from "@gemma/core/internal.ts";
 import { inverse, product, toXyz, type Corners } from "./matrices.ts";
 import { fromRecord, order } from "./pass.ts";
 import { pass } from "./shading.ts";

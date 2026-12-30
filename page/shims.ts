@@ -393,18 +393,27 @@ export class AsyncLocalStorage<T = unknown> {
   #held: T | undefined;
   getStore() { return this.#held; }
   enterWith(value: T) { this.#held = value; }
-  run<R>(value: T, fn: (...given: unknown[]) => R, ...given: unknown[]) {
-    const before = this.#held;
-    this.#held = value;
-    let promise = false;
-    try {
-      const answer = fn(...given);
-      if (!(answer instanceof Promise)) return answer;
-      promise = true;
-      return answer.finally(() => { this.#held = before; }) as R;
-    } finally {
-      if (!promise) this.#held = before;
+  #pending?: Promise<void>;
+  run<R>(value: T, fn: (...given: unknown[]) => R, ...given: unknown[]): R {
+    const start = () => {
+      const before = this.#held;
+      this.#held = value;
+      let waiting = false;
+      try {
+        const answer = fn(...given);
+        if (!answer || typeof Reflect.get(Object(answer), "then") !== "function") return answer;
+        waiting = true;
+        return Promise.resolve(answer).finally(() => { this.#held = before; }) as R;
+      } finally {
+        if (!waiting) this.#held = before;
+      }
+    };
+    const result = this.#pending ? this.#pending.then(start) : start();
+    if (result instanceof Promise) {
+      const clear = () => { if (this.#pending === next) this.#pending = undefined; };
+      const next = this.#pending = result.then(clear, clear);
     }
+    return result as R;
   }
 }
 

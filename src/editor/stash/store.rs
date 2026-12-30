@@ -227,7 +227,7 @@ impl Saved {
             shipped: false,
             package: maker(folder),
             channel: None,
-            config: None,
+            standing: None,
             setup: vec![],
             origin: None,
             damage: None,
@@ -789,7 +789,7 @@ pub(in crate::editor) mod tests {
     }
 
     fn picture(path: &str) -> Value {
-        json!({"nodes":{"a":{"kind":"image","settings":{"file":path}}}})
+        json!({"nodes":{"a":{"kind":"image","values":{"file":path}}}})
     }
 
     fn put(path: &Path, text: &str) {
@@ -825,7 +825,7 @@ pub(in crate::editor) mod tests {
         let mut desk = Desk::new();
         put(&desk.root.join("art/sun.png"), "sun");
         let mut graph = picture("art/sun.png");
-        graph["nodes"]["a"]["settings"]["caption"] = json!("files/sun.png");
+        graph["nodes"]["a"]["values"]["caption"] = json!("files/sun.png");
         let setup = desk.setup(graph, "a");
         let place = desk.save("Sun", setup, false).unwrap();
         assert_eq!(place, desk.shelf.join("Variants/Image/Sun"));
@@ -874,7 +874,7 @@ pub(in crate::editor) mod tests {
     fn what_was_saved_can_be_read_again_however_large_it_is() {
         let desk = Desk::new();
         let words = "x".repeat(17 << 20);
-        let graph = json!({"nodes":{"a":{"kind":"number","settings":{"words":words}}}});
+        let graph = json!({"nodes":{"a":{"kind":"number","values":{"words":words}}}});
         let place = desk.save("Long", desk.setup(graph, "a"), false).unwrap();
         let setup = Setup::read(&place).unwrap();
         assert_eq!(setup.workspace.graph.nodes[0].config["words"], words);
@@ -913,7 +913,7 @@ pub(in crate::editor) mod tests {
     fn a_name_is_taken_in_any_spelling_until_someone_agrees_to_replace_it() {
         let desk = Desk::new();
         let setup = |value: u32| {
-            let graph = json!({"nodes":{"a":{"kind":"number","settings":{"value":value}}}});
+            let graph = json!({"nodes":{"a":{"kind":"number","values":{"value":value}}}});
             desk.setup(graph, "a")
         };
         desk.save("Deep  glow ", setup(1), false).unwrap();
@@ -1001,7 +1001,7 @@ pub(in crate::editor) mod tests {
     fn settings_of_an_older_node_stay() {
         let mut desk = Desk::new();
         let graph = json!({"nodes":{
-            "n":{"kind":"number","settings":{"value":3}},
+            "n":{"kind":"number","values":{"value":3}},
             "m":{"kind":"mix","inputs":{"color0":"n.value"}}
         }});
         let place = desk.save("Old", desk.setup(graph, "m"), false).unwrap();
@@ -1041,7 +1041,7 @@ pub(in crate::editor) mod tests {
 
     fn dial(value: u32) -> String {
         format!(
-            "export default {{ name: \"Dial\", inputs: {{ value: input(number(), {value}) }} }};"
+            "export default class {{ static meta = {{ name: \"Dial\" }}; value = {value}; static test = 'fields value:number; in value'; }}"
         )
     }
 
@@ -1080,7 +1080,7 @@ pub(in crate::editor) mod tests {
     fn a_node_from_the_library_takes_over_from_its_missing_file() {
         let mut desk = Desk::new();
         let own = desk.shelf.join("Nodes/dial.ts");
-        let text = r#"{"nodes":{"a":{"kind":"dial","settings":{"value":5}}}}"#;
+        let text = r#"{"nodes":{"a":{"kind":"dial","values":{"value":5}}}}"#;
         let open = |desk: &mut Desk| {
             let workspace = Workspace::parse(text.as_bytes()).unwrap();
             workspace.apply(&mut desk.doc, &mut desk.catalog).unwrap();
@@ -1088,7 +1088,7 @@ pub(in crate::editor) mod tests {
             desk.catalog.entries[&kind].rejected.is_some()
         };
         assert!(open(&mut desk));
-        put(&own, "export default {");
+        put(&own, "export default class {");
         desk.reload();
         assert!(open(&mut desk));
         put(&own, &dial(1));
@@ -1160,7 +1160,7 @@ pub(in crate::editor) mod tests {
         let make = |desk: &Desk| {
             desk.setup(
                 json!({"nodes":{"g":{"nodes":{
-                    "a":{"kind":"image","settings":{"file":"assets/art.png","title":"files/intro.txt"}}
+                    "a":{"kind":"image","values":{"file":"assets/art.png","title":"files/intro.txt"}}
                 }}}}),
                 "g",
             )
@@ -1234,10 +1234,10 @@ pub(in crate::editor) mod tests {
         let setup = |hue, red, input: &str, output: &str| {
             json!({"source":"glow","main":"g","nodes":{"g":{
                 "inputs":{input:null},"outputs":{output:"c.color"},
-                "nodes":{"c":{"kind":"color","settings":{"hue":hue,"brightness":0.5},
+                "nodes":{"c":{"kind":"color","values":{"hue":hue,"brightness":0.5},
                     "inputs":{"brightness":format!("in.{input}")}}},
                 "variants":{"active":"Blue","others":{"Red":{
-                    "nodes":{"other":{"kind":"color","settings":{"hue":red}}},
+                    "nodes":{"other":{"kind":"color","values":{"hue":red}}},
                     "outputs":{output:"other.color"}
                 }}}
             }}})
@@ -1450,11 +1450,11 @@ pub(in crate::editor) mod tests {
         put(&desk.root.join("art/sun.png"), "sun");
         let graph = json!({"nodes":{
             "g":{"name":"Group", "outputs":{"Mean":null}, "nodes":{
-                "n":{"kind":"color", "settings":{"hue":3}},
+                "n":{"kind":"color", "values":{"hue":3}},
                 "o":{"kind":"number"},
                 "m":{"kind":"mix", "inputs":{"color0":"n.color", "color3":null}}
             }},
-            "i":{"kind":"image", "settings":{"file":"art/sun.png"}}
+            "i":{"kind":"image", "values":{"file":"art/sun.png"}}
         }});
         let mix = desk.setup(graph.clone(), "m");
         let group = desk.setup(graph, "g");

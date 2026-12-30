@@ -425,10 +425,10 @@ pub async fn stop(send: &mut SendStream, reason: &str) -> Option<()> {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Frame {
-    clips: HashMap<u32, Clip>,
+    clips: HashMap<u64, Clip>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
-    pub parts: HashMap<u32, Arc<RawValue>>,
-    pub prints: HashMap<u32, String>,
+    pub parts: HashMap<u64, Arc<RawValue>>,
+    pub prints: HashMap<u64, String>,
     pub errors: BTreeMap<String, String>,
     pub flowing: Arc<HashSet<gemma::Endpoint>>,
     pub channels: BTreeMap<String, String>,
@@ -451,15 +451,17 @@ struct Clip {
     packet: String,
 }
 
-fn shapes(raw: &RawValue, sizes: &mut HashMap<u32, (u32, u32)>) {
+fn shapes(raw: &RawValue, sizes: &mut HashMap<u64, (u32, u32)>) {
     use serde_json::Value;
-    fn visit(value: &Value, sizes: &mut HashMap<u32, (u32, u32)>) {
+    fn visit(value: &Value, sizes: &mut HashMap<u64, (u32, u32)>) {
         let number = |field: &str| value.get(field)?.as_u64()?.try_into().ok();
         match value {
             Value::Object(fields) => {
-                if let (Some(n), Some(w), Some(h)) =
-                    (number("pixels"), number("columns"), number("rows"))
-                {
+                if let (Some(n), Some(w), Some(h)) = (
+                    value.get("pixels").and_then(Value::as_u64),
+                    number("columns"),
+                    number("rows"),
+                ) {
                     if value.get("video").and_then(Value::as_bool) == Some(true) {
                         sizes.insert(n, (w, h));
                     }

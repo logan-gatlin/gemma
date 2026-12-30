@@ -1,5 +1,3 @@
-import type { Box } from "./face.ts";
-
 declare const holds: unique symbol;
 declare const free: unique symbol;
 declare const alpha: unique symbol;
@@ -9,10 +7,10 @@ export type Literal = string | number | boolean | null;
 type Flat<T> = { [K in keyof T]: T[K] };
 
 export type Word = "any" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "transform" | "path" | "drawing" | "optional" | "union" | "choice" | "literal";
-export interface Range { readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
+interface Limits { readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
 export interface Writing { readonly rows?: number; readonly language?: "javascript" | "json" | "wgsl"; readonly hint?: string; readonly help?: readonly (readonly [string, string])[] }
 type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-export interface Shape extends Range, Writing {
+export interface Shape extends Limits, Writing {
   readonly [row: `${string}${Digit}`]: Kind | undefined;
   readonly type: Word;
   readonly items?: Kind;
@@ -50,8 +48,8 @@ type Row<N extends number, T extends readonly number[] = []> = T["length"] exten
 export type Vector<N extends number> = number extends N ? readonly number[] : N extends N ? Row<N> : never;
 
 export type Transform<N extends 2 | 3 = 2 | 3> = N extends 2
-  ? { readonly x: Vector2; readonly y: Vector2; readonly origin: Vector2; readonly z?: undefined }
-  : { readonly x: Vector3; readonly y: Vector3; readonly z: Vector3; readonly origin: Vector3 };
+  ? import("./internal.ts").Planar
+  : import("./internal.ts").Spatial;
 
 interface Laid { readonly position?: Vector2; readonly rotation?: number; readonly scale?: number | Vector2; readonly pivot?: Vector2 }
 export interface Placed { readonly position?: Vector2 | Vector3; readonly rotation?: number | Vector3; readonly scale?: number | Vector2 | Vector3; readonly pivot?: Vector2 | Vector3 }
@@ -66,28 +64,34 @@ export interface Transforms {
   inverse<N extends 2 | 3>(t: Transform<N>): Transform<N> | null;
 }
 
-export type Pixels = Uint8Array | Float16Array | Float32Array;
+export type PixelData = Uint8Array | Float16Array | Float32Array;
 export interface Samples { rgba8: Uint8Array; rgba16f: Float16Array; r8: Uint8Array; r32f: Float32Array; rg32f: Float32Array }
 export type Format = keyof Samples;
 export interface Size { readonly width: number; readonly height: number }
-export interface PictureSource extends Size { readonly data: Filling<Pixels> }
-export interface Picture extends PictureSource { readonly data: Pixels }
+export interface PictureSource extends Size { readonly data: Filling<PixelData> }
+export interface Picture extends PictureSource { readonly data: PixelData }
 export type Bounds = readonly [Vector2, Vector2, Vector2];
 interface Patch {
   readonly id: number; readonly name: string; readonly size: Vector2; readonly corners: readonly Vector2[];
   readonly neighbors: readonly ({ readonly face: number; readonly edge: number } | null)[];
 }
-interface Corners<T> { readonly position: T; readonly normal?: T; readonly uv?: T; readonly color?: T; readonly face?: T }
+declare const attributes: unique symbol;
+interface Corners<T, C> { readonly [attributes]?: C; readonly position: T; readonly normal?: T; readonly uv?: T; readonly color?: T; readonly face?: T }
 interface Trim { readonly faces?: readonly Patch[]; readonly box?: Bounds; readonly closed?: boolean }
-export type Mesh<C extends Table<Kind> = {}> = Corners<Float32Array> & Trim & { readonly [K in keyof C as string extends K ? never : K]: Float32Array };
+export type Mesh<C extends Table<Kind> = {}> = Corners<Float32Array, C> & Trim & { readonly [K in keyof C as string extends K ? never : K]: Float32Array };
 declare const item: unique symbol;
-interface Listing<T> { readonly [item]: T; readonly length: number }
+interface Listing<T> { readonly [item]?: T; readonly [Symbol.iterator]?: never; readonly length: number }
 export type Points<T = unknown> = Listing<T> & { readonly [K in keyof T as string extends K ? never : K]: Column<T[K]> };
 export interface Sound { readonly samples: Float32Array; readonly rate: number }
 
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
+type Results<R> = R extends AsyncGenerator<infer Y> ? Y : Awaited<R>;
+type RowsOf<N> = N extends { execute(...args: infer A): infer R }
+  ? { readonly inputs: A extends [infer I] ? Readonly<I> : readonly {}[]; readonly outputs: Readonly<Results<R>> }
+  : { readonly inputs: readonly Table<unknown>[]; readonly outputs: readonly Table<unknown>[] };
 export interface Media {
-  all<G = Remembered, L = G>(): readonly [given: G, last: L & { readonly item: number }];
+  all<N = unknown>(): RowsOf<N> & { readonly index: number };
+  warn(message: string): void;
   signal(): AbortSignal;
   delta(): number;
   glance(picture: PictureSource): Glance | null;
@@ -113,7 +117,6 @@ export interface Media {
   keep<T>(name: string, value: T): T;
   keep<T = unknown>(name: string): T | null;
   download(address: string): Promise<string>;
-  typeOf(input: string): Kind | Table<Kind | undefined> & { readonly type?: never } | undefined;
 }
 export interface Glance extends Size { readonly data: Uint8Array | Float32Array }
 
@@ -123,64 +126,8 @@ export interface Door<Sent, Taken> {
   addEventListener(event: "close", heard: () => void): void;
 }
 
-interface Said { readonly label?: string }
-export interface Input<T = unknown, V = unknown> extends Said { readonly input: Kind<T>; readonly value?: V; readonly words?: string }
-export interface Output<T = unknown> { readonly output: Kind<T, false> | undefined; readonly words?: string; readonly label?: string }
-export interface Setting<T = unknown, V = unknown> extends Said { readonly setting: Kind<T>; readonly value?: V; readonly words?: string }
-export type Group<P = Input | Kind> = (i: number, count: number) => P;
-export type Inputs = Table<Input | Kind | Group | false | null | undefined>;
-export type Outputs = Table<Output | Kind<unknown, false> | false | undefined>;
-export type Settings = Table<Setting | Kind | false | null | undefined>;
-
-type Of<I, K> = string extends keyof I ? Inputs extends I ? never : K : K;
-type Many = (i: number, count: number) => unknown;
-type Given<P> = [P] extends [undefined] ? unknown : P extends Many ? Given<ReturnType<P>> : P extends Input<infer T> ? T : P extends Output<infer T> ? T : P extends Setting<infer T> ? T : ValueOf<P>;
-type Each<P, One, All> = P extends false | null | undefined ? undefined : P extends Many ? All : One;
-type Several<K, V> = { readonly [N in `${K & string}${number}`]: V };
 export type Gappy<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Gappy<Item> | null)[] : T : T extends Table<unknown> ? { [K in keyof T]: Gappy<T[K]> } : T;
-type Taken<P> = Gappy<Given<P>> | null;
-export type Values<I> = { readonly [K in keyof I as Of<I, K>]: Each<I[K], Taken<I[K]>, Several<K, Taken<I[K]>>> };
 export type Filled<T, K extends keyof T = keyof T> = T & { readonly [N in K]: Exclude<T[N], null> };
-type Own<T, V> = Exclude<T, undefined> | (null extends V ? null : never);
-type Free<T> = unknown extends T ? false : undefined extends T ? true : false;
-type Holds<P> = P extends Many ? false : P extends Input<infer T, infer V> ? null extends V ? Free<T> : true : Free<ValueOf<P>>;
-type Hold<P> = P extends false | null | undefined ? undefined : P extends Input<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, null>;
-type Declared<P> = Exclude<P, false | null | undefined>;
-type Held<I> = { readonly [K in keyof I as [Declared<I[K]>] extends [never] ? never : Holds<Declared<I[K]>> extends true ? Of<I, K> : never]-?: Hold<I[K]> };
 type Filling<T> = T | (() => T);
-type Cells<T> = [T] extends [string | undefined] ? readonly (string | null)[] : [T] extends [boolean | undefined] ? readonly (boolean | null)[] : ArrayLike<number | null>;
-type Loose<T> = T extends Vector4 ? typeof alpha extends keyof T[3] ? T | Vector3 : T
-  : T extends Numbers | Sound ? T
-  : T extends Picture ? PictureSource
-  : T extends Mesh ? { readonly [K in keyof T]: K extends keyof Trim ? T[K] : Filling<ArrayLike<number>> }
-  : T extends Listing<infer Item> ? T | readonly Item[] | { readonly length: number } & { readonly [K in keyof Item]: Filling<Cells<Item[K]>> }
-  : T extends object ? { readonly [K in keyof T]: Loose<T[K]> } : T;
-export type Made<O> = { readonly [K in keyof O]: Gappy<Loose<Given<O[K]>>> | null } | null;
-
-type Valid<P> = P extends { readonly value: infer V } ? [V] extends [null] ? unknown : [V] extends [Given<P>] ? unknown : { readonly value: Gappy<Loose<Given<P>>> | null } : unknown;
-type Checked<P> = { [K in keyof P]: Valid<P[K]> };
-type ChosenValue<P> = P extends false | null | undefined ? undefined : P extends Setting<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, null>;
-type Chosen<S> = { readonly [K in keyof S]: ChosenValue<S[K]> };
-export type Config<S, I> = Flat<Chosen<S> & Held<I>>;
-
-export type Arriving<S, I> = Gappy<Chosen<S>> & Values<I>;
-type Kept<S, I, O> = { readonly [K in keyof Arriving<S, I> as string extends K ? never : K extends Of<O, keyof O> ? never : K]?: Arriving<S, I>[K] };
-export type Remembered = Table<any>;
-export type Last<S, I, O> = Kept<S, I, O> & { readonly [K in keyof O]?: Taken<O[K]> } & { readonly error?: string | null } & Remembered;
-type Asked<S, I, O> = ((given: Arriving<S, I>, last: Last<S, I, O>) => unknown) | {} | null | undefined;
-export type Answer<S, I, O> = { readonly [K in keyof Kept<S, I, O>]?: never } & { readonly [K in keyof O]?: Gappy<Loose<Given<O[K]>>> | null } & { readonly error?: string | null } & Table<Asked<S, I, O>>;
 
 export interface Monitor extends Size { readonly id: string; readonly name: string; readonly place: Vector4; readonly gone?: boolean }
-
-export interface Definition<S, I, O, R> {
-  readonly name?: string | ((settings: Chosen<S>) => string | undefined);
-  readonly description?: string;
-  readonly tags?: readonly string[];
-  readonly icon?: string;
-  readonly accent?: string;
-  readonly settings?: S & NoInfer<Checked<S>> | ((values: Table<unknown>) => S & NoInfer<Checked<S>>);
-  readonly inputs?: I & NoInfer<Checked<I>> | ((values: Chosen<S> & Table<unknown>) => I & NoInfer<Checked<I>>);
-  readonly outputs?: O | ((values: Config<S, I>) => O);
-  execute?(given: Arriving<S, I>, last: Last<S, I, O>): R | Promise<R> | AsyncGenerator<R | void, R | void, Arriving<S, I>>;
-  display?(given: Arriving<S, I>, last: Last<S, I, O>): Box;
-}

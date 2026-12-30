@@ -1,16 +1,26 @@
-import { any, array, node, output, type Kind, input, optional, typeOf } from "@gemma/core";
-import { inWords, isList, itemOf, lengthOf, received } from "@gemma/core/internal.ts";
+import type { Kind, Several } from "@gemma/core";
+import { isList, itemOf, lengthOf, received, typeOf } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
-import { chip, chipWidth, common, jackets } from "./lists.ts";
+import { chip, chipWidth, jackets } from "./lists.ts";
+
+type List<T> = readonly (T | null)[];
+type Row<T> = {
+  /** A list to join on, in order from the top. */
+  list: Several<List<T> | List<List<T>> | null>;
+};
+type Result<T> = {
+  /** The items of all lists in one list. */
+  chain: List<T> | null;
+};
 
 const width = 212, pitch = 47, strip = 46;
-const flat = (shape: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const reach = (shape: Kind) => isList(itemOf(shape)) ? undefined : lengthOf(shape);
+const flat = (shape?: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
+const reach = (shape?: Kind) => isList(itemOf(shape)) ? undefined : lengthOf(shape);
 const rows = (): readonly (Kind | undefined)[] => Object.values(typeOf("list") ?? {});
-function laid(list: readonly unknown[] | null | undefined, shape: Kind = any()) {
+function laid<T>(list: List<T | List<T>> | null | undefined, shape?: Kind): List<T> | null {
   const size = reach(shape);
-  if (!list) return size === undefined ? null : Array<unknown>(size).fill(null);
-  return isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
+  if (!list) return size === undefined ? null : Array<null>(size).fill(null);
+  return isList(itemOf(shape)) ? list.flatMap<T | null>(items => items ?? []) : list as List<T>;
 }
 
 function wagon(p: Pen, list: readonly unknown[], kind: Kind, i: number, x: number, y: number, room: number, wide: number, count: boolean) {
@@ -28,30 +38,36 @@ function wagon(p: Pen, list: readonly unknown[], kind: Kind, i: number, x: numbe
   if (more) p.show("…", x + space - 9, y - 10, 13, 20, { size: 12 });
 }
 
-export default node({
-  name: "Chain", accent: "#8fc7ff",
-  description: "Put lists end to end in one list",
-  tags: ["join", "combine", "concatenate", "append", "merge", "extend", "flatten", "union", "array", "list", "prepend"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
-  </svg>`,
-  inputs: { list: () => input(optional(array(any())), null, "A list to join on, in order from the top.") },
-  outputs() {
-    const wired = rows(), type = common(wired.map(type => type && flat(type)), (a, b) => a.at === b.at
-      ? `List ${b.at + 1} holds ${inWords(a.type, "many")} and ${inWords(b.type, "many")}`
-      : `List ${b.at + 1} holds ${inWords(b.type, "many")}, but list ${a.at + 1} holds ${inWords(a.type, "many")}`);
-    const lengths = wired.filter(type => type !== undefined).map(reach);
-    const total = lengths.length ? lengths.reduce<number | undefined>((a, b) => a === undefined || b === undefined ? undefined : a + b, 0) : undefined;
-    return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
-  },
-  execute(given) {
-    const types = rows(), lists = Object.values(given.list).map((list, i) => laid(list, types[i])).filter(list => list !== null);
-    return lists.length ? { chain: received("chain", lists.flat()) } : null;
-  },
-  display({ list }) {
-    const types = rows(), inputs = Object.entries(list).map(([input, items], i) => {
-      const values = laid(items, types[i]), kind = flat(types[i] ?? any());
-      return { input, values, kind, i, wide: chipWidth(kind, values?.[0]) };
+export default class Chain<T> {
+  static meta = {
+    name: "Chain",
+    accent: "#8fc7ff",
+    description: "Put lists end to end in one list",
+    tags: ["join", "combine", "concatenate", "append", "merge", "extend", "flatten", "union", "array", "list", "prepend"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
+    </svg>`,
+  };
+
+  execute(given: readonly Row<T>[]): Result<T>[] {
+    const types = rows();
+    return given.map(({ list }) => {
+      const chain: (T | null)[] = [];
+      let found = false;
+      for (const [i, items] of list.entries()) {
+        const values = laid(items, types[i]);
+        if (!values) continue;
+        for (const value of values) chain.push(value);
+        found = true;
+      }
+      return { chain: found ? received("chain", chain) : null };
+    });
+  }
+
+  display({ list }: Row<T>) {
+    const types = rows(), inputs = list.map((items, i) => {
+      const values = laid(items, types[i]), kind = flat(types[i]);
+      return { values, kind, i, wide: chipWidth(kind, values?.[0]) };
     });
     const height = Math.max(1, inputs.length) * pitch + strip, end = height - strip / 2;
     const panel = canvas(width, height, p => {
@@ -74,7 +90,7 @@ export default node({
         x += w + gap;
       }
     }).ports({ output: "chain", at: end / height }).ports({ input: "list", at: end / height });
-    inputs.forEach(({ input, i }) => panel.ports({ input, at: (i + 0.5) * pitch / height }));
+    inputs.forEach(({ i }) => panel.ports({ input: "list" + i, at: (i + 0.5) * pitch / height }));
     return plate(panel);
-  },
-});
+  }
+}

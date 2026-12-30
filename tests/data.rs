@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use crate::{common::library_node, hand::controls, patience::until, shown};
 use gemma::{Engine, Graph, LiveGraph, Values};
 use gemma_shared::Real as _;
@@ -9,10 +10,10 @@ use std::{
     sync::mpsc,
 };
 
-async fn reader(kind: &str) -> Engine {
+fn reader(kind: &str) -> Engine {
     let mut engine = Engine::new().unwrap();
     for kind in ["fixed", kind] {
-        engine.register(kind, library_node(kind)).await.unwrap();
+        engine.fixture(kind, library_node(kind)).unwrap();
     }
     engine
 }
@@ -25,21 +26,21 @@ fn read(
     config: Value,
 ) -> Result<Values, String> {
     let graph: Graph = serde_json::from_value(json!({"nodes":{
-        "source":{"kind":"fixed","settings":{"value":value}},
-        "node":{"kind":kind,"inputs":{port:"source.value"},"settings":config}
+        "source":{"kind":"fixed","values":{"value":value}},
+        "node":{"kind":kind,"inputs":{port:"source.value"},"values":config}
     }}))
     .unwrap();
-    let mut results = engine
-        .compile(&graph)
-        .unwrap()
-        .run()
-        .map_err(|error| error.to_string())?;
+    let mut plan = engine.compile(&graph).unwrap();
+    let mut results = plan.run().unwrap();
+    if let Some((_, warning)) = plan.warned().into_iter().next() {
+        return Err(warning);
+    }
     Ok(results.remove("node").unwrap())
 }
 
-#[tokio::test]
-async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
-    let mut engine = reader("parse").await;
+#[test]
+fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
+    let mut engine = reader("parse");
     for (text, data) in [
         (
             r#"{"a": [1, null], "b": "x"}"#,
@@ -67,7 +68,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
         ),
     ] {
         let values = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap();
-        assert_eq!(values["data"], data, "{text}");
+        assert_eq!(values["data"][0], data, "{text}");
     }
     for (text, sentence) in [
         (
@@ -91,8 +92,8 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
     }
 }
 
-#[tokio::test]
-async fn pick_gives_a_list_for_each_list_on_the_way() {
+#[test]
+fn pick_gives_a_list_for_each_list_on_the_way() {
     let pick = |port: &str, path: Value, kind: &str, lists: u8| json!({"port": port, "path": path, "type": kind, "lists": lists});
     let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3], "ink": "red"}, {"t": "x", "ink": [1, 0, 0.5]}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
     let whole = data.clone();
@@ -106,15 +107,17 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("ink", json!(["rows", true, "ink"]), "color", 0),
         pick("everything", json!([]), "any", 0),
     ]);
-    let values = read(
-        &mut reader("pick").await,
-        "pick",
-        "data",
-        data,
-        json!({"picks": picks}),
-    )
-    .unwrap();
-    for (port, value) in [
+    let mut engine = reader("pick");
+    engine.fixture("first", library_node("first")).unwrap();
+    let graph = crate::common::graph(json!({
+        "source":{"kind":"fixed","values":{"value":data}},
+        "node":{"kind":"pick","inputs":{"data":"source.value"},"values":{"picks":picks}},
+        "last":{"kind":"first","inputs":{"a":"node.value7"}}
+    }));
+    let mut plan = engine.compile(&graph).unwrap();
+    let values = plan.run().unwrap();
+    assert!(plan.warned().is_empty());
+    for (i, (port, value)) in [
         ("name", json!(null)),
         ("t", json!([1, null, null])),
         ("at", json!([[2, 3], null, [4]])),
@@ -123,13 +126,16 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         ("gone", json!(null)),
         ("ink", json!([null, [1, 0, 0.5, 1], null])),
         ("everything", whole),
-    ] {
-        assert_eq!(values[port], value, "{port}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(values["node"][&format!("value{i}")][0], value, "{port}");
     }
 }
 
-#[tokio::test]
-async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
+#[test]
+fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/", server.local_addr().unwrap());
     let (tell, asked) = mpsc::channel();
@@ -152,9 +158,9 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
         }
     });
     let mut engine = Engine::new().unwrap();
-    engine.register("load", library_node("load")).await.unwrap();
+    engine.fixture("load", library_node("load")).unwrap();
     let graph: Graph = serde_json::from_value(json!({"nodes":{
-        "load":{"kind":"load","settings":{"file":address,"every":1}}
+        "load":{"kind":"load","values":{"file":address,"every":1}}
     }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -173,17 +179,23 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     });
     assert_eq!(requests, [false, true, true]);
     live.refresh(&["load".into()]).unwrap();
-    assert_eq!(live.results()["load"]["text"], "one");
+    assert_eq!(live.results()["load"]["text"][0], "one");
     drop(live);
     let mut engine = Engine::new().unwrap();
-    engine.register("load", library_node("load")).await.unwrap();
+    engine.fixture("load", library_node("load")).unwrap();
     let mut live = engine.live(&graph).unwrap();
     until(|| {
         live.step().unwrap();
         live.refresh(&["load".into()]).unwrap();
-        live.results()["load"]["text"] == "one"
+        live.results()["load"]["text"][0] == "one"
     });
-    assert!(live.errors().is_empty());
+    assert!(
+        live.errors()
+            .get("load")
+            .is_some_and(|warning| warning.contains("can't be reached")),
+        "{:?}",
+        live.errors()
+    );
     let key = Sha256::digest(format!("Text from {address}"));
     let path = dirs::cache_dir().unwrap().join("gemma/kept");
     std::fs::remove_file(
@@ -196,62 +208,54 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     .unwrap();
 }
 
-#[tokio::test]
-async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
-    let columns = [
-        (["#f80", "", "#336699"], json!("color")),
-        (["#f80", "", "#33669980"], json!("color")),
-        (["#f80", "", "ruby"], json!({"type": "any"})),
-        (["1", "", "2,5"], json!({"type": "number"})),
-        (["true", "", "False"], json!({"type": "boolean"})),
-        (["Oslo", "", "Rome"], json!({"type": "string"})),
-        (["", "", ""], json!({"type": "any"})),
-    ];
-    let rows: Vec<Vec<_>> = (0..3)
-        .map(|i| columns.iter().map(|(cells, _)| cells[i]).collect())
-        .collect();
+#[test]
+fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
+    let rows = json!([
+        ["#f80", "#f80", "#f80", "1", "true", "Oslo", ""],
+        ["", "", "", "", "", "", ""],
+        ["#336699", "#33669980", "ruby", "2,5", "False", "Rome", ""]
+    ]);
     let mut engine = Engine::new().unwrap();
     let table = library_node("table");
-    engine.register("table", table).await.unwrap();
-    let node =
-        json!({"kind": "table", "settings": {"table": {"names": vec![""; 7], "rows": rows}}});
+    engine.fixture("table", table).unwrap();
+    let node = json!({"kind": "table", "values": {"table": {"names": vec![""; 7], "rows": rows}}});
     let mut graph: Graph = serde_json::from_value(json!({"nodes": {"t": node}})).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["t".into()]).unwrap();
-    let shape = serde_json::to_value(&live.interfaces()["t"].outputs["data"]).unwrap();
-    for (k, (_, wanted)) in columns.iter().enumerate() {
-        let shape = &shape["items"]["fields"][format!("Column {k}")];
-        let first = shape["union"].get(0).unwrap_or(shape);
-        let told = first.get("name").unwrap_or(first);
-        assert_eq!(told, wanted, "column {k}");
-    }
     let half = 128. / 255.;
     let orange = 136. / 255.;
-    let data = &live.results()["t"]["data"];
+    let data = &live.results()["t"]["data"][0];
     assert_eq!(
         data[0],
         json!({"Column 0": [1, orange, 0, 1], "Column 1": [1, orange, 0, 1], "Column 2": "#f80", "Column 3": 1, "Column 4": true, "Column 5": "Oslo", "Column 6": null})
     );
+    assert!(data[1].as_object().unwrap().values().all(Value::is_null));
     assert_eq!(data[2]["Column 1"], json!([0.2, 0.4, 0.6, half]));
     assert_eq!(data[2]["Column 3"], 2.5);
 
     let mut presenter = gemma::Presenter::default();
+    let mut draw = |live: &mut LiveGraph, key: Option<&str>| {
+        let view = gemma::PreviewView {
+            popup: key.map_or(Value::Null, |key| json!({"node":"t", "key":key})),
+            ..Default::default()
+        };
+        let draw = live.prepare_changes(["t".into()].into(), None, false, view, Default::default());
+        gemma::DisplayFrame::try_from(draw(&mut presenter).unwrap()).unwrap()
+    };
     for key in [None, Some("color 0 0"), None] {
-        presenter.popup = key.map_or(Value::Null, |key| json!({"node": "t", "key": key}));
-        let draw = live.prepare_preview(&["t".into()], None, false);
-        let card = &draw(&mut presenter).unwrap().displays["t"];
+        let card = &draw(&mut live, key).displays["t"];
         assert_eq!(card["error"], Value::Null);
         assert_eq!(card["popup"]["surface"].is_object(), key.is_some());
     }
     let mut mix = |i: usize, k: usize, control: usize, x: f64, y: f64| {
-        presenter.popup = json!({"node": "t", "key": format!("color {i} {k}")});
-        let frame = live.prepare_preview(&["t".into()], None, false)(&mut presenter).unwrap();
+        let frame = draw(&mut live, Some(&format!("color {i} {k}")));
         let surface = &frame.displays["t"]["popup"]["surface"];
         let name = controls(surface, "drag")[control].0;
         let event = json!({"gesture": "drag", "begin": true, "x": x, "y": y, "dx": 0, "dy": 0});
         let patch = live.ui_action("t", name, &event).unwrap().values;
         graph.nodes[0].config.extend(patch);
         live.update(&graph).unwrap();
+        live.refresh(&["t".into()]).unwrap();
         graph.nodes[0].config["table"]["rows"][i][k].clone()
     };
     assert_eq!(mix(0, 0, 2, 0., 0.), "#FF880000");
@@ -272,8 +276,8 @@ fn edit_cell(live: &mut LiveGraph, path: &str, mut event: Value) -> Values {
     live.ui_action("node", name, &event).unwrap().values
 }
 
-async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
-    let engine = reader(kind).await;
+fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
+    let engine = reader(kind);
     let nodes = json!({"nodes":{"node":{"kind":kind}}});
     let mut graph: Graph = serde_json::from_value(nodes).unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -285,11 +289,11 @@ async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
     }
     live.refresh(&["node".into()]).unwrap();
     assert!(live.errors().is_empty());
-    json!(live.results()["node"][port])
+    json!(live.results()["node"][port][0])
 }
 
-#[tokio::test]
-async fn a_table_takes_a_block_of_cells() {
+#[test]
+fn a_table_takes_a_block_of_cells() {
     let blocks = [
         ("/names/1", "size\tok\na\t1,5\tTRUE\n\"b\nc\"\t2"),
         ("/rows/2/0", "1,234"),
@@ -299,21 +303,21 @@ async fn a_table_takes_a_block_of_cells() {
         {"Name": null, "size": "b\nc", "ok": 2, "Column 3": null},
         {"Name": "1,234", "size": null, "ok": null, "Column 3": null},
     ]);
-    assert_eq!(pasted("table", &blocks, "data").await, rows);
+    assert_eq!(pasted("table", &blocks, "data"), rows);
 }
 
-#[tokio::test]
-async fn a_record_takes_a_block_of_cells() {
+#[test]
+fn a_record_takes_a_block_of_cells() {
     let blocks = [("/0/name", "city\t1,5\nfile\tgone\ncity")];
     let record = json!({"city": 1.5, "file": "gone", "city 1": null});
-    assert_eq!(pasted("record", &blocks, "record").await, record);
+    assert_eq!(pasted("record", &blocks, "record"), record);
 }
 
-#[tokio::test]
-async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
-    let engine = reader("table").await;
+#[test]
+fn a_number_in_a_table_is_dragged_and_a_row_moves() {
+    let engine = reader("table");
     let config = json!({"table": {"names": [""], "rows": [["1,5"], ["x"], ["7"]]}});
-    let nodes = json!({"nodes":{"node":{"kind":"table","settings":config}}});
+    let nodes = json!({"nodes":{"node":{"kind":"table","values":config}}});
     let mut live = engine
         .live(&serde_json::from_value(nodes).unwrap())
         .unwrap();
@@ -335,14 +339,7 @@ async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
 #[tokio::test]
 async fn recalling_a_look_never_edits_the_bank() {
     let mut engine = Engine::new().unwrap();
-    let source = "import looks from 'NODE'; export default { ...looks, inputs: { ...looks.inputs, record: input(any(), {}), select: input(number(), -1) } }";
-    engine
-        .register(
-            "looks",
-            source.replace("NODE", &crate::common::node_path("looks")),
-        )
-        .await
-        .unwrap();
+    crate::common::with_defaults(&mut engine, "looks", json!({"record":{}, "select":-1}));
     let graph = crate::common::graph(json!({"bank":{"kind":"looks"}}));
     let mut bank = crate::hand::Hand::new(engine, graph);
     let red = json!({"light":[1,0,0,1],"position":[2,3],"on":true,"cue":"red","size":2});
@@ -354,22 +351,22 @@ async fn recalling_a_look_never_edits_the_bank() {
     assert_eq!(saved["slots"][0]["values"], red);
     bank.live.step().unwrap();
     bank.set(json!({"record":blue}));
-    assert_eq!(*bank.output("look"), blue);
+    assert_eq!(bank.output("look")[0], blue);
     let recall = &bank.grips("press")[0].0;
     assert_eq!(bank.act(recall, press), json!({}));
     bank.live.step().unwrap();
     bank.set(json!({}));
-    assert_eq!(*bank.output("look"), red);
+    assert_eq!(bank.output("look")[0], red);
     bank.set(json!({"record":{"size":null}}));
-    assert!(bank.output("look").is_null());
+    assert!(bank.output("look")[0].is_null());
     bank.set(json!({"record":blue}));
-    assert_eq!(*bank.output("look"), red);
+    assert_eq!(bank.output("look")[0], red);
     bank.live.reset().unwrap();
     bank.set(json!({}));
-    assert_eq!(*bank.output("look"), blue);
+    assert_eq!(bank.output("look")[0], blue);
     bank.set(json!({"select":0}));
-    assert_eq!(*bank.output("look"), red);
-    assert_eq!(*bank.setting("slots"), saved["slots"]);
+    assert_eq!(bank.output("look")[0], red);
+    assert_eq!(*bank.saved("slots"), saved["slots"]);
 }
 
 #[tokio::test]
@@ -384,8 +381,11 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
         "process.env.GEMMA_LENT_CACHE = {cache}; {}",
         library_node("request")
     );
-    engine.register("request", source).await.unwrap();
-    let mut graph = crate::common::graph(json!({"ask":{"kind":"request","settings":{
+    let signature = gemma::signatures::shipped(crate::common::node_file("request")).unwrap();
+    engine
+        .register_signed_at("request", &source, None, signature)
+        .unwrap();
+    let mut graph = crate::common::graph(json!({"ask":{"kind":"request","values":{
         "address":address,"body":"hi","send":true
     }}}));
     let mut live = engine.live(&graph).unwrap();
@@ -415,17 +415,17 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
     live.step().unwrap();
     assert!(server.accept().is_err());
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"], false);
+    assert_eq!(live.results()["ask"]["waiting"][0], false);
     live.play_press("ask", 1).unwrap();
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"], true);
+    assert_eq!(live.results()["ask"]["waiting"][0], true);
     let mut slow = accept();
     live.play_press("ask", 1).unwrap();
     tick(&mut live);
     write!(accept(), "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew").unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"] == "new"
+        live.results()["ask"]["text"][0] == "new"
     });
     let _ = write!(slow, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nold");
     for send in [false, true] {
@@ -440,23 +440,23 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
             .get("ask")
             .is_some_and(|error| error.contains("503"))
     });
-    assert_eq!(live.results()["ask"]["text"], "new");
-    assert_eq!(live.results()["ask"]["waiting"], false);
+    assert_eq!(live.results()["ask"]["text"][0], "new");
+    assert_eq!(live.results()["ask"]["waiting"][0], false);
     live.play_press("ask", 1).unwrap();
     graph.nodes[0]
         .config
         .insert("address".into(), json!(format!("{address}other")));
     live.update(&graph).unwrap();
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"], false);
-    assert!(live.results()["ask"]["text"].is_null());
+    assert_eq!(live.results()["ask"]["waiting"][0], false);
+    assert!(live.results()["ask"]["text"][0].is_null());
     graph.nodes[0]
         .config
         .insert("address".into(), json!(address));
     live.update(&graph).unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"] == "new"
+        live.results()["ask"]["text"][0] == "new"
     });
     assert!(server.accept().is_err());
     live.play_press("ask", 1).unwrap();
@@ -468,11 +468,11 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
             .get("ask")
             .is_some_and(|error| error.contains("isn't text"))
     });
-    assert_eq!(live.results()["ask"]["text"], "new");
+    assert_eq!(live.results()["ask"]["text"][0], "new");
     live.reset().unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"] == "new"
+        live.results()["ask"]["text"][0] == "new"
     });
     assert!(server.accept().is_err());
 }

@@ -1,6 +1,6 @@
 import { openGltf, packs } from "./model-sources.ts";
-import { texture, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
-import { clamp, light } from "@gemma/core/internal.ts";
+import type { Mesh, Numbers, Vector2, Vector4 } from "@gemma/core";
+import { clamp, light, texture } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { allOf } from "./moved.ts";
 import { identity, listed, modes, nodeRow, paths, pose, posesOf, roomOf, stood, table, wayOf, type Rig } from "./rig.ts";

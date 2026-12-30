@@ -3,8 +3,8 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "recolor-2.result", "before": "recolor.result" },
-      "settings": {
+      "inputs": { "after": "recolor-2.result", "image": "recolor.result" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -13,7 +13,7 @@
     "recolor": {
       "kind": "recolor",
       "inputs": { "value": "spots.image" },
-      "settings": {
+      "values": {
         "color0": [0.067, 0.161, 0.282, 1],
         "color1": [1, 0.337, 0.22, 1],
         "handles": { "color0": 0, "color1": 1 }
@@ -21,16 +21,15 @@
     },
     "spots": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Spots;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = vec2f(510 + abs(p.x - 510), p.y);\n  let far = min(ball(q, vec2f(630, 250), 160), wedge(q, vec2f(750, 354), vec2f(510, 610), vec2f(510, 200)));\n  let cell = floor(p / 57);\n  let r = fract(sin(vec2f(dot(cell, vec2f(127.1, 311.7)), dot(cell, vec2f(269.5, 183.3)))) * 43758.55);\n  let speck = length(p - (cell + 0.25 + 0.5 * r) * 57) - 4 - 6 * r.x;\n  let on = edge(far) * (1 - edge(speck));\n  return toLight(vec4f(vec3f(on), 1));\n}\n\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "recolor-2": {
       "kind": "recolor",
       "inputs": { "value": "fill-holes.image" },
-      "settings": {
+      "values": {
         "color0": [0.067, 0.161, 0.282, 1],
         "color1": [1, 0.337, 0.22, 1],
         "handles": { "color0": 0, "color1": 1 }
@@ -39,13 +38,13 @@
     "fill-holes": {
       "kind": "thicken",
       "inputs": { "image": "thicken.image" },
-      "settings": { "amount": -13 }
+      "values": { "amount": -13 }
     },
     "thicken": {
       "kind": "thicken",
       "inputs": { "amount": "amount.value", "image": "spots.image" },
-      "settings": { "amount": 8 }
+      "values": { "amount": 8 }
     },
-    "amount": { "kind": "@gemma/basics#number", "settings": { "value": 13 } }
+    "amount": { "kind": "@gemma/basics#number", "values": { "value": 13 } }
   }
 }

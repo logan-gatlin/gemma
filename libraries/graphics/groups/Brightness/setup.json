@@ -12,10 +12,10 @@
       "ends": [[-460, 150], [2560, 150]],
       "nodes": {
         "size": {"kind": "image-size", "at": [0, 300], "inputs": {"image": "in.Picture"}},
-        "step": {"kind": "@gemma/math#math", "at": [430, 300], "settings": {"op": "Divide", "b": 32}, "inputs": {"a": "size.size"}},
-        "grid": {"kind": "@gemma/scene#distribute", "at": [860, 300], "settings": {"layout": "Grid", "count": 32, "rows": 32}, "inputs": {"spacing": "step.result"}},
+        "step": {"kind": "@gemma/math#math", "at": [430, 300], "values": { "op": "Divide", "b": 32 }, "inputs": {"a": "size.size"}},
+        "grid": {"kind": "@gemma/scene#distribute", "at": [860, 300], "values": { "layout": "Grid", "count": 32, "rows": 32 }, "inputs": {"spacing": "step.result"}},
         "read": {"kind": "@gemma/scene#color-from-picture", "at": [1690, 0], "inputs": {"image": "in.Picture", "places": "grid.places"}},
-        "mean": {"kind": "@gemma/basics#total", "at": [2130, 0], "settings": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
+        "mean": {"kind": "@gemma/basics#total", "at": [2130, 0], "values": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
       }
     }
   }

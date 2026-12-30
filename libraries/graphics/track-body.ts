@@ -1,10 +1,11 @@
-import { array, gp, output, points, texture, type Vector2 } from "@gemma/core";
+import { gp, type Picture, type Step, type Vector2 } from "@gemma/core";
 import type { Pen } from "@gemma/ui";
-import { path } from "./knots.ts";
+import { internal } from "@gemma/core/internal.ts";
+import type { Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
 import { wide, type Joints } from "./tracked-card.ts";
-import { flat, joint, modelOf, placed } from "./tracked.ts";
+import { flat, modelOf, placed } from "./tracked.ts";
 import { tracker } from "./tracked-node.ts";
 import { covered, foreseen, type Cut } from "./tracked-cut.ts";
 
@@ -21,8 +22,8 @@ const model = modelOf({
 });
 
 export interface Whole { readonly cut: Cut }
-const pairs = ["shoulder", "elbow", "wrist", "little finger", "index finger", "thumb", "hip", "knee", "ankle", "heel", "toes"].flatMap(name => [`Left ${name}`, `Right ${name}`]);
-const joints = ["Nose", null, "Left eye", null, null, "Right eye", null, "Left ear", "Right ear", "Left mouth corner", "Right mouth corner", ...pairs];
+const pairs = (["shoulder", "elbow", "wrist", "little finger", "index finger", "thumb", "hip", "knee", "ankle", "heel", "toes"] as const).flatMap(name => [`Left ${name}`, `Right ${name}`] as const);
+const joints = ["Nose", null, "Left eye", null, null, "Right eye", null, "Left ear", "Right ear", "Left mouth corner", "Right mouth corner", ...pairs] as const;
 const bones = [[7, 3, 2, 1, 0, 4, 5, 6, 8], [9, 10], [11, 12, 24, 23, 11], ...[0, 1].flatMap(side => [[11, 13, 15, 17, 19, 15, 21], [23, 25, 27, 29, 31, 27]].map(chain => chain.map(i => i + side)))];
 const half = [[42, 88], [66, 122], [90, 156], [114, 164], [106, 184], [84, 180], [24, 158], [29, 202], [33, 242], [24, 259], [50, 261]], middle = wide / 2;
 const cloth = "#21363a", limbs: readonly (readonly [number, readonly number[]])[] = [[22, [11, 13, 15]], [30, [23, 25, 27]], [20, [27, 29, 31, 27]], [18, [15, 17, 19, 15, 21]]];
@@ -38,20 +39,34 @@ function mannequin(p: Pen) {
 type Bodies = readonly (Joints | null)[] | null | undefined;
 const firstOf = (bodies: Bodies) => bodies?.findIndex(Boolean) ?? -1;
 
-export const body = (from = model) => tracker(from, {
+export type Row = {
+  /** The picture to look for people in. */
+  image: Picture | null;
+  /** How many people to follow at the same time. */
+  count: Step<1> | null;
+};
+
+type Result = {
+  /** The 33 joints of every person; a person who is gone leaves their place empty. */
+  bodies: readonly (Joints | null)[] | null;
+  /** The lines between the joints, ready to paint. */
+  bones: Path | null;
+  /** White where a person is and black elsewhere. */
+  mask: Picture | null;
+} & {
+  /** Where this joint is in the picture. */
+  [Name in NonNullable<typeof joints[number]>]: Vector2 | null;
+};
+
+export const body = (from = model) => tracker<Row, Result, Whole>(from, {
   name: "Track Body",
   description: "Find the people in a picture, follow their joints and mask them. Click a joint to give it a port",
   tags: ["body tracking", "person", "people", "skeleton", "pose", "human", "figure", "arm", "leg", "head", "wrist", "dancer", "silhouette", "cut out", "segmentation", "mask", "mediapipe", "tracking", "landmarks", "camera", "interactive", "gesture", "tracker", "kinect"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="9" cy="3.6" r="1.9"/><path d="M2.6 3.4 5 7.6h8l2.4 3.2M9 7.6v4.2M5.6 16.4 9 11.8l3.4 4.6"/>
   </svg>`,
-  image: "The picture to look for people in.", count: [1, "How many people to follow at the same time."],
+  count: 1,
   picks: joints.filter(name => name !== null), jacks: { bodies: 1 / 6, bones: 1 / 2, mask: 5 / 6 }, height: 288, chains: bones, foresee: foreseen,
-  outputs: {
-    bodies: output(array(points(joint, "joint")), "The 33 joints of every person; a person who is gone leaves their place empty."),
-    bones: output(path(), "The lines between the joints, ready to paint."),
-    mask: output(texture(), "White where a person is and black elsewhere."),
-  },
   find(seen, image) {
     const there = seen.filter(one => one !== null);
     return {
@@ -61,15 +76,17 @@ export const body = (from = model) => tracker(from, {
   },
   place(name, seen, image) {
     const one = seen.find(Boolean);
-    return one ? flat(one.places[joints.indexOf(name)], image) : null;
+    return one ? flat(one.places[joints.findIndex(joint => joint === name)], image) : null;
   },
   figures({ bodies }: { readonly bodies?: Bodies }, picked) {
     const first = firstOf(bodies);
     return bodies?.flatMap((list, i) => list ? {
-      list, lit: i === first ? picked.map(name => joints.indexOf(name)) : [], ...bodies.length > 1 && { tag: { text: String(i + 1), on: [11, 12, 23, 24], below: 0 } },
+      list, lit: i === first ? picked.map(name => joints.findIndex(joint => joint === name)) : [], ...bodies.length > 1 && { tag: { text: String(i + 1), on: [11, 12, 23, 24], below: 0 } },
     } : []) ?? [];
   },
   dolls: ({ bodies }: { readonly bodies?: Bodies }) => [{ at: drawn, names: joints, seen: firstOf(bodies) >= 0, behind: mannequin }],
 });
 
-export default body();
+export default class TrackBody extends body() {
+  static [internal] = { downloads: model.parts };
+}

@@ -48,7 +48,10 @@ impl<'a> Canvas<'a> {
             (
                 &*n.id,
                 n.name.as_deref(),
-                digest(n.config.iter().collect::<Vec<_>>()),
+                digest((
+                    n.args.iter().collect::<Vec<_>>(),
+                    n.config.iter().collect::<Vec<_>>(),
+                )),
             )
         });
         let groups = graph
@@ -379,7 +382,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_copy_has_no_changes_until_a_control_moves() {
-        let original = Workspace::parse(br#"{"nodes":{"g":{"nodes":{"first":{"kind":"dial","at":[0,0],"settings":{"angle":30}},"second":{"kind":"dial","at":[400,0],"settings":{"angle":60}}}}}}"#).unwrap();
+        let original = Workspace::parse(br#"{"nodes":{"g":{"nodes":{"first":{"kind":"dial","at":[0,0],"values":{"angle":30}},"second":{"kind":"dial","at":[400,0],"values":{"angle":60}}}}}}"#).unwrap();
         let spec = gemma::Interface::default();
         let mut next = 0;
         let copied = original

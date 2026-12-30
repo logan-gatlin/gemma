@@ -1,14 +1,15 @@
 import { beside } from "./model-sources.ts";
 import { basename, extname } from "node:path";
-import { texture, type Mesh } from "@gemma/core";
+import type { Kind, Mesh, Vector3 } from "@gemma/core";
 import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
-import { watched } from "@gemma/core/internal.ts";
+import { texture, watched } from "@gemma/core/internal.ts";
 import { objects as things } from "./shapes.ts";
 import { readGltf } from "./model-gltf.ts";
 import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.ts";
 
 type Load = () => Promise<Uint8Array>;
+export type ModelMesh = Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }>;
 const empty = "This file holds no triangles";
 const readers: Readonly<Partial<Record<string, (bytes: Uint8Array, name: string, help: Help) => Promise<Solid[]> | Solid[]>>> = { ".glb": (bytes, _, help) => readGltf(bytes, help), ".gltf": (bytes, _, help) => readGltf(bytes, help), ".obj": readObj, ".stl": readStl, ".ply": readPly };
 
@@ -52,7 +53,7 @@ export async function readModel(path: string, signal: AbortSignal) {
       pixels: (key, load, use) => once("pixels " + key, () => see(load, async bytes => use(await decodeImage(bytes, true)))),
     };
     if (!read) throw empty;
-    const objects = (await read(bytes, name, help)).filter((solid): solid is Solid & { readonly geometry: Mesh } => !!solid.geometry).map(things.from);
+    const objects = (await read(bytes, name, help)).filter((solid): solid is Solid & { readonly geometry: ModelMesh } => !!solid.geometry).map(things.from);
     if (!objects.length) throw empty;
     return { objects, files: [...files], lacks: [...lacks] };
   } catch (reason) {

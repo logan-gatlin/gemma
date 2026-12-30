@@ -250,7 +250,7 @@ impl Editor {
         let scale = data.scale;
         let unit = |n| px(n * scale);
         let definition = &self.worker.library[kind];
-        let name = data.spec.title(&definition.metadata.name);
+        let name = data.layout.title.as_str();
         let title = data.layout.short_title.as_deref();
         let line = |text: &str| match data.layout.own {
             true => div().truncate().child(single_line(text).into_owned()),
@@ -385,7 +385,7 @@ impl Editor {
             });
         let ports = &data.layout.ports;
         let spares = (0..spec.groups.len()).map(|i| spec.inputs.len() + i);
-        for slot in spares.filter(|slot| self.visit.is_none() && !ports.is_placed(true, *slot)) {
+        for slot in spares.filter(|slot| self.visit.is_none() && ports.on_rail(true, *slot)) {
             card = card.child(self.spare_row(data, true, slot));
         }
         if preview {
@@ -643,11 +643,11 @@ impl Editor {
             Some(Place::Node(_)) => jacks.extend(self.spares(data, Some(held))),
             Some(Place::Inlet(_)) => {
                 let slot = data.spec.outputs.len();
-                jacks.push(self.spare(data, (false, NEW_PORT), slot, Some(held)));
+                jacks.extend(self.spare(data, (false, NEW_PORT), slot, Some(held)));
             }
             Some(Place::Outlet(_)) => {
                 let slot = data.spec.inputs.len();
-                jacks.push(self.spare(data, (true, NEW_PORT), slot, Some(held)));
+                jacks.extend(self.spare(data, (true, NEW_PORT), slot, Some(held)));
             }
             _ => {}
         }
@@ -666,13 +666,15 @@ impl Editor {
                     .unwrap_or_else(|| cable::Port::new(input, false).into());
                 let lit = held.is_some() && self.hovers(data.id, name, input);
                 let marked = |s: &Socket| s.matches(data.id, name, input);
-                let idle = data.spec.covers(input, name) && mount.open();
-                let shut = if held.is_some() || data.marked.is_some() {
-                    self.controls.closed.iter().find(|port| marked(port))
+                let plugs = if held.is_some() || data.marked.is_some() {
+                    self.controls.plugs.as_slice()
                 } else {
-                    None
+                    &[]
                 };
-                let closed = idle || shut.is_some_and(|port| !self.opens(port));
+                let closed = mount.open()
+                    && (data.spec.covers(input, name)
+                        || Socket::closed(plugs, data.id, name, input)
+                            && !self.opens(data.id, name, input));
                 let end = data
                     .kind
                     .is_none()
@@ -695,6 +697,7 @@ impl Editor {
                     0.
                 };
                 jacks.push(Jack {
+                    dim: data.layout.ports.dim(input, name),
                     mount,
                     seat,
                     ring: ring.shuttered(shut),
@@ -718,16 +721,18 @@ impl Editor {
         jacks
     }
 
-    fn opens(&self, port: &Socket) -> bool {
+    fn opens(&self, id: &str, name: &str, input: bool) -> bool {
         let mut coming = self.worker.pending_connections();
-        coming.any(|(from, to)| from.from_input() != port.input && *to == port.endpoint)
-            || self.target_port().as_ref() == Some(port) && !self.cables.bars(port)
+        coming.any(|(from, to)| from.from_input() != input && to.node == id && to.port == name)
+            || self
+                .target_port()
+                .is_some_and(|port| port.matches(id, name, input) && !self.cables.bars(&port))
     }
 
     fn spares(&self, data: CardData<'_>, held: Option<&Ports>) -> impl Iterator<Item = Jack> {
         let names = data.spec.groups.keys().enumerate();
         let slot = data.spec.inputs.len();
-        names.map(move |(i, name)| self.spare(data, (true, name), slot + i, held))
+        names.filter_map(move |(i, name)| self.spare(data, (true, name), slot + i, held))
     }
 
     fn spare(
@@ -736,7 +741,8 @@ impl Editor {
         (input, name): (bool, &str),
         slot: usize,
         held: Option<&Ports>,
-    ) -> Jack {
+    ) -> Option<Jack> {
+        let seat = data.layout.ports.seat(input, slot)?;
         let mount = held.and_then(|held| held.get(input, name));
         let hovered = held.is_some() && self.hovers(data.id, name, input);
         let shut = held.map_or(0., |_| {
@@ -747,7 +753,8 @@ impl Editor {
         } else {
             instruments::IDLE
         };
-        Jack {
+        Some(Jack {
+            dim: 0.,
             face: if name == NEW_PORT {
                 Face::Tag {
                     inside: true,
@@ -758,9 +765,9 @@ impl Editor {
                 Face::Spare(mount.is_none().then_some(tint))
             },
             mount: mount.unwrap_or_else(|| cable::Port::Open.into()),
-            seat: data.layout.ports.shown(input, slot),
+            seat,
             ring: Ring::add(hovered).shuttered(shut),
-        }
+        })
     }
 
     fn offers(&self, input: bool) -> bool {
@@ -813,12 +820,13 @@ impl Editor {
             && (self.hovers(data.id, port, legend.input) || !there && self.offers(legend.input))
     }
 
-    fn dims(&self, label: Div, live: bool) -> Div {
+    fn dims(&self, label: Div, live: bool, dim: f32) -> Div {
+        let fade = 1. - 0.52 * dim;
         let opacity = layout::PRINT.opacity(self.camera.scale());
         if live && print::printing() {
-            label.legend()
+            label.legend().opacity(fade)
         } else {
-            label.opacity(opacity)
+            label.opacity(opacity * fade)
         }
     }
 
@@ -834,12 +842,7 @@ impl Editor {
         };
         let line = |text: String| div().whitespace_nowrap().child(text);
         let lists = live.then_some(&self.worker.snapshot.lists);
-        let items = data.display.map(|display| &display.item);
-        let each = items.and_then(|items| Some(items.first()?.1));
-        let each = each.filter(|_| live && !legend.input && !data.spec.spread.is_empty());
-        let count = lists
-            .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
-            .or(each.map(Some));
+        let count = lists.and_then(|lists| lists.length(data.id, legend.input, port, data.display));
         let tally = count.map(|count| {
             let list = symbol("list.svg", px(print.sign() * scale), ink);
             let brief = count.is_none_or(|count| count < 100);
@@ -861,7 +864,7 @@ impl Editor {
                 .children(brief.then_some(list))
                 .children(number)
         });
-        self.dims(label, live)
+        self.dims(label, live, data.layout.ports.dim(legend.input, port))
             .flex()
             .flex_col()
             .items_center()
@@ -939,14 +942,16 @@ impl Editor {
     }
 
     fn closed(&self, id: &str, spec: &gemma::Interface, name: &str, input: bool) -> bool {
-        let marked = |s: &Socket| s.matches(id, name, input);
-        let shut = self.controls.closed.iter().find(|port| marked(port));
         let wired = || {
-            let mut wires = self.worker.snapshot.graph.connections.iter();
-            wires.any(|wire| wire.to.node == id && wire.to.port == name)
+            self.worker.snapshot.graph.connections.iter().any(|wire| {
+                let end = if input { &wire.to } else { &wire.from };
+                end.node == id && end.port == name
+            })
         };
-        shut.is_some_and(|port| !self.opens(port))
-            || input && spec.unused.contains(name) && !wired()
+        (spec.covers(input, name)
+            || Socket::closed(&self.controls.plugs, id, name, input)
+                && !self.opens(id, name, input))
+            && !wired()
     }
 
     fn plate(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -992,7 +997,7 @@ impl Editor {
             && fits
             && !socket.wired(snapshot)
             && !self.is_end(&port.node)
-            && !self.controls.closed.contains(socket)
+            && !self.shut(socket)
             && required()
         {
             let sign = dot(palette::ORANGE).size(px(7.));

@@ -1,7 +1,8 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
-    LiveGraph, Numbered, Presenter, Shape, editor,
+    LiveGraph, Numbered, Presenter, PreviewView, Shape, editor,
     editor::{Held, Parts},
+    signatures::NodeSignature,
     words, wrapped,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -21,7 +22,7 @@ struct Stage {
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
     kept: Vec<Arc<RawValue>>,
-    sent: HashSet<u32>,
+    sent: HashSet<u64>,
     parts: Parts,
     prints: Numbered<Arc<Vec<u8>>>,
 }
@@ -72,7 +73,6 @@ fn told(live: &LiveGraph, graph: &Graph, error: &GraphError) -> String {
             let port = spec.map_or_else(|| to.port.clone(), |spec| spec.name(true, &to.port));
             words::refusal(&name(&to.node), &port, expected, actual)
         }
-        GraphError::Complaint { to, message, .. } => format!("{}: {message}", name(&to.node)),
         other => other.to_string(),
     }
 }
@@ -105,7 +105,13 @@ impl Stage {
             self.sent.clear();
             self.prints = Numbered::default();
         }
-        let draw = self.live.prepare_frame(ids, None, false);
+        let view = PreviewView {
+            windows: self.presenter.windows.clone(),
+            ..Default::default()
+        };
+        let draw = self
+            .live
+            .prepare_changes(ids.into(), None, false, view, Default::default());
         let frame = draw(&mut self.presenter).map_err(said)?;
         let shown = &mut self.shown;
         let fresh = frame.displays.into_iter().filter(|(id, display)| {
@@ -157,12 +163,17 @@ impl Page {
             .ok_or_else(|| "no such stage".into())
     }
 
-    fn open(&mut self, prelude: &str, kinds: Vec<(String, String)>) -> Answer {
+    fn open(
+        &mut self,
+        prelude: &str,
+        kinds: Vec<(String, String, Option<NodeSignature>)>,
+    ) -> Answer {
         let engine = Engine::in_project(Path::new("."), prelude, None);
         let mut engine = engine.map_err(said)?;
         let mut wrong = BTreeMap::new();
-        for (kind, source) in kinds {
-            if let Err(error) = engine.register_at(&kind, &source, None) {
+        for (kind, source, signature) in kinds {
+            if let Err(error) = engine.register_signed_at(&kind, &source, None, signature.as_ref())
+            {
                 wrong.insert(kind, said(error));
             }
         }
@@ -243,7 +254,7 @@ impl Page {
                 let event = given.get(4).cloned().unwrap_or_default();
                 let live = &mut self.stage(given)?.live;
                 let deed = live.ui_action(&node, &name, &event).map_err(said)?;
-                Ok(json!(deed.values))
+                Ok(json!({ "values": deed.values, "free": deed.free }))
             }
             "card" => {
                 let (id, title): (String, String) = (read(given, 2)?, read(given, 3)?);
@@ -343,12 +354,12 @@ extern "C" fn answered() -> usize {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn print(stage: u32, print: u32) -> *const u8 {
+extern "C" fn print(stage: u32, print: f64) -> *const u8 {
     PAGE.with_borrow_mut(|page| {
         let print = page
             .stages
             .get(&stage)
-            .and_then(|stage| stage.prints.get(&print));
+            .and_then(|stage| stage.prints.get(&(print as u64)));
         page.answer = print.map(|print| print.to_vec()).unwrap_or_default();
         page.answer.as_ptr()
     })

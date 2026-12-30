@@ -1,5 +1,5 @@
-import { address, gp, input, type Monitor, node, setting, texture, write } from "@gemma/core";
-import { addressName, monitor, windowPress, windows } from "@gemma/core/internal.ts";
+import { gp, type Monitor, write, type Picture, type Address } from "@gemma/core";
+import { addressName, nodeError, monitor, windowPress, windows } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 const width = 284, height = 146, { min, max } = Math;
@@ -21,23 +21,34 @@ function dashes(x: number, y: number, w: number, h: number) {
   return [y, y + h].map(up => side(w, n => `${x + n} ${up}`)).join("") + [x, x + w].map(along => side(h, n => `${along} ${y + n}`)).join("");
 }
 
-export default node({
-  name: "Screen",
-  description: "Show a picture on a whole monitor or projector",
-  tags: ["output", "projector", "fullscreen", "full screen", "monitor", "display", "window", "beamer", "show", "stage", "present", "projection"],
-  accent: "#b7c4ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>
-  </svg>`,
-  settings: { monitor: setting(address("screen:", { save: true }), "") },
-  inputs: { image: input(texture(), null, "The picture to show.") },
-  outputs: {},
-  execute({ image }) {
+type Row = {
+  /** The picture to show. */
+  image: Picture | null;
+};
+
+export default class Screen {
+  static meta = {
+    name: "Screen",
+    description: "Show a picture on a whole monitor or projector",
+    tags: ["output", "projector", "fullscreen", "full screen", "monitor", "display", "window", "beamer", "show", "stage", "present", "projection"],
+    accent: "#b7c4ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>
+    </svg>`,
+  };
+  monitor: Address<"screen:", "save"> = "";
+
+  execute(given: readonly Row[]) {
     const target = monitor();
-    if (target) write(target, image);
-    return {};
-  },
-  display({ image, monitor: saved }, { error }) {
+    if (target && !given.length) write(target, null);
+    return given.map(({ image }) => {
+      if (target) write(target, image);
+      return {};
+    });
+  }
+
+  display({ image }: Row) {
+    const saved = this.monitor, error = nodeError();
     const { monitors, open } = windows(), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
     const desk = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -62,5 +73,5 @@ export default node({
     });
     const keys = shown.map(m => gp.div().absolute().left(m.x).top(m.y).size(m.w, m.h).cursor("pointer").onPress(windowPress("monitor", m.id)));
     return plate(desk.relative().children(keys).ports({ input: "image" }));
-  },
-});
+  }
+}

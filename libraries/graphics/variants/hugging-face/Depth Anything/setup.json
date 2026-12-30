@@ -8,7 +8,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "onnx-community/depth-anything-v2-small",
         "revision": {
           "name": "onnx-community/depth-anything-v2-small",

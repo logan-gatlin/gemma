@@ -1,5 +1,5 @@
-import { array, choice, number, optional, struct, vector, type Vector2 } from "@gemma/core";
-import { clamp, keysOf, memo } from "@gemma/core/internal.ts";
+import type { Vector2 } from "@gemma/core";
+import { array, choice, clamp, keysOf, memo, number, optional, struct, vector } from "@gemma/core/internal.ts";
 
 export const low = -0.5, high = 1.5;
 export const gap = 0.001;

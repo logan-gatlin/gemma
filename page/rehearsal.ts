@@ -1,6 +1,6 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
 import { kindsOf } from "../libraries/core/internal.ts";
-import type { Canvas } from "../src/types.ts";
+import type { Canvas, Given } from "../src/types.ts";
 import { served } from "../src/reach.ts";
 import { feigned } from "./feigned.ts";
 import { bare, type Told } from "./gpu.ts";
@@ -14,11 +14,11 @@ interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; re
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 const keys = ["Space", "Enter", ...["Up", "Down", "Left", "Right"].map(way => `Arrow${way}`), ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(letter => `Key${letter}`), ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
 function isPicture(type: Kind) {
-  const kinds = kindsOf(type);
+  const kinds = kindsOf(type.type === "array" ? type.items! : type);
   return kinds.length > 0 && kinds.every(({ type }) => type === "texture");
 }
 
-export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, files: typeof sound, using?: (id: string, sender?: string) => void): Promise<Shown> => {
+export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, files: typeof sound, using?: Given["using"]): Promise<Shown> => {
   const reads = new Map<string, Set<string>>(), devices = new Map<string, Set<string>>(), sounds = new Map<string, string>();
   let plays = false;
   const audible = (id: string, address: string) => {
@@ -79,7 +79,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
       if (!whole) throw error;
       broke = String(error);
     } finally {
-      world.close();
+      await world.close();
     }
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }

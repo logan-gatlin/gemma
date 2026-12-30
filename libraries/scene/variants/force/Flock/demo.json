@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -40,11 +39,11 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1000], "target": [0, 0, 0] }
     },
     "lens": {
       "kind": "lens",
-      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
     },
     "list": {
       "kind": "@gemma/basics#list",
@@ -57,12 +56,12 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "bits.places" },
-      "settings": { "life": 0.35, "thickness": 12 }
+      "values": { "life": 0.35, "thickness": 12 }
     },
     "bits": {
       "kind": "particles",
       "inputs": { "force0": "flock.force", "places": "distribute.places" },
-      "settings": {
+      "values": {
         "rate": 34,
         "life": 4,
         "velocity": [260, 60, 0],
@@ -74,17 +73,16 @@
     "distribute": {
       "kind": "distribute",
       "inputs": { "guide": "shape.path" },
-      "settings": { "layout": "Scatter", "count": 60, "seed": 5 }
+      "values": { "layout": "Scatter", "count": 60, "seed": 5 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
-      "settings": { "shape": "Rectangle", "width": 700, "height": 420 }
+      "values": { "shape": "Rectangle", "width": 700, "height": 420 }
     },
     "flock": {
       "kind": "force",
-      "settings": {
+      "values": {
         "source": "name Flock;\ninput reach: f32 = 60, 1 to 500, \"How far each one sees the others.\";\ninput together: f32 = 1, 0 to 5, \"How strongly they move toward each other.\";\ninput along: f32 = 1, 0 to 5, \"How strongly they fly the same way as the others.\";\ninput apart: f32 = 1, 0 to 5, \"How strongly they keep from bumping into each other.\";\ninput speed: f32 = 200, 0 to 1000, \"How fast they fly.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = other.position - p.position;\n  let far = max(length(way), 0.001);\n  let near = 1 - far / reach;\n  let turn = along * 3 * (other.velocity - p.velocity);\n  return turn + speed * (together * way / reach - apart * 4 * near * near * way / far);\n}\nfn push(p: Particle) -> vec3f {\n  return 2 * p.velocity * (speed / max(length(p.velocity), 0.001) - 1);\n}",
-        "square": 20,
         "reach": 190,
         "speed": 330,
         "together": 1.2,
@@ -92,7 +90,7 @@
         "apart": 1.3
       }
     },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
+    "material": { "kind": "material", "values": { "tint": [1, 0.98, 0.95, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": { "geometry": "instance.copies", "material": "material-2.material" }
@@ -103,21 +101,21 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 16 }
+      "values": { "shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 16 }
     },
     "pose": {
       "kind": "pose",
       "inputs": { "items": "bits.places" },
-      "settings": { "move": [0, 0, 60] }
+      "values": { "move": [0, 0, 60] }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282, 1] } },
+    "material-2": { "kind": "material", "values": { "tint": [0.067, 0.161, 0.282, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -127,13 +125,11 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
-      "settings": {
-        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
-      }
+      "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
     }
   }
 }

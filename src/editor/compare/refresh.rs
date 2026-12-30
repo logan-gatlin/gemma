@@ -39,6 +39,7 @@ pub(in crate::editor) struct Refresh {
 }
 
 struct Replacement {
+    arguments: HashMap<String, HashSet<String>>,
     clip: Workspace,
     main: String,
     interface: Arc<Interface>,
@@ -85,7 +86,7 @@ fn ports(
                     return None;
                 }
                 let (wanted, given) = if input { (next, shape) } else { (shape, next) };
-                (wanted.takes(given) || wanted.is_open() || given.is_open()).then_some((
+                (wanted.connects(given) || wanted.is_open() || given.is_open()).then_some((
                     (shape != next, wanted.rewrites(given), index.abs_diff(at)),
                     index,
                 ))
@@ -128,21 +129,18 @@ fn reconnect(
         }
         true
     });
-    if let Some(closed) = page.layout.closed.get_mut(id) {
-        closed.retain_mut(|port| {
-            let name = if let Some(port) = port.strip_prefix(gemma::LEAVING) {
-                outputs.get(port).map(|p| format!("{}{p}", gemma::LEAVING))
-            } else {
-                inputs.get(port).cloned()
-            };
-            if let Some(name) = name {
-                *port = name;
-                true
-            } else {
-                false
-            }
-        });
-    }
+    page.layout.plugs.retain_mut(|plug| {
+        let end = &mut plug.endpoint;
+        if end.node != id {
+            return true;
+        }
+        let names = if plug.input { inputs } else { outputs };
+        let Some(name) = names.get(&end.port) else {
+            return false;
+        };
+        end.port.clone_from(name);
+        true
+    });
 }
 
 impl Update {
@@ -283,7 +281,18 @@ impl Replacement {
         for (node, stem) in clip.graph.nodes.iter_mut().zip(portable) {
             node.kind = stem;
         }
+        let arguments = saved
+            .stems()
+            .filter_map(|stem| {
+                let kind = &catalog.entries[kinds.key(stem)?];
+                Some((
+                    stem.to_owned(),
+                    kind.metadata.args.keys().cloned().collect(),
+                ))
+            })
+            .collect();
         Ok(Self {
+            arguments,
             clip,
             main,
             interface,
@@ -401,7 +410,7 @@ impl Replacement {
                 new.config.insert(end.port, value);
             }
         }
-        channels(page, &mut clip);
+        channels(page, &mut clip, &self.arguments);
         let mut inside: HashSet<String> = page
             .graph
             .contents(id)
@@ -438,7 +447,11 @@ impl Replacement {
     }
 }
 
-fn channels(page: &mut Workspace, clip: &mut Workspace) {
+fn channels(
+    page: &mut Workspace,
+    clip: &mut Workspace,
+    arguments: &HashMap<String, HashSet<String>>,
+) {
     let links = |w: &Workspace| {
         let mut found = BTreeMap::new();
         for p in w.graph.project() {
@@ -493,8 +506,16 @@ fn channels(page: &mut Workspace, clip: &mut Workspace) {
                 if let Some(new) = names.get(name)
                     && new != name
                 {
-                    node.config
-                        .insert(key.clone(), gemma::Channel::address(new).into());
+                    let argument = node.args.contains_key(key)
+                        || arguments
+                            .get(node.kind)
+                            .is_some_and(|args| args.contains(key));
+                    let map = if argument {
+                        &mut *node.args
+                    } else {
+                        &mut *node.config
+                    };
+                    map.insert(key.clone(), gemma::Channel::address(new).into());
                     name.clone_from(new);
                 }
             }
@@ -568,7 +589,7 @@ fn check_cables(
                     .and_then(|spec| spec.outputs.get(&wire.from.port))
                 && !input.is_open()
                 && !output.is_open()
-                && !input.takes(output)
+                && !input.connects(output)
                 && !old.contains_key(&wire.to)
             {
                 remove.insert(wire.to.clone());

@@ -3,8 +3,8 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "enlarge-pixel-art.image", "before": "resize.image" },
-      "settings": {
+      "inputs": { "after": "enlarge-pixel-art.image", "image": "resize.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -13,12 +13,12 @@
     "resize": {
       "kind": "resize",
       "inputs": { "image": "recolor.result" },
-      "settings": { "fit": "Stretch", "size": [1020, 680] }
+      "values": { "fit": "Stretch", "size": [1020, 680] }
     },
     "recolor": {
       "kind": "recolor",
       "inputs": { "value": "numbers-to-picture.image" },
-      "settings": {
+      "values": {
         "color0": [0.565, 0.718, 0.878, 1],
         "color1": [0.565, 0.718, 0.878, 1],
         "color2": [1, 0.337, 0.22, 1],
@@ -46,7 +46,7 @@
     "numbers-to-picture": {
       "kind": "shader",
       "inputs": { "numbers": "parse.data" },
-      "settings": {
+      "values": {
         "source": "name Numbers to Picture;\ninput numbers: array<f32>, \"The numbers to draw, from 0 for black to 1 for white.\";\ninput columns: i32 = 16, 1 to 256, \"How many squares there are in a row.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let across = max(columns, 1);\n  let rows = max((numbersCount + across - 1) / across, 1);\n  let cell = vec2i(at / size * vec2f(f32(across), f32(rows)));\n  let i = cell.y * across + cell.x;\n  if (i >= numbersCount) { return vec4f(0); }\n  return toLight(vec4f(vec3f(numbers[i]), 1));\n}",
         "columns": 15,
         "size": [15, 10]
@@ -55,14 +55,14 @@
     "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
     "text": {
       "kind": "@gemma/basics#text",
-      "settings": {
+      "values": {
         "text": "[0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0,0,0,0.75,0.75,0.25,1,1,0.25,0.25,0.25,1,0.75,0.75,0,0,0,0.75,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,0.75,0,0.75,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.75,0,0,0,0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0]"
       }
     },
     "enlarge-pixel-art": {
       "kind": "shader",
       "inputs": { "image": "recolor.result" },
-      "settings": {
+      "values": {
         "source": "name Enlarge Pixel Art;\ninput image: texture, \"The texture to enlarge.\";\ninput whole: bool = true, \"Enlarges only by whole numbers, so that all pixels stay the same size.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let own = vec2f(textureDimensions(image));\n  let fit = min(size.x / own.x, size.y / own.y);\n  let times = select(fit, max(floor(fit), 1), whole);\n  let pixel = vec2i(floor((at - size / 2) / times + own / 2));\n  if (any(pixel < vec2i(0)) || any(pixel >= vec2i(own))) {\n    return vec4f(0);\n  }\n  return textureLoad(image, pixel, 0);\n}",
         "resize": true,
         "size": [1020, 680]

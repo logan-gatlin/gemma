@@ -3,30 +3,48 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
-    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ value }) => ({ value })"),
-    ("tint", "inputs: { color: input(color(), [0, 0, 0, 1]) }, outputs: { color: color() }, execute: ({ color }) => ({ color })"),
-    ("fixed", "settings: { value: setting(any(), 0), shape: setting(any(), 0) },
-        outputs: ({ value, shape }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
-        execute: ({ value }) => ({ value: value })"),
-    ("window", "settings: { start: setting(number(), 0), width: setting(number(), 1) }, outputs: { value: boolean() },
-        execute({ start, width }) {
+    ("relay", "static test = 'fields value:number; in value; out value:number'; value = 0; execute(rows) { return rows; }"),
+    ("tint", "static test = 'fields color:color; in color; out color:color'; color = [0, 0, 0, 1]; execute(rows) { return rows; }"),
+    ("fixed", "static test = 'fields value:unknown; in value:T; out value:T'; value = 0; execute(rows) { return rows; }"),
+    ("window", "static test = 'fields start:number width:number; in start width; out value:boolean';
+        start = 0; width = 1;
+        execute(rows) {
             const now = performance.now();
-            return { value: now >= start * 1000 && now < start * 1000 + width };
+            return rows.map(({ start, width }) => ({ value: now >= start * 1000 && now < start * 1000 + width }));
         }"),
-    ("now", "outputs: { value: number() }, execute: () => ({ value: performance.now() / 1000 })"),
-    ("both", "inputs: { a: boolean(), b: boolean() }, outputs: { value: boolean() },
-        execute: ({ a, b }) => ({ value: a && b })"),
-    ("tally", "inputs: { count: boolean() }, outputs: { value: number() },
-        execute: ({ count }, last) => ({ value: (last.value ?? 0) + (count && last.count === false ? 1 : 0) })"),
-    ("capture", "inputs: { value: number(), trigger: boolean() }, outputs: { value: number() },
-        execute: ({ value, trigger }, last) => trigger && last.trigger === false ? { value } : undefined"),
-    ("last", "inputs: { value: number() }, outputs: { value: number() },
-        execute: ({ value }, { before = null }) => (performance.now(), { value: before, before: value })"),
-    ("first", "inputs: { a: any(), b: any(), c: any() }, outputs() {
-            const known = ['a', 'b', 'c'].map(name => typeOf(name)).filter(Boolean);
-            return { value: known.length ? union(...known) : any() };
-        },
-        execute: ({ a, b, c }) => ({ value: a ?? b ?? c })"),
+    ("now", "static test = 'out value:number'; execute() { return [{ value: performance.now() / 1000 }]; }"),
+    ("both", "static test = 'in a:boolean b:boolean; out value:boolean';
+        execute(rows) { return rows.map(({ a, b }) => ({ value: a && b })); }"),
+    ("tally", "static test = 'in count:boolean; out value:number';
+        total = 0;
+        execute(rows) {
+            return rows.map(({ count }) => {
+                if (count && this.previous === false) this.total++;
+                this.previous = count;
+                return { value: this.total };
+            });
+        }"),
+    ("capture", "static test = 'in value:number trigger:boolean; out value:number';
+        held = null;
+        execute(rows) {
+            return rows.map(({ value, trigger }) => {
+                if (trigger && this.previous === false) this.held = value;
+                this.previous = trigger;
+                return { value: this.held };
+            });
+        }"),
+    ("last", "static test = 'in value:number; out value:number';
+        previous = null;
+        execute(rows) {
+            performance.now();
+            return rows.map(({ value }) => {
+                const before = this.previous;
+                this.previous = value;
+                return { value: before };
+            });
+        }"),
+    ("first", "static test = 'in a:T b:T c:T; out value:T';
+        execute(rows) { return rows.map(({ a, b, c }) => ({ value: a ?? b ?? c })); }"),
 ];
 
 #[track_caller]
@@ -51,6 +69,20 @@ pub fn close(actual: &Value, expected: &Value, tolerance: f64) {
         same(actual, expected, tolerance),
         "got      {actual}\nexpected {expected}"
     );
+}
+
+#[track_caller]
+pub fn row(columns: &gemma::Values) -> Value {
+    columns
+        .iter()
+        .map(|(key, column)| {
+            assert!(
+                column.is_null() || column.as_array().is_some_and(|rows| rows.len() == 1),
+                "{key}: {column}"
+            );
+            (key.clone(), column[0].clone())
+        })
+        .collect()
 }
 
 pub fn graph(nodes: Value) -> Graph {
@@ -91,7 +123,7 @@ pub fn face(frame: &PreviewFrame, id: &str) -> Value {
                 for (key, value) in fields {
                     let fill = |value: &mut Value| {
                         if let Some(number) = value.as_u64() {
-                            let part = &frame.parts[&(number as u32)];
+                            let part = &frame.parts[&number];
                             *value = serde_json::from_str(part.get()).unwrap();
                         }
                     };
@@ -137,9 +169,41 @@ pub fn needs_graphics(error: impl std::fmt::Display) -> ! {
 
 pub fn library_node(kind: &str) -> String {
     match SMALL.iter().find(|(name, _)| *name == kind) {
-        Some((_, body)) => format!("export default {{ {body} }}"),
+        Some((_, body)) => format!("export default class {{ {body} }}"),
         None => format!("export {{ default }} from {:?};", node_file(kind)),
     }
+}
+
+pub fn signature(kind: &str) -> &'static gemma::signatures::NodeSignature {
+    gemma::signatures::shipped(node_file(kind))
+        .unwrap()
+        .unwrap()
+}
+
+pub fn with_defaults(engine: &mut Engine, kind: &str, values: Value) {
+    let source = format!(
+        "import Base from {:?};
+        export default class extends Base {{
+            constructor() {{ super(); Object.assign(this, {values}); }}
+        }}",
+        node_file(kind),
+    );
+    let mut spec = signature(kind).clone();
+    for key in values.as_object().unwrap().keys() {
+        let port = spec.inputs.get_mut(key).unwrap();
+        port.field = Some(key.clone());
+        spec.fields.insert(
+            key.clone(),
+            gemma::signatures::Declaration {
+                kind: port.kind.clone(),
+                initialized: true,
+                ..Default::default()
+            },
+        );
+    }
+    engine
+        .register_signed_at(kind, &source, None, Some(&spec))
+        .unwrap();
 }
 
 pub fn node_file(kind: &str) -> &'static Path {

@@ -1,5 +1,5 @@
-import { dense, array, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { atMost, keysOf, memo, meshOf, type Rows } from "@gemma/core/internal.ts";
+import { dense, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, atMost, keysOf, memo, meshOf, number, optional, points, string, struct, vector, type Rows } from "@gemma/core/internal.ts";
 import { about, awaited, computeColumns, fromRecord, type Data } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { floats } from "./dots.ts";

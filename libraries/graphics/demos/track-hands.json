@@ -3,10 +3,9 @@
   "nodes": {
     "fingers": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Fingers;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = blue;\n  let tips = array<vec2f, 5>(vec2f(300, 330), vec2f(405, 120), vec2f(515, 74), vec2f(622, 112), vec2f(722, 214));\n  let roots = array<vec2f, 5>(vec2f(420, 500), vec2f(432, 360), vec2f(512, 342), vec2f(590, 356), vec2f(656, 396));\n  let wide = array<f32, 5>(42, 41, 43, 41, 35);\n  let wrist = vec2f(530, 596);\n  var far = min(pill(p, vec2f(530, 560), vec2f(530, 760), 92), box(p, vec2f(392, 330), vec2f(690, 610), 90));\n  for (var i = 0; i < 5; i++) { far = min(far, pill(p, tips[i], roots[i], wide[i])); }\n  far = min(far, pill(p, roots[0], vec2f(480, 560), 50));\n  c = over(c, yellow, far);\n  c = over(c, coral, max(p.y * -1 + 650, box(p, vec2f(410, 640), vec2f(650, 800), 0)));\n  var lines = 1e3;\n  var dots = 1e3;\n  for (var i = 0; i < 5; i++) {\n    lines = min(lines, min(pill(p, tips[i], roots[i], 7), pill(p, roots[i], wrist, 7)));\n    if (i > 0) { lines = min(lines, pill(p, roots[i], roots[max(i - 1, 1)], 7)); }\n    for (var k = 0; k < 4; k++) { dots = min(dots, ball(p, mix(roots[i], tips[i], f32(k) / 3), 17)); }\n  }\n  dots = min(dots, ball(p, wrist, 17));\n  c = over(c, navy, lines);\n  c = over(c, navy, dots - 7);\n  c = over(c, white, dots);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

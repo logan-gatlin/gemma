@@ -3,10 +3,9 @@
   "nodes": {
     "board": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Board;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = peach;\n  c = over(c, navy, pill(p, vec2f(-20, 220), vec2f(200, 220), 22));\n  c = over(c, blue, box(p, vec2f(190, 90), vec2f(960, 590), 34));\n  c = over(c, white, box(p, vec2f(140, 160), vec2f(300, 280), 10));\n  for (var i = 0; i < 12; i++) {\n    let x = 380 + 46 * f32(i);\n    c = over(c, navy, box(p, vec2f(x - 17, 118), vec2f(x + 17, 152), 4));\n    c = over(c, yellow, ball(p, vec2f(x, 135), 8));\n    c = over(c, navy, box(p, vec2f(x - 17, 528), vec2f(x + 17, 562), 4));\n    c = over(c, yellow, ball(p, vec2f(x, 545), 8));\n  }\n  for (var i = 0; i < 6; i++) {\n    let x = 500 + 60 * f32(i);\n    c = over(c, pale, box(p, vec2f(x - 13, 236), vec2f(x + 13, 460), 4));\n  }\n  c = over(c, navy, box(p, vec2f(450, 264), vec2f(850, 432), 14));\n  c = over(c, blue, ball(p, vec2f(490, 304), 14));\n  c = over(c, pale, box(p, vec2f(240, 380), vec2f(340, 480), 12));\n  c = over(c, navy, ball(p, vec2f(290, 430), 32));\n  c = over(c, coral, ball(p, vec2f(890, 220), 24));\n  c = over(c, yellow, ball(p, vec2f(890, 290), 24));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

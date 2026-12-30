@@ -352,6 +352,7 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
             },
         ) if name == given => missing(fields, |fields| Shape::Record {
             fields,
+            index: None,
             name: None,
             word: None,
         }),

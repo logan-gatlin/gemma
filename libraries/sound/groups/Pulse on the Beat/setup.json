@@ -14,13 +14,13 @@
         "fade": {
           "kind": "@gemma/motion#smooth",
           "at": [500, 360],
-          "settings": { "rise": 0.04, "fall": 0.35 },
+          "values": { "rise": 0.04, "fall": 0.35 },
           "inputs": { "value": "hear.beat" }
         },
         "grow": {
           "kind": "@gemma/math#linear-interpolate",
           "at": [1000, 360],
-          "settings": { "toLow": 1, "toHigh": 1.4 },
+          "values": { "toLow": 1, "toHigh": 1.4 },
           "inputs": { "progress": "fade.result" }
         },
         "scale": { "kind": "@gemma/scene#transform", "at": [1500, 360], "inputs": { "scale": "grow.result" } },
@@ -36,9 +36,9 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "at": [-1220, 120],
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 },
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 },
       "inputs": { "path": "disc.path" }
     },
-    "disc": { "kind": "@gemma/graphics#shape", "at": [-1720, 120], "settings": { "shape": "Ellipse", "width": 500, "height": 500 } }
+    "disc": { "kind": "@gemma/graphics#shape", "at": [-1720, 120], "values": { "shape": "Ellipse", "width": 500, "height": 500 } }
   }
 }

@@ -5,7 +5,7 @@ import parts from "./parts.json";
 import { install, stage } from "./program.js";
 
 const work = "target/shipping", whole = `${work}/Gemma`, program = `${whole}/program`;
-install(work);
+install(work, "windows");
 cpSync(process.env.GEMMA_CRT, `${work}/tools/${basename(parts.runtime.url)}`);
 const { modules, graphics, names } = await stage(work, program, "windows");
 await import(Bun.resolveSync("webgpu", resolve(program)));

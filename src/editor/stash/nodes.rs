@@ -7,12 +7,11 @@ use crate::editor::{
     packages,
 };
 use gemma::{Project, project::module_file};
-use regex::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 pub const SHELF: &str = "~";
@@ -154,44 +153,121 @@ pub fn take(own: &Path, copy: &Path) -> io::Result<Option<Trashed>> {
     Ok(trashed.map(|trashed| trashed.for_heir(copy.to_owned())))
 }
 
-pub fn rename(path: &Path, old: &str, new: &str) -> Result<Option<String>, Refusal> {
+pub fn rename(
+    path: &Path,
+    old: &str,
+    new: &str,
+    inherits_meta: bool,
+) -> Result<Option<String>, Refusal> {
     let new = title(new).map_err(Refusal::Other)?;
     let source = fs::read_to_string(path)?;
-    let text = renamed(&source, old, &new)
+    let text = renamed(&source, old, &new, inherits_meta)
         .ok_or_else(|| Refusal::Other("Its code makes the name. Change it there.".into()))?;
     Ok(packages::write(path, Some(&source), Some(&text))?.beside)
 }
 
-fn renamed(source: &str, old: &str, new: &str) -> Option<String> {
-    static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        let text = r#""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`\\$]*`"#;
-        Regex::new(&format!(r"\bname\s*:\s*({text})")).expect("a pattern")
+enum Name {
+    Literal(std::ops::Range<usize>, String),
+    InMeta(usize),
+    AfterSpread(usize, Option<std::ops::Range<usize>>),
+    InClass(usize),
+}
+
+fn name_place(source: &str) -> Option<Name> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
+        .ok()?;
+    let tree = parser.parse(source, None)?;
+    let root = tree.root_node();
+    let text = |node: tree_sitter::Node| &source[node.byte_range()];
+    let export = root.named_children(&mut root.walk()).find(|node| {
+        node.kind() == "export_statement"
+            && node
+                .children(&mut node.walk())
+                .any(|child| child.kind() == "default")
+    })?;
+    let class = export
+        .child_by_field_name("declaration")
+        .or_else(|| export.child_by_field_name("value"))?;
+    let body = class
+        .child_by_field_name("body")
+        .filter(|node| node.kind() == "class_body")?;
+    let meta = body.named_children(&mut body.walk()).find(|field| {
+        field
+            .child_by_field_name("name")
+            .is_some_and(|name| text(name) == "meta")
+            && field
+                .children(&mut field.walk())
+                .any(|child| child.kind() == "static")
     });
-    static ANY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\bname\s*[:,(}]").expect("a pattern"));
-    static START: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\bexport\s+default\s*(?:node\s*\(\s*)?\{").expect("a pattern")
-    });
-    let name = serde_json::to_string(new).ok()?;
-    let start = START.find(source).map_or(0, |found| found.end());
-    let mut places = NAME
-        .captures_iter(&source[start..])
-        .filter_map(|found| found.get(1));
-    let place = places.find(|place| {
-        let text = place.as_str();
-        let plain = &text[1..text.len() - 1];
-        plain == old || serde_json::from_str::<String>(text).is_ok_and(|text| text == old)
-    });
-    let range = match place {
-        Some(place) => start + place.start()..start + place.end(),
-        None if start > 0 && !ANY.is_match(&source[start..]) => {
-            let text = format!("\n  name: {name},");
-            return Some(format!("{}{text}{}", &source[..start], &source[start..]));
-        }
-        None => return None,
+    let Some(meta) = meta else {
+        return Some(Name::InClass(body.start_byte() + 1));
     };
+    let value = meta
+        .child_by_field_name("value")
+        .filter(|node| node.kind() == "object")?;
+    let parts: Vec<_> = value
+        .named_children(&mut value.walk())
+        .filter(|part| part.kind() != "comment")
+        .collect();
+    let spread = parts.iter().rfind(|part| part.kind() == "spread_element");
+    let end = || parts.last().map(tree_sitter::Node::end_byte);
+    for &part in &parts {
+        let key = part.child_by_field_name("key").unwrap_or(part);
+        if text(key).trim_matches(['\'', '"']) != "name" {
+            continue;
+        }
+        let node = part.child_by_field_name("value")?;
+        if !matches!(node.kind(), "string" | "template_string") {
+            return None;
+        }
+        let name = text(node);
+        let inner = name.get(1..name.len().checked_sub(1)?)?;
+        if node.has_error() || node.kind() == "template_string" && inner.contains("${") {
+            return None;
+        }
+        if spread.is_some_and(|spread| spread.start_byte() > part.start_byte()) {
+            let comma = part.next_sibling().filter(|item| item.kind() == ",")?;
+            return Some(Name::AfterSpread(
+                end()?,
+                Some(part.start_byte()..comma.end_byte()),
+            ));
+        }
+        let plain = serde_json::from_str::<String>(name).unwrap_or_else(|_| inner.to_owned());
+        return Some(Name::Literal(node.byte_range(), plain));
+    }
+    if spread.is_some() {
+        return Some(Name::AfterSpread(end()?, None));
+    }
+    Some(Name::InMeta(value.start_byte() + 1))
+}
+
+pub(crate) fn declared_name(source: &str) -> Option<String> {
+    match name_place(source)? {
+        Name::Literal(_, name) => Some(name),
+        _ => None,
+    }
+}
+
+fn renamed(source: &str, old: &str, new: &str, inherits_meta: bool) -> Option<String> {
+    let name = serde_json::to_string(new).ok()?;
     let mut text = source.to_owned();
-    text.replace_range(range, &name);
+    match name_place(source)? {
+        Name::Literal(range, was) if was == old => text.replace_range(range, &name),
+        Name::Literal(..) => return None,
+        Name::InMeta(at) => text.insert_str(at, &format!("\n    name: {name},")),
+        Name::AfterSpread(at, old) => {
+            text.insert_str(at, &format!(", name: {name}"));
+            if let Some(old) = old {
+                text.replace_range(old, "");
+            }
+        }
+        Name::InClass(at) => {
+            let base = if inherits_meta { "...super.meta, " } else { "" };
+            text.insert_str(at, &format!("\n  static meta = {{ {base}name: {name} }};"));
+        }
+    }
     Some(text)
 }
 
@@ -201,21 +277,35 @@ mod tests {
 
     #[test]
     fn a_new_name_goes_where_the_code_has_the_old_one() {
-        let new = |source: &str| renamed(source, "Gauge", "My \"dial\"");
-        let code = "const units = { name: 'Gauge' };\nexport default {\n  name: 'Gauge',\n};";
+        let new = |source: &str| renamed(source, "Gauge", "My \"dial\"", false);
+        let code = "export default class A { options = { name: 'Gauge' }; static meta = { name: 'Gauge' } }";
         assert_eq!(
             new(code).unwrap(),
-            "const units = { name: 'Gauge' };\nexport default {\n  name: \"My \\\"dial\\\"\",\n};"
+            "export default class A { options = { name: 'Gauge' }; static meta = { name: \"My \\\"dial\\\"\" } }"
         );
+        for code in [
+            "export default class {}",
+            "export default class A { static meta = {} }",
+        ] {
+            assert_eq!(
+                declared_name(&new(code).unwrap()).as_deref(),
+                Some("My \"dial\"")
+            );
+        }
+        let code = "export default class extends Base {}";
+        assert!(!new(code).unwrap().contains("super.meta"));
+        let subclass = renamed(code, "Gauge", "Dial", true).unwrap();
+        assert!(subclass.contains("{ ...super.meta, name: "));
+        let spread = new(
+            "export default class extends Base { static meta = { name: 'Gauge', ...super.meta, } }",
+        )
+        .unwrap();
+        assert!(spread.contains("...super.meta, name: "));
+        assert!(!spread.contains("Gauge"));
         assert_eq!(
-            new("export default {};").unwrap(),
-            "export default {\n  name: \"My \\\"dial\\\"\",};"
+            new("export default class A { static meta = { name: title() } }"),
+            None
         );
-        assert_eq!(
-            new("export default node({});").unwrap(),
-            "export default node({\n  name: \"My \\\"dial\\\"\",});"
-        );
-        assert_eq!(new("export default { name: title() };"), None);
         assert_eq!(new("const node = {}; export default node;"), None);
     }
 }

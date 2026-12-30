@@ -68,6 +68,7 @@ use plan::{Plan, Tracked};
 use ports::*;
 pub use projects::home::folder as projects;
 pub(crate) use projects::{memory, remembered, revise, stem as project_name};
+pub(crate) use stash::nodes::declared_name;
 use view::Change;
 pub(crate) use view::files::inspect;
 use wires::{Lane, WirePath};
@@ -226,6 +227,25 @@ struct Socket {
 }
 
 impl Socket {
+    fn closed(plugs: &[Self], id: &str, name: &str, input: bool) -> bool {
+        plugs.iter().any(|p| p.matches(id, name, input))
+    }
+
+    fn set(plugs: &mut Vec<Self>, socket: Socket, closed: bool) {
+        plugs.retain(|p| *p != socket);
+        if closed {
+            plugs.push(socket);
+        }
+    }
+
+    fn shut(&self, plugs: &[Socket], snapshot: &worker::Snapshot) -> bool {
+        let Endpoint { node, port } = &self.endpoint;
+        snapshot.interfaces.get(node).is_some_and(|spec| {
+            (spec.covers(self.input, port) || Socket::closed(plugs, node, port, self.input))
+                && !self.wired(snapshot)
+        })
+    }
+
     fn stands(&self, snapshot: &worker::Snapshot) -> bool {
         let Endpoint { node, port } = &self.endpoint;
         snapshot.interfaces.get(node).is_some_and(|spec| {
@@ -250,7 +270,7 @@ impl Socket {
 
     fn can_close(&self, snapshot: &worker::Snapshot) -> bool {
         let missing = snapshot.node(&self.endpoint.node).is_some() && !self.stands(snapshot);
-        (missing || self.closes(snapshot)) && !self.wired(snapshot)
+        missing || self.closes(snapshot)
     }
 
     fn closes(&self, snapshot: &worker::Snapshot) -> bool {
@@ -266,10 +286,6 @@ impl Socket {
         }
         if self.input {
             spec.inputs.contains_key(port)
-                && !spec
-                    .groups
-                    .values()
-                    .any(|group| group.members.contains(port))
         } else {
             spec.outputs.contains_key(port)
         }
@@ -613,6 +629,7 @@ impl Editor {
     }
 
     pub fn filming(scenes: Scenes, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        motion::reduce();
         let film = film::Film::new(scenes);
         let mut editor = Self::with_worker(Worker::start_scene(film.first()), window, cx);
         editor.film = Some(film);
@@ -656,7 +673,7 @@ impl Editor {
                 let ready = matches!(reply, Reply::Ready { .. });
                 let held = |this: &gpui::WeakEntity<Self>, cx: &gpui::AsyncWindowContext| {
                     let held = this.read_with(cx, |editor, cx| {
-                        (ready || editor.waiting()) && ways::lead(cx)
+                        (ready && !editor.worker.placeholders() || editor.waiting()) && ways::lead(cx)
                     });
                     held.unwrap_or_default()
                 };
@@ -919,15 +936,6 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
         }
-        if let Reply::Ahead(face) = reply {
-            let mut cards = self.worker.receive_ahead(face);
-            if cards.is_empty() {
-                return Change::Still;
-            }
-            cards.extend(self.showing(&cards));
-            self.meet_entry();
-            return Change::Cards(cards);
-        }
         if self.inspection.is_some() {
             match &reply {
                 Reply::Edited(_)
@@ -1069,11 +1077,9 @@ impl Editor {
             } else if done {
                 self.follow_entry(&edited.snapshot);
                 self.record_edit(edited);
-                let shut = edited.shut.as_deref();
-                let shut = shut.filter(|port| !self.controls.closed.contains(port));
-                self.controls.closed.extend(shut.cloned());
-                let open = |port: &Socket| !port.wired(&edited.snapshot);
-                self.controls.closed.retain(open);
+                if let Some(socket) = edited.shut.as_deref() {
+                    Socket::set(&mut self.controls.plugs, socket.clone(), true);
+                }
             }
         }
         let early = matches!(reply, Reply::Ready { .. }) && std::mem::take(&mut self.look.early);
@@ -1217,6 +1223,7 @@ impl Editor {
             port,
             error,
             seated,
+            library,
             ..
         }) = &reply
         {
@@ -1225,7 +1232,7 @@ impl Editor {
             if let Some((id, _)) = added {
                 split = Some((id.clone(), self.worker.snapshot.graph.connections.clone()));
             }
-            self.follow_ports(&snapshot.graph);
+            self.follow_ports(snapshot, library.as_ref());
             if restored.is_none() && landing.is_none() && switched.is_none() {
                 self.cable_edit(snapshot, error.is_none());
                 self.seat_cable(seated.as_deref());
@@ -1277,7 +1284,7 @@ impl Editor {
             }
             if let Some(layout) = switched {
                 *self.positions = layout.places();
-                self.controls.closed = layout.sockets();
+                self.controls.plugs = layout.plugs.clone();
                 *self.order = layout.stack().to_vec();
             }
             if let Some(pasted) = &mut pasted {
@@ -1374,9 +1381,8 @@ impl Editor {
             self.say(self.place.filter(|_| edited), note, cx);
         }
         if refresh_ports {
-            self.controls
-                .closed
-                .retain(|socket| socket.can_close(&self.worker.snapshot));
+            let snapshot = &self.worker.snapshot;
+            self.controls.plugs.retain(|plug| plug.can_close(snapshot));
         }
         if full_layout {
             self.relayout();
@@ -1518,7 +1524,7 @@ impl Editor {
         let nodes = snapshot.graph.nodes.iter();
         let renamed = nodes.filter(|node| {
             let card = self.layouts.get(&node.id);
-            card.is_some_and(|card| card.title != self.worker.title(snapshot, node))
+            card.is_some_and(|card| card.title != self.worker.title(node))
         });
         renamed.map(|node| node.id.clone()).collect()
     }
@@ -1568,7 +1574,7 @@ impl Editor {
             let Some(spec) = snapshot.interfaces.get(id) else {
                 continue;
             };
-            let title = self.worker.title(snapshot, node);
+            let title = self.worker.title(node);
             let card = displays.get(id).and_then(|display| display.card.as_ref());
             let layout = CardLayout::measured(spec, card, title, &width);
             layouts.push((id.clone(), layout));
@@ -1712,7 +1718,7 @@ impl Editor {
     }
 
     fn shut(&self, socket: &Socket) -> bool {
-        self.controls.closed.contains(socket) || self.capped(socket)
+        socket.shut(&self.controls.plugs, &self.worker.snapshot)
     }
 
     fn capped(&self, socket: &Socket) -> bool {
@@ -1741,8 +1747,11 @@ impl Editor {
             let left = socket.input && spec?.stray.contains(&end.port);
             return disconnect.or_else(|| left.then(remove)?);
         }
-        if self.controls.closed.contains(socket) {
+        if self.shut(socket) {
             return Some((OPEN_PORT, None));
+        }
+        if socket.input && spec?.removable(&end.port) {
+            return remove();
         }
         if socket.closes(snapshot) {
             let mut wires = self.worker.pending_connections();
@@ -1761,21 +1770,17 @@ impl Editor {
                 (CLOSE_PORT, None)
             });
         }
-        if socket.input && spec?.removable(&end.port) {
-            return remove();
-        }
         disconnect
     }
 
     fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {
-        let mut ports = self.controls.closed.iter();
-        if let Some(at) = ports.position(|port| *port == socket) {
-            self.record_step(OPEN_PORT);
-            self.controls.closed.remove(at);
-        } else {
-            self.record_step(CLOSE_PORT);
-            self.controls.closed.push(socket);
-        }
+        let closed = !self.shut(&socket);
+        self.set_port(socket, closed, cx);
+    }
+
+    fn set_port(&mut self, socket: Socket, closed: bool, cx: &mut Context<Self>) {
+        self.record_step(if closed { CLOSE_PORT } else { OPEN_PORT });
+        Socket::set(&mut self.controls.plugs, socket, closed);
         self.save_workspace(cx);
     }
 
@@ -1932,7 +1937,6 @@ impl Editor {
             && !self.on_player(self.pointer, cx)
         {
             if let Some((_, socket)) = self.node_at(self.pointer) {
-                self.worker.prepare_drag();
                 port = socket;
             } else {
                 wire = self.wire_at(self.pointer).cloned();

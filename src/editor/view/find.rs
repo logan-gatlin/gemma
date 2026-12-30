@@ -91,12 +91,15 @@ impl Card {
         let spec = snapshot.interfaces.get(&id)?;
         let (name, kind, stem, settings) = match editor.place_of(&id)? {
             Place::Node(node) => {
-                let title = editor.worker.title(snapshot, node);
-                let name = node.name.as_deref().unwrap_or(title);
+                let title = editor.worker.title(node);
                 let entry = editor.worker.library.get(&node.kind);
                 let kind = entry.map_or(title, |kind| &kind.metadata.name);
                 let stem = entry.map_or(&node.kind, |kind| &kind.stem);
-                (name, kind, format!("{stem}\n{title}"), node.config.clone())
+                let mut saved = node.config.clone();
+                if !node.args.is_empty() {
+                    saved.extend(node.args.iter().map(|(k, v)| (k.clone(), v.clone())));
+                }
+                (title, kind, format!("{stem}\n{title}"), saved)
             }
             Place::Group(group) => (
                 group.name.as_str(),

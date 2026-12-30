@@ -1,9 +1,9 @@
-import type { Calls, Example, Files } from "./engine/api.js";
+import type { Calls, Example, Files, Node as ProjectNode } from "./engine/api.js";
 import type { Control, End, Group, Jack, Places, Wire } from "./engine/view.js";
 import type { Desk } from "./engine/desk.js";
 import type { Layouts } from "./floor.js";
 import type { Path } from "./json.js";
-import { Bench, faultOf, key, plain, where, type Fault, type Place, type Sample } from "./bench.js";
+import { Bench, cap, faultOf, key, plain, where, type Fault, type Place, type Sample } from "./bench.js";
 import { Cable, lead } from "./cables.js";
 import { ask, ready } from "./gemma.js";
 import { boundTo, html, make } from "./card.js";
@@ -25,7 +25,7 @@ const projected = (shelf: Files) => {
   const source = shelf[MAP];
   try {
     const { positions, ...project } = opened(ask, source);
-    return { positions, project: { ...project, source, files: running(shelf) } };
+    return { positions, project: { ...project, source } };
   } catch (error) { throw Object.assign(faultOf(error), { file: MAP }); }
 };
 const kept = (title: string, files: Files) => {
@@ -53,7 +53,7 @@ export class Floor extends Bench {
   declare whole: HTMLButtonElement;
   declare shelf: Files;
   declare pack: ReturnType<typeof nested>;
-  declare kept?: Record<string, Record<string, unknown>>;
+  declare kept?: Record<string, Pick<ProjectNode, "args" | "config">>;
   declare cables?: Wire[];
   declare asked?: Places;
   declare origin?: number[];
@@ -128,19 +128,30 @@ export class Floor extends Bench {
     this.rails.close = this.pack.layouts;
   }
 
+  changedCode() {
+    if (!this.example.shelf) return;
+    const files = running(this.shelf), original = running(this.example.shelf);
+    if (Object.entries(files).some(([name, text]) => /\.[jt]s$/.test(name) && text !== original[name])) return files;
+  }
+
   given(): Example {
     const { example } = this;
-    if (!example.shelf) return { nodes: example.nodes.map(node => ({ ...node, config: this.kept?.[node.id] ?? node.config })), cables: this.cables ?? example.cables, files: example.files };
+    if (!example.shelf) return { signatures: example.signatures, lines: example.lines, nodes: example.nodes.map(node => ({ ...node, ...this.kept?.[node.id] })), cables: this.cables ?? example.cables, files: example.files };
     const { positions, project } = projected(this.shelf);
     this.asked = positions;
-    return project;
+    return { ...project, files: example.files, signatures: example.signatures, lines: example.lines };
+  }
+
+  fileOf(kind: string) {
+    return "nodes/" + kind + (Object.hasOwn(this.shelf, "nodes/" + kind + ".ts") ? ".ts" : ".js");
   }
 
   async blamed(fault: Fault, desk?: Desk): Promise<Place> {
     if (fault.file) return { file: fault.file, line: fault.line };
-    const kind = Object.keys(desk?.faults ?? {})[0], file = `nodes/${kind}.js`;
+    const kind = Object.keys(desk?.faults ?? {})[0], file = this.fileOf(kind);
     if (!desk || !this.shelf[file]) return {};
-    return { file, line: /\.js:(\d+)/.exec(desk.faults[kind])?.[1] ?? await where(this.shelf[file]).catch(() => undefined) };
+    const line = /\.[jt]s:(\d+)/.exec(desk.faults[kind])?.[1];
+    return { file, line: line ? desk.original(kind, +line) : await where(this.shelf[file]).catch(() => undefined) };
   }
 
   placed() {
@@ -199,7 +210,7 @@ export class Floor extends Bench {
   route() {
     const desk = this.desk!, { wires, cables } = cabled(given => lead(given)!, desk.cables, this.places, this.layouts);
     this.wires = wires;
-    for (const group of this.groups) this.frames.get(group.id)!.innerHTML = html(frame(group, this.layouts, wires));
+    for (const group of this.groups) this.frames.get(group.id)!.innerHTML = html(frame(group, this.layouts, wires, cap));
     this.svg.replaceChildren(...cables.map(make));
   }
 
@@ -409,9 +420,13 @@ export class Floor extends Bench {
 
   async set(id: string, changed: Record<string,unknown>) {
     if (!await super.set(id, changed)) return;
-    const { config, path } = this.desk!.node(id);
-    if (!this.example.shelf) (this.kept ??= {})[id] = { ...config };
-    this.rewrite([...path!, "settings", Object.keys(changed)[0]]);
+    const { args, config, path } = this.desk!.node(id);
+    if (!this.example.shelf) {
+      (this.kept ??= {})[id] = { args, config };
+      return;
+    }
+    const key = Object.keys(changed)[0];
+    this.rewrite(!path || changed[key] === undefined ? path : [...path, Object.hasOwn(args, key) ? "args" : "values", key]);
   }
 
   written() {
@@ -432,8 +447,9 @@ export class Floor extends Bench {
     const { desk } = this;
     if (!desk || this.stale) return;
     const wrong = Object.values(desk.wrong).flatMap(ports => Object.values(ports))[0], broke = desk.ids.find(id => desk.errors[id] ?? desk.displays[id]?.error), said = broke && (desk.errors[broke] ?? desk.displays[broke].error);
-    const text = this.wrong ?? wrong ?? (said ? `${desk.titles[broke!]}: ${said}` : ""), kind = broke && desk.node(broke).kind, line = kind ? desk.notes[kind]?.fell?.[0] : undefined, lines = said && line && this.panes.has(`nodes/${kind}.js`) ? { [`nodes/${kind}.js`]: { [line]: plain(said) } } : {};
-    this.complain(text, said && line && `nodes/${kind}.js`, line, this.panes.get(`nodes/${kind}.js`));
+    const text = this.wrong ?? wrong ?? (said ? `${desk.titles[broke!]}: ${said}` : ""), kind = broke && desk.node(broke).kind, line = kind ? desk.notes[kind]?.fell?.[0] : undefined;
+    const file = kind && this.fileOf(kind), lines = said && line && file && this.panes.has(file) ? { [file]: { [line]: plain(said) } } : {};
+    this.complain(text, said && line && file, line, file ? this.panes.get(file) : undefined);
     if (JSON.stringify(lines) !== JSON.stringify(this.fileLines)) {
       this.fileLines = lines;
       this.written();
@@ -442,7 +458,7 @@ export class Floor extends Bench {
 
   broken(fault: string, { file, line }: Place = {}) {
     this.stale = plain(fault);
-    this.staleKind = /^nodes\/(.+)\.js$/.exec(file ?? "")?.[1];
+    this.staleKind = /^nodes\/(.+)\.[jt]s$/.exec(file ?? "")?.[1];
     this.fileLines = file && line ? { [file]: { [line]: this.stale } } : {};
     this.complain(this.stale, file, line, file ? this.panes.get(file) : undefined);
     this.written();
@@ -490,9 +506,10 @@ export class Floor extends Bench {
       const { id } = spot.dataset, { kind, path } = this.desk.node(id), part = target.closest<Control>("[data-at], [data-path]"), [own] = boundTo(part?.$part ?? {});
       const port = target.closest<Jack>(".jack")?.dataset, joined = port && this.desk.cables.find(({ from, to }) => same(port.side === "input" ? to : from, { node: id, port: port.port }));
       if (joined) show(read, ...this.pathOf(joined));
-      else if (own && read?.span(...path!, "settings", own)) show(read, ...path!, "settings", own);
+      else if (own && read?.span(...path!, "args", own)) show(read, ...path!, "args", own);
+      else if (own && read?.span(...path!, "values", own)) show(read, ...path!, "values", own);
       else show(read, ...path!);
-      const pane = this.panes.get(`nodes/${kind}.js`);
+      const pane = this.panes.get(this.fileOf(kind));
       if (!pane) return;
       pane.glass.classList.add("on");
       const lines = part && this.linesOf(part, id);
@@ -523,7 +540,7 @@ export class Floor extends Bench {
       const card = (id: string) => this.cards.get(id)?.dom, jack = ({ node, port }: End, side: Side) => card(node)?.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="${side}"]`);
       const plugs = part === "inputs" || part === "outputs", to = part === "outputs" ? id + "/out" : id;
       const cables = this.desk.cables.flatMap((cable, at) => plugs && cable.to.node === to && (key ?? cable.to.port) === cable.to.port ? [{ ...cable, at }] : []);
-      const shown = part === "settings" && typeof key === "string" && key && [...card(id)?.querySelectorAll<Control>(".part") ?? []].find(({ $part }) => boundTo($part).includes(key));
+      const shown = (part === "args" || part === "values") && typeof key === "string" && key && [...card(id)?.querySelectorAll<Control>(".part") ?? []].find(({ $part }) => boundTo($part).includes(key));
       for (const { at } of cables) this.svg.querySelector(`[data-cable="${at}"]`)?.classList.add("on");
       this.haloed((cables.length ? cables.flatMap(({ from, to }) => [jack(from, "output"), jack(to, "input")]) : [shown || (group ? this.frames.get(id) : card(id))]).filter(item => !!item));
       this.lit(MAP, read.span(...path.slice(0, part ? deep + (key === undefined ? 1 : 2) : deep)));

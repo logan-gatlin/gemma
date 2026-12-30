@@ -324,11 +324,12 @@ class Scene {
     this.closed = true;
     this.listen(null);
     clearTimeout(this.leaving);
-    this.world?.close();
-    this.library?.close();
-    this.onto?.context.unconfigure();
-    this.begins?.();
-    this.card?.close();
+    void Promise.resolve(this.world?.close()).catch(error => console.error(error)).finally(() => {
+      this.library?.close();
+      this.onto?.context.unconfigure();
+      this.begins?.();
+      this.card?.close();
+    });
     scenes.delete(this.id);
     seat();
   }

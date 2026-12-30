@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+      "values": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
     },
     "render": {
       "kind": "render",
@@ -36,11 +35,11 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1000], "target": [0, 0, 0] }
     },
     "lens": {
       "kind": "lens",
-      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
     },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
     "object": {
@@ -50,12 +49,12 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "bits.places" },
-      "settings": { "life": 2.6, "thickness": 5 }
+      "values": { "life": 2.6, "thickness": 5 }
     },
     "bits": {
       "kind": "particles",
       "inputs": { "force0": "turbulence.force", "places": "distribute.places" },
-      "settings": {
+      "values": {
         "rate": 34,
         "life": 3.4,
         "velocity": [330, 0, 0],
@@ -66,7 +65,7 @@
     },
     "distribute": {
       "kind": "distribute",
-      "settings": {
+      "values": {
         "layout": "Line",
         "count": 14,
         "spacing": [44, 44],
@@ -78,21 +77,21 @@
     "turbulence": {
       "kind": "force",
       "inputs": { "time": "clock.elapsed" },
-      "settings": {
+      "values": {
         "source": "name Turbulence;\ninput strength: f32 = 200, 0 to 2000, \"How strongly they are pushed about.\";\ninput scale: f32 = 100, 10 to 1000, \"How large the eddies are.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\n\nfn slant(cell: vec3i, seed: u32) -> vec3f {\n  let n = vec3u(cell) * vec3u(0x9e3779b1u, 0x85ebca6bu, 0xc2b2ae35u);\n  var mixed = n.x ^ n.y ^ n.z ^ seed;\n  mixed = (mixed ^ (mixed >> 15u)) * 0x2c1b3c6du;\n  mixed = (mixed ^ (mixed >> 12u)) * 0x297a2d39u;\n  return vec3f((vec3u(mixed) >> vec3u(2u, 12u, 22u)) & vec3u(1023u)) / 511.5 - 1;\n}\nfn slope(at: vec3f, seed: u32) -> vec3f {\n  let f = fract(at);\n  let u = f * f * f * (f * (f * 6 - 15) + 10);\n  let rise = 30 * f * f * (f * (f - 2) + 1);\n  var sum = vec3f();\n  for (var k = 0u; k < 8; k++) {\n    let corner = (vec3u(k) >> vec3u(0u, 1u, 2u)) & vec3u(1u);\n    let share = select(1 - u, u, corner == vec3u(1u));\n    let way = slant(vec3i(floor(at)) + vec3i(corner), seed);\n    sum += way * share.x * share.y * share.z;\n    sum += dot(way, f - vec3f(corner)) * select(-rise, rise, corner == vec3u(1u)) * share.yzx * share.zxy;\n  }\n  return sum;\n}\n\nfn push(p: Particle) -> vec3f {\n  let at = p.position / max(scale, 0.001) + vec3f(0, 0, time);\n  return strength * 2 * cross(slope(at, 11u), slope(at, 47u));\n}",
         "strength": 620,
         "scale": 210
       }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "material": { "kind": "material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -102,13 +101,11 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
-      "settings": {
-        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
-      }
+      "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
     }
   }
 }

@@ -1,4 +1,4 @@
-import { gp, input, number } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { addressName, learnPress, sendLamp } from "@gemma/core/internal.ts";
 import { canvas, field, row } from "@gemma/ui";
 
@@ -31,7 +31,6 @@ export function destination(device: string, part: string | null) {
   return row(field("device", { label: "" }).width(width - (lamp ? 29 : 0)), lamp);
 }
 
-export const channelInput = input(number({ min: 1, max: 16, step: 1 }), 1, "The MIDI channel, from 1 to 16.");
 export function onChannel(part: string, given: number | null) {
   if (given === null) return null;
   const channel = Math.floor(given);

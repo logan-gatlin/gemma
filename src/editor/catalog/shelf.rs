@@ -1,8 +1,8 @@
 use super::{Display, Drawing, Library, NodeKind, Sources};
 use crate::editor::sources::program;
-use gemma::{Could, Interface, LiveGraph, Metadata, Ports};
+use gemma::{Interface, LiveGraph, Metadata};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, value::RawValue};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -23,10 +23,8 @@ pub(super) fn drawn(cap: &Value) -> Result<Arc<Drawing>, String> {
 pub(super) struct Page {
     metadata: Metadata,
     interface: Interface,
-    kept: Ports,
-    spread: Vec<Vec<String>>,
-    could: BTreeMap<String, Could>,
-    display: Value,
+    signature: Arc<gemma::signatures::NodeSignature>,
+    display: Box<RawValue>,
 }
 
 impl Page {
@@ -34,32 +32,31 @@ impl Page {
         let (interface, display) = live.template(kind, &[]).map_err(NodeKind::diagnostic)?;
         Ok(Self {
             metadata: live.metadata(kind).unwrap().clone(),
-            kept: interface.kept.clone(),
-            spread: interface.spread.clone(),
-            could: interface.could.clone(),
+            signature: interface.signature.clone(),
             interface,
-            display,
+            display: serde_json::value::to_raw_value(&display).map_err(|e| e.to_string())?,
         })
     }
 
     pub fn node(&self, source: &str) -> Result<NodeKind, String> {
-        let display = Display::deserialize(&self.display).map_err(|e| e.to_string())?;
-        if let Some(error) = &display.error {
-            return Err(error.clone());
-        }
+        let display: Display =
+            serde_json::from_str(self.display.get()).map_err(|e| e.to_string())?;
         let metadata = self.metadata.clone();
+        let mut interface = self.interface.clone();
+        if let Some(card) = &display.card {
+            card.ports.offer(&mut interface);
+        }
         Ok(NodeKind {
             stem: String::new(),
             icon: crate::icons::node(&metadata.icon, metadata.accent)?,
             metadata,
             source: source.into(),
+            signature: Some(self.signature.clone()),
             rejected: None,
             listed: true,
             interface: Interface {
-                kept: self.kept.clone(),
-                spread: self.spread.clone(),
-                could: self.could.clone(),
-                ..self.interface.clone()
+                signature: self.signature.clone(),
+                ..interface
             },
             display: Arc::new(display),
         })
@@ -177,7 +174,7 @@ impl<'a> Shelf<'a> {
 
     fn recall(&self, stem: &str, source: &str) -> Option<Arc<NodeKind>> {
         let files = self.files;
-        let shared = self.known.as_ref().filter(|_| files.ships(stem))?;
+        let shared = self.known.as_ref().filter(|_| files.can_recall(stem))?;
         let mut known = hold(shared);
         if let Some(node) = known.nodes.get(stem) {
             return Some(node.clone());

@@ -6,12 +6,13 @@ export type Area = [number, number, number, number];
 export type Places = Record<string, number[]>;
 export interface End { node: string; port: string }
 export interface Wire { from: End; to: End; late?: boolean }
-export interface Group { id: string; name: string; members: string[]; inputs: Record<string, End>; outputs: Record<string, End>; path: string[] }
+export interface Plugs { closed?: string[] | null }
+export interface Group extends Plugs { id: string; name: string; members: string[]; inputs: Record<string, End>; outputs: Record<string, End>; path: string[] }
 export interface Lead { from: number[]; to: number[]; outlet?: Toward; inlet?: Toward; cards?: number[][]; live?: boolean; misfit?: boolean; selected?: boolean; hovered?: boolean; strands?: boolean }
 export interface Route { coats: { d: string; color: string; opacity: number }[]; outlet: number; plug: number }
 export interface Port { name: string; at: Pair; bare?: boolean; toward?: Toward; hidden?: boolean; role?: string; unused?: boolean; spare?: boolean }
 export interface Box { at: Area; children?: Box[]; text?: Area; single?: boolean; lines?: [string, Area][] }
-export interface CardInfo { name?: string; icon?: string; accent?: number }
+export interface CardInfo { args?: Record<string, unknown>; name?: string; icon?: string; accent?: number }
 export interface Terminals { size: number[]; inputs: Port[]; outputs: Port[] }
 export interface Layout extends Terminals {
   title: string; whole: string; inner: Pair; rails: Pair; hubs: Pair; window?: Area; facts?: CardInfo; error?: string;

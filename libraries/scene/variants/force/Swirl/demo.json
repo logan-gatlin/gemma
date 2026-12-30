@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 213.8562091503268,
         "saturation": 0.6501416430594901,
         "brightness": 0.706
@@ -40,11 +39,11 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1000], "target": [0, 0, 0] }
     },
     "lens": {
       "kind": "lens",
-      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
     },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
     "object": {
@@ -54,12 +53,12 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "bits.places" },
-      "settings": { "life": 0.55, "thickness": 11 }
+      "values": { "life": 0.55, "thickness": 11 }
     },
     "bits": {
       "kind": "particles",
       "inputs": { "force0": "swirl.force", "places": "distribute.places" },
-      "settings": {
+      "values": {
         "rate": 60,
         "life": 2.4,
         "velocity": [0, 0, 0],
@@ -70,25 +69,25 @@
     },
     "distribute": {
       "kind": "distribute",
-      "settings": { "layout": "Grid", "count": 9, "rows": 6, "spacing": [120, 120] }
+      "values": { "layout": "Grid", "count": 9, "rows": 6, "spacing": [120, 120] }
     },
     "swirl": {
       "kind": "force",
-      "settings": {
+      "values": {
         "source": "name Swirl;\ninput center: vec3f, \"The point they circle around.\";\ninput axis: vec3f = 0, 0, 1, \"The direction they circle around.\";\ninput strength: f32 = 400, -2000 to 2000, \"How strongly they are swept around; below 0 the other way.\";\ninput reach: f32 = 200, 0 to 1000, \"How far from the center it works.\";\n\nfn push(p: Particle) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let line = p.position - center;\n  let out = line - way * dot(line, way);\n  let far = max(length(out), 0.001);\n  let share = exp(-far * far / max(reach * reach, 0.0001));\n  return share * (strength * cross(way, out) - 0.5 * abs(strength) * out) / far;\n}",
         "strength": 900,
         "reach": 330,
         "center": [0, 0, 0]
       }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "material": { "kind": "material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -98,13 +97,11 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
-      "settings": {
-        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
-      }
+      "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
     }
   }
 }

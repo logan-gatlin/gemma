@@ -122,7 +122,7 @@ impl Editor {
             && (moving || self.worker.snapshot.routes.home(id).is_some())
             && let Some(node) = self.worker.snapshot.node(id)
             && node
-                .config
+                .args
                 .get("device")
                 .and_then(|v| v.as_str())
                 .is_none_or(str::is_empty)

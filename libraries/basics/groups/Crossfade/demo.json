@@ -5,10 +5,9 @@
     "lamps": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "weights": "crossfade.Weights" },
-      "settings": {
+      "values": {
         "source": "name Lamps;\ninput weights: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = linearRGB(navy);\n  let tones = array<vec3f, 4>(coral, yellow, pale, cream);\n  for (var i = 0; i < 4; i++) {\n    let lit = weights[i];\n    let hub = vec2f(150 + 240 * f32(i), select(330.0, 400.0, i % 2 == 1));\n    let q = p - hub;\n    let tone = linearRGB(tones[i]);\n    c += tone * lit * 0.55 * exp(-pow(length(q) / 150, 2));\n    c = mix(c, linearRGB(ink), edge(box(p, vec2f(hub.x - 4, -20), vec2f(hub.x + 4, hub.y - 120), 0)));\n    c = mix(c, mix(linearRGB(deep), tone, lit), edge(min(length(q) - 80, pill(q, vec2f(0, -60), vec2f(0, -78), 40))));\n    c = mix(c, linearRGB(ink), edge(box(q, vec2f(-44, -138), vec2f(44, -84), 10)));\n  }\n  return vec4f(c, 1);\n}\n\nconst cream = vec3f(1, 0.965, 0.9);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.025, 0.07, 0.13);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "crossfade": {
@@ -18,59 +17,59 @@
       "nodes": {
         "each": {
           "kind": "@gemma/basics#number-series",
-          "settings": { "count": 2 },
+          "values": { "count": 2 },
           "inputs": { "count": "in.Count" }
         },
         "nth": {
           "kind": "@gemma/basics#total",
-          "settings": { "way": "Count" },
+          "values": { "way": "Count" },
           "inputs": { "list": "each.numbers" }
         },
         "places": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Subtract", "b": 1 },
+          "values": { "op": "Subtract", "b": 1 },
           "inputs": { "a": "nth.soFar" }
         },
         "gap": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Subtract", "b": 0 },
+          "values": { "op": "Subtract", "b": 0 },
           "inputs": { "a": "places.result", "b": "in.Index" }
         },
         "whole": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Ceil" },
+          "values": { "op": "Ceil" },
           "inputs": { "a": "gap.result" }
         },
         "away": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Abs" },
+          "values": { "op": "Abs" },
           "inputs": { "a": "whole.result" }
         },
         "chosen": {
           "kind": "@gemma/math#compare",
-          "settings": { "op": "<", "b": 1 },
+          "values": { "op": "<", "b": 1 },
           "inputs": { "a": "away.result" }
         },
         "fade": {
           "kind": "@gemma/motion#spring",
-          "settings": { "settle": 2, "bounce": 0 },
+          "values": { "settle": 2, "bounce": 0 },
           "inputs": { "value": "chosen.result", "settle": "in.Fade" }
         }
       }
     },
-    "seconds": { "kind": "@gemma/basics#number", "settings": {"value": 1.3} },
+    "seconds": { "kind": "@gemma/basics#number", "values": {"value": 1.3} },
     "turn": {
       "kind": "@gemma/math#math",
-      "settings": { "op": "Mod" },
+      "values": { "op": "Mod" },
       "inputs": { "a": "steps.result", "b": "many.value" }
     },
     "steps": {
       "kind": "@gemma/math#math",
-      "settings": { "op": "Divide" },
+      "values": { "op": "Divide" },
       "inputs": { "a": "clock.elapsed", "b": "every.value" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "every": { "kind": "@gemma/basics#number", "settings": {"value": 1.5} },
-    "many": { "kind": "@gemma/basics#number", "settings": {"value": 4} }
+    "every": { "kind": "@gemma/basics#number", "values": {"value": 1.5} },
+    "many": { "kind": "@gemma/basics#number", "values": {"value": 4} }
   }
 }

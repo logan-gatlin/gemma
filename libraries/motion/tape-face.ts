@@ -1,5 +1,5 @@
-import { gp, typeOf } from "@gemma/core";
-import { asClock, clamp, grid, recordKey } from "@gemma/core/internal.ts";
+import { gp } from "@gemma/core";
+import { asClock, clamp, grid, plugged, recordKey } from "@gemma/core/internal.ts";
 import { canvas, moved, type Pen } from "@gemma/ui";
 import { scaleOf } from "./follow.ts";
 import type { Strip } from "./take.ts";
@@ -8,7 +8,7 @@ const glass = 218, side = 255, height = 150;
 const left = 14, right = glass - left, top = 18, bottom = 104, foot = height - 30, wide = right - left, middle = (top + bottom) / 2;
 
 export interface Cut { readonly start: number; readonly end: number }
-interface Report {
+export interface Report {
   readonly recording?: number | null;
   readonly strip: Strip | null;
   readonly cut?: Cut;
@@ -35,12 +35,12 @@ function curves(p: Pen, { columns, count, every }: Strip) {
   }
 }
 
-export function deck({ shown, error }: { readonly shown?: Report; readonly error?: string | null }, file: string | undefined, down: boolean, trim: Cut & { readonly of: number }) {
+export function deck({ shown, error }: { readonly shown?: Report; readonly error?: string | null }, file: string | undefined, down: boolean, trim: Cut & { readonly of: number }, press: (held: boolean) => void) {
   const { recording = null, strip, cut, at = null, seconds = 0, of = 0, full } = shown ?? {};
-  const on = recording !== null, live = !!typeOf("value") && !file, x = (time: number) => left + wide * clamp(time / seconds);
+  const on = recording !== null, live = plugged("value") && !file, x = (time: number) => left + wide * clamp(time / seconds);
   const panel = canvas(292, height, p => {
     p.rect(0, 0, glass, height, "glass");
-    p.rect(side - 22, height - 38, 44, 30, { fill: "key", onPress: !!file && !typeOf("file") && { file: "" } },
+    p.rect(side - 22, height - 38, 44, 30, { fill: "key", onPress: !!file && !plugged("file") && { file: "" } },
       () => p.path("M248 128L255 121L262 128ZM248 131h14v3h-14Z", { fill: "bright" }));
     if (error) return void p.show(null, 0, 0, glass, height);
     grid(p, left, top, right, bottom);
@@ -70,8 +70,8 @@ export function deck({ shown, error }: { readonly shown?: Report; readonly error
           onDrag: { trim: ({ dx }) => dx ? { ...cut, of, [key]: moved(cut[key], dx, seconds / wide, limits) } : trim } });
       }
     }
-  }).relative().child(recordKey("record", side, 48, on, down));
+  }).relative().child(recordKey("record", side, 48, on, down, press));
   panel.ports({ input: "value", at: 1 / 6 }).ports({ input: "record", at: 1 / 2 });
-  if (!typeOf("progress")) panel.ports({ input: "time", at: 5 / 6 });
+  if (!plugged("progress")) panel.ports({ input: "time", at: 5 / 6 });
   return panel.ports({ output: "value", at: 1 / 3 }).ports({ output: "duration", at: 5 / 6 });
 }

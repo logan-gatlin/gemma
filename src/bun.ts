@@ -9,12 +9,12 @@ import makeSharing from "./sharing.ts";
 import telling from "./telling.ts";
 import toolkit from "./ui.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Spawned, Toolkit, Watch } from "./types.ts";
+import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Toolkit, Watch } from "./types.ts";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants, existsSync, openSync, promises, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
-import { setPriority, tmpdir, totalmem } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
@@ -27,10 +27,9 @@ interface Setup extends Places, Pick<Given, "defaultHz" | "mute" | "programs"> {
   ui: string | null;
 }
 type Init = Call<"init", [setup: Setup]>;
-type Own = Init | Call<"profile", [epoch: number, elapsed: number]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
+type Own = Init | Call<"reloadImports", [paths: readonly string[]]> | Call<"profile", [epoch: number, elapsed: number]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean, linked: string | null]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
-interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly rest: Int32Array; readonly requests: readonly (Init | Registering)[] }
 
 const wall = performance.now.bind(performance);
 const write = responses();
@@ -296,18 +295,6 @@ function helperAt(url: string | URL) {
   return new Worker(url, { preload: ["data:text/javascript," + encodeURIComponent(finder())] });
 }
 
-const helpers = new Map<string, Worker>();
-function connect({ connect: url, port }: Reply) {
-  if (!url || !port) return;
-  let worker = helpers.get(url);
-  if (!worker) {
-    helpers.set(url, worker = helperAt(url));
-    worker.addEventListener("close", () => helpers.delete(url));
-    worker.unref();
-  }
-  worker.postMessage({ port }, [port]);
-}
-
 function openOffice(name = "office"): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
   const worker = new Worker(join(dirname(setup[1].file), name + ".js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(8));
@@ -327,39 +314,6 @@ function openOffice(name = "office"): Office {
       }
     },
     pause: (patience: number) => Atomics.wait(bell, 0, heard, patience),
-  };
-}
-
-const FREE = 0, NATIVE = 1, ENDED = 2, RESTED = 0, RESTS = 1;
-function spawn(requests: readonly Registering[], closed: () => void): Spawned {
-  const worker = new Worker(setup[1].file);
-  const { port1: port, port2 } = new MessageChannel();
-  const flag = new Int32Array(new SharedArrayBuffer(4));
-  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4)), rest = new Int32Array(new SharedArrayBuffer(8));
-  worker.addEventListener("close", closed);
-  worker.postMessage({ port: port2, flag, code, id, rest, requests: [setup, ...requests] }, [port2]);
-  return {
-    port, connect,
-    native: () => Atomics.load(code, 0) === NATIVE,
-    starved() {
-      const late = starving(() => [Atomics.load(id, 0)]);
-      let before = Atomics.load(rest, RESTED);
-      return () => {
-        const rested = Atomics.load(rest, RESTED), more = late() + rested - before;
-        before = rested;
-        return Atomics.load(rest, RESTS) ? Infinity : more;
-      };
-    },
-    tell(message) {
-      port.postMessage(message);
-      Atomics.add(flag, 0, 1);
-      Atomics.notify(flag, 0);
-    },
-    stop() {
-      if (Atomics.compareExchange(code, 0, FREE, ENDED) === NATIVE) return port.postMessage("end");
-      port.close();
-      worker.terminate();
-    },
   };
 }
 
@@ -389,7 +343,7 @@ async function handle(request: Request): Promise<Result> {
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: factories(totalmem() / 4),
-        core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
+        core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -418,8 +372,10 @@ async function handle(request: Request): Promise<Result> {
       setup[1].ui = arg;
       return;
     }
+    case "reloadImports":
+      for (const path of arg) delete require.cache[path];
+      return;
     case "register": {
-      dispatch(["clearDefinition"]);
       const module = await load(value, extra);
       return run(() => dispatch(request as Order, module as Parameters<Dispatch>[1])) as Result;
     }
@@ -435,7 +391,7 @@ async function handle(request: Request): Promise<Result> {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "snapshot", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows", "could"].includes(op);
+  const own = ["advance", "play", "refresh", "snapshot", "buffer", "filmed", "picture", "windows", "could"].includes(op);
   return run(() => dispatch(request as Order), own) as Result;
 }
 
@@ -504,12 +460,14 @@ async function serve() {
   for await (const [line, blocks] of requests()) {
     const start = wall();
     let operation = "?";
+    let target: number | undefined;
     loans.splice(0).forEach(place => sheet.give(place));
     try {
       const request = JSON.parse(line) as [operation: string, ...given: unknown[]];
       if (blocks.length) request.push(blocks);
       operation = request[0];
-      if (probe.on) probe.preview = operation === "snapshot" || operation === "preview" || operation === "paintSnapshot" || operation === "paintAhead";
+      if (probe.on) probe.preview = operation === "snapshot" || operation === "preview";
+      if (operation === "play") target = request[1] as number;
       const result = await handle(request as readonly unknown[] as Request);
       report(operation, start);
       if (ArrayBuffer.isView(result)) {
@@ -522,54 +480,18 @@ async function serve() {
     } catch (error) {
       report(operation, start);
       write("e" + readable(JSON.stringify(explain(error))) + "\n");
+      continue;
+    }
+    if (target !== undefined) {
+      try {
+        run(() => dispatch(["spare", start, target]), true);
+      } catch (error) {
+        console.error(explain(error));
+      }
     }
   }
   await dispatch?.(["shutdown"]);
   process.exit(0);
 }
 
-function watchNative(code: Int32Array) {
-  const enter = () => {
-    if (Atomics.compareExchange(code, 0, FREE, NATIVE) === ENDED) Atomics.wait(code, 0, ENDED);
-  };
-  const guard = (owner: object, name: string, trap: "apply" | "construct") => {
-    const run = Reflect[trap] as (...args: unknown[]) => unknown;
-    Reflect.set(owner, name, new Proxy(Reflect.get(owner, name), { [trap](...args: unknown[]) { enter(); return run(...args); } }));
-  };
-  guard(process, "dlopen", "apply");
-  guard(globalThis, "Worker", "construct");
-  guard(process.getBuiltinModule("node:worker_threads"), "Worker", "construct");
-}
-
-async function serveThread() {
-  const { data } = await new Promise<MessageEvent<Started>>(resolve => addEventListener("message", resolve, { once: true }));
-  const { port, flag, code, id, rest, requests } = data;
-  watchNative(code);
-  const reply = (message: Reply, transfer: readonly object[] = []) => {
-    port.postMessage(message, transfer as ArrayBuffer[]);
-  };
-  const waits = (waits: boolean) => reply({ waits });
-  watch.hear = heard => { watch.waits = heard ? waits : null; };
-  watch.rest = ms => {
-    if (ms !== undefined) Atomics.add(rest, RESTED, ms);
-    Atomics.store(rest, RESTS, ms === undefined ? 1 : 0);
-  };
-  process.on("exit", code => reply({ error: "The thread of the node ended with code " + code, fatal: true }));
-  Reflect.set(globalThis, Symbol.for("gemma.connect"), (url: string | URL) => {
-    const { port1, port2 } = new MessageChannel();
-    reply({ connect: String(url), port: port2 }, [port2]);
-    return port1;
-  });
-  if (process.platform === "linux") try {
-    Atomics.store(id, 0, Number(readlinkSync("/proc/thread-self").split("/").at(-1)));
-    setPriority(10);
-  } catch {}
-  try {
-    for (const request of requests) await handle(request);
-    dispatch(["serve", port, reply, flag]);
-  } catch (error) {
-    port.onmessage = () => reply({ error: explain(error), fatal: true });
-  }
-}
-
-(Bun.isMainThread ? serve : serveThread)();
+void serve();

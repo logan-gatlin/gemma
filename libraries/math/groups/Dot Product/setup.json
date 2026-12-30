@@ -11,9 +11,9 @@
       "outputs": { "Product": "sum.value" },
       "ends": [[-480, 220], [1320, 120]],
       "nodes": {
-        "second": { "kind": "math", "at": [0, 480], "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
-        "product": { "kind": "math", "at": [440, 0], "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-        "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "settings": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
+        "second": { "kind": "math", "at": [0, 480], "values": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
+        "product": { "kind": "math", "at": [440, 0], "values": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
+        "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "values": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
       }
     }
   }

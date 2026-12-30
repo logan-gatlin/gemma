@@ -1,4 +1,5 @@
 use crate::common::{graph, library_node};
+use crate::fixture::Fixture;
 use crate::hand::Hand;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ async fn a_camera_takes_over_what_is_wired_and_knows_what_is_up() {
     let mut engine = library("camera").await;
     let mut made = |settings: Value, inputs: Value| {
         let made = engine.execute("camera", &values(settings), &values(inputs));
-        made.map(|made| made["camera"].clone())
+        made.map(|made| made["camera"][0].clone())
     };
     let lens = json!({"lens":"Orthographic","angle":40,"height":11,"frame":[8, 9],"clip":[1, 2],"shift":[0.5, 0]});
     let camera = made(json!({}), json!({"position":[1, 2, 3],"lens":lens})).unwrap();
@@ -62,7 +63,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
         let inputs = values(json!({"camera": camera, "place": point}));
         let made = engine.execute("project-point", &Values::new(), &inputs);
         let made = made.unwrap();
-        json!([made["position"], made["depth"], made["visible"]])
+        json!([made["position"][0], made["depth"][0], made["visible"][0]])
     };
     let shared = [
         ([0., 0., 0.], [0., 0.], 10., true),
@@ -121,9 +122,9 @@ async fn probe(code: &str) -> Values {
         "import {{ cameras, covered, depthMatrix, mapSize, project, projectLine, unproject, viewOf }} from '{ROOT}/libraries/scene/view.ts';
         let seed = 1;
         const random = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
-        export default {{ outputs: {{ found: any() }}, execute() {{ {code} }} }};"
+        export default class {{ static test = 'out found:unknown'; execute() {{ return [(() => {{ {code} }})()]; }} }};"
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let nothing = Values::new();
     let result = engine.execute("probe", &nothing, &nothing);
     result.unwrap()
@@ -161,7 +162,7 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
         return { found: { checked, worst, sizes } };",
     )
     .await;
-    let found = &result["found"];
+    let found = &result["found"][0];
     assert!(found["checked"].as_f64().unwrap() > 1000., "{found}");
     assert!(found["worst"].as_f64().unwrap() < 1e-7, "{found}");
     let sizes = json!([[2, 1], [333, 1000], [82, 45], [1, 4], [4096, 3]]);
@@ -188,7 +189,7 @@ async fn a_surface_hides_what_lies_behind_it_and_never_itself() {
     )
     .await;
     let right = json!([true, false, true, true, false]);
-    assert_eq!(result["found"], json!(vec![right; 4]));
+    assert_eq!(result["found"][0], json!(vec![right; 4]));
 }
 
 #[tokio::test]
@@ -203,7 +204,7 @@ async fn every_lens_can_be_looked_through() {
         json!({"clipping":[10, 10]}),
     ] {
         let made = engine.execute("lens", &values(settings.clone()), &Values::new());
-        let lens = made.unwrap()["lens"].clone();
+        let lens = made.unwrap()["lens"][0].clone();
         let number = |value: &Value| value.as_f64().unwrap();
         let [near, far] = [0, 1].map(|i| number(&lens["clip"][i]));
         assert!(0. < near && near < far, "{settings}: {lens}");
@@ -219,7 +220,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let still = [0., 0.];
     let nodes = json!({
         "c":{"kind":"camera"},
-        "p":{"kind":"points","settings":{"value":[[900,200,-300]]}}
+        "p":{"kind":"points","values":{"value":[[900,200,-300]]}}
     });
     let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
@@ -227,12 +228,12 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
         .register("camera", library_node("camera"))
         .await
         .unwrap();
-    let points = "export default {
-        settings: { value: setting(array(vector(3)), []) },
-        outputs: { first: vector(3) },
-        execute: ({ value }) => ({ first: value[0] ?? null }),
+    let points = "export default class {
+        value = [];
+        static test = 'fields value:vector3[]; in value; out first:vector3';
+        execute(rows) { return rows.map(({ value }) => ({ first: value[0] ?? null })); }
     }";
-    engine.register("points", points).await.unwrap();
+    engine.fixture("points", points).unwrap();
     let mut hand = Hand::new(engine, graph(nodes));
     let grips = hand.grips("drag");
     assert_eq!(grips.len(), 6);
@@ -257,31 +258,32 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     pull(&mut hand, 4, &[[1120., 1120.]]);
     let shown = hand.grips("drag")[4].1;
     for (axis, side) in [(0, 212.), (2, 168.)] {
-        let place = hand.setting("position")[axis].as_f64().unwrap();
+        let place = hand.saved("position")[axis].as_f64().unwrap();
         assert!(place > 1000., "{place}");
         assert!((0. ..side).contains(&shown[axis / 2]), "{shown:?}");
     }
 
     hand.set(json!({"position":[1,2,8],"target":[1,2,3]}));
     pull(&mut hand, 0, &[[28., 16.]]);
-    let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
+    let eye: [f64; 3] = serde_json::from_value(hand.saved("position").clone()).unwrap();
     assert!(eye[0] < 0. && eye[1] > 2.5, "{eye:?}");
     hand.set(json!({"position":[1,2,8]}));
     pull(&mut hand, 0, &[[-142., 0.]]);
-    let eye = hand.setting("position");
+    let eye = hand.saved("position");
     assert!(close(eye, &json!([6, 2, 3])), "{eye}");
     pull(&mut hand, 0, &[[0., 4000.]]);
-    let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
+    let eye: [f64; 3] = serde_json::from_value(hand.saved("position").clone()).unwrap();
     assert!(eye[1] > 6.99 && eye[0] > 1., "{eye:?}");
 
-    hand.set(json!({"position":[0,0,3],"square":1}));
+    hand.set(json!({"position":[0,0,3]}));
     assert_eq!(pull(&mut hand, 5, &[]), json!({}));
 
     hand.wire(&[["p", "first", "c", "position"]]);
-    let part = |(name, _): &(String, [f64; 2])| name.rsplit_once(' ').unwrap().0.to_owned();
     let wired = hand.grips("drag");
-    assert_eq!(
-        wired.iter().map(part).collect::<Vec<_>>(),
-        [part(&grips[1]), part(&grips[2])]
-    );
+    assert_eq!(wired.len(), 2);
+    for (name, _) in wired {
+        let edit = hand.drag(&name, still, &[[5., 5.]]);
+        assert!(edit.get("target").is_some(), "{edit}");
+        assert!(edit.get("position").is_none(), "{edit}");
+    }
 }

@@ -1,13 +1,13 @@
-import { literal } from "../libraries/core/internal.ts";
+import { any, array, optional, struct, union, literal } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Access, Core, Layout, Walk, Weaver } from "./types.ts";
+import type { Access, Layout, Walk, Weaver } from "./types.ts";
 
 interface Text { take(x: string): string; clone(a: string): string; same(a: string, b: string): string }
 interface Part { readonly key: string; readonly free: boolean; readonly part: Text }
 
-export default (api: { readonly core: Core; readonly weaver: Weaver; dictionary(): Record<string, unknown>; list: Walk["list"]; whole(value: unknown): boolean; isRecord(value: object): boolean; sameValue(a: unknown, b: unknown): boolean }) => {
+export default (api: { readonly weaver: Weaver; dictionary(): Record<string, unknown>; list: Walk["list"]; whole(value: unknown): boolean; isRecord(value: object): boolean; sameValue(a: unknown, b: unknown): boolean }) => {
   "use strict";
-  const { core, whole, isRecord, weaver, dictionary } = api;
+  const { whole, isRecord, weaver, dictionary } = api;
   const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars: readonly string[] = ["number", "string", "boolean"], layouts = new WeakMap<object, Layout | null>();
   let left = 0;
 
@@ -176,17 +176,17 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; dictionary(
 
   function guess(samples: readonly unknown[], depth = 0): Kind {
     const there = samples.filter(x => x !== undefined && x !== null), kinds = new Set(there.map(x => Array.isArray(x) ? "list" : typeof x)), [kind] = kinds;
-    let spec = core.any();
+    let spec = any();
     if (kinds.size === 1 && scalars.includes(kind)) spec = { type: kind } as Kind;
     else if (kinds.size === 1 && kind === "list" && depth < DEEP) {
       const items = guess(there.flatMap(x => (x as readonly unknown[]).slice(0, SAMPLES)), DEEP);
-      if (scalars.includes(items.type)) spec = core.array(items);
+      if (scalars.includes(items.type)) spec = array(items);
     } else if (kinds.size === 1 && kind === "object" && depth < DEEP && !there.some(whole)) {
       const names = [...new Set(there.flatMap(x => Object.keys(Object(x))))];
-      if (names.length <= WIDE) spec = core.struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => Object.hasOwn(x, name) ? (x as Table<unknown>)[name] : undefined), depth + 1)])));
+      if (names.length <= WIDE) spec = struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => Object.hasOwn(x, name) ? (x as Table<unknown>)[name] : undefined), depth + 1)])));
     }
-    if (!isAny(spec) && samples.includes(null)) spec = core.union(spec, literal(null));
-    return samples.includes(undefined) ? core.optional(spec) : spec;
+    if (!isAny(spec) && samples.includes(null)) spec = union(spec, literal(null));
+    return samples.includes(undefined) ? optional(spec) : spec;
   }
 
   const guesses = new Map<string, Kind>();

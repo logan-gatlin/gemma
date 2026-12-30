@@ -10,7 +10,7 @@
         "image": "cel.image",
         "under": "dancer.image"
       },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput paper: color = #1c4b7d;\ninput under: texture;\ninput part: f32 = 1;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let u = part * look(under, at);\n  return c + (1 - c.a) * (u + (1 - u.a) * paper);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -21,7 +21,7 @@
       "inputs": {
         "drawing0": "paint.drawing"
       },
-      "settings": {
+      "values": {
         "size": [1020, 680]
       }
     },
@@ -30,7 +30,7 @@
       "inputs": {
         "path": "trace.path"
       },
-      "settings": {
+      "values": {
         "thickness": 16,
         "stroke": [1, 0.98, 0.95, 1],
         "join": "Round"
@@ -47,10 +47,9 @@
       "inputs": {
         "time": "clock.elapsed"
       },
-      "settings": {
+      "values": {
         "source": "name Dancer;\ninput time: f32 = 0;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let beat = 3.14159265 * time;\n  pose(vec2f(510 + 26 * sin(beat), 414 + 10 * cos(2 * beat)), 0.1 * sin(beat), vec4f(2.05 + 0.5 * sin(beat), 2.75 + 0.45 * sin(beat + 0.5), 2.05 - 0.5 * sin(beat), 2.75 - 0.45 * sin(beat + 0.5)));\n  let shown = person(vec4f(), p, coral, blue);\n  return vec4f(toLight(vec4f(shown.rgb / max(shown.a, 1e-4), 1)).rgb * shown.a, shown.a);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst sky = vec3f(0.565, 0.714, 0.875);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nvar<private> joints: array<vec2f, 23>;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec4f, over: vec3f, far: f32) -> vec4f { return mix(under, vec4f(over, 1), edge(far)); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn way(angle: f32) -> vec2f { return vec2f(sin(angle), cos(angle)); }\nfn pose(hips: vec2f, lean: f32, arms: vec4f) {\n  let up = vec2f(sin(lean), -cos(lean));\n  let across = vec2f(-up.y, up.x);\n  let neck = hips + 178 * up;\n  joints[0] = neck + 86 * up;\n  for (var side = 0; side < 2; side++) {\n    let s = 1 - 2 * f32(side);\n    let turn = select(arms.xy, arms.zw, side == 1);\n    let shoulder = neck + 66 * s * across;\n    let elbow = shoulder + 92 * way(turn.x) * vec2f(s, 1);\n    let wrist = elbow + 88 * way(turn.y) * vec2f(s, 1);\n    let hip = hips + 36 * s * across;\n    let ankle = vec2f(510 + 72 * s, 612);\n    let half = 0.5 * (ankle - hip);\n    let bend = sqrt(max(105 * 105 - dot(half, half), 0)) / length(half);\n    let places = array<vec2f, 7>(shoulder, elbow, wrist, hip, hip + half + s * bend * vec2f(half.y, -half.x), ankle, ankle + vec2f(36 * s, 20));\n    for (var i = 0; i < 7; i++) { joints[1 + 2 * i + side] = places[i]; }\n    joints[15 + side] = wrist + 34 * way(turn.y + 0.2) * vec2f(s, 1);\n    joints[17 + side] = wrist + 34 * way(turn.y - 0.35) * vec2f(s, 1);\n    joints[19 + side] = joints[0] + 18 * s * across + 14 * up;\n    joints[21 + side] = joints[0] + 48 * s * across + 6 * up;\n  }\n}\nfn figure(p: vec2f, r: f32, a: i32, b: i32) -> f32 { return min(pill(p, joints[a], joints[b], r), pill(p, joints[a + 1], joints[b + 1], r)); }\nfn trunk(p: vec2f) -> f32 {\n  let low = 0.5 * (joints[7] + joints[8]);\n  let up = 0.5 * (joints[1] + joints[2]) - low;\n  let q = vec2f(dot(p - low, vec2f(-up.y, up.x)), dot(p - low, up)) / length(up);\n  let wide = mix(34.0, 58.0, saturate(q.y / 178));\n  return length(max(vec2f(abs(q.x) - wide, abs(q.y - 86) - 88), vec2f())) + min(max(abs(q.x) - wide, abs(q.y - 86) - 88), 0) - 24;\n}\nfn legs(p: vec2f) -> f32 { return min(figure(p, 30, 7, 9), figure(p, 26, 9, 11)); }\nfn person(under: vec4f, p: vec2f, shirt: vec3f, trousers: vec3f) -> vec4f {\n  let head = joints[0];\n  var c = over(under, navy, figure(p, 19, 11, 13));\n  c = over(c, trousers, legs(p));\n  c = over(c, yellow, min(figure(p, 20, 3, 5), figure(p, 19, 5, 15)));\n  c = over(c, yellow, pill(p, head, 0.5 * (joints[1] + joints[2]), 22));\n  c = over(c, shirt, min(trunk(p), figure(p, 26, 1, 3)));\n  c = over(c, yellow, ball(p, head, 52));\n  return over(c, navy, max(ball(p, head + vec2f(0, -6), 55), dot(p - head, normalize(vec2f(0.25, 1))) + 20));\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "clock": {

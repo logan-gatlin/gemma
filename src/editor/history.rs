@@ -104,6 +104,7 @@ impl Parts {
             let old = known.get(node.id.as_str()).copied();
             if let Some(old) = old
                 && old.kind == *kind
+                && old.args == node.args
                 && old.config == node.config
                 && shaped(old, node)
             {
@@ -168,7 +169,8 @@ impl Parts {
                 .zip(&graph.nodes)
                 .all(|(old, new)| old.id == new.id && old.kind == new.kind && shaped(old, new));
         let changed = old.nodes.iter().zip(&graph.nodes);
-        let changed = changed.filter(|(old, new)| settings && old.config != new.config);
+        let changed = changed
+            .filter(|(old, new)| settings && (old.args != new.args || old.config != new.config));
         let changed: Vec<_> = changed.map(|(_, new)| new.id.clone()).collect();
         if !settings || !changed.is_empty() {
             doc.fit(&graph)?;
@@ -235,7 +237,7 @@ struct State {
     parts: Parts,
     positions: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
-    closed: Arc<Vec<Socket>>,
+    plugs: Arc<Vec<Socket>>,
     film: Option<(f64, gemma::Exposure)>,
 }
 
@@ -245,8 +247,8 @@ impl State {
             && self.film == other.film
             && same(&self.positions, &other.positions)
             && same(&self.order, &other.order)
-            && self.closed.len() == other.closed.len()
-            && self.closed.iter().all(|port| other.closed.contains(port))
+            && self.plugs.len() == other.plugs.len()
+            && self.plugs.iter().all(|port| other.plugs.contains(port))
     }
 
     fn leads_to(&self, next: &Snapshot, worker: &Worker) -> bool {
@@ -280,7 +282,8 @@ impl State {
         let kept: HashSet<_> = new.nodes.iter().map(Arc::as_ptr).collect();
         let nodes = old.nodes.iter();
         let nodes = nodes.filter(|node| !kept.contains(&Arc::as_ptr(node)));
-        let nodes = nodes.map(|node| size_of::<Node>() + 64 + config(&node.config));
+        let nodes =
+            nodes.map(|node| size_of::<Node>() + 64 + config(&node.args) + config(&node.config));
         let ids = self.order.len();
         nodes.sum::<usize>()
             + old.nodes.len() * size_of::<Arc<Node>>()
@@ -294,10 +297,7 @@ impl State {
             )
             + part(Arc::ptr_eq(&self.positions, &next.positions), 80 * ids)
             + part(Arc::ptr_eq(&self.order, &next.order), 48 * ids)
-            + part(
-                Arc::ptr_eq(&self.closed, &next.closed),
-                96 * self.closed.len(),
-            )
+            + part(Arc::ptr_eq(&self.plugs, &next.plugs), 96 * self.plugs.len())
     }
 }
 
@@ -305,14 +305,14 @@ struct View<'a> {
     worker: &'a Worker,
     positions: &'a HashMap<String, Pos>,
     order: &'a [String],
-    closed: &'a Vec<Socket>,
+    plugs: &'a Vec<Socket>,
     film: Option<(f64, gemma::Exposure)>,
 }
 
 struct Cards<'a> {
     positions: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
-    closed: &'a mut Vec<Socket>,
+    plugs: &'a mut Vec<Socket>,
     film: &'a mut Option<(f64, gemma::Exposure)>,
 }
 
@@ -356,15 +356,15 @@ impl Trip {
             }
         }
         cards
-            .closed
-            .retain(|port| to.closed.contains(port) || !from.closed.contains(port));
-        for port in &*to.closed {
+            .plugs
+            .retain(|port| to.plugs.contains(port) || !from.plugs.contains(port));
+        for port in &*to.plugs {
             let node = &port.endpoint.node;
             if known.contains_key(node)
-                && (back.contains(node) || !from.closed.contains(port))
-                && !cards.closed.contains(port)
+                && (back.contains(node) || !from.plugs.contains(port))
+                && !cards.plugs.contains(port)
             {
-                cards.closed.push(port.clone());
+                cards.plugs.push(port.clone());
             }
         }
         if back.is_empty() && same(&from.order, &to.order) {
@@ -386,8 +386,12 @@ impl Trip {
         let mut kept = (to.parts.nodes.iter())
             .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
         kept.any(|(new, old)| {
-            let mut keys = new.config.keys().chain(old.config.keys());
-            keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+            [(&new.args, &old.args), (&new.config, &old.config)]
+                .into_iter()
+                .any(|(newer, older)| {
+                    let mut keys = newer.keys().chain(older.keys());
+                    keys.any(|key| newer.get(key) != older.get(key) && shows(&new.id, key))
+                })
         })
     }
 
@@ -426,10 +430,7 @@ impl Trip {
                 .extend(sides.into_iter().filter(|(new, _)| *new).map(|(_, id)| id));
         }
         for (one, other) in [(&self.from, &self.to), (&self.to, &self.from)] {
-            let ports = one
-                .closed
-                .iter()
-                .filter(|port| !other.closed.contains(port));
+            let ports = one.plugs.iter().filter(|port| !other.plugs.contains(port));
             let ids = ports.map(|port| &port.endpoint.node);
             let ids = ids.filter(|id| before.contains(id.as_str()) && after.contains(id.as_str()));
             changes.cards.extend(ids.cloned());
@@ -502,7 +503,7 @@ impl History {
             parts,
             positions: share(like.map(|like| &like.positions), view.positions),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
-            closed: share(like.map(|like| &like.closed), view.closed),
+            plugs: share(like.map(|like| &like.plugs), view.plugs),
             film: view.film,
         }
     }
@@ -614,7 +615,7 @@ impl History {
         workspace.graph = state.parts.graph();
         workspace.brought = (*state.parts.brought).clone();
         workspace.layout =
-            workspace::Layout::new(&state.positions, &state.order, &state.closed, None);
+            workspace::Layout::new(&state.positions, &state.order, &state.plugs, None);
         workspace.layout.exposure = state.film.map(|(_, exposure)| exposure).unwrap_or_default();
         let mut extras = compare::Extras::default();
         let mut titles = steps
@@ -764,7 +765,14 @@ impl History {
             let left = worker.left_behind(node, from, to);
             (!left.is_empty()).then(|| {
                 let mut next = node.clone();
-                next.config.extend(left);
+                for (key, value) in left {
+                    let map = if next.args.contains_key(&key) {
+                        &mut next.args
+                    } else {
+                        &mut next.config
+                    };
+                    map.insert(key, value);
+                }
                 next
             })
         });

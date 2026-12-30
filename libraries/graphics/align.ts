@@ -1,4 +1,4 @@
-import { array, input, node, number, output, setting, texture, type Picture } from "@gemma/core";
+import { type Picture, all, warn, type Range, type Step } from "@gemma/core";
 import { clamp, memo } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
@@ -70,48 +70,71 @@ const against = memo((reference: Picture) => {
   });
 });
 
-export default node({
-  name: "Align", accent: "#8ed6cd",
-  description: "Line up a series of photos. Drag across the picture to check each frame",
-  tags: ["align images", "registration", "perspective", "handheld", "focus", "stack", "bracket", "time lapse", "scan", "stabilize"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-    <path d="M2 7V2h5M11 2h5v5M2 11v5h5M11 16h5v-5"/><circle cx="9" cy="9" r="3.5"/><path d="M9 4v10M4 9h10"/>
-  </svg>`,
-  settings: {
-    reference: setting(number({ min: 0, step: 1 }), 0, "The frame to hold still, counted from 0."),
-    inspect: setting(number({ min: 0, max: 1 }), 0),
-  },
-  inputs: { images: input(array(texture()), null, "Photos of the same size with overlapping detail.") },
-  outputs: { images: output(array(texture()), "Photos in order, with missing edges clear and unmatched frames left unchanged.") },
-  execute({ images, reference }) {
+const misses = new WeakMap<Align, Set<number>[]>();
+
+type Row = {
+  /** Photos of the same size with overlapping detail. */
+  images: readonly (Picture | null)[] | null;
+};
+
+type Result = {
+  /** Photos in order, with missing edges clear and unmatched frames left unchanged. */
+  images: readonly (Picture | null)[] | null;
+};
+
+export default class Align {
+  static meta = {
+    name: "Align", accent: "#8ed6cd",
+    description: "Line up a series of photos. Drag across the picture to check each frame",
+    tags: ["align images", "registration", "perspective", "handheld", "focus", "stack", "bracket", "time lapse", "scan", "stabilize"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M2 7V2h5M11 2h5v5M2 11v5h5M11 16h5v-5"/><circle cx="9" cy="9" r="3.5"/><path d="M9 4v10M4 9h10"/>
+    </svg>`,
+  };
+  reference: Range<0> & Step<1> = 0;
+  inspect: Range<0, 1> = 0;
+
+  execute(rows: readonly Row[]): Result[] {
     foresee(() => [reduce]);
     foreseePass(() => [warp]);
-    if (!images?.length) return { images, error: null, missed: [] };
-    const anchor = images[round(reference)];
-    if (!anchor) throw "Choose an existing picture as the reference, counting from 0";
-    const missed: number[] = [], match = against(anchor);
-    const aligned = images.map((image, i) => {
-      const found = image && match(image);
-      if (!found) missed.push(i);
-      return found ?? image;
+    const faults: Set<number>[] = [];
+    misses.set(this, faults);
+    const reference = round(this.reference);
+    return rows.map(({ images }, index) => {
+      if (!images?.length) return { images };
+      const anchor = images[reference];
+      if (!anchor) throw "Choose an existing picture as the reference, counting from 0";
+      const missed: number[] = [], match = against(anchor);
+      const aligned = images.map((image, i) => {
+        const found = image && match(image);
+        if (!found) missed.push(i);
+        return found ?? image;
+      });
+      if (missed.length) {
+        faults[index] = new Set(missed);
+        warn("Could not align " + missed.join(", ") + ". Left unchanged");
+      }
+      return { images: aligned };
     });
-    return { images: aligned, missed, error: missed.length ? "Could not align " + missed.join(", ") + ". Left unchanged" : null };
-  },
-  display({ reference, inspect }, { images, missed }) {
-    const count = images?.length ?? 0, i = clamp(floor(inspect * count), 0, count - 1);
+  }
+
+  display() {
+    const { outputs, index } = all<Align>(), images = outputs[index]?.images;
+    const missed = misses.get(this)?.[index];
+    const count = images?.length ?? 0, i = clamp(floor(this.inspect * count), 0, count - 1);
     const view = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.show(images?.[i] ?? null, 3, 3, width - 6, height - 30);
       if (!count) return;
       const pitch = (width - 12) / count;
       for (let k = 0; k < count; k++) {
-        const x = 6 + pitch * (k + 0.5), color = missed?.includes(k) ? "fault" : k === round(reference) ? "hand" : "steel";
+        const x = 6 + pitch * (k + 0.5), color = missed?.has(k) ? "fault" : k === round(this.reference) ? "hand" : "steel";
         p.rect(x - pitch * 0.45, height - 15, max(1, pitch * 0.9), 6, { fill: color, radius: 2 });
         if (k === i) p.circle(x, height - 12, 6, { fill: "bright", stroke: "#141b20", width: 2, lift: 1 });
       }
       p.show(i, 8, 8, 32, 21, { fill: "glass", color: "bright", radius: 4, align: "center", size: 13 });
-      p.rect(0, 0, width, height, { cursor: "ew-resize", onDrag: { inspect: ({ x }) => clamp((x - 6) / (width - 12)) } });
+      p.rect(0, 0, width, height, { cursor: "ew-resize", onDrag: ({ x }) => { this.inspect = clamp((x - 6) / (width - 12)); } });
     }).ports({ input: "images", output: "images" });
-    return plate(view, field("reference", { max: max(0, count - 1) }));
-  },
-});
+    return plate(view, field("reference", { min: 0, max: max(0, count - 1), step: 1 }));
+  }
+}

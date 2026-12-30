@@ -1,4 +1,28 @@
 {
+  "@gemma/basics#button": {
+    "pressed": { "module": "src/shot/button.ts" }
+  },
+  "@gemma/data#pick": {
+    "deep": { "module": "src/shot/pick.ts" },
+    "inside": { "module": "src/shot/pick.ts" },
+    "long": { "module": "src/shot/pick.ts" },
+    "many": { "module": "src/shot/pick.ts" },
+    "table": { "module": "src/shot/pick.ts" }
+  },
+  "@gemma/data#table": {
+    "end": { "module": "src/shot/table.ts" },
+    "long": { "module": "src/shot/table.ts" }
+  },
+  "@gemma/scene#mesh": {
+    "behind": { "module": "src/shot/mesh.ts" },
+    "plane-back": { "module": "src/shot/plane.ts" }
+  },
+  "@gemma/scene#extrude": {
+    "behind": { "module": "src/shot/extrude.ts" }
+  },
+  "@gemma/scene#sweep": {
+    "behind": { "module": "src/shot/sweep.ts" }
+  },
   "@gemma/devices#notes": {
     "learning": { "lit": true }
   },
@@ -91,6 +115,9 @@
       ],
       "open": "HDMI-A-1"
     }
+  },
+  "@gemma/graphics#composite": {
+    "moved": { "module": "src/shot/composite.ts" }
   },
   "@gemma/graphics#hugging-face": {
     "speech-ready": { "module": "src/shot/hugging-face.ts" },

@@ -5,9 +5,8 @@
   "nodes": {
     "force": {
       "kind": "force",
-      "settings": {
-        "source": "name Spread;\ninput reach: f32 = 40, 1 to 500, \"How close two must be to push each other away.\";\ninput strength: f32 = 1000, 0 to 5000, \"How strongly they push each other away.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = p.position - other.position;\n  let far = max(length(way), 0.001);\n  return strength * (1 - far / reach) * way / far;\n}",
-        "square": 20
+      "values": {
+        "source": "name Spread;\ninput reach: f32 = 40, 1 to 500, \"How close two must be to push each other away.\";\ninput strength: f32 = 1000, 0 to 5000, \"How strongly they push each other away.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = p.position - other.position;\n  let far = max(length(way), 0.001);\n  return strength * (1 - far / reach) * way / far;\n}"
       }
     }
   }

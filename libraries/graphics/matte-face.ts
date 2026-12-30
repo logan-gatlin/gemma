@@ -1,5 +1,5 @@
-import { typeOf, type Picture } from "@gemma/core";
-import { busy, clamp } from "@gemma/core/internal.ts";
+import type { Picture } from "@gemma/core";
+import { busy, clamp, typeOf } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { widest } from "./matte.ts";
@@ -22,11 +22,11 @@ const band = (edge: number | null) => canvas(138, 58, p => {
     p.rect(68 - radius, 6, 2, 46, color);
   }
   p.rect(68 + radius, 6, 2, 46, color);
-  handle(p, [69 + radius, 29], { r: 8, hitRadius: 14, dot: "hand", cursor: "ew-resize",
-    onDrag: { edgeWidth: ({ dx }) => moved(edge, dx, widest / 54, { min: 0, max: widest }) } });
+  handle(p, [69 + radius, 29], { port: "edgeWidth", r: 8, hitRadius: 14, dot: "hand", cursor: "ew-resize",
+    onDrag: ({ dx }) => ({ edgeWidth: moved(edge, dx, widest / 54, { min: 0, max: widest }) }) });
 });
 
-export function face({ image, mask, edgeWidth }: { image: Picture | null; mask?: Picture | null; edgeWidth: number | null }, last: Working, models: Models) {
+export function face({ image, mask, edgeWidth }: { image: Picture | null; mask?: Picture | null; edgeWidth: number | null }, last: Working & { image?: Picture | null; mask?: Picture | null }, models: Models) {
   const ready = image && mask !== null && edgeWidth !== null;
   const result = ready && (!last.image || busy()) ? work(large.width, large.height, about, models.needed(!!mask, edgeWidth).missing(), last) : screen(last.image, large);
   return plate(

@@ -5,7 +5,10 @@
     "picture": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "level": "loud.level", "since": "since.result", "side": "index.result" },
-      "settings": { "source": "name Snare;\ninput level: f32;\ninput since: f32;\ninput side: f32;\n\nfn stick(c: vec3f, p: vec2f, tip: vec2f, end: vec2f) -> vec3f {\n  let d = over(c, yellow, pill(p, tip, end, 11));\n  return over(d, yellow, pill(p, tip, tip + normalize(end - tip) * 20, 19));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hit = exp(-since * 11);\n  let lift = 1 - pow(abs(2 * saturate(since * 2) - 1), 2.4);\n  var c = sky;\n  let dip = 12 * hit * sin(since * 90 + 1.5);\n  c = over(c, navy, box(p, vec2f(220, 330), vec2f(800, 520), 0));\n  c = over(c, navy, oval(p, vec2f(510, 520), vec2f(300, 72)));\n  c = over(c, coral, box(p, vec2f(228, 330), vec2f(792, 500), 0));\n  c = over(c, coral, oval(p, vec2f(510, 500), vec2f(282, 66)));\n  for (var i = 0; i < 5; i++) {\n    let x = 510 + 270 * sin((f32(i) - 2) * 0.62);\n    let y = 66 * sqrt(max(1 - pow((x - 510) / 282, 2), 0));\n    c = over(c, cream, pill(p, vec2f(x, 372 + y), vec2f(x, 470 + y), 9));\n  }\n  c = over(c, navy, oval(p, vec2f(510, 340), vec2f(306, 82)));\n  c = over(c, white, oval(p, vec2f(510, 326), vec2f(290, 72)));\n  c = over(c, mix(white, yellow, saturate(level * 6)), oval(p, vec2f(510, 326 + dip * 0.4), vec2f(290, 72) * saturate(0.3 + since * 3) * edge(since * 1000 - 300)));\n  let left = select(0.0, 1.0, side < 0.5);\n  let a = mix(150.0, 190 * lift, left);\n  let b = mix(190 * lift, 150.0, left);\n  c = stick(c, p, vec2f(430, 318 - a), vec2f(120, 130 - 0.4 * a));\n  c = stick(c, p, vec2f(590, 318 - b), vec2f(900, 130 - 0.4 * b));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst sky = vec3f(0.56, 0.72, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn oval(p: vec2f, at: vec2f, r: vec2f) -> f32 {\n  let q = (p - at) / r;\n  return (length(q) - 1) * length(q) / max(length(q / r), 1e-6);\n}\n", "size": [1020, 680], "resize": true }
+      "values": {
+        "source": "name Snare;\ninput level: f32;\ninput since: f32;\ninput side: f32;\n\nfn stick(c: vec3f, p: vec2f, tip: vec2f, end: vec2f) -> vec3f {\n  let d = over(c, yellow, pill(p, tip, end, 11));\n  return over(d, yellow, pill(p, tip, tip + normalize(end - tip) * 20, 19));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hit = exp(-since * 11);\n  let lift = 1 - pow(abs(2 * saturate(since * 2) - 1), 2.4);\n  var c = sky;\n  let dip = 12 * hit * sin(since * 90 + 1.5);\n  c = over(c, navy, box(p, vec2f(220, 330), vec2f(800, 520), 0));\n  c = over(c, navy, oval(p, vec2f(510, 520), vec2f(300, 72)));\n  c = over(c, coral, box(p, vec2f(228, 330), vec2f(792, 500), 0));\n  c = over(c, coral, oval(p, vec2f(510, 500), vec2f(282, 66)));\n  for (var i = 0; i < 5; i++) {\n    let x = 510 + 270 * sin((f32(i) - 2) * 0.62);\n    let y = 66 * sqrt(max(1 - pow((x - 510) / 282, 2), 0));\n    c = over(c, cream, pill(p, vec2f(x, 372 + y), vec2f(x, 470 + y), 9));\n  }\n  c = over(c, navy, oval(p, vec2f(510, 340), vec2f(306, 82)));\n  c = over(c, white, oval(p, vec2f(510, 326), vec2f(290, 72)));\n  c = over(c, mix(white, yellow, saturate(level * 6)), oval(p, vec2f(510, 326 + dip * 0.4), vec2f(290, 72) * saturate(0.3 + since * 3) * edge(since * 1000 - 300)));\n  let left = select(0.0, 1.0, side < 0.5);\n  let a = mix(150.0, 190 * lift, left);\n  let b = mix(190 * lift, 150.0, left);\n  c = stick(c, p, vec2f(430, 318 - a), vec2f(120, 130 - 0.4 * a));\n  c = stick(c, p, vec2f(590, 318 - b), vec2f(900, 130 - 0.4 * b));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst sky = vec3f(0.56, 0.72, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn oval(p: vec2f, at: vec2f, r: vec2f) -> f32 {\n  let q = (p - at) / r;\n  return (length(q) - 1) * length(q) / max(length(q / r), 1e-6);\n}\n",
+        "size": [1020, 680]
+      }
     },
     "snare": {
       "name": "Snare",
@@ -14,46 +17,46 @@
       "nodes": {
         "snare-hit": {
           "kind": "@gemma/motion#envelope",
-          "settings": { "attack": 0, "decay": 0.25, "sustain": 0, "release": 0.25 },
+          "values": { "attack": 0, "decay": 0.25, "sustain": 0, "release": 0.25 },
           "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
         },
         "snare-drop": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Power", "b": 12 },
+          "values": { "op": "Power", "b": 12 },
           "inputs": { "a": "snare-hit.value" }
         },
         "snare-pitch": {
           "kind": "@gemma/math#linear-interpolate",
-          "settings": { "toLow": 185, "toHigh": 420 },
+          "values": { "toLow": 185, "toHigh": 420 },
           "inputs": { "progress": "snare-drop.result", "toLow": "in.Frequency" }
         },
         "snare-skin": {
           "kind": "tone",
-          "settings": { "wave": "Triangle" },
+          "values": { "wave": "Triangle" },
           "inputs": { "frequency": "snare-pitch.result" }
         },
         "snare-hiss": {
           "kind": "tone",
-          "settings": { "wave": "Noise" }
+          "values": { "wave": "Noise" }
         },
         "snare-wires": {
           "kind": "sound-filter",
-          "settings": { "pass": "Band", "frequency": 3500, "resonance": 0.5 },
+          "values": { "pass": "Band", "frequency": 3500, "resonance": 0.5 },
           "inputs": { "sound": "snare-hiss.sound" }
         },
         "snare-blend": {
           "kind": "sound-mix",
-          "settings": { "faders": { "sound0": 0.6, "sound1": 1.5 } },
+          "values": { "faders": { "sound0": 0.6, "sound1": 1.5 } },
           "inputs": { "sound0": "snare-skin.sound", "sound1": "snare-wires.sound" }
         },
         "snare-fade": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Power", "b": 3 },
+          "values": { "op": "Power", "b": 3 },
           "inputs": { "a": "snare-hit.value" }
         },
         "snare-crack": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "snare-blend.mixed", "b": "snare-fade.result" }
         }
       }
@@ -68,27 +71,27 @@
     "since": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Mod", "b": 0.5 }
+      "values": { "op": "Mod", "b": 0.5 }
     },
     "on": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "since.result" },
-      "settings": { "op": "<", "b": 0.1 }
+      "values": { "op": "<", "b": 0.1 }
     },
     "whole": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Divide", "b": 0.5 }
+      "values": { "op": "Divide", "b": 0.5 }
     },
     "index": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "turn.result" },
-      "settings": { "op": "Mod", "b": 2 }
+      "values": { "op": "Mod", "b": 2 }
     },
     "turn": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "whole.result" },
-      "settings": { "op": "Floor" }
+      "values": { "op": "Floor" }
     }
   }
 }

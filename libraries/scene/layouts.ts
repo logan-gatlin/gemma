@@ -1,5 +1,5 @@
-import { number, points, string, vector, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
-import { atMost, filled, keysOf, spaces } from "@gemma/core/internal.ts";
+import type { Numbers, Vector2, Vector3 } from "@gemma/core";
+import { atMost, filled, keysOf, number, points, spaces, string, vector } from "@gemma/core/internal.ts";
 import { layersOf, together } from "@gemma/graphics";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { isFlat, scatter, type Guide } from "./scatter.ts";

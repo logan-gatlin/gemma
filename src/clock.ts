@@ -1,12 +1,11 @@
 import type { Clock, FrameRate, Watch } from "./types.ts";
 
-type Storage = new () => { getStore(): unknown; run<T>(store: boolean, run: () => T): T; enterWith(store: boolean): void };
+type Storage = new <S>() => { getStore(): S | undefined; run<T>(store: S, run: () => T): T; enterWith(store: S): void };
 
 export default (AsyncLocalStorage: Storage) => {
   "use strict";
   const wall = performance.now.bind(performance), start = performance.timeOrigin;
-  const outside = new AsyncLocalStorage();
-  const asked = new Uint8Array(1);
+  const outside = new AsyncLocalStorage<boolean>();
   function fixed(tick: number, hz: number, previous?: Clock, rehearsal?: number, rate = previous?.rate): Clock {
     const elapsed = previous?.rehearsal === undefined ? previous?.elapsed :
       { tick: 0, time: 0, from: 0, steps: 0, lead: 0 };
@@ -41,11 +40,25 @@ export default (AsyncLocalStorage: Storage) => {
     return ((due ?? ms) + ahead * 1000 / hz) / 1000;
   }
   const idle = fixed(0, 1);
-  let current = idle;
+  const state = (current: Clock) => ({ current, node: null as Watch["node"], asked: new Uint8Array(1), following: true });
+  const main = state(idle);
+  const active = new AsyncLocalStorage<ReturnType<typeof state>>();
+  const context = () => active.getStore() ?? main;
+  function isolate<T>(watch: Watch, clock: Clock, work: () => T) {
+    if (!Object.getOwnPropertyDescriptor(watch, "node")?.get) {
+      main.node = watch.node;
+      Object.defineProperty(watch, "node", {
+        get: () => context().node,
+        set: (node: Watch["node"]) => { context().node = node; },
+      });
+    }
+    return active.run(state(clock), work);
+  }
 
   function enter(clock: Clock) {
-    current = clock;
-    asked[0] = 0;
+    const lane = context();
+    lane.current = clock;
+    lane.asked[0] = 0;
   }
 
   let delivering = false;
@@ -65,26 +78,27 @@ export default (AsyncLocalStorage: Storage) => {
     }
   }
 
-  let following = true;
   async function sample<T>(work: () => T) {
-    following = false;
+    const lane = context();
+    lane.following = false;
     try {
       return await work();
     } finally {
-      following = true;
+      lane.following = true;
     }
   }
 
   function note() {
     available();
     if (outside.getStore()) return false;
-    if (following) asked[0] = 2;
+    const lane = context();
+    if (lane.following) lane.asked[0] = 2;
     return true;
   }
-  const echo = () => { asked[0] ||= 1; };
+  const echo = () => { context().asked[0] ||= 1; };
 
   const descriptor = Object.getOwnPropertyDescriptor(performance, "now") ?? Object.getOwnPropertyDescriptor(Performance.prototype, "now");
-  Object.defineProperty(performance, "now", { ...descriptor, configurable: true, value: { now: () => note() ? current.ms : wall() }.now });
+  Object.defineProperty(performance, "now", { ...descriptor, configurable: true, value: { now: () => note() ? context().current.ms : wall() }.now });
 
   const Wall = Date, date = Wall.now.bind(Wall);
   const now = () => { note(); return date(); };
@@ -133,10 +147,11 @@ export default (AsyncLocalStorage: Storage) => {
 
   return Object.freeze({
     closing,
-    wall, note, echo, sample, asked, available, closed, data,
+    wall, date, note, echo, sample, isolate, available, closed, data,
+    get asked() { return context().asked; },
     now: () => start + wall(),
     timeline(numerator: number, denominator: number, stop: number) {
-      const { tick, rate, look } = current;
+      const { current } = context(), { tick, rate, look } = current;
       const frame = rate && look === undefined ? tick * rate[1] * numerator / (rate[0] * denominator) : position(current) * numerator / denominator;
       const at = look === undefined ? Math.floor(frame + 1e-8) : frame;
       if (at < stop) note();
@@ -144,9 +159,10 @@ export default (AsyncLocalStorage: Storage) => {
     },
     elapsed() {
       if (!note()) return wall() / 1000;
+      const { current } = context();
       return current.rate ? position(current) : current.ms / 1000;
     },
-    span(rate: number, clock = current, shifted = true) {
+    span(rate: number, clock = context().current, shifted = true) {
       const { tick, hz, elapsed, rehearsal } = clock;
       const at = Math.max(0, tick - (elapsed?.tick ?? 0)) + Number(!elapsed && rehearsal === undefined);
       const lead = shifted && elapsed ? elapsed.lead : 0;
@@ -161,28 +177,30 @@ export default (AsyncLocalStorage: Storage) => {
     },
     delta() {
       note();
-      return current.delta;
+      return context().current.delta;
     },
     outside: <T>(run: () => T) => outside.run(true, run),
     inside: () => outside.enterWith(false),
     fixed, shutter, live, position, enter,
     within<T>(clock: Clock, run: () => T, heard: () => void) {
-      const outer = current, prior = asked[0], tracking = following;
-      following = true;
+      const lane = context(), { current, asked, following } = lane;
+      const prior = asked[0];
+      lane.following = true;
       enter(clock);
       try {
         return run();
       } finally {
         if (asked[0]) heard();
-        following = tracking;
-        current = outer;
+        lane.following = following;
+        lane.current = current;
         asked[0] = prior;
       }
     },
     leave() {
       delivering = false;
-      current = idle;
-      return asked[0];
+      const lane = context();
+      lane.current = idle;
+      return lane.asked[0];
     },
   });
 };

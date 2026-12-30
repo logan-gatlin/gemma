@@ -5,7 +5,7 @@
   "nodes": {
     "shader": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Sharpen;\ninput image: texture, \"The picture to sharpen.\";\ninput strength: f32 = 1, 0 to 4, \"How much sharper the edges get.\";\ninput radius: f32 = 2, 0.5 to 20 px, \"How wide the details are that get sharper, in pixels.\";\ninput limit: f32 = 0.055, 0 to 0.3 %, \"The largest change in screen-encoded luminance, in percentage points.\";\ninput threshold: f32 = 0.01, 0 to 0.1 %, \"Leave differences smaller than this alone.\";\n\nfn level(c: vec4f) -> f32 {\n  return displayRGB(vec3f(max(0, brightnessOf(c)) / max(c.a, 1e-5))).r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let here = level(c);\n  if (here <= 0 || limit <= 0 || strength <= 0) { return c; }\n  var soft = 0.0;\n  var sum = 0.0;\n  for (var y = -2; y <= 2; y++) {\n    for (var x = -2; x <= 2; x++) {\n      let d = vec2f(f32(x), f32(y)) / 2;\n      let sample = look(image, at + d * radius);\n      let part = exp(-2 * dot(d, d)) * sample.a;\n      soft += part * level(sample);\n      sum += part;\n    }\n  }\n  let edge = here - soft / max(sum, 1e-5);\n  if (abs(edge) <= threshold) { return c; }\n  let detail = sign(edge) * (abs(edge) - threshold) * strength;\n  let adjusted = max(0, here + limit * tanh(detail / limit));\n  let gain = linearRGB(vec3f(adjusted)).r * c.a / max(brightnessOf(c), 1e-7);\n  let room = max(1, c.a / max(max(c.r, c.g), max(c.b, 1e-7)));\n  return vec4f(c.rgb * min(gain, room), c.a);\n}"
       }
     }

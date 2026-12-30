@@ -1,5 +1,5 @@
-import { any, boolean, color, number, string, union, type Kind, type Table } from "@gemma/core";
-import { literal, shades } from "@gemma/core/internal.ts";
+import type { Kind, Table } from "@gemma/core";
+import { any, boolean, color, number, shades, string } from "@gemma/core/internal.ts";
 
 export const forms = ["JSON", "CSV", "XML"] as const;
 export type Form = typeof forms[number];
@@ -128,8 +128,6 @@ const readers = {
 export type Cell = keyof typeof readers;
 
 const types: Readonly<Record<Cell, Kind>> = { number: number(), comma: number(), truth: boolean(), color: color(), glass: color(), text: string() };
-
-export const typeOf = (kind: Cell, gaps: boolean) => gaps ? union(types[kind], literal(null)) : types[kind];
 
 export function kindOf(count: number, cell: (i: number) => string | undefined, comma?: RegExp): Cell {
   let filled = false;

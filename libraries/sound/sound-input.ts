@@ -1,4 +1,4 @@
-import { address, delta, gp, node, output, read, setting, sound, type Sound } from "@gemma/core";
+import { delta, gp, read, type Sound, type Address } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { measure, meter, peaks, width, type Peaks } from "./meter.ts";
 
@@ -21,27 +21,39 @@ function microphone(p: Pen, push: number) {
   p.path(slits, { stroke: lit, width: 3 });
 }
 
-export default node({
-  name: "Sound Input", accent: "#f0a35e",
-  description: "Sound from a microphone or another input, live",
-  tags: ["microphone", "audio", "mic", "record", "line in", "live", "voice", "speech", "instrument", "device", "capture", "listen", "monitor"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="6.4" y="1.8" width="5.2" height="8.6" rx="2.6"/><path d="M3.6 8.4a5.4 5.4 0 0 0 10.8 0M9 13.8v2.6M6.4 16.4h5.2"/>
-  </svg>`,
-  settings: { device: setting(address("sound:"), "sound:") },
-  outputs: { sound: output(sound(), "The live sound of the input.") },
-  execute({ device }, { history }: { history?: Peaks }) {
-    if (device) delta();
-    const sound = device ? read<Sound>(device) : null;
-    if (!sound) return { sound: null, history: null, levels: [0, 0, 0, 0, 0] };
-    const heard = peaks(sound, history);
-    return { sound, history: heard, levels: measure(heard) };
-  },
-  display: (_, { levels = [0, 0, 0, 0, 0] }) => plate(
-    canvas(width, height, p => {
-      microphone(p, levels[4]);
-      meter(p, height, levels);
-    }).ports({ output: "sound" }),
-    field("device", { label: "" }),
-  ),
-});
+type Result = {
+  /** The live sound of the input. */
+  sound: Sound | null;
+};
+
+export default class SoundInput {
+  static meta = {
+    name: "Sound Input", accent: "#f0a35e",
+    description: "Sound from a microphone or another input, live",
+    tags: ["microphone", "audio", "mic", "record", "line in", "live", "voice", "speech", "instrument", "device", "capture", "listen", "monitor"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6.4" y="1.8" width="5.2" height="8.6" rx="2.6"/><path d="M3.6 8.4a5.4 5.4 0 0 0 10.8 0M9 13.8v2.6M6.4 16.4h5.2"/>
+    </svg>`,
+  };
+  private history?: Peaks;
+
+  constructor(public device: Address<"sound:"> = "sound:") {}
+
+  execute(): Result[] {
+    if (this.device) delta();
+    const sound = this.device ? read<Sound>(this.device) : null;
+    this.history = sound ? peaks(sound, this.history) : undefined;
+    return [{ sound }];
+  }
+
+  display() {
+    const levels = this.history ? measure(this.history) : [0, 0, 0, 0, 0];
+    return plate(
+      canvas(width, height, p => {
+        microphone(p, levels[4]);
+        meter(p, height, levels);
+      }).ports({ output: "sound" }),
+      field("device", { label: "" }),
+    );
+  }
+}

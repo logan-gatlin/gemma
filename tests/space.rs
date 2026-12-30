@@ -1,19 +1,19 @@
 use crate::common::{graph, library_node, node_file};
+use crate::fixture::Fixture;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
 
-const POINTS: &str = "export default {
-    settings: { value: setting(any(), [0, 0]) },
-    outputs: ({ value }) => ({ value: !value.length ? array(vector(2), 0)
-        : value[0].length ? array(vector(value[0].length), value.length) : vector(value.length) }),
-    execute: ({ value }) => ({ value: value }),
+const POINTS: &str = "export default class {
+    value = [[0, 0]];
+    static test = 'fields value:vector2[]|vector3[]; in value; out value:vector2[]|vector3[]';
+    execute(rows) { return rows; }
 }";
 
-const TURNED: &str = "import { transform, transforms, setting, any } from '@gemma/core';
-export default {
-    settings: { by: setting(any(), {}) },
-    outputs: ({ by }) => ({ transform: transform(Array.isArray(by.rotation) ? 3 : 2) }),
-    execute: ({ by }) => ({ transform: transforms.from(by) }),
+const TURNED: &str = "import { transforms } from '@gemma/core';
+export default class {
+    by = {};
+    static test = 'fields by:unknown; in by; out transform:@scene/transform.transform|@scene/transform-3d.transform';
+    execute(rows) { return rows.map(({ by }) => ({ transform: transforms.from(by) })); }
 }";
 
 async fn library(kinds: &[&str]) -> Engine {
@@ -71,9 +71,10 @@ fn apply(m: Matrix, v: [f64; 3]) -> [f64; 3] {
 async fn a_transform_scales_then_turns_about_its_pivot_then_moves() {
     let mut engine = library(&["transform"]).await;
     let mut run = |config: Value| {
-        engine
+        let made = engine
             .execute("transform", &values(config), &Values::new())
-            .unwrap()
+            .unwrap();
+        crate::common::row(&made)
     };
     let rest = run(json!({}));
     assert_eq!(
@@ -116,25 +117,36 @@ async fn a_solid_transform_scales_then_turns_about_its_pivot_then_moves() {
     let column = |j: usize, k: f64| [m[0][j] * k, m[1][j] * k, m[2][j] * k];
     let held = apply(m, [2., -3., 1.]);
     close(
-        &out["transform"],
+        &out["transform"][0],
         json!({"x":column(0,2.),"y":column(1,-3.),"z":column(2,0.5),
             "origin":[2. - held[0],3. - held[1],5. - held[2]]}),
     );
-    assert_eq!(out["position"], json!([2, 3, 5]));
+    assert_eq!(out["position"][0], json!([2, 3, 5]));
 }
 
 #[tokio::test]
 async fn points_directions_and_normals_go_through_a_transform_and_back() {
     let mut engine = library(&["apply-transform"]).await;
-    engine.register("points", POINTS).await.unwrap();
-    engine.register("turned", TURNED).await.unwrap();
+    engine.fixture("points", POINTS).unwrap();
+    engine.fixture("turned", TURNED).unwrap();
     let mut run = |kind: &str, to: &str, points: Value, by: Value| {
+        let list = if points[0].is_array() {
+            points.clone()
+        } else {
+            json!([points])
+        };
         let g = graph(json!({
-            "t":{"kind":"turned","settings":{"by":by}},
-            "points":{"kind":"points","settings":{"value":points}},
-            "a":{"kind":"apply-transform","settings":{"kind":kind,"to":to},"inputs":{"transform":"t.transform","point":"points.value"}}
+            "t":{"kind":"turned","values":{"by":by}},
+            "points":{"kind":"points","values":{"value":list}},
+            "a":{"kind":"apply-transform","values":{"kind":kind,"to":to},"inputs":{"transform":"t.transform","point":"points.value"}}
         }));
-        engine.compile(&g).unwrap().run().unwrap()["a"]["result"].clone()
+        let made = engine.compile(&g).unwrap().run().unwrap();
+        let result = &made["a"]["result"];
+        if points[0].is_array() {
+            result.clone()
+        } else {
+            result[0].clone()
+        }
     };
     let by = json!({"position":[10,20],"rotation":90,"scale":[2,1]});
     let to = |kind: &str, points: Value| (kind.to_string(), points);
@@ -172,16 +184,22 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
         json!([3, 0])
     );
     assert_eq!(run("Point", "To local", json!([3, 4]), flat), Value::Null);
+    engine
+        .fixture("turned3", TURNED.replace("@scene/transform.transform|", ""))
+        .unwrap();
+    engine
+        .fixture("points2", POINTS.replace("|vector3[]", ""))
+        .unwrap();
     let shapes = engine
         .check(&graph(json!({
-            "t":{"kind":"turned","settings":{"by":{"rotation":[0,0,0]}}},
-            "points":{"kind":"points","settings":{"value":[[1,2],[3,4]]}},
+            "t":{"kind":"turned3","values":{"by":{"rotation":[0,0,0]}}},
+            "points":{"kind":"points2","values":{"value":[[1,2],[3,4]]}},
             "a":{"kind":"apply-transform","inputs":{"transform":"t.transform","point":"points.value"}}
         })))
         .unwrap();
     assert_eq!(
         json!(shapes["a"].outputs["result"]),
-        json!({"type": "array", "items": {"type": "vector", "items": {"type": "number"}, "length": 3}, "length": 2})
+        json!({"type": "vector", "items": {"type": "number"}, "length": 3})
     );
 }
 
@@ -194,7 +212,7 @@ async fn parent_follows_only_what_its_switches_choose() {
         "child":axes([1.,0.],[0.,0.5],[1.,0.])
     }));
     let mut run =
-        |config| engine.execute("parent", &values(config), &given).unwrap()["transform"].clone();
+        |config| engine.execute("parent", &values(config), &given).unwrap()["transform"][0].clone();
     let at = [1., 2.];
     close(&run(json!({})), axes([0., 2.], [-1.5, 0.], at));
     close(
@@ -218,7 +236,7 @@ async fn cables_drive_whole_vectors_and_even_scales() {
     let config = values(json!({"position":[1,2],"scale":[3,4]}));
     let mut run = |value: Value, scale: Value, port: &str| {
         let inputs = values(json!({"position":value,port:scale}));
-        engine.execute("transform", &config, &inputs).unwrap()
+        crate::common::row(&engine.execute("transform", &config, &inputs).unwrap())
     };
     assert_eq!(
         run(json!([5, 6]), json!(2), "scale")["transform"],
@@ -233,7 +251,7 @@ async fn cables_drive_whole_vectors_and_even_scales() {
     let out = engine
         .execute("transform", &values(huge), &Values::new())
         .unwrap();
-    assert_eq!(out["transform"], Value::Null);
+    assert_eq!(out["transform"][0], Value::Null);
 }
 
 #[tokio::test]
@@ -245,7 +263,7 @@ async fn cables_drive_the_angles_of_a_solid_transform() {
         .unwrap();
     let m = euler([90., 2., 0.]);
     close(
-        &out["transform"]["y"],
+        &out["transform"][0]["y"],
         json!([2. * m[0][1], 2. * m[1][1], 2. * m[2][1]]),
     );
 }
@@ -254,31 +272,31 @@ async fn cables_drive_the_angles_of_a_solid_transform() {
 async fn nodes_can_use_the_same_arithmetic() {
     let mut engine = library(&[]).await;
     engine
-        .register(
+        .fixture(
             "matrices",
-            r#"import { array, transform, transforms, vector } from "@gemma/core";
+            r#"import { transforms } from "@gemma/core";
         import { spaces } from "@gemma/core/internal.ts";
-        export default {
-        outputs: { matrix: vector(16), rest: vector(16), turn: transform(3), flat: vector(3), mixed: array(vector(3)) },
+        export default class {
+        static test = 'out matrix:number[] rest:number[] turn:@scene/transform-3d.transform flat:vector3 mixed:vector3[]';
         execute() {
           const t = transforms.from({ position: [1, 2, 3], rotation: [10, 20, 30], scale: [2, 3, 4] });
           const both = transforms.join(t, transforms.inverse(t));
-          return { matrix: spaces.matrix(t), rest: spaces.matrix(both), turn: spaces.rotation(t),
+          return [{ matrix: spaces.matrix(t), rest: spaces.matrix(both), turn: spaces.rotation(t),
             flat: spaces.point(transforms.from({ position: [1, 2] }), [1, 1, 1]),
             mixed: [
               { position: [1, 2, 3] },
               { rotation: [0, 0, 0], scale: [2, 3] },
               { scale: [2, 3, 4], rotation: 90 },
               { pivot: [1, 1, 2], scale: 2 },
-            ].map(settings => spaces.point(transforms.from(settings), [1, 1, 1])) };
+            ].map(settings => spaces.point(transforms.from(settings), [1, 1, 1])) }];
         }
     }"#,
         )
-        .await
         .unwrap();
     let out = engine
         .execute("matrices", &Values::new(), &Values::new())
         .unwrap();
+    let out = crate::common::row(&out);
     let m = euler([10., 20., 30.]);
     let mut expected = vec![];
     for (j, k) in [2., 3., 4.].into_iter().enumerate() {
@@ -296,9 +314,9 @@ async fn nodes_can_use_the_same_arithmetic() {
     );
 
     let code = include_str!("fixtures/outline.js");
-    engine.register("outline", code).await.unwrap();
+    engine.fixture("outline", code).unwrap();
     let given = values(json!({"transform":{"x":[1,0],"y":[0,1],"origin":[5,0]}}));
-    let out = &engine.execute("outline", &Values::new(), &given).unwrap()["path"];
+    let out = &engine.execute("outline", &Values::new(), &given).unwrap()["path"][0];
     assert_eq!(*out, json!([[5, 0, 0], [6, 0, 0], [6, 1, 0]]));
 }
 
@@ -307,7 +325,7 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
     let mut engine = library(&["look-at"]).await;
     let mut run = |inputs: Value| {
         let out = engine.execute("look-at", &Values::new(), &values(inputs));
-        out.unwrap()["transforms"].clone()
+        out.unwrap()["transforms"][0].clone()
     };
     let own = |degrees: f64, size: f64| {
         let (sine, cosine) = degrees.to_radians().sin_cos();
@@ -325,7 +343,7 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
         let given = values(json!({"places": places, "target": targets}));
         engine.execute("look-at", &values(json!({"aim": "One each"})), &given)
     };
-    let each = aimed(json!([[0, 5], null, [0, -5], [5, 0]])).unwrap()["transforms"].clone();
+    let each = aimed(json!([[0, 5], null, [0, -5], [5, 0]])).unwrap()["transforms"][0].clone();
     close(&each[0]["x"], json!([0, 1]));
     close(&each[1]["x"], json!([1, 0]));
     close(&each[2]["x"], json!([0, -1]));
@@ -340,15 +358,17 @@ async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
     engine.register("window", window).await.unwrap();
     let seen = format!(
         "import {{ project, viewOf }} from {:?};
-        export default {{ inputs: {{ camera: any(), corners: any() }}, outputs: {{ at: any() }},
-            execute: ({{ camera, corners }}) => ({{ at: corners.map(corner => project(viewOf(camera), corner).position) }}) }};",
+        export default class {{
+            static test = 'in camera:unknown corners:unknown; out at:unknown';
+            execute(rows) {{ return rows.map(({{ camera, corners }}) => ({{ at: corners.map(corner => project(viewOf(camera), corner).position) }})); }}
+        }};",
         concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/scene/view.ts")
     );
-    engine.register("seen", seen).await.unwrap();
+    engine.fixture("seen", seen).unwrap();
     let screen = json!({"x":[0,0,1],"y":[0,1,0],"z":[-1,0,0],"origin":[800,0,800]});
     let given = json!({"screen": screen, "eye": [-300, 260, 1420], "size": [1600, 900]});
     let out = engine.execute("window", &Values::new(), &values(given));
-    let camera = &out.unwrap()["camera"];
+    let camera = &out.unwrap()["camera"][0];
     let corners = json!([
         [800, 450, 0],
         [800, 450, 1600],
@@ -359,7 +379,7 @@ async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
     let out = engine.execute("seen", &Values::new(), &values(given));
     let [w, h] = [0, 1].map(|i| camera["frame"][i].as_f64().unwrap());
     close(
-        &out.unwrap()["at"],
+        &out.unwrap()["at"][0],
         json!([[0., 0.], [w, 0.], [w, h], [0., h]]),
     );
 }

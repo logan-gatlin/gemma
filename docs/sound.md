@@ -1,122 +1,190 @@
 # Sound
 
-A `sound()` port carries a block of stereo samples for one tick. To hear this node, connect Tone to Speaker and press Play.
+Each `Sound` value is one block of stereo samples for the tick.
+Each block has a sample rate and an interleaved array of left and right samples.
 
-```js drawn {"at":0.04}
-import { delta, input, number, sound } from "@gemma/core";
+```ts drawn {"at":0.04}
+import { delta, type Hertz, type Sound } from "@gemma/core";
 
-export default {
-  name: "Test tone",
-  inputs: { pitch: input(number({ min: 0, unit: "Hz" }), 440) },
-  outputs: { tone: sound() },
-  execute({ pitch }, { phase = 0, fraction = 0 }) {
-    if (pitch === null) return null;
+type Row = { pitch: Hertz<0> | null };
+type Result = { tone: Sound | null };
+
+export default class TestTone {
+  static meta = { name: "Test tone" };
+  pitch = 440;
+  private phases: number[] = [];
+  private fraction = 0;
+
+  execute(given: readonly Row[]): Result[] {
     const rate = 48000;
-    const total = delta() * rate + fraction;
+    const total = delta() * rate + this.fraction;
     const count = Math.round(total);
-    const samples = new Float32Array(2 * count);
-    const step = pitch / rate;
-    for (let i = 0; i < count; i++) {
-      const sample = 0.1 * Math.sin(2 * Math.PI * (phase + i * step));
-      samples[2 * i] = sample;
-      samples[2 * i + 1] = sample;
-    }
-    return {
-      tone: { samples, rate },
-      phase: (phase + count * step) % 1,
-      fraction: total - count,
-    };
-  },
-};
+    this.fraction = total - count;
+    this.phases.length = given.length;
+    return given.map(({ pitch }, index) => {
+      if (pitch === null) return { tone: null };
+      const phase = this.phases[index] ?? 0;
+      const samples = new Float32Array(2 * count);
+      const step = pitch / rate;
+      for (let i = 0; i < count; i++) {
+        const sample = 0.1 * Math.sin(2 * Math.PI * (phase + i * step));
+        samples[2 * i] = sample;
+        samples[2 * i + 1] = sample;
+      }
+      this.phases[index] = (phase + count * step) % 1;
+      return { tone: { samples, rate } };
+    });
+  }
+}
 ```
 
-Change Pitch from 440 to 660 Hz. You should hear the tone rise without a click.
+Test tone produces a sine wave at the given pitch.
+The node keeps a separate phase for each pitch position and shares the fractional frame count across all positions.
+A pitch change affects the rate of oscillation while the phase remains continuous.
 
-## Count samples
+## Samples and frames
 
-Return `{ samples, rate }` on the output. One **frame** is a pair of samples, one for the left ear and one for the right.
+A `Sound` has the form `{ samples, rate }`.
+One **frame** is a pair of samples, left followed by right.
 
-| Field | What to supply |
+| Field | Meaning |
 | --- | --- |
-| `rate` | Frames per second, a positive whole number. Gemma uses 48,000 for its sound devices. |
-| `samples` | A `Float32Array` of even length. Put the left sample at `2 * i` and the right at `2 * i + 1` for frame `i`. |
+| `rate` | Frames per second, a positive integer. Gemma’s sound devices run at 48,000. |
+| `samples` | A `Float32Array` of even length. Frame `i` has its left sample at `2 * i` and its right sample at `2 * i + 1`. |
 
-At 48,000 frames per second, a [fixed step](time.md#exact-runs) of 1/120 second gives 400 frames and an array length of 800. During live playback the block length follows the elapsed time. A block can end up to two frames before or after the rounded end of its tick.
+At 48,000 frames per second, a [fixed tick](time.md#exact-runs) of 1/120 second contains 400 frames, or 800 samples.
+During live playback the block length follows elapsed time.
+A block can end up to two frames before or after the rounded end of its tick.
 
-Carry the rounding error from one tick to the next in `fraction`. If two ticks each need 400.4 frames, the first gets 400. Its remaining 0.4 brings the next total to 400.8, which rounds to 401. Rounding each tick on its own would lose a frame.
+The `fraction` in Test tone carries the rounding error into the next tick.
+For two intervals of 400.4 frames each, the first rounds to 400.
+The remaining 0.4 brings the second to 400.8, which rounds to 401.
+Rounding each interval separately would lose a frame.
 
-Keep `phase` in [memory](execute.md#memory) too. It counts turns of the wave. At 440 Hz each frame advances by `440 / 48000` of a turn. Keeping the fraction of a turn lets the next block continue where the last one ended, even when Pitch changes.
+Each entry in [`this.phases`](execute.md#memory) counts fractions of a turn.
+At 440 Hz each frame advances by `440 / 48000` of a turn.
+The next block begins where the previous block ended.
 
-Use `null` for silence. An empty array of samples lasts zero seconds. If you [omit the output](execute.md#execute), it keeps its previous block. A node that reads it every tick can then play that block again.
+| Result | Effect |
+| --- | --- |
+| `{ tone: null }` | Silence at this position. |
+| An empty sample array | A block of zero duration. |
+| `[]` | No blocks on the cable. |
 
-## Mix sounds
+## Mixing
 
-To change the volume of a sound you receive, [copy the samples](types.md#typed-arrays) before multiplying them by the gain. A gain of 0.5 halves each sample. Keep the rate and the number of frames.
+Gain scales each sample and preserves the rate and frame count.
+A gain of 0.5 halves the amplitude.
+A receiving node can scale a copy made with `new Float32Array(audio.samples)`.
+Modifying a [received array](types.md#typed-arrays) has undefined behavior.
 
-Use −1 to 1 for the full range of a sample. A mix can go beyond that range on a cable. The speaker and Save clip each sample to that range and take `NaN` and infinities as zero.
+The full sample range is −1 to 1.
+A mix can exceed that range on a cable.
+Speaker and Save clip samples to that range and treat `NaN` and infinities as zero.
 
-Sound Mix keeps the rate if all inputs agree. If they differ, it mixes at 48,000 frames per second.
+Sound Mix keeps the input rate when all rates agree and uses 48,000 frames per second when they differ.
+Sound Mix and Math both carry small differences in block length across ticks.
+For inputs of 400 and 401 frames, they mix 400 and retain one.
+If the next inputs have 400 and 399 frames, the retained frame brings the second input to 400.
 
-Suppose two inputs to Sound Mix bring 400 and 401 frames. The node mixes 400 and keeps the extra frame for the next tick. If the next blocks hold 400 and 399 frames, it can mix 400 again. Math handles the same difference in the same way.
+A shortage beyond rounding differences produces silence for the missing time.
+Gemma drops excessive queued frames and reports the loss on the card.
 
-If an input falls behind by more than rounding can explain, the missing time is silent. If too many frames pile up, Gemma drops the excess and reports it on the card.
+## Speaker output
 
-## Play each block once
+```ts
+import { delta, write, type Sound } from "@gemma/core";
 
-```js
-import { delta, sound, write } from "@gemma/core";
+type Row = { audio: Sound | null };
 
-export default {
-  name: "Play",
-  inputs: { audio: sound() },
-  execute({ audio }) {
-    if (audio === null) return;
-    delta();
-    write("sound:?append", audio);
-  },
-};
+export default class Play {
+  static meta = { name: "Play" };
+  execute(given: readonly Row[]) {
+    for (const { audio } of given) {
+      if (audio === null) continue;
+      delta();
+      write("sound:?append", audio);
+    }
+    return [];
+  }
+}
 ```
 
-To try your own speaker, connect Tone to Audio and disconnect the library Speaker. The call to [`delta()`](time.md#delta) keeps Play running even for two identical blocks. [Append](files.md#replace-or-append) sends both. Without it, `write` sends a changed value once.
+Two separate conditions determine whether identical consecutive blocks play.
+[`delta()`](time.md#delta) schedules Play on each tick with audio.
+The [`?append` parameter](io.md#replacement-and-append) sends every block even when its contents repeat.
 
-If one call to `execute` appends two half blocks to the same speaker, the second follows the first. Different nodes and different [list items](lists.md) that append to the same speaker play together. A sleeping node sends nothing.
+Multiple appends to one speaker in the same `execute` call play in order.
+Appends from different nodes mix together.
+An idle node sends nothing.
 
-`true` means Gemma accepted the block for playback. The sound may still be waiting for the device. `write` returns `false` for an empty block, a missing output, a repeated value it skips or a release with `null`. It also returns `false` during a rehearsal or a film. To choose an output or read a microphone, see [Devices](devices.md#picture-and-sound).
+For a speaker, `write` returns `true` when Gemma accepts the block for playback.
+The device may still have it queued.
+The result is `false` for an empty block, a missing output, a skipped repeat, or a release with `null`.
+Speaker writes also return `false` during film export and [rehearsal](#playback-from-a-later-time).
 
-If your node starts playing only after a visitor presses a button, see [Play sound on cue](web.md#play-sound-on-cue) to make sure the web page includes it.
+The address `"sound:"` follows the system default.
+A [speaker picker](io.md#picture-and-sound) lets the user choose another output.
+A declared sound destination also helps [web export](web_pages.md#conditional-audio) identify nodes that start playing only after an interaction.
 
 ## When a change takes effect
 
-During Play the block covers the time that just passed. Test tone uses the current pitch for that whole block. In library nodes such as Tone, a new value reaches back at most one ordinary tick and never more than 20 milliseconds.
+During Play the block covers the interval that just elapsed.
+Test tone applies the current pitch to the entire block.
+In library nodes such as Tone, a new value reaches back at most one ordinary tick, with a limit of 20 milliseconds.
 
-For example, at 100 ticks per second, if a tick takes 30 milliseconds, Tone keeps the old pitch for the first 20. A [MIDI note](devices.md#messages) that changes the pitch can sound up to one ordinary tick earlier in Play than in a film.
+At 100 ticks per second, Tone retains the old pitch for the first 20 milliseconds of a 30-millisecond tick.
+A [MIDI note](io.md#messages) can affect the pitch up to one ordinary tick earlier during Play than in a film.
 
-In a film or when you press Step, the block starts at the current project time. A new value takes effect from the start of the block, including the first block at time zero.
+In a film or during Step, the block begins at the current project time.
+A new value takes effect at the start of the block, including the first block at time zero.
 
-## Start in the middle
+## Playback from a later time
 
-Gemma first runs as many whole ticks as fit before the chosen time. This is a [rehearsal](files.md#write). Tick zero takes no sound. At 100 ticks per second, if you start at 3.404 seconds, the rehearsal runs through 3.400 seconds. The first live `delta()` includes the remaining 0.004 seconds.
+A [rehearsal](io.md#write) runs the whole ticks before the requested start time without sending values outside the project.
+Tick zero consumes no sound.
+At 100 ticks per second, a start time of 3.404 seconds gives a rehearsal through 3.400 seconds.
+The first live `delta()` includes the remaining 0.004 seconds.
 
-Playback begins at the time you chose. The speaker skips anything before it. A script that counts frames with `delta()`, like Test tone, can miss its first step after a rehearsal. It continues from there without losing another step.
+The speaker skips audio before the selected time.
+A script that counts frames with `delta()`, such as Test tone, can miss the first step after rehearsal.
+Subsequent steps stay in sync.
 
 ## Between independent groups
 
-Send `{ samples, rate }` over a cable or [channel](files.md#channels) between [independent groups](groups.md#independent). When the first frames arrive, Gemma puts one ordinary tick of silence before them. It then splits or joins blocks to fit the receiving ticks. Each frame arrives once, in order.
+[Independent groups](groups.md#independent) can exchange sound over cables or [channels](io.md#channels).
+For a value containing just `{ samples, rate }`, Gemma inserts one ordinary tick of silence before the first frames, then splits or joins blocks to fit the receiving ticks.
+Each frame arrives once, in order.
 
-If you put the sound in a list or another record, or add fields to the sound itself, each value crosses whole, one per receiving tick. If the reader falls too far behind, Gemma reports a fault.
+Sound nested inside an array or another record, or sound with extra fields, crosses as a whole value per receiving tick.
+A reader that falls too far behind causes a fault.
 
-## Change playback speed
+## Playback speed
 
-Keep counting frames in project time. At half speed, Test tone still makes 440 cycles per project second at its starting pitch. The speaker fits the sound to real time and you still hear 440 Hz. At normal speed it passes the samples through.
+Frame counts follow project time.
+At half speed, Test tone still makes 440 cycles per project second at its default pitch.
+Speaker adjusts the duration for real time while preserving the audible pitch of 440 Hz.
+At normal speed it passes the samples through.
 
-If the speed or tick rate changes, or a tick comes too late, the speaker finishes the sound it has. You may hear silence until the next sound is ready, up to about 0.4 seconds at quarter speed.
+After a speed change, tick rate change, or late tick, Speaker finishes the queued sound.
+A silent interval can follow, up to about 0.4 seconds at quarter speed.
 
-When the speaker runs out of samples, its last value fades to zero within 2 milliseconds. A new sample ends the fade. After an interruption such as a pause or a device reset, Gemma fades in over the 2 milliseconds before each group’s first block. Two groups have separate clocks. Where one ends and the next starts, they can overlap or leave a gap of one frame.
+When samples run out, the last value fades to zero within 2 milliseconds.
+A new sample ends the fade.
+After a pause or device reset, Gemma fades in over the 2 milliseconds before each group’s first block.
+Groups on separate clocks can overlap or leave a gap of one frame at a boundary.
 
-If you remove a source from a mix, its last sample fades out the same way. Gemma discards any frames still waiting from that source. Restarting a clock clears the waiting frames for all its sources.
+Removing a source from a mix also fades its last sample to zero within 2 milliseconds and discards its queued frames.
+Restarting a clock clears the queues for all its sources.
 
-## Record sound
+## Recording
 
-Connect Tone to the Sound input of Save and choose a `.wav` file. For a film, choose `.mp4` and also connect Image. Only the sound you connect to Save goes into the film. “Save film” and “Save sound” start every node that leads to Sound and has a Start input, such as Envelope, unless you start one of them with a cable. Speaker and `write("sound:?append", audio)` play in the editor, in an exported program or on a [web page](web.md#play-sound).
+Save records its Sound input to `.wav`, or combines Sound and Image in `.mp4`.
+The film contains only the audio supplied to Save.
+Speaker and `write("sound:?append", audio)` provide playback in the editor, an exported program, or a [web page](web_pages.md#audio-playback).
 
-Save waits for frames that fall in the next block because of rounding. It pads the sound only at the end of the file. See [how to start Save from a cable](files.md#start-save-or-tape-from-a-cable) and [how to save a film](time.md#exact-runs).
+“Save film” and “Save sound” start upstream nodes with a Start input, such as Envelope, unless a cable controls the start.
+Save waits for frames that rounding places in the next block and pads only the end of the file.
+
+The [`save` input](io.md#save-and-tape-triggers) triggers recording during playback.
+The “Save film” command on the card starts an [exact run](time.md#exact-runs).

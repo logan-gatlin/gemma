@@ -1,4 +1,5 @@
 use crate::common::{close, graph, library_node, refused};
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, Values};
 use gemma_shared::Real as _;
 use resvg::{tiny_skia, usvg};
@@ -18,12 +19,20 @@ fn values(object: Value) -> Values {
     serde_json::from_value(object).unwrap()
 }
 
+fn row(results: &Values) -> Value {
+    results
+        .iter()
+        .map(|(name, column)| {
+            assert_eq!(list(column).len(), 1);
+            (name.clone(), column[0].clone())
+        })
+        .collect()
+}
+
 fn run(engine: &mut Engine, kind: &str, config: Value, inputs: Value) -> Value {
-    json!(
-        engine
-            .execute(kind, &values(config), &values(inputs))
-            .unwrap()
-    )
+    row(&engine
+        .execute(kind, &values(config), &values(inputs))
+        .unwrap())
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -289,8 +298,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 async fn a_changed_text_is_set_as_if_it_were_new() {
     let mut engine = library("text-layout").await;
     engine
-        .register("source", "export default { settings: { text: setting(string(), '') }, outputs: { text: string() }, execute: (given) => given }")
-        .await
+        .fixture("source", "export default class { text = ''; static test = 'fields text:string; in text; out text:string'; execute(given) { return given; } }")
         .unwrap();
     let texts = [
         "One\ntwo o",
@@ -311,7 +319,7 @@ async fn a_changed_text_is_set_as_if_it_were_new() {
         graph.nodes[0].config.insert("text".into(), json!(text));
         live.update(&graph).unwrap();
         live.refresh(&["set".into()]).unwrap();
-        assert_eq!(json!(live.results()["set"]), expected, "{text}");
+        assert_eq!(row(&live.results()["set"]), expected, "{text}");
     }
 }
 
@@ -394,13 +402,13 @@ async fn a_range_picks_letters_words_or_lines() {
     let mut engine = library("pick-text").await;
     let pieces = format!(
         "import {{ cut, typeset }} from '{}/libraries/graphics/index.ts';
-        export default {{ settings: {{ unit: setting(string(), '') }}, outputs: {{ pieces: any() }}, execute({{ unit }}) {{
+        export default class {{ unit = ''; static test = 'fields unit:string; in unit; out pieces:unknown'; execute([{{ unit }}]) {{
             const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
-            return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};
+            return [{{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }}];
         }} }}",
         env!("GEMMA_TEST_ROOT")
     );
-    engine.register("pieces", pieces).await.unwrap();
+    engine.fixture("pieces", pieces).unwrap();
     let mut cut =
         |unit: &str| run(&mut engine, "pieces", json!({"unit":unit}), json!({}))["pieces"].clone();
     let [letters, words, lines] = UNITS.map(&mut cut);
@@ -470,7 +478,14 @@ async fn the_library_takes_its_fonts_along() {
         "export {{ default }} from {:?};",
         package.join("text-layout.ts")
     );
-    engine.register("copy", source).await.unwrap();
+    engine
+        .register_signed_at(
+            "copy",
+            &source,
+            None,
+            Some(crate::common::signature("text-layout")),
+        )
+        .unwrap();
     let mut set = |kind: &str, weight: &str| {
         let config = values(json!({"weight":weight}));
         let inputs = values(json!({"text":"Same everywhere, ΑΥΤΟΣ → ё"}));
@@ -495,49 +510,57 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     copy(Path::new("libraries/graphics"), &package);
     let mut engine = Engine::in_project(&folder, include_str!("../src/prelude.ts"), None).unwrap();
     let made = r#"import { assemble, cut, font, layersOf, silhouette, typeset } from "@gemma/graphics";
-        export default {
-            outputs: { same: any(), places: any(), rows: any(), font: any() },
+        export default class {
+            static test = 'out same:unknown places:unknown rows:unknown font:unknown';
             execute() {
                 const layout = typeset({ text: "AV\n\tH", position: [0, 0], size: 1000, leading: 1, tracking: 0, align: "Left", weight: "Regular" });
                 const elements = cut(layout, "Letters", [0, 0, 0, 1]), face = font("Regular"), H = face.glyph("H");
-                return {
+                return [{
                     same: { drawing: { layers: [{ path: layersOf(assemble(elements))[0].path, fill: [0, 0, 0, 1] }] }, path: silhouette(elements), textPieces: elements },
                     places: layout.letters.map(({ x, y, width }) => [x, y, width]),
                     rows: layout.rows.map(({ y, left, right }) => [y, left, right]),
                     font: [face.em, face.capHeight, face.width(H), face.outline(H).contours.length],
-                };
-            },
+                }];
+            }
         };"#;
-    engine.register_at("made", made, None).unwrap();
+    engine.fixture("made", made).unwrap();
     let float = include_str!("fixtures/float.js");
-    engine.register_at("float", float, None).unwrap();
+    engine.fixture("float", float).unwrap();
     let source = format!(
         "export {{ default }} from {:?};",
         package.join("text-layout.ts")
     );
-    engine.register_at("text-layout", &source, None).unwrap();
     engine
-        .register_at("fixed", &library_node("fixed"), None)
+        .register_signed_at(
+            "text-layout",
+            &source,
+            None,
+            Some(crate::common::signature("text-layout")),
+        )
         .unwrap();
+    engine.fixture("fixed", library_node("fixed")).unwrap();
     let graph = graph(json!({
         "made":{"kind":"made"},
-        "text":{"kind":"fixed","settings":{"value":"AV\n\tH"}},
-        "layout":{"kind":"text-layout","settings":{"size":1000,"leading":1,"align":"Left"},"inputs":{"text":"text.value"}},
-        "float":{"kind":"float","settings":{"phase":0.5},"inputs":{"elements":"layout.textPieces"}}
+        "text":{"kind":"fixed","values":{"value":"AV\n\tH"}},
+        "layout":{"kind":"text-layout","values":{"size":1000,"leading":1,"align":"Left"},"inputs":{"text":"text.value"}},
+        "float":{"kind":"float","values":{"phase":0.5},"inputs":{"elements":"layout.textPieces"}}
     }));
     let out = engine.compile(&graph).unwrap().run().unwrap();
     for port in ["drawing", "path", "textPieces"] {
-        assert_eq!(out["made"]["same"][port], out["layout"][port], "{port}");
+        assert_eq!(
+            out["made"]["same"][0][port], out["layout"][port][0],
+            "{port}"
+        );
     }
     let places = json!([[0, 143, 639], [599, 143, 600], [1040, -857, 741]]);
-    close(&out["made"]["places"], &places, 1e-6);
+    close(&out["made"]["places"][0], &places, 1e-6);
     let rows = json!([[143, 0, 1199], [-857, 0, 1781]]);
-    close(&out["made"]["rows"], &rows, 1e-6);
-    assert_eq!(out["made"]["font"], json!([1000, 714, 741, 1]));
-    for (i, element) in list(&out["layout"]["textPieces"]).iter().enumerate() {
+    close(&out["made"]["rows"][0], &rows, 1e-6);
+    assert_eq!(out["made"]["font"][0], json!([1000, 714, 741, 1]));
+    for (i, element) in list(&out["layout"]["textPieces"][0]).iter().enumerate() {
         let [x, y] = [0, 1].map(|axis| element["position"][axis].as_f64().unwrap());
         let floating = json!([x, y + 20. * (0.5 + x / 100.).sin()]);
-        close(&out["float"]["elements"][i]["position"], &floating, 1e-9);
+        close(&out["float"]["elements"][0][i]["position"], &floating, 1e-9);
     }
 }
 

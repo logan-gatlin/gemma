@@ -20,12 +20,15 @@ pub const PRIVATE: &str = ".gemma";
 const UNSEEN: (&str, &str) = (".gitignore", "*\n");
 
 fn shipped() -> Option<PathBuf> {
+    let types = gemma::checker::declarations().ok()?;
+    if !gemma::SHIPPED {
+        return Some(types.to_owned());
+    }
     let gemma = libraries()?.parent()?;
     let door = gemma.with_file_name("current");
     let newest = door.real().is_ok_and(|leads| leads == gemma);
     let gemma = if newest { &door } else { gemma };
-    let places = ["types", "target/types"].map(|dir| gemma.join(dir));
-    places.into_iter().find(|types| usable(types))
+    Some(gemma.join("types")).filter(|path| usable(path))
 }
 
 fn usable(types: &Path) -> bool {
@@ -119,6 +122,13 @@ fn offer_in(folder: &Path, code: &[&Path], types: &Path, opened: bool) -> io::Re
 
 pub fn offer(sources: &Sources, opened: bool) {
     if !cfg!(test)
+        && (!sources.project.modules.is_empty()
+            || sources.nodes.keys().any(|key| !sources.ships(key))
+            || sources
+                .project
+                .packages
+                .values()
+                .any(|package| package.editable && !package.modules.is_empty()))
         && let Some(types) = shipped()
     {
         let shelf = stash::folder(&sources.project.root);

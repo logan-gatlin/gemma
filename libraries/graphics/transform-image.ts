@@ -1,10 +1,10 @@
-import { choice, gp, input, node, number, output, setting, texture, transform, transforms, typeOf, type Picture, type Sets, type Transform, type Vector2 } from "@gemma/core";
-import { spaces, vectors } from "@gemma/core/internal.ts";
+import { all, gp, transforms, type Picture, type Handler, type Transform, type Vector2 } from "@gemma/core";
+import { number, plugged, spaces, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, words } from "@gemma/ui";
 import { clip, handle } from "./board.ts";
 import { face } from "./pins.ts";
 import { grip, guide } from "./ring.ts";
-import { edgeKinds, resample, resampling, taps, type Edges } from "./resample.ts";
+import { resample, resampling, taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const code = (edges: Edges) => `input image: texture;
@@ -50,28 +50,44 @@ function rotated(through: Transform<2>, angle: number) {
 }
 const grown = (through: Transform<2>, by: number) => shaped(through, ([x, y]) => [x * by, y * by]);
 
-export default node({
-  name: "Transform Image",
-  description: "Move, turn and scale a picture inside its frame",
-  tags: ["place", "offset", "move", "translate", "position", "pan", "rotate", "straighten", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
-  accent: "#ffb45c",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
-  </svg>`,
-  settings: { edges: setting(choice(...edgeKinds), "Clear") },
-  inputs: {
-    image: input(texture(), null, "The picture to move."),
-    transform: input(transform(2), still, "How far to move, turn and scale it."),
-  },
-  outputs: { image: output(texture(), "The moved picture, in the same frame.") },
-  execute({ image, transform: through, edges }) {
-    foreseePass(() => [nothing, code(edges), resampling("tent")]);
-    if (!image || !through) return null;
-    const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
-    return { image: same ? image : place(image, through, edges) };
-  },
-  display({ transform: through }, { image }) {
-    const locked = !!typeOf("transform"), rotation = through ? angleOf(through) : 0, scale = through ? hypot(...through.x) : 0;
+type Row = {
+  /** The picture to move. */
+  image: Picture | null;
+  /** How far to move, turn and scale it. */
+  transform: Transform<2> | null;
+};
+
+type Result = {
+  /** The moved picture, in the same frame. */
+  image: Picture | null;
+};
+
+export default class TransformImage {
+  static meta = {
+    name: "Transform Image",
+    description: "Move, turn and scale a picture inside its frame",
+    tags: ["place", "offset", "move", "translate", "position", "pan", "rotate", "straighten", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
+    accent: "#ffb45c",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
+    </svg>`,
+  };
+  transform: Transform<2> = still;
+  edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Clear";
+
+  execute(given: readonly Row[]): Result[] {
+    const { edges } = this;
+    if (given.length) foreseePass(() => [nothing, code(edges), resampling("tent")]);
+    return given.map(({ image, transform: through }) => {
+      if (!image || !through) return { image: null };
+      const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
+      return { image: same ? image : place(image, through, edges) };
+    });
+  }
+
+  display({ transform: through }: Row) {
+    const { outputs, index } = all<TransformImage>(), { image } = outputs[index] ?? {};
+    const locked = plugged("transform"), rotation = through ? angleOf(through) : 0, scale = through ? hypot(...through.x) : 0;
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
       const frame = p.show(image, 26, 26, face.width - 52, face.height - 52);
@@ -86,12 +102,12 @@ export default node({
       const [x, y] = middle, on = (a: number, r = ring): Vector2 => [x + r * cos(a), y - r * sin(a)];
       const angle = [0, 180, 90, -90].map(n => (rotation + n) * PI / 180).find(a => hypot(...minus(inside(on(a)), middle)) > ring - 1)!;
       const knob = inside(on(angle)), [u, v] = minus(knob, middle), rail = locked ? "cable" : "bright";
-      const move: Sets = { transform: ({ dx, dy }) => ({ ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] }) };
-      const turn: Sets = { transform: ({ dx, dy }) => {
-        if (!dx && !dy) return through;
+      const move: Handler = ({ dx, dy }) => ({ transform: { ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] } });
+      const turn: Handler = ({ dx, dy }) => {
+        if (!dx && !dy) return { transform: through };
         const by = atan2(-v - dy, u + dx) - atan2(-v, u);
-        return rotated(through, moved(rotation, by * 180 / PI, 1, { stops: 45 }));
-      } };
+        return { transform: rotated(through, moved(rotation, by * 180 / PI, 1, { stops: 45 })) };
+      };
       p.rect(...frame.box, { stroke: "bright", width: 1.3 });
       p.rect(4, 4, face.width - 8, face.height - 8, { cursor: "grab", onDrag: move }, () => {
         if (!tiny) for (const edge of clip([...corners, corners[0]], face)) guide(p, gp.trail(edge), locked);
@@ -102,25 +118,25 @@ export default node({
           const [a, b] = minus(pin, middle), reach = hypot(a, b);
           if (reach < 20 || hypot(...minus(pin, knob)) < 18) return;
           if (hypot(...minus(corners[i], origin)) < near) p.path([pin, corners[i]], { stroke: rail, opacity: 0.65 });
-          grip(p, pin, { transform: ({ dx, dy }) => scale && (dx || dy)
-            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : through });
+          grip(p, pin, "transform", ({ dx, dy }) => ({ transform: scale && (dx || dy)
+            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : through }));
         });
-        if (!tiny) grip(p, middle, move, true);
+        if (!tiny) grip(p, middle, "transform", move, true);
         p.path(`M${gp.point(on(angle + 0.65))}A${ring} ${ring} 0 0 1 ${gp.point(on(angle - 0.65))}`, { stroke: locked ? "cable" : "fault", width: 2.5 });
-        handle(p, knob, { r: 8, hitRadius: 13, dot: "fault", onDrag: turn });
+        handle(p, knob, { port: "transform", r: 8, hitRadius: 13, dot: "fault", onDrag: turn });
       });
     });
     const measures = canvas(face.width, 30, p => {
       const angle = through ? round(rotation * 100) / 100 : null;
       const sizes = through && [scale * (flipped(through) ? -1 : 1), hypot(...through.y)].map(n => round(n * 10000) / 10000);
       const read = { fill: "glass", color: "cable" };
-      p.show(angle, 0, 0, 130, 30, through && !locked ? { type: number({ unit: "°", step: 1 }), id: "angle", onPress: { transform: ({ value }) => rotated(through, value) } } : { ...read, unit: "°" });
+      p.show(angle, 0, 0, 130, 30, through && !locked ? { type: number({ unit: "°", step: 1 }), id: "angle", onPress: ({ value }) => ({ transform: rotated(through, value) }) } : { ...read, unit: "°" });
       if (through && sizes && sizes[0] !== sizes[1]) {
         p.show(sizes.map(n => words(n, "%")).join(" × "), 136, 0, 130, 30, { ...read, color: locked ? "cable" : "hand" });
       } else p.show(sizes?.[0], 136, 0, 130, 30, through && !locked && scale ? {
-        type: number({ unit: "%", min: 0.01 }), id: "scale", onPress: { transform: ({ value }) => grown(through, value / scale) },
+        type: number({ unit: "%", min: 0.01 }), id: "scale", onPress: ({ value }) => ({ transform: grown(through, value / scale) }),
       } : { ...read, unit: "%" });
     });
     return plate(panel.ports({ input: "image", output: "image" }), field("transform.origin", { label: "", unit: "px", step: 1 }), measures, field("edges", { label: "" }));
-  },
-});
+  }
+}

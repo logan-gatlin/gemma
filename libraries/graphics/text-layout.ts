@@ -1,12 +1,11 @@
-import { dense, choice, color, gp, input, node, number, output, rgba, setting, string, typeOf, vector, type Sets, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { filled, keysOf } from "@gemma/core/internal.ts";
+import { all, dense, gp, rgba, type Handler, type Size, type Vector2, type Vector4, type View, type Range, type Step, type Color } from "@gemma/core";
+import { filled, plugged } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
-import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, squareSize, toneFor, view } from "./board.ts";
-import { boxOf, drawing, drawings } from "./drawing.ts";
-import { weights } from "./font.ts";
+import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, toneFor, view } from "./board.ts";
+import { boxOf, drawings, type Drawing } from "./drawing.ts";
 import { boundedColor } from "./stops.ts";
-import { path } from "./knots.ts";
-import { assemble, compose, cut, groups, pieces, silhouette, units, type Rows, type Unit } from "./pieces.ts";
+import { type Path } from "./knots.ts";
+import { assemble, compose, cut, groups, silhouette, type Rows, type Unit, type Piece } from "./pieces.ts";
 import { typeset, type Align } from "./typeset.ts";
 
 const { hypot, max, min } = Math;
@@ -37,62 +36,86 @@ const ruled = (layout: Layout | null, by: Unit, at: View, tone: number) => (p: P
   if (bars) p.draw.path(bars, { fill: "#6cc9a7" });
 };
 
-export default node({
-  name: "Text Layout",
-  description: "Set text in type as letters, words or lines",
-  tags: ["letters", "font", "type", "typography", "title", "characters", "lines", "words", "kerning", "tracking", "leading", "glyph", "outline", "caption", "subtitles", "credits", "bold"],
-  accent,
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
-  </svg>`,
-  settings: {
-    weight: setting(choice(...weights), "Regular"),
-    align: setting(choice("Left", "Center", "Right"), "Center"),
-    unit: setting(choice(...keysOf(units)), "Letters"),
-    square: setting(squareSize, null),
-  },
-  inputs: {
-    text: input(string(), "", "The text to set."),
-    position: input(vector(2), [0, 0], "Where the text stands, in pixels right of and above the middle of the picture."),
-    size: input(number({ min: 0, step: 10 }), 160, "How large the letters are."),
-    leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
-    tracking: input(number({ step: 10 }), 0, "How much room is added between letters, in thousandths of their size."),
-    color: input(color(), rgba(0, 0, 0), "The color of the letters."),
-  },
-  outputs: {
-    drawing: output(drawing(), "The finished text."),
-    path: output(path(), "The outlines of the letters."),
-    textPieces: output(pieces(), "The letters, words or lines, one by one."),
-  },
-  execute({ text, position, size, leading, tracking, color, align, weight, unit }, { rows: known }: { readonly rows?: Rows }) {
-    const type = { text, position, size, leading, tracking };
-    if (!filled(type) || !color) return null;
-    const fill = boundedColor(color), { elements, path, rows } = compose(typeset({ ...type, align, weight }), unit, fill, known);
-    return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements, rows };
-  },
-  display(given, last) {
-    const { align, unit, square, color, size } = given, position = given.position ?? [0, 0];
-    const preview = !typeOf("text") && !given.text, text = preview ? specimen : given.text ?? "";
-    const layout = filled(given, ...measures) ? typeset({ ...given, text }) : null;
+const recent = new WeakMap<TextLayout, Rows>();
+
+type Row = {
+  /** The text to set. */
+  text: string | null;
+  /** Where the text stands, in pixels right of and above the middle of the picture. */
+  position: Vector2 | null;
+  /** How large the letters are. */
+  size: Range<0> & Step<10> | null;
+  /** The step from one line to the next, where 1 is the size of the letters. */
+  leading: number | null;
+  /** How much room is added between letters, in thousandths of their size. */
+  tracking: Step<10> | null;
+  /** The color of the letters. */
+  color: Color | null;
+};
+
+type Result = {
+  /** The finished text. */
+  drawing: Drawing | null;
+  /** The outlines of the letters. */
+  path: Path | null;
+  /** The letters, words or lines, one by one. */
+  textPieces: readonly (Piece | null)[] | null;
+};
+
+export default class TextLayout {
+  static meta = {
+    name: "Text Layout",
+    description: "Set text in type as letters, words or lines",
+    tags: ["letters", "font", "type", "typography", "title", "characters", "lines", "words", "kerning", "tracking", "leading", "glyph", "outline", "caption", "subtitles", "credits", "bold"],
+    accent,
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
+    </svg>`,
+  };
+  text = "";
+  position: Vector2 = [0, 0];
+  size: Range<0> & Step<10> = 160;
+  leading = 1.2;
+  tracking: Step<10> = 0;
+  color: Color = rgba(0, 0, 0);
+  weight: "Regular" | "Medium" | "Bold" = "Regular";
+  align: "Left" | "Center" | "Right" = "Center";
+  unit: "Letters" | "Words" | "Lines" = "Letters";
+  square: Range<0.000001> | null = null;
+
+  execute(given: readonly Row[]): Result[] {
+    const { align, weight, unit } = this;
+    return given.map(({ text, position, size, leading, tracking, color }) => {
+      const type = { text, position, size, leading, tracking, align, weight };
+      if (!filled(type) || !color) return { drawing: null, path: null, textPieces: null };
+      const fill = boundedColor(color), { elements, path, rows } = compose(typeset(type), unit, fill, recent.get(this));
+      recent.set(this, rows);
+      return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements };
+    });
+  }
+
+  display(given: Row) {
+    const { outputs, index } = all<TextLayout>(), made = outputs[index];
+    const { align, weight, unit } = this, { color, size } = given, position = given.position ?? [0, 0];
+    const preview = !plugged("text") && !given.text, text = preview ? specimen : given.text ?? "";
+    const layout = filled(given, ...measures) ? typeset({ ...given, text, align, weight }) : null;
     const sample = preview && layout && color ? cut(layout, unit, boundedColor(color)) : null;
-    const result = sample ? assemble(sample) : dense(last.drawing ?? null), lines = sample ? silhouette(sample) : dense(last.path ?? null);
-    const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), square), at = view(scaled), tone = toneFor(result);
+    const result = sample ? assemble(sample) : dense(made?.drawing ?? null), lines = sample ? silhouette(sample) : dense(made?.path ?? null);
+    const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), this.square), at = view(scaled), tone = toneFor(result);
     const face = plot({
-      ...scaled, sheet: ruled(layout, unit, at, tone), picture: result && picture([result], sheet, at),
+      ...scaled, zoomTo: value => { this.square = value; }, sheet: ruled(layout, unit, at, tone), picture: result && picture([result], sheet, at),
       lines(p) { if (result && lines) hairline(p, lines, at, sheet); },
     }, p => {
       if (!layout || size === null) return void p.show(null, 0, 0, sheet.width, sheet.height);
       if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: sheen(tone), opacity: 0.55 });
       if (layout.missing.length) p.show("No shape for " + layout.missing.join(" "), 4, sheet.height - 19, sheet.width - 8, 16,
         { radius: 2, fill: gp.fade(sheen(tone), 0.91), color: gp.blend("#77796f", "#f1ecdb", tone), size: 12 });
-      const pin = (point: Vector2, onDrag: Sets, cross = false) => {
+      const pin = (point: Vector2, onDrag: Handler, cross = false) => {
         const here = gp.within(at.at(point), sheet, 8);
-        handle(p, here, { cross, onDrag });
+        handle(p, here, { port: cross ? "position" : "size", cross, onDrag });
       };
       const [x, y] = corner(layout, align, position), length = hypot(x, y);
-      if (length) pin([position[0] + x, position[1] + y], {
-        size: ({ dx, dy }) => moved(size, (dx * x - dy * y) / length, size * scaled.square / pitch / length, { min: 0 }),
-      });
+      if (length) pin([position[0] + x, position[1] + y], ({ dx, dy }) => ({ size: moved(size, (dx * x - dy * y) / length, size * scaled.square / pitch / length, { min: 0 }) }));
       pin(position, slide(position, scaled), true);
     });
     return plate(row(
@@ -103,8 +126,9 @@ export default node({
       ),
       column(
         face.ports({ output: "drawing" }).ports({ output: "path" }).ports({ output: "textPieces" }),
-        field("weight"), field("align"), field("unit", { label: "Split by" }),
+        field("weight"), field("align"),
+        field("unit", { label: "Split by" }),
       ),
     ).style({ align_items: "FlexStart" }));
-  },
-});
+  }
+}

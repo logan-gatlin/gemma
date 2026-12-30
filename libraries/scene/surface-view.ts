@@ -1,5 +1,5 @@
-import { gp, typeOf, type Mesh, type Numbers, type Pull, type Sets, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
-import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
+import { gp, type Mesh, type Numbers, type Pull, type Handler, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { clamp, memo, rangeOf, typeOf, vectors } from "@gemma/core/internal.ts";
 import { bounds, flatten, markup } from "@gemma/graphics";
 import { canvas, moved, type Pen } from "@gemma/ui";
 import { handle } from "@gemma/graphics/board.ts";
@@ -8,7 +8,7 @@ import { about } from "@gemma/graphics/pass.ts";
 import { along, distance, inverse, plan, type Faces, type Pieces } from "./attachment.ts";
 import { cut } from "./clipping.ts";
 import { allOf } from "./moved.ts";
-import { axisGlow, behind, orbit, shade, spin } from "./orbit.ts";
+import { axisGlow, behind, orbit, shade, spin, type Orbit } from "./orbit.ts";
 import type { Contour, Knot, Matrix } from "@gemma/graphics/knots.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -21,7 +21,7 @@ interface Corner { readonly uv: Vector2; readonly at: Vector3 }
 type Corners = readonly [Corner, Corner, Corner];
 interface Struck { readonly away: number; readonly depth: number; readonly id: number; readonly size: Vector2; readonly uv: Vector2 }
 interface Solid {
-  readonly mesh: Mesh | null; readonly view: Vector2; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
+  readonly mesh: Mesh | null; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
   readonly preview: boolean; readonly face?: number | null; readonly across?: number | null; readonly up?: number | null; readonly rotation?: number | null;
 }
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
@@ -210,30 +210,31 @@ export function tag(p: Pen, [x, y]: Vector2, id: number, chosen: boolean, ink: s
   p.show(String(id), x - 16, y - 9, 32, 18, { color: chosen ? "#1a2023" : ink, size });
 }
 
-export function pin(initial: Pick<Solid, "face" | "across" | "up">, move: (pull: Pull, anywhere: boolean) => { readonly face?: number; readonly across: number; readonly up: number } | undefined): Sets {
-  const free = (["across", "up"] as const).filter(key => !typeOf(key)), anywhere = free.length === 2 && !typeOf("face");
-  const pick = memo((p: Pull) => p.dx || p.dy ? move(p, anywhere) : initial);
-  const keys = anywhere ? ["face", ...free] as const : free.length ? free : ["across", "up"] as const;
-  return Object.fromEntries(keys.map(key => [key, (p: Pull) => pick(p)?.[key]]));
+export function pin(initial: Pick<Solid, "face" | "across" | "up">, move: (pull: Pull, anywhere: boolean) => { readonly face?: number; readonly across: number; readonly up: number } | undefined): Handler {
+  const anywhere = !typeOf("face") && !typeOf("across") && !typeOf("up");
+  return p => {
+    const next = p.dx || p.dy ? move(p, anywhere) : initial;
+    if (next) return anywhere ? next : { across: next.across, up: next.up };
+  };
 }
 
-export function turn(rotation: number, ways: Vector4, tip: Vector2): Sets {
+export function turn(rotation: number, ways: Vector4, tip: Vector2): Handler {
   let near = rotation;
-  return { rotation: ({ dx, dy }) => {
-    if (!dx && !dy) return rotation;
+  return ({ dx, dy }) => {
+    if (!dx && !dy) return { rotation };
     const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;
     if (!Number.isFinite(degrees)) return;
     near = degrees + 360 * round((near - degrees) / 360);
-    return moved(rotation, near - rotation, 1, { stops: 45 });
-  } };
+    return { rotation: moved(rotation, near - rotation, 1, { stops: 45 }) };
+  };
 }
 
-export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
-  handle(p, at, { cross, dot: cross ? "#fffdf3" : "#ff7a66", onDrag });
+export function grip(p: Pen, at: Vector2, onDrag: Handler, cross = false) {
+  handle(p, at, { cross, port: cross ? ["across", "up"] : "rotation", dot: cross ? "#fffdf3" : "#ff7a66", onDrag });
 }
 
-export function solid({ mesh, view, height, chosen, pieces, placed, preview, face, across, up, rotation }: Solid) {
-  const [cx, cy] = [width / 2, height / 2], faces = mesh ? about(mesh).faces : [], scene = mesh && faces.length ? stage(mesh, view, height) : null;
+export function solid(node: Orbit, { mesh, height, chosen, pieces, placed, preview, face, across, up, rotation }: Solid) {
+  const [cx, cy] = [width / 2, height / 2], faces = mesh ? about(mesh).faces : [], scene = mesh && faces.length ? stage(mesh, node.view, height) : null;
   const board = gp.div().size(width, height).relative().overflowHidden().child(canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     if (!scene) p.show(null, 0, 0, width, height);
@@ -248,7 +249,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, fac
     for (const { id, at: [x, y] } of marks(scene, faces, stand)) tag(p, [cx + x, cy - y], id, id === chosen, "#fffdf3", 12);
   }).absolute().inset(0).opacity(opacity));
   return board.child(canvas(width, height, p => {
-    p.rect(0, 0, width, height, { onDrag: spin(view), cursor: "grab" });
+    p.rect(0, 0, width, height, { onDrag: spin(node), cursor: "grab" });
     if (!stand || rotation === null || rotation === undefined) return;
     const dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {

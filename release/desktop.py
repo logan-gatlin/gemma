@@ -99,6 +99,12 @@ def check_own():
         try:
             for file in ["proof.txt", "tsconfig.json"]:
                 wait_for(lambda: saved(own / file), file, child)
+            proof = own / "proof.txt"
+            (own / "byte.ts").write_text("export const byte = (_part: number) => 871254;\n")
+            wait_for(lambda: saved(proof) and proof.read_text() == "871254", "an imported file change", child)
+            node = own / "nodes" / "proof.ts"
+            node.write_text(node.read_text().replace("String(byte(total))", "String(byte(total) + 1)"))
+            wait_for(lambda: saved(proof) and proof.read_text() == "871255", "an edited node", child)
         finally:
             picture(child, "own")
     run("bun", "node_modules/typescript/bin/tsc", "-p", own, cwd=Path.cwd())
@@ -108,12 +114,12 @@ def check_knob():
     project = projects / "Knob"
     project.mkdir()
     file = project / "workspace.json"
-    dial = {"kind": "@gemma/basics#number", "at": [0, 0], "settings": {"value": 17}}
+    dial = {"kind": "@gemma/basics#number", "at": [0, 0], "values": {"value": 17}}
     file.write_text(json.dumps({"view": {"zoom": 1.5, "center": [130, 90]}, "nodes": {"dial": dial}}))
     with open_window(gemma, project) as child:
         time.sleep(6)
         picture(child, "knob")
-        wait_for(lambda: json.loads(file.read_text())["nodes"]["dial"]["settings"]["value"] != 17, "knob value change", child)
+        wait_for(lambda: json.loads(file.read_text())["nodes"]["dial"]["values"]["value"] != 17, "knob value change", child)
         print(file.read_text())
 
 

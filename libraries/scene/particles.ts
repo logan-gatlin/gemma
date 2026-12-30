@@ -1,18 +1,18 @@
-import { array, input, node, number, optional, output, points, typeOf, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { all, type Bounds, type Degrees, type Fields, type Numbers, type Percent, type Points, type Range, type Seconds, type Several, type Span, type Step, type Table, type Unit, type Vector2, type Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { atMost, simulated, filled, keysOf, plural, spaces } from "@gemma/core/internal.ts";
+import { atMost, filled, keysOf, number, optional, plugged, plural, points, simulated, spaces, vector } from "@gemma/core/internal.ts";
 import { about, fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
 import { preview } from "./copies-screen.ts";
 import { told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { orbit, viewSetting } from "./orbit.ts";
+import { orbit, home } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
-import { placesOf, spotsShape, whole, withoutGaps, type Listed } from "./places.ts";
+import { placesOf, whole, withoutGaps, type Listed, type Spots } from "./places.ts";
 import { calmed, frameOf, portrait } from "./portrait.ts";
 import { boxFrom, foreseeMoved, moved, pushed, reached } from "./pushes.ts";
-import { forceShape, type Force } from "./shapes.ts";
+import type { Force } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 type Data = ArrayLike<number>;
@@ -66,11 +66,11 @@ const start: State = Object.freeze({ living: null, reach: null, frame: null, ste
 const inner = { motion: vector(5), born: number(), life: number() }, nobody: Fresh = { at: [], own: { id: [], born: [], life: [] }, rows: new Float32Array(0) };
 const pick = <T,>(columns: Table<T>, names: readonly string[]) => Object.fromEntries(names.filter(name => columns[name]).map(name => [name, columns[name]]));
 
-let spare: Float64Array[] = Array(4).fill(new Float64Array(0));
+let spare: Float64Array[] = Array(3).fill(new Float64Array(0));
 function aged({ living, time }: Pick<State, "living" | "time">, room: number) {
   const { length } = living ?? [], [id, born, life] = ["id", "born", "life"].map(name => living ? numbersOf(living, name) : []);
   if (spare[0].length < length + room) spare = spare.map(() => new Float64Array(2 * (length + room)));
-  const [ids, starts, spans, age] = spare, gone: number[] = [];
+  const [ids, starts, spans] = spare, age = new Float64Array(length + room), gone: number[] = [];
   let kept = 0;
   for (let i = 0; i < length; i++) {
     const share = (time - born[i]) / life[i];
@@ -131,34 +131,67 @@ function cloud(inputs: Given, view: Vector2) {
   return { view, dots, ...frameOf(boxFrom([], rows), orbit(view)) };
 }
 
-export default node({
-  name: "Particles",
-  description: "Send out dots that live for a while and are pushed by forces",
-  tags: ["emitter", "dust", "pop", "particle system", "trapcode particular", "cc particle world", "sparks", "smoke", "simulation", "snow", "confetti", "fire", "3d", "rain"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="currentColor">
-    <circle cx="9" cy="14.5" r="2"/><circle cx="5.5" cy="9.5" r="1.5"/><circle cx="11.8" cy="8.8" r="1.5"/><circle cx="3.2" cy="5" r="1.1"/>
-    <circle cx="8.3" cy="4.6" r="1.1"/><circle cx="14.6" cy="4.2" r="1.1"/><circle cx="6" cy="1.8" r=".7"/><circle cx="12" cy="1.6" r=".7"/>
-  </svg>`,
-  settings: { view: viewSetting },
-  inputs: {
-    places: input(optional(spotsShape), null, "Where the particles start."),
-    force: () => input(optional(array(forceShape)), null, "What pushes the particles, from Force."),
-    rate: input(number({ min: 0, unit: "/s" }), 100, "How many start in a second."),
-    life: input(number({ min: 0, unit: "s" }), 2, "How long each one lives, in seconds."),
-    velocity: input(vector(3), [0, 200, 0], "How fast and which way they start."),
-    spread: input(number({ min: 0, max: 180, span: [0, 180], unit: "°" }), 20, "How far they stray from that direction, in degrees."),
-    variation: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 0.3, "How much they differ in speed and life, from 0 to 1."),
-    seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern."),
-  },
-  outputs: {
-    places: output(points(spots, "place"), "Where each particle is now."),
-    age: output(array(number()), "How much of its life each one has behind it, from 0 to 1."),
-  },
-  execute({ places: given, force, rate, life, velocity, spread, variation, seed }, { state: old = start }) {
-    const from = given === undefined ? origin : given && placesOf(withoutGaps(given)), forces = Object.values(force).flat().filter(push => !!push);
+type Row = {
+  /** Where the particles start. */
+  places?: Spots | null;
+  /** What pushes the particles, from Force. */
+  force: Several<readonly (Force | null)[] | null | undefined>;
+  /** How many start in a second. */
+  rate: Range<0> & Unit<"/s"> | null;
+  /** How long each one lives, in seconds. */
+  life: Seconds<0> | null;
+  /** How fast and which way they start. */
+  velocity: Vector3 | null;
+  /** How far they stray from that direction, in degrees. */
+  spread: Degrees<0, 180> & Span<0, 180> | null;
+  /** How much they differ in speed and life, from 0 to 1. */
+  variation: Percent & Span<0, 1> | null;
+  /** Each number gives a different random pattern. */
+  seed: Step<1> | null;
+};
+
+type Result = {
+  /** Where each particle is now. */
+  places: Cloud;
+  /** How much of its life each one has behind it, from 0 to 1. */
+  age: Numbers;
+};
+
+export default class Particles {
+  static meta = {
+    name: "Particles",
+    description: "Send out dots that live for a while and are pushed by forces",
+    tags: ["emitter", "dust", "pop", "particle system", "trapcode particular", "cc particle world", "sparks", "smoke", "simulation", "snow", "confetti", "fire", "3d", "rain"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="currentColor">
+      <circle cx="9" cy="14.5" r="2"/><circle cx="5.5" cy="9.5" r="1.5"/><circle cx="11.8" cy="8.8" r="1.5"/><circle cx="3.2" cy="5" r="1.1"/>
+      <circle cx="8.3" cy="4.6" r="1.1"/><circle cx="14.6" cy="4.2" r="1.1"/><circle cx="6" cy="1.8" r=".7"/><circle cx="12" cy="1.6" r=".7"/>
+    </svg>`,
+  };
+  view = home;
+  rate: Range<0> & Unit<"/s"> = 100;
+  life: Seconds<0> = 2;
+  velocity: Vector3 = [0, 200, 0];
+  spread: Degrees<0, 180> & Span<0, 180> = 20;
+  variation: Percent & Span<0, 1> = 0.3;
+  seed: Step<1> = 0;
+
+  private states: State[] = [];
+
+  execute(given: readonly Row[]): Result[] {
+    this.states.length = given.length;
+    const seconds = simulated();
+    return given.map((row, i) => {
+      const { state, places, age } = this.emit(row, this.states[i] ?? start, seconds);
+      this.states[i] = state;
+      return { places, age };
+    });
+  }
+
+  private emit({ places: given, force, rate, life, velocity, spread, variation, seed }: Row, old: State, seconds: number) {
+    const from = given === undefined ? origin : given && placesOf(withoutGaps(given)), forces = force.flat().filter(push => !!push);
     foreseeMoved(forces);
-    const seconds = simulated(), count = max(1, Math.ceil(seconds * 60)), inputs = { places: from, forces, rate, life, velocity, spread, variation, seed };
+    const count = max(1, Math.ceil(seconds * 60)), inputs = { places: from, forces, rate, life, velocity, spread, variation, seed };
     const births = from?.length && filled(inputs) ? inputs.rate * seconds : 0;
     function advanceTo(state: State, part: number) {
       const fraction = part / count, total = old.owed + births * fraction, nearest = Math.round(total);
@@ -167,15 +200,15 @@ export default node({
     }
     let result = advanceTo(old, 1);
     for (let i = 2; i <= count; i++) result = advanceTo(result.state, i);
-    const { state, places, age } = result;
-    return {
-      places, age, state, frame: state.frame, begun: state.time > 0,
-      picture: ({ view }, { places, frame }) => places?.length ? portrait([places], view, frame ? { box: frame } : undefined) : null,
-    };
-  },
-  display({ places: start, force, view, rate, life, velocity, spread, variation, seed }, { places, picture, begun, error }) {
-    const veiled = !typeOf("places") && !begun;
-    const face = preview(veiled ? cloud({ rate, life, velocity, spread, variation, seed }, view) : picture, veiled, error);
+    return result;
+  }
+
+  display({ places: start, force, rate, life, velocity, spread, variation, seed }: Row) {
+    const { outputs, index } = all<Particles>(), places = outputs[index]?.places, state = this.states[index];
+    const veiled = !plugged("places") && !state?.time;
+    const picture = veiled ? cloud({ rate, life, velocity, spread, variation, seed }, this.view)
+      : places?.length ? portrait([places], this.view, { box: state?.frame }) : null;
+    const face = preview(this, picture, veiled);
     return plate(
       face.ports({ input: "places", output: "places", at: 0.33 }).ports({ input: "force", output: "age", at: 0.67 }),
       readout(places && (start ? plural(withoutGaps(start).length, "place") + " → " : "") + plural(places.length, "particle"), { color: "cable" }),
@@ -183,5 +216,5 @@ export default node({
       field("rate", { step: 1 }), field("life"), field("velocity", { step: 1 }),
       field("spread", { step: 1 }), field("variation"), field("seed"),
     );
-  },
-});
+  }
+}

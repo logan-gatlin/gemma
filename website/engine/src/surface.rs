@@ -48,8 +48,7 @@ impl<'de, T: Default + DeserializeOwned> Deserialize<'de> for Shared<T> {
         let part = match told.as_u64() {
             None => serde_json::from_value(told),
             Some(number) => {
-                let part =
-                    PARTS.with_borrow(|parts| parts.as_ref()?.get(&(number as u32)).cloned());
+                let part = PARTS.with_borrow(|parts| parts.as_ref()?.get(&number).cloned());
                 part.map_or_else(|| Ok(T::default()), |part| serde_json::from_str(part.get()))
             }
         };

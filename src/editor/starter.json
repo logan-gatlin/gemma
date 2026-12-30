@@ -3,12 +3,12 @@
     "color-1": {
       "kind": "@gemma/graphics#color",
       "at": [0, 0],
-      "settings": { "hue": 8, "saturation": 0.75 }
+      "values": { "hue": 8, "saturation": 0.75 }
     },
     "color-2": {
       "kind": "@gemma/graphics#color",
       "at": [0, 374],
-      "settings": { "hue": 210, "saturation": 0.8 }
+      "values": { "hue": 210, "saturation": 0.8 }
     },
     "mix-3": {
       "kind": "@gemma/graphics#mix",

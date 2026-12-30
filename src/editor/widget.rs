@@ -146,6 +146,54 @@ impl LongText {
 pub struct Card {
     pub root: Root,
     pub face: Option<Root>,
+    #[serde(default)]
+    pub ports: FacePorts,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct FacePorts {
+    pub hidden: [Vec<String>; 2],
+    pub dimmed: [Vec<String>; 2],
+    pub outlets: std::collections::BTreeMap<String, usize>,
+}
+
+impl FacePorts {
+    pub fn offer(&self, spec: &mut gemma::Interface) {
+        self.size_outputs(spec);
+        spec.unused.extend(self.hidden[0].iter().cloned());
+        spec.gone
+            .extend(self.hidden[1].iter().chain(&self.dimmed[1]).cloned());
+    }
+
+    pub fn size_outputs(&self, spec: &mut gemma::Interface) {
+        for (key, group) in &spec.output_groups {
+            let Some(&drawn) = self.outlets.get(key) else {
+                continue;
+            };
+            let count = drawn.max(group.members.len());
+            let base = spec.labels.outputs.get(key).unwrap_or(key).clone();
+            for i in 0..count {
+                let name = format!("{key}{i}");
+                let label = if drawn > 1 || i >= drawn {
+                    format!("{base} {}", i + 1)
+                } else {
+                    base.clone()
+                };
+                spec.labels.outputs.insert(name.clone(), label);
+                spec.outputs
+                    .entry(name)
+                    .or_insert_with(|| group.shape.clone());
+            }
+            for i in count.. {
+                let name = format!("{key}{i}");
+                if spec.outputs.shift_remove(&name).is_none() {
+                    break;
+                }
+                spec.labels.outputs.remove(&name);
+            }
+        }
+    }
 }
 
 impl Card {
@@ -172,7 +220,8 @@ impl Card {
     }
 
     pub fn same_layout(&self, next: &Self) -> bool {
-        self.root.corner() == next.root.corner()
+        self.ports == next.ports
+            && self.root.corner() == next.root.corner()
             && self.root.same_layout(&next.root)
             && self.face.is_some() == next.face.is_some()
             && self

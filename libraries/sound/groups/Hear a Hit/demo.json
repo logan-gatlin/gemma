@@ -4,10 +4,9 @@
   "nodes": {
     "view": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Hear a Hit;\ninput wave: array<f32>;\ninput flash: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let i = clamp(i32(round((p.x - 70) / 6)), 0, waveCount - 1);\n  let h = 4 + 216 * wave[i];\n  let x = 70 + 6 * f32(i);\n  c = over(c, mint, pill(p, vec2f(x, 340 - h), vec2f(x, 340 + h), 3));\n  let spot = vec2f(822, 340);\n  c = over(c, coral, abs(ball(p, spot, 102 + 47 * flash)) - 9);\n  c = over(c, mix(coral, yellow, flash), ball(p, spot, 68 + 41 * flash));\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n\nconst mint = vec3f(0.22, 0.72, 0.62);\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       },
       "inputs": { "wave": "trail.history", "flash": "flash.result" }
     },
@@ -16,20 +15,20 @@
       "inputs": { "Sound": "burst.result" },
       "outputs": { "Hit": "hit-attack.pulse" },
       "nodes": {
-        "hit-listen": { "kind": "@gemma/sound#sound-level", "settings": {"low": 40, "high": 180}, "inputs": {"sound": "in.Sound"} },
-        "hit-recent": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0.08, "fall": 0.05}, "inputs": {"value": "hit-listen.level"} },
-        "hit-threshold": { "kind": "@gemma/math#math", "settings": {"op": "Add", "b": 0.18}, "inputs": {"a": "hit-recent.result"} },
-        "hit-minimum": { "kind": "@gemma/math#math", "settings": {"op": "Max", "b": 0.33}, "inputs": {"a": "hit-threshold.result"} },
+        "hit-listen": { "kind": "@gemma/sound#sound-level", "values": {"low": 40, "high": 180}, "inputs": {"sound": "in.Sound"} },
+        "hit-recent": { "kind": "@gemma/motion#smooth", "values": {"rise": 0.08, "fall": 0.05}, "inputs": {"value": "hit-listen.level"} },
+        "hit-threshold": { "kind": "@gemma/math#math", "values": { "op": "Add", "b": 0.18 }, "inputs": {"a": "hit-recent.result"} },
+        "hit-minimum": { "kind": "@gemma/math#math", "values": { "op": "Max", "b": 0.33 }, "inputs": {"a": "hit-threshold.result"} },
         "hit-louder": { "kind": "@gemma/math#compare", "inputs": {"a": "hit-listen.level", "b": "hit-minimum.result"} },
-        "hit-attack": { "kind": "@gemma/signals#rising-edge", "settings": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
+        "hit-attack": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
       }
     },
-    "beat": { "kind": "@gemma/motion#steps", "settings": {"pads": [false, false, true, false, false, false, false, false, true, false, false, true, false, false, false, false]} },
-    "gain": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0, "fall": 0}, "inputs": {"value": "beat.on"} },
-    "tone": { "kind": "@gemma/sound#tone", "settings": {"frequency": 70} },
-    "burst": { "kind": "@gemma/math#math", "settings": {"op": "Multiply"}, "inputs": {"a": "tone.sound", "b": "gain.result"} },
-    "level": { "kind": "@gemma/sound#sound-level", "settings": {"low": 40, "high": 180}, "inputs": {"sound": "burst.result"} },
-    "trail": { "kind": "@gemma/motion#history", "settings": {"back": 1.6, "count": 97}, "inputs": {"value": "level.level"} },
-    "flash": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0, "fall": 0.75}, "inputs": {"value": "hit.Hit"} }
+    "beat": { "kind": "@gemma/motion#steps", "values": {"pads": [false, false, true, false, false, false, false, false, true, false, false, true, false, false, false, false]} },
+    "gain": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "beat.on"} },
+    "tone": { "kind": "@gemma/sound#tone", "values": {"frequency": 70} },
+    "burst": { "kind": "@gemma/math#math", "values": { "op": "Multiply" }, "inputs": {"a": "tone.sound", "b": "gain.result"} },
+    "level": { "kind": "@gemma/sound#sound-level", "values": {"low": 40, "high": 180}, "inputs": {"sound": "burst.result"} },
+    "trail": { "kind": "@gemma/motion#history", "values": {"back": 1.6, "count": 97}, "inputs": {"value": "level.level"} },
+    "flash": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0.75}, "inputs": {"value": "hit.Hit"} }
   }
 }

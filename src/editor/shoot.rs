@@ -333,12 +333,10 @@ impl Editor {
         let image = has("image");
         let sound = has("sound");
         if has("file") {
-            return (image || sound)
-                .then(|| ("Save file", self.worker.title(snapshot, save).into()));
+            return (image || sound).then(|| ("Save file", self.worker.title(save).into()));
         }
         let file = save
-            .config
-            .get("file")
+            .saved("file")
             .and_then(|value| value.as_str())
             .unwrap_or("")
             .trim();
@@ -610,15 +608,27 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let source = |said: &str| {
             format!(
-                "import {{ node }} from '@gemma/core/internal.ts';
+                "import {{ internal }} from '@gemma/core/internal.ts';
                 import {{ write }} from '@gemma/core';
-                export default node({{ name: 'Rise', description: '{said}', starts: 'start',
-                    inputs: {{ start: input(boolean(), false) }}, outputs: {{ value: output(number()) }},
-                    execute: ({{ start }}) => (write('channel:loud', Number(start)), {{ value: Number(start) }}) }});"
+                export default class {{
+                    static meta = {{ name: 'Rise', description: '{said}' }};
+                    static [internal] = {{ starts: 'start' }};
+                    start = false;
+                    static test = 'fields start:boolean; in start; out value:number';
+                    execute([{{ start }}]) {{
+                        const value = Number(start);
+                        write('channel:loud', value);
+                        return [{{ value }}];
+                    }}
+                }}"
             )
         };
-        let hear = "import { read } from '@gemma/core'; export default { name: 'Hear', outputs: { value: number() },
-            execute: () => ({ value: read('channel:loud') ?? 0 }) };";
+        let hear = "import { read } from '@gemma/core';
+            export default class {
+                static meta = { name: 'Hear' };
+                static test = 'out value:number';
+                execute() { return [{ value: read('channel:loud') ?? 0 }]; }
+            }";
         std::fs::write(folder.path().join("nodes/rise.ts"), source("One")).unwrap();
         std::fs::write(folder.path().join("nodes/hear.ts"), hear).unwrap();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();

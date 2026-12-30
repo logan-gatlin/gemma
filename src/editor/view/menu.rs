@@ -187,6 +187,7 @@ pub(super) enum Item {
     Duplicate,
     Delete,
     Factory(Vec<String>),
+    ResetArgument(Target),
     Wear(String, Arc<Saved>),
     Save(Vec<String>),
     Order(Errand, Endpoint),
@@ -242,7 +243,7 @@ impl Item {
             Self::Licenses => (Art::Words, SKY, 7),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
-            Self::Factory(_) => (Art::Factory, ORANGE, 0),
+            Self::Factory(_) | Self::ResetArgument(_) => (Art::Factory, ORANGE, 0),
             Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 5),
             Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 8),
             Self::Save(_) => (Art::Save, GREEN, 2),
@@ -1450,6 +1451,7 @@ impl Editor {
             Item::Duplicate => self.duplicate_cards(),
             Item::Delete => self.delete(),
             Item::Factory(nodes) => self.worker.queue(Edit::Reset(nodes)),
+            Item::ResetArgument(target) => self.worker.queue(Edit::ResetArgument(target)),
             Item::Wear(id, saved) => {
                 let goal = Goal::Apply(id);
                 self.worker.queue(Edit::Fit(Box::new(Fit { saved, goal })));

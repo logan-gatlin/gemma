@@ -1,13 +1,16 @@
 use crate::common::library_node;
+use crate::fixture::Fixture;
+use crate::hand::controls;
 use crate::patience::{again, until};
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
 const HZ: u32 = 20;
-const HAND: &str = "export default { outputs: { value: any() }, execute() {
+const HAND: &str = "export default class { static test = 'out value:unknown'; execute() {
     const tick = Math.round(performance.now() / 50);
-    return { value: { place: [tick, tick * tick], down: tick % 8 === 5 } };
+    return [{ value: { place: [tick, tick * tick], down: tick % 8 === 5 } }];
 } }";
 
 fn hand(tick: u64) -> Value {
@@ -27,14 +30,14 @@ impl Deck {
         let prelude = include_str!("../src/prelude.ts");
         let limit = Some(Duration::from_secs(5));
         let mut engine = Engine::in_project(folder.path(), prelude, limit).unwrap();
-        engine.register_at("hand", HAND, None).unwrap();
+        engine.fixture("hand", HAND).unwrap();
         engine
             .register_at("tape", &library_node("tape"), None)
             .unwrap();
         let time =
-            "export default { settings: { at: setting(number(), 0) }, outputs: { at: number() },
-            execute: ({ at }) => ({ at: at }) }";
-        engine.register_at("time", time, None).unwrap();
+            "export default class { at = 0; static test = 'fields at:number; in at; out at:number';
+            execute(given) { return given } }";
+        engine.fixture("time", time).unwrap();
         let config = json!({"file": ""});
         let live = engine.live(&graph(&config, None)).unwrap();
         let mut deck = Self {
@@ -54,7 +57,7 @@ impl Deck {
         self.live.rehearse_to(time, None).unwrap();
         self.live.refresh_at(&["tape".into()], time).unwrap();
         assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
-        self.live.results()["tape"]["value"].clone()
+        self.live.results()["tape"]["value"][0].clone()
     }
 
     fn set(&mut self, key: &str, value: Value) {
@@ -63,9 +66,13 @@ impl Deck {
     }
 
     fn press(&mut self) {
-        self.set("recordPressed", json!(true));
+        let frame = look(&mut self.live, &["tape".into()], None);
+        let drag = controls(&frame.displays["tape"], "drag").last().unwrap().0;
+        for held in [true, false] {
+            let event = json!({"gesture":"drag","begin":held,"held":held});
+            self.live.ui_action("tape", drag, &event).unwrap();
+        }
         self.step();
-        self.set("recordPressed", json!(false));
     }
 
     fn record(&mut self, steps: u64) -> (u64, String) {
@@ -102,11 +109,11 @@ fn graph(config: &Value, led: Option<(&str, f64)>) -> Graph {
         "ticks":HZ,
         "nodes":{
             "hand":{"kind":"hand"},
-            "tape":{"kind":"tape","inputs":{"value":"hand.value"},"settings":config}
+            "tape":{"kind":"tape","inputs":{"value":"hand.value"},"values":config}
         }
     });
     if let Some((port, at)) = led {
-        graph["nodes"]["time"] = json!({"kind": "time", "settings": {"at": at}});
+        graph["nodes"]["time"] = json!({"kind": "time", "values": {"at": at}});
         graph["nodes"]["tape"]["inputs"][port] = "time.at".into();
     }
     serde_json::from_value(graph).unwrap()

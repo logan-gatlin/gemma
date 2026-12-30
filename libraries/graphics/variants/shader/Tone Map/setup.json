@@ -5,7 +5,7 @@
   "nodes": {
     "shader": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Tone Map;\ninput image: texture, \"The picture in linear light.\";\ninput exposure: f32 = 0, -10 to 10 EV, \"Each stop doubles the light.\";\ninput soft: bool = true, \"Roll off highlights without changing their hue.\";\n\nfn pixel(at: vec2i) -> vec4f {\n  let last = vec2i(textureDimensions(image)) - 1;\n  let c = textureLoad(image, clamp(at, vec2i(0), last), 0);\n  return clamp(c, vec4f(-65504), vec4f(65504));\n}\n\nfn sampleLight(at: vec2f) -> vec4f {\n  let extent = vec2f(textureDimensions(image));\n  if (all(extent == size)) { return pixel(vec2i(at)); }\n  let p = at * extent / size - 0.5;\n  let a = vec2i(floor(p));\n  let d = fract(p);\n  let top = mix(pixel(a), pixel(a + vec2i(1, 0)), d.x);\n  let bottom = mix(pixel(a + vec2i(0, 1)), pixel(a + vec2i(1)), d.x);\n  return mix(top, bottom, d.y);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = sampleLight(at);\n  let light = max(c.rgb, vec3f(0)) * exp2(exposure);\n  let peak = max(light.r, max(light.g, light.b)) / max(c.a, 1e-5);\n  let knee = 0.65;\n  if (!soft || peak <= knee) { return vec4f(light, c.a); }\n  let room = 1 - knee;\n  let mapped = 1 - room * room / (room + peak - knee);\n  return vec4f(light * (mapped / peak), c.a);\n}"
       }
     }

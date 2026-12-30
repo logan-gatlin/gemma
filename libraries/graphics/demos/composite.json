@@ -9,62 +9,61 @@
         "layer2": "cel-3.image",
         "background": "plain.image"
       },
-      "settings": { "mode0": "Multiply", "mode1": "Multiply", "mode2": "Multiply" }
+      "values": { "modes": { "layer0": "Multiply", "layer1": "Multiply", "layer2": "Multiply" } }
     },
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": { "hue": 36, "saturation": 0.050000000000000044, "brightness": 1 }
+      "values": { "hue": 36, "saturation": 0.050000000000000044, "brightness": 1 }
     },
     "cel": {
       "kind": "cel",
       "inputs": { "drawing0": "paint.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint": {
       "kind": "paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.8, 0.2, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 410, "height": 410, "position": [0, 110] }
+      "values": { "shape": "Ellipse", "width": 410, "height": 410, "position": [0, 110] }
     },
     "cel-2": {
       "kind": "cel",
       "inputs": { "drawing0": "paint-2.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "shape-2.path" },
-      "settings": { "fill0": [1, 0.45, 0.35, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.45, 0.35, 1], "thickness": 0 }
     },
     "shape-2": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 410, "height": 410, "position": [-135, -110] }
+      "values": { "shape": "Ellipse", "width": 410, "height": 410, "position": [-135, -110] }
     },
     "cel-3": {
       "kind": "cel",
       "inputs": { "drawing0": "paint-3.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint-3": {
       "kind": "paint",
       "inputs": { "path": "shape-3.path" },
-      "settings": { "fill0": [0.45, 0.68, 0.95, 1], "thickness": 0 }
+      "values": { "fill0": [0.45, 0.68, 0.95, 1], "thickness": 0 }
     },
     "shape-3": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 410, "height": 410, "position": [135, -110] }
+      "values": { "shape": "Ellipse", "width": 410, "height": 410, "position": [135, -110] }
     }
   }
 }

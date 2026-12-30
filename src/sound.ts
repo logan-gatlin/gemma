@@ -148,8 +148,8 @@ export default (api: Surroundings) => {
     throw { passing: "late", message: "Reading a sound file" };
   }
 
-  function open(path: string, probe = false) {
-    const spot = place() ?? fail("soundFile", "only execute can read a sound file"), key = JSON.stringify(spot);
+  function open(path: string, probe = false, index = 0) {
+    const spot = place(index) ?? fail("soundFile", "only execute can read a sound file"), key = JSON.stringify(spot);
     const name = api.name(path), file = resolve(name), version = stamp(file);
     let found = readers.get(file);
     if (found && found.stamp !== version) {

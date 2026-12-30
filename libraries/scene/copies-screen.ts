@@ -1,8 +1,8 @@
-import { gp, typeOf, type Bounds, type Picture, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { loose, vectors } from "@gemma/core/internal.ts";
+import { gp, type Bounds, type Picture, type Handler, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { loose, nodeError, typeOf, vectors } from "@gemma/core/internal.ts";
 import { glass, handle, picture, plot } from "@gemma/graphics/board.ts";
 import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
-import { axisGlow, front, measures, orbit, spin, type Eye } from "./orbit.ts";
+import { axisGlow, front, measures, orbit, spin, type Orbit, type Eye } from "./orbit.ts";
 import { frameOf, height, width } from "./portrait.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -35,17 +35,17 @@ function calm({ center, scale, view }: Told): Frame {
 }
 
 function lift(p: Pen, [x, y]: Vector2, level: number, unit: number) {
-  const locked = typeOf("floor"), onDrag: Sets = { floor: ({ dy }) => moved(level, -dy, unit, { stops: [0] }) };
+  const locked = typeOf("floor"), onDrag: Handler | Sets = locked ? { floor: level } : ({ dy }) => ({ floor: moved(level, -dy, unit, { stops: [0] }) });
   const left = x + (x > width / 2 ? -78 : 16);
   for (const side of [-1, 1]) p.path(`M${x - 4} ${y + 8.5 * side}l4 ${3 * side}l4 ${-3 * side}`, { stroke: "#ffb45c", width: 1.6, opacity: loose("floor") });
   p.show(level, left, y - 10, 62, 20, { fill: locked ? "glass" : "paper", color: locked ? "cable" : "y", size: 13, cursor: "ns-resize", onDrag });
-  handle(p, [x, y], { onDrag, cursor: "ns-resize" });
+  handle(p, [x, y], { onDrag, opacity: loose("floor"), cursor: "ns-resize" });
 }
 
-export function preview(told: Told | null | undefined, veiled = false, error?: string | null, { floor, base = 0 }: { floor?: number | null; base?: number } = {}) {
+export function preview(node: Orbit, told: Told | null | undefined, veiled = false, { floor, base = 0 }: { floor?: number | null; base?: number } = {}) {
   const board = gp.div().relative().size(width, height).overflowHidden()
     .child(canvas(width, height, p => p.rect(0, 0, width, height, "glass")));
-  if (error || !told) return board.child(canvas(width, height, p => p.show(null, 5, 5, width - 10, height - 10)).absolute().inset(0));
+  if (!told || nodeError()) return board.child(canvas(width, height, p => p.show(null, 5, 5, width - 10, height - 10)).absolute().inset(0));
   const { picture, dots, view, center, half } = told, eye = orbit(view), frame = floor === undefined ? told : calm(told), at = placing(frame, eye);
   const level = floor ?? base, near = floor == null || abs(level - center[1]) <= half[1] * (1 + 1e-9);
   const ground = near && grid({ ...told, scale: frame.scale }, eye, at, level);
@@ -61,7 +61,7 @@ export function preview(told: Told | null | undefined, veiled = false, error?: s
   return board.child(canvas(width, height, p => {
     measures(p, width, height, frame.scale);
     axisGlow.forEach((stroke, i) => p.path([[width - 26, height - 24], [width - 26 + 15 * eye.right[i], height - 24 - 15 * eye.up[i]]], { stroke, width: 2 }));
-    p.rect(0, 0, width, height, { cursor: "grab", onDrag: spin(view) });
+    p.rect(0, 0, width, height, { cursor: "grab", onDrag: spin(node) });
     if (corner) lift(p, corner, level, 1 / (frame.scale * eye.up[1]));
   }).absolute().inset(0));
 }

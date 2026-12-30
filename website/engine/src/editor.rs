@@ -395,6 +395,7 @@ pub fn lead(lead: &Lead) -> Value {
     let path = WirePath::to_head(from, cable::Head::seated(to), lane, 1., 1.);
     let look = Look {
         live: lead.live,
+        dim: 0.,
         misfit: lead.misfit,
         selected: lead.selected,
         hovered: lead.hovered,

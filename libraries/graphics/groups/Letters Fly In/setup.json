@@ -27,26 +27,26 @@
           "kind": "text-layout",
           "at": [0, 0],
           "inputs": { "text": "in.Text", "size": "in.Size" },
-          "settings": { "text": "Hello there", "size": 160 }
+          "values": { "text": "Hello there", "size": 160 }
         },
-        "area": { "kind": "shape", "at": [0, 1000], "settings": { "width": 1700, "height": 950 } },
+        "area": { "kind": "shape", "at": [0, 1000], "values": { "width": 1700, "height": 950 } },
         "scatter": {
           "kind": "@gemma/scene#distribute",
           "at": [800, 1000],
           "inputs": { "guide": "area.path", "items": "letters.textPieces" },
-          "settings": { "layout": "Scatter", "seed": 2 }
+          "values": { "layout": "Scatter", "seed": 2 }
         },
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "at": [800, 480],
           "inputs": { "list": "letters.textPieces", "time": "in.Time" },
-          "settings": { "delay": 0.06, "each": 0.9 }
+          "values": { "delay": 0.06, "each": 0.9 }
         },
         "ease": {
           "kind": "@gemma/motion#curve",
           "at": [1640, 0],
           "inputs": { "progress": "stagger.progress" },
-          "settings": {
+          "values": {
             "keys": [
               { "at": 0, "value": 0, "shape": "Bezier" },
               { "at": 1, "value": 1, "shape": "Bezier" }
@@ -66,13 +66,13 @@
           "kind": "@gemma/math#linear-interpolate",
           "at": [2260, 0],
           "inputs": { "progress": "ease.value" },
-          "settings": { "toLow": 1, "toHigh": 0 }
+          "values": { "toLow": 1, "toHigh": 0 }
         },
         "pose": {
           "kind": "@gemma/scene#pose",
           "at": [2900, 340],
           "inputs": { "items": "flight.result", "strength": "away.result" },
-          "settings": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
+          "values": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
         },
         "instance": {
           "kind": "@gemma/scene#instance",

@@ -13,43 +13,43 @@
         "hit": {
           "kind": "@gemma/motion#envelope",
           "at": [0, 480],
-          "settings": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
+          "values": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
           "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
         },
         "drop": {
           "kind": "@gemma/math#math",
           "at": [480, 0],
-          "settings": { "op": "Power", "b": 24 },
+          "values": { "op": "Power", "b": 24 },
           "inputs": { "a": "hit.value" }
         },
         "pitch": {
           "kind": "@gemma/math#linear-interpolate",
           "at": [960, 0],
-          "settings": { "toLow": 50, "toHigh": 380 },
+          "values": { "toLow": 50, "toHigh": 380 },
           "inputs": { "progress": "drop.result", "toLow": "in.Frequency" }
         },
         "skin": {
           "kind": "tone",
           "at": [1440, 0],
-          "settings": { "wave": "Triangle" },
+          "values": { "wave": "Triangle" },
           "inputs": { "frequency": "pitch.result" }
         },
         "fade": {
           "kind": "@gemma/math#math",
           "at": [480, 480],
-          "settings": { "op": "Power", "b": 2.5 },
+          "values": { "op": "Power", "b": 2.5 },
           "inputs": { "a": "hit.value" }
         },
         "thump": {
           "kind": "@gemma/math#math",
           "at": [1920, 0],
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "skin.sound", "b": "fade.result" }
         },
         "level": {
           "kind": "sound-mix",
           "at": [2400, 0],
-          "settings": { "faders": { "sound0": 1.5 } },
+          "values": { "faders": { "sound0": 1.5 } },
           "inputs": { "sound0": "thump.result" }
         }
       }

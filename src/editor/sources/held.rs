@@ -177,6 +177,46 @@ fn library(base: &Path, folder: &Path, code: &mut Code, used: &mut BTreeSet<Path
     }
 }
 
+pub(super) fn same_package(original: &Path, local: &Path, used: &mut BTreeSet<PathBuf>) -> bool {
+    fn files(dir: &Path, used: &mut BTreeSet<PathBuf>) -> io::Result<BTreeSet<PathBuf>> {
+        used.insert(dir.to_owned());
+        let mut files = BTreeSet::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if LINKED.iter().any(|name| entry.file_name() == *name) {
+                continue;
+            }
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if kind.is_dir()
+                || super::module_file(&path)
+                || path.extension().is_some_and(|ext| ext == "json")
+                || path.to_string_lossy().ends_with(".d.ts")
+            {
+                files.insert(entry.file_name().into());
+            }
+        }
+        Ok(files)
+    }
+    let (Ok(source), Ok(copy)) = (files(original, used), files(local, used)) else {
+        return false;
+    };
+    source == copy
+        && source.into_iter().all(|file| {
+            let from = original.join(&file);
+            let to = local.join(&file);
+            if from.is_dir() {
+                return same_package(&from, &to, used);
+            }
+            used.insert(to.clone());
+            used.insert(from.clone());
+            fs::read(from).is_ok_and(|bytes| fs::read(to).is_ok_and(|found| bytes == found))
+        })
+}
+
 fn newer(base: &Path, used: &mut BTreeSet<PathBuf>) -> bool {
     fn rust(dir: &Path, files: &mut Vec<PathBuf>) {
         for entry in entries(dir) {

@@ -121,6 +121,12 @@ impl Field {
         rules.is_some_and(|rules| rules["words"] != true)
     }
 
+    pub(super) fn dial_rules(&self) -> Option<&Value> {
+        self.rules
+            .as_ref()
+            .filter(|rules| rules["address"].is_null() && rules["json"] != true)
+    }
+
     pub fn placed(node: &str, edit: &surface::Edit, source: &Source) -> Self {
         let target = Target::new(node, &edit.binding);
         let near = Near {
@@ -459,12 +465,10 @@ impl Entry {
     }
 
     pub(super) fn dial(&self) -> Option<Dial> {
-        let Input::Field(Field {
-            rules: Some(rules), ..
-        }) = &self.target
-        else {
+        let Input::Field(field) = &self.target else {
             return None;
         };
+        let rules = field.dial_rules()?;
         Some(Dial {
             whole: rules["words"] == true && rules["step"].as_f64() == Some(1.),
             pointed: self.turns.pointed,
@@ -694,7 +698,7 @@ impl Entry {
 
     fn answered(&self, worker: &Worker) -> bool {
         match &self.target {
-            Input::Field(field) => worker.shows_edits(&field.target.node),
+            Input::Field(field) => worker.confirmed(&field.target.node),
             _ => worker.shows_every_edit(),
         }
     }
@@ -728,7 +732,7 @@ pub struct Controls {
     pub entry: Option<Entry>,
     handed: Vec<Entry>,
     pub(super) typed: Option<std::time::Instant>,
-    pub(super) closed: Vec<Socket>,
+    pub(super) plugs: Vec<Socket>,
     pub(super) choosing: Option<gpui::Task<()>>,
     pub(super) pathing: HashMap<Target, gpui::Task<()>>,
     pub(super) wanting: Option<Target>,
@@ -1178,7 +1182,7 @@ impl Editor {
 
     pub(super) fn entry_of(&self, field: Field, text: String) -> Entry {
         Entry {
-            begun: self.worker.offers(&field.target.node),
+            begun: self.worker.confirmed(&field.target.node),
             ..Entry::new(Input::Field(field), text)
         }
     }
@@ -1298,10 +1302,10 @@ impl Editor {
         if let Some(at) = at {
             let (field, text) = fields.swap_remove(at);
             if entry.turns.before.is_none() {
-                let begun = self.worker.offers(&field.target.node);
+                let begun = self.worker.confirmed(&field.target.node);
                 entry.meet(field, text);
                 entry.begun |= begun;
-            } else if self.worker.shows_edits(&field.target.node) {
+            } else if self.worker.confirmed(&field.target.node) {
                 entry.settle(field, &text);
             }
         } else if self.worker.shows_every_edit() {
@@ -1501,6 +1505,13 @@ mod tests {
             entry.paste(copied).unwrap();
             assert_eq!(entry.buffer.text, text);
         }
+        let address = Field::new(
+            Target::new("out", "device"),
+            String::new(),
+            Some(json!({"words": true, "address": "midi:"})),
+        );
+        assert!(field(Input::Field(address)).dial().is_none());
+        assert!(field(number()).dial().is_some());
         let mut entry = field(name);
         entry.paste(&"a".repeat(LONGEST_NAME)).unwrap();
         assert_eq!(write(&mut entry, "b"), Err(NO_ROOM));

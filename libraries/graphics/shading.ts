@@ -1,7 +1,9 @@
 import { foresee } from "./foresee.ts";
-import { texture, type Numbers, type Picture, type PictureSource, type Table, type Vector2 } from "@gemma/core";
-import { isPicture, passes, shaderOf, take, whole, type Passes, type PixelShader } from "./pass.ts";
-import { feed, framed, language, packed, structOf, type Fed, type Program } from "./program.ts";
+import { texture } from "@gemma/core/internal.ts";
+import type { Numbers, Picture, PictureSource, Table, Vector2 } from "@gemma/core";
+import { isPicture, passes, shaderOf, take, type Passes, type PixelShader } from "./pass.ts";
+import { feed, language, packed, structOf, type Fed, type Program } from "./program.ts";
+import { pixelShader } from "./syntax.ts";
 import { pixels } from "./size.ts";
 
 type Given = Fed | PictureSource | null | undefined;
@@ -12,20 +14,7 @@ export interface Answer { readonly image: Picture; readonly [output: string]: Pi
 type Answered<T> = [Extract<T[keyof T], null | undefined>] extends [never] ? Answer : [Sized<T>] extends [never] ? Answer | null : [Open<T>] extends [never] ? Answer : Answer | null;
 type Shape = Pick<Passes, "corners"> & Pick<PixelShader, "net" | "format">;
 
-const tools = `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }
-${framed}
-@group(0) @binding(1) var smoothly: sampler;`;
-export const { program, diagnose, running, sourceType } = language({
-  results: {
-    texture: { holds: "vec4f", format: "rgba16f", room: 8, value: whole },
-    f32: { holds: "f32", format: "r32f", room: 4, value: name => `vec4f(${name}, 0, 0, 1)` },
-    vec2f: { holds: "vec2f", format: "rg32f", room: 8, value: name => `vec4f(${name}, 0, 1)` },
-  },
-  tools, begin: "size = gemmaSettings.size;", taken: ["resize", "at", "draw"], hint: "Expected fn draw(at: vec2f) -> vec4f",
-  place: i => `@group(0) @binding(${i + 2})`,
-  words: [["at", "This pixel, from the top left"], ["size", "Width and height in pixels"], ["look(image, at)", "The color of a texture there"],
-    ["toPixel(position)", "From the middle to a pixel"], ["fromMiddle(at)", "The other way around"]],
-});
+export const { program, diagnose, running, rows, sourceOptions } = language(pixelShader);
 
 export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}, watch?: boolean) => shaderOf({ ...shape, code, struct: structOf("GemmaSettings", ["size: vec2f", ...fields]), also }, watch);
 

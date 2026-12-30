@@ -36,6 +36,7 @@ pub struct Entry<'a> {
 pub struct ProjectNode<'a> {
     pub id: &'a str,
     pub kind: &'a mut String,
+    pub args: &'a mut Settings,
     pub config: &'a mut Settings,
     pub resources: Option<&'a mut Resources>,
 }
@@ -72,7 +73,8 @@ impl Items {
                 }
             } else if let Item {
                 kind: Some(kind),
-                settings,
+                args,
+                values,
                 resources,
                 ..
             } = item
@@ -80,11 +82,14 @@ impl Items {
                 visit(ProjectNode {
                     id,
                     kind,
-                    config: settings.get_or_insert_default(),
+                    args: args.get_or_insert_default(),
+                    config: values.get_or_insert_default(),
                     resources: resources.as_mut(),
                 })?;
-                if settings.as_ref().is_some_and(|s| s.is_empty()) {
-                    *settings = None;
+                for map in [args, values] {
+                    if map.as_ref().is_some_and(|s| s.is_empty()) {
+                        *map = None;
+                    }
                 }
             }
         }
@@ -185,6 +190,7 @@ impl Graph {
             visit(ProjectNode {
                 id: &member.id,
                 kind: &mut member.kind,
+                args: &mut n.args,
                 config: &mut n.config,
                 resources: None,
             })?;

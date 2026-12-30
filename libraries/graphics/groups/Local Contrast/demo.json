@@ -3,8 +3,8 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "contrast.Image", "before": "haze.image" },
-      "settings": {
+      "inputs": { "after": "contrast.Image", "image": "haze.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -12,16 +12,15 @@
     },
     "town": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Town;\ninput night: bool = false;\n\nfn chance(v: vec2f) -> f32 { return fract(sin(dot(v, vec2f(12.99, 78.23))) * 43758.55); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = select(pale, ink, night);\n  c = over(c, select(cream, cream, night), ball(p, vec2f(850, 110), 62));\n  for (var row = 0; row < 5; row++) {\n    let base = 250 + 112 * f32(row);\n    let wide = 128.0;\n    let x = p.x + 64 * f32(row % 2) + 13 * f32(row);\n    let i = floor(x / wide);\n    let id = vec2f(i, f32(row));\n    let q = vec2f(x - (i + 0.5) * wide, p.y);\n    let top = base - 78 - 50 * chance(id);\n    let tones = array<vec3f, 5>(coral, cream, yellow, blue, peach);\n    let roofs = array<vec3f, 5>(navy, coral, deep, navy, blue);\n    let kind = i32(floor(chance(id + 7) * 4.99));\n    let wall = select(tones[kind], mix(navy, tones[kind], 0.16), night);\n    let roof = select(roofs[kind], ink, night);\n    c = over(c, wall, max(abs(q.x) - 60, top - q.y));\n    c = over(c, roof, wedge(q, vec2f(0, top - 52), vec2f(72, top + 4), vec2f(-72, top + 4)));\n    for (var k = 0; k < 4; k++) {\n      let spot = vec2f(select(-26.0, 26, k % 2 == 1), top + 34 + 46 * f32(k / 2));\n      let on = chance(id * 3 + f32(k)) > 0.35;\n      let glass = select(select(navy, deep, kind == 0), select(navy, select(yellow, white, chance(id + f32(k)) > 0.7), on), night);\n      c = over(c, glass, box(q, spot - vec2f(12, 15), spot + vec2f(12, 15), 2));\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "haze": {
       "kind": "shader",
       "inputs": { "image": "town.image" },
-      "settings": {
+      "values": {
         "source": "name Haze;\ninput image: texture;\nfn draw(at: vec2f) -> vec4f {\n  return mix(look(image, at), vec4f(0.35, 0.45, 0.58, 1), 0.38);\n}"
       }
     },
@@ -31,12 +30,12 @@
       "outputs": { "Image": "detail.image" },
       "ends": [[-480, 220], [1120, 220]],
       "nodes": {
-        "wide": { "kind": "blur", "at": [0, 0], "inputs": { "image": "in.Image", "radius": "in.Radius" }, "settings": { "radius": 90 } },
+        "wide": { "kind": "blur", "at": [0, 0], "inputs": { "image": "in.Image", "radius": "in.Radius" }, "values": { "radius": 90 } },
         "detail": {
           "at": [560, 0],
           "kind": "shader",
           "inputs": { "image": "in.Image", "soft": "wide.image", "amount": "in.Amount" },
-          "settings": {
+          "values": {
             "source": "name Local Contrast;\ninput image: texture, \"The picture to adjust.\";\ninput soft: texture, \"The light in the surrounding area.\";\ninput amount: f32 = 0.3, -1 to 1 %, \"How much to increase or soften contrast in the midtones.\";\n\nfn light(c: vec4f) -> f32 {\n  return max(brightnessOf(c), 0) / max(c.a, 1e-5) + 0.004;\n}\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let ratio = clamp(light(c) / light(look(soft, at)), 0.2, 5);\n  let peak = saturate(max(c.r, max(c.g, c.b)) / max(c.a, 1e-5));\n  let level = toScreen(vec4f(vec3f(peak), 1)).r;\n  let middle = 4 * level * (1 - level);\n  return vec4f(c.rgb * pow(ratio, amount * middle), c.a);\n}",
             "amount": 0.92
           }

@@ -1,21 +1,20 @@
-import { input, output, type Mesh, setting, typeOf } from "@gemma/core";
+import { all, type Kind, type Mesh, type Several, type Text, type Vector3 } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { node, light, memo, plural } from "@gemma/core/internal.ts";
+import { internal, light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { about, computeColumns } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { needTriangles } from "./recipe.ts";
-import { arrived, controls, feed, language, packed, structOf, type Program } from "@gemma/graphics/program.ts";
+import { controls, feed, withParameters, language, packed, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf, sharings } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
-import { geometry } from "./shapes.ts";
 
 const initial = `input amount: f32 = 10, -100 to 100, "How far each point is pushed outward.";
 fn place(v: Vertex) -> vec3f {
   let push = amount * v.normal;
   return v.position + push;
 }`;
-const { program, diagnose, running, sourceType } = language({
+const { program, diagnose, running, rows: parametersOf, sourceOptions } = language({
   taken: ["mesh", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
@@ -80,30 +79,48 @@ function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullab
   });
 }
 
-export default node({
-  compileWGSL: text => diagnose(text, moving),
-  name: ({ source }) => program(source).title ?? "Deform",
-  description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
-  tags: ["place", "vertex", "vertices", "shader", "mesh", "displacement", "bend", "wgsl", "displace", "bumps", "dents", "ripples", "surface"],
-  accent: "#8fd0ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
-    <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
-  </svg>`,
-  settings: { source: setting(sourceType, initial) },
-  inputs: ({ source }) => ({
-    mesh: input(geometry, null, "The mesh to reshape."),
-    ...program(source).ports,
-  }),
-  outputs: () => ({ result: output(typeOf("mesh"), "The reshaped mesh.") }),
-  execute(given) {
-    const { source } = given, made = running(source, moving), values = arrived(made, given);
+type Geometry = Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }>;
+type Row<T> = {
+  /** The mesh to reshape. */
+  mesh: T | null;
+  /** Values in the order of the input lines in the code. */
+  parameters: Several<unknown>;
+};
+type Result<T> = {
+  /** The reshaped mesh. */
+  result: T | null;
+};
+
+export default class Deform<T extends Geometry> {
+  static meta = {
+    name: "Deform",
+    description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
+    tags: ["place", "vertex", "vertices", "shader", "mesh", "displacement", "bend", "wgsl", "displace", "bumps", "dents", "ripples", "surface"],
+    accent: "#8fd0ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
+    </svg>`,
+  };
+  static [internal] = {
+    compileWGSL: (text: string) => diagnose(text, moving),
+    rows: parametersOf,
+  };
+  source: Text<"wgsl"> = initial;
+
+  execute(rows: readonly Row<T>[]): Result<T>[] {
+    const made = running(this.source, moving);
     foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
-    const { mesh } = given, fed = feed(made, values);
-    if (!mesh || !fed) return { result: null };
-    needTriangles(mesh);
-    return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
-  },
-  display({ mesh, source }, { result }) {
+    return rows.map(({ mesh, parameters }, index) => {
+      const fed = withParameters(made, parameters, index, values => feed(made, values));
+      if (!mesh || !fed) return { result: null };
+      needTriangles(mesh);
+      return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
+    });
+  }
+
+  display({ mesh }: Row<T>) {
+    const { outputs, index } = all<Deform<T>>(), result = outputs[index]?.result;
+    const { inputs, key } = program(this.source);
     const count = mesh && plural(about(mesh).vertices / 3, "triangle");
     const model = canvas(284, 146, p => {
       p.rect(0, 0, 284, 146, "glass");
@@ -111,6 +128,6 @@ export default node({
       p.show(result, 5, 5, 274, 114);
       p.show(count, 5, 119, 274, 22, { color: "cable", size: 13 });
     });
-    return plate(model.ports({ input: "mesh", output: "result" }), field("source"), ...controls(program(source).inputs));
-  },
-});
+    return plate(model.ports({ input: "mesh", output: "result" }), field("source", sourceOptions), ...controls(inputs, undefined, key));
+  }
+}

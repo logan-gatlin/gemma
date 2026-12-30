@@ -5,77 +5,76 @@
     "stacks": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "one": "one.result", "sum": "math-7.result", "two": "two.result" },
-      "settings": {
+      "values": {
         "source": "name Stacks;\ninput one: array<f32>;\ninput two: array<f32>;\ninput sum: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let ground = 600.0;\n  var c = over(sky(p), deep, ground - p.y);\n  let wide = 1020 / f32(oneCount);\n  let i = min(i32(p.x / wide), oneCount - 1);\n  let x = p.x - (f32(i) + 0.5) * wide;\n  let first = ground - one[i];\n  let second = first - two[i];\n  c = over(c, pale, box(vec2f(x, p.y), vec2f(-0.34 * wide, second), vec2f(0.34 * wide, first), 0));\n  c = over(c, blue, box(vec2f(x, p.y), vec2f(-0.34 * wide, first), vec2f(0.34 * wide, ground), 0));\n  c = over(c, coral, length(vec2f(x, p.y - ground + sum[i] + 0.34 * wide)) - 0.34 * wide);\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn sky(p: vec2f) -> vec3f { return over(cream, peach, 200 - p.y); }\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "one": {
       "kind": "math",
       "inputs": { "a": "math.result", "b": "b-3.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math": {
       "kind": "math",
       "inputs": { "a": "trig.result", "b": "b-2.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
-    "trig": { "kind": "trig", "inputs": { "angle": "math-2.result" }, "settings": { "op": "Sin" } },
+    "trig": { "kind": "trig", "inputs": { "angle": "math-2.result" }, "values": { "op": "Sin" } },
     "math-2": {
       "kind": "math",
       "inputs": { "a": "number-series.numbers", "b": "math-3.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "number-series": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": 0, "to": 330, "count": 12 }
+      "values": { "from": 0, "to": 330, "count": 12 }
     },
     "math-3": {
       "kind": "math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 170 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 90 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 170 } },
     "two": {
       "kind": "math",
       "inputs": { "a": "math-4.result", "b": "b-6.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math-4": {
       "kind": "math",
       "inputs": { "a": "trig-2.result", "b": "b-5.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-2": {
       "kind": "trig",
       "inputs": { "angle": "math-5.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-5": {
       "kind": "math",
       "inputs": { "a": "number-series-2.numbers", "b": "math-6.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "number-series-2": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": 0, "to": 660, "count": 12 }
+      "values": { "from": 0, "to": 660, "count": 12 }
     },
     "math-6": {
       "kind": "math",
       "inputs": { "a": "clock.elapsed", "b": "b-4.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
-    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": -120 } },
-    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
-    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 110 } },
+    "b-4": { "kind": "@gemma/basics#number", "values": { "value": -120 } },
+    "b-5": { "kind": "@gemma/basics#number", "values": { "value": 60 } },
+    "b-6": { "kind": "@gemma/basics#number", "values": { "value": 110 } },
     "math-7": {
       "kind": "math",
       "inputs": { "a": "one.result", "b": "two.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     }
   }
 }

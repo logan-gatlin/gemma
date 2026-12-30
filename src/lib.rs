@@ -2,7 +2,11 @@
 extern crate self as gemma;
 
 mod bun;
+pub mod checker;
 pub mod devices;
+#[cfg(test)]
+#[path = "../tests/fixture.rs"]
+mod fixture;
 mod graph;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
@@ -19,11 +23,12 @@ pub use rate::{Exposure, FrameRate};
 mod runtime;
 mod scripts;
 mod shapes;
+pub mod signatures;
 pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView,
-    RemoteCards, Starved, bun_command, helper, program, rehearse, stay,
+    Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView, RemoteCards,
+    Starved, bun_command, helper, program, rehearse, stay,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use bun::{force, script};
@@ -42,8 +47,8 @@ pub use graph::{
 pub use runtime::{
     Aimed, AudioBlock, Borders, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error,
     Feeds, InputRead, InputSource, Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata,
-    Picture, Prepared, Progress, Pull, Rehearsal, Retention, TraceCapture, TracedInput,
-    TracedOutput, TracedRun, ui_metrics,
+    Picture, Prepared, Progress, Pull, Rehearsal, TraceCapture, TracedInput, TracedOutput,
+    TracedRun, swatch, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

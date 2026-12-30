@@ -1,12 +1,11 @@
-import { boolean, color, gp, input, number, rgba, typeOf, type Color, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { light as rules, loose, memo } from "@gemma/core/internal.ts";
-import { canvas, column, field, moved, row, travel, type Pen } from "@gemma/ui";
+import { gp, rgba, type Box, type Degrees, type Names, type Percent, type Span, type Color, type Handler, type Vector2, type Vector3 } from "@gemma/core";
+import { light as rules, loose, plugged } from "@gemma/core/internal.ts";
+import { canvas, column, field, moved, plate, row, travel, type Pen } from "@gemma/ui";
 import { handle, traced } from "@gemma/graphics/board.ts";
 import { intensityOf, lightFrom, lights } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
-interface Aimed { readonly rotation?: number | null; readonly tilt?: number | null; readonly cone?: number | null; readonly shadows: boolean | null; readonly intensity: number | null; readonly color: Color | null }
-interface Beam { readonly rotation?: number; readonly tilt?: number; readonly intensity: number; readonly color: Color; readonly size: number; readonly shadows: boolean; readonly shadowDetail?: number }
+type Aimed = { readonly [K in keyof Source]: Source[K] | null } & { readonly size: number | null; readonly cone?: number | null };
 const dish = 132, wide = 137, middle = dish / 2, knob = 8, ball = 44, ring = middle - 1 - knob - ball, behind = 75;
 const radians = Math.PI / 180;
 
@@ -21,8 +20,8 @@ function seat([x, y, z]: Vector3): Vector2 {
   return flat > 1e-9 ? [middle + x / flat * reach, middle - y / flat * reach] : [middle, middle - reach];
 }
 
-function aim(at: Vector2, rotation: number, elevation: number): Sets {
-  const under = memo(({ from, dx, dy }: Pull) => {
+function aim(at: Vector2, rotation: number, elevation: number): Handler {
+  return ({ from, dx, dy }) => {
     const held = Math.hypot(from.x - at[0], from.y - at[1]) <= knob + 3;
     if (held && !dx && !dy) return { rotation, tilt: elevation };
     const px = (held ? at[0] : from.x) + dx - middle, py = middle - (held ? at[1] : from.y) - dy, reach = Math.hypot(px, py);
@@ -31,8 +30,7 @@ function aim(at: Vector2, rotation: number, elevation: number): Sets {
     const rounded = (angle: number) => moved(0, angle / radians, 1, { stops: 45 });
     const tilt = rounded(Math.asin(Math.max(-1, Math.min(1, py * side))));
     return { tilt, rotation: Math.abs(tilt) === 90 ? rotation : rounded(Math.atan2(px * side, Math.cos(away))) };
-  });
-  return { tilt: p => under(p).tilt, rotation: p => under(p).rotation };
+  };
 }
 
 export function rgb(color: Color, intensity: number) {
@@ -71,39 +69,47 @@ function dial({ rotation, tilt, color, intensity, cone }: Aimed) {
     sphere(p, [middle, middle], ball, seen, t => rgb(color, intensity * (around + (1 - around) * t)));
     p.circle(middle, middle, ball + 0.5, { stroke: "#12191b", width: 1.8 });
     if (round) return;
-    const at = seat(seen), onDrag = aim(at, rotation ?? 0, tilt ?? 0);
+    const at = seat(seen), onDrag = plugged("rotation") && plugged("tilt") ? { rotation, tilt } : aim(at, rotation ?? 0, tilt ?? 0);
     p.circle(middle, middle, middle, { cursor: "crosshair", onDrag });
     const share = 1 - loose("rotation", "tilt");
     if (share) p.path(marks, { stroke: "quiet", width: 1.2, opacity: share });
     traced(p, gp.trail([[middle, middle], at]), share);
-    handle(p, at, { r: knob, hitRadius: knob + 3, dot: "hand", onDrag });
+    handle(p, at, { r: knob, hitRadius: knob + 3, dot: "hand", port: ["rotation", "tilt"], onDrag });
   }).ports({ output: "light" });
 }
 
-const aimed = {
-  rotation: input(number({ unit: "°" }), -20, "The compass direction the light comes from, in degrees."),
-  tilt: input(number({ unit: "°" }), 50, "How high the light stands, in degrees; 90 is straight above."),
-  intensity: input(number({ min: 0, unit: "%" }), 1, "How bright the light is, where 1 is normal."),
-  color: input(color(), rgba(1, 1, 1), "The color of the light."),
-  shadows: input(boolean({ names: ["No shadows", "Shadows"] }), true, "Whether things cast shadows in this light."),
-  shadowDetail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the shadows are drawn; less is coarser and faster."),
-};
-export function lit(shadows: boolean, aims = true) {
-  const { rotation, tilt, shadowDetail, ...always } = aimed;
-  return { ...aims && { rotation, tilt }, ...always, ...(shadows || typeOf("shadows") !== undefined) && { shadowDetail } };
+export class Source {
+  rotation: Degrees = -20;
+  tilt: Degrees = 50;
+  intensity: Percent<0> = 1;
+  color: Color = rgba(1, 1, 1);
+  shadows: boolean & Names<["No shadows", "Shadows"]> = true;
+  shadowDetail: Percent & Span<0, 1> = 1;
 }
-export const beam = ({ rotation = 0, tilt = 0, intensity, color, size, shadows, shadowDetail }: Beam) =>
-  lights.from({ toward: lightFrom(rotation, tilt), color, intensity, size, shadows, detail: shadowDetail });
 
-export function panel(given: Aimed, lamp = false) {
-  const aims = given.cone !== 360 || typeOf("cone") !== undefined;
-  return [
+const aimed = ({ cone }: Aimed) => cone !== 360 || plugged("cone");
+const detailed = ({ shadows }: Aimed) => shadows || plugged("shadows");
+
+export function beam(given: Aimed) {
+  const { intensity, color, size, shadows } = given;
+  const { rotation, tilt } = aimed(given) ? given : { rotation: 0, tilt: 0 };
+  const detail = detailed(given) ? given.shadowDetail : 1;
+  if (rotation === null || tilt === null || !color || intensity === null || size === null || shadows === null || detail === null) return null;
+  return lights.from({ toward: lightFrom(rotation, tilt), color, intensity, size, shadows, detail });
+}
+
+export function panel(given: Aimed, ...extra: Box[]) {
+  const aims = aimed(given), detail = detailed(given);
+  const card = plate(...extra,
     row(column(
       aims && field("rotation", { step: 1 }).width(wide).height(34),
       aims && field("tilt", { step: 1, min: -90, max: 90 }).width(wide).height(34),
       field("intensity").width(wide).height(aims ? 34 : 57),
     ), dial(given)),
-    field("color"), field("size", lamp ? { step: 1 } : {}), field("shadows"),
-    (given.shadows || typeOf("shadows") !== undefined) && field("shadowDetail"),
-  ];
+    field("color"), field("size", given.cone !== undefined ? { step: 1 } : {}), field("shadows"),
+    detail && field("shadowDetail"),
+  );
+  if (!aims) card.hide("rotation").hide("tilt");
+  if (!detail) card.hide("shadowDetail");
+  return card;
 }

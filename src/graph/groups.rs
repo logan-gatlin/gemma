@@ -339,7 +339,7 @@ impl Graph {
         let homes = self.homes(&places)?;
 
         let mut arriving = HashMap::new();
-        for Connection { from, to, .. } in &self.connections {
+        for wire @ Connection { from, to, .. } in &self.connections {
             let find = |id: &String| {
                 let unknown = || GraphError::UnknownNode(id.clone());
                 places.get(id).ok_or_else(unknown)
@@ -353,7 +353,7 @@ impl Graph {
             if !known {
                 return Err(GraphError::UnknownInput(to.clone()));
             }
-            if arriving.insert(to, from).is_some() {
+            if arriving.insert(to, wire).is_some() {
                 return Err(GraphError::DuplicateInput(to.clone()));
             }
             let known = match find(&from.node)? {
@@ -383,7 +383,8 @@ impl Graph {
                         port: name.clone(),
                     };
                     let end = port(&end);
-                    let from = arriving.get(&end).map(|&from| from.clone());
+                    let wire = arriving.get(&end);
+                    let from = wire.map(|wire| wire.from.clone());
                     let late = late.contains(&end);
                     feeds.insert(port(&start), Feed { from, late });
                 }
@@ -423,7 +424,7 @@ impl Graph {
                         node: group.outlet(),
                         port: port.clone(),
                     };
-                    arriving.get(&to).copied()
+                    arriving.get(&to).map(|wire| &wire.from)
                 });
                 for end in directed {
                     if group.members.contains(&end.node)
@@ -567,12 +568,9 @@ impl Graph {
             None => (Shape::Any, Role::Optional),
         };
         let give = |spec: &mut Interface, port: Endpoint| {
-            let source = routes.source(&port);
-            let source = source.and_then(|from| Some((nodes.get(&from.node)?, &from.port)));
-            let shape = source.and_then(|(from, output)| from.outputs.get(output));
-            if let Some(could) = source.and_then(|(from, output)| from.could.get(output)) {
-                spec.could.insert(port.port.clone(), could.clone());
-            }
+            let shape = routes
+                .source(&port)
+                .and_then(|from| nodes.get(&from.node)?.outputs.get(&from.port));
             spec.outputs
                 .insert(port.port, shape.cloned().unwrap_or(Shape::NULL));
         };

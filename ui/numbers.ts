@@ -201,7 +201,7 @@ function steady(key: string, value: number | null, { format = "default", size = 
   const tail = formatNumber(format, value, options).unit;
   const fits = (type: number) => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
   const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
-  const frame = current().motion, tracks = frame && (frame.tracks ??= new Map());
+  const frame = current().motion, tracks = frame && !frame.still ? frame.tracks ??= new Map() : undefined;
   const track = tracks?.get(key) as Steady | undefined, old = frame && track && frame.now < track.until ? track : null;
   const print = (value: number | null, fixed?: number) => {
     const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed, held: old?.unit });
@@ -210,7 +210,7 @@ function steady(key: string, value: number | null, { format = "default", size = 
   const natural = print(value);
   for (const peer of peers) natural.size = Math.min(natural.size, print(peer).size);
   if (!frame || !tracks || !isNumber(value)) return natural;
-  const need = placesOf(natural.text), same = old?.unit === natural.unit ? old : null, places = Math.max(need, same?.places ?? 0);
+  const need = placesOf(natural.text), same = old?.unit === natural.unit && !natural.text.includes("e") ? old : null, places = Math.max(need, same?.places ?? 0);
   const shown = places > need ? print(value, places) : { ...natural }, until = track?.value === value ? track.until : frame.now + lull;
   shown.size = Math.min(shown.size, natural.size, same?.size ?? size);
   if (places > need || shown.size < natural.size || natural.unit !== tail) frame.until = Math.min(frame.until ?? Infinity, until);

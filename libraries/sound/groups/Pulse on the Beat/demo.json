@@ -4,8 +4,8 @@
   "nodes": {
     "stage": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "picture": "pulse.Image", "pulse": "pulse.Pulse" },
-      "settings": {
+      "inputs": { "image": "pulse.Image", "pulse": "pulse.Pulse" },
+      "values": {
         "source": "name Stage;\ninput picture: texture;\ninput pulse: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let far = length(p - vec2f(510, 340));\n  c = over(c, deep, far - 330 - 120 * pulse);\n  c = over(c, navy, far - 330 - 80 * pulse);\n  let over = look(picture, at);\n  return toLight(vec4f(c, 1)) * (1 - over.a) + over;\n}\n\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -17,10 +17,10 @@
       "outputs": { "Image": "pulse-move.image", "Pulse": "pulse-fade.result" },
       "nodes": {
         "pulse-hear": { "kind": "find-tempo", "inputs": { "sound": "in.Sound" } },
-        "pulse-fade": { "kind": "@gemma/motion#smooth", "settings": { "rise": 0.04, "fall": 0.35 }, "inputs": { "value": "pulse-hear.beat" } },
+        "pulse-fade": { "kind": "@gemma/motion#smooth", "values": { "rise": 0.04, "fall": 0.35 }, "inputs": { "value": "pulse-hear.beat" } },
         "pulse-grow": {
           "kind": "@gemma/math#linear-interpolate",
-          "settings": { "toLow": 1, "toHigh": 1.4 },
+          "values": { "toLow": 1, "toHigh": 1.4 },
           "inputs": { "progress": "pulse-fade.result" }
         },
         "pulse-scale": { "kind": "@gemma/scene#transform", "inputs": { "scale": "pulse-grow.result" } },
@@ -29,12 +29,11 @@
     },
     "heart": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Heart;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (settle(at) - vec2f(510, 500)) / vec2f(330, -330);\n  let q = vec2f(abs(p.x), p.y);\n  let low = min(dot(q - vec2f(0, 1), q - vec2f(0, 1)), dot(q - 0.5 * max(q.x + q.y, 0), q - 0.5 * max(q.x + q.y, 0)));\n  let far = select(sqrt(low) * sign(q.x - q.y), length(q - vec2f(0.25, 0.75)) - 0.35355, q.x + q.y > 1);\n  return toLight(vec4f(coral, 1)) * edge(330 * far - 26);\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } }
+    "sound": { "kind": "sound", "values": { "file": "libraries/sound/demos/beat.flac" } }
   }
 }

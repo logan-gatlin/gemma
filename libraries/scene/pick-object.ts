@@ -1,20 +1,23 @@
-import { boolean, gp, input, node, number, output, vector, typeOf, type Table, type Vector2, type Vector3, optional, delta } from "@gemma/core";
+import { all, delta, gp, type Several, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
-import { clamp } from "@gemma/core/internal.ts";
+import { clamp, equalValues, nodeError, plugged, previewAmong } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { countsOf, mount, thingRows } from "./panels.ts";
+import { mount, thingRows } from "./panels.ts";
 import { paint } from "./painting.ts";
 import { hitOf, mark, pick, type Hit, type Pick as Asked } from "./picking.ts";
 import { sized } from "./portrait.ts";
-import { calledIn, lightFrom, lights, standard, thingsOf, thingsShape, type Wired } from "./shapes.ts";
-import { cameraShape, stand, viewOf, type Camera, type View } from "./view.ts";
+import { calledIn, lightFrom, lights, standard, thingsOf, type Things, type Wired } from "./shapes.ts";
+import { stand, viewOf, type Camera, type View } from "./view.ts";
 import { picking } from "./wgsl.ts";
 
 const pane = 284, glass = 176;
 const lamps = [lights.from({ toward: lightFrom(-20, 50), intensity: 0.8 }), lights.from({ intensity: 0.2 })];
 const lit: Vector3 = [0.02, 0.6, 0.35], missed: { readonly [K in keyof Hit]: K extends "over" ? boolean : Hit[K] | null } = { objectNumber: null, item: null, copy: null, position: null, over: false };
 
-interface Seen { readonly spot: Vector2; readonly asked?: Asked | null; readonly hit?: Hit | null }
+interface Seen {
+  readonly camera: Camera; readonly things: Wired; readonly spot: Vector2; readonly size?: Vector2;
+  readonly asked?: Asked | null; readonly hit: Hit | null;
+}
 type Framed = Pick<View, "frame">;
 const roomOf = ({ frame }: Framed, size?: Vector2 | null) => size ?? frame;
 function spotOf(camera: Framed, position: Vector2, size?: Vector2 | null): Vector2 {
@@ -29,53 +32,81 @@ function shown(camera: View, object: Wired, hit: Hit | null) {
   return hit ? mark(image, camera, object, hit, lit) : image;
 }
 
-export default node({
-  name: "Pick Object",
-  description: "Find which object, and which of its copies, lies under a point of the picture a camera sees",
-  tags: ["raycast", "ray cast", "ray", "hover", "render pick", "picking", "mouse", "pointer", "cursor", "interactive", "click", "touch", "select",
-    "hit test", "under the mouse", "3d", "scene", "camera"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M9.5 14.6 7.2 15.9 1.8 12.8V6.6l5.4-3.1 5.4 3.1M1.8 6.6l5.4 3.1M7.2 9.7v6.2"/><path d="M9.6 7.4 16.4 10.8 13.3 11.8 12.2 14.9Z" fill="currentColor"/>
-  </svg>`,
-  inputs: {
-    camera: input(optional(cameraShape), null, "The camera to look through."),
-    object: (i, count) => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to choose among.", { label: count > 1 ? "Object " + i : "Object" }),
-    position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
-    size: input(optional(vector(2)), null, "The size of the window that the position belongs to, such as the one that Pointer gives.", { label: "Window size" }),
-  },
-  outputs: {
-    objectNumber: output(number(), "Which object input holds what lies under the point, counted from 0.", { label: "Object #" }),
-    item: output(number(), "Which item in the list of that input lies under the point, counted from 0.", { label: "Item #" }),
-    copy: output(number(), "Which copy of that item lies under the point, counted from 0.", { label: "Copy #" }),
-    position: output(vector(3), "The place in space that was hit."),
-    over: output(boolean(), "Whether the previous request hit an object, while the crosshairs show the current point."),
-  },
-  execute({ camera: given = stand, object, position, size }, last) {
+type Row = {
+  /** The camera to look through. */
+  camera?: Camera | null;
+  /** A mesh, dots, lines or a list of objects to choose among. @label Object */
+  object: Several<Things | null | undefined>;
+  /** The point in the picture to look under, such as the mouse. */
+  position: Vector2 | null;
+  /** The size of the window that the position belongs to, such as the one that Pointer gives. @label Window size */
+  size?: Vector2 | null;
+};
+
+type Result = {
+  /** Which object input holds what lies under the point, counted from 0. @label Object # */
+  objectNumber: number | null;
+  /** Which item in the list of that input lies under the point, counted from 0. @label Item # */
+  item: number | null;
+  /** Which copy of that item lies under the point, counted from 0. @label Copy # */
+  copy: number | null;
+  /** The place in space that was hit. */
+  position: Vector3 | null;
+  /** Whether the previous request hit an object, while the crosshairs show the current point. */
+  over: boolean | null;
+};
+
+export default class PickObject {
+  static meta = {
+    name: "Pick Object",
+    description: "Find which object, and which of its copies, lies under a point of the picture a camera sees",
+    tags: ["raycast", "ray cast", "ray", "hover", "render pick", "picking", "mouse", "pointer", "cursor", "interactive", "click", "touch", "select",
+      "hit test", "under the mouse", "3d", "scene", "camera"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.5 14.6 7.2 15.9 1.8 12.8V6.6l5.4-3.1 5.4 3.1M1.8 6.6l5.4 3.1M7.2 9.7v6.2"/><path d="M9.6 7.4 16.4 10.8 13.3 11.8 12.2 14.9Z" fill="currentColor"/>
+    </svg>`,
+  };
+  position: Vector2 = [0, 0];
+
+  private requests: (Seen | null)[] = [];
+
+  execute(given: readonly Row[]): Result[] {
     foresee(() => [picking]);
-    const things = Object.values(object), before: Seen | null = last.seen ?? null, rows = countsOf(things);
-    const picture = ({ camera = stand, object }: { readonly camera?: Camera | null; readonly object: Table<Wired[number]> }, last: Partial<Hit>) => {
-      const things = Object.values(object);
-      return camera && things.some(thing => !!thing) ? shown(viewOf(camera), things, last.over ? last as Hit : null) : null;
-    };
-    if (!given || !position || !things.some(thing => !!thing) || size === null) return { objectNumber: null, item: null, copy: null, position: null, over: null, seen: null, rows, picture };
-    const camera = viewOf(given), spot = spotOf(camera, position, size);
-    const anew = !before || given !== (last.camera ?? stand) || object !== last.object || size !== last.size || before.spot.some((n, i) => n !== spot[i]);
-    if (!anew && !("asked" in before)) return;
-    const hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
-    if (anew) delta();
-    return { ...hit ?? missed, seen: anew ? { spot, asked: isWithin(camera, spot) ? pick(camera, things, spot, calledIn(things, 0)) : null } : { spot, hit }, rows, picture };
-  },
-  display({ camera: given = stand, object, size, position }, { picture, over, rows, error, seen }) {
-    const camera = given && viewOf(given), wired = !!typeOf("position");
+    this.requests.length = given.length;
+    return given.map(({ camera = stand, object: things, position, size }, i) => {
+      if (!camera || !position || !things.some(Boolean) || size === null) {
+        this.requests[i] = null;
+        return { ...missed, over: null };
+      }
+      const before = this.requests[i], view = viewOf(camera), spot = spotOf(view, position, size);
+      const anew = !before || !equalValues(camera, before.camera) || !equalValues(size, before.size)
+        || things.length !== before.things.length || things.some((item, k) => item !== before.things[k]) || spot.some((n, k) => n !== before.spot[k]);
+      const hit = before?.asked ? hitOf(before.asked) : before?.asked === null ? null : before?.hit ?? null;
+      if (anew) {
+        delta();
+        const asked = isWithin(view, spot) ? pick(view, things, spot, calledIn(things, 0)) : null;
+        this.requests[i] = { camera, size, things, spot, asked, hit };
+      } else if ("asked" in before) {
+        this.requests[i] = { camera, size, things, spot, hit };
+      }
+      return this.requests[i]?.hit ?? missed;
+    });
+  }
+
+  display({ camera: given = stand, object: things, size, position }: Row) {
+    const camera = given && viewOf(given), wired = plugged("position");
+    const seen = this.requests[all<PickObject>().index], over = !!seen?.hit;
+    const picture = camera && !nodeError() && things.some(Boolean) ? shown(camera, things, seen?.hit ?? null) : null;
     const screen = canvas(pane, glass, p => {
       p.rect(0, 0, pane, glass, "glass");
-      if (!camera || !picture || error) return void p.show(null, 0, 0, pane, glass);
+      if (!camera || !picture) return void p.show(null, 0, 0, pane, glass);
       const { left, top, w, h, at } = mounted(camera), [wide, high] = roomOf(camera, size);
-      p.show(picture, left, top, w, h);
+      p.show(seen?.asked ? previewAmong(picture, 3) : picture, left, top, w, h);
       const place = (way: number, long: number, room: number) => moved(0, clamp(way, -long / 2, long / 2), room / long, { stops: [0] });
-      p.rect(0, 0, pane, glass, { cursor: "crosshair", onDrag: { position: ({ from, dx, dy }) =>
-        [place(from.x + dx - left - w / 2, w, wide), place(top + h / 2 - from.y - dy, h, high)] } });
+      p.rect(0, 0, pane, glass, { cursor: "crosshair", onDrag: ({ from, dx, dy }) => ({
+        position: [place(from.x + dx - left - w / 2, w, wide), place(top + h / 2 - from.y - dy, h, high)],
+      }) });
       if (!position) return;
       const [x, y] = at(spotOf(camera, position, size)), gap = 7;
       if (!(x >= left && x <= left + w && y >= top && y <= top + h)) return;
@@ -92,9 +123,9 @@ export default node({
     return plate(
       screen.ports({ input: "camera", at: 0.2 }).ports({ input: "size" }).ports({ input: "object", at: 0.8 }),
       field("position"),
-      ...thingRows(object, rows),
+      ...thingRows(things, true),
       field(">position").ports({ output: "position" }),
       field(">objectNumber"), field(">item"), field(">copy"), field(">over"),
     );
-  },
-});
+  }
+}

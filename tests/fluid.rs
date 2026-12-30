@@ -1,13 +1,15 @@
 use crate::common::{graph, graphics, library_node};
+use crate::fixture::Fixture;
 use gemma::{Endpoint, Engine, MediaBuffer};
 use serde_json::{Value, json};
 
 const SIDE: usize = 256;
 const PUSH: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        settings: { x: setting(number(), 128) }, outputs: { push: texture(), walls: texture() },
-        execute({ x }, { walls }) {
+    export default class {
+        x = 128;
+        static test = 'fields x:number; in x; out push:texture walls:texture';
+        execute([{ x }]) {
             const frame = Math.round(performance.now() * 0.06);
             const { image, push } = pass(`input x: f32;
                 output push: vec2f;
@@ -16,8 +18,8 @@ const PUSH: &str = "
                     push = vec2f(-6, -2) * smoothstep(1.5, 0, far);
                     return vec4f(step(abs(at.x - 128), 8));
                 }`, { x, size: [256, 256] });
-            return { push: frame === 1 ? push : null, walls: walls ?? image };
-        },
+            return [{ push: frame === 1 ? push : null, walls: this.walls ??= image }];
+        }
     };";
 
 async fn flows(fluid: Value, x: usize, frames: &[u32]) -> Option<Vec<Vec<f32>>> {
@@ -26,12 +28,12 @@ async fn flows(fluid: Value, x: usize, frames: &[u32]) -> Option<Vec<Vec<f32>>> 
     }
     let mut engine = Engine::new().unwrap();
     let push = PUSH.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-    engine.register("push", push).await.unwrap();
+    engine.fixture("push", push).unwrap();
     engine
         .register("fluid", library_node("fluid"))
         .await
         .unwrap();
-    let nodes = json!({ "push": { "kind": "push", "settings": { "x": x } }, "fluid": fluid });
+    let nodes = json!({ "push": { "kind": "push", "values": { "x": x } }, "fluid": fluid });
     let mut plan = engine.compile(&graph(nodes)).unwrap();
     let [node, port] = ["fluid", "motionMap"].map(String::from);
     plan.export_only(&Endpoint { node, port }, 60).unwrap();
@@ -56,7 +58,7 @@ fn most<'a>(numbers: impl IntoIterator<Item = &'a f32>) -> f32 {
 #[tokio::test]
 async fn a_push_flows_on_without_piling_up_calms_down_and_is_the_same_every_time() {
     let fluid = json!({
-        "kind": "fluid", "inputs": { "push": "push.push" }, "settings": { "swirl": 1, "fade": 0.1 }
+        "kind": "fluid", "inputs": { "push": "push.push" }, "values": { "swirl": 1, "fade": 0.1 }
     });
     let Some(seen) = flows(fluid.clone(), 128, &[1, 4, 37]).await else {
         return;

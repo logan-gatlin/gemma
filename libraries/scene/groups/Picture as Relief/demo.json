@@ -3,7 +3,7 @@
   "nodes": {
     "plane": {
       "kind": "mesh",
-      "settings": {
+      "values": {
         "shape": "Plane",
         "width": 1000,
         "height": 1000,
@@ -16,7 +16,7 @@
         "mesh": "plane.mesh",
         "depthMap": "depth.image"
       },
-      "settings": {
+      "values": {
         "source": "name Relief;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput height: f32 = 500, 0 to 2000, \"How far the nearest part stands out.\";\n\nfn place(v: Vertex) -> vec3f {\n  let room = vec2f(textureDimensions(depthMap));\n  let near = look(depthMap, v.uv).r;\n  return vec3f(v.position.xy * room / max(room.x, room.y), height * near);\n}",
         "height": 210
       }
@@ -26,10 +26,7 @@
       "inputs": {
         "image": "cut.image"
       },
-      "settings": {
-        "roughness": 1,
-        "alpha": "Cutout"
-      }
+      "values": { "alpha": "Cutout", "roughness": 1 }
     },
     "object": {
       "kind": "object",
@@ -40,7 +37,7 @@
     },
     "camera": {
       "kind": "camera",
-      "settings": {
+      "values": {
         "position": [
           -640,
           -330,
@@ -58,7 +55,7 @@
     },
     "light": {
       "kind": "ambient-light",
-      "settings": {
+      "values": {
         "intensity": 0.55
       }
     },
@@ -76,13 +73,13 @@
         "image": "photo.image",
         "depthMap": "depth.image"
       },
-      "settings": {
+      "values": {
         "source": "name Cut Cliffs;\ninput image: texture;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput steep: f32 = 0.3, 0 to 1 %, \"How large a jump in depth is cut open.\";\n\nfn near(at: vec2f) -> f32 { return look(depthMap, at).r; }\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = size / 256;\n  var low = 1.0;\n  var high = 0.0;\n  for (var y = -1; y < 2; y++) {\n    for (var x = -1; x < 2; x++) {\n      let one = near(clamp(at + vec2f(f32(x), f32(y)) * cell, vec2f(0.5), size - 0.5));\n      low = min(low, one);\n      high = max(high, one);\n    }\n  }\n  return look(image, at) * f32(high - low < steep);\n}"
       }
     },
     "lens": {
       "kind": "lens",
-      "settings": {
+      "values": {
         "viewAngle": 40,
         "size": [
           1020,
@@ -92,7 +89,7 @@
     },
     "photo": {
       "kind": "@gemma/graphics#image",
-      "settings": {
+      "values": {
         "file": "libraries/graphics/demos/photo.webp"
       }
     },
@@ -101,7 +98,7 @@
       "inputs": {
         "image": "photo.image"
       },
-      "settings": {
+      "values": {
         "source": "name Petals;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at)).rgb;\n  var near = 0.0;\n  for (var i = 0; i < 24; i++) {\n    let a = 0.2617994 * f32(i);\n    let one = toScreen(look(image, at + vec2f(cos(a), sin(a)) * size.y / 90)).rgb;\n    near = max(near, smoothstep(0.2, 0.4, one.r));\n  }\n  for (var j = 20.0; j < 40; j += 6) {\n    var filled = 0.0;\n    for (var i = 0; i < 12; i++) {\n      let a = 0.5235988 * f32(i);\n      filled += smoothstep(0.2, 0.4, toScreen(look(image, at + vec2f(cos(a), sin(a)) * size.y / j)).r) / 12;\n    }\n    near = max(near, step(0.8, filled));\n  }\n  return toLight(vec4f(vec3f(max(near, smoothstep(0.2, 0.4, c.r))), 1));\n}"
       }
     },
@@ -110,7 +107,7 @@
       "inputs": {
         "image": "render.image"
       },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * toLight(vec4f(1, 0.773, 0.18, 1));\n}\n",
         "size": [
           1020,
@@ -121,7 +118,7 @@
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "rotation": -50,
         "tilt": 35,
         "intensity": 0.9,

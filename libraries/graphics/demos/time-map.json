@@ -5,39 +5,38 @@
     "time-map": {
       "kind": "time-map",
       "inputs": { "image": "blades.image", "map": "gradient.image" },
-      "settings": { "delay": 1.5 }
+      "values": { "delay": 1.5 }
     },
     "blades": {
       "kind": "shader",
       "inputs": { "part": "math.result" },
-      "settings": {
+      "values": {
         "source": "name Blades;\ninput part: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at) - vec2f(510, 340);\n  let slice = 6.2831853 / 6;\n  let turned = atan2(p.y, p.x) / slice - part;\n  let far = (abs(fract(turned) - 0.5) - 0.25) * slice * length(p);\n  var c = over(deep, select(coral, yellow, (i32(floor(turned)) + 12) % 2 == 0), far);\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-2.result", "b": "b-3.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-2.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
     "math-3": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 2 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 2 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 2 } },
     "gradient": {
       "kind": "gradient",
-      "settings": {
+      "values": {
         "shape": "Radial",
         "color0": [0, 0, 0, 1],
         "color1": [1, 1, 1, 1],

@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use crate::patience::LONG;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
@@ -59,7 +60,7 @@ impl Lab {
     fn graph(path: &str) -> Graph {
         serde_json::from_value(json!({
             "ticks":1000,
-            "nodes":{"source":{"kind":"@gemma/graphics#image","settings":{"file":path}}}
+            "nodes":{"source":{"kind":"@gemma/graphics#image","values":{"file":path}}}
         }))
         .unwrap()
     }
@@ -75,7 +76,7 @@ impl Lab {
         let tick = self.live.step().unwrap().tick.unwrap();
         let time = Duration::from_millis(tick);
         self.live.refresh_at(&["source".into()], time).unwrap();
-        self.live.results()["source"]["image"].clone()
+        self.live.results()["source"]["image"][0].clone()
     }
 
     fn show(&mut self, path: &str) -> Option<Photo> {
@@ -194,14 +195,11 @@ fn another_file_takes_the_place_of_the_last_one_and_a_bad_one_says_why() {
 #[test]
 fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
     let folder = tempfile::tempdir().unwrap();
-    fs::create_dir(folder.path().join("nodes")).unwrap();
-    let paths = r#"
-        import { array, input, string } from "@gemma/core";
-        export default {
-          inputs: { paths: input(array(string()), []) }, outputs: { paths: array(string()) },
-          execute: (given) => given,
-        };"#;
-    fs::write(folder.path().join("nodes/paths.js"), paths).unwrap();
+    let paths = "export default class Paths {
+        paths = [];
+        static test = 'fields paths:string[]; in paths; out paths:string[]';
+        execute(rows) { return rows; }
+    }";
     let mut lab = Lab::open(folder);
     lab.save("cutout.png", "assets/one.png");
     lab.save("turned-6.jpg", "assets/two.jpg");
@@ -209,18 +207,16 @@ fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
         serde_json::from_value(json!({
             "ticks":1000,
             "nodes":{
-                "paths":{"kind":"paths","settings":{"paths":paths}},
+                "paths":{"kind":"paths","values":{"paths":paths}},
                 "source":{"kind":"@gemma/graphics#image","inputs":{"file":"paths.paths"}}
             }
         }))
         .unwrap()
     };
     let project = Project::open(lab.folder.path()).unwrap();
-    lab.live = project
-        .engine(&graph(&[]))
-        .unwrap()
-        .live(&graph(&[]))
-        .unwrap();
+    let mut engine = project.engine(&Lab::graph("")).unwrap();
+    engine.fixture("paths", paths).unwrap();
+    lab.live = engine.live(&graph(&[])).unwrap();
     let mut show = |paths: &[&str]| {
         lab.live.update(&graph(paths)).unwrap();
         lab.live.step().unwrap();

@@ -1,5 +1,5 @@
-import { input, node, number, optional, output, string, typeOf, union } from "@gemma/core";
-import { exampleTime } from "@gemma/core/internal.ts";
+import { all } from "@gemma/core";
+import { exampleTime, plugged } from "@gemma/core/internal.ts";
 import { canvas, plate, readout } from "@gemma/ui";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -53,25 +53,52 @@ const two = (n: number) => String(n).padStart(2, "0");
 const keys = ["weekday", "day", "month", "monthName", "year", "hour", "minute", "second", "time"];
 const width = 236, row = 47, height = keys.length * row, leaf = 5 * row - 5, watch = leaf + 10;
 
-export default node({
-  name: "Date",
-  inputs: { date: input(optional(union(string(), number())), null, "The date to read, as text or seconds since 1970, instead of now.") },
-  outputs: {
-    weekday: output(string(), "The name of the day, such as Monday."),
-    day: output(number(), "The day of the month, from 1 to 31."),
-    month: output(number(), "The month, from 1 to 12."),
-    monthName: output(string(), "The name of the month, such as March."),
-    year: output(number(), "The year."),
-    hour: output(number(), "The hour, from 0 to 23."),
-    minute: output(number(), "The minute, from 0 to 59."),
-    second: output(number(), "The second, from 0 to 59."),
-    time: output(number(), "The whole date as one number, to add to and compare.", { label: "Seconds since 1970" }),
-  },
-  execute({ date }) {
-    if (date === undefined) return partsOf(new Date(exampleTime() ?? Date.now()));
-    return date === null || date === "" ? null : partsOf(dateOf(date));
-  },
-  display({ date }, { weekday, day, monthName, year, hour, minute, second, time }) {
+type Row = {
+  /** The date to read, as text or seconds since 1970, instead of now. */
+  date?: string | number | null;
+};
+
+type Result = {
+  /** The name of the day, such as Monday. */
+  weekday: string | null;
+  /** The day of the month, from 1 to 31. */
+  day: number | null;
+  /** The month, from 1 to 12. */
+  month: number | null;
+  /** The name of the month, such as March. */
+  monthName: string | null;
+  /** The year. */
+  year: number | null;
+  /** The hour, from 0 to 23. */
+  hour: number | null;
+  /** The minute, from 0 to 59. */
+  minute: number | null;
+  /** The second, from 0 to 59. */
+  second: number | null;
+  /** The whole date as one number, to add to and compare. @label Seconds since 1970 */
+  time: number | null;
+};
+
+export default class Calendar {
+  static meta = {
+    name: "Date",
+    description: "The day and the time of day, now or of a date in a text",
+    tags: ["today", "time", "now", "calendar", "day", "month", "timestamp", "year", "weekday", "hour", "minute", "clock", "real time", "countdown", "current time"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 3.8h13.2v11.4H2.4zM2.4 7.4h13.2M6 2v3M12 2v3M6 11h2"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ date }) => {
+      if (date === undefined) return partsOf(new Date(exampleTime() ?? Date.now()));
+      return date === null || date === "" ? { weekday: null, day: null, month: null, monthName: null, year: null, hour: null, minute: null, second: null, time: null } : partsOf(dateOf(date));
+    });
+  }
+
+  display({ date }: Row) {
+    const view = all<Calendar>(), { weekday, day, monthName, year, hour, minute, second, time } = view.outputs[view.index] ?? {};
     const calendar = canvas(width, height, p => {
       for (const i of [0, 1, 2]) p.rect(i, 9 - i * 3, width - 2 * i, leaf - 9, {
         radius: 4, fill: i === 2 ? ["#fdfbf0", "#efe9d6"] : "#e4ddc8", stroke: "#b9b19a", lift: 1,
@@ -90,13 +117,6 @@ export default node({
     });
     calendar.ports({ input: "date", at: leaf / 2 / height });
     keys.forEach((output, i) => calendar.ports({ output, at: (i + 0.5) / keys.length }));
-    return plate(calendar, typeOf("date") !== undefined && readout(date));
-  },
-
-  description: "The day and the time of day, now or of a date in a text",
-  tags: ["today", "time", "now", "calendar", "day", "month", "timestamp", "year", "weekday", "hour", "minute", "clock", "real time", "countdown", "current time"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2.4 3.8h13.2v11.4H2.4zM2.4 7.4h13.2M6 2v3M12 2v3M6 11h2"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+    return plate(calendar, plugged("date") && readout(date));
+  }
+}

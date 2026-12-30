@@ -252,6 +252,20 @@ pub fn load(
     for short in &packages.shipped {
         shelf(hold, &packages.libraries.join(short), short, kinds)?;
     }
+    if gemma::SHIPPED {
+        hold.file(
+            format!("{KEPT}/signatures.json"),
+            packages.libraries.join("signatures.json"),
+        )?;
+    }
+    let signatures: BTreeMap<_, _> = library
+        .values()
+        .filter(|node| {
+            node.listed && kinds.contains(node.stem.as_str()) && !sources.ships(&node.stem)
+        })
+        .map(|node| (&node.stem, &node.interface.signature))
+        .collect();
+    hold.text("types.json".into(), serde_json::to_vec(&signatures)?)?;
     let around = packages.libraries.parent();
     if let Some(checkout) = around.filter(|dir| dir.join("src/bun.ts").is_file()) {
         let script = |path: &Path| {

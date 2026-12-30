@@ -1,17 +1,20 @@
 use crate::common::{graphics, library_node, needs_graphics, wire, wired};
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const PICTURE: &str = r#"export default {
-    settings: { width: setting(number(), 1), height: setting(number(), 1), format: setting(string(), "rgba8"), bytes: setting(array(any()), []) },
-    outputs: { image: texture() },
-    execute: ({ width, height, format, bytes }) =>
-        ({ image: { width, height, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(bytes) } }),
+const PICTURE: &str = r#"export default class {
+    width = 1;
+    height = 1;
+    format = "rgba8";
+    bytes = [];
+    static test = 'fields width:number height:number format:string bytes:unknown[]; in width height format bytes; out image:texture';
+    execute(rows) { return rows.map(({ width, height, format, bytes }) => ({ image: { width, height, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(bytes) } })); }
 }"#;
-const NOTHING: &str = "export default {
-    outputs: { image: texture(), value: number(), mode: choice('Over', 'Add', 'Multiply'), pressed: boolean() },
-    execute: () => null,
+const NOTHING: &str = "export default class {
+    static test = 'out image:texture value:number mode:string pressed:boolean';
+    execute() { return [{ image: null, value: null, mode: null, pressed: null }]; }
 }";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,18 +95,18 @@ impl Bench {
     async fn new(kind: &str) -> Self {
         let mut engine = Engine::new().unwrap();
         for kind in [kind, "fixed"] {
-            engine.register(kind, library_node(kind)).await.unwrap();
+            engine.fixture(kind, library_node(kind)).unwrap();
         }
-        engine.register("picture", PICTURE).await.unwrap();
-        engine.register("nothing", NOTHING).await.unwrap();
+        engine.fixture("picture", PICTURE).unwrap();
+        engine.fixture("nothing", NOTHING).unwrap();
         Self(engine)
     }
 
     fn graph(node: &str, config: Value, wires: Vec<(&str, Wire)>) -> Graph {
-        let mut nodes = json!({"n": {"kind": node, "settings": config}});
+        let mut nodes = json!({"n": {"kind": node, "values": config}});
         let mut cables = vec![];
         for (port, Wire(kind, output, config)) in wires {
-            nodes[port] = json!({"kind": kind, "settings": config});
+            nodes[port] = json!({"kind": kind, "values": config});
             cables.push(wire([port, output, "n", port]));
         }
         wired(nodes, cables)
@@ -118,7 +121,7 @@ impl Bench {
         let graph = Self::graph(node, config, wires);
         let mut plan = self.0.compile(&graph).unwrap();
         let results = plan.run().unwrap();
-        let image = &results["n"]["image"];
+        let image = &results["n"]["image"][0];
         if image.is_null() {
             return (results, None);
         }
@@ -250,7 +253,7 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
         "Difference",
     ] {
         for opacity in [0.25, 1.] {
-            let config = json!({"mode0": mode, "opacity0": opacity});
+            let config = json!({"modes":{"layer0": mode}, "opacity0": opacity});
             let Some(out) = bench.composite(Some(&front), Some(&back), config) else {
                 return;
             };
@@ -284,8 +287,8 @@ async fn layers_blend_from_the_lowest_up() {
     let [zero, one, two] = sizes.map(|(w, h)| Picture::noise(w, h, w as u32));
     let config = json!({
         "order": ["layer1", "layer2", "layer0"],
-        "mode0": "Multiply", "opacity0": 0.7, "mode1": "Difference", "opacity1": 0.9,
-        "mode2": "Subtract", "opacity2": 0.4,
+        "modes": {"layer0":"Multiply", "layer1":"Difference", "layer2":"Subtract"},
+        "opacity0": 0.7, "opacity1": 0.9, "opacity2": 0.4,
     });
     let wires = [
         ("background", Some(&back)),
@@ -324,9 +327,9 @@ async fn composite_says_what_an_empty_input_means() {
     let wires = vec![("background", picture.node())];
     let (results, out) = bench.run(COMPOSITE, json!({"opacity0": 0.3}), wires);
     assert_eq!(out.unwrap(), picture);
-    assert_eq!(results["n"], results["background"]);
+    assert_eq!(results["n"]["image"][0], results["background"]["image"][0]);
     let clear = Picture::new(5, 4, |_, _| [0; 4]);
-    let config = json!({"mode0": "Multiply", "opacity0": 0.3});
+    let config = json!({"modes":{"layer0":"Multiply"}, "opacity0": 0.3});
     let alone = bench.composite(Some(&picture), None, config.clone());
     assert_eq!(alone, bench.composite(Some(&picture), Some(&clear), config));
     let unsaid = vec![
@@ -392,7 +395,7 @@ async fn mask_says_what_an_empty_input_means() {
     let config = json!({"invert": true});
     let (results, out) = bench.run(MASK, config.clone(), vec![("image", picture.node())]);
     assert_eq!(out.unwrap(), picture);
-    assert_eq!(results["n"], results["image"]);
+    assert_eq!(results["n"]["image"][0], results["image"]["image"][0]);
     let wires = vec![("image", picture.node()), ("invert", nothing("pressed"))];
     assert_eq!(bench.run(MASK, config.clone(), wires).1.unwrap(), picture);
     for wires in [
@@ -435,7 +438,7 @@ async fn composite_shows_every_kind_of_picture_without_an_error() {
             vec![("layer0", nothing("image")), ("opacity0", nothing("value"))],
         ),
         (
-            json!({"mode0": "Add"}),
+            json!({"modes":{"layer0":"Add"}}),
             vec![("layer0", one.node()), ("background", line.node())],
         ),
         (
@@ -480,7 +483,7 @@ async fn mask_shows_every_kind_of_picture_without_an_error() {
 
 #[tokio::test]
 async fn composite_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_repaired() {
-    survives_a_failed_picture(COMPOSITE, ["layer0", "background"], ["opacity0", "mode0"]).await;
+    survives_a_failed_picture(COMPOSITE, ["layer0", "background"], ["opacity0", "modes"]).await;
 }
 
 #[tokio::test]
@@ -489,15 +492,16 @@ async fn mask_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_r
 }
 
 async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], controls: [&str; 2]) {
-    const INK: &str = r#"export default {
-        settings: { torn: setting(boolean(), false) }, outputs: { image: texture() },
-        execute: ({ torn }) => ({ image: { width: 4, height: 4, data: () => {
+    const INK: &str = r#"export default class {
+        torn = false;
+        static test = 'fields torn:boolean; in torn; out image:texture';
+        execute(rows) { return rows.map(({ torn }) => ({ image: { width: 4, height: 4, data: () => {
             if (torn) throw Error("torn ink");
             return new Uint8Array(64).fill(255);
-        } } }),
+        } } })); }
     }"#;
     let mut engine = Bench::new(node).await.0;
-    engine.register("ink", INK).await.unwrap();
+    engine.fixture("ink", INK).unwrap();
     let graph = |torn: [bool; 2]| {
         let wire = |i: usize| (ports[i], Wire("ink", "image", json!({"torn": torn[i]})));
         Bench::graph(node, json!({}), vec![wire(0), wire(1)])
@@ -537,7 +541,7 @@ async fn levels_reads_and_returns_the_numbers_of_a_picture_of_numbers() {
     let graph = Bench::graph("levels", config, wires);
     let mut plan = bench.0.compile(&graph).unwrap();
     let results = plan.run().unwrap();
-    assert_eq!(results["n"]["image"]["texture"]["format"], "r32f");
+    assert_eq!(results["n"]["image"][0]["texture"]["format"], "r32f");
     match plan.read_buffer("n", "image", Some("r32f")) {
         Ok(MediaBuffer::F32(found)) if cfg!(target_os = "macos") => {
             assert_eq!(found.len(), 4);

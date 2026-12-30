@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+      "values": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
     },
     "render": {
       "kind": "render",
@@ -30,9 +29,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 250, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 250, 1000], "target": [0, 0, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 38, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 38, "size": [1020, 680] } },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
     "object": {
       "kind": "object",
@@ -45,24 +44,24 @@
     "twist": {
       "kind": "deform",
       "inputs": { "mesh": "mesh.mesh" },
-      "settings": {
+      "values": {
         "source": "name Twist;\ninput rotation: f32 = 90, -360 to 360 °, \"How far it is twisted along each length of Reach, in degrees.\";\ninput reach: f32 = 100, 1 to 1000, \"The length of mesh over which it turns by Rotation.\";\ninput axis: vec3f = 0, 1, 0, \"The direction it is twisted around.\";\n\nfn place(v: Vertex) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let p = v.position;\n  let far = dot(p, way);\n  let angle = radians(rotation) * far / max(reach, 0.01);\n  return mix(way * far, p, cos(angle)) + cross(way, p) * sin(angle);\n}",
         "rotation": 52
       }
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Box", "width": 230, "height": 540, "depth": 230, "divisions": 64 }
+      "values": { "shape": "Box", "width": 230, "height": 540, "depth": 230, "divisions": 64 }
     },
     "transform-3d": { "kind": "transform-3d" },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "material": { "kind": "material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.1,
         "rotation": -40,
         "tilt": 35,
@@ -72,7 +71,7 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

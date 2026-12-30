@@ -15,7 +15,7 @@ interface Track {
   converting?: { readonly state: Conversion; readonly skip: number };
 }
 interface Take {
-  path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; told: number;
+  path: string; readonly turn: number; readonly argument?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; told: number;
   readonly file: string; at: number; readonly audio?: Track; seal?: (seconds: number) => string;
   given?: Picture | null; channel: Channel | null; sent?: Channel; finished?: boolean; ready?: boolean; broken?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
 }
@@ -39,7 +39,7 @@ export default (api: Surroundings) => {
   const { wall, closing, watch, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
-  const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
+  const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, argument: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, shooting = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
 
   function touch(id: string) {
@@ -216,9 +216,9 @@ export default (api: Surroundings) => {
 
   const talk = () => channel.open(program, ["save", resolve(".")], { finish: true });
 
-  function make(file: string, path: string, turn: number, began: number, audio?: Track, setting?: string) {
+  function make(file: string, path: string, turn: number, began: number, audio?: Track, argument?: string) {
     const take: Take = {
-      file, path, turn, setting, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, told: 0, channel: talk(),
+      file, path, turn, argument, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, told: 0, channel: talk(),
     };
     tell(take, { open: [path, !!audio, fps] });
     return take;
@@ -244,12 +244,12 @@ export default (api: Surroundings) => {
     tell(take, { rescue: [stage, path] });
   }
 
-  function settle(saver: Keeper, { path, turn, setting, copied }: Take, at: string | null, trouble: string | null) {
+  function settle(saver: Keeper, { path, turn, argument, copied }: Take, at: string | null, trouble: string | null) {
     if (trouble) saver.trouble = trouble;
     if (at !== null && turn > (saver.film?.turn ?? 0)) {
       saver.film = { at, turn };
       if (turn === saver.turn) saver.name = basename(at);
-      if (setting && !trouble && !copied && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
+      if (argument && !trouble && !copied && dirname(at) === dirname(path)) taken.push([saver.id, argument, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
     touch(saver.id);
   }
@@ -357,7 +357,7 @@ export default (api: Surroundings) => {
         if (recording) return stop ? "stop" : null;
         return start && !reason ? "start" : null;
       },
-      start(path: string, setting?: string, audio = false) {
+      start(path: string, argument?: string, audio = false) {
         const file = resolve(fileName(path)), began = performance.now();
         [on, begun, name] = [true, true, basename(file)];
         note(() => {
@@ -366,7 +366,7 @@ export default (api: Surroundings) => {
           saver.trouble = null;
           saver.warning = undefined;
           const through = sample(began), track = audio ? { saver, through, until: through } : undefined;
-          if (open(saver, path, file, ++saver.turn, began, track, setting)) saver.name = basename(file);
+          if (open(saver, path, file, ++saver.turn, began, track, argument)) saver.name = basename(file);
         });
       },
       picture(handle: Picture | null, paper?: Paper) {
@@ -406,8 +406,8 @@ export default (api: Surroundings) => {
     });
   }
 
-  function here() {
-    const spot = quiet ? undefined : place();
+  function here(index?: number) {
+    const spot = quiet ? undefined : place(index);
     if (!spot) return idle;
     const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, film: null, name: null, trouble: null, last: {}, asked: 0, gone: false };
     note(() => { savers.set(key, Object.assign(known, { asked: wall(), gone: false })); });

@@ -424,6 +424,7 @@ pub(super) enum Face {
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Jack {
+    pub dim: f32,
     pub mount: Mount,
     pub seat: Berth,
     pub ring: Ring,
@@ -481,7 +482,8 @@ impl Jack {
                     .size_full(),
                 );
         }
-        let port = port(self.mount.clone(), seat, scale, self.ring);
+        let port =
+            port(self.mount.clone(), seat, scale, self.ring).opacity(Look::opacity(self.dim));
         match &self.face {
             Face::Port | Face::Tag { .. } => port.cursor(CursorStyle::OpenHand),
             Face::Cap(cap) => port.child(scene(cap).absolute().inset_0().size_full()),

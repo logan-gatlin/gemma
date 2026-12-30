@@ -4,7 +4,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "cel.image", "under": "halves.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -12,8 +12,8 @@
     },
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "curves.image", "before": "balloon.image" },
-      "settings": {
+      "inputs": { "after": "curves.image", "image": "balloon.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -21,16 +21,15 @@
     },
     "balloon": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Balloon;\ninput clear: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 262);\n  var c = over(pale, white, min(min(pill(p, vec2f(90, 210), vec2f(260, 210), 38), pill(p, vec2f(200, 160), vec2f(230, 160), 44)), min(pill(p, vec2f(780, 440), vec2f(960, 440), 38), pill(p, vec2f(850, 395), vec2f(880, 395), 44))));\n  c = over(c, blue, 610 - p.y + 26 * sin(p.x / 120));\n  let low = select(length(q), length(vec2f(q.x * (1 + 0.0030 * max(q.y, 0)), q.y * 0.86)), q.y > 0);\n  let bag = max(low - 222, q.y - 236);\n  let part = q.x / max(sqrt(max(222 * 222 - q.y * q.y * select(1.0, 0.74, q.y > 0), 1)) / select(1.0, 1 + 0.003 * q.y, q.y > 0), 1);\n  let stripe = i32(floor(asin(clamp(part, -1, 1)) / 3.14159 * 7 + 3.5));\n  let tones = array<vec3f, 7>(coral, yellow, coral, cream, coral, yellow, coral);\n  let ropes = min(pill(q, vec2f(-64, 230), vec2f(-40, 316), 4), pill(q, vec2f(64, 230), vec2f(40, 316), 4));\n  let basket = box(q, vec2f(-52, 312), vec2f(52, 388), 12);\n  let all_ = min(min(bag, ropes), basket);\n  c = over(c, navy, ropes);\n  c = over(c, navy, basket);\n  c = over(c, yellow, box(q, vec2f(-52, 326), vec2f(52, 340), 0));\n  c = over(c, tones[clamp(stripe, 0, 6)], bag);\n  c = over(c, navy, max(bag, 218 - q.y));\n  let whole = toLight(vec4f(c, 1));\n  if (!clear) { return whole; }\n  return whole * edge(all_);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "curves": {
       "kind": "curves",
       "inputs": { "image": "balloon.image" },
-      "settings": { "all": [[0, 0], [0.3, 0.06], [0.62, 0.9], [1, 1]] }
+      "values": { "all": [[0, 0], [0.3, 0.06], [0.62, 0.9], [1, 1]] }
     },
     "cel": {
       "kind": "cel",
@@ -46,12 +45,12 @@
         "drawing8": "paint-9.drawing",
         "drawing9": "paint-10.drawing"
       },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "paint": {
       "kind": "paint",
       "inputs": { "path": "path.path" },
-      "settings": {
+      "values": {
         "thickness": 30,
         "stroke": [0.067, 0.161, 0.282, 1],
         "cap": "Round",
@@ -60,7 +59,7 @@
     },
     "path": {
       "kind": "path",
-      "settings": {
+      "values": {
         "points": [[-510, -340], [-204.0, -299.2], [122.39999999999998, 272.0], [510, 340]],
         "ends": "Open"
       }
@@ -68,52 +67,52 @@
     "paint-2": {
       "kind": "paint",
       "inputs": { "path": "path.path" },
-      "settings": { "thickness": 16, "stroke": [1, 0.98, 0.95, 1], "cap": "Round", "join": "Round" }
+      "values": { "thickness": 16, "stroke": [1, 0.98, 0.95, 1], "cap": "Round", "join": "Round" }
     },
     "paint-3": {
       "kind": "paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
+      "values": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 68, "height": 68, "position": [-510, -340] }
+      "values": { "shape": "Ellipse", "width": 68, "height": 68, "position": [-510, -340] }
     },
     "paint-4": {
       "kind": "paint",
       "inputs": { "path": "shape-2.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-2": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 50, "height": 50, "position": [-510, -340] }
+      "values": { "shape": "Ellipse", "width": 50, "height": 50, "position": [-510, -340] }
     },
     "paint-5": {
       "kind": "paint",
       "inputs": { "path": "shape-3.path" },
-      "settings": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
+      "values": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
     },
     "shape-3": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 68, "height": 68, "position": [-204.0, -299.2] }
+      "values": { "shape": "Ellipse", "width": 68, "height": 68, "position": [-204.0, -299.2] }
     },
     "paint-6": {
       "kind": "paint",
       "inputs": { "path": "shape-4.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-4": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 50, "height": 50, "position": [-204.0, -299.2] }
+      "values": { "shape": "Ellipse", "width": 50, "height": 50, "position": [-204.0, -299.2] }
     },
     "paint-7": {
       "kind": "paint",
       "inputs": { "path": "shape-5.path" },
-      "settings": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
+      "values": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
     },
     "shape-5": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Ellipse",
         "width": 68,
         "height": 68,
@@ -123,11 +122,11 @@
     "paint-8": {
       "kind": "paint",
       "inputs": { "path": "shape-6.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-6": {
       "kind": "shape",
-      "settings": {
+      "values": {
         "shape": "Ellipse",
         "width": 50,
         "height": 50,
@@ -137,20 +136,20 @@
     "paint-9": {
       "kind": "paint",
       "inputs": { "path": "shape-7.path" },
-      "settings": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
+      "values": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
     },
     "shape-7": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 68, "height": 68, "position": [510, 340] }
+      "values": { "shape": "Ellipse", "width": 68, "height": 68, "position": [510, 340] }
     },
     "paint-10": {
       "kind": "paint",
       "inputs": { "path": "shape-8.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "shape-8": {
       "kind": "shape",
-      "settings": { "shape": "Ellipse", "width": 50, "height": 50, "position": [510, 340] }
+      "values": { "shape": "Ellipse", "width": 50, "height": 50, "position": [510, 340] }
     }
   }
 }

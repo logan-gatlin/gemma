@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,20 +14,19 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 43.39, "saturation": 0.82, "brightness": 1 }
+      "values": { "hue": 43.39, "saturation": 0.82, "brightness": 1 }
     },
     "cel": {
       "kind": "@gemma/graphics#cel",
       "inputs": { "drawing0": "instance.copies", "drawing1": "cursor.copies" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "instance": {
       "kind": "instance",
@@ -36,7 +35,7 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": {
+      "values": {
         "gradient": "Radial",
         "fill0": [0.067, 0.161, 0.282, 1],
         "fill1": [0.067, 0.161, 0.282, 1],
@@ -52,7 +51,7 @@
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
-      "settings": { "shape": "Ellipse", "width": 104, "height": 104 }
+      "values": { "shape": "Ellipse", "width": 104, "height": 104 }
     },
     "look-at": {
       "kind": "look-at",
@@ -60,7 +59,7 @@
     },
     "distribute": {
       "kind": "distribute",
-      "settings": { "count": 7, "rows": 5, "spacing": [136, 136] }
+      "values": { "count": 7, "rows": 5, "spacing": [136, 136] }
     },
     "cursor": {
       "kind": "instance",
@@ -73,7 +72,7 @@
     "cursor-paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "cursor-path.path" },
-      "settings": {
+      "values": {
         "fill0": [1, 0.337, 0.22, 1],
         "stroke": [1, 1, 1, 1],
         "thickness": 7,
@@ -82,7 +81,7 @@
     },
     "cursor-path": {
       "kind": "@gemma/graphics#path",
-      "settings": {
+      "values": {
         "points": [[0, 0], [0, -92], [22, -71], [38, -105], [54, -98], [39, -65], [68, -63]],
         "bend": "Sharp",
         "ends": "Closed"
@@ -94,7 +93,7 @@
     },
     "road": {
       "kind": "@gemma/graphics#path",
-      "settings": {
+      "values": {
         "points": [[-330, 120], [-60, 210], [250, 150], [300, -120], [20, -40], [-260, -190]],
         "ends": "Closed"
       }
@@ -102,7 +101,7 @@
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Divide", "b": 4 }
+      "values": { "op": "Divide", "b": 4 }
     },
     "clock": { "kind": "@gemma/motion#clock" }
   }

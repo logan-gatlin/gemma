@@ -24,7 +24,7 @@ function nudge(shift: number) {
 export function deck(sounding: boolean, shift: number, turned: number | null, sure: number) {
   return canvas(width, height, p => {
     const beats = turned ?? shift, angle = lamp + beats * PI / 2, light = turned === null ? min(1, 5 * sure) * 0.6 : (1 - wrapped(beats, 1)) ** 1.5;
-    p.circle(x, y, rim, { fill: "steel", lift: 2.4, cursor: "grab", onDrag: { shift: nudge(shift) }, onRightPress: { shift: 0 } });
+    p.circle(x, y, rim, { fill: "steel", lift: 2.4, cursor: "grab", onDrag: by => ({ shift: nudge(shift)(by) }), onRightPress: { shift: 0 } });
     p.circle(x, y, rim - 1.6, ["#4d5659", "#9aa5a7"]);
     const rows = Array.from({ length: steps + 1 }, () => "");
     for (let i = 0; i < dots; i++) {

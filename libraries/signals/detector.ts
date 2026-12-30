@@ -1,14 +1,16 @@
-import { boolean, gp, input, node, number, output, type Remembered, type Kind } from "@gemma/core";
-import { grid, rises, traceOf, traced } from "@gemma/core/internal.ts";
+import { gp } from "@gemma/core";
+import { grid } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 212, height = 116, right = 198, came = 30, went = 72;
 
 type Mode = "rise" | "change";
 type Row = readonly [time: number, input: unknown, output: unknown];
-function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
-  const left = mode === "change" ? 14 : 34;
-  const { now, span, points: known } = traceOf(last), points: readonly Row[] = known.length ? known : [[0, input, output]], start = now - span;
+const span = 4;
+
+function scope(signal: Signal | undefined, input: unknown, mode: Mode) {
+  const left = mode === "change" ? 14 : 34, now = signal?.now ?? 0, start = now - span;
+  const points: readonly Row[] = signal?.points.length ? signal.points : [[0, input, false]];
   const x = (time: number) => Math.max(left, Math.min(right, left + (time - start) / span * (right - left)));
   const shown = points.slice(Math.max(0, points.findLastIndex(([time]) => time <= start)));
   const numbers = shown.map(([, value]) => value).filter(value => typeof value === "number"), min = Math.min(0, ...numbers), max = Math.max(1, ...numbers);
@@ -51,25 +53,37 @@ function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
   });
 }
 
-export function detector<T>(name: string, shape: Kind<T>, mode: Mode, description: string, icon: string) {
-  const rise = mode === "rise", port = rise ? "trigger" : "value";
-  return node({
-    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event", ...rise ? ["stretch pulse"] : []],
-    inputs: {
-      [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
-      hold: input(number({ min: 0, unit: "s" }), 0.1, "How many seconds the pulse stays on, starting over with each new hit."),
-    },
-    outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
-    execute(given, last) {
-      const { hold } = given, value = given[port], before = last[port], fired = hold !== null && (rise ? rises(given, last, port) : before !== undefined && value !== before);
-      const lasts = fired || last.pulse === true, now = lasts ? performance.now() / 1000 : 0, until: number = fired ? now + (hold as number) : last.until ?? 0, pulse = fired || lasts && now < until - 1e-9;
-      if (value !== before || pulse !== last.pulse) traced(typeof value === "object" ? null : value, pulse);
-      else traced();
-      return { pulse, until };
-    },
-    display: (given, last) => plate(
-      scope(last, given[port], last.pulse, mode).ports({ input: port, at: came / height }).ports({ output: "pulse", at: went / height }),
-      field("hold"),
-    ),
-  });
+export class Signal {
+  value: unknown;
+  pulse?: boolean;
+  until = 0;
+  points: Row[] = [];
+  now = 0;
+
+  update(value: unknown, hold: number | null, fire: boolean, limit: number) {
+    const hit = fire && hold !== null;
+    const changed = value !== this.value;
+    const recent = this.points.at(-1);
+    if (!changed && !hit && !this.pulse && recent && this.now - recent[0] >= span) return false;
+    this.now = performance.now() / 1000;
+    if (hit) this.until = this.now + hold;
+    const pulse = hit || !!this.pulse && this.now < this.until - 1e-9;
+    if (changed || pulse !== this.pulse) {
+      this.points.push([this.now, typeof value === "object" ? null : value, pulse]);
+      let first = Math.max(0, this.points.length - limit);
+      while (first + 1 < this.points.length && this.points[first + 1][0] <= this.now - span) first++;
+      if (first) this.points.splice(0, first);
+    }
+    this.value = value;
+    this.pulse = pulse;
+    return pulse;
+  }
+}
+
+
+export function monitor(signal: Signal | undefined, value: unknown, mode: Mode) {
+  return plate(
+    scope(signal, value, mode).ports({ input: mode === "rise" ? "trigger" : "value", at: came / height }).ports({ output: "pulse", at: went / height }),
+    field("hold"),
+  );
 }

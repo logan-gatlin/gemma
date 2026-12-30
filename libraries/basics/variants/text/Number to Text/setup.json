@@ -11,5 +11,5 @@
     "string",
     "format"
   ],
-  "nodes": { "text": { "kind": "text", "settings": { "text": "{number}" } } }
+  "nodes": { "text": { "kind": "text", "values": { "text": "{number}" } } }
 }

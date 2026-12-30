@@ -11,7 +11,7 @@
       "outputs": { "Image": "mask.image" },
       "ends": [[-440, 220], [1080, 220]],
       "nodes": {
-        "track": { "kind": "track-body", "at": [0, 0], "settings": { "count": 4 }, "inputs": { "image": "in.Image" } },
+        "track": { "kind": "track-body", "at": [0, 0], "values": { "count": 4 }, "inputs": { "image": "in.Image" } },
         "mask": { "kind": "mask", "at": [560, 0], "inputs": { "image": "in.Image", "mask": "track.mask" } }
       }
     }

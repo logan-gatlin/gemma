@@ -4,12 +4,11 @@
     "browser": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "page": "scroll.page", "section": "scroll.section" },
-      "settings": {
+      "values": {
         "source": "name Browser;\ninput page: f32;\ninput section: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = blue;\n  let q = p + vec2f(0, 900 * page - 250);\n  c = over(c, navy, box(p, vec2f(70, 40), vec2f(950, 640), 44));\n  var inside = white;\n  for (var i = 0; i < 24; i++) {\n    let y = 70 * f32(i) - 130;\n    let long = select(740.0, 520, i % 4 == 3);\n    inside = over(inside, pale, pill(q, vec2f(160, y), vec2f(long, y), 13));\n  }\n  inside = over(inside, deep, box(q, vec2f(136, 240), vec2f(780, 620), 26));\n  let turn = 3.14 * (1 - section);\n  let hill = abs(length((q - vec2f(458, 560)) / vec2f(1, 0.9)) - 230) - 8;\n  inside = over(inside, blue, max(hill, q.y - 560));\n  inside = over(inside, blue, pill(q, vec2f(190, 560), vec2f(726, 560), 8));\n  inside = over(inside, yellow, ball(q, vec2f(458, 560) + 230 * vec2f(cos(turn), -0.9 * sin(turn)), 54));\n  inside = over(inside, pale, pill(p, vec2f(866, 180), vec2f(866, 570), 20));\n  let thumb = mix(180.0, 450, page);\n  inside = over(inside, coral, pill(p, vec2f(866, thumb), vec2f(866, thumb + 120), 28));\n  c = mix(c, inside, edge(box(p, vec2f(96, 130), vec2f(924, 614), 22)));\n  c = over(c, coral, ball(p, vec2f(130, 86), 15));\n  c = over(c, yellow, ball(p, vec2f(178, 86), 15));\n  c = over(c, white, ball(p, vec2f(226, 86), 15));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "scroll": { "kind": "scroll", "settings": { "page": 0.44 } }
+    "scroll": { "kind": "scroll", "values": { "page": 0.44 } }
   }
 }

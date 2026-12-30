@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use crate::{
     common::{every_ms, graphics},
     patience::until,
@@ -8,10 +9,11 @@ use std::time::Duration;
 
 const INK: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { texture } from '@gemma/core/internal.ts';
     import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     let painted = 0;
-    export default {
-        outputs: { image: texture(), cut: texture(), painted: number() },
+    export default class {
+        static test = 'out image:texture cut:texture painted:number';
         execute() {
             const tick = Math.round(performance.now());
             const ink = width => fromRecord(texture(), { width, height: 1, data: () => {
@@ -27,23 +29,23 @@ const INK: &str = "
             const { image: cut } = pass(`input image: texture;
                 input mask: texture;
                 fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, { image, mask: front });
-            return { painted, image, cut };
-        },
+            return [{ painted, image, cut }];
+        }
     };";
 const TRAIL: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    export default {
-        inputs: { before: texture() }, outputs: { image: texture() },
-        execute({ before }) {
+    export default class {
+        static test = 'in before:texture; out image:texture';
+        execute([{ before }]) {
             const tick = Math.round(performance.now());
             const ink = { width: 1, height: 1, data: () => {
                 if (tick === 3) throw Error('out of ink');
                 return Uint8Array.of(255, 255, 255, 1);
             } };
-            return pass(`input ink: texture;
+            return [pass(`input ink: texture;
                 input before: texture;
-                fn draw(at: vec2f) -> vec4f { return textureLoad(ink, vec2i(0), 0) + textureLoad(before, vec2i(0), 0); }`, { ink, before });
-        },
+                fn draw(at: vec2f) -> vec4f { return textureLoad(ink, vec2i(0), 0) + textureLoad(before, vec2i(0), 0); }`, { ink, before })];
+        }
     };";
 
 fn ms(ms: u64) -> Duration {
@@ -54,8 +56,7 @@ async fn run(source: &str, inputs: Value) -> LiveGraph {
     let graph = every_ms(json!({"n":{"kind":"probe","inputs":inputs}}));
     let mut engine = Engine::new().unwrap();
     engine
-        .register("probe", source.replace("ROOT", env!("GEMMA_TEST_ROOT")))
-        .await
+        .fixture("probe", source.replace("ROOT", env!("GEMMA_TEST_ROOT")))
         .unwrap();
     engine.compile(&graph).unwrap().run().unwrap();
     engine.live(&graph).unwrap()
@@ -84,7 +85,7 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     let cards = ["n".to_owned()];
     for (tick, frames) in [(100, 1), (150, 2), (150, 2), (210, 3)] {
         play(&mut live, tick);
-        assert_eq!(live.results()["n"]["painted"], 2 * (frames - 1));
+        assert_eq!(live.results()["n"]["painted"][0], 2 * (frames - 1));
         let frame = live.prepare_preview(&cards, None, false)(&mut presenter).unwrap();
         for (id, display) in &frame.displays {
             assert_eq!(display["error"], Value::Null, "{id}");
@@ -111,7 +112,7 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
         play(&mut live, tick);
         if tick == 3 {
             assert!(live.errors()["n"].contains("out of ink"));
-            assert_eq!(live.results()["n"]["image"], Value::Null);
+            assert_eq!(live.results()["n"]["image"][0], Value::Null);
             continue;
         }
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());

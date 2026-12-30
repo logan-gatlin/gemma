@@ -4,7 +4,7 @@
     "light-rays": {
       "kind": "shader",
       "inputs": { "image": "woods.image" },
-      "settings": {
+      "values": {
         "source": "name Light Rays;\ninput image: texture, \"The texture whose bright parts send out rays.\";\ninput light: vec2f = 0, 0, -960 to 960 px, \"Where the rays come from, in pixels right of and above the middle.\";\ninput threshold: f32 = 0.85, 0 to 1 %, \"How bright a part must be to send out rays, from 0 to 1.\";\ninput reach: f32 = 0.7, 0 to 1 %, \"How long the rays are, from 0 to 1.\";\ninput strength: f32 = 1.5, 0 to 4, \"How bright the rays are.\";\ninput tint: color = #ffd9a0, \"The color of the rays.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let source = size * 0.5 + vec2f(light.x, -light.y);\n  let start = fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715))));\n  var sum = vec3f(0);\n  for (var i = 0; i < 120; i++) {\n    let way = (f32(i) + start) / 120;\n    let there = look(image, mix(at, source, way * reach));\n    let bright = toScreen(vec4f(vec3f(brightnessOf(there)), 1)).r;\n    sum += there.rgb * smoothstep(threshold - 0.1, threshold + 0.1, bright) * (1 - way);\n  }\n  let angle = atan2(at.y - source.y, at.x - source.x);\n  let shimmer = 0.75 + 0.25 * sin(angle * 23 + sin(angle * 11) * 2) * sin(angle * 7 + 1);\n  let beams = 1 - exp(-sum / 30 * tint.rgb * strength * shimmer);\n  return vec4f(c.rgb + beams * max(c.a - c.rgb, vec3f(0)), c.a);\n}",
         "light": [50, 70],
         "threshold": 0.9,
@@ -15,10 +15,9 @@
     },
     "woods": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Woods;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(blue, deep, saturate(length(p - vec2f(560, 270)) / 560));\n  c = over(c, white, ball(p, vec2f(560, 270), 120));\n  c = over(c, deep, tree(p, vec2f(700, 640), 420));\n  c = over(c, deep, tree(p, vec2f(330, 640), 360));\n  for (var i = 0; i < 7; i++) {\n    let x = 60 + 156 * f32(i) + 30 * sin(f32(i) * 5);\n    c = over(c, navy, pill(p, vec2f(x, -40), vec2f(x + 16, 720), 15 + 8 * fract(f32(i) * 0.37)));\n    c = over(c, navy, pill(p, vec2f(x, 150 + 40 * f32(i % 3)), vec2f(x + 70, 70 + 40 * f32(i % 3)), 7));\n  }\n  c = over(c, ink, 610 - p.y + 16 * sin(p.x / 90));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn tree(p: vec2f, foot: vec2f, tall: f32) -> f32 {\n  let q = (p - foot) / tall;\n  let far = min(min(wedge(q, vec2f(0, -1), vec2f(0.2, -0.58), vec2f(-0.2, -0.58)), wedge(q, vec2f(0, -0.78), vec2f(0.27, -0.3), vec2f(-0.27, -0.3))),\n    wedge(q, vec2f(0, -0.54), vec2f(0.34, 0.02), vec2f(-0.34, 0.02)));\n  return far * tall;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

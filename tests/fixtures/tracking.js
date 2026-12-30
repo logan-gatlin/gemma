@@ -10,7 +10,7 @@ const steps = {
 };
 const open = steps => ({ missing: () => [], parts: () => [], open: async () => steps });
 
-export const person = body => ({ ...body(open(steps)), display: undefined });
+export const person = body => body(open(steps));
 
 const spots = [[70, 40], [104, 52], [80, 76]], colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], head = [88, 56];
 const near = (x, y, [u, v], size) => Math.hypot(x + 0.5 - u, y + 0.5 - v) < size;
@@ -49,7 +49,7 @@ const finder = {
   },
 };
 
-export const portrayed = face => ({ ...face(open(faces(finder, points))), display: undefined });
+export const portrayed = face => face(open(faces(finder, points)));
 
 function tiny(model) {
   const bytes = new Uint8Array(4096), file = new DataView(bytes.buffer);

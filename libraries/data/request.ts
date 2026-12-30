@@ -1,5 +1,5 @@
-import { boolean, choice, input, optional, output, setting, string, struct, texture, typeOf, union, type Picture, type Table } from "@gemma/core";
-import { mediaIn, node, pixelsAs, played, playPress, request, rises, type ServiceCall } from "@gemma/core/internal.ts";
+import { all, warn, type Picture, type Table } from "@gemma/core";
+import { internal, plugged, mediaIn, pixelsAs, played, playPress, request, rises, type ServiceCall } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { page, width } from "./page.ts";
 import { decode, holdsKey, isAddress } from "./texts.ts";
@@ -39,7 +39,7 @@ function prepare(address: string, method: string, body: unknown, fields: Table<u
   const url = isAddress(address) && URL.parse(address);
   if (!url) throw "Enter an http:// or https:// address.";
   if (url.username || url.password) throw "Connect a record to Headers for the key.";
-  if (fields == null && typeOf("headers")) throw "The headers are missing.";
+  if (fields === null) throw "The headers are missing.";
   const headers = new Headers();
   for (const [name, value] of Object.entries(fields ?? {})) {
     if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") throw "Each header needs a value.";
@@ -77,46 +77,73 @@ function prepare(address: string, method: string, body: unknown, fields: Table<u
   };
 }
 
-export default node({
-  name: "Request", plays: ["address", "method", "body", "headers"], accent: "#9bd3a6",
-  description: "Send a message to a web service and keep its reply",
-  tags: ["http", "https", "url", "post", "get", "put", "patch", "delete", "fetch", "api", "web client", "headers", "json", "upload", "server", "send"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 5h14l-3-3m3 3-3 3M16 13H2l3-3m-3 3 3 3"/>
-  </svg>`,
-  settings: { method: setting(choice("POST", "GET", "PUT", "PATCH", "DELETE"), "POST") },
-  inputs: ({ method }) => ({
-    address: input(string(), "", "Where to send the request, starting with http:// or https://."),
-    ...method !== "GET" && { body: input(union(string(), struct({}), texture()), "", "Text, a record sent as JSON or a picture sent as PNG.") },
-    headers: input(optional(struct({})), null, "A record of headers, which can take keys from a file to keep them out of the project."),
-    send: input(boolean(), false, "Send once when this turns on, replacing any request on its way."),
-  }),
-  outputs: {
-    text: output(string(), "The last successful reply, even while waiting or after a failure."),
-    waiting: output(boolean(), "On while waiting for the service to answer."),
-  },
-  execute(given, last) {
-    const address = given.address?.trim() ?? "", send = rises(given, last, "send") || played() !== undefined;
-    const { text, waiting, error } = request(address, send ? () => {
-      const { method, body, headers } = given;
-      if (method !== "GET" && body == null) throw "The body is missing.";
-      return prepare(address, method, body, headers);
-    } : undefined);
-    return { text, waiting, error };
-  },
-  display({ address, method }, { text, waiting, error }) {
+type Row = {
+  /** Where to send the request, starting with http:// or https://. */
+  address: string | null;
+  /** Text, a record sent as JSON or a picture sent as PNG. */
+  body: string | Table<unknown> | Picture | null;
+  /** A record of headers, which can take keys from a file to keep them out of the project. */
+  headers?: Table<unknown> | null;
+  /** Send once when this turns on, replacing any request on its way. */
+  send: boolean | null;
+};
+
+type Result = {
+  /** The last successful reply, even while waiting or after a failure. */
+  text: string | null;
+  /** On while waiting for the service to answer. */
+  waiting: boolean | null;
+};
+
+export default class Request {
+  static meta = {
+    name: "Request", accent: "#9bd3a6",
+    description: "Send a message to a web service and keep its reply",
+    tags: ["http", "https", "url", "post", "get", "put", "patch", "delete", "fetch", "api", "web client", "headers", "json", "upload", "server", "send"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 5h14l-3-3m3 3-3 3M16 13H2l3-3m-3 3 3 3"/>
+    </svg>`,
+  };
+  static [internal] = { plays: ["address", "method", "body", "headers"] };
+  method: "POST" | "GET" | "PUT" | "PATCH" | "DELETE" = "POST";
+  address = "";
+  body = "";
+  send = false;
+  sent: (boolean | null)[] = [];
+  errors: (string | null)[] = [];
+
+  execute(given: readonly Row[]): Result[] {
+    const { method } = this;
+    this.errors.length = this.sent.length = given.length;
+    return given.map((row, i) => {
+      const address = row.address?.trim() ?? "", send = rises(row, { send: this.sent[i] }, "send") || played() === i + 1;
+      this.sent[i] = row.send;
+      const { text, waiting, error } = request(address, send ? () => {
+        const { headers } = row, body = method === "GET" ? undefined : row.body;
+        if (method !== "GET" && body == null) throw "The body is missing.";
+        return prepare(address, method, body, headers);
+      } : undefined, i);
+      this.errors[i] = error;
+      if (error) warn(given.length > 1 ? "Item " + (i + 1) + ": " + error : error);
+      return { text, waiting };
+    });
+  }
+
+  display({ address }: Row) {
+    const { method } = this, { outputs, index } = all<Request>(), error = this.errors[index], { text, waiting } = outputs[index] ?? {};
     const paper = page(text ?? "", { rows: 5 }, (p, y) => {
       const color = waiting ? "hand" : error ? "fault" : "cable";
       p.show(!!waiting || !!error || text != null, 5, y, 24, 31, { color });
       p.show(waiting ? "Waiting…" : error || (text != null ? "Received" : "Ready"), 32, y, width - 122, 31, { align: "start", size: 13, color });
-      p.show("Send", width - 83, y, 83, 31, { fill: "key", onPress: playPress(1) });
+      p.show("Send", width - 83, y, 83, 31, { fill: "key", onPress: playPress(index + 1) });
     });
-    const warning = !typeOf("address") && holdsKey(address?.trim() ?? "") && canvas(width, 26, p => {
+    const warning = !plugged("address") && holdsKey(address?.trim() ?? "") && canvas(width, 26, p => {
       p.rect(0, 0, width, 26, "glass");
       p.show("This key gets saved with the project", 0, 0, width, 26, { color: "hand", size: 13 });
     });
-    return plate(paper.ports({ output: "text", at: 0.35 }).ports({ input: "send", output: "waiting", at: 0.87 }),
+    const face = plate(paper.ports({ output: "text", at: 0.35 }).ports({ input: "send", output: "waiting", at: 0.87 }),
       field("address", { hint: "https://…" }), warning, method !== "GET" && field("body"),
       field("method", { label: "" }).ports({ input: "headers" }));
-  },
-});
+    return method === "GET" ? face.hide("body") : face;
+  }
+}

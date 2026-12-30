@@ -1,0 +1,126 @@
+{
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "values": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "values": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680]
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "values": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": {
+        "drawing0": "paint.drawing",
+        "drawing1": "paint-2.drawing",
+        "drawing2": "paint-3.drawing",
+        "drawing3": "paint-4.drawing",
+        "drawing4": "paint-5.drawing",
+        "drawing5": "paint-6.drawing",
+        "drawing6": "paint-7.drawing"
+      },
+      "values": { "size": [1020, 680] }
+    },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape.path" },
+      "values": { "fill0": [1, 0.992, 0.957, 1], "thickness": 0 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "values": { "shape": "Rectangle", "width": 760, "height": 480, "position": [0, 0] }
+    },
+    "paint-2": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-2.path" },
+      "values": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
+    },
+    "shape-2": {
+      "kind": "@gemma/graphics#shape",
+      "values": { "shape": "Rectangle", "width": 760, "height": 6, "position": [0, 0] }
+    },
+    "paint-3": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-3.path" },
+      "values": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
+    },
+    "shape-3": {
+      "kind": "@gemma/graphics#shape",
+      "values": { "shape": "Rectangle", "width": 6, "height": 480, "position": [0, 0] }
+    },
+    "paint-4": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-4.path" },
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+    },
+    "shape-4": {
+      "kind": "@gemma/graphics#shape",
+      "values": {
+        "shape": "Rectangle",
+        "width": 232,
+        "height": 22,
+        "position": [105.0, 0],
+        "cornerRadius": 11
+      }
+    },
+    "paint-5": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-5.path" },
+      "values": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
+    },
+    "shape-5": {
+      "kind": "@gemma/graphics#shape",
+      "values": {
+        "shape": "Rectangle",
+        "width": 22,
+        "height": 152,
+        "position": [210, 65.0],
+        "cornerRadius": 11
+      }
+    },
+    "paint-6": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-6.path" },
+      "values": { "fill0": [0.067, 0.161, 0.282, 1], "thickness": 0 }
+    },
+    "shape-6": {
+      "kind": "@gemma/graphics#shape",
+      "inputs": { "position": "position.value" },
+      "values": { "shape": "Ellipse", "width": 124, "height": 124 }
+    },
+    "position": {
+      "kind": "vector",
+      "inputs": { "in0": "number.value", "in1": "number-2.value" }
+    },
+    "number": { "kind": "number", "values": { "value": 210 } },
+    "number-2": { "kind": "number", "values": { "value": 130 } },
+    "paint-7": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-7.path" },
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+    },
+    "shape-7": {
+      "kind": "@gemma/graphics#shape",
+      "inputs": { "position": "position.value" },
+      "values": { "shape": "Ellipse", "width": 92, "height": 92 }
+    }
+  }
+}

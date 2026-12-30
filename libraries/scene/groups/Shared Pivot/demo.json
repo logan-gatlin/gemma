@@ -4,7 +4,7 @@
     "poster": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image" },
-      "settings": {
+      "values": {
         "source": "name Poster;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let r = distance(at, vec2f(186, 460));\n  let ink = mix(vec3f(0.045, 0.12, 0.21), vec3f(1, 0.36, 0.2), saturate(4 - abs(r - 27)) + saturate(12 - r));\n  return c + (1 - c.a) * toLight(vec4f(ink, 1));\n}",
         "size": [1020, 680],
         "resize": true
@@ -13,16 +13,16 @@
     "cel": {
       "kind": "@gemma/graphics#cel",
       "inputs": { "drawing0": "ghost.drawing", "drawing1": "pivot.Drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
-    "ghost": { "kind": "pose", "inputs": { "items": "title.drawing" }, "settings": { "color": [0.23, 0.42, 0.59, 1] } },
+    "ghost": { "kind": "pose", "inputs": { "items": "title.drawing" }, "values": { "color": [0.23, 0.42, 0.59, 1] } },
     "title": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "word.text" },
-      "settings": { "position": [40, -120], "size": 210, "weight": "Bold", "color": [1, 0.78, 0.22, 1] }
+      "values": { "position": [40, -120], "size": 210, "weight": "Bold", "color": [1, 0.78, 0.22, 1] }
     },
-    "word": { "kind": "@gemma/basics#text", "settings": { "text": "PIVOT" } },
-    "angle": { "kind": "@gemma/basics#number", "settings": { "value": 28 } },
+    "word": { "kind": "@gemma/basics#text", "values": { "text": "PIVOT" } },
+    "angle": { "kind": "@gemma/basics#number", "values": { "value": 28 } },
     "pivot": {
       "name": "Shared Pivot",
       "inputs": { "Items": "title.textPieces", "Rotation": "angle.value", "Scale": null, "Pivot": null },
@@ -32,7 +32,7 @@
         "transform": {
           "kind": "transform",
           "inputs": { "rotation": "in.Rotation", "scale": "in.Scale", "pivot": "in.Pivot" },
-          "settings": { "pivot": [-324, -120], "scale": [1.08, 1.08] }
+          "values": { "pivot": [-324, -120], "scale": [1.08, 1.08] }
         },
         "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform.transform" } },
         "instance": { "kind": "instance", "inputs": { "original": "pose.drawing", "places": "list.value" } }

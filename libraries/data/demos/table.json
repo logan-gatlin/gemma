@@ -3,17 +3,16 @@
   "nodes": {
     "rows": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "large": "columns.size", "many": "columns.count", "tint": "columns.color" },
-      "settings": {
+      "inputs": { "large": "columns.value1", "many": "columns.value2", "tint": "columns.value0" },
+      "values": {
         "source": "name Rows;\ninput tint: array<color>;\ninput large: array<f32>;\ninput many: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let tall = 680 / f32(tintCount);\n  let i = min(i32(p.y / tall), tintCount - 1);\n  let y = p.y - (f32(i) + 0.5) * tall;\n  let q = vec2f(p.x, y);\n  let half = 0.5 * tall;\n  let color = displayRGB(tint[i].rgb);\n  var c = over(peach, cream, f32(i % 2) - 0.5);\n  c = over(c, white, p.x - 480);\n  let x = (p.x / 160) - floor(p.x / 160);\n  let line = min(half - abs(y), min(abs(p.x - 160), min(abs(p.x - 320), abs(p.x - 480)))) - 3;\n  c = over(c, navy, max(line, p.x - 483));\n  c = over(c, color, box(q, vec2f(38, -42), vec2f(122, 42), 14));\n  c = over(c, blue, box(q, vec2f(240 - 60, 42 - 84 * large[i]), vec2f(240 + 60, 42), 0));\n  let count = u32(round(many[i]));\n  for (var k = 0u; k < count; k++) {\n    let turn = f32(k);\n    let spot = vec2f(400 + 26 * (2 * f32(k % 2) - 1), 26 * (2 * f32(k / 2) - 1));\n    c = over(c, navy, length(q - spot) - 17);\n    c = over(c, color, length(q - vec2f(560 + 128 * turn, 0)) - 62 * large[i]);\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "columns": {
       "kind": "pick",
       "inputs": { "data": "table.data" },
-      "settings": {
+      "values": {
         "picks": [
           { "port": "color", "path": [true, "color"], "type": "color", "lists": 0 },
           { "port": "size", "path": [true, "size"], "type": "number", "lists": 0 },
@@ -23,7 +22,7 @@
     },
     "table": {
       "kind": "table",
-      "settings": {
+      "values": {
         "table": {
           "names": ["color", "size", "count"],
           "rows": [

@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image", "under": "bubbles.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -12,10 +12,9 @@
     },
     "bubbles": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Bubbles;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  for (var i = 0; i < 3; i++) {\n    let y = 120 + 220 * f32(i);\n    let x = 60 + 80 * f32(i);\n    let tail = wedge(p, vec2f(x + 40, y + 70), vec2f(x + 130, y + 70), vec2f(x + 10, y + 122));\n    c = over(c, select(select(yellow, white, i == 1), pale, i == 2), min(box(p, vec2f(x, y - 86), vec2f(x + 740, y + 86), 60), tail));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "cel": {
@@ -25,12 +24,12 @@
         "drawing1": "text-layout-2.drawing",
         "drawing2": "text-layout-3.drawing"
       },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "text.text" },
-      "settings": {
+      "values": {
         "size": 120,
         "weight": "Bold",
         "align": "Left",
@@ -41,13 +40,13 @@
     "text": {
       "kind": "text",
       "inputs": { "name": "name.text" },
-      "settings": { "text": "Hello {name}" }
+      "values": { "text": "Hello {name}" }
     },
-    "name": { "kind": "text", "settings": { "text": "sun" } },
+    "name": { "kind": "text", "values": { "text": "sun" } },
     "text-layout-2": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "text-2.text" },
-      "settings": {
+      "values": {
         "size": 120,
         "weight": "Bold",
         "align": "Left",
@@ -58,13 +57,13 @@
     "text-2": {
       "kind": "text",
       "inputs": { "name": "name-2.text" },
-      "settings": { "text": "Hello {name}" }
+      "values": { "text": "Hello {name}" }
     },
-    "name-2": { "kind": "text", "settings": { "text": "sea" } },
+    "name-2": { "kind": "text", "values": { "text": "sea" } },
     "text-layout-3": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "text-3.text" },
-      "settings": {
+      "values": {
         "size": 120,
         "weight": "Bold",
         "align": "Left",
@@ -75,8 +74,8 @@
     "text-3": {
       "kind": "text",
       "inputs": { "name": "name-3.text" },
-      "settings": { "text": "Hello {name}" }
+      "values": { "text": "Hello {name}" }
     },
-    "name-3": { "kind": "text", "settings": { "text": "sky" } }
+    "name-3": { "kind": "text", "values": { "text": "sky" } }
   }
 }

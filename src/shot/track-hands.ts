@@ -1,5 +1,5 @@
 import type { Vector2 } from "../../libraries/core/index.ts";
-import { hands } from "../../libraries/graphics/track-hands.ts";
+import { type Row, hands } from "../../libraries/graphics/track-hands.ts";
 import type { Side } from "../../libraries/graphics/tracked-hands.ts";
 import type { Model } from "../../libraries/graphics/tracked.ts";
 import type { Steps } from "../../libraries/graphics/tracked-follow.ts";
@@ -26,9 +26,8 @@ const steps: Steps<Side> = {
 const here: Model<Side> = { name: "Track Hands", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence", missing: () => [], parts: () => [], open: async () => steps };
 const away: Model<Side> = { ...here, missing: () => [{ file: "hands", size: 123210416 }] };
 
-const ready = hands(here), waiting = hands(away);
-
-export default {
-  ...ready,
-  display: (...given: Parameters<typeof ready.display>) => (given[0].image ? ready : waiting).display(...given),
-};
+export default class Shot extends hands(here) {
+  display(given: Row) {
+    return this.card(given, given.image ? here : away);
+  }
+}

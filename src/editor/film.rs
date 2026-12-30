@@ -128,7 +128,9 @@ impl Editor {
                 self.worker
                     .windows
                     .pose(subject, scene.monitors, scene.open);
-                self.worker.set(subject, scene.config);
+                let mut values = scene.values;
+                values.extend(scene.args);
+                self.worker.set(subject, values);
                 self.worker.queue(Edit::Transport(Command::Rehearse {
                     item: scene.item,
                     until: Duration::from_secs_f64(scene.at),

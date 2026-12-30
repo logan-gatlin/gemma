@@ -4,7 +4,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "fog.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 35.52000000000003,
         "saturation": 0.12807377049180327,
         "brightness": 0.976
@@ -30,7 +29,7 @@
     "fog": {
       "kind": "shader",
       "inputs": { "depthMap": "scene.depthMap", "image": "scene.image" },
-      "settings": {
+      "values": {
         "source": "name Fog;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}",
         "start": 700,
         "end": 2600,
@@ -44,9 +43,9 @@
     "camera": {
       "kind": "@gemma/scene#camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 330, 1000], "target": [0, 150, 0] }
+      "values": { "position": [0, 330, 1000], "target": [0, 150, 0] }
     },
-    "lens": { "kind": "@gemma/scene#lens", "settings": { "viewAngle": 42, "size": [1020, 680] } },
+    "lens": { "kind": "@gemma/scene#lens", "values": { "viewAngle": 42, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -89,13 +88,13 @@
     },
     "mesh": {
       "kind": "@gemma/scene#mesh",
-      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "transform-3d": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
+    "material": { "kind": "@gemma/scene#material", "values": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -107,14 +106,14 @@
     "deform": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-2.mesh", "tall": "tall.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall": { "kind": "@gemma/basics#number", "settings": { "value": 321.24432807636913 } },
+    "tall": { "kind": "@gemma/basics#number", "values": { "value": 321.24432807636913 } },
     "mesh-2": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 321.24432807636913,
         "height": 321.24432807636913,
@@ -124,9 +123,9 @@
     },
     "transform-3d-2": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [222.3799241076859, 150, 420] }
+      "values": { "position": [222.3799241076859, 150, 420] }
     },
-    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "material-2": { "kind": "@gemma/scene#material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -138,14 +137,14 @@
     "deform-2": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-3.mesh", "tall": "tall-2.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-2": { "kind": "@gemma/basics#number", "settings": { "value": 335.64524183496127 } },
+    "tall-2": { "kind": "@gemma/basics#number", "values": { "value": 335.64524183496127 } },
     "mesh-3": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 335.64524183496127,
         "height": 335.64524183496127,
@@ -155,9 +154,9 @@
     },
     "transform-3d-3": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-228.59667249628924, 150, 315] }
+      "values": { "position": [-228.59667249628924, 150, 315] }
     },
-    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "material-3": { "kind": "@gemma/scene#material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -169,14 +168,14 @@
     "deform-3": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-4.mesh", "tall": "tall-3.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-3": { "kind": "@gemma/basics#number", "settings": { "value": 305.9863586111631 } },
+    "tall-3": { "kind": "@gemma/basics#number", "values": { "value": 305.9863586111631 } },
     "mesh-4": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 305.9863586111631,
         "height": 305.9863586111631,
@@ -186,9 +185,9 @@
     },
     "transform-3d-4": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [488.190921738209, 150, 210] }
+      "values": { "position": [488.190921738209, 150, 210] }
     },
-    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "material-4": { "kind": "@gemma/scene#material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-5": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -200,14 +199,14 @@
     "deform-4": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-5.mesh", "tall": "tall-4.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-4": { "kind": "@gemma/basics#number", "settings": { "value": 382.6159538778947 } },
+    "tall-4": { "kind": "@gemma/basics#number", "values": { "value": 382.6159538778947 } },
     "mesh-5": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 382.6159538778947,
         "height": 382.6159538778947,
@@ -217,7 +216,7 @@
     },
     "transform-3d-5": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-536.054282179497, 150, 105] }
+      "values": { "position": [-536.054282179497, 150, 105] }
     },
     "object-6": {
       "kind": "@gemma/scene#object",
@@ -230,14 +229,14 @@
     "deform-5": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-6.mesh", "tall": "tall-5.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-5": { "kind": "@gemma/basics#number", "settings": { "value": 368.86463422548945 } },
+    "tall-5": { "kind": "@gemma/basics#number", "values": { "value": 368.86463422548945 } },
     "mesh-6": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 368.86463422548945,
         "height": 368.86463422548945,
@@ -247,7 +246,7 @@
     },
     "transform-3d-6": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [236.63138108283812, 150, 0] }
+      "values": { "position": [236.63138108283812, 150, 0] }
     },
     "object-7": {
       "kind": "@gemma/scene#object",
@@ -260,14 +259,14 @@
     "deform-6": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-7.mesh", "tall": "tall-6.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-6": { "kind": "@gemma/basics#number", "settings": { "value": 348.30120073573323 } },
+    "tall-6": { "kind": "@gemma/basics#number", "values": { "value": 348.30120073573323 } },
     "mesh-7": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 348.30120073573323,
         "height": 348.30120073573323,
@@ -277,7 +276,7 @@
     },
     "transform-3d-7": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-243.20191721297402, 150, -105] }
+      "values": { "position": [-243.20191721297402, 150, -105] }
     },
     "object-8": {
       "kind": "@gemma/scene#object",
@@ -290,14 +289,14 @@
     "deform-7": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-8.mesh", "tall": "tall-7.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-7": { "kind": "@gemma/basics#number", "settings": { "value": 315.5398076356832 } },
+    "tall-7": { "kind": "@gemma/basics#number", "values": { "value": 315.5398076356832 } },
     "mesh-8": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 315.5398076356832,
         "height": 315.5398076356832,
@@ -307,7 +306,7 @@
     },
     "transform-3d-8": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [452.7419950917836, 150, -210] }
+      "values": { "position": [452.7419950917836, 150, -210] }
     },
     "object-9": {
       "kind": "@gemma/scene#object",
@@ -320,14 +319,14 @@
     "deform-8": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-9.mesh", "tall": "tall-8.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-8": { "kind": "@gemma/basics#number", "settings": { "value": 319.2960389321025 } },
+    "tall-8": { "kind": "@gemma/basics#number", "values": { "value": 319.2960389321025 } },
     "mesh-9": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 319.2960389321025,
         "height": 319.2960389321025,
@@ -337,7 +336,7 @@
     },
     "transform-3d-9": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-551.2970757713672, 150, -315] }
+      "values": { "position": [-551.2970757713672, 150, -315] }
     },
     "object-10": {
       "kind": "@gemma/scene#object",
@@ -350,14 +349,14 @@
     "deform-9": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-10.mesh", "tall": "tall-9.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-9": { "kind": "@gemma/basics#number", "settings": { "value": 374.6028043900577 } },
+    "tall-9": { "kind": "@gemma/basics#number", "values": { "value": 374.6028043900577 } },
     "mesh-10": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 374.6028043900577,
         "height": 374.6028043900577,
@@ -367,7 +366,7 @@
     },
     "transform-3d-10": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [306.7982816042788, 150, -420] }
+      "values": { "position": [306.7982816042788, 150, -420] }
     },
     "object-11": {
       "kind": "@gemma/scene#object",
@@ -380,14 +379,14 @@
     "deform-10": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-11.mesh", "tall": "tall-10.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-10": { "kind": "@gemma/basics#number", "settings": { "value": 372.04030546886696 } },
+    "tall-10": { "kind": "@gemma/basics#number", "values": { "value": 372.04030546886696 } },
     "mesh-11": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 372.04030546886696,
         "height": 372.04030546886696,
@@ -397,7 +396,7 @@
     },
     "transform-3d-11": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-233.2122741623088, 150, -525] }
+      "values": { "position": [-233.2122741623088, 150, -525] }
     },
     "object-12": {
       "kind": "@gemma/scene#object",
@@ -410,14 +409,14 @@
     "deform-11": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-12.mesh", "tall": "tall-11.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-11": { "kind": "@gemma/basics#number", "settings": { "value": 327.8864961569582 } },
+    "tall-11": { "kind": "@gemma/basics#number", "values": { "value": 327.8864961569582 } },
     "mesh-12": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 327.8864961569582,
         "height": 327.8864961569582,
@@ -427,7 +426,7 @@
     },
     "transform-3d-12": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [515.2370722895756, 150, -630] }
+      "values": { "position": [515.2370722895756, 150, -630] }
     },
     "object-13": {
       "kind": "@gemma/scene#object",
@@ -440,14 +439,14 @@
     "deform-12": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-13.mesh", "tall": "tall-12.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-12": { "kind": "@gemma/basics#number", "settings": { "value": 365.8705237990846 } },
+    "tall-12": { "kind": "@gemma/basics#number", "values": { "value": 365.8705237990846 } },
     "mesh-13": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 365.8705237990846,
         "height": 365.8705237990846,
@@ -457,7 +456,7 @@
     },
     "transform-3d-13": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-542.5578029589617, 150, -735] }
+      "values": { "position": [-542.5578029589617, 150, -735] }
     },
     "object-14": {
       "kind": "@gemma/scene#object",
@@ -470,14 +469,14 @@
     "deform-13": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-14.mesh", "tall": "tall-13.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-13": { "kind": "@gemma/basics#number", "settings": { "value": 379.20456762250797 } },
+    "tall-13": { "kind": "@gemma/basics#number", "values": { "value": 379.20456762250797 } },
     "mesh-14": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 379.20456762250797,
         "height": 379.20456762250797,
@@ -487,7 +486,7 @@
     },
     "transform-3d-14": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [220.40619031619062, 150, -840] }
+      "values": { "position": [220.40619031619062, 150, -840] }
     },
     "object-15": {
       "kind": "@gemma/scene#object",
@@ -500,14 +499,14 @@
     "deform-14": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-15.mesh", "tall": "tall-14.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-14": { "kind": "@gemma/basics#number", "settings": { "value": 354.52666953478916 } },
+    "tall-14": { "kind": "@gemma/basics#number", "values": { "value": 354.52666953478916 } },
     "mesh-15": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 354.52666953478916,
         "height": 354.52666953478916,
@@ -517,7 +516,7 @@
     },
     "transform-3d-15": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-290.6041747819768, 150, -945] }
+      "values": { "position": [-290.6041747819768, 150, -945] }
     },
     "object-16": {
       "kind": "@gemma/scene#object",
@@ -530,14 +529,14 @@
     "deform-15": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-16.mesh", "tall": "tall-15.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-15": { "kind": "@gemma/basics#number", "settings": { "value": 345.5358398139374 } },
+    "tall-15": { "kind": "@gemma/basics#number", "values": { "value": 345.5358398139374 } },
     "mesh-16": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 345.5358398139374,
         "height": 345.5358398139374,
@@ -547,7 +546,7 @@
     },
     "transform-3d-16": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [461.33482090889413, 150, -1050] }
+      "values": { "position": [461.33482090889413, 150, -1050] }
     },
     "object-17": {
       "kind": "@gemma/scene#object",
@@ -560,14 +559,14 @@
     "deform-16": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-17.mesh", "tall": "tall-16.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-16": { "kind": "@gemma/basics#number", "settings": { "value": 342.62290988266307 } },
+    "tall-16": { "kind": "@gemma/basics#number", "values": { "value": 342.62290988266307 } },
     "mesh-17": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 342.62290988266307,
         "height": 342.62290988266307,
@@ -577,7 +576,7 @@
     },
     "transform-3d-17": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-450.72154487184685, 150, -1155] }
+      "values": { "position": [-450.72154487184685, 150, -1155] }
     },
     "object-18": {
       "kind": "@gemma/scene#object",
@@ -590,14 +589,14 @@
     "deform-17": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-18.mesh", "tall": "tall-17.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-17": { "kind": "@gemma/basics#number", "settings": { "value": 384.1129527509917 } },
+    "tall-17": { "kind": "@gemma/basics#number", "values": { "value": 384.1129527509917 } },
     "mesh-18": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 384.1129527509917,
         "height": 384.1129527509917,
@@ -607,7 +606,7 @@
     },
     "transform-3d-18": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [313.85810042221, 150, -1260] }
+      "values": { "position": [313.85810042221, 150, -1260] }
     },
     "object-19": {
       "kind": "@gemma/scene#object",
@@ -620,14 +619,14 @@
     "deform-18": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-19.mesh", "tall": "tall-18.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-18": { "kind": "@gemma/basics#number", "settings": { "value": 349.28749826283484 } },
+    "tall-18": { "kind": "@gemma/basics#number", "values": { "value": 349.28749826283484 } },
     "mesh-19": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 349.28749826283484,
         "height": 349.28749826283484,
@@ -637,7 +636,7 @@
     },
     "transform-3d-19": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-246.02948874879897, 150, -1365] }
+      "values": { "position": [-246.02948874879897, 150, -1365] }
     },
     "object-20": {
       "kind": "@gemma/scene#object",
@@ -650,14 +649,14 @@
     "deform-19": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-20.mesh", "tall": "tall-19.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-19": { "kind": "@gemma/basics#number", "settings": { "value": 381.7983260473218 } },
+    "tall-19": { "kind": "@gemma/basics#number", "values": { "value": 381.7983260473218 } },
     "mesh-20": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 381.7983260473218,
         "height": 381.7983260473218,
@@ -667,7 +666,7 @@
     },
     "transform-3d-20": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [508.68401620230696, 150, -1470] }
+      "values": { "position": [508.68401620230696, 150, -1470] }
     },
     "object-21": {
       "kind": "@gemma/scene#object",
@@ -680,14 +679,14 @@
     "deform-20": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-21.mesh", "tall": "tall-20.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-20": { "kind": "@gemma/basics#number", "settings": { "value": 379.4085515890911 } },
+    "tall-20": { "kind": "@gemma/basics#number", "values": { "value": 379.4085515890911 } },
     "mesh-21": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 379.4085515890911,
         "height": 379.4085515890911,
@@ -697,7 +696,7 @@
     },
     "transform-3d-21": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-541.7652905868362, 150, -1575] }
+      "values": { "position": [-541.7652905868362, 150, -1575] }
     },
     "object-22": {
       "kind": "@gemma/scene#object",
@@ -710,14 +709,14 @@
     "deform-21": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-22.mesh", "tall": "tall-21.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-21": { "kind": "@gemma/basics#number", "settings": { "value": 345.75351377994764 } },
+    "tall-21": { "kind": "@gemma/basics#number", "values": { "value": 345.75351377994764 } },
     "mesh-22": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 345.75351377994764,
         "height": 345.75351377994764,
@@ -727,7 +726,7 @@
     },
     "transform-3d-22": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [259.67352517580787, 150, -1680] }
+      "values": { "position": [259.67352517580787, 150, -1680] }
     },
     "object-23": {
       "kind": "@gemma/scene#object",
@@ -740,14 +739,14 @@
     "deform-22": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-23.mesh", "tall": "tall-22.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-22": { "kind": "@gemma/basics#number", "settings": { "value": 353.90212249709907 } },
+    "tall-22": { "kind": "@gemma/basics#number", "values": { "value": 353.90212249709907 } },
     "mesh-23": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 353.90212249709907,
         "height": 353.90212249709907,
@@ -757,7 +756,7 @@
     },
     "transform-3d-23": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-261.72516207519686, 150, -1785] }
+      "values": { "position": [-261.72516207519686, 150, -1785] }
     },
     "object-24": {
       "kind": "@gemma/scene#object",
@@ -770,14 +769,14 @@
     "deform-23": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-24.mesh", "tall": "tall-23.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-23": { "kind": "@gemma/basics#number", "settings": { "value": 314.51885455094475 } },
+    "tall-23": { "kind": "@gemma/basics#number", "values": { "value": 314.51885455094475 } },
     "mesh-24": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 314.51885455094475,
         "height": 314.51885455094475,
@@ -787,7 +786,7 @@
     },
     "transform-3d-24": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [476.6133915719287, 150, -1890] }
+      "values": { "position": [476.6133915719287, 150, -1890] }
     },
     "object-25": {
       "kind": "@gemma/scene#object",
@@ -800,14 +799,14 @@
     "deform-24": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-25.mesh", "tall": "tall-24.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-24": { "kind": "@gemma/basics#number", "settings": { "value": 373.13330867711585 } },
+    "tall-24": { "kind": "@gemma/basics#number", "values": { "value": 373.13330867711585 } },
     "mesh-25": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 373.13330867711585,
         "height": 373.13330867711585,
@@ -817,7 +816,7 @@
     },
     "transform-3d-25": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-445.1886162886698, 150, -1995] }
+      "values": { "position": [-445.1886162886698, 150, -1995] }
     },
     "object-26": {
       "kind": "@gemma/scene#object",
@@ -830,14 +829,14 @@
     "deform-25": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-26.mesh", "tall": "tall-25.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-25": { "kind": "@gemma/basics#number", "settings": { "value": 304.1689799103161 } },
+    "tall-25": { "kind": "@gemma/basics#number", "values": { "value": 304.1689799103161 } },
     "mesh-26": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 304.1689799103161,
         "height": 304.1689799103161,
@@ -847,7 +846,7 @@
     },
     "transform-3d-26": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [285.16208946478844, 150, -2100] }
+      "values": { "position": [285.16208946478844, 150, -2100] }
     },
     "object-27": {
       "kind": "@gemma/scene#object",
@@ -860,14 +859,14 @@
     "deform-26": {
       "kind": "@gemma/scene#deform",
       "inputs": { "mesh": "mesh-27.mesh", "tall": "tall-26.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall-26": { "kind": "@gemma/basics#number", "settings": { "value": 325.2389890454597 } },
+    "tall-26": { "kind": "@gemma/basics#number", "values": { "value": 325.2389890454597 } },
     "mesh-27": {
       "kind": "@gemma/scene#mesh",
-      "settings": {
+      "values": {
         "shape": "Sphere",
         "width": 325.2389890454597,
         "height": 325.2389890454597,
@@ -877,13 +876,13 @@
     },
     "transform-3d-27": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-274.15461538553063, 150, -2205] }
+      "values": { "position": [-274.15461538553063, 150, -2205] }
     },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
-    "sun": { "kind": "@gemma/scene#sun", "settings": { "intensity": 1.3 } },
-    "ambient-light": { "kind": "@gemma/scene#ambient-light", "settings": { "intensity": 0.45 } }
+    "sun": { "kind": "@gemma/scene#sun", "values": { "intensity": 1.3 } },
+    "ambient-light": { "kind": "@gemma/scene#ambient-light", "values": { "intensity": 0.45 } }
   }
 }

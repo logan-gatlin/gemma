@@ -1,4 +1,5 @@
-import { array, input, node, number, output, setting, texture, typeOf, vector, type Picture, type Size, type Vector2 } from "@gemma/core";
+import { type Picture, type Size, type Vector2, all, type Pixels, type Range, type Step } from "@gemma/core";
+import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { own, sideOf, through, type Points } from "./quad.ts";
 import { coordinates, face, handles } from "./pins.ts";
@@ -44,41 +45,57 @@ function pinned(image: Picture, points: Points) {
   return pass(code(images.length), { ...layered(images), across, down, depth, edges }).image;
 }
 
-export default node({
-  name: "Corner Pin",
-  description: "Pull a picture into place by its four corners, to project it onto a wall or an object",
-  tags: ["projection mapping", "keystone", "homography", "distort", "perspective", "skew", "shear", "slant", "straighten", "quad", "four corners", "screen insert", "vanishing point", "kantan"],
-  accent: "#ff9d6e",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-    <path d="M3 5 15 2.8V15.2L3 12Z" fill="currentColor" fill-opacity=".3"/>
-    <circle cx="3" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="2.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="15.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.7" fill="currentColor" stroke="none"/>
-  </svg>`,
-  settings: { selected: setting(number({ min: 0, max: 3, step: 1 }), 0) },
-  inputs: {
-    image: input(texture(), null, "The picture to pull into place."),
-    corners: input(array(vector(2, { unit: "px" })), [], "Where the four corners go, in pixels right of and above the middle."),
-  },
-  outputs: { image: output(texture(), "The pulled picture.") },
-  execute({ image, corners }) {
+type Row = {
+  /** The picture to pull into place. */
+  image: Picture | null;
+  /** Where the four corners go, in pixels right of and above the middle. */
+  corners: readonly (readonly [Pixels, Pixels] | null)[] | null;
+};
+
+type Result = {
+  /** The pulled picture. */
+  image: Picture | null;
+};
+
+export default class CornerPin {
+  static meta = {
+    name: "Corner Pin",
+    description: "Pull a picture into place by its four corners, to project it onto a wall or an object",
+    tags: ["projection mapping", "keystone", "homography", "distort", "perspective", "skew", "shear", "slant", "straighten", "quad", "four corners", "screen insert", "vanishing point", "kantan"],
+    accent: "#ff9d6e",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M3 5 15 2.8V15.2L3 12Z" fill="currentColor" fill-opacity=".3"/>
+      <circle cx="3" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="2.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="15.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+    </svg>`,
+  };
+  selected: Range<0, 3> & Step<1> = 0;
+  corners: (readonly [Pixels, Pixels])[] = [];
+
+  execute(rows: readonly Row[]): Result[] {
     foreseePass(() => [nothing]);
     foreseeCopies(code);
-    if (!image || !corners) return null;
-    const points = cornersOf(corners, image);
-    return { image: `${points}` === `${own(image)}` ? image : pinned(image, points) };
-  },
-  display({ image, corners, selected }, last) {
-    const chosen = Math.floor(selected), locked = !!typeOf("corners");
+    return rows.map(({ image, corners }) => {
+      if (!image || !corners) return { image: null };
+      const points = cornersOf(corners, image);
+      return { image: `${points}` === `${own(image)}` ? image : pinned(image, points) };
+    });
+  }
+
+  display({ image, corners }: Row) {
+    const { outputs, index } = all<CornerPin>(), result = outputs[index]?.image;
+    const chosen = this.selected, locked = plugged("corners");
     const points = image && corners && (!corners.length || corners.length >= 4) ? cornersOf(corners, image) : null;
     const replace = (i: number, point: Vector2) => (corners?.length ? corners : points)?.with(i, point);
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
-      if (!image || !points) return p.show(last.image, 5, 5, face.width - 10, face.height - 10);
-      const fault = !last.image && last.error, ink = fault ? "fault" : locked ? "cable" : "hand";
-      const frame = p.show(fault ? image : last.image, 26, 26, face.width - 52, face.height - 52);
-      handles(p, "corners", frame, points, own(image), chosen, ink, corners);
+      if (!image || !points) return p.show(result, 5, 5, face.width - 10, face.height - 10);
+      const fault = nodeError();
+      const ink = fault ? "fault" : locked ? "cable" : "hand";
+      const frame = p.show(fault ? image : result, 26, 26, face.width - 52, face.height - 52);
+      handles(p, "corners", frame, points, own(image), chosen, i => { this.selected = i; }, ink, corners);
       if (fault) p.show(fault, 6, face.height - 21, face.width - 12, 16, { color: "fault", size: 12 });
     });
     return plate(panel.ports({ input: "image", output: "image" }),
       coordinates("corners", points?.[chosen] ?? corners?.[chosen], to => replace(chosen, to)));
-  },
-});
+  }
+}

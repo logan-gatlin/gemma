@@ -103,8 +103,18 @@ pub fn parts(spec: &Interface, side: Side) -> Vec<&str> {
     let used = |input: bool| move |port: &&String| !spec.covers(input, port);
     let keys: Vec<&String> = match side {
         Side::Setting => spec.config.keys().filter(own).collect(),
-        Side::Input => spec.inputs.keys().filter(used(true)).collect(),
-        Side::Output => spec.outputs.keys().filter(used(false)).collect(),
+        Side::Input => spec
+            .inputs
+            .keys()
+            .filter(used(true))
+            .chain(spec.groups.keys())
+            .collect(),
+        Side::Output => spec
+            .outputs
+            .keys()
+            .filter(used(false))
+            .chain(spec.output_groups.keys())
+            .collect(),
     };
     keys.into_iter().map(String::as_str).collect()
 }

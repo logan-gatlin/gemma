@@ -2,6 +2,7 @@ import { refusal, served } from "../src/reach.ts";
 import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
+import type { NodeSignature } from "../src/signatures.ts";
 import type { Stream } from "../src/audio.ts";
 import type { Canvas, Core, Disk, Dispatch, Entry, Files, Given, Order, Registering, Weaver } from "../src/types.ts";
 import { AsyncLocalStorage, Atoms, Buffer, Bun, makeProcess, ports as joined, realmOf, scopeOf, sources, came, missing, stirred, wall, type Asset, type Joined, type Missed, type Realm } from "./shims.ts";
@@ -15,7 +16,7 @@ export interface Kit {
   readonly helpers: Table<readonly [mark: string, begin: (...given: Grounds) => unknown]>; readonly weave: Weaver["weave"];
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
-export interface Scene { readonly kinds: Table<number>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
+export interface Scene { readonly kinds: Table<number>; readonly signatures: Table<NodeSignature>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
 interface Outlook extends Pick<Disk, "opened">, Pick<Given, "using" | "addressed"> { play?(streams: readonly Stream[], blocks: readonly Float32Array[]): void; readonly sound?: Parameters<typeof stand>[0]["sound"]; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
@@ -78,32 +79,30 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const rehearsal = mode === "rehearsal";
     const bench = stand({
-      load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
+      load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui,
       graphics: file => packed().graphics[file], opened: own.opened, sound: own.sound, addressed: own.addressed, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
-      another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
     });
     function ask(request: Order) {
       if (request[0] !== "register") return bench.ask(request);
-      bench.ask(["clearDefinition"]);
       return bench.ask(request, { default: packed().kinds[kinds[request[1]]] });
     }
     for (const request of requests) ask(request);
     return {
       ask, awake: () => packed().graphics["pass.ts"].awake(), building: () => packed().graphics["pass.ts"].building(),
-      close() {
-        bench.close();
-        for (const port of ports) port.close();
+      async close() {
+        try { await bench.close(); }
+        finally { for (const port of ports) port.close(); }
       },
     };
   }
 
   let opened = 0;
-  return ({ kinds, live: [ids, entries, hz], shown }: Scene, given: Outlook) => {
+  return ({ kinds, signatures, live: [ids, entries, hz], shown }: Scene, given: Outlook) => {
     const home = ++opened, own: Home = { ...given, inputs: new Map(), resolve: path =>
       /^\/(at|made)\//.test(path) ? path : `/at/${home}/${path.replace(/^\//, "")}` };
     homes.set(home, own.asset);
-    const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
+    const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind, signatures[kind]]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
     let generation = 0;
     let late: { readonly went: Went; readonly missed: Missed } | null = null;
     const hear = ({ controls, fresh }: Heard) => {
@@ -114,10 +113,10 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     ask(["live", ids, entries, hz]);
     return {
       hz, awake,
-      close() {
+      async close() {
         generation++;
-        homes.delete(home);
-        close();
+        try { await close(); }
+        finally { homes.delete(home); }
       },
       touch(control: string, value: unknown) {
         value = unpack(control, value);

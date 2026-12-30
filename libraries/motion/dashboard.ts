@@ -1,5 +1,6 @@
-import { gp, typeOf, type Vector2 } from "@gemma/core";
-import { resetKey } from "@gemma/core/internal.ts";
+import { gp, type Vector2 } from "@gemma/core";
+import type { Button } from "./transport.ts";
+import { resetKey, typeOf } from "@gemma/core/internal.ts";
 import { canvas, travel } from "@gemma/ui";
 
 const width = 212, height = 150, gauge = 100, total = 129, middle = width / 2, pivot = 88, reach = 64, stop = 1.15;
@@ -13,7 +14,7 @@ const minor = marks.flatMap(n => [0.2, 0.5, 2, 5].map(part => tick(lean(n * part
 const rim = `M${gp.point(dial(-stop, reach))}A${reach} ${reach} 0 0 1 ${gp.point(dial(stop, reach))}`;
 const base = `M1 ${pivot + 2}H${middle - 22}Q${middle - 15} ${pivot + 2} ${middle - 13} ${pivot - 4}Q${middle - 8} ${pivot - 13} ${middle} ${pivot - 13}T${middle + 13} ${pivot - 4}Q${middle + 15} ${pivot + 2} ${middle + 22} ${pivot + 2}H${width - 1}V${gauge - 1}H1Z`;
 
-export function dashboard(rate: number | null, sum: number | null, reset?: boolean | null) {
+export function dashboard(rate: number | null, sum: number | null, button: Button, reset?: boolean | null) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, gauge, "paper");
     p.path(minor, { stroke: "quiet" });
@@ -29,7 +30,7 @@ export function dashboard(rate: number | null, sum: number | null, reset?: boole
     const wired = typeOf("reset"), left = wired ? 0 : 44;
     p.rect(left, gauge + 8, width - left, height - gauge - 8, "glass");
     if (wired) p.show(reset, 6, total - 12, 24, 24);
-    else p.show("↺", 0, total - 18, 36, 36, resetKey(reset));
+    else p.show("↺", 0, total - 18, 36, 36, { ...resetKey(button.down), onDrag: ({ held }) => button.press(held) });
     const start = wired ? 32 : left + 10;
     p.show(sum, start, gauge + 8, width - start - 10, height - gauge - 8, { size: 25, align: "end" });
   }).ports({ input: "reset", output: "total", at: total / height });

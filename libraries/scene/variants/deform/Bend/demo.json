@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 207, "saturation": 0.85, "brightness": 0.58 }
+      "values": { "hue": 207, "saturation": 0.85, "brightness": 0.58 }
     },
     "render": {
       "kind": "render",
@@ -30,9 +29,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [-195, 188, 925], "target": [153, -162, 0] }
+      "values": { "position": [-195, 188, 925], "target": [153, -162, 0] }
     },
-    "lens": { "kind": "lens", "settings": {"viewAngle": 16.8, "size": [1020, 680]} },
+    "lens": { "kind": "lens", "values": {"viewAngle": 16.8, "size": [1020, 680]} },
     "list": { "kind": "@gemma/basics#list", "inputs": {"in0": "object.object"} },
     "object": {
       "kind": "object",
@@ -44,20 +43,20 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Box", "width": 58, "height": 480, "depth": 100, "divisions": 72 }
+      "values": { "shape": "Box", "width": 58, "height": 480, "depth": 100, "divisions": 72 }
     },
     "transform-3d": { "kind": "transform-3d" },
-    "material": { "kind": "material", "settings": {"tint": [1, 0.773, 0.18, 1], "roughness": 0.52} },
+    "material": { "kind": "material", "values": {"tint": [1, 0.773, 0.18, 1], "roughness": 0.52} },
     "list-2": { "kind": "@gemma/basics#list", "inputs": {"in0": "sun.light", "in1": "ambient-light.light"} },
     "sun": {
       "kind": "sun",
-      "settings": { "intensity": 1.1, "rotation": -35, "tilt": 45, "shadows": false, "color": [1, 1, 1, 1] }
+      "values": { "intensity": 1.1, "rotation": -35, "tilt": 45, "shadows": false, "color": [1, 1, 1, 1] }
     },
-    "ambient-light": { "kind": "ambient-light", "settings": {"intensity": 0.54, "color": [0.8, 0.88, 1, 1]} },
+    "ambient-light": { "kind": "ambient-light", "values": {"intensity": 0.54, "color": [0.8, 0.88, 1, 1]} },
     "bend": {
       "kind": "deform",
       "inputs": { "mesh": "mesh.mesh" },
-      "settings": {
+      "values": {
         "source": "name Bend;\ninput angle: f32 = 180, -360 to 360 °, \"How far to bend, with negative angles turning the other way.\";\ninput axis: vec3f = 0, 1, 0, \"The direction along the mesh, with Y bending toward X by default.\";\ninput start: f32 = -240, -1000 to 1000, \"Where the bend starts along the axis.\";\ninput reach: f32 = 480, 1 to 2000, \"The length that bends before the mesh continues straight.\";\n\nfn place(v: Vertex) -> vec3f {\n  let p = v.position;\n  if (abs(angle) < 0.00001 || length(axis) == 0) { return p; }\n  let way = normalize(axis);\n  let along = dot(p, way) - start;\n  if (along <= 0) { return p; }\n  let up = select(vec3f(0, 0, 1), vec3f(0, 1, 0), abs(way.z) > 0.999);\n  let side = normalize(cross(way, up));\n  let arc = min(along, reach);\n  let tail = along - arc;\n  let degrees = angle * (arc / reach);\n  let a = radians(degrees - round(degrees / 360) * 360);\n  let radius = reach / radians(angle) - dot(p, side);\n  let halfSine = sin(a / 2);\n  let x = radius * sin(a) + tail * cos(a);\n  let y = radius * 2 * halfSine * halfSine + tail * sin(a);\n  return p + way * (x - along) + side * y;\n}"
       }
     }

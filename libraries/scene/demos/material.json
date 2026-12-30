@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.94736842105263,
         "saturation": 0.7755102040816326,
         "brightness": 0.49
@@ -34,9 +33,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 150, 1000], "target": [0, 115, 0] }
+      "values": { "position": [0, 150, 1000], "target": [0, 115, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 38, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 38, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -56,13 +55,13 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "transform-3d": {
       "kind": "transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
+    "material": { "kind": "material", "values": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -73,10 +72,10 @@
     },
     "mesh-2": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 48 }
     },
-    "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [-300, 130, 0] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "transform-3d-2": { "kind": "transform-3d", "values": { "position": [-300, 130, 0] } },
+    "material-2": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -85,10 +84,10 @@
         "transform": "transform-3d-3.transform"
       }
     },
-    "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [0, 130, 0] } },
+    "transform-3d-3": { "kind": "transform-3d", "values": { "position": [0, 130, 0] } },
     "material-3": {
       "kind": "material",
-      "settings": { "roughness": 0.18, "tint": [1, 0.773, 0.18, 1] }
+      "values": { "roughness": 0.18, "tint": [1, 0.773, 0.18, 1] }
     },
     "object-4": {
       "kind": "object",
@@ -98,10 +97,10 @@
         "transform": "transform-3d-4.transform"
       }
     },
-    "transform-3d-4": { "kind": "transform-3d", "settings": { "position": [300, 130, 0] } },
+    "transform-3d-4": { "kind": "transform-3d", "values": { "position": [300, 130, 0] } },
     "material-4": {
       "kind": "material",
-      "settings": { "roughness": 0.03, "metalness": 1, "tint": [1, 0.98, 0.95, 1] }
+      "values": { "roughness": 0.03, "metalness": 1, "tint": [1, 0.98, 0.95, 1] }
     },
     "list-2": {
       "kind": "@gemma/basics#list",
@@ -109,7 +108,7 @@
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -120,14 +119,13 @@
     "ambient-light": {
       "kind": "ambient-light",
       "inputs": { "image": "landscape.image" },
-      "settings": { "intensity": 0.8, "color": [1, 1, 1, 1] }
+      "values": { "intensity": 0.8, "color": [1, 1, 1, 1] }
     },
     "landscape": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Landscape;\ninput night: f32 = 0, 0 to 1;\ninput drift: f32 = 0, 0 to 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let dark = saturate(night);\n  let shore = 486.0;\n  var c = mix(sky(p), mix(ink, navy, edge(200 - p.y)), dark);\n  let slide = 40 * sin(6.2831853 * drift);\n  let puff = min(pill(p, vec2f(120 + slide, 134), vec2f(278 + slide, 134), 30), pill(p, vec2f(196 + slide, 176), vec2f(330 + slide, 176), 24));\n  c = mix(c, mix(white, deep, dark), edge(puff));\n  let sun = vec2f(664, 232);\n  c = mix(c, mix(coral, cream, dark), edge(length(p - sun) - 96));\n  c = mix(c, mix(pale, blue, dark), edge(wedge(p, vec2f(890, 286), vec2f(1290, 570), vec2f(610, 520))));\n  c = mix(c, mix(pale, blue, dark), edge(wedge(p, vec2f(410, 232), vec2f(760, 560), vec2f(60, 560))));\n  let snow = max(wedge(p, vec2f(410, 232), vec2f(760, 560), vec2f(60, 560)), p.y - 300 - 14 * (abs(fract(p.x / 54) - 0.5) * 4 - 1));\n  c = mix(c, mix(white, pale, dark), edge(snow));\n  c = mix(c, mix(blue, deep, dark), edge(wedge(p, vec2f(684, 358), vec2f(1010, 560), vec2f(410, 560))));\n  c = mix(c, mix(deep, navy, dark), edge(shore - p.y));\n  let glow = mix(coral, cream, dark);\n  let sway = 10 * sin(6.2831853 * drift);\n  c = mix(c, glow, edge(min(min(pill(p, vec2f(572 + sway, 530), vec2f(752 + sway, 530), 8), pill(p, vec2f(612 - sway, 566), vec2f(716 - sway, 566), 8)), pill(p, vec2f(640 + sway, 602), vec2f(690 + sway, 602), 8))));\n  let hill = length((p - vec2f(170, 860)) / vec2f(1.55, 1)) - 268;\n  c = mix(c, mix(navy, ink, dark), edge(min(min(tree(p, vec2f(76, 606), 262), tree(p, vec2f(252, 612), 230)), tree(p, vec2f(164, 600), 322))));\n  c = mix(c, mix(ink, ink * 0.6, dark), edge(hill));\n  for (var i = 0; i < 13; i++) {\n    let k = f32(i) / 12;\n    let lamp = vec2f(-20 + 1060 * k, 330 + 400 * k * (1 - k));\n    c = mix(c, select(yellow, coral, i % 3 == 1), dark * edge(length(p - lamp) - 11));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn tree(p: vec2f, foot: vec2f, tall: f32) -> f32 {\n  let q = (p - foot) / tall;\n  let far = min(min(wedge(q, vec2f(0, -1), vec2f(0.2, -0.58), vec2f(-0.2, -0.58)), wedge(q, vec2f(0, -0.78), vec2f(0.27, -0.3), vec2f(-0.27, -0.3))),\n    wedge(q, vec2f(0, -0.54), vec2f(0.34, 0.02), vec2f(-0.34, 0.02)));\n  return far * tall;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn sky(p: vec2f) -> vec3f { return over(cream, peach, 200 - p.y); }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

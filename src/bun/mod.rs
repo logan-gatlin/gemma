@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::{
-        Arc, Condvar, Mutex, Weak,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread::JoinHandle,
@@ -29,9 +29,8 @@ mod starved;
 use pipes::Pipes;
 #[cfg(not(target_family = "wasm"))]
 pub use pipes::force;
-pub(crate) use preview::Asks;
 pub use preview::{
-    Ahead, Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView, RemoteCards,
+    Basis, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView, RemoteCards,
 };
 pub use starved::Starved;
 use starved::this_thread;
@@ -449,35 +448,6 @@ impl Disabled {
     }
 }
 
-#[derive(Default)]
-struct Session {
-    owner: gemma_shared::profiler::Owner,
-    aside: AtomicBool,
-    painters: Mutex<Vec<Weak<Shared>>>,
-}
-
-impl Session {
-    fn joins(&self, painter: &Interrupt) {
-        let mut painters = self.painters.lock().unwrap();
-        painters.retain(|painter| painter.strong_count() > 0);
-        painters.push(Arc::downgrade(&painter.0));
-    }
-
-    fn step(&self, aside: bool) {
-        self.aside.store(aside, Ordering::Relaxed);
-        let painters = self.painters.lock().unwrap();
-        for painter in painters.iter().filter_map(Weak::upgrade) {
-            let mut state = painter.0.lock().unwrap();
-            if aside && !state.running {
-                state.broken = true;
-                if let Some(child) = &mut state.child {
-                    let _ = child.kill();
-                }
-            }
-        }
-    }
-}
-
 pub(crate) struct Bun {
     root: PathBuf,
     scripts: Arc<Scripts>,
@@ -486,8 +456,7 @@ pub(crate) struct Bun {
     budget: Option<Duration>,
     pub interrupt: Interrupt,
     pipes: Option<Pipes>,
-    session: Arc<Session>,
-    aside: bool,
+    owner: gemma_shared::profiler::Owner,
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Option<(&'static str, Arc<Plan>)>,
@@ -566,8 +535,7 @@ impl Bun {
             budget,
             interrupt,
             pipes: None,
-            session: Arc::default(),
-            aside: false,
+            owner: Default::default(),
             resets: 0,
             setup: Arc::default(),
             plan: None,
@@ -595,34 +563,6 @@ impl Bun {
         Ok(bun)
     }
 
-    pub fn isolated(&self) -> Result<Self, String> {
-        let init: Value = serde_json::from_slice(&self.setup[0]).map_err(|e| e.to_string())?;
-        let overlay = init[1]["overlay"]
-            .as_array()
-            .and_then(|pair| Some((Path::new(pair[0].as_str()?), pair[1].as_str()?)));
-        let budget = (!cfg!(target_family = "wasm")).then_some(Duration::from_secs(1));
-        Self::new(
-            &self.root,
-            self.scripts.clone(),
-            &self.prelude,
-            &self.ui,
-            budget,
-            overlay,
-            None,
-        )
-    }
-
-    pub fn last_registration(&self) -> usize {
-        self.setup.len() - 1
-    }
-
-    pub fn repeat(&mut self, original: &Self, at: usize) -> Result<Response, String> {
-        let source = &original.setup[at];
-        let response = self.call(source, &[])?;
-        Arc::make_mut(&mut self.setup).push(source.clone());
-        Ok(response)
-    }
-
     pub fn validation(&self, overlay: Option<(&Path, &str)>) -> Result<Self, String> {
         Self::new(
             &self.root,
@@ -636,29 +576,15 @@ impl Bun {
     }
 
     pub fn step(&mut self, aside: bool) -> Result<(), String> {
-        self.session.step(aside);
         self.request(&json!(["aside", aside])).map(drop)
     }
 
-    fn follow(&mut self) -> Result<(), String> {
-        let aside = self.session.aside.load(Ordering::Relaxed);
-        if aside != self.aside {
-            self.request(&json!(["aside", aside]))?;
-            self.aside = aside;
-        }
-        Ok(())
-    }
-
     pub fn profile_as(&mut self, owner: gemma_shared::profiler::Owner) {
-        self.session = Arc::new(Session {
-            owner,
-            ..Session::default()
-        });
+        self.owner = owner;
     }
 
     pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
         self.root = moved(&self.root, from, to);
-        self.profile_as(self.session.owner);
         let linked = crate::project::linked(&self.root);
         for command in Arc::make_mut(&mut self.setup) {
             let mut request: Value = serde_json::from_slice(command).map_err(|e| e.to_string())?;
@@ -710,7 +636,7 @@ impl Bun {
         let disabled = self.disabled.requests();
         for command in self.setup.iter().chain(&plan).chain(&disabled) {
             Self::send(
-                &self.session,
+                self.owner,
                 &self.interrupt,
                 self.budget,
                 self.pipes.as_mut().unwrap(),
@@ -722,7 +648,7 @@ impl Bun {
     }
 
     fn send(
-        _session: &Session,
+        _owner: gemma_shared::profiler::Owner,
         interrupt: &Interrupt,
         budget: Option<Duration>,
         pipes: &mut Pipes,
@@ -750,7 +676,7 @@ impl Bun {
         }
         let result = pipes.send(
             #[cfg(not(target_family = "wasm"))]
-            _session.owner,
+            _owner,
             input.as_mut(),
             bytes,
             blocks,
@@ -771,13 +697,9 @@ impl Bun {
         result.map_err(|_| CRASHED.to_owned())?
     }
 
-    fn forward(&mut self, bytes: &[u8]) -> Result<Response, String> {
-        self.forward_blocks(bytes, &[])
-    }
-
     fn forward_blocks(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> Result<Response, String> {
         Self::send(
-            &self.session,
+            self.owner,
             &self.interrupt,
             self.budget,
             self.pipes.as_mut().unwrap(),
@@ -817,10 +739,6 @@ impl Bun {
             return Err(error);
         }
         self.forward_blocks(bytes, blocks)
-    }
-
-    pub fn query(&mut self, bytes: &[u8]) -> Result<Response, String> {
-        self.call(bytes, &[])
     }
 
     pub fn request(&mut self, request: &Value) -> Result<Response, String> {

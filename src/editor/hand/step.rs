@@ -718,7 +718,7 @@ impl<'a> Sight<'a> {
         let what = match sides {
             [Side::Input] => "input",
             [Side::Output] => "output",
-            [Side::Setting] => "setting",
+            [Side::Setting] => "editable field",
             _ => "part",
         };
         Err(format!(
@@ -1117,17 +1117,21 @@ impl<'a> Sight<'a> {
     }
 
     fn fits(&self, from: &Spot, to: &Spot) -> Result<(), String> {
-        let given = self
-            .spec(&from.card)
-            .and_then(|spec| spec.outputs.get(from.key()));
-        let taker = self
-            .spec(&to.card)
-            .and_then(|spec| spec.inputs.get(to.key()));
+        let given = self.spec(&from.card).and_then(|spec| {
+            spec.outputs
+                .get(from.key())
+                .or_else(|| spec.output_groups.get(from.key()).map(|group| &group.shape))
+        });
+        let taker = self.spec(&to.card).and_then(|spec| {
+            spec.inputs
+                .get(to.key())
+                .or_else(|| spec.groups.get(to.key()).map(|group| &group.shape))
+        });
         let (Some(given), Some(expected)) = (given, taker) else {
             let gone = if given.is_none() { from } else { to };
             return Err(format!("{} is gone.", gone.name()));
         };
-        if !expected.accepts(given) {
+        if !expected.can_wire(given) {
             let port = to.part.as_ref().map_or("", |(.., shown)| shown);
             return Err(words::refusal(&to.card.name, port, expected, given));
         }

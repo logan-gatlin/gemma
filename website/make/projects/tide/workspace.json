@@ -13,12 +13,12 @@
       "kind": "@gemma/scene#camera",
       "at": [-1056, 0],
       "inputs": { "lens": "lens-3.lens" },
-      "settings": { "position": [980, 900, 1250], "target": [60, 10, 40] }
+      "values": { "position": [980, 900, 1250], "target": [60, 10, 40] }
     },
     "lens-3": {
       "kind": "@gemma/scene#lens",
       "at": [-1606, 0],
-      "settings": { "viewAngle": 32, "size": [1440, 900] }
+      "values": { "viewAngle": 32, "size": [1440, 900] }
     },
     "list-4": {
       "kind": "@gemma/basics#list",
@@ -29,7 +29,7 @@
       "kind": "@gemma/scene#instance",
       "at": [-1606, 770],
       "inputs": { "original": "object-6.object", "places": "pose-9.items" },
-      "settings": { "held": "Base" }
+      "values": { "held": "Base" }
     },
     "object-6": {
       "kind": "@gemma/scene#object",
@@ -39,12 +39,12 @@
     "mesh-7": {
       "kind": "@gemma/scene#mesh",
       "at": [-3014, 0],
-      "settings": { "shape": "Box", "width": 66, "height": 66, "depth": 66, "divisions": 1 }
+      "values": { "shape": "Box", "width": 66, "height": 66, "depth": 66, "divisions": 1 }
     },
     "material-8": {
       "kind": "@gemma/scene#material",
       "at": [-3014, 594],
-      "settings": { "tint": [0.9686, 0.9294, 0.8471, 1], "roughness": 0.7 }
+      "values": { "tint": [0.9686, 0.9294, 0.8471, 1], "roughness": 0.7 }
     },
     "pose-9": {
       "kind": "@gemma/scene#pose",
@@ -54,12 +54,12 @@
         "items": "distribute-10.places",
         "strength": "falloff-11.weight"
       },
-      "settings": { "move": [0, 40, 0], "scale": [1, 5.6, 1] }
+      "values": { "move": [0, 40, 0], "scale": [1, 5.6, 1] }
     },
     "distribute-10": {
       "kind": "@gemma/scene#distribute",
       "at": [-3784, 594],
-      "settings": {
+      "values": {
         "layout": "Grid",
         "plane": "Floor",
         "count": 26,
@@ -72,7 +72,7 @@
       "kind": "@gemma/motion#falloff",
       "at": [-3014, 1012],
       "inputs": { "place": "distribute-10.places", "reach": "linear-interpolate-12.result" },
-      "settings": {
+      "values": {
         "shape": "Circle",
         "mode": "Edge",
         "fadeWidth": 430,
@@ -83,17 +83,17 @@
       "kind": "@gemma/math#linear-interpolate",
       "at": [-3784, 1144],
       "inputs": { "progress": "oscillator-13.value" },
-      "settings": { "toLow": 0, "toHigh": 1300 }
+      "values": { "toLow": 0, "toHigh": 1300 }
     },
     "oscillator-13": {
       "kind": "@gemma/motion#oscillator",
       "at": [-4246, 594],
-      "settings": { "rate": 0.125 }
+      "values": { "rate": 0.125 }
     },
     "color-14": {
       "kind": "@gemma/graphics#color",
       "at": [-3014, 1474],
-      "settings": { "hue": 9.0, "saturation": 0.78, "brightness": 1.0 }
+      "values": { "hue": 9.0, "saturation": 0.78, "brightness": 1.0 }
     },
     "object-15": {
       "kind": "@gemma/scene#object",
@@ -107,17 +107,17 @@
     "mesh-16": {
       "kind": "@gemma/scene#mesh",
       "at": [-2442, 1650],
-      "settings": { "shape": "Box", "width": 9000, "height": 2, "depth": 9000, "divisions": 1 }
+      "values": { "shape": "Box", "width": 9000, "height": 2, "depth": 9000, "divisions": 1 }
     },
     "material-17": {
       "kind": "@gemma/scene#material",
       "at": [-2442, 2244],
-      "settings": { "tint": [0.0824, 0.251, 0.4353, 1], "roughness": 0.9 }
+      "values": { "tint": [0.0824, 0.251, 0.4353, 1], "roughness": 0.9 }
     },
     "transform-3d-18": {
       "kind": "@gemma/scene#transform-3d",
       "at": [-2442, 2662],
-      "settings": { "position": [0, -1, 0] }
+      "values": { "position": [0, -1, 0] }
     },
     "list-19": {
       "kind": "@gemma/basics#list",
@@ -127,12 +127,12 @@
     "sun-20": {
       "kind": "@gemma/scene#sun",
       "at": [-1606, 2552],
-      "settings": { "rotation": -52, "tilt": 38, "intensity": 1.0, "shadows": true }
+      "values": { "rotation": -52, "tilt": 38, "intensity": 1.0, "shadows": true }
     },
     "ambient-light-21": {
       "kind": "@gemma/scene#ambient-light",
       "at": [-1606, 2926],
-      "settings": { "intensity": 0.55 }
+      "values": { "intensity": 0.55 }
     }
   }
 }

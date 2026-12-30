@@ -731,6 +731,17 @@ mod tests {
     }
 
     #[test]
+    fn a_displaced_cable_hangs_below_the_last_active_output() {
+        let mut ports =
+            PortLayout::new(FALLBACK_WIDTH, [vec![], vec![28.; 4]]).rows(vec![(false, 2)], vec![3]);
+        ports.wish(false, 0, 126.);
+        ports.wish(false, 1, 168.);
+        ports.finish(200.);
+        assert!(ports.seat(false, 2).is_none());
+        assert_eq!(ports.offset(false, 3).y, px(210.));
+    }
+
+    #[test]
     fn each_side_centers_its_own_stack() {
         let mut ports = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 3], vec![28.; 1]]);
         ports.finish(200.);

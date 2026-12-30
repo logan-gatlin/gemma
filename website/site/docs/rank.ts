@@ -3,7 +3,7 @@ export interface Entry {
 }
 const PLAIN = new Set("a an the is are was were be been am do does did how what which who when where why can could should would will i my me we our you your it its this that these those to of in on at by for with from and or as if so then than there here into onto out up off about over under not no one some any all get gets got have has had want need like let make makes made use uses using way work works thing things something".split(" "));
 const letters = /[^\p{L}\p{N}]+/u;
-export const namesOf = (title: string) => title.split(/, (?![^(]*\))/).map(sign => sign.replace(/\(.*$/s, ""));
+export const namesOf = (title: string) => title.split(/, (?![^<(]*[)>])/).map(sign => sign.replace(/[<(].*$/s, ""));
 export const wordsOf = (text: string) => text.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(letters).filter(Boolean);
 const stem = (word: string) => word.length < 4 ? word : word.replace(/([^s])s$/, "$1").replace(/(?<=...)(?:ing|ed)$/, "").replace(/(?<=...)e$/, "");
 const flat = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");

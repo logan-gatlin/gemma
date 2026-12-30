@@ -1,5 +1,5 @@
-import { color, gp, input, node, number, output, rgba, texture, type Color, type Numbers, type Sets, type Vector3 } from "@gemma/core";
-import { clamp, filled, light } from "@gemma/core/internal.ts";
+import { all, gp, rgba, type Color, type Numbers, type Handler, type Vector3, type Picture, type Percent } from "@gemma/core";
+import { controlDrag, clamp, filled, light } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { sampled } from "./monitor.ts";
@@ -95,38 +95,56 @@ function sorted(seen: NonNullable<ReturnType<typeof sampled>>, key: Color) {
   return most ? heaps.map(([r, g, b, a]) => ({ level: sqrt(a / most), color: a ? gp.hex([r / a, g / a, b / a]) : "" })) : null;
 }
 
-export default node({
-  name: "Remove Color",
-  description: "Make one color of a picture transparent, like a green screen. Click the color in the picture",
-  tags: ["chroma key", "transparent", "keying", "keyer", "keylight", "green screen", "blue screen", "luma key", "color key", "color to alpha", "color range", "magic wand", "spill", "despill", "cutout", "cut out", "matte", "mask"],
-  accent: "#62e08a",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m10.2 4.4 3.4 3.4-7 7-3.9.5.5-3.9Z" fill="currentColor" fill-opacity=".35"/><path d="m8.8 5.8 3.4 3.4M10.9 5.1l2-2a1.6 1.6 0 0 1 2.3 2.3l-2 2" /><path d="M10.5 15.5h5" stroke-dasharray="1.2 2.4"/>
-  </svg>`,
-  inputs: {
-    image: input(texture(), null, "The picture to take the color out of."),
-    color: input(color(), rgba(0, 0.7, 0.25), "The color that becomes clear."),
-    tolerance: input(number({ min: 0, max: 1, unit: "%" }), 0.25, "How different a color may be and still vanish, from 0 to 1."),
-    softness: input(number({ min: 0, unit: "%" }), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
-  },
-  outputs: {
-    image: output(texture(), "The picture without that color."),
-    mask: output(texture(), "White where the picture stays, black where it vanished."),
-  },
-  execute(given) {
-    foresee(() => [code]);
-    if (!filled(given)) return null;
-    const { image, color: value, tolerance, softness } = given, { width, height } = image, { key, order, full, lean, tinted } = traits(value);
-    return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
-      buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
-  },
-  display({ image, color, tolerance, softness }, last) {
+type Row = {
+  /** The picture to take the color out of. */
+  image: Picture | null;
+  /** The color that becomes clear. */
+  color: Color | null;
+  /** How different a color may be and still vanish, from 0 to 1. */
+  tolerance: Percent | null;
+  /** How gradual the change is from vanished to kept, from 0 to 1. */
+  softness: Percent<0> | null;
+};
+
+type Result = {
+  /** The picture without that color. */
+  image: Picture | null;
+  /** White where the picture stays, black where it vanished. */
+  mask: Picture | null;
+};
+
+export default class RemoveColor {
+  static meta = {
+    name: "Remove Color",
+    description: "Make one color of a picture transparent, like a green screen. Click the color in the picture",
+    tags: ["chroma key", "transparent", "keying", "keyer", "keylight", "green screen", "blue screen", "luma key", "color key", "color to alpha", "color range", "magic wand", "spill", "despill", "cutout", "cut out", "matte", "mask"],
+    accent: "#62e08a",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m10.2 4.4 3.4 3.4-7 7-3.9.5.5-3.9Z" fill="currentColor" fill-opacity=".35"/><path d="m8.8 5.8 3.4 3.4M10.9 5.1l2-2a1.6 1.6 0 0 1 2.3 2.3l-2 2" /><path d="M10.5 15.5h5" stroke-dasharray="1.2 2.4"/>
+    </svg>`,
+  };
+  color: Color = rgba(0, 0.7, 0.25);
+  tolerance: Percent = 0.25;
+  softness: Percent<0> = 0.45;
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(row => {
+      foresee(() => [code]);
+      if (!filled(row)) return { image: null, mask: null };
+      const { image, color: value, tolerance, softness } = row, { width, height } = image, { key, order, full, lean, tinted } = traits(value);
+      return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
+        buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
+    });
+  }
+
+  display({ image, color, tolerance, softness }: Row) {
+    const { outputs, index } = all<RemoveColor>(), result = outputs[index];
     const seen = image && sampled(image), heaps = seen && color && sorted(seen, color);
     const picture = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
-      const frame = p.show(last.image ?? (seen ? null : image), 5, 5, width - 10, height - 10);
+      const frame = p.show(result?.image ?? (seen ? null : image), 5, 5, width - 10, height - 10);
       if (!seen || !image) return;
-      p.rect(...frame.box, { cursor: "crosshair", onDrag: { color: ({ x, y }) => {
+      p.rect(...frame.box, { cursor: "crosshair", onDrag: ({ x, y }) => {
         const { width, height } = seen, data = pixelsAs(seen, "rgba8"), [across, up] = frame.from([x, y]);
         const left = Math.floor(width * (0.5 + across / image.width)), top = Math.floor(height * (0.5 - up / image.height));
         const sum = [0, 0, 0, 0];
@@ -135,8 +153,8 @@ export default node({
           for (let i = 0; i < 3; i++) sum[i] += data[at + i] * alpha;
           sum[3] += alpha;
         }
-        if (sum[3]) return [...sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000), color ? color[3] : 1];
-      } } });
+        if (sum[3]) return { color: [...sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000), color ? color[3] : 1] };
+      } });
     }).ports({ input: "image", output: "image" });
     const scope = canvas(chart.width, chart.height, p => {
       const x = (part: number) => room.x + room.w * clamp(part), foot = room.y + room.h;
@@ -150,12 +168,12 @@ export default node({
       p.path(line + `V${room.y}H${x(0)}Z`, { fill: "#0b1013a0" });
       p.path(line, { stroke: "hand", width: 1.6 });
       for (const [key, part, y, zero, initial] of [["tolerance", tolerance, foot, 0, tolerance], ["softness", cut, top, tolerance, softness]] as const) {
-        const onDrag: Sets = { [key]: ({ dx }) => dx ? moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) : initial };
-        p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag, cursor: "ew-resize" }));
+        const onDrag: Handler = ({ dx }) => ({ [key]: dx ? moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) : initial });
+        p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag: controlDrag(key, onDrag), cursor: "ew-resize" }));
       }
     }).ports({ output: "mask" });
     const controls = column(field("color").size(rail, 34),
       field("tolerance").size(rail, 34), field("softness", { max: 1 }).size(rail, 34));
     return plate(picture, row(controls, scope));
-  },
-});
+  }
+}

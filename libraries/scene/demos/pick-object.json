@@ -5,7 +5,7 @@
     "hand": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "over.image", "position": "list-8.value" },
-      "settings": {
+      "values": {
         "source": "name Hand;\ninput image: texture;\ninput position: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = toScreen(look(image, at)).rgb;\n  let tip = vec2f(510 + position.x, 340 - position.y);\n  let q = p - tip;\n  let hand = min(min(wedge(q, vec2f(0, 0), vec2f(0, 210), vec2f(46, 160)), wedge(q, vec2f(0, 0), vec2f(150, 150), vec2f(46, 160))), pill(q, vec2f(60, 150), vec2f(98, 236), 17));\n  c = over(c, navy, hand - 12);\n  c = over(c, white, hand - 1);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,7 +14,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -23,15 +23,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.94736842105263,
         "saturation": 0.7755102040816326,
         "brightness": 0.49
@@ -44,9 +43,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 300, 1000], "target": [0, 100, 0] }
+      "values": { "position": [0, 300, 1000], "target": [0, 100, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 34, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 34, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -67,10 +66,10 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 200, "height": 200, "depth": 200, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 200, "height": 200, "depth": 200, "divisions": 48 }
     },
-    "transform-3d": { "kind": "transform-3d", "settings": { "position": [-300, 100, 0] } },
-    "material": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
+    "transform-3d": { "kind": "transform-3d", "values": { "position": [-300, 100, 0] } },
+    "material": { "kind": "material", "values": { "tint": [0.565, 0.718, 0.878, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -79,7 +78,7 @@
         "transform": "transform-3d-2.transform"
       }
     },
-    "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [0, 100, -60] } },
+    "transform-3d-2": { "kind": "transform-3d", "values": { "position": [0, 100, -60] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -88,7 +87,7 @@
         "transform": "transform-3d-3.transform"
       }
     },
-    "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [300, 100, 40] } },
+    "transform-3d-3": { "kind": "transform-3d", "values": { "position": [300, 100, 40] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -99,7 +98,7 @@
     },
     "mesh-2": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 236, "height": 236, "depth": 236, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 236, "height": 236, "depth": 236, "divisions": 48 }
     },
     "transform-3d-4": { "kind": "transform-3d", "inputs": { "position": "item.item" } },
     "item": {
@@ -111,39 +110,36 @@
       "inputs": { "in0": "list-3.value", "in1": "list-4.value", "in2": "list-5.value" }
     },
     "list-3": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
     },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number": { "kind": "@gemma/basics#number", "values": { "value": -300 } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+    "number-3": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
     "list-4": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "number-4.value", "in1": "number-5.value", "in2": "number-6.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "number-4.value", "in1": "number-5.value", "in2": "number-6.value" }
     },
-    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": -60 } },
+    "number-4": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "number-5": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+    "number-6": { "kind": "@gemma/basics#number", "values": { "value": -60 } },
     "list-5": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "number-7.value", "in1": "number-8.value", "in2": "number-9.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "number-7.value", "in1": "number-8.value", "in2": "number-9.value" }
     },
-    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
-    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
-    "number-9": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
+    "number-7": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
+    "number-8": { "kind": "@gemma/basics#number", "values": { "value": 100 } },
+    "number-9": { "kind": "@gemma/basics#number", "values": { "value": 40 } },
     "pick-object": {
       "kind": "pick-object",
       "inputs": { "camera": "camera.camera", "object0": "list-6.value" },
-      "settings": { "position": [20, -5] }
+      "values": { "position": [20, -5] }
     },
     "list-6": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "object.object", "in1": "object-2.object", "in2": "object-3.object" }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "material-2": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-5": {
       "kind": "object",
       "inputs": {
@@ -154,20 +150,20 @@
     },
     "mesh-3": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "transform-3d-5": {
       "kind": "transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
+    "material-3": { "kind": "material", "values": { "tint": [0.247, 0.447, 0.706, 1] } },
     "list-7": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -177,14 +173,13 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "list-8": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "number-10.value", "in1": "number-11.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "number-10.value", "in1": "number-11.value" }
     },
-    "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 20 } },
-    "number-11": { "kind": "@gemma/basics#number", "settings": { "value": -5 } }
+    "number-10": { "kind": "@gemma/basics#number", "values": { "value": 20 } },
+    "number-11": { "kind": "@gemma/basics#number", "values": { "value": -5 } }
   }
 }

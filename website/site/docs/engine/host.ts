@@ -1,6 +1,6 @@
 import type { Core, Def, Dispatch, Files as Graphics, Given, Makes, Results, Telling } from "../../../../src/types.ts";
 import type { Bench, Parts } from "../../../../page/stand.js";
-import type { Calls, Commands, Files, Frame, Note, Request } from "./api.js";
+import type { Calls, Commands, Files, Frame, Note, Request, Signatures } from "./api.js";
 import type { Canvas, CardInfo, Layout } from "./view.js";
 import type { Picture, Size } from "../monitor.js";
 import type { Trace } from "./trace.js";
@@ -13,8 +13,9 @@ interface Resources extends Pick<Parameters<typeof sources>[0], "memory"> {
   width: typeof measure;
   webgpu?(): unknown;
 }
+interface Pack { files: Files; signatures: Signatures }
 interface Library { exports: Files; nodes: Files }
-interface Engine { files: Files; libraries: Record<string, Library>; prelude: string; toolkit: string; plain: string; endless: string }
+interface Engine { given: Pack; files: Files; libraries: Record<string, Library>; prelude: string; toolkit: string; plain: string; endless: string }
 interface Modules extends Parts { clock: typeof import("../../../../src/clock.ts").default; telling: typeof import("../../../../src/telling.ts").default }
 type Script = ReturnType<typeof compiled>;
 type Definition = NonNullable<Parameters<Dispatch>[1]>["default"];
@@ -22,7 +23,7 @@ type Notes = Map<string, Trace>;
 type Port = ReturnType<typeof channel>[0];
 type Program = (...globals: unknown[]) => (...given: unknown[]) => void;
 interface Host extends Bench {
-  notes: Notes; facts: Map<string, CardInfo>; threads: Bench[]; leaves: Uint8Array[];
+  notes: Notes; facts: Map<string, CardInfo>; leaves: Uint8Array[];
   around: ReturnType<typeof outside>; windows: Map<string, Size & { bytes: Uint8Array }>;
   handle(request: Request): unknown;
 }
@@ -47,10 +48,10 @@ Error.stackTraceLimit = 40;
 
 export function host({ get, width, memory, webgpu = () => { throw new Error("This browser has no WebGPU"); } }: Resources) {
   const traces = tracer();
-  const packs = new Map<string, Engine | Files>(), codes = new Map<string, { code: string; made: Script; late: Map<string, Script> }>(), own = new Map<string, string>();
+  const packs = new Map<string, Engine | Pack>(), codes = new Map<string, { code: string; made: Script; late: Map<string, Script> }>(), own = new Map<string, string>();
 
   function pack(name: "engine"): Engine;
-  function pack(name: string): Files;
+  function pack(name: string): Pack;
   function pack(name: string) {
     if (!packs.has(name)) packs.set(name, JSON.parse(get(name + ".json")!));
     return packs.get(name)!;
@@ -62,7 +63,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     if (own.has(file)) return own.get(file);
     if (!file.startsWith(ENGINE)) return null;
     const inner = file.slice(ENGINE.length), [, library] = /^libraries\/([^/]+)\//.exec(inner) ?? [];
-    return library && library !== "core" ? pack("library-" + library)[inner] : engine.files[inner];
+    return library && library !== "core" ? pack("library-" + library).files[inner] : engine.files[inner];
   }
 
   const main = ENGINE + "libraries/core/index.ts";
@@ -186,9 +187,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       return make.cards({ ...api, seen(step, ...args) {
         const sample = api.seen(step, ...args), note = step && notes.get(step.kind);
         if (step && note && sample?.inputs) {
-          const memory = step.spread.length ? sample.memory : sample.previous?.state;
-          note.got = api.bundler(step.def.names)(api.lists.bare(sample.inputs));
-          note.gave = api.lists.bare(Object.assign(Object.create(null), memory, sample.value));
+          note.got = api.bundler(step.def.names, step.wants, step.def.signature.inputs)(api.lists.bare(sample.inputs));
+          note.gave = api.lists.bare(sample.value);
         }
         return sample;
       } });
@@ -196,31 +196,38 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   function noted(note: Trace, file: string, core: Core, node: Def) {
-    const { execute, display } = node, { reads } = note, own = { ...node };
+    const { reads } = note, own = { ...node };
     const read = <T>(given: T) => traces.read(given, file, reads);
     const fail = (error: unknown): never => {
       note.fell = traces.lines(error, file);
       throw error;
     };
-    if (typeof execute === "function") own.execute = new Proxy(execute, { apply(fn, self, [given, last]) {
-      note.fell = undefined;
-      try {
-        const answer: unknown = fn.call(self, read(given), last);
-        if (answer instanceof Promise) return answer.catch(fail);
-        if (answer && typeof answer === "object" && "next" in answer && typeof answer.next === "function" && Object.prototype.toString.call(fn) === "[object AsyncGeneratorFunction]") {
-          const next = answer.next.bind(answer);
-          answer.next = (value: unknown) => next(read(value)).catch(fail);
-        }
-        return answer;
-      } catch (error) { fail(error); }
-    } });
-    if (typeof display !== "function") return own;
-    own.display = function (given, current) {
-      traces.kept(core.gp);
-      note.fell = undefined;
-      try {
-        return traces.displayed(note, display.call(this, read(given), current));
-      } catch (error) { fail(error); }
+    const make = node.create, watched = new WeakSet<object>();
+    own.create = (saved, previous) => {
+      const local = make(saved, previous);
+      if (watched.has(local)) return local;
+      watched.add(local);
+      const { execute, display } = local;
+      const rows = <T>(values: readonly T[]) => Object.freeze(values.map(read));
+      if (execute) local.execute = given => {
+        note.fell = undefined;
+        try {
+          const answer = execute(rows(given));
+          if (answer instanceof Promise) return answer.catch(fail);
+          if (answer && typeof answer === "object" && "next" in answer && typeof answer.next === "function") {
+            const next = answer.next.bind(answer);
+            answer.next = (value: unknown) => next(Array.isArray(value) ? rows(value) : value).catch(fail);
+          }
+          return answer;
+        } catch (error) { fail(error); }
+      };
+      if (display) local.display = given => {
+        traces.kept(core.gp);
+        note.fell = undefined;
+        try { return traces.displayed(note, display(read(given))); }
+        catch (error) { fail(error); }
+      };
+      return local;
     };
     return own;
   }
@@ -239,7 +246,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return near;
   }
 
-  let begun: Extract<Request, readonly ["init", object]>;
   function instance(): Host {
     const world = new World(), { outer, around } = world, facts = new Map<string, CardInfo>(), notes: Notes = new Map(), ports: Port[] = [];
     function load<K extends keyof Parts>(name: K): Parts[K];
@@ -259,32 +265,24 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     let bench: ReturnType<typeof stand>;
     return {
       facts, notes, around, windows: new Map(),
-      get threads() { return bench.threads; },
       get leaves() { return bench.leaves; },
       ask: request => bench.ask(request),
-      close() {
-        for (const port of ports) port.close();
-        bench?.close();
+      async close() {
+        try { await bench?.close(); }
+        finally { for (const port of ports) port.close(); }
       },
       handle(request) {
         const [op, arg, , extra] = request;
         if (op === "init") {
-          begun = request;
           world.prelude(arg.prelude, api);
           bench = stand({
             load, core: api, clocks, telling: { ...telling, explain: tell }, wall, inputs: around.inputs, office: around.office, defaultHz: arg.defaultHz,
             toolkit: motion => traces.toolkit((world.run(ENGINE + "src/ui.ts", engine.toolkit).default as NonNullable<Given["toolkit"]>)(motion)), toolkitText: () => engine.plain,
             graphics: file => world.require(`@gemma/graphics/${file}`, ENGINE + "src/nodes.ts"),
-            another(requests) {
-              const thread = instance();
-              for (const request of [begun, ...requests]) thread.handle(request);
-              return thread;
-            },
           });
           return "null";
         }
         if (op === "register") {
-          bench.ask(["clearDefinition"]);
           const file = homes.get(arg) ?? extra ?? arg + ".js";
           world.modules.delete(file);
           const node = world.run(file, request[2]).default as Definition;
@@ -308,7 +306,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     page: {
       open: () => instances.push(instance()) - 1,
       close(engine: number) {
-        instances[engine]!.close();
+        void instances[engine]!.close().catch(error => console.error(error));
         instances[engine] = null;
       },
       exchange(engine: number, at: number, size: number, places: number, count: number) {
@@ -343,7 +341,11 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     const [, library, node] = /^@gemma\/([^#]+)#(.+)$/.exec(kind) ?? [];
     if (!library) {
       const [, pack, name] = /^([^#]+)#(.+)$/.exec(kind) ?? [];
-      if (!pack) return own.get(kind + ".js");
+      if (!pack) {
+        const file = kind + (own.has(kind + ".ts") ? ".ts" : ".js");
+        homes.set(kind, file);
+        return own.get(file);
+      }
       const data: { gemma?: Library } = JSON.parse(own.get(`libraries/${pack}/package.json`) ?? "{}"), place = data.gemma?.nodes[name];
       if (!place) return undefined;
       homes.set(kind, path.join("libraries", pack, place));
@@ -388,7 +390,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   function noticed(stage: number) {
     const fresh: Record<string, Note> = {};
-    const homes = homesOf.get(stage)!.flatMap(home => [home, ...home.threads.filter((thread): thread is Host => "notes" in thread)]);
+    const homes = homesOf.get(stage)!;
     for (const [kind, { got, gave }] of homes[0].notes) {
       const all = homes.map(({ notes }) => notes.get(kind)).filter(note => !!note), reads: Trace["reads"] = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
       for (const { reads: some } of all) for (const key in some) reads[key] = [...new Set([...reads[key] ?? [], ...some[key]])];
@@ -414,9 +416,15 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     lead: (...args) => ask("lead", ...args),
     fittings: () => ask("fittings"),
     terminals: (...args) => ask("terminals", ...args),
-    open(kinds, files, graph) {
+    open(kinds, files, graph, signatures) {
+      own.clear();
+      if (kinds.includes("given")) own.set("given.ts", engine.given.files["given.ts"]);
       for (const [file, code] of Object.entries(files)) own.set(file, code);
-      const { stage, wrong } = ask("open", engine.prelude, kinds.map(kind => [kind, source(kind) ?? ""])), home = instances.at(-1)!;
+      const { stage, wrong } = ask("open", engine.prelude, kinds.map(kind => {
+        const library = /^@gemma\/([^#]+)#/.exec(kind)?.[1];
+        const signature = library ? pack("library-" + library).signatures[kind] : kind === "given" ? engine.given.signatures.given : signatures?.[kind];
+        return [kind, source(kind) ?? "", signature ?? null];
+      })), home = instances.at(-1)!;
       homesOf.set(stage, [home]);
       if (Object.keys(wrong).length) return { stage, faults: wrong };
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };

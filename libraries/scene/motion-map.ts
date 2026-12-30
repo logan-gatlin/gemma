@@ -1,12 +1,13 @@
-import { boolean, input, node, output, texture, optional } from "@gemma/core";
+import { Button } from "@gemma/motion/transport.ts";
+import { all, type Picture } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
-import { vectors } from "@gemma/core/internal.ts";
+import { texture, vectors } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, fromRecord, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder, width, height } from "./finder.ts";
 import { resetRow } from "./panels.ts";
-import { sceneShape } from "./shapes.ts";
+import { type Scene } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
 import { depthMatrix, scaleAt, viewOf, type View } from "./view.ts";
 import { shifting } from "./wgsl.ts";
@@ -61,27 +62,50 @@ const { dot, plus, times } = vectors, side = 64, wheel = fromRecord(texture(), {
 }) });
 const follows = (a: View, b: View) => !a.angle === !b.angle && dot(a.forward, b.forward) > 0;
 
-export default node({
-  name: "Motion Map",
-  description: "Find where each visible point was one tick ago, and which points were visible then",
-  tags: ["motion", "vector", "velocity", "history", "previous", "reprojection", "temporal", "motion blur"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
-    <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
-  </svg>`,
-  inputs: {
-    scene: input(sceneShape, null, "The scene that Render drew."),
-    reset: input(optional(boolean()), false, "Forgets what was visible before while this is on."),
-  },
-  outputs: {
-    motionMap: output(texture(), "Offset to the previous picture in pixels, with red pointing right and green down."),
-    seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
-  },
-  execute({ scene, reset }, { scene: before }) {
+type Row = {
+  /** The scene that Render drew. */
+  scene: Scene | null;
+  /** Forgets what was visible before while this is on. */
+  reset?: boolean | null;
+};
+
+type Result = {
+  /** Offset to the previous picture in pixels, with red pointing right and green down. */
+  motionMap: Picture | null;
+  /** White where the same point was already visible a moment ago, black where it was hidden. */
+  seenBefore: Picture | null;
+};
+
+export default class MotionMap {
+  static meta = {
+    name: "Motion Map",
+    description: "Find where each visible point was one tick ago, and which points were visible then",
+    tags: ["motion", "vector", "velocity", "history", "previous", "reprojection", "temporal", "motion blur"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
+    </svg>`,
+  };
+  private button = new Button();
+  reset = false;
+
+  private scenes: (Scene | null)[] = [];
+
+  execute(given: readonly Row[]): Result[] {
+    const held = this.button.read() || this.button.down;
     foresee(() => [code, shifting]);
-    if (!scene || reset === null) return null;
+    this.scenes.length = given.length;
+    return given.map(({ scene, reset }, i) => {
+      const before = this.scenes[i];
+      this.scenes[i] = scene;
+      if (!scene || reset === null) return { motionMap: null, seenBefore: null };
+      return this.motion(scene, reset || held ? null : before);
+    });
+  }
+
+  private motion(scene: Scene, before?: Scene | null) {
     const { objects, depthMap: depth, objectMap: ids } = scene, camera = viewOf(scene.camera);
-    const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, viewOf(before.camera)), last = reuse ? before : scene, was = viewOf(last.camera), { width, height } = depth;
+    const reuse = !!before && alike(depth, before.depthMap) && follows(camera, viewOf(before.camera)), last = reuse ? before : scene, was = viewOf(last.camera), { width, height } = depth;
     const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
     const [across, up] = [camera.right, camera.up].map((axis, i) => times(axis, camera.frame[i] / scaleAt(camera, 1)));
     const aside = plus(times(across, camera.shift[0]), times(up, camera.shift[1])), [eye, ahead] = camera.angle ? [camera.eye, plus(camera.forward, aside)] : [plus(camera.eye, aside), camera.forward];
@@ -90,14 +114,16 @@ export default node({
       ...models]);
     return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });
-  },
-  display({ scene, reset }, { motionMap, seenBefore }) {
+  }
+
+  display({ scene, reset }: Row) {
+    const { outputs, index } = all<MotionMap>(), { motionMap, seenBefore } = outputs[index] ?? {};
     return plate(
       canvas(width, height, p => {
         finder(p, scene && motionMap ? viewOf(scene.camera) : null, undefined, motionMap ?? undefined);
         if (motionMap) p.show(wheel, 9, height - 39, 30, 30, { stroke: "quiet", width: 1 });
       }).ports({ input: "scene", output: "motionMap" }),
-      resetRow(width, reset),
+      resetRow(width, this.button, reset),
       canvas(width, 64, p => {
         p.rect(0, 0, width, 64, "glass");
         if (!seenBefore) return p.show(null, 0, 0, width, 64);
@@ -105,5 +131,5 @@ export default node({
         p.show(extent(seenBefore), 110, 0, width - 120, 64, { color: "cable", align: "end" });
       }).ports({ output: "seenBefore" }),
     );
-  },
-});
+  }
+}

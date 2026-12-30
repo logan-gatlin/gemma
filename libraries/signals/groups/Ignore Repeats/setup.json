@@ -11,17 +11,17 @@
       "outputs": { "Pulse": "ignore-pass.result" },
       "ends": [[-480, 220], [3300, 260]],
       "nodes": {
-        "ignore-edge": { "kind": "@gemma/signals#rising-edge", "at": [0, 0], "settings": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
+        "ignore-edge": { "kind": "@gemma/signals#rising-edge", "at": [0, 0], "values": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
         "ignore-clock": { "kind": "@gemma/motion#clock", "at": [0, 420] },
-        "ignore-since": { "kind": "@gemma/math#math", "at": [460, 420], "settings": {"op": "Subtract"}, "inputs": {"a": "ignore-clock.elapsed", "b": "~ignore-remember.stored"} },
-        "ignore-rounded": { "kind": "@gemma/math#math", "at": [920, 420], "settings": {"op": "Add", "b": 1e-09}, "inputs": {"a": "ignore-since.result"} },
-        "ignore-ready": { "kind": "@gemma/math#compare", "at": [1380, 420], "settings": {"op": "≥", "b": 0.5}, "inputs": {"a": "ignore-rounded.result", "b": "in.Wait"} },
-        "ignore-first": { "kind": "@gemma/signals#switch", "at": [1840, 420], "settings": {"case1": true}, "inputs": {"case0": "ignore-ready.result"} },
-        "ignore-pass": { "kind": "@gemma/math#logic", "at": [2300, 0], "settings": {"op": "AND"}, "inputs": {"a": "ignore-edge.pulse", "b": "ignore-first.selected"} },
+        "ignore-since": { "kind": "@gemma/math#math", "at": [460, 420], "values": { "op": "Subtract" }, "inputs": {"a": "ignore-clock.elapsed", "b": "~ignore-remember.stored"} },
+        "ignore-rounded": { "kind": "@gemma/math#math", "at": [920, 420], "values": { "op": "Add", "b": 1e-09 }, "inputs": {"a": "ignore-since.result"} },
+        "ignore-ready": { "kind": "@gemma/math#compare", "at": [1380, 420], "values": {"op": "≥", "b": 0.5}, "inputs": {"a": "ignore-rounded.result", "b": "in.Wait"} },
+        "ignore-first": { "kind": "@gemma/signals#switch", "at": [1840, 420], "values": {"case1": true}, "inputs": {"case0": "ignore-ready.result"} },
+        "ignore-pass": { "kind": "@gemma/math#logic", "at": [2300, 0], "values": { "op": "AND" }, "inputs": {"a": "ignore-edge.pulse", "b": "ignore-first.selected"} },
         "ignore-remember": { "kind": "@gemma/signals#sample", "at": [2760, 420], "inputs": {"value": "ignore-clock.elapsed", "trigger": "ignore-pass.result"} }
       }
     },
     "button": { "kind": "@gemma/basics#button", "at": [-460, 0] },
-    "wait": { "kind": "@gemma/basics#number", "at": [-460, 336], "settings": {"value": 0.5} }
+    "wait": { "kind": "@gemma/basics#number", "at": [-460, 336], "values": {"value": 0.5} }
   }
 }

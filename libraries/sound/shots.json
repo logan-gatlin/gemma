@@ -1,36 +1,36 @@
 {
   "sound": {
-    "playing": { "settings": { "file": "tests/sounds/beat.opus" }, "after": 1.3 },
+    "playing": { "values": { "file": "tests/sounds/beat.opus" }, "after": 1.3 },
     "loop": {
       "inputs": { "time": "time.value" },
-      "settings": { "file": "tests/sounds/beat.opus" },
+      "values": { "file": "tests/sounds/beat.opus" },
       "after": 0.5,
-      "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 7.3 } } }
+      "nodes": { "time": { "kind": "@gemma/basics#number", "values": { "value": 7.3 } } }
     },
-    "ended": { "settings": { "file": "tests/sounds/beat.opus", "loop": false }, "after": 30 },
+    "ended": { "values": { "file": "tests/sounds/beat.opus", "loop": false }, "after": 30 },
     "wired": {
       "inputs": { "file": "file.text", "time": "time.value", "loop": "loop.on" },
       "after": 0.5,
       "nodes": {
-        "file": { "kind": "@gemma/basics#text", "settings": { "text": "tests/sounds/beat.opus" } },
-        "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
-        "loop": { "kind": "@gemma/basics#toggle", "settings": { "on": false } }
+        "file": { "kind": "@gemma/basics#text", "values": { "text": "tests/sounds/beat.opus" } },
+        "time": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
+        "loop": { "kind": "@gemma/basics#toggle", "values": { "on": false } }
       }
     },
-    "missing": { "settings": { "file": "tests/sounds/gone.wav" }, "error": "There is no such file" },
+    "missing": { "values": { "file": "tests/sounds/gone.wav" }, "error": "There is no such file" },
     "strange": {
-      "settings": { "file": "tests/images/cutout.png" },
+      "values": { "file": "tests/images/cutout.png" },
       "error": "This file is not a sound"
     }
   },
   "sound-input": {
-    "chosen": { "settings": { "device": "sound:Studio microphone" }, "after": 0.5 }
+    "chosen": { "args": { "device": "sound:Studio microphone" }, "after": 0.5 }
   },
   "speaker": {
     "wired": {
       "inputs": { "sound0": "beat.sound" },
       "after": 0.5,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "several": {
       "inputs": {
@@ -40,11 +40,11 @@
         "sound3": "sound-3.sound",
         "sound4": "sound-4.sound"
       },
-      "settings": { "device": "sound:Studio monitors" },
+      "values": { "device": "sound:Studio monitors" },
       "after": 0.5,
       "nodes": {
-        "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },
-        "sound": { "kind": "sound", "settings": { "file": "tests/sounds/chirp.webm" } },
+        "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } },
+        "sound": { "kind": "sound", "values": { "file": "tests/sounds/chirp.webm" } },
         "sound-2": { "kind": "sound" },
         "sound-3": { "kind": "sound" },
         "sound-4": { "kind": "sound" }
@@ -52,39 +52,39 @@
     }
   },
   "tone": {
-    "triangle": { "settings": { "wave": "Triangle", "frequency": 55 }, "after": 0.5 },
-    "saw": { "settings": { "wave": "Saw", "frequency": 2000 }, "after": 0.5 },
-    "square": { "settings": { "wave": "Square", "frequency": 20000 }, "after": 0.5 },
-    "deep": { "settings": { "frequency": 4 }, "after": 0.5 },
-    "noise": { "settings": { "wave": "Noise" }, "after": 0.5 },
+    "triangle": { "values": { "wave": "Triangle", "frequency": 55 }, "after": 0.5 },
+    "saw": { "values": { "wave": "Saw", "frequency": 2000 }, "after": 0.5 },
+    "square": { "values": { "wave": "Square", "frequency": 20000 }, "after": 0.5 },
+    "deep": { "values": { "frequency": 4 }, "after": 0.5 },
+    "noise": { "values": { "wave": "Noise" }, "after": 0.5 },
     "wired": {
       "inputs": { "frequency": "frequency.value" },
       "after": 0.5,
-      "nodes": { "frequency": { "kind": "@gemma/basics#number", "settings": { "value": 261.63 } } }
+      "nodes": { "frequency": { "kind": "@gemma/basics#number", "values": { "value": 261.63 } } }
     }
   },
   "sound-filter": {
     "low": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "frequency": 400, "resonance": 4 },
+      "values": { "frequency": 400, "resonance": 4 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "high": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "pass": "High" },
+      "values": { "pass": "High" },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "band": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "pass": "Band", "resonance": 8 },
+      "values": { "pass": "Band", "resonance": 8 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "notch": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "pass": "Notch" },
+      "values": { "pass": "Notch" },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
@@ -97,32 +97,32 @@
       "after": 0.5,
       "nodes": {
         "tone": { "kind": "tone" },
-        "frequency": { "kind": "@gemma/basics#number", "settings": { "value": 12000 } },
-        "resonance": { "kind": "@gemma/basics#number", "settings": { "value": 20 } }
+        "frequency": { "kind": "@gemma/basics#number", "values": { "value": 12000 } },
+        "resonance": { "kind": "@gemma/basics#number", "values": { "value": 20 } }
       }
     }
   },
   "resonator": {
     "struck": {
       "inputs": { "strike": "beat.sound" },
-      "settings": { "pitch": 1.87, "ring": 0.64, "selected": 3 },
+      "values": { "selected": 3, "pitch": 1.87, "ring": 0.64 },
       "after": 0.35,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
-    "empty": { "settings": { "modes": [] } },
-    "long": { "settings": { "modes": [{ "frequency": 89, "decay": 3.16, "gain": -0.143 }] } }
+    "empty": { "values": { "modes": [] } },
+    "long": { "values": { "modes": [{ "frequency": 89, "decay": 3.16, "gain": -0.143 }] } }
   },
   "duck": {
     "dipping": {
       "inputs": { "sound": "bed.sound", "key": "key.sound" },
-      "settings": { "depth": 24, "attack": 0.04, "release": 0.8 },
+      "values": { "depth": 24, "attack": 0.04, "release": 0.8 },
       "after": 0.15,
-      "nodes": { "bed": { "kind": "tone" }, "key": { "kind": "tone", "settings": { "wave": "Square" } } }
+      "nodes": { "bed": { "kind": "tone" }, "key": { "kind": "tone", "values": { "wave": "Square" } } }
     },
-    "instant": { "settings": { "attack": 0, "release": 0, "depth": 48 } },
+    "instant": { "values": { "attack": 0, "release": 0, "depth": 48 } },
     "wired": {
       "inputs": { "depth": "depth.value" },
-      "nodes": { "depth": { "kind": "@gemma/basics#number", "settings": { "value": 18 } } }
+      "nodes": { "depth": { "kind": "@gemma/basics#number", "values": { "value": 18 } } }
     }
   },
   "echo": {
@@ -133,13 +133,13 @@
     },
     "dense": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "delay": 0.02, "feedback": 0.95 },
+      "values": { "delay": 0.02, "feedback": 0.95 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "once": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "delay": 2.6, "feedback": 0.1 },
+      "values": { "delay": 2.6, "feedback": 0.1 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
@@ -148,8 +148,8 @@
       "after": 0.5,
       "nodes": {
         "tone": { "kind": "tone" },
-        "delay": { "kind": "@gemma/basics#number", "settings": { "value": 0.25 } },
-        "feedback": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } }
+        "delay": { "kind": "@gemma/basics#number", "values": { "value": 0.25 } },
+        "feedback": { "kind": "@gemma/basics#number", "values": { "value": 0.7 } }
       }
     }
   },
@@ -161,13 +161,13 @@
     },
     "closet": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "size": 1.5, "decay": 0.2 },
+      "values": { "size": 1.5, "decay": 0.2 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "cathedral": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "size": 60, "decay": 7 },
+      "values": { "size": 60, "decay": 7 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
@@ -176,15 +176,15 @@
       "after": 0.5,
       "nodes": {
         "tone": { "kind": "tone" },
-        "size": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
-        "duration": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } }
+        "size": { "kind": "@gemma/basics#number", "values": { "value": 5 } },
+        "duration": { "kind": "@gemma/basics#number", "values": { "value": 0.8 } }
       }
     }
   },
   "sound-mix": {
     "solo": {
       "inputs": { "sound0": "bed.sound", "sound1": "tone.sound" },
-      "settings": { "solo": "sound1", "faders": { "sound0": 0.125, "sound1": 1.4 } },
+      "values": { "solo": "sound1", "faders": { "sound0": 0.125, "sound1": 1.4 } },
       "after": 0.25,
       "nodes": {
         "bed": { "kind": "tone", "name": "Travelling motor" },
@@ -194,7 +194,7 @@
     "one": {
       "inputs": { "sound0": "beat.sound" },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "several": {
       "inputs": {
@@ -203,12 +203,12 @@
         "sound2": "beat-2.sound",
         "sound3": "sound.sound"
       },
-      "settings": { "faders": { "sound0": 0.4, "sound2": 0 } },
+      "values": { "faders": { "sound0": 0.4, "sound2": 0 } },
       "after": 1.1,
       "nodes": {
-        "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } },
         "tone": { "kind": "tone" },
-        "beat-2": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "beat-2": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } },
         "sound": { "kind": "sound" }
       }
     },
@@ -216,22 +216,22 @@
       "inputs": { "sound0": "beat.sound", "sound1": "tone.sound", "weights": "list.value" },
       "after": 1.1,
       "nodes": {
-        "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } },
         "tone": { "kind": "tone" },
-        "list": { "kind": "@gemma/basics#list", "settings": { "in0": 0.8, "in1": 0.25 } }
+        "list": { "kind": "@gemma/basics#list", "values": { "in0": 0.8, "in1": 0.25 } }
       }
     }
   },
   "pan": {
     "left": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "pan": -0.7 },
+      "values": { "pan": -0.7 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "right": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "pan": 1 },
+      "values": { "pan": 1 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
@@ -240,7 +240,7 @@
       "after": 0.5,
       "nodes": {
         "tone": { "kind": "tone" },
-        "pan-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } }
+        "pan-2": { "kind": "@gemma/basics#number", "values": { "value": 0.3 } }
       }
     }
   },
@@ -248,21 +248,21 @@
     "playing": {
       "inputs": { "sound": "beat.sound" },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "bass": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "low": 30, "high": 160 },
+      "values": { "low": 30, "high": 160 },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "wired": {
       "inputs": { "sound": "beat.sound", "low": "low.value", "high": "high.value" },
       "after": 1.1,
       "nodes": {
-        "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },
-        "low": { "kind": "@gemma/basics#number", "settings": { "value": 400 } },
-        "high": { "kind": "@gemma/basics#number", "settings": { "value": 5000 } }
+        "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } },
+        "low": { "kind": "@gemma/basics#number", "values": { "value": 400 } },
+        "high": { "kind": "@gemma/basics#number", "values": { "value": 5000 } }
       }
     },
     "gone": {
@@ -280,41 +280,41 @@
     "whole": {
       "inputs": { "sound": "tone.sound" },
       "after": 3.5,
-      "nodes": { "tone": { "kind": "tone", "settings": { "frequency": 997 } } }
+      "nodes": { "tone": { "kind": "tone", "values": { "frequency": 997 } } }
     },
     "gap": { "inputs": { "sound": "empty.sound" }, "after": 0.5, "nodes": { "empty": { "kind": "sound" } } },
     "silence": {
       "inputs": { "sound": "tone.sound" },
       "after": 3.2,
-      "nodes": { "tone": { "kind": "tone", "settings": { "frequency": 0 } } }
+      "nodes": { "tone": { "kind": "tone", "values": { "frequency": 0 } } }
     }
   },
   "find-tempo": {
     "playing": {
       "inputs": { "sound": "beat.sound" },
       "after": 12.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "libraries/sound/demos/beat.flac" } } }
     },
     "between": {
       "inputs": { "sound": "beat.sound" },
       "after": 12.35,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "libraries/sound/demos/beat.flac" } } }
     },
     "shifted": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "shift": 0.3 },
+      "values": { "shift": 0.3 },
       "after": 12.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "libraries/sound/demos/beat.flac" } } }
     },
     "listening": {
       "inputs": { "sound": "beat.sound" },
       "after": 1.5,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "libraries/sound/demos/beat.flac" } } }
     },
     "noise": {
       "inputs": { "sound": "tone.sound" },
       "after": 8,
-      "nodes": { "tone": { "kind": "tone", "settings": { "wave": "Noise" } } }
+      "nodes": { "tone": { "kind": "tone", "values": { "wave": "Noise" } } }
     },
     "gone": {
       "inputs": { "sound": "sound.sound" },
@@ -326,32 +326,32 @@
     "playing": {
       "inputs": { "sound": "beat.sound" },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "few": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "count": 5 },
+      "values": { "count": 5 },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "many": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "count": 400 },
+      "values": { "count": 400 },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     }
   },
   "waveform": {
     "playing": {
       "inputs": { "sound": "beat.sound" },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     },
     "long": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "window": 0.1, "count": 400 },
+      "values": { "window": 0.1, "count": 400 },
       "after": 1.1,
-      "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
+      "nodes": { "beat": { "kind": "sound", "values": { "file": "tests/sounds/beat.opus" } } }
     }
   }
 }

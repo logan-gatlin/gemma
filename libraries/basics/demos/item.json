@@ -4,10 +4,9 @@
     "taken": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "index": "index.value", "item": "item.item", "list": "colors.value" },
-      "settings": {
+      "values": {
         "source": "name Taken;\ninput list: array<color>;\ninput item: color;\ninput index: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, peach, 250 - p.y);\n  let step = 900 / f32(listCount);\n  let place = 60 + (index + 0.5) * step;\n  c = over(c, white, max(wedge(p, vec2f(place, 40), vec2f(place + 300, 690), vec2f(place - 300, 690)), 250 - p.y));\n  c = over(c, navy, box(p, vec2f(40, 60), vec2f(980, 250), 40));\n  for (var i = 0; i < listCount; i++) {\n    let spot = vec2f(60 + (f32(i) + 0.5) * step, 155);\n    c = over(c, select(paint(list[i]), ink, i == i32(index)), square(p, spot, 0.38 * step));\n  }\n  c = over(c, paint(item), square(p, vec2f(place, 470), 140));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn square(p: vec2f, at: vec2f, half: f32) -> f32 { return box(p, at - half, at + half, 0.25 * half); }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "colors": {
@@ -23,11 +22,11 @@
     },
     "color": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+      "values": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
     },
     "color-2": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -35,7 +34,7 @@
     },
     "color-3": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 35.52000000000003,
         "saturation": 0.12807377049180327,
         "brightness": 0.976
@@ -43,11 +42,11 @@
     },
     "color-4": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+      "values": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
     },
     "color-5": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 213.8562091503268,
         "saturation": 0.6501416430594901,
         "brightness": 0.706
@@ -55,9 +54,9 @@
     },
     "color-6": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+      "values": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
     },
-    "item": { "kind": "item", "inputs": { "list": "colors.value" }, "settings": { "index": 3 } },
-    "index": { "kind": "number", "settings": { "value": 3 } }
+    "item": { "kind": "item", "inputs": { "list": "colors.value" }, "values": { "index": 3 } },
+    "index": { "kind": "number", "values": { "value": 3 } }
   }
 }

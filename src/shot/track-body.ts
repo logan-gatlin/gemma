@@ -1,5 +1,5 @@
 import type { Vector2 } from "../../libraries/core/index.ts";
-import { body, type Whole } from "../../libraries/graphics/track-body.ts";
+import { type Row, body, type Whole } from "../../libraries/graphics/track-body.ts";
 import type { Model } from "../../libraries/graphics/tracked.ts";
 import type { Steps } from "../../libraries/graphics/tracked-follow.ts";
 
@@ -17,13 +17,15 @@ const steps: Steps<Whole> = {
 const here: Model<Whole> = { name: "Track Body", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence", missing: () => [], parts: () => [], open: async () => steps };
 const away: Model<Whole> = { ...here, missing: () => [{ file: "body", size: 124789509 }] };
 
-const lost = (count: number | null) => count === 5, ready = body(here), waiting = body(away);
+const lost = (count: number | null) => count === 5;
 
-export default {
-  ...ready,
-  async execute(...given: Parameters<typeof ready.execute>) {
-    if (lost(given[0].count)) throw "The connection failed. The models have to be downloaded once. Check the network and try again.";
-    return ready.execute(...given);
-  },
-  display: (...given: Parameters<typeof ready.display>) => (given[0].image && !lost(given[0].count) ? ready : waiting).display(...given),
-};
+export default class Shot extends body(here) {
+  async execute(given: readonly Row[]) {
+    if (given.some(row => lost(row.count))) throw "The connection failed. The models have to be downloaded once. Check the network and try again.";
+    return super.execute(given);
+  }
+
+  display(given: Row) {
+    return this.card(given, given.image && !lost(given.count) ? here : away);
+  }
+}

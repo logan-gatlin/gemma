@@ -1,7 +1,8 @@
 use super::{lend::Order, pump::Bell, wire};
-use gemma::{LiveGraph, RemoteCards};
+use gemma::RemoteCards;
 use quinn::Connection;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use smol::{Timer, channel::bounded, future};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,11 +10,10 @@ use std::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const EVERY: Duration = Duration::from_millis(160);
-const SLICE: usize = 4;
 const CHECKS: usize = 64;
 const LIMIT: usize = 2 << 20;
 const CHUNK: usize = 16 << 10;
@@ -21,29 +21,18 @@ const RANGE: u64 = 1 << 32;
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
 struct View {
+    screen: gemma::PreviewView,
     visible: Vec<String>,
     inside: BTreeSet<String>,
     picks: Vec<usize>,
     inspect: Option<gemma::Connection>,
-    asks: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl View {
     fn portion(&self, page: usize) -> Self {
-        let visible = self
-            .visible
-            .iter()
-            .skip(page * SLICE)
-            .take(SLICE)
-            .cloned()
-            .collect::<Vec<_>>();
-        let asks = visible
-            .iter()
-            .filter_map(|id| self.asks.get(id).map(|names| (id.clone(), names.clone())))
-            .collect();
         Self {
-            visible,
-            asks,
+            screen: self.screen.clone(),
+            visible: self.visible.clone(),
             inside: self
                 .inside
                 .iter()
@@ -74,12 +63,26 @@ struct Request {
 enum Message {
     Watch(Box<Request>),
     Seen(u64),
+    Gesture(u64, Value),
+}
+
+#[derive(Deserialize, Serialize)]
+enum Reply {
+    Draw(u64, u64, usize, usize),
+    Gesture(u64, Result<Value, String>),
+}
+
+struct Gesture {
+    request: Option<Value>,
+    reply: std::sync::mpsc::SyncSender<Result<Value, String>>,
 }
 
 #[derive(Default)]
 struct State {
     request: Request,
     cards: RemoteCards,
+    next: u64,
+    pending: BTreeMap<u64, Gesture>,
 }
 
 #[derive(Default)]
@@ -103,13 +106,37 @@ impl Lens {
         }
     }
 
+    pub fn gesture(&self, request: Value) -> Result<Value, String> {
+        let (reply, receive) = std::sync::mpsc::sync_channel(1);
+        let key = {
+            let mut state = self.state();
+            state.next += 1;
+            let key = state.next;
+            state.pending.insert(
+                key,
+                Gesture {
+                    request: Some(request),
+                    reply,
+                },
+            );
+            key
+        };
+        self.changed.ring();
+        receive
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or_else(|_| {
+                self.state().pending.remove(&key);
+                Err("The other computer did not answer.".into())
+            })
+    }
+
     pub fn look(
         &self,
-        live: &LiveGraph,
         visible: Vec<String>,
         inside: BTreeSet<String>,
         inspect: Option<gemma::Connection>,
         picks: &[usize],
+        screen: &gemma::PreviewView,
         cards: &mut RemoteCards,
     ) {
         if visible.is_empty() && inside.is_empty() && inspect.is_none() {
@@ -118,19 +145,20 @@ impl Lens {
         }
         let mut state = self.state();
         let old = &state.request.view;
-        let mut asks = old.asks.clone();
-        asks.retain(|id, _| visible.contains(id));
-        for (id, names) in live.card_requests() {
-            if visible.contains(&id) {
-                asks.entry(id).or_default().extend(names);
-            }
-        }
+        let mut screen = screen.clone();
+        screen.faces = Value::Object(
+            visible
+                .iter()
+                .filter_map(|id| Some((id.clone(), screen.faces.get(id)?.clone())))
+                .collect(),
+        )
+        .into();
         let view = View {
+            screen,
             visible,
             inside,
             inspect,
             picks: picks.to_vec(),
-            asks,
         };
         if old != &view {
             state
@@ -160,6 +188,17 @@ impl Lens {
             let mut revision = None;
             loop {
                 self.changed.wait().await;
+                let gestures: Vec<_> = self
+                    .state()
+                    .pending
+                    .iter_mut()
+                    .filter_map(|(&key, gesture)| {
+                        Some(Message::Gesture(key, gesture.request.take()?))
+                    })
+                    .collect();
+                for gesture in gestures {
+                    wire::say(&mut send, &gesture).await?;
+                }
                 let message = {
                     let state = self.state();
                     let request = &state.request;
@@ -174,8 +213,15 @@ impl Lens {
         };
         let replies = async {
             loop {
-                let (revision, serial, size, raw): (u64, u64, usize, usize) =
-                    wire::read(&mut read, 128).await?;
+                let (revision, serial, size, raw) = match wire::read(&mut read, LIMIT).await? {
+                    Reply::Gesture(key, result) => {
+                        if let Some(gesture) = self.state().pending.remove(&key) {
+                            let _ = gesture.reply.try_send(result);
+                        }
+                        continue;
+                    }
+                    Reply::Draw(revision, serial, size, raw) => (revision, serial, size, raw),
+                };
                 if size > LIMIT || raw > LIMIT || raw < size {
                     return None;
                 }
@@ -199,7 +245,6 @@ impl Lens {
                     state.cards = next;
                     state.request.applied = serial;
                 } else {
-                    state.cards = RemoteCards::default();
                     state.request.revision += 1;
                 }
                 state.request.received = serial;
@@ -208,7 +253,9 @@ impl Lens {
                 self.changed.ring();
             }
         };
-        future::or(asks, replies).await
+        let result = future::or(asks, replies).await;
+        self.state().pending.clear();
+        result
     }
 }
 
@@ -226,17 +273,30 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
         let mut before = RemoteCards::default();
         let mut current = Request::default();
         let mut serial = 0;
-        let mut last = 0;
         let mut turn = 0;
         let mut page = 0;
+        let mut next_draw = Instant::now();
         loop {
             let request = if current.view.empty() || serial != current.received {
                 Some(news.recv().await.ok()?)
             } else {
-                news.try_recv().ok()
+                future::or(async { news.recv().await.ok() }, async {
+                    Timer::at(next_draw).await;
+                    None
+                })
+                .await
             };
             if let Some(message) = request {
                 match message {
+                    Message::Gesture(key, request) => {
+                        let (reply, answer) = bounded(1);
+                        tell(Order::Look(Box::new(move |live| {
+                            let _ = reply.try_send(live.card_gesture(request));
+                        })));
+                        wire::say(&mut send, &Reply::Gesture(key, answer.recv().await.ok()?))
+                            .await?;
+                        next_draw = Instant::now();
+                    }
                     Message::Seen(received) => current.received = received,
                     Message::Watch(request) => {
                         if request.applied != serial || request.revision != current.revision + 1 {
@@ -246,42 +306,31 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
                             before.retain(&view.visible, &view.inside, view.inspect.as_ref());
                         }
                         current = *request;
+                        next_draw = Instant::now();
                     }
                 }
                 continue;
             }
-            let pages = current
-                .view
-                .visible
-                .len()
-                .div_ceil(SLICE)
-                .max(current.view.inside.len().div_ceil(CHECKS))
-                .max(1);
+            let pages = current.view.inside.len().div_ceil(CHECKS).max(1);
             page %= pages;
             let view = current.view.portion(page);
             let checked = view.inside.clone();
             page += 1;
-            last = last.max(current.base);
+            let base = current.base;
             let (post, answer) = bounded(1);
             tell(Order::Look(Box::new(move |live| {
                 live.pick(view.picks);
-                let asks = view
-                    .asks
-                    .into_iter()
-                    .map(|(id, names)| (id, names.into_iter().collect()))
-                    .collect();
                 let cards = live.send_cards(
                     &view.visible,
                     &view.inside,
                     view.inspect.as_ref(),
-                    asks,
-                    last,
+                    base,
+                    view.screen,
                 );
                 let _ = post.try_send(cards);
             })));
-            let timer = Timer::after(EVERY / pages.min(8) as u32);
+            next_draw = Instant::now() + EVERY / pages.min(8) as u32;
             if let Ok(Some(mut next)) = answer.recv().await {
-                last = last.max(next.last());
                 next.complete(&before, &checked);
                 next.fit(&before, &mut turn, 96 << 10, LIMIT);
                 if let Some(data) = next.changes(&before).filter(|data| data.len() <= LIMIT) {
@@ -298,7 +347,11 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
                     } else {
                         data
                     };
-                    wire::say(&mut send, &(current.revision, serial, data.len(), raw)).await?;
+                    wire::say(
+                        &mut send,
+                        &Reply::Draw(current.revision, serial, data.len(), raw),
+                    )
+                    .await?;
                     for chunk in data.chunks(CHUNK) {
                         send.write_all(chunk).await.ok()?;
                         if chunk.len() == CHUNK {
@@ -308,7 +361,6 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
                     before = next;
                 }
             }
-            timer.await;
         }
     };
     future::or(reads, writes).await

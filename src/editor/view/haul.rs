@@ -432,9 +432,14 @@ impl Editor {
                 continue;
             };
             let path = gemma::address::file(name, file.folder);
+            let map = if kind.metadata.args.contains_key(&key) {
+                "args"
+            } else {
+                "values"
+            };
             nodes.insert(
                 nodes.len().to_string(),
-                json!({"kind": kind.stem, "at": place, "settings": {key: path}}),
+                json!({"kind": kind.stem, "at": place, map: {key: path}}),
             );
             at.x += room.size.width + px(GRID);
             foot = foot.max(at.y + room.size.height + px(GRID));

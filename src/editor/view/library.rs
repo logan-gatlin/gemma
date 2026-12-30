@@ -863,6 +863,9 @@ impl Editor {
                 }),
                 ends: self.ends(saved),
             };
+            if self.laid.is_some() && self.wire_source.is_some() && ware.ends.is_none() {
+                continue;
+            }
             match kinds.home(saved) {
                 _ if saved.is_group() => rack.groups.push(ware),
                 Some(key) => {
@@ -893,7 +896,7 @@ impl Editor {
         let own = swap.filter(|own| self.kinds().tile(&own.kind) == kind);
         let mut config = asked.chosen(&node.metadata.choices);
         config.retain(|key, value| {
-            let own = own.and_then(|own| own.config.get(key));
+            let own = own.and_then(|own| own.saved(key));
             own.or_else(|| node.metadata.config.get(key)) != Some(value)
         });
         let state = (!config.is_empty()).then(|| Saved::standing(node, config));
@@ -1681,7 +1684,7 @@ impl Editor {
         self.worker.queue(match saved {
             Some(saved) if same => Edit::Set {
                 id,
-                values: saved.config.clone().unwrap_or_default(),
+                values: saved.edits(),
                 scrub: None,
             },
             Some(saved) => {

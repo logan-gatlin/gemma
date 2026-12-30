@@ -13,6 +13,7 @@ mod edges;
 mod engine;
 mod execute;
 mod extensions;
+mod fixture;
 mod fluid;
 mod following;
 mod groups;

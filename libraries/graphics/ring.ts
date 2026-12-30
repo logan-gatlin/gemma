@@ -1,5 +1,5 @@
-import { gp, typeOf, type Picture, type Sets, type Vector2 } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { gp, type Picture, type Handler, type Vector2 } from "@gemma/core";
+import { clamp, typeOf } from "@gemma/core/internal.ts";
 import { canvas, moved, type Pen, type Place } from "@gemma/ui";
 import { handle } from "./board.ts";
 
@@ -39,8 +39,8 @@ export function guide(p: Pen, path: string, locked: boolean, center?: Vector2) {
   if (center) p.circle(...center, 3, { fill: stroke, stroke: "#101415" });
 }
 
-export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
-  handle(p, at, { r: 8, hitRadius: 13, cross, dot: cross ? "bright" : "hand", onDrag });
+export function grip(p: Pen, at: Vector2, port: string | readonly string[], onDrag: Handler, cross = false) {
+  handle(p, at, { r: 8, hitRadius: 13, port, cross, dot: cross ? "bright" : "hand", onDrag });
 }
 
 export function ring(image: Picture | null | undefined, radius: number | Vector2 | null) {
@@ -50,6 +50,6 @@ export function ring(image: Picture | null | undefined, radius: number | Vector2
     const [a, b] = typeof radius === "number" ? [radius, radius] : radius, across = beam.arm(a), up = beam.arm(b);
     const oval = across && up ? gp.oval(middle, across, up) : "";
     guide(p, oval + `M${x + across} ${y}H${x}` + (a === b ? "" : `V${y - up}`), !!typeOf("radius"), middle);
-    grip(p, [x + across, y], { radius: ({ dx }) => dx && typeof radius === "number" ? beam.radius(across + dx) : radius });
+    grip(p, [x + across, y], "radius", ({ dx }) => ({ radius: dx && typeof radius === "number" ? beam.radius(across + dx) : radius }));
   }).ports({ input: "image", output: "image" });
 }

@@ -1,6 +1,6 @@
 const { fieldSize, spacing, corners } = host;
 
-interface Measure { readonly profile?: string; readonly unit?: string; readonly from?: number; readonly min?: number; readonly max?: number; readonly step?: number; readonly words?: boolean; readonly rail?: Vector2 }
+interface Measure { readonly address?: string; readonly profile?: string; readonly unit?: string; readonly from?: number; readonly min?: number; readonly max?: number; readonly step?: number; readonly words?: boolean; readonly json?: boolean; readonly rail?: Vector2 }
 interface Surface extends Size { readonly root: Data }
 interface Pane { readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly label?: string }
 interface Choice { readonly option: Literal; readonly print: string; readonly wrong?: boolean }
@@ -66,7 +66,6 @@ const kindsAt = (kind: Kind | undefined, [step, ...rest]: Path = []): readonly K
   step === undefined || kind.type === "vector" ? [kind] : kindsAt(kind.fields?.[step] ?? kind.items, rest));
 const saidOf = (key: string, path?: Path) => kindsAt(media().kindOf(key), path);
 const numeric = (key: string, path?: Path) => saidOf(key, path).find(({ type }) => type === "number" || path && type === "vector");
-const textOf = (key: string) => saidOf(key).find(({ type }) => type === "string");
 const formatFor = (unit?: string) => unit === "%" ? "percentage" : unit === "s" ? "duration" : undefined;
 function ruled({ min, max, step, unit }: Partial<Shape> = {}, own: Limits & { readonly words?: boolean }, base: Limits = {}) {
   const { format = formatFor(own.unit ?? unit), ...rest } = own, timed = format === "percentage" || format === "duration";
@@ -77,20 +76,19 @@ const rulesOf = (key: string, { path, ...own }: Limits & { readonly path?: Path;
 
 const printedText = (value: unknown, kind?: Kind) => typeof value === "string" && kind?.address !== undefined ? media().printed(value, !kind.address.endsWith(":")) : value;
 const singleAddress = (kind?: Kind) => kind?.address?.endsWith(":") && media().picker(kind.address, kind.save) === "single" ? { options: ["", kind.address], labels: ["Off", "On"] } : undefined;
-const endingsOf = (key: string) => media().fileFilters(textOf(key)?.address ?? "");
-function chosen(key: string, { endings, refresh }: { readonly endings?: readonly string[]; readonly refresh?: boolean } = {}): Press | undefined {
+function chosen(key: string, kinds: readonly Kind[], { endings, refresh }: { readonly endings?: readonly string[]; readonly refresh?: boolean } = {}): Press | undefined {
   if (refresh) return press("action", { name: "$gemma.again" });
-  const { address, save } = textOf(key) ?? {};
+  const { address, save } = kinds.find(kind => kind.address !== undefined) ?? {};
   if (!address) return;
   if (address === "/") return press("folder", { binding: key });
   if (!address.endsWith(":")) {
-    const filters = endingsOf(key);
+    const filters = media().fileFilters(address);
     return save ? press("target", { binding: key, endings: endings ?? filters.flatMap(([, names]) => names) }) : press("file", { binding: key, filters });
   }
   const of = media().picker(address, save);
   if (of === "channel") return press("channel", { binding: key });
   if (of === "line" || of === "single") return;
-  const choices = saidOf(key).flatMap(({ address, save }) => {
+  const choices = kinds.flatMap(({ address, save }) => {
     if (!address?.endsWith(":")) return [];
     const of = media().picker(address, save);
     return of === "channel" || of === "line" || of === "single" ? [] : [{ of, prefix: address }];

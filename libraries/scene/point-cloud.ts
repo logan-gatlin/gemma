@@ -1,54 +1,63 @@
-import { address, input, node, optional, output, points, signal, type ValueOf, type Vector3 } from "@gemma/core";
-import { again, busy, fileName, plural, watched } from "@gemma/core/internal.ts";
+import type { Address, Points, Vector3, Color } from "@gemma/core";
+import { optional, plural, points, watched } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { readCloud } from "./cloud-file.ts";
+import { reader } from "./opened.ts";
 import { preview } from "./copies-screen.ts";
 import { hasSplats } from "./dots.ts";
-import { viewSetting } from "./orbit.ts";
+import { home } from "./orbit.ts";
 import { whole } from "./places.ts";
 import { portrait } from "./portrait.ts";
 
 const { position, color, opacity, rotation, scale } = whole;
 const cloud = points({ position, color: optional(color), opacity: optional(opacity), splat: optional(scale), rotation: optional(rotation) }, "place");
-interface Known { readonly file?: string | null; readonly stamp?: string; readonly places?: ValueOf<typeof cloud> | null; readonly total?: number; readonly half?: Vector3 }
 
-async function open(file: string, path: string) {
-  const { total, count, half, ...columns } = await readCloud(file, path.trim(), signal());
+const scans = reader(async (path, signal, file) => {
+  const stamp = watched(path);
+  const { total, count, half, ...columns } = await readCloud(stamp[0], file.trim(), signal);
   const held = Object.entries(columns).filter(([, column]) => column);
-  return { places: fromRecord(cloud, { length: count, ...Object.fromEntries(held) }), total, half };
-}
+  return { files: [stamp], places: fromRecord(cloud, { length: count, ...Object.fromEntries(held) }), total, half };
+});
 
-export default node({
-  name: "Point Cloud",
-  description: "Open a 3D scan as colored points or Gaussian splats",
-  tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "Gaussian splatting", "splatting", "splat", "3dgs", "dots", "ply", "xyz", "pts", "las", "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
-  accent: "#8fd0ff",
-  icon: `<svg viewBox="0 0 18 18" fill="currentColor">
-    <circle cx="9" cy="1.9" r="1.3"/><circle cx="5.7" cy="3.7" r="1"/><circle cx="12.3" cy="3.7" r="1"/><circle cx="2.6" cy="5.4" r="1.3"/><circle cx="15.4" cy="5.4" r="1.3"/>
-    <circle cx="5.8" cy="7.2" r="1"/><circle cx="12.2" cy="7.2" r="1"/><circle cx="9" cy="9" r="1.3"/><circle cx="2.6" cy="9" r="1"/><circle cx="15.4" cy="9" r="1"/>
-    <circle cx="2.6" cy="12.6" r="1.3"/><circle cx="15.4" cy="12.6" r="1.3"/><circle cx="9" cy="12.6" r="1"/><circle cx="5.7" cy="14.3" r="1"/><circle cx="12.3" cy="14.3" r="1"/><circle cx="9" cy="16.1" r="1.3"/>
-  </svg>`,
-  settings: { view: viewSetting },
-  inputs: { file: input(address(".xyz,.pts,.las,.ply,.splat"), "", "A PLY, XYZ, PTS or LAS scan, or Gaussian splats in PLY or SPLAT format.") },
-  outputs: { places: output(cloud, "Points centered and scaled to 1000 on the longest side, with splat radii and rotation when present.") },
-  async execute({ file }, { file: opened, stamp: old, places: known, total: all = 0, half: size = [0, 0, 0] }: Known) {
-    if (!file?.trim()) return null;
-    const [path, stamp] = watched(fileName(file));
-    const { places, total, half } = again() || file !== opened || !known || stamp !== old ? await open(path, file) : { places: known, total: all, half: size };
-    return {
-      places, total, half, stamp,
-      picture: ({ view }, { places }) => places && portrait([places], view, { rim: 26, box: hasSplats(places) ? undefined : three(k => [-half[k], half[k]]) }),
-    };
-  },
-  display(_, { places, picture, total = 0, error }) {
-    const seen: ReturnType<typeof portrait> = places && picture;
+type Row = {
+  /** A PLY, XYZ, PTS or LAS scan, or Gaussian splats in PLY or SPLAT format. */
+  file: Address<".xyz,.pts,.las,.ply,.splat"> | null;
+};
+
+type Result = {
+  /** Points centered and scaled to 1000 on the longest side, with splat radii and rotation when present. */
+  places: Points<{ position: Vector3; color?: Color; opacity?: number; splat?: Vector3; rotation?: Vector3 }> | null;
+};
+
+export default class PointCloud {
+  static meta = {
+    name: "Point Cloud",
+    description: "Open a 3D scan as colored points or Gaussian splats",
+    tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "Gaussian splatting", "splatting", "splat", "3dgs", "dots", "ply", "xyz", "pts", "las", "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
+    accent: "#8fd0ff",
+    icon: `<svg viewBox="0 0 18 18" fill="currentColor">
+      <circle cx="9" cy="1.9" r="1.3"/><circle cx="5.7" cy="3.7" r="1"/><circle cx="12.3" cy="3.7" r="1"/><circle cx="2.6" cy="5.4" r="1.3"/><circle cx="15.4" cy="5.4" r="1.3"/>
+      <circle cx="5.8" cy="7.2" r="1"/><circle cx="12.2" cy="7.2" r="1"/><circle cx="9" cy="9" r="1.3"/><circle cx="2.6" cy="9" r="1"/><circle cx="15.4" cy="9" r="1"/>
+      <circle cx="2.6" cy="12.6" r="1.3"/><circle cx="15.4" cy="12.6" r="1.3"/><circle cx="9" cy="12.6" r="1"/><circle cx="5.7" cy="14.3" r="1"/><circle cx="12.3" cy="14.3" r="1"/><circle cx="9" cy="16.1" r="1.3"/>
+    </svg>`,
+  };
+  view = home;
+  file: Address<".xyz,.pts,.las,.ply,.splat"> = "";
+
+  async execute(given: readonly Row[]): Promise<Result[]> {
+    return scans.open(this, given, data => ({ places: data?.places ?? null }));
+  }
+
+  display({ file }: Row) {
+    const { places, total = 0, half } = scans.known(this, file) ?? {};
+    const seen = places && portrait([places], this.view, { rim: 26, box: !half || hasSplats(places) ? undefined : three(k => [-half[k], half[k]]) });
     const unit = places && hasSplats(places) ? "splat" : "point";
     const count = places && (places.length < total ? `${places.length.toLocaleString("en")} of ${plural(total, unit)}` : plural(total, unit));
     return plate(
-      preview(seen, false, busy() ? null : error, { base: seen ? seen.center[1] - seen.half[1] : 0 }).ports({ output: "places" }),
+      preview(this, seen, false, { base: seen ? seen.center[1] - seen.half[1] : 0 }).ports({ output: "places" }),
       field("file"), readout(count, { color: "cable" }),
     );
-  },
-});
+  }
+}

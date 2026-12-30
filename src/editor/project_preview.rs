@@ -75,6 +75,14 @@ pub(super) fn plan(project: &Path, faces: &Faces) -> Option<Arc<Plan>> {
         .as_ref()
         .and_then(|kept| cards::unpack(kept, &workspace.graph));
     if cards.is_none() {
+        let graph = &workspace.graph;
+        let configured = graph
+            .nodes
+            .iter()
+            .any(|node| !node.config.is_empty() || !node.args.is_empty());
+        if configured || !graph.connections.is_empty() {
+            return None;
+        }
         return shipped(workspace, mark, faces, false);
     }
     kept.hash(&mut mark);

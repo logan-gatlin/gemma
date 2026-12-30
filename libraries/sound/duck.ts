@@ -1,6 +1,6 @@
-import { input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { type Vector2, all, type Sound, type Step, type Decibels, type Seconds } from "@gemma/core";
 import { convert, cut, latency, next, ramp, standard, stereo, type Conversion, type Ramp } from "@gemma/core/blocks.ts";
-import { soundSpan } from "@gemma/core/internal.ts";
+import { controlDrag, soundSpan } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { settle } from "./samples.ts";
 
@@ -15,9 +15,7 @@ function curve(depth: number | null, attack: number | null, release: number | nu
     p.rect(0, 0, width, height, "glass");
     if (depth === null || attack === null || release === null) return void p.show(null, 0, 0, width, height);
     const y = top + range * depth / deepest;
-    const grip = { cursor: "ns-resize", onDrag: {
-      depth: ({ dy }) => moved(depth, dy, deepest / range, { min: 0, max: deepest }),
-    } } satisfies Look;
+    const grip = { cursor: "ns-resize", onDrag: controlDrag("depth", ({ dy }) => ({ depth: moved(depth, dy, deepest / range, { min: 0, max: deepest }) })) } satisfies Look;
     p.rect(0, 0, width, height, grip);
     for (let i = 0; i <= 4; i++) {
       const line = top + range * i / 4;
@@ -39,9 +37,7 @@ function curve(depth: number | null, attack: number | null, release: number | nu
     }
     p.circle(center, y, 8, { fill: "handle", color: "hand", ...grip });
     function knob(key: string, time: number, x: number, sign: number) {
-      const slide = { cursor: "ew-resize", onDrag: {
-        [key]: ({ dx }) => dx ? Number((base * Math.expm1(scale * moved(fraction(time), dx * sign, 1 / reach, { min: 0, max: 1 }))).toPrecision(4)) : time,
-      } } satisfies Look;
+      const slide = { cursor: "ew-resize", onDrag: controlDrag(key, ({ dx }) => ({ [key]: dx ? Number((base * Math.expm1(scale * moved(fraction(time), dx * sign, 1 / reach, { min: 0, max: 1 }))).toPrecision(4)) : time })) } satisfies Look;
       p.rect(x - 13, 2, 26, 31, slide);
       p.circle(x, top, 7, { fill: "handle", color: "hand", ...slide });
       p.show(time, sign < 0 ? min(x, center - 86) : max(x, center + 86), height - 14, undefined, undefined, { unit: "s", size: 11, color: "quiet", align: sign < 0 ? "start" : "end" });
@@ -62,62 +58,90 @@ interface Follower {
   shift?: Shift;
 }
 
-export default node({
-  name: "Duck", accent: "#f0a35e",
-  description: "Turn one sound down while another plays, then bring it back up",
-  tags: ["audio", "ducking", "sidechain", "side chain", "key", "voiceover", "compressor", "gain", "reduction", "envelope", "dynamics"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-    <path d="M1.5 4h2c2 0 1 10 4 10h1c1 0 1-10 8-10"/>
-  </svg>`,
-  inputs: {
-    sound: input(sound(), null, "The sound to turn down."),
-    key: input(sound(), null, "The louder channel controls both sides, reaching full depth at full scale."),
-    depth: input(number({ min: 0, max: deepest, unit: "dB", step: 0.1 }), 12, "How far to turn down the sound."),
-    attack: input(number({ min: 0, max: slowest, unit: "s", step: 0.001 }), 0.005, "Seconds to reach 99% of the reduction, with zero for an immediate dip."),
-    release: input(number({ min: 0, max: slowest, unit: "s", step: 0.001 }), 0.45, "Seconds to recover 99% after the key stops."),
-  },
-  outputs: {
-    sound: output(sound(), "The sound with both channels turned down together."),
-    reduction: output(number({ unit: "dB" }), "Decibels removed at the last sample."),
-  },
-  execute({ sound, key, depth, attack, release }, { follower }: { follower?: Follower }) {
-    if (depth === null || attack === null || release === null) return { sound: null, reduction: null, follower: null };
-    const rate = sound?.rate ?? follower?.rate ?? key?.rate ?? standard;
-    const clock = soundSpan(rate), last = follower?.rate === rate ? follower : undefined;
-    const keyRate = key?.rate ?? last?.control?.source ?? rate, delay = latency(keyRate, rate);
-    const programme = sound ?? { rate, samples: stereo(clock.count) };
-    const trigger = key ?? { rate: keyRate, samples: stereo(soundSpan(keyRate).count) };
-    const due = clock.count + (last?.waiting ?? 0);
-    const count = min(cut(programme, rate, last?.audio, due, delay), cut(trigger, rate, last?.control, due, delay));
-    const waiting = due - count;
-    const audio = convert(programme, rate, last?.audio, count, delay, waiting);
-    const control = convert(trigger, rate, last?.control, count, delay, waiting);
-    const dry = audio.sound.samples, side = control.sound.samples, samples = stereo(count);
-    const down = rateOf(attack, rate), up = rateOf(release, rate);
-    const frames = max(1, round(rate * 0.005)), amount = ramp(follower?.depth, depth, frames);
-    const oldDelay = last?.audio?.delay ?? 0;
-    const shift = last && oldDelay !== delay ? { delay: oldDelay, elapsed: 0, audio: last.audio } : last?.shift;
-    const prior = shift && convert(programme, rate, shift.audio, count, shift.delay, waiting);
-    const earlier = prior?.sound.samples, start = shift ? max(0, delay - shift.delay) : 0;
-    let envelope = follower?.envelope ?? 0;
-    for (let i = 0; i < samples.length; i += 2) {
-      const level = min(1, max(abs(side[i]), abs(side[i + 1])));
-      envelope = level + (envelope - level) * (level > envelope ? down : up);
-      const gain = 10 ** (-next(amount) * envelope / 20);
-      const fade = shift ? min(1, max(0, (shift.elapsed + i / 2 - start + 1) / frames)) : 1;
-      samples[i] = gain * (earlier ? earlier[i] * (1 - fade) + dry[i] * fade : dry[i]);
-      samples[i + 1] = gain * (earlier ? earlier[i + 1] * (1 - fade) + dry[i + 1] * fade : dry[i + 1]);
-    }
-    const state: Follower = { rate, depth: amount, envelope: settle(envelope), waiting };
-    if (audio.state) state.audio = audio.state;
-    if (control.state) state.control = control.state;
-    if (shift && shift.elapsed + count < start + frames) {
-      state.shift = { delay: shift.delay, elapsed: shift.elapsed + count };
-      if (prior?.state) state.shift.audio = prior.state;
-    }
-    return { sound: { ...audio.sound, samples }, reduction: amount.value * state.envelope, follower: state };
-  },
-  display: ({ depth, attack, release }, { reduction }) => plate(
-    curve(depth, attack, release, reduction ?? null), field("depth"), field("attack"), field("release"),
-  ),
-});
+type Row = {
+  /** The sound to turn down. */
+  sound: Sound | null;
+  /** The louder channel controls both sides, reaching full depth at full scale. */
+  key: Sound | null;
+  /** How far to turn down the sound. */
+  depth: Decibels<0, 48> & Step<0.1> | null;
+  /** Seconds to reach 99% of the reduction, with zero for an immediate dip. */
+  attack: Seconds<0, 5> & Step<0.001> | null;
+  /** Seconds to recover 99% after the key stops. */
+  release: Seconds<0, 5> & Step<0.001> | null;
+};
+
+type Result = {
+  /** The sound with both channels turned down together. */
+  sound: Sound | null;
+  /** Decibels removed at the last sample. */
+  reduction: Decibels | null;
+};
+
+export default class Duck {
+  static meta = {
+    name: "Duck", accent: "#f0a35e",
+    description: "Turn one sound down while another plays, then bring it back up",
+    tags: ["audio", "ducking", "sidechain", "side chain", "key", "voiceover", "compressor", "gain", "reduction", "envelope", "dynamics"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+      <path d="M1.5 4h2c2 0 1 10 4 10h1c1 0 1-10 8-10"/>
+    </svg>`,
+  };
+  private followers: (Follower | undefined)[] = [];
+  depth: Decibels<0, 48> & Step<0.1> = 12;
+  attack: Seconds<0, 5> & Step<0.001> = 0.005;
+  release: Seconds<0, 5> & Step<0.001> = 0.45;
+
+  execute(given: readonly Row[]): Result[] {
+    this.followers.length = given.length;
+    return given.map(({ sound, key, depth, attack, release }, index) => {
+      const follower = this.followers[index];
+      if (depth === null || attack === null || release === null) {
+        this.followers[index] = undefined;
+        return { sound: null, reduction: null };
+      }
+      const rate = sound?.rate ?? follower?.rate ?? key?.rate ?? standard;
+      const clock = soundSpan(rate), last = follower?.rate === rate ? follower : undefined;
+      const keyRate = key?.rate ?? last?.control?.source ?? rate, delay = latency(keyRate, rate);
+      const programme = sound ?? { rate, samples: stereo(clock.count) };
+      const trigger = key ?? { rate: keyRate, samples: stereo(soundSpan(keyRate).count) };
+      const due = clock.count + (last?.waiting ?? 0);
+      const count = min(cut(programme, rate, last?.audio, due, delay), cut(trigger, rate, last?.control, due, delay));
+      const waiting = due - count;
+      const audio = convert(programme, rate, last?.audio, count, delay, waiting);
+      const control = convert(trigger, rate, last?.control, count, delay, waiting);
+      const dry = audio.sound.samples, side = control.sound.samples, samples = stereo(count);
+      const down = rateOf(attack, rate), up = rateOf(release, rate);
+      const frames = max(1, round(rate * 0.005)), amount = ramp(follower?.depth, depth, frames);
+      const oldDelay = last?.audio?.delay ?? 0;
+      const shift = last && oldDelay !== delay ? { delay: oldDelay, elapsed: 0, audio: last.audio } : last?.shift;
+      const prior = shift && convert(programme, rate, shift.audio, count, shift.delay, waiting);
+      const earlier = prior?.sound.samples, start = shift ? max(0, delay - shift.delay) : 0;
+      let envelope = follower?.envelope ?? 0;
+      for (let i = 0; i < samples.length; i += 2) {
+        const level = min(1, max(abs(side[i]), abs(side[i + 1])));
+        envelope = level + (envelope - level) * (level > envelope ? down : up);
+        const gain = 10 ** (-next(amount) * envelope / 20);
+        const fade = shift ? min(1, max(0, (shift.elapsed + i / 2 - start + 1) / frames)) : 1;
+        samples[i] = gain * (earlier ? earlier[i] * (1 - fade) + dry[i] * fade : dry[i]);
+        samples[i + 1] = gain * (earlier ? earlier[i + 1] * (1 - fade) + dry[i + 1] * fade : dry[i + 1]);
+      }
+      const state: Follower = { rate, depth: amount, envelope: settle(envelope), waiting };
+      if (audio.state) state.audio = audio.state;
+      if (control.state) state.control = control.state;
+      if (shift && shift.elapsed + count < start + frames) {
+        state.shift = { delay: shift.delay, elapsed: shift.elapsed + count };
+        if (prior?.state) state.shift.audio = prior.state;
+      }
+      this.followers[index] = state;
+      return { sound: { ...audio.sound, samples }, reduction: amount.value * state.envelope };
+    });
+  }
+
+  display({ depth, attack, release }: Row) {
+    const { outputs, index } = all<Duck>(), reduction = outputs[index]?.reduction;
+    return plate(
+      curve(depth, attack, release, reduction ?? null), field("depth"), field("attack"), field("release"),
+    );
+  }
+}

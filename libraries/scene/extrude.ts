@@ -1,8 +1,10 @@
-import { dense, input, node, number, output, typeOf, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import type { Path } from "@gemma/graphics/knots.ts";
+import { all, dense, type Numbers, type Vector2, type Vector4, type Range, type Step, type Span, type Mesh, type Kind, type Vector3 } from "@gemma/core";
+import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate, steady, travel, type Pen } from "@gemma/ui";
-import { stepsOf, Surface } from "./surface.ts";
-import { viewSetting } from "./orbit.ts";
-import { path, polygon } from "@gemma/graphics";
+import { stepsOf } from "./surface.ts";
+import { home } from "./orbit.ts";
+import { polygon } from "@gemma/graphics";
 import { paintSolid, sight, solidGlass, type Sight } from "./solid-view.ts";
 import { capId, extrude, kept, sections, wallId } from "./solids.ts";
 import { fits } from "./trace.ts";
@@ -44,35 +46,52 @@ function measured(p: Pen, { back, front, beside, ends }: Ruler) {
   p.path(ends, { stroke: "#b1c4c4", width: 1 });
 }
 
-export default node({
-  name: "Extrude",
-  description: "Give a filled path a depth",
-  tags: ["3d", "geometry", "solid", "path", "depth", "outline", "shape", "thickness", "prism", "hole", "surface", "mesh", "face", "cylinder", "3d text"],
-  accent: "#8fd0ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
-  </svg>`,
-  settings: { view: viewSetting },
-  inputs: {
-    path: input(path(), null, "The outline to give a depth."),
-    depth: input(number({ min: 0, step: 10 }), 100, "How thick it gets."),
-    curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
-  },
-  outputs: { mesh: output(Surface, "The finished mesh.") },
-  execute({ path: given, depth, curveSteps }) {
-    const path = dense(given);
-    if (!path || depth === null || curveSteps === null) return null;
-    const { contours } = path;
-    if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
-    return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
-  },
-  display({ view, path: given, depth, curveSteps }, { mesh, error }) {
-    const preview = !typeOf("path"), shape = error ? null : dense(given), path = preview ? example : shape && fits(shape) ? shape : null;
+type Row = {
+  /** The outline to give a depth. */
+  path: Path | null;
+  /** How thick it gets. */
+  depth: Range<0> & Step<10> | null;
+  /** How many pieces each curve is cut into; more look smoother. */
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> | null;
+};
+
+type Result = {
+  /** The finished mesh. */
+  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }> | null;
+};
+
+export default class Extrude {
+  static meta = {
+    name: "Extrude",
+    description: "Give a filled path a depth",
+    tags: ["3d", "geometry", "solid", "path", "depth", "outline", "shape", "thickness", "prism", "hole", "surface", "mesh", "face", "cylinder", "3d text"],
+    accent: "#8fd0ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
+    </svg>`,
+  };
+  view = home;
+  depth: Range<0> & Step<10> = 100;
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> = 16;
+
+  execute(rows: readonly Row[]): Result[] {
+    return rows.map(({ path: given, depth, curveSteps }) => {
+      const path = dense(given);
+      if (!path || depth === null || curveSteps === null) return { mesh: null };
+      const { contours } = path;
+      if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
+      return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
+    });
+  }
+
+  display({ path: given, depth, curveSteps }: Row) {
+    const { outputs, index } = all<Extrude>(), mesh = outputs[index]?.mesh;
+    const preview = !plugged("path"), shape = nodeError() ? null : dense(given), path = preview ? example : shape && fits(shape) ? shape : null;
     const deep = depth ?? 0, drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
     const note = !path || depth === null ? "—" : box ? null : "The area is 0";
-    const need = box && reachOf(box, deep), look = need && box ? lookAt(view, box, travel("reach", steady(need, old => old >= need))) : null;
+    const need = box && reachOf(box, deep), look = need && box ? lookAt(this.view, box, travel("reach", steady(need, old => old >= need))) : null;
     const ruler = look && box && drawn && caliper(look, drawn, deep), axis = look && along(look);
-    const glass = solidGlass({ view, preview, mesh, error, scale: look?.scale, note }, p => {
+    const glass = solidGlass(this, { preview, mesh, scale: look?.scale, note }, p => {
       if (!look || !drawn) return;
       const { x, y } = drawn;
       paintSolid(p, look, [{
@@ -82,8 +101,8 @@ export default node({
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, way: axis.way.map(n => end ? n : -n) as unknown as Vector2, onDrag: { depth: ({ dx, dy }) =>
-      moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } })) : [], p => { if (ruler) measured(p, ruler); });
+    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, way: axis.way.map(n => end ? n : -n) as unknown as Vector2, onDrag: plugged("depth") ? { depth } : ({ dx, dy }) => ({ depth:
+      moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) }) })) : [], p => { if (ruler) measured(p, ruler); });
     return plate(glass, field("depth"), field("curveSteps"));
-  },
-});
+  }
+}

@@ -5,29 +5,28 @@
     "circle": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "side": "trig-2.result", "wave": "trig.result" },
-      "settings": {
+      "values": {
         "source": "name Circle;\ninput wave: array<f32>;\ninput side: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hub = vec2f(230, 340);\n  let r = 170.0;\n  let tip = hub + r * vec2f(side, -wave[0]);\n  var c = over(peach, cream, 400 - p.x);\n  c = over(c, white, ball(p, hub, r));\n  c = over(c, blue, ring(p, hub, r, 16));\n  let place = clamp((p.x - 480) / 540 * f32(waveCount - 1), 0, f32(waveCount - 1));\n  let i = min(i32(place), waveCount - 2);\n  var far = 1e6;\n  for (var k = max(i - 3, 0); k <= min(i + 3, waveCount - 2); k++) {\n    let step = 540 / f32(waveCount - 1);\n    far = min(far, pill(p, vec2f(480 + f32(k) * step, 340 - r * wave[k]), vec2f(480 + f32(k + 1) * step, 340 - r * wave[k + 1]), 9));\n  }\n  c = over(c, blue, far);\n  c = over(c, navy, pill(p, hub, tip, 7));\n  c = over(c, yellow, pill(p, tip, vec2f(480, tip.y), 5));\n  c = over(c, coral, ball(p, tip, 34));\n  c = over(c, coral, ball(p, vec2f(480, tip.y), 34));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "trig": { "kind": "trig", "inputs": { "angle": "math.result" }, "settings": { "op": "Sin" } },
+    "trig": { "kind": "trig", "inputs": { "angle": "math.result" }, "values": { "op": "Sin" } },
     "math": {
       "kind": "math",
       "inputs": { "a": "number-series.numbers", "b": "turn.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "number-series": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": 0, "to": -540, "count": 61 }
+      "values": { "from": 0, "to": -540, "count": 61 }
     },
     "turn": {
       "kind": "math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
-    "trig-2": { "kind": "trig", "inputs": { "angle": "turn.result" }, "settings": { "op": "Cos" } }
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
+    "trig-2": { "kind": "trig", "inputs": { "angle": "turn.result" }, "values": { "op": "Cos" } }
   }
 }

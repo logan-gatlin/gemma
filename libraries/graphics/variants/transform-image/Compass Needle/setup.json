@@ -12,13 +12,13 @@
       "kind": "cel",
       "at": [-528, -264],
       "inputs": { "drawing0": "paint.drawing" },
-      "settings": { "size": [400, 400] }
+      "values": { "size": [400, 400] }
     },
     "paint": {
       "kind": "paint",
       "at": [-1276, -440],
       "inputs": { "path": "path.path" },
-      "settings": {
+      "values": {
         "fill0": [0.976, 0.925, 0.851, 1],
         "fill1": [0.976, 0.925, 0.851, 1],
         "fill2": [1, 0.337, 0.22, 1],
@@ -31,7 +31,7 @@
     "path": {
       "kind": "path",
       "at": [-1892, -264],
-      "settings": {
+      "values": {
         "points": [[180, 0], [0, 34], [-180, 0], [0, -34]],
         "bend": "Sharp",
         "ends": "Closed"
@@ -40,7 +40,7 @@
     "look-at": {
       "kind": "@gemma/scene#look-at",
       "at": [-572, 308],
-      "settings": { "target": [90, 140] }
+      "values": { "target": [90, 140] }
     }
   }
 }

@@ -4,7 +4,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "depth-of-field.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -30,17 +29,17 @@
     "depth-of-field": {
       "kind": "lens-blur",
       "inputs": { "image": "scene.image", "radiusMap": "shader.image" },
-      "settings": { "radius": 44 }
+      "values": { "radius": 44 }
     },
     "shader": {
       "kind": "shader",
       "inputs": {
-        "depthMap": "scene.depthMap",
+        "image": "scene.depthMap",
         "fade": "fade.value",
         "focus": "focus.value",
         "range": "range.value"
       },
-      "settings": {
+      "values": {
         "source": "name Focus;\ninput depthMap: map, \"The depth map from Render, which says how far away each pixel is.\";\ninput focus: f32 = 1000, 0 to 5000 px, \"How far from the camera the sharp part lies.\";\ninput range: f32 = 200, 0 to 2000 px, \"How deep the sharp part is.\";\ninput fade: f32 = 1000, 0 to 5000 px, \"How far it takes to go from sharp to fully blurred.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depthMap, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
       }
     },
@@ -51,9 +50,9 @@
     "camera": {
       "kind": "@gemma/scene#camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 330, 1000], "target": [0, 40, 0] }
+      "values": { "position": [0, 330, 1000], "target": [0, 40, 0] }
     },
-    "lens": { "kind": "@gemma/scene#lens", "settings": { "viewAngle": 42, "size": [1020, 680] } },
+    "lens": { "kind": "@gemma/scene#lens", "values": { "viewAngle": 42, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -78,13 +77,13 @@
     },
     "mesh": {
       "kind": "@gemma/scene#mesh",
-      "settings": { "shape": "Plane", "width": 30000, "height": 30000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 30000, "height": 30000, "divisions": 1 }
     },
     "transform-3d": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49, 1] } },
+    "material": { "kind": "@gemma/scene#material", "values": { "tint": [0.11, 0.294, 0.49, 1] } },
     "object-2": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -95,13 +94,13 @@
     },
     "mesh-2": {
       "kind": "@gemma/scene#mesh",
-      "settings": { "shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48 }
     },
     "transform-3d-2": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-480, 105, 560] }
+      "values": { "position": [-480, 105, 560] }
     },
-    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "material-2": { "kind": "@gemma/scene#material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -112,9 +111,9 @@
     },
     "transform-3d-3": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-290, 105, 230] }
+      "values": { "position": [-290, 105, 230] }
     },
-    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "material-3": { "kind": "@gemma/scene#material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -125,9 +124,9 @@
     },
     "transform-3d-4": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [-100, 105, -100] }
+      "values": { "position": [-100, 105, -100] }
     },
-    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "material-4": { "kind": "@gemma/scene#material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-5": {
       "kind": "@gemma/scene#object",
       "inputs": {
@@ -138,7 +137,7 @@
     },
     "transform-3d-5": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [90, 105, -430] }
+      "values": { "position": [90, 105, -430] }
     },
     "object-6": {
       "kind": "@gemma/scene#object",
@@ -150,7 +149,7 @@
     },
     "transform-3d-6": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [280, 105, -760] }
+      "values": { "position": [280, 105, -760] }
     },
     "object-7": {
       "kind": "@gemma/scene#object",
@@ -162,7 +161,7 @@
     },
     "transform-3d-7": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [470, 105, -1090] }
+      "values": { "position": [470, 105, -1090] }
     },
     "object-8": {
       "kind": "@gemma/scene#object",
@@ -174,7 +173,7 @@
     },
     "transform-3d-8": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [660, 105, -1420] }
+      "values": { "position": [660, 105, -1420] }
     },
     "object-9": {
       "kind": "@gemma/scene#object",
@@ -186,16 +185,16 @@
     },
     "transform-3d-9": {
       "kind": "@gemma/scene#transform-3d",
-      "settings": { "position": [850, 105, -1750] }
+      "values": { "position": [850, 105, -1750] }
     },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
-    "sun": { "kind": "@gemma/scene#sun", "settings": { "intensity": 1.3 } },
-    "ambient-light": { "kind": "@gemma/scene#ambient-light", "settings": { "intensity": 0.45 } },
-    "focus": { "kind": "@gemma/basics#number", "settings": { "value": 1130 } },
-    "range": { "kind": "@gemma/basics#number", "settings": { "value": 160 } },
-    "fade": { "kind": "@gemma/basics#number", "settings": { "value": 700 } }
+    "sun": { "kind": "@gemma/scene#sun", "values": { "intensity": 1.3 } },
+    "ambient-light": { "kind": "@gemma/scene#ambient-light", "values": { "intensity": 0.45 } },
+    "focus": { "kind": "@gemma/basics#number", "values": { "value": 1130 } },
+    "range": { "kind": "@gemma/basics#number", "values": { "value": 160 } },
+    "fade": { "kind": "@gemma/basics#number", "values": { "value": 700 } }
   }
 }

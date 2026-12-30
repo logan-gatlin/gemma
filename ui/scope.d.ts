@@ -33,7 +33,7 @@ declare global {
   type PictureSource = gemma.PictureSource;
   type Press = gemma.Press;
   type Room = gemma.Room;
-  type Sets = gemma.Sets;
+  type Sets = gemma.Handler | gemma.Sets;
   type Shade = gemma.Shade;
   type Shadow = gemma.Shadow;
   type Size = gemma.Size;
@@ -84,6 +84,8 @@ declare global {
   }
   interface Card {
     readonly guest?: boolean;
+    readonly canvases?: Generator<void, void>[];
+    prepare(paint: () => boolean): boolean;
     readonly inputs: Table<"required" | "override" | "optional">;
     readonly refused: Table<Refused>;
     readonly stray: readonly string[];
@@ -91,6 +93,7 @@ declare global {
     readonly vacant: readonly string[];
     readonly groups: readonly string[];
     readonly outputs: readonly string[];
+    sizeOutputs?(): void;
     place(): { readonly at: number; readonly room?: Size };
     still<T extends object>(data: T): T;
     readonly at: string;
@@ -105,6 +108,8 @@ declare global {
     readonly hands: Map<string, Sets>;
     wish?: { readonly port: string; make(): object };
     wired(name: string): boolean;
+    readonly hidden: readonly Map<string, boolean>[];
+    connected(name: string, input: boolean): boolean;
     held(name: string): boolean;
     known(name: string): boolean;
     value(name: string, output?: boolean, control?: boolean): unknown;
@@ -112,7 +117,8 @@ declare global {
     kind(name: string, output?: boolean): Kind | undefined;
     label(name: string, output?: boolean): string;
     group(name: string): { readonly members: readonly string[]; readonly min?: number; readonly shape: Kind };
-    readonly settings: readonly string[];
+    readonly defaults: readonly string[];
+    readonly args: readonly string[];
     readonly shown: Set<string>;
     readonly ends: Map<string, { anchors?: Ends[] } | null>;
     kindOf(value: unknown): Kind | undefined;

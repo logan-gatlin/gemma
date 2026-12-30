@@ -10,7 +10,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "Xenova/ast-finetuned-audioset-10-10-0.4593",
         "revision": {
           "name": "Xenova/ast-finetuned-audioset-10-10-0.4593",

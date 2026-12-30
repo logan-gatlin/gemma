@@ -549,6 +549,7 @@ pub(in crate::editor) struct Coat {
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) struct Look {
     pub live: bool,
+    pub dim: f32,
     pub misfit: bool,
     pub selected: bool,
     pub hovered: bool,
@@ -558,11 +559,16 @@ pub(in crate::editor) struct Look {
 impl Look {
     pub const LIVE: Self = Self {
         live: true,
+        dim: 0.,
         misfit: false,
         selected: false,
         hovered: false,
         strands: false,
     };
+
+    pub fn opacity(dim: f32) -> f32 {
+        1. - 0.82 * dim
+    }
 
     pub fn coats(self, scale: f32) -> Vec<Coat> {
         const RUBBER: [u32; 5] = [0x1b222c, 0x343c47, 0x566270, 0x707d8b, 0x94a1ae];
@@ -583,7 +589,7 @@ impl Look {
                 } else {
                     gray(color)
                 },
-                opacity,
+                opacity: opacity * Self::opacity(self.dim),
             });
         };
         let rubber = if self.misfit { MISFIT } else { RUBBER };

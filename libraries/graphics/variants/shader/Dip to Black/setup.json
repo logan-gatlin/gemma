@@ -17,7 +17,7 @@
   "nodes": {
     "shader": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Dip to Black;\ninput first: texture, \"The picture before the dip.\";\ninput second: texture, \"The picture after the dip.\";\ninput progress: f32 = 0, 0 to 1 %, \"How far the change has come, with black in the middle.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let left = look(first, at);\n  let right = look(second, at);\n  let bright = 1 - 2 * progress;\n  let shown = select(right.rgb, left.rgb, bright > 0);\n  return vec4f(shown * bright * bright, mix(left.a, right.a, progress));\n}"
       }
     }

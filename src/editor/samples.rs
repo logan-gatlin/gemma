@@ -1,217 +1,258 @@
 pub const NODES: &[(&str, &str)] = &[
     (
         "alarm",
-        r#"export default {
-    name: "Alarm",
-    inputs: { duration: input(number(), 1), start: input(boolean(), false) },
-    outputs: { ringing: boolean(), remaining: number() },
-    execute: ({ duration, start }) => ({ ringing: start, remaining: duration }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Alarm" };
+    static test = 'fields duration:number start:boolean; in duration start; out ringing:boolean remaining:number';
+    duration = 1;
+    start = false;
+    execute(given) { return given.map(({ duration, start }) => ({ ringing: start, remaining: duration })); }
+}"#,
     ),
     (
         "button",
-        r#"export default {
-    name: "Button",
-    settings: { pressed: setting(boolean(), false) }, outputs: { pressed: boolean() },
-    execute: ({ pressed }) => ({ pressed }),
-    display: () => gp.div().size(60).onDrag({ pressed: ({ held }) => held }).ports({ output: "pressed" }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Button" };
+    pressed = false;
+    static test = 'fields pressed:boolean; in pressed; out pressed:boolean';
+    execute(given) { return given.map(({ pressed }) => ({ pressed })); }
+    display() { return gp.div().size(60).onDrag(({ held }) => ({ pressed: held })).ports({ output: "pressed" }); }
+}"#,
     ),
     (
         "clock",
-        r#"export default {
-    name: "Clock",
-    outputs: { elapsed: number() },
-    execute: () => ({ elapsed: performance.now() / 1000 }),
-    display: () => gp.text(String(performance.now())),
-};"#,
+        r#"export default class {
+    static meta = { name: "Clock" };
+    static test = 'out elapsed:number';
+    execute() { return [{ elapsed: performance.now() / 1000 }]; }
+    display() { return gp.text(String(performance.now())); }
+}"#,
     ),
     (
         "color",
-        r##"export default {
-    name: "Color",
-    settings: { alpha: setting(boolean(), false) },
-    inputs: { hue: input(number(), 30), saturation: input(number(), 1), brightness: input(number(), 1) },
-    outputs: { color: color() },
-    execute({ hue, saturation, brightness }) {
-        if ([hue, saturation, brightness].includes(null)) return null;
-        const color = [5, 3, 1].map(n => {
-            const k = (n + hue / 60) % 6;
-            return brightness * (1 - saturation * Math.max(0, Math.min(k, 4 - k, 1)));
+        r##"export default class {
+    static meta = { name: "Color", description: "A color that you pick", accent: "#ff927d" };
+    hue = 30;
+    saturation = 1;
+    brightness = 1;
+    static test = 'fields hue:number saturation:number brightness:number; in hue saturation brightness; out color:color';
+    execute(given) {
+        return given.map(({ hue, saturation, brightness }) => {
+            if ([hue, saturation, brightness].includes(null)) return { color: null };
+            const color = [5, 3, 1].map(n => {
+                const k = (n + hue / 60) % 6;
+                return brightness * (1 - saturation * Math.max(0, Math.min(k, 4 - k, 1)));
+            });
+            return { color: [...color, 1] };
         });
-        return { color: [...color, 1] };
-    },
-    display(_, outputs) {
-        const code = outputs.color ? gp.hex(outputs.color.slice(0, 3)).toUpperCase() : "";
+    }
+    display() {
+        const { outputs, index } = all(), color = outputs[index]?.color;
+        const code = color ? gp.hex(color.slice(0, 3)).toUpperCase() : "";
         return gp.text(code).edit("hue", { text: code });
-    },
-    description: "A color that you pick",
-    accent: "#ff927d",
-};"##,
+    }
+}"##,
     ),
     (
         "compare",
-        r#"export default {
-    name: "Compare",
-    inputs: { a: number(), b: input(number(), 0) }, outputs: { result: boolean() },
-    execute: ({ a, b }) => ({ result: a > b }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Compare" };
+    b = 0;
+    static test = 'fields b:number; in a:number b; out result:boolean';
+    execute(given) { return given.map(({ a, b }) => ({ result: a > b })); }
+}"#,
     ),
     (
         "counter",
-        r#"export default {
-    name: "Counter",
-    inputs: { trigger: boolean(), reset: input(optional(boolean()), false, "") }, outputs: { total: number() },
-    execute: (given, last) => ({ total: given.reset ? 0 : (last.total ?? 0) + (given.trigger && last.trigger === false ? 1 : 0) }),
-    display: (_, outputs) => gp.text(outputs.total),
-};"#,
+        r#"export default class {
+    static meta = { name: "Counter" };
+    reset = false;
+    static test = 'fields reset:boolean; in trigger:boolean reset?; out total:number';
+    counts = [];
+    execute(given) {
+        this.counts = given.map(({ trigger, reset }, i) => {
+            const last = this.counts[i];
+            const total = reset ? 0 : (last?.total ?? 0) + (trigger && last?.trigger === false ? 1 : 0);
+            return { trigger, total };
+        });
+        return this.counts.map(({ total }) => ({ total }));
+    }
+    display() { return gp.text(this.counts[all().index]?.total ?? 0); }
+}"#,
     ),
     (
         "delay",
-        r#"export default {
-    name: "Delay",
-    inputs: { value: union(any(), array(any())), delay: input(number(), 0.1) }, outputs: () => ({ value: typeOf("value") }),
-    execute({ value, delay }, { value: last = null, came, queue = [] }) {
-        const comes = came === undefined || value !== came;
-        if (!queue.length && !comes) return;
-        const now = performance.now(), next = comes ? [...queue, { value, due: now + 1000 * delay }] : [...queue];
-        while (next.length && next[0].due <= now) last = next.shift().value;
-        return { value: last, came: value, queue: next };
-    },
-};"#,
+        r#"export default class {
+    static meta = { name: "Delay" };
+    delay = 0.1;
+    static test = 'fields delay:number; in value:T delay; out value:T';
+    lines = [];
+    execute(given) {
+        this.lines.length = given.length;
+        return given.map(({ value, delay }, i) => {
+            const line = this.lines[i] ??= { queue: [], held: null };
+            if (value !== line.came) {
+                line.came = value;
+                line.queue.push({ value, due: performance.now() + 1000 * delay });
+            }
+            while (line.queue.length && line.queue[0].due <= performance.now()) line.held = line.queue.shift().value;
+            return { value: line.held };
+        });
+    }
+}"#,
     ),
     (
         "equals",
-        r#"export default {
-    name: "Equals",
-    inputs: { a: union(any(), array(any())), b: union(any(), array(any())) }, outputs: { result: boolean() },
-    execute: ({ a, b }) => ({ result: a === b }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Equals" };
+    static test = 'in a:unknown b:unknown; out result:boolean';
+    execute(given) { return given.map(({ a, b }) => ({ result: a === b })); }
+}"#,
     ),
     (
         "hold",
-        r#"export default {
-    name: "Hold",
-    inputs: { value: union(any(), array(any())), open: input(boolean(), false) }, outputs: () => ({ value: typeOf("value") }),
-    execute: ({ open, value }, last) => ({ value: open ? value : last.value ?? null }),
-    display: ({ open }) => gp.div().size(20).onPress({ open: !open }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Hold" };
+    open = false;
+    static test = 'fields open:boolean; in value:T open; out value:T';
+    held = [];
+    execute(given) {
+        this.held = given.map(({ open, value }, i) => open ? value : this.held[i] ?? null);
+        return this.held.map(value => ({ value }));
+    }
+    display({ open }) { return gp.div().size(20).onPress({ open: !open }); }
+}"#,
     ),
     (
         "image",
         r#"import { watchFile } from "@gemma/core/internal.ts";
-export default {
-    name: "Image",
-    inputs: { file: input(address(".png"), "") }, outputs: { image: texture() },
-    async execute({ file }) {
-        if (!file) return null;
-        signal();
-        const bytes = await Bun.file(watchFile(file)).bytes();
-        return { image: { width: 1, height: 1, data: bytes.slice(0, 4) } };
-    },
-};"#,
+export default class {
+    static meta = { name: "Image" };
+    file = "";
+    static test = 'fields file:address(.png); in file; out image:texture';
+    async execute(given) {
+        return Promise.all(given.map(async ({ file }) => {
+            if (!file) return { image: null };
+            signal();
+            const bytes = await Bun.file(watchFile(file)).bytes();
+            return { image: { width: 1, height: 1, data: bytes.slice(0, 4) } };
+        }));
+    }
+}"#,
     ),
     (
         "list",
-        r#"export default {
-    name: "List",
-    settings: { kind: setting(choice("List", "Vector"), "List") },
-    inputs: ({ kind }) => ({ in: () => input(optional(kind === "Vector" ? number() : any()), null, "", { label: "Item" }) }),
-    outputs({ kind }) {
-        const { length } = Object.values(typeOf("in") ?? {}), types = Object.values(typeOf("in") ?? {}).filter(Boolean);
-        return { value: kind === "Vector" ? vector(length) : array(types.length ? union(...types) : number(), length) };
-    },
-    execute: ({ in: wires }) => ({ value: Object.values(wires).map(item => item ?? null) }),
-};"#,
+        r#"export default class {
+    static meta = { name: "List" };
+    static test = 'args kind:string; in in*?:T; out value:T[]';
+    constructor(kind = "List") { this.kind = kind; }
+    execute(given) { return given.map(({ in: value }) => ({ value })); }
+}"#,
     ),
     (
         "math",
-        r#"export default {
-    name: "Math",
-    settings: { op: setting(choice("Add", "Subtract", "Multiply"), "Add") },
-    inputs: { a: number(), b: input(number(), 0) }, outputs: { result: number() },
-    execute: ({ a, b, op }) => ({ result: a === null || b === null ? null : { Add: a + b, Subtract: a - b, Multiply: a * b }[op] }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Math" };
+    static test = 'args op:string; fields b:number; in a:number b; out result:number';
+    constructor(op = "Add") { this.op = op; }
+    b = 0;
+    execute(given) {
+        return given.map(({ a, b }) => ({
+            result: a === null || b === null ? null : { Add: a + b, Subtract: a - b, Multiply: a * b }[this.op],
+        }));
+    }
+}"#,
     ),
     (
         "mix",
-        r#"export default {
-    name: "Mix",
-    settings: {
-      weights: setting(any(), {}),
-    },
-    inputs: { color: () => input(optional(color()), null) },
-    outputs: { mixed: color() },
-    execute({ color, weights: known }) {
-        const weights = Object.entries(color).map(([name, color]) => color ? known[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
-        return total ? { mixed: [0, 1, 2, 3].map(i => Object.values(color).reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
-    },
-    display(_, { mixed }) {
+        r#"import { rowKeys } from "@gemma/core/internal.ts";
+export default class {
+    static meta = { name: "Mix" };
+    weights = {};
+    static test = 'fields weights:unknown; in color*?:color weights; out mixed:color';
+    execute(given) {
+        return given.map(({ color, weights }) => {
+            const colors = rowKeys("color").map((key, i) => [key, color[i]]).filter(([, value]) => value);
+            const weight = name => weights?.[name] ?? 1;
+            const total = colors.reduce((sum, [name]) => sum + weight(name), 0);
+            return { mixed: total ? [0, 1, 2, 3].map(i =>
+                colors.reduce((sum, [name, value]) => sum + value[i] * (weight(name) / total), 0)) : null };
+        });
+    }
+    display() {
+        const { outputs, index } = all(), mixed = outputs[index]?.mixed;
         return gp.canvas(({ draw }) => {
             if (mixed) draw.rect(0, 0, 20, 20, { fill: gp.hex(mixed) });
         }, { width: 20, height: 20 });
-    },
-};"#,
+    }
+}"#,
     ),
     (
         "number",
-        r#"export default {
-    name: "Number",
-    settings: { value: setting(number(), 0) }, outputs: { value: number() },
-    execute: ({ value }) => ({ value }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Number" };
+    value = 0;
+    static test = 'fields value:number; in value; out value:number';
+    execute(given) { return given.map(({ value }) => ({ value })); }
+}"#,
     ),
     (
         "repeat",
-        r#"export default {
-    name: "Repeat",
-    inputs: { list: array(any()), count: input(number(), 2) },
-    outputs({ count }) {
-        const { items = number(), length } = typeOf("list") ?? {};
-        return { repeated: array(items, length === undefined ? undefined : length * count) };
-    },
-    execute: ({ list, count }) => ({ repeated: list && list.flatMap(value => Array(count).fill(value)) }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Repeat" };
+    count = 2;
+    static test = 'fields count:number; in list:T[] count; out repeated:T[]';
+    execute(given) {
+        return given.map(({ list, count }) => ({
+            repeated: list === null ? null : list.flatMap(value => Array(count).fill(value)),
+        }));
+    }
+}"#,
     ),
     (
         "switch",
-        r#"import { literal } from "@gemma/core/internal.ts";
-export default {
-    name: "Switch",
-    settings: { chosen: setting(any()) },
-    inputs: {
-      index: input(optional(union(boolean(), number())), null, ""),
-      case: i => input(i < 2 ? union(any(), array(any())) : optional(union(any(), array(any()))), null, "", { label: String(i) }),
-    },
-    outputs() {
-        const cases = Object.values(typeOf("case") ?? {}).filter(Boolean);
-        return { selected: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
-    },
-    execute({ index, chosen, case: cases }) {
-        const names = Object.keys(cases), name = typeOf("index") ? names[Number(index)] : names.includes(chosen) ? chosen : names.find(name => cases[name] != null);
-        return name ? { selected: cases[name] } : null;
-    },
-};"#,
+        r#"import { rowKeys } from "@gemma/core/internal.ts";
+export default class {
+    static meta = { name: "Switch" };
+    chosen = "";
+    static test = 'fields chosen:string; in index?:boolean|number case*2:T chosen; out selected:T';
+    execute(given) {
+        return given.map(({ index, chosen, case: cases }) => {
+            const keys = rowKeys("case");
+            const picked = index == null ? keys.indexOf(chosen) : Number(index);
+            return { selected: picked < 0 ? cases.find(item => item != null) ?? null : cases[picked] ?? null };
+        });
+    }
+}"#,
     ),
     (
         "text",
-        r#"const names = text => [...new Set([...text.matchAll(/\{([^{}]+)\}/g)].map(found => found[1]))];
-export default {
-    name: "Text",
-    settings: { text: setting(string(), "") },
-    inputs: ({ text }) => Object.fromEntries(names(text).map(name => [name, input(optional(union(number(), string(), boolean())), null, "")])),
-    outputs: { text: string() },
-    execute: (given) => ({ text: given.text.replace(/\{([^{}]+)\}/g, (whole, name) => given[name] ?? whole) }),
-};"#,
+        r#"import { internal, rowKeys } from "@gemma/core/internal.ts";
+export default class {
+    static meta = { name: "Text" };
+    static test = 'args text:string; in parts*?:number|string|boolean; out text:string';
+    static [internal] = {
+        rows({ text }) {
+            const names = new Set([...text.matchAll(/\{([^{}]+)\}/g)].map(found => found[1]));
+            return { parts: [...names].map(key => ({ key })) };
+        },
+    };
+    constructor(text = "") { this.text = text; }
+    execute(given) {
+        const names = rowKeys("parts");
+        return given.map(({ parts }) => ({ text: this.text.replace(/\{([^{}]+)\}/g, (whole, key) => parts[names.indexOf(key)] ?? whole) }));
+    }
+}"#,
     ),
     (
         "toggle",
-        r#"export default {
-    name: "Toggle",
-    settings: { on: setting(boolean(), false) }, outputs: { on: boolean() },
-    execute: ({ on }) => ({ on }),
-    display: ({ on }) => gp.div().size(20).onPress({ on: !on }),
-};"#,
+        r#"export default class {
+    static meta = { name: "Toggle" };
+    on = false;
+    static test = 'fields on:boolean; in on; out on:boolean';
+    execute(given) { return given.map(({ on }) => ({ on })); }
+    display({ on }) { return gp.div().size(20).onPress({ on: !on }); }
+}"#,
     ),
 ];
 

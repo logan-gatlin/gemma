@@ -156,13 +156,11 @@ export default (clocks: Clocks, radio: Radio, page: boolean, news: () => void) =
       radio.claim(name, spot, null, run);
       return false;
     }
-    let root = draft;
-    while (root.outer) root = root.outer;
-    if (!writing.has(root) && faults.delete(spot[0])) news();
+    if (!writing.has(draft) && faults.delete(spot[0])) news();
     if (page) pair = 0;
-    writing.set(root, (writing.get(root) ?? new Map()).set(name, pair));
+    writing.set(draft, (writing.get(draft) ?? new Map()).set(name, pair));
     if (missing.has("to " + name)) {
-      if (root.ticking) retry.add(name.slice(6));
+      if (draft.ticking) retry.add(name.slice(6));
       return false;
     }
     const { count, empty } = clocks.span(standard, run?.clock);

@@ -1,4 +1,4 @@
-import { brightnessOf, choice, input, node, number, optional, output, setting, texture, vector, type Picture, type Pull, type Vector2, type Vector3 } from "@gemma/core";
+import { all, brightnessOf, type Picture, type Pull, type Vector2, type Vector3, type Range } from "@gemma/core";
 import { clamp, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate } from "@gemma/ui";
 import { handle } from "./board.ts";
@@ -7,7 +7,7 @@ import { pixelsAs } from "./pass.ts";
 import { fromSquare } from "./quad.ts";
 import { foreseePass, pass } from "./shading.ts";
 
-const width = 320, height = 210, limits = { min: 0, max: 1 }, point = vector(2, limits);
+const width = 320, height = 210;
 const { min, max, abs, log2, hypot } = Math;
 const { minus, plus, dot } = vectors;
 const corners = ["topLeft", "topRight", "bottomRight", "bottomLeft"] as const;
@@ -153,48 +153,70 @@ function gray(image: Picture, spot: Vector2, side: number, expose: boolean) {
 
 type Correction = ReturnType<typeof chart> | ReturnType<typeof gray>;
 
-export default node({
-  name: "Neutral", accent: "#ffcc77",
-  description: "Point to a gray patch to balance the light. Match its exposure to 18% gray or measure a ColorChecker by its four corner patches",
-  tags: ["gray card", "grey card", "white balance", "color cast", "calibrate", "exposure", "chart", "eyedropper"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-    <path d="M2 6V2h4m6 0h4v4m0 6v4h-4m-6 0H2v-4"/><circle cx="9" cy="9" r="4"/><path d="M9 5a4 4 0 0 0 0 8Z" fill="currentColor"/>
-  </svg>`,
-  settings: {
-    mode: setting(choice("Balance", "18% gray", "24 patches"), "Balance"),
-    reading: setting(number(), 0),
-    spot: setting(point, [0.5, 0.5]),
-    side: setting(number({ min: 0.005, max: 0.5 }), 0.12),
-    topLeft: setting(point, [1 / 12, 1 / 8]), topRight: setting(point, [11 / 12, 1 / 8]),
-    bottomRight: setting(point, [11 / 12, 7 / 8]), bottomLeft: setting(point, [1 / 12, 7 / 8]),
-  },
-  inputs: {
-    image: input(texture(), null, "The picture to correct."),
-    card: input(optional(texture()), null, "A card in the same light, or leave empty to pick a patch in the picture itself."),
-  },
-  outputs: { image: output(texture(), "The picture balanced in linear light.") },
-  execute(given, last) {
+type SamplePoint = readonly [Range<0, 1>, Range<0, 1>];
+
+type Row = {
+  /** The picture to correct. */
+  image: Picture | null;
+  /** A card in the same light, or leave empty to pick a patch in the picture itself. */
+  card?: Picture | null;
+};
+
+type Result = {
+  /** The picture balanced in linear light. */
+  image: Picture | null;
+};
+
+export default class Neutral {
+  static meta = {
+    name: "Neutral",
+    accent: "#ffcc77",
+    description: "Point to a gray patch to balance the light. Match its exposure to 18% gray or measure a ColorChecker by its four corner patches",
+    tags: ["gray card", "grey card", "white balance", "color cast", "calibrate", "exposure", "chart", "eyedropper"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <path d="M2 6V2h4m6 0h4v4m0 6v4h-4m-6 0H2v-4"/><circle cx="9" cy="9" r="4"/><path d="M9 5a4 4 0 0 0 0 8Z" fill="currentColor"/>
+    </svg>`,
+  };
+  mode: "Balance" | "18% gray" | "24 patches" = "Balance";
+  reading = 0;
+  private readings: ({ key: string; card?: Picture | null; correction: Correction } | undefined)[] = [];
+
+  spot: SamplePoint = [0.5, 0.5];
+  side: Range<0.005, 0.5> = 0.12;
+  topLeft: SamplePoint = [1 / 12, 1 / 8];
+  topRight: SamplePoint = [11 / 12, 1 / 8];
+  bottomRight: SamplePoint = [11 / 12, 7 / 8];
+  bottomLeft: SamplePoint = [1 / 12, 7 / 8];
+
+  execute(given: readonly Row[]): Result[] {
     foreseePass(() => [read, balance]);
-    const { image, card, mode, spot, side, reading } = given;
-    if (!image) return { image: null, key: null, correction: null };
-    const source = card ?? image, points = mode === "24 patches" ? corners.map(k => given[k]) : null;
+    this.readings.length = given.length;
+    const { spot, side, mode, reading } = this, points = mode === "24 patches" ? corners.map(k => this[k]) : null;
     const key = JSON.stringify([mode, points ?? [spot, side], reading]);
-    const correction: Correction = last.key === key && last.card === card ? last.correction :
-      points ? chart(source, points) : gray(source, spot, side, mode === "18% gray");
-    const [red, green, blue] = correction.matrix;
-    return { ...pass(balance, { image, red, green, blue }), correction, key };
-  },
-  display(given, last) {
-    const { card, image, mode, spot, side } = given, source = card ?? image, reading = given.reading + 1;
-    const correction: Correction | null = image && !last.error ? last.correction : null;
+    return given.map(({ image, card }, i) => {
+      const known = this.readings[i];
+      this.readings[i] = undefined;
+      if (!image) return { image: null };
+      const source = card ?? image;
+      const correction = known?.key === key && known.card === card ? known.correction :
+        points ? chart(source, points) : gray(source, spot, side, mode === "18% gray");
+      this.readings[i] = { key, card, correction };
+      const [red, green, blue] = correction.matrix;
+      return { image: pass(balance, { image, red, green, blue }).image };
+    });
+  }
+
+  display({ card, image }: Row) {
+    const { mode, spot, side } = this, source = card ?? image, chart = mode === "24 patches", reading = this.reading + 1;
+    const correction = this.readings[all().index]?.correction;
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       const [left, top, w, h] = p.show(source, 9, 9, width - 18, height - 18).box;
       if (!source) return;
       const at = ([x, y]: Vector2): Vector2 => [left + x * w, top + y * h];
       const pick = ({ x, y }: Pull) => [clamp((x - left) / w), clamp((y - top) / h)];
-      if (mode === "24 patches") {
-        const points = corners.map(k => given[k]);
+      if (chart) {
+        const points = corners.map(k => this[k]);
         (correction?.spots ?? grid(points))?.forEach((spot, i) => {
           p.circle(...at(spot), 3.5, { stroke: "#0b1013", width: 3 });
           p.circle(...at(spot), 3.5, { stroke: correction?.missed.includes(i) ? "fault" : "bright", width: 1.4 });
@@ -202,14 +224,14 @@ export default node({
         corners.forEach((key, i) => {
           const missed = correction && correction.missed.includes(cornerPatches[(i - correction.turn + 4) % 4]);
           const dot = missed ? "fault" : i === correction?.white ? "hand" : "bright";
-          handle(p, at(points[i]), { dot, onDrag: { [key]: pick, reading } });
+          handle(p, at(points[i]), { dot, onDrag: pull => ({ [key]: pick(pull), reading }) });
         });
       } else {
         const field = graySpot(source, spot, side), [x, y] = at(field.spot), r = field.span * w / 2;
-        p.rect(left, top, w, h, { cursor: "crosshair", onDrag: { spot: pick, reading } });
+        p.rect(left, top, w, h, { cursor: "crosshair", onDrag: pull => ({ spot: pick(pull), reading }) });
         for (const [stroke, weight] of [["#0b1013", 3], ["hand", 1.5]] as const)
           p.rect(x - r, y - r, 2 * r, 2 * r, { stroke, width: weight });
-        handle(p, [x + r, y + r], { r: 5, onDrag: { reading, side: ({ dx, dy }) => moved(side, dx + dy, 1 / w, { min: 0.005, max: 0.5 }) } });
+        handle(p, [x + r, y + r], { r: 5, onDrag: ({ dx, dy }) => ({ reading, side: moved(side, dx + dy, 1 / w, { min: 0.005, max: 0.5 }) }) });
       }
     }).overflowHidden().ports({ input: "image", output: "image" });
     const meter = canvas(width, 27, p => {
@@ -222,5 +244,5 @@ export default node({
       p.show(labels.join("   ") + " EV" + score + count, 5, 0, width - 10, 27, { color: "cable", size: missed.length ? 12 : 13 });
     }).ports({ input: "card" });
     return plate(face, meter, field("mode", { label: "" }));
-  },
-});
+  }
+}

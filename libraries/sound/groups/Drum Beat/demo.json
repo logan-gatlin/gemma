@@ -5,13 +5,12 @@
     "pads": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "place": "tempo.barPosition", "level": "loud.level" },
-      "settings": {
+      "values": {
         "source": "name Drums;\ninput place: f32;\ninput level: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let now = 4 * place;\n  let beam = 46 + (floor(now) + 0.5) * 58;\n  var c = over(navy, mix(deep, blue, saturate(level)), box(p, vec2f(beam - 29, -40), vec2f(beam + 29, 720), 0));\n  let i = clamp(i32((p.x - 46) / 58), 0, 15);\n  let rows = array<u32, 3>(1281, 4112, 21845);\n  let j = clamp(i32((p.y - 70) / 180), 0, 2);\n  let lit = ((rows[j] >> u32(i)) & 1) == 1;\n  let since = (now - f32(i) + 16) % 16;\n  let hit = select(0.0, exp(-0.9 * since), lit);\n  let q = p - vec2f(75 + 58 * f32(i), 160 + 180 * f32(j));\n  c = over(c, select(blue, mix(array<vec3f, 3>(coral, yellow, cream)[j], white, 0.7 * hit), lit), box(q, vec2f(-20, -52 - 26 * hit), vec2f(20, 52 + 26 * hit), 16) + select(14.0, 0.0, lit));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "tempo": { "kind": "@gemma/motion#tempo", "settings": { "tempo": 120, "first": 0 } },
+    "tempo": { "kind": "@gemma/motion#tempo", "values": { "tempo": 120 } },
     "beat": {
       "name": "Drum Beat",
       "inputs": { "Position": "tempo.barPosition" },
@@ -20,19 +19,19 @@
         "kick-steps": {
           "kind": "@gemma/motion#steps",
           "name": "Kick",
-          "settings": { "pads": [true, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false] },
+          "values": { "pads": [true, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "snare-steps": {
           "kind": "@gemma/motion#steps",
           "name": "Snare",
-          "settings": { "pads": [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false] },
+          "values": { "pads": [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "hat-steps": {
           "kind": "@gemma/motion#steps",
           "name": "Hi-Hat",
-          "settings": { "pads": [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false] },
+          "values": { "pads": [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false] },
           "inputs": { "position": "in.Position" }
         },
         "kick": {
@@ -42,19 +41,19 @@
           "nodes": {
             "kick-hit": {
               "kind": "@gemma/motion#envelope",
-              "settings": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
+              "values": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
               "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
             },
-            "kick-drop": { "kind": "@gemma/math#math", "settings": { "op": "Power", "b": 24 }, "inputs": { "a": "kick-hit.value" } },
+            "kick-drop": { "kind": "@gemma/math#math", "values": { "op": "Power", "b": 24 }, "inputs": { "a": "kick-hit.value" } },
             "kick-pitch": {
               "kind": "@gemma/math#linear-interpolate",
-              "settings": { "toLow": 50, "toHigh": 380 },
+              "values": { "toLow": 50, "toHigh": 380 },
               "inputs": { "progress": "kick-drop.result", "toLow": "in.Frequency" }
             },
-            "kick-skin": { "kind": "tone", "settings": { "wave": "Triangle" }, "inputs": { "frequency": "kick-pitch.result" } },
-            "kick-fade": { "kind": "@gemma/math#math", "settings": { "op": "Power", "b": 2.5 }, "inputs": { "a": "kick-hit.value" } },
-            "kick-thump": { "kind": "@gemma/math#math", "settings": { "op": "Multiply" }, "inputs": { "a": "kick-skin.sound", "b": "kick-fade.result" } },
-            "kick-level": { "kind": "sound-mix", "settings": { "faders": { "sound0": 1.5 } }, "inputs": { "sound0": "kick-thump.result" } }
+            "kick-skin": { "kind": "tone", "values": { "wave": "Triangle" }, "inputs": { "frequency": "kick-pitch.result" } },
+            "kick-fade": { "kind": "@gemma/math#math", "values": { "op": "Power", "b": 2.5 }, "inputs": { "a": "kick-hit.value" } },
+            "kick-thump": { "kind": "@gemma/math#math", "values": { "op": "Multiply" }, "inputs": { "a": "kick-skin.sound", "b": "kick-fade.result" } },
+            "kick-level": { "kind": "sound-mix", "values": { "faders": { "sound0": 1.5 } }, "inputs": { "sound0": "kick-thump.result" } }
           }
         },
         "snare": {
@@ -64,25 +63,25 @@
           "nodes": {
             "snare-hit": {
               "kind": "@gemma/motion#envelope",
-              "settings": { "attack": 0, "decay": 0.25, "sustain": 0, "release": 0.25 },
+              "values": { "attack": 0, "decay": 0.25, "sustain": 0, "release": 0.25 },
               "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
             },
-            "snare-drop": { "kind": "@gemma/math#math", "settings": { "op": "Power", "b": 12 }, "inputs": { "a": "snare-hit.value" } },
+            "snare-drop": { "kind": "@gemma/math#math", "values": { "op": "Power", "b": 12 }, "inputs": { "a": "snare-hit.value" } },
             "snare-pitch": {
               "kind": "@gemma/math#linear-interpolate",
-              "settings": { "toLow": 185, "toHigh": 420 },
+              "values": { "toLow": 185, "toHigh": 420 },
               "inputs": { "progress": "snare-drop.result", "toLow": "in.Frequency" }
             },
-            "snare-skin": { "kind": "tone", "settings": { "wave": "Triangle" }, "inputs": { "frequency": "snare-pitch.result" } },
-            "snare-hiss": { "kind": "tone", "settings": { "wave": "Noise" } },
-            "snare-wires": { "kind": "sound-filter", "settings": { "pass": "Band", "frequency": 3500, "resonance": 0.5 }, "inputs": { "sound": "snare-hiss.sound" } },
+            "snare-skin": { "kind": "tone", "values": { "wave": "Triangle" }, "inputs": { "frequency": "snare-pitch.result" } },
+            "snare-hiss": { "kind": "tone", "values": { "wave": "Noise" } },
+            "snare-wires": { "kind": "sound-filter", "values": { "pass": "Band", "frequency": 3500, "resonance": 0.5 }, "inputs": { "sound": "snare-hiss.sound" } },
             "snare-blend": {
               "kind": "sound-mix",
-              "settings": { "faders": { "sound0": 0.6, "sound1": 1.5 } },
+              "values": { "faders": { "sound0": 0.6, "sound1": 1.5 } },
               "inputs": { "sound0": "snare-skin.sound", "sound1": "snare-wires.sound" }
             },
-            "snare-fade": { "kind": "@gemma/math#math", "settings": { "op": "Power", "b": 3 }, "inputs": { "a": "snare-hit.value" } },
-            "snare-crack": { "kind": "@gemma/math#math", "settings": { "op": "Multiply" }, "inputs": { "a": "snare-blend.mixed", "b": "snare-fade.result" } }
+            "snare-fade": { "kind": "@gemma/math#math", "values": { "op": "Power", "b": 3 }, "inputs": { "a": "snare-hit.value" } },
+            "snare-crack": { "kind": "@gemma/math#math", "values": { "op": "Multiply" }, "inputs": { "a": "snare-blend.mixed", "b": "snare-fade.result" } }
           }
         },
         "hat": {
@@ -92,22 +91,22 @@
           "nodes": {
             "hat-hit": {
               "kind": "@gemma/motion#envelope",
-              "settings": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
+              "values": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
               "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
             },
-            "hat-fade": { "kind": "@gemma/math#math", "settings": { "op": "Power", "b": 2 }, "inputs": { "a": "hat-hit.value" } },
-            "hat-hiss": { "kind": "tone", "settings": { "wave": "Noise" } },
+            "hat-fade": { "kind": "@gemma/math#math", "values": { "op": "Power", "b": 2 }, "inputs": { "a": "hat-hit.value" } },
+            "hat-hiss": { "kind": "tone", "values": { "wave": "Noise" } },
             "hat-bright": {
               "kind": "sound-filter",
-              "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
+              "values": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
               "inputs": { "sound": "hat-hiss.sound", "frequency": "in.Frequency" }
             },
-            "hat-tick": { "kind": "@gemma/math#math", "settings": { "op": "Multiply" }, "inputs": { "a": "hat-bright.sound", "b": "hat-fade.result" } }
+            "hat-tick": { "kind": "@gemma/math#math", "values": { "op": "Multiply" }, "inputs": { "a": "hat-bright.sound", "b": "hat-fade.result" } }
           }
         },
         "mix": {
           "kind": "sound-mix",
-          "settings": { "faders": { "sound0": 1, "sound1": 0.7, "sound2": 0.4 } },
+          "values": { "faders": { "sound0": 1, "sound1": 0.7, "sound2": 0.4 } },
           "inputs": { "sound0": "kick.Sound", "sound1": "snare.Sound", "sound2": "hat.Sound" }
         }
       }

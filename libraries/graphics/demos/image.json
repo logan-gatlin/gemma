@@ -4,12 +4,12 @@
     "album": {
       "kind": "shader",
       "inputs": { "image": "image.image" },
-      "settings": {
+      "values": {
         "source": "name Album;\ninput image: texture;\n\nfn turned(p: vec2f, a: f32) -> vec2f { return vec2f(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = coral;\n  let far = turned(p - vec2f(540, 350), -0.16);\n  c = over(c, navy, box(far, vec2f(-350, -270), vec2f(350, 280), 10));\n  let q = turned(p - vec2f(510, 335), 0.09);\n  c = over(c, white, box(q, vec2f(-370, -280), vec2f(370, 280), 10));\n  let light = look(image, (q / vec2f(690, 460) + 0.5) * size);\n  c = mix(c, paint(light), edge(box(q, vec2f(-340, -250), vec2f(340, 203), 0)));\n  c = mix(c, yellow, 0.92 * edge(box(q, vec2f(-90, -316), vec2f(90, -250), 0)));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\n",
         "size": [1020, 680],
         "resize": true
       }
     },
-    "image": { "kind": "image", "settings": { "file": "libraries/graphics/demos/photo.webp" } }
+    "image": { "kind": "image", "values": { "file": "libraries/graphics/demos/photo.webp" } }
   }
 }

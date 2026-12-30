@@ -1,4 +1,5 @@
-import { mesh, number, vector, type Size, type Vector3 } from "@gemma/core";
+import type { Size, Vector3 } from "@gemma/core";
+import { mesh, number, vector } from "@gemma/core/internal.ts";
 import { fromRecord } from "./pass.ts";
 import { flat } from "./tracked.ts";
 

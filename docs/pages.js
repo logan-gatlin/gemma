@@ -3,23 +3,25 @@ import { basename, join } from "node:path";
 import { inline, markdown, words } from "./markdown.js";
 
 export const folder = import.meta.dir;
-const OWNER = { Function: "", Method: "." }, CALL = /^\.?[a-zA-Z_$][\w$.]*\(.*\)$/, NAME = /^\.?[a-zA-Z_$][\w$]*(\.[\w$]+)*$/;
+const OWNER = { Function: "", Type: "", Method: "." }, CALL = /^\.?[a-zA-Z_$][\w$.]*(?:<.*>(?:\(.*\))?|\(.*\))$/, NAME = /^\.?[a-zA-Z_$][\w$]*(\.[\w$]+)*$/;
 const slugged = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-export const keyOf = sign => sign.replace(/\(.*$/s, "");
+export const keyOf = sign => sign.replace(/[<(].*$/s, "");
 
 export function aim(to) {
   const [, page, id] = /^(?:([\w-]+)\.md)?(?:#(.+))?$/.exec(to) ?? [];
   return page || id ? { page, id } : null;
 }
 
-const planned = (line, at) => {
-  const [, code, told = ""] = /^(.*?)(?:\s+\|\s(.*))?$/.exec(line);
-  return { code, told: told && inline(told.trim(), at) };
+const planned = (line, at, language) => {
+  const typed = language === "ts" || language === "js" && /^\s*(?:\/\*|\*)/.test(line);
+  const mark = typed ? "  | " : " | ", split = line.indexOf(mark);
+  if (split < 0 || !line.slice(0, split).trim()) return { code: line };
+  return { code: line.slice(0, split).trimEnd(), told: inline(line.slice(split + mark.length).trim(), at) };
 };
 function fence(block) {
   if (block.kind === "plan" || !block.drawn) block.path = /^\S+\s+(\S+)/.exec(block.info)?.[1];
   if (block.open) block.wrong = "this block has no end. Close it with ``` on a line of its own.";
-  if (block.kind === "plan") block.rows = block.body.map((line, i) => planned(line, block.line + 1 + i));
+  if (block.kind === "plan") block.rows = block.body.map((line, i) => planned(line, block.line + 1 + i, block.path));
 }
 
 export function* every(blocks) {
@@ -54,16 +56,17 @@ function page(file) {
       const said = words(block.children);
       if (block.level === 2) parts.push({ title: said, line: block.line, id: marked(said), ahead: [], rows: [] });
       else {
-        const [first] = block.children, name = CALL.test(said) || NAME.test(said) && !/^[A-Z]/.test(said) ? keyOf(said) : undefined;
+        const [first] = block.children, name = CALL.test(said) || NAME.test(said) ? keyOf(said) : undefined;
         part.rows.push({ said, name, line: block.line, id: first.type === "link" ? undefined : marked(name ?? said), to: first.type === "link" ? first.to : undefined, more: [] });
       }
     } else if (row) {
+      if (block.type === "table" && words(block.head[0]) === "Field" && NAME.test(row.said) && row.name && !row.to) block.record = row.name;
       if (!row.told && !row.more.length && block.type === "text") row.told = block; else row.more.push(block);
     } else part.ahead.push(block);
   }
   for (const { ahead } of parts) for (const { type, children } of ahead) if (type === "text") for (const part of children) if (part.type === "strong") part.id = marked(words(part.children));
   for (const table of all) if (table.type === "table") {
-    const owner = OWNER[words(table.head[0])];
+    const owner = table.record ? table.record + "." : OWNER[words(table.head[0])];
     if (owner !== undefined) for (const row of table.rows) {
       const signs = row[0].filter(part => typeof part !== "string" || !/^[\s,]*$/.test(part)).map(({ type, text }) => type === "code" && (CALL.test(text) || NAME.test(text)) && (text.startsWith(owner) ? "" : owner) + text);
       if (signs.length && signs.every(Boolean)) Object.assign(row, { id: marked(keyOf(signs[0])), signs, said: words(row[1] ?? []) });
@@ -74,6 +77,7 @@ function page(file) {
 
 export const pages = (from = folder) => new Map(readdirSync(from).filter(file => file.endsWith(".md")).map(file => [basename(file, ".md"), page(join(from, file))]));
 
-export const contents = ({ parts }) => parts.filter(({ title }) => title).map(({ title, id, ahead }) => ({
-  title, id, pages: ahead.filter(({ type }) => type === "list").flatMap(({ items }) => items).map(([{ children: [link, ...rest] }]) => ({ slug: aim(link.to ?? "")?.page, title: words(link.children), said: words(rest).trim() })),
-}));
+export const contents = ({ parts }) => parts.filter(({ title }) => title).map(({ title, id, ahead }) => {
+  const links = ahead.filter(({ type }) => type === "list").flatMap(({ items }) => items).map(([{ children: [link, ...rest] }]) => ({ slug: aim(link.to ?? "")?.page, title: words(link.children), said: words(rest).trim() }));
+  return { title, id, links, pages: [{ slug: `${id}_intro` }, ...links] };
+});

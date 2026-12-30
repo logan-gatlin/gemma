@@ -134,14 +134,22 @@ impl Document {
         self.graph.interfaces(routes, self.live.interfaces())
     }
 
+    pub(in crate::editor) fn offer_ports(&mut self, specs: &mut Interfaces, id: &str) {
+        if let Some(spec) = specs.get_mut(id)
+            && let Some(ports) = self.live.face_ports::<crate::editor::widget::FacePorts>(id)
+        {
+            ports.offer(std::sync::Arc::make_mut(spec));
+        }
+    }
+
     pub fn group(
         &mut self,
         ids: &[String],
-        closed: &[Socket],
+        plugs: &[Socket],
         paper: u8,
     ) -> Result<String, Refusal> {
         let routes = self.routes();
-        let specs = self.interfaces(&routes);
+        let mut specs = self.interfaces(&routes);
         let inside: HashSet<_> = ids.iter().map(String::as_str).collect();
         if inside.len() < 2 {
             return Err(TOO_FEW.into());
@@ -151,6 +159,7 @@ impl Document {
             if self.graph.group(id).is_none() && !self.live.interfaces().contains_key(id) {
                 return Err(NODE_GONE.into());
             }
+            self.offer_ports(&mut specs, id);
             if routes.home(id) != home {
                 return Err("Only nodes on the same canvas can form a group.".into());
             }
@@ -188,7 +197,8 @@ impl Document {
                 let to = port(id, input);
                 let Some(&from) = arriving.get(&to) else {
                     if spec.role(input) == Role::Required
-                        && !closed.iter().any(|s| s.matches(id, input, true))
+                        && !spec.covers(true, input)
+                        && !Socket::closed(plugs, id, input, true)
                         && (spec.owner(true, input).is_none() || is_row(spec, input))
                     {
                         open.push((inputs.add(&spec.name(true, input)), to));
@@ -211,7 +221,8 @@ impl Document {
                     Some(ends) => ends.iter().any(|to| !inside.contains(to.node.as_str())),
                     None => {
                         last && spec.owner(false, output).is_none()
-                            && !closed.iter().any(|s| s.matches(id, output, false))
+                            && !spec.covers(false, output)
+                            && !Socket::closed(plugs, id, output, false)
                     }
                 };
                 if leaves {
@@ -528,6 +539,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::editor::{WireSource, document::excerpt};
+    use crate::fixture::Fixture;
     use serde_json::{Value, json};
 
     fn wires(doc: &Document) -> Vec<String> {
@@ -696,12 +708,12 @@ mod tests {
         let id = group_of(&mut doc, [&compare, &switch]);
         let group = doc.graph.group(&id).unwrap();
         assert_eq!(group.name, "Group 2");
-        assert_eq!(group.inputs, ["A", "B", "Case 0", "Value"]);
+        assert_eq!(group.inputs, ["A", "B", "Case 1", "Value"]);
         assert_eq!(group.outputs, ["Result", "Selected"]);
         doc.connect(port(&two, "value"), port(&id, "A")).unwrap();
         set(&mut doc, &two, "value", json!(3));
-        assert_eq!(result(&mut doc, &compare, "result"), json!(true));
-        doc.connect(port(&whole, "Mixed"), port(&id, "Case 0"))
+        assert_eq!(result(&mut doc, &compare, "result"), json!([true]));
+        doc.connect(port(&whole, "Mixed"), port(&id, "Case 1"))
             .unwrap();
         assert_eq!(result(&mut doc, &switch, "selected"), color);
 
@@ -717,6 +729,7 @@ mod tests {
         let id = doc.add("equals").unwrap();
         let other = doc.add("color").unwrap();
         let ids = [id.clone(), other];
+        use crate::editor::Socket;
         let closed = [
             Socket {
                 endpoint: port(&id, "a"),
@@ -766,16 +779,22 @@ mod tests {
         assert_eq!(wires(&doc), kept);
         set(&mut doc, "color-1", "hue", json!(0));
         set(&mut doc, "color-1", "saturation", json!(1));
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0.5, 0, 0.5, 1]));
+        assert_eq!(
+            result(&mut doc, &reader, "mixed"),
+            json!([[0.5, 0, 0.5, 1]])
+        );
 
         let list = doc.swap("color-1", "color").unwrap();
         doc.delete(&[list].into()).unwrap();
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0, 1, 1]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([[0, 0, 1, 1]]));
         let green = doc.add("color").unwrap();
         set(&mut doc, &green, "hue", json!(120));
         doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0.5, 0.5, 1]));
+        assert_eq!(
+            result(&mut doc, &reader, "mixed"),
+            json!([[0, 0.5, 0.5, 1]])
+        );
 
         let before = wires(&doc);
         assert!(
@@ -1051,12 +1070,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_depended_on_a_cable_that_moves_away_stays_through_a_group() {
+    async fn rewiring_a_group_input_keeps_the_other_end_connected() {
         let mut doc = Document::demo().await.unwrap();
-        let fed = r#"export default {
-            name: "Mix", inputs: { color: input(optional(color()), null) },
-            outputs: () => typeOf("color") ? { mixed: color() } : {}, execute: () => null }"#;
-        doc.live.register("fed", fed).await.unwrap();
+        let fed = r#"export default class {
+            static meta = { name: "Mix" };
+            static test = 'in color?:color; out mixed:color';
+            execute(rows) { return rows.map(({ color }) => ({ mixed: color })); }
+        }"#;
+        doc.live.fixture("fed", fed).unwrap();
         let (mix, hold) = (doc.add("fed").unwrap(), doc.add("hold").unwrap());
         doc.connect(port("color-1", "color"), port(&mix, "color"))
             .unwrap();
@@ -1070,7 +1091,7 @@ mod tests {
         let inner = inner.unwrap().clone();
         doc.rewire(inner, port(&outlet, "Output")).unwrap();
         assert!(doc.misfits(&doc.routes()).is_empty());
-        assert!(doc.live.interfaces()[&mix].covers(false, "mixed"));
+        assert!(!doc.live.interfaces()[&mix].covers(false, "mixed"));
         let mut left = wires(&doc);
         left.retain(|wire| wire.contains(&id));
         assert_eq!(

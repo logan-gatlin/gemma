@@ -114,9 +114,10 @@ const endOf = (name: string) => {
   if (!input && !outputs.includes(key) && !currentCard().gone.includes(key)) throw Error("unknown port " + name);
   return { key, input };
 };
+const controlsOf = (action: unknown): string[] => typeof action === "function" ? Reflect.get(action, Symbol.for("gemma.controls")) ?? [] : Object.keys(action || {});
 const presses = new WeakSet<object>();
 function checkPress(action: unknown) {
-  if (action !== false && (!action || typeof action !== "object" || Array.isArray(action))) throw TypeError("onPress expects changes or false");
+  if (typeof action !== "function" && action !== false && (!action || typeof action !== "object" || Array.isArray(action))) throw TypeError("onPress expects a callback, changes, or false");
 }
 const isPress = (action: Press | Sets): action is Press => presses.has(action);
 const elementTag = Symbol.for("gemma.ui.element");
@@ -207,8 +208,15 @@ class Element implements Box {
     return this;
   }
   ports(ports: Ends) {
-    const { input, output, at } = ports;
-    (this.data.anchors ??= []).push(given({ input, output, at }));
+    const { input, output, at, label } = ports;
+    const member = input && !output && label !== undefined && at === undefined && this.items.find(item => item.brings?.input === input && !item.brings.add);
+    ((member || this).data.anchors ??= []).push(given({ input, output, at, label }));
+    return this;
+  }
+  hide(name: string) {
+    const { key, input } = endOf(name), card = currentCard();
+    if (input) card.shown.add(key);
+    card.hidden[input ? 0 : 1].set(key, card.connected(key, input));
     return this;
   }
   port(name: string, toward?: Toward) {
@@ -388,7 +396,7 @@ class Element implements Box {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
   #held(data: Data, at: string) {
-    const { hands, wired, known, serial, guest } = currentCard(), ports = portsIn(Object.keys(this.hands?.drag ?? {}));
+    const { hands, wired, known, serial, guest } = currentCard(), ports = portsIn(controlsOf(this.hands?.drag));
     for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
       const cell = way === "press" && data.edit?.next;
       const names = Object.keys(sets), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
@@ -427,7 +435,12 @@ class Element implements Box {
     if (this.button) buttons.set(data, this.button);
     if (data.words) currentCard().shown.add(data.words.binding);
     if (data.edit) currentCard().shown.add(data.edit.binding);
-    if (data.port?.input) currentCard().shown.add(data.port.name);
+    if (data.port) {
+      const { input, name } = data.port, card = currentCard();
+      if (input) card.shown.add(name);
+      const wired = card.hidden[input ? 0 : 1].get(name);
+      if (wired !== undefined) data.style = { ...data.style, opacity: wired ? 0.42 : 0 };
+    }
     if (this.brings?.input) currentCard().shown.add(this.brings.input);
     if (this.seat?.part && !this.brings) {
       const { key, output } = placeOf(this.seat.part);
@@ -584,8 +597,13 @@ const gp = Object.freeze({
     const image = media().forDisplay(picture);
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
-    const small = shrink(image, Math.min(image.width, 2 * width), Math.min(image.height, 2 * height));
-    return new Element(small ? { image: { width, height, ...small } } : {}).size(width, height);
+    const data = { width, height };
+    const drawn = currentCard().prepare(() => {
+      const small = shrink(image, Math.min(image.width, 2 * width), Math.min(image.height, 2 * height));
+      if (small) Object.assign(data, small);
+      return !!small;
+    });
+    return new Element(drawn ? { image: data as Size & Small } : {}).size(width, height);
   },
   canvas(paint: Painting["paint"], { width, height }: Partial<Size> = {}): Element {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");

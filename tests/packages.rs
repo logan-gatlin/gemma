@@ -1,9 +1,12 @@
 use crate::common::shipped;
+use crate::fixture::Fixture;
 use gemma::{Engine, Form, Graph, Project, Sheet, States};
 use gemma_shared::Real as _;
 use gemma_shared::system;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
+
+const STOPPED: &str = "process.exit(17); export default class { static test = ''; }";
 
 fn put(dir: &Path, file: &str, text: impl ToString) {
     let path = dir.join(file);
@@ -46,9 +49,8 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
             &dir,
             "src/rename-me.ts",
             r#"
-            import { number } from "@gemma/core";
             import { get } from "../shared";
-            export default {name:"Custom shade",outputs:{ value:number() },execute:()=>({ value:get() })};
+            export default class { static meta = { name:"Custom shade" }; execute(): { value: number }[] { return [{ value:get() }]; } };
         "#,
         );
         put(
@@ -59,7 +61,12 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
         put(
             &dir,
             "node_modules/tool/package.json",
-            json!({"name":"tool","main":"main.cjs","gemma":{"nodes":{"hidden":"./hidden.js"}}}),
+            json!({"name":"tool","main":"main.cjs","types":"main.d.cts","gemma":{"nodes":{"hidden":"./hidden.js"}}}),
+        );
+        put(
+            &dir,
+            "node_modules/tool/main.d.cts",
+            "export const value: number;",
         );
         put(
             &dir,
@@ -77,8 +84,8 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
     }
     let data = graph(json!({"nodes":{"a":{"kind":"old#shade"},"b":{"kind":"new#shade"}}}));
     let values = engine.compile(&data).unwrap().run().unwrap();
-    assert_eq!(values["a"]["value"], 1);
-    assert_eq!(values["b"]["value"], 2);
+    assert_eq!(values["a"]["value"][0], 1);
+    assert_eq!(values["b"]["value"][0], 2);
 }
 
 #[test]
@@ -144,11 +151,10 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
         &root,
         "nodes/message.ts",
         r#"
-      import {string} from "@gemma/core";
       import {value} from "../modules/value.ts";
       import upper from "../modules/upper.cjs";
       const message: string = upper(value);
-      export default {outputs: {message:string()},execute:()=>({message})};
+      export default class { execute(): { message: string }[] { return [{message}]; } };
     "#,
     );
     let project = Project::open(&root).unwrap();
@@ -159,7 +165,7 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
     let mut graph = engine
         .compile(&graph(json!({"nodes":{"greeting":{"kind":"message"}}})))
         .unwrap();
-    assert_eq!(graph.run().unwrap()["greeting"]["message"], "HI");
+    assert_eq!(graph.run().unwrap()["greeting"]["message"][0], "HI");
 }
 
 #[test]
@@ -188,11 +194,11 @@ fn shipped_nodes_import_their_helpers_and_do_not_inject_them() {
     for key in project.nodes.keys() {
         project.register(&mut engine, key).unwrap();
     }
-    engine.register_at("probe", r#"
+    engine.fixture("probe", r#"
       if ([typeof source, typeof detector, typeof weightedInputs, typeof Deno].some(type=>type !== "undefined")) throw Error("Leaked helper");
       if (global !== globalThis) throw Error("Shadowed Node global");
-      export default {};
-    "#,None).unwrap();
+      export default class { static test = ''; };
+    "#).unwrap();
 }
 
 fn install(root: &Path, name: &str) -> Project {
@@ -209,7 +215,9 @@ fn install(root: &Path, name: &str) -> Project {
         for name in others.filter(|name| *name != "@gemma/core") {
             if !shipped.packages.contains_key(name) {
                 let data: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
-                if data["dependencies"][name].is_string() {
+                if data["dependencies"][name].is_string()
+                    || data["optionalDependencies"][name].is_string()
+                {
                     let installed = package.dir.join("node_modules").join(name);
                     let link = into.join("node_modules").join(name);
                     fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -253,8 +261,12 @@ fn every_shipped_package_works_with_nothing_but_its_dependencies() {
         assert!(project.missing.is_empty());
         assert_eq!(project.nodes.len(), package.nodes.len());
         let mut engine = open(&root);
-        for key in project.nodes.keys() {
-            project.register(&mut engine, key).unwrap();
+        for (key, path) in &project.nodes {
+            let source = fs::read_to_string(path).unwrap();
+            let signature = gemma::signatures::shipped(&shipped.nodes[key]).unwrap();
+            engine
+                .register_signed_at(key, &source, Some(path), signature)
+                .unwrap();
         }
     }
 }
@@ -265,14 +277,13 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
     let root = folder.path().real().unwrap();
     put(
         &root,
-        "nodes/probe.js",
-        r#"import { camera, project, unproject } from "@gemma/scene";
+        "nodes/probe.ts",
+        r#"import { cameras, project, unproject } from "@gemma/scene";
            import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.ts";
-           export default {
-               outputs: { found: boolean() },
-               execute: () => ({
-                   found: ![camera, project, unproject, createSurface, gridColumns, Surface, surfacePoints].includes(undefined),
-               }),
+           export default class {
+               execute(): { found: boolean }[] { return [{
+                   found: [cameras.from, project, unproject, createSurface, gridColumns, Surface, surfacePoints].every(api => api !== undefined),
+               }]; }
            };"#,
     );
     let project = install(&root, "@gemma/scene");
@@ -280,7 +291,7 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
     project.register(&mut engine, "probe").unwrap();
     let empty = Default::default();
     let values = engine.execute("probe", &empty, &empty).unwrap();
-    assert_eq!(values["found"], true);
+    assert_eq!(values["found"][0], true);
 }
 
 #[test]
@@ -289,18 +300,16 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
     let root = folder.path().real().unwrap();
     put(
         &root,
-        "nodes/names.js",
+        "nodes/names.ts",
         r#"
-        import { array, number, string, struct } from "@gemma/core";
+        import type { Fields, Points } from "@gemma/core";
         import { arrange, fields } from "@gemma/scene/layouts.ts";
-        const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
-        export default {
-            inputs: { elements: array(struct(fields, "place")) },
-            outputs: { names: array(string()), first: array(number()) },
-            execute: ({ elements }) => ({
-                names: elements.map(({ id }) => id),
-                first: Array.from(arrange(ring).position.slice(0, 3)),
-            }),
+        const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" } as const;
+        export default class {
+            execute(rows: readonly { elements: Points<Fields<typeof fields>> | null }[]): { names: string[] | null, first: number[] | null }[] { return rows.map(({ elements }) => ({
+                names: elements && [...elements.id],
+                first: Array.from(arrange(ring)?.position.slice(0, 3) ?? []),
+            })); }
         };"#,
     );
     let project = install(&root, "@gemma/scene");
@@ -309,15 +318,15 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         project.register(&mut engine, key).unwrap();
     }
     let data = graph(json!({"nodes":{
-        "grid":{"kind":"@gemma/scene#distribute","settings":{"count":2,"rows":2}},
+        "grid":{"kind":"@gemma/scene#distribute","values":{"count":2,"rows":2}},
         "names":{"kind":"names","inputs":{"elements":"grid.places"}}
     }}));
     let values = engine.compile(&data).unwrap().run().unwrap();
     assert_eq!(
-        values["names"]["names"],
+        values["names"]["names"][0],
         json!(["0,0", "1,0", "0,1", "1,1"])
     );
-    assert_eq!(values["names"]["first"], json!([0, 2, 0]));
+    assert_eq!(values["names"]["first"][0], json!([0, 2, 0]));
 }
 
 #[test]
@@ -394,25 +403,22 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
         &root,
         "nodes/demo.ts",
         r#"
-        import { number, setting } from "@gemma/core";
         import {twice} from "../modules/scale.ts";
-        export default {settings: { n: setting(number(), 0) },outputs:{result:number()},execute:({ n })=>({result:twice(n)})};
+        export default class { n = 0; execute(rows: readonly { n: number | null }[]): { result: number | null }[] { return rows.map(({ n }) => ({result: n === null ? null : twice(n)})); } };
     "#,
     );
     let project = Project::open(&root).unwrap();
-    let graph = graph(json!({"nodes":{"example":{"kind":"demo","settings":{"n":21}}}}));
+    let graph = graph(json!({"nodes":{"example":{"kind":"demo","values":{"n":21}}}}));
     let mut live = project.engine(&graph).unwrap().live(&graph).unwrap();
     let ids = ["example".into()];
     live.refresh_at(&ids, std::time::Duration::ZERO).unwrap();
-    assert_eq!(live.results()["example"]["result"], 42);
-    let error = live
-        .register_at("stopped", "process.exit(17); export default {};", None)
-        .unwrap_err();
+    assert_eq!(live.results()["example"]["result"][0], 42);
+    let error = live.fixture("stopped", STOPPED).unwrap_err();
     assert!(error.to_string().contains("crashed"), "{error}");
     assert!(live.metadata("stopped").is_none());
     live.refresh_at(&ids, std::time::Duration::from_secs(1))
         .unwrap();
-    assert_eq!(live.results()["example"]["result"], 42);
+    assert_eq!(live.results()["example"]["result"][0], 42);
 }
 
 #[test]
@@ -432,18 +438,17 @@ fn a_project_opened_later_never_takes_the_core_from_the_link_beside_it_or_a_copy
     system::link_folder(root.join("old"), root.join("home/node_modules/@gemma")).unwrap();
     let mut live = open(&start).live(&graph(json!({"nodes":{}}))).unwrap();
     live.move_to(&start, &project, false).unwrap();
-    live.register_at("stopped", "process.exit(17); export default {};", None)
-        .unwrap_err();
+    live.fixture("stopped", STOPPED).unwrap_err();
     for file in ["package.json", "index.ts"] {
         let text = fs::read_to_string(root.join("old/core").join(file)).unwrap();
         put(&project, &format!("node_modules/@gemma/core/{file}"), text);
     }
     let own = "throw Error('Taken');";
     put(&project, "node_modules/@gemma/core/internal.ts", own);
-    let node = "import { number } from '@gemma/core';
+    let node = "import { all } from '@gemma/core';
         import { equalValues } from '@gemma/core/internal.ts';
-        export default { outputs: { n: number() }, execute: () => ({ n: equalValues(1, 1) ? 1 : 0 }) };";
-    live.register_at("demo", node, None).unwrap();
+        export default class { static test = 'out n:number'; execute() { return [{ n: all && equalValues(1, 1) ? 1 : 0 }]; } };";
+    live.fixture("demo", node).unwrap();
 }
 
 #[test]
@@ -520,10 +525,13 @@ fn every_port_says_in_one_sentence_what_it_does() {
             let states = shots.get(id).into_iter();
             let states = states.flat_map(|states| states.all.values());
             for state in states.filter(|state| state.error.is_none()) {
-                if let Ok(interface) =
-                    engine.resolve(&kind, &state.settings.clone().unwrap_or_default())
-                {
-                    read(&kind, &interface);
+                let mut node = gemma::Node::new(id, &kind);
+                node.args = state.args.clone().unwrap_or_default();
+                node.config = state.values.clone().unwrap_or_default();
+                let mut graph = Graph::default();
+                graph.nodes.push(node);
+                if let Ok(interfaces) = engine.check(&graph) {
+                    read(&kind, &interfaces[id]);
                 }
             }
         }

@@ -1,5 +1,5 @@
-import { array, choice, gp, input, node, number, output, setting, struct, texture, typeOf, union, vector, type Picture, type Pull, type Sets, type Size, type Vector2, type Vector3 } from "@gemma/core";
-import { loose, memo, vectors } from "@gemma/core/internal.ts";
+import { all, gp, type Picture, type Pull, type Handler, type Size, type Vector2, type Vector3, type Pixels, type Range, type Step } from "@gemma/core";
+import { loose, number, plugged, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chosen as ringed, handle } from "./board.ts";
 import { coordinates, face, pulled } from "./pins.ts";
@@ -10,7 +10,8 @@ type Points = readonly Vector2[];
 type Held = readonly (Vector2 | Vector3 | { readonly position: Vector2 | Vector3 } | null)[];
 const { abs, ceil, floor, hypot, max, min } = Math, { minus } = vectors;
 const most = 32, across = 8;
-const gridOf = ([x, y]: Vector2): Vector2 => [floor(x), floor(y)];
+const countOf = (n: number) => max(2, min(most, floor(n) || 2));
+const gridOf = ([x, y]: Vector2): Vector2 => [countOf(x), countOf(y)];
 
 const net = `struct Corner { @builtin(position) at: vec4f, @location(0) part: vec2f }
 fn blend(t: f32) -> vec4f {
@@ -144,55 +145,69 @@ const some = (count: number, gap: number) => {
 const dots = (spots: Points, r: number) => spots.map(([x, y]) => `M${gp.point([x - r, y])}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`).join("");
 const line = (count: number, steps: number, place: (at: number) => Vector2) => gp.trail(Array.from({ length: steps * (count - 1) + 1 }, (_, i) => place(i / steps)));
 
-export default node({
-  name: "Mesh Warp",
-  description: "Bend a picture by a grid of points that you pull",
-  tags: ["bezier warp", "distort", "grid", "liquify", "puppet", "bend", "bulge", "wave", "deform", "lattice", "displace", "reshape", "flag", "perspective", "projection mapping", "curved surface"],
-  accent: "#ff9d6e",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
-  </svg>`,
-  settings: {
-    grid: setting(vector(2, { min: 2, max: most, step: 1 }), [4, 4] as Vector2),
-    edges: setting(choice(...edgeKinds), "Clear"),
-    selected: setting(number({ min: 0, step: 1 }), 5),
-  },
-  inputs: {
-    image: input(texture(), null, "The picture to bend."),
-    points: input(array(union(vector(2, { unit: "px" }), vector(3, { unit: "px" }), struct({ position: union(vector(2, { unit: "px" }), vector(3, { unit: "px" })) }, "place"))), [], "Where each point of the grid goes, row by row."),
-  },
-  outputs: { image: output(texture(), "The bent picture.") },
-  execute({ image, points, grid: given, edges }) {
+type Row = {
+  /** The picture to bend. */
+  image: Picture | null;
+  /** Where each point of the grid goes, row by row. */
+  points: readonly (readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] | { position: readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] } | null)[] | null;
+};
+
+type Result = {
+  /** The bent picture. */
+  image: Picture | null;
+};
+
+export default class MeshWarp {
+  static meta = {
+    name: "Mesh Warp",
+    description: "Bend a picture by a grid of points that you pull",
+    tags: ["bezier warp", "distort", "grid", "liquify", "puppet", "bend", "bulge", "wave", "deform", "lattice", "displace", "reshape", "flag", "perspective", "projection mapping", "curved surface"],
+    accent: "#ff9d6e",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
+    </svg>`,
+  };
+  points: readonly (readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] | { position: readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] })[] = [];
+  grid: readonly [Range<2, 32> & Step<1>, Range<2, 32> & Step<1>] = Object.freeze([4, 4]);
+  edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Clear";
+  selected: Range<0> & Step<1> = 5;
+
+  execute(given: readonly Row[]): Result[] {
+    const { edges } = this, grid = gridOf(this.grid);
     foreseeCopies(count => code(edges, count), { net });
-    if (!image || !points) return null;
-    const grid = gridOf(given), at = pointsOf(points, image, grid);
-    return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
-  },
-  display({ image, points: given, selected, grid: size }, last) {
-    const grid = gridOf(size), [columns, rows] = grid, count = columns * rows, chosen = min(floor(selected), count - 1), locked = !!typeOf("points");
+    return given.map(({ image, points }) => {
+      if (!image || !points) return { image: null };
+      const at = pointsOf(points, image, grid);
+      return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
+    });
+  }
+
+  display({ image, points: given }: Row) {
+    const { outputs, index } = all<MeshWarp>(), result = outputs[index];
+    const size = this.grid, grid = gridOf(size), [columns, rows] = grid, count = columns * rows, chosen = min(floor(this.selected), count - 1), locked = plugged("points");
     const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image, grid) : null;
-    const replace = (i: number, to: Vector2) => (given?.length ? given : points)?.with(i, placed(given?.[i], to));
+    const replace = (i: number, to: Vector2) => ((given?.length ? given : points) as Held | null)?.with(i, placed(given?.[i], to));
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
-      if (!image || !points) return p.show(last.image, 5, 5, face.width - 10, face.height - 10);
-      const frame = p.show(last.image, 26, 26, face.width - 52, face.height - 52), homes = own(image, grid);
+      if (!image || !points) return p.show(result?.image, 5, 5, face.width - 10, face.height - 10);
+      const frame = p.show(result?.image, 26, 26, face.width - 52, face.height - 52), homes = own(image, grid);
       const pins = points.map(point => gp.within(frame.at(point), face, 13)), gaps = grid.map((n, i) => frame.box[i + 2] / (n - 1));
       const across = some(columns, gaps[0]), down = some(rows, gaps[1]), seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
       const r = min(7.5, max(12, min(...gaps)) / 4), home = frame.at(homes[chosen]), away = hypot(...minus(home, pins[chosen])) > r + 10;
       const place = surface(knotsOf(points, grid)), [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
       const net = [...down.map(y => line(columns, stepsX, x => frame.at(place(x, y)))), ...across.map(x => line(rows, stepsY, y => frame.at(place(x, y))))].join("");
-      const at = memo(({ from }: Pull) => {
+      const at = ({ from }: Pull) => {
         const distances = pins.map(([x, y]) => hypot(x - from.x, y - from.y)), near = min(...distances);
-        if (near < 12) return distances.indexOf(near);
-      });
-      const onDrag: Sets = { selected: at, points: pull => {
+        if (near < 12) return this.selected = distances.indexOf(near);
+      };
+      const onDrag: Handler = pull => {
         const i = at(pull);
-        if (i !== undefined) return pull.dx || pull.dy ? replace(i, pulled(points[i], homes[i], 1 / frame.scale, pull)) : given;
-      } };
-      const reset: Sets = { selected: at, points: pull => {
+        if (!locked && i !== undefined) return { points: pull.dx || pull.dy ? replace(i, pulled(points[i], homes[i], 1 / frame.scale, pull)) : given };
+      };
+      const reset: Handler = pull => {
         const i = at(pull);
-        if (i !== undefined) return replace(i, homes[i]);
-      } };
+        if (i !== undefined) return { points: replace(i, homes[i]) };
+      };
       const ink = locked ? "cable" : "hand", onRightPress = !locked && reset;
       p.rect(4, 4, face.width - 8, face.height - 8, { onDrag, onRightPress, cursor: "grab" }, () => {
         p.path(net, { stroke: "#0b101370", width: 2.6 });
@@ -203,7 +218,7 @@ export default node({
           if (pins.every(at => hypot(...minus(at, home)) > 9)) p.circle(...home, 10, { cursor: "pointer", onPress: { points: replace(chosen, homes[chosen]) } });
         }
         const pin = (pos: Vector2, top = false) => {
-          handle(p, pos, { r, hitRadius: r, dot: top ? ink : "bright", onDrag, onRightPress });
+          handle(p, pos, { port: "points", r, hitRadius: r, dot: top ? ink : "bright", onDrag, onRightPress });
         };
         if (seen.length <= 64) for (const pos of seen) pin(pos);
         else {
@@ -217,15 +232,15 @@ export default node({
     const divisions = canvas(face.width, 30, p => {
       for (const axis of [0, 1]) {
         const next = (value: number): Vector2 => axis ? [size[0], value] : [value, size[1]];
-        const onPress: Sets = { grid: ({ value }) => next(value), points: ({ value }) => {
-          const [w, h] = gridOf(next(value));
-          if (!given?.length || !points || columns === w && rows === h) return;
+        const onPress: Handler = ({ value }) => {
+          const changed = next(value), [w, h] = gridOf(changed);
+          if (locked || !given?.length || !points || columns === w && rows === h) return { grid: changed };
           const place = surface(knotsOf(points, grid));
-          return Array.from({ length: w * h }, (_, i) => {
+          return { grid: changed, points: Array.from({ length: w * h }, (_, i) => {
             const x = i % w * (columns - 1) / (w - 1), y = floor(i / w) * (rows - 1) / (h - 1);
             return placed(given[Math.round(y) * columns + Math.round(x)], place(x, y));
-          });
-        } };
+          }) };
+        };
         p.show(axis ? "Rows" : "Columns", 136 * axis, 0, 61, 30, { size: 13 });
         p.show(size[axis], 136 * axis + 64, 0, 66, 30, { type: number({ min: 2, max: most, step: 1 }), id: "grid." + axis, onPress });
       }
@@ -233,5 +248,5 @@ export default node({
     const current = given?.[chosen], at = current && ("position" in current ? current.position : current);
     return plate(panel.ports({ input: "image", output: "image" }),
       coordinates("points", points?.[chosen] ?? (at && [at[0], at[1]]), to => replace(chosen, to)), divisions, field("edges", { label: "" }));
-  },
-});
+  }
+}

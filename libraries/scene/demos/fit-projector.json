@@ -9,8 +9,7 @@
     "fit-projector": {
       "kind": "fit-projector",
       "inputs": { "model": "buildings.value", "size": "reference.image" },
-      "settings": {
-        "selected": 4,
+      "values": {
         "basis": [1020, 680],
         "pairs": [
           { "point": [-270, -150, 75], "pixel": [202.08496, 448.93402] },
@@ -25,20 +24,20 @@
       }
     },
     "reference": { "kind": "render", "inputs": { "camera": "camera.camera", "object0": "buildings.value" } },
-    "camera": { "kind": "camera", "inputs": { "lens": "lens.lens" }, "settings": { "position": [465, 360, 850] } },
-    "lens": { "kind": "lens", "settings": { "size": [1020, 680], "viewAngle": 32, "shift": [0.025, -0.02] } },
+    "camera": { "kind": "camera", "inputs": { "lens": "lens.lens" }, "values": { "position": [465, 360, 850] } },
+    "lens": { "kind": "lens", "values": { "size": [1020, 680], "viewAngle": 32, "shift": [0.025, -0.02] } },
     "buildings": { "kind": "@gemma/basics#list", "inputs": { "in0": "left.object", "in1": "tower.object", "in2": "right.object" } },
     "left": { "kind": "object", "inputs": { "geometry": "low.mesh", "transform": "west.transform", "material": "gold.material" } },
-    "low": { "kind": "mesh", "settings": { "width": 180, "height": 210, "depth": 150, "divisions": 1 } },
-    "west": { "kind": "transform-3d", "settings": { "position": [-180, -45, 0] } },
-    "gold": { "kind": "material", "settings": { "tint": [1, 0.72, 0.26, 1] } },
+    "low": { "kind": "mesh", "values": { "width": 180, "height": 210, "depth": 150, "divisions": 1 } },
+    "west": { "kind": "transform-3d", "values": { "position": [-180, -45, 0] } },
+    "gold": { "kind": "material", "values": { "tint": [1, 0.72, 0.26, 1] } },
     "tower": { "kind": "object", "inputs": { "geometry": "tall.mesh", "transform": "middle.transform", "material": "aqua.material" } },
-    "tall": { "kind": "mesh", "settings": { "width": 180, "height": 320, "depth": 230, "divisions": 1 } },
-    "middle": { "kind": "transform-3d", "settings": { "position": [0, 10, 0] } },
-    "aqua": { "kind": "material", "settings": { "tint": [0.18, 0.74, 0.73, 1] } },
+    "tall": { "kind": "mesh", "values": { "width": 180, "height": 320, "depth": 230, "divisions": 1 } },
+    "middle": { "kind": "transform-3d", "values": { "position": [0, 10, 0] } },
+    "aqua": { "kind": "material", "values": { "tint": [0.18, 0.74, 0.73, 1] } },
     "right": { "kind": "object", "inputs": { "geometry": "short.mesh", "transform": "east.transform", "material": "coral.material" } },
-    "short": { "kind": "mesh", "settings": { "width": 180, "height": 150, "depth": 170, "divisions": 1 } },
-    "east": { "kind": "transform-3d", "settings": { "position": [180, -75, 0] } },
-    "coral": { "kind": "material", "settings": { "tint": [1, 0.39, 0.3, 1] } }
+    "short": { "kind": "mesh", "values": { "width": 180, "height": 150, "depth": 170, "divisions": 1 } },
+    "east": { "kind": "transform-3d", "values": { "position": [180, -75, 0] } },
+    "coral": { "kind": "material", "values": { "tint": [1, 0.39, 0.3, 1] } }
   }
 }

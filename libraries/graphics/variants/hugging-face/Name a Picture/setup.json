@@ -8,7 +8,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "onnx-community/mobilenetv4s-webnn",
         "revision": {
           "name": "onnx-community/mobilenetv4s-webnn",

@@ -7,17 +7,17 @@
       "kind": "sweep",
       "at": [0, 0],
       "inputs": { "path": "path.path", "profile": "profile.path" },
-      "settings": { "join": "Round" }
+      "values": { "join": "Round" }
     },
     "path": {
       "kind": "@gemma/graphics#shape",
       "at": [-440, -264],
-      "settings": { "shape": "Ellipse", "width": 440, "height": 440 }
+      "values": { "shape": "Ellipse", "width": 440, "height": 440 }
     },
     "profile": {
       "kind": "@gemma/graphics#shape",
       "at": [-440, 264],
-      "settings": { "shape": "Ellipse", "width": 140, "height": 140 }
+      "values": { "shape": "Ellipse", "width": 140, "height": 140 }
     }
   }
 }

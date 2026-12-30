@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 35.52000000000003,
         "saturation": 0.12807377049180327,
         "brightness": 0.976
@@ -37,7 +36,7 @@
         "drawing4": "instance-5.copies",
         "drawing5": "instance-6.copies"
       },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "instance": {
       "kind": "instance",
@@ -46,16 +45,16 @@
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
+      "values": { "fill0": [0.565, 0.718, 0.878, 1], "thickness": 0 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
-      "settings": { "shape": "Rectangle", "width": 120, "height": 120, "cornerRadius": 26 }
+      "values": { "shape": "Rectangle", "width": 120, "height": 120, "cornerRadius": 26 }
     },
     "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform.transform" } },
     "transform": {
       "kind": "transform",
-      "settings": { "position": [-390.0, -150], "rotation": 0, "scale": [0.5, 0.5] }
+      "values": { "position": [-390.0, -150], "rotation": 0, "scale": [0.5, 0.5] }
     },
     "instance-2": {
       "kind": "instance",
@@ -64,12 +63,12 @@
     "paint-2": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.247, 0.447, 0.706, 1], "thickness": 0 }
+      "values": { "fill0": [0.247, 0.447, 0.706, 1], "thickness": 0 }
     },
     "list-2": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-2.transform" } },
     "transform-2": {
       "kind": "transform",
-      "settings": { "position": [-266.5, -104], "rotation": -15, "scale": [0.77, 0.77] }
+      "values": { "position": [-266.5, -104], "rotation": -15, "scale": [0.77, 0.77] }
     },
     "instance-3": {
       "kind": "instance",
@@ -78,12 +77,12 @@
     "paint-3": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.11, 0.294, 0.49, 1], "thickness": 0 }
+      "values": { "fill0": [0.11, 0.294, 0.49, 1], "thickness": 0 }
     },
     "list-3": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-3.transform" } },
     "transform-3": {
       "kind": "transform",
-      "settings": { "position": [-132.0, -58], "rotation": -30, "scale": [1.04, 1.04] }
+      "values": { "position": [-132.0, -58], "rotation": -30, "scale": [1.04, 1.04] }
     },
     "instance-4": {
       "kind": "instance",
@@ -92,12 +91,12 @@
     "paint-4": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.773, 0.18, 1], "thickness": 0 }
     },
     "list-4": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-4.transform" } },
     "transform-4": {
       "kind": "transform",
-      "settings": { "position": [13.5, -12], "rotation": -45, "scale": [1.31, 1.31] }
+      "values": { "position": [13.5, -12], "rotation": -45, "scale": [1.31, 1.31] }
     },
     "instance-5": {
       "kind": "instance",
@@ -106,12 +105,12 @@
     "paint-5": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [0.984, 0.863, 0.769, 1], "thickness": 0 }
+      "values": { "fill0": [0.984, 0.863, 0.769, 1], "thickness": 0 }
     },
     "list-5": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-5.transform" } },
     "transform-5": {
       "kind": "transform",
-      "settings": { "position": [170.0, 34], "rotation": -60, "scale": [1.58, 1.58] }
+      "values": { "position": [170.0, 34], "rotation": -60, "scale": [1.58, 1.58] }
     },
     "instance-6": {
       "kind": "instance",
@@ -120,12 +119,12 @@
     "paint-6": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "shape.path" },
-      "settings": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
+      "values": { "fill0": [1, 0.337, 0.22, 1], "thickness": 0 }
     },
     "list-6": { "kind": "@gemma/basics#list", "inputs": { "in0": "transform-6.transform" } },
     "transform-6": {
       "kind": "transform",
-      "settings": { "position": [337.5, 80], "rotation": -75, "scale": [1.85, 1.85] }
+      "values": { "position": [337.5, 80], "rotation": -75, "scale": [1.85, 1.85] }
     }
   }
 }

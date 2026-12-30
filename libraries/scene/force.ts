@@ -1,11 +1,11 @@
-import { node } from "@gemma/core/internal.ts";
-import { dense, output, type Vector2, setting } from "@gemma/core";
-import { field, plate, type Pen } from "@gemma/ui";
-import { plot, squareSize, view } from "@gemma/graphics/board.ts";
+import { internal } from "@gemma/core/internal.ts";
+import { all, dense, type Several, type Text, type Vector2, type Range } from "@gemma/core";
+import { field, plate, roundUp, type Pen } from "@gemma/ui";
+import { plot, view } from "@gemma/graphics/board.ts";
 import { isColumn, type Data } from "@gemma/graphics/pass.ts";
-import { arrived, bindings, controls, feed } from "@gemma/graphics/program.ts";
-import { diagnose, running, moved, sourceType, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
-import { forceShape } from "./shapes.ts";
+import { bindings, controls, feed, withParameters } from "@gemma/graphics/program.ts";
+import { diagnose, running, moved, rows as parametersOf, sourceOptions, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
+import type { Force as Push } from "./shapes.ts";
 
 interface Pushed { readonly ways: readonly Vector2[]; readonly tracks: readonly (readonly Vector2[])[] }
 const initial = `name Gravity;
@@ -68,36 +68,51 @@ function drawn(p: Pen, { ways, tracks }: Pushed) {
   for (const track of tracks) p.circle(...track[steps], 4, { fill: warm });
 }
 
-export default node({
-  compileWGSL: text => diagnose(text, pushing),
-  name: ({ source }) => program(source).title ?? "Force",
-  description: "Push particles with WGSL code: gravity, wind, a swirl. Its input lines become ports and controls",
-  tags: ["curl", "particles", "pop", "gravity", "acceleration", "fall", "wind", "vortex", "attractor", "turbulence", "noise", "drag", "wgsl"],
-  accent: "#8fd0ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>
-  </svg>`,
-  settings: {
-    source: setting(sourceType, initial),
-    square: setting(squareSize, 100),
-  },
-  inputs: ({ source }) => program(source).ports,
-  outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
-  execute(given) {
-    const { source } = given, made = running(source, pushing), values = arrived(made, given);
-    const fed = feed(made, values);
-    if (!fed) return { force: null };
-    return { force: {
-      push: source, ...bindings(fed),
-    }, pushes: ({ square }, { force }) => force && arrows(force, square) };
-  },
-  display({ source, square }, { pushes }) {
+type Row = {
+  /** Values in the order of the input lines in the code. */
+  parameters: Several<unknown>;
+};
+type Result = {
+  /** The push, for Particles or Rigid Bodies. */
+  force: Push | null;
+};
+
+export default class Force {
+  static meta = {
+    name: "Force",
+    description: "Push particles with WGSL code: gravity, wind, a swirl. Its input lines become ports and controls",
+    tags: ["curl", "particles", "pop", "gravity", "acceleration", "fall", "wind", "vortex", "attractor", "turbulence", "noise", "drag", "wgsl"],
+    accent: "#8fd0ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>
+    </svg>`,
+  };
+  static [internal] = {
+    compileWGSL: (text: string) => diagnose(text, pushing),
+    rows: parametersOf,
+  };
+  source: Text<"wgsl"> = initial;
+  square?: Range<0.000001>;
+
+  execute(rows: readonly Row[]): Result[] {
+    const { source } = this, made = running(source, pushing);
+    return rows.map(({ parameters }, index) => {
+      const fed = withParameters(made, parameters, index, values => feed(made, values));
+      return { force: fed ? { push: source, ...bindings(fed) } : null };
+    });
+  }
+
+  display() {
+    const { source } = this, { outputs, index } = all<Force>(), force = outputs[index]?.force;
+    const made = program(source), reach = force && reachOf(made, dense(force.numbers));
+    const square = this.square ?? (reach && reach > 0 ? roundUp(reach / 3) : 100);
+    const pushes = force && arrows(force, square);
     return plate(
-      plot({ ...paper, square }, p => {
+      plot({ ...paper, square, zoomTo: next => { this.square = next; } }, p => {
         if (pushes) drawn(p, pushes);
         else p.show(null, 0, 0, paper.width, paper.height);
       }).ports({ output: "force" }),
-      field("source"), ...controls(program(source).inputs),
+      field("source", sourceOptions), ...controls(made.inputs, undefined, made.key),
     );
-  },
-});
+  }
+}

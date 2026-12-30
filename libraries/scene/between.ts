@@ -1,5 +1,5 @@
-import { points, type Kind, type Table, type Vector2, type Vector3 } from "@gemma/core";
-import { atMost, clamp, keysOf, mustMatch, rangeOf, type Rows } from "@gemma/core/internal.ts";
+import type { Kind, Table, Vector2, Vector3 } from "@gemma/core";
+import { atMost, clamp, keysOf, mustMatch, points, rangeOf, type Rows } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { about, floats, fromRecord, isColumn, ranged, suits, type Column } from "@gemma/graphics/pass.ts";

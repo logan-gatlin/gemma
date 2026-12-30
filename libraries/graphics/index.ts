@@ -1,10 +1,10 @@
-export { path, knot, flatten } from "./knots.ts";
+export { knot, flatten, type Path } from "./knots.ts";
 export { polyline, through, line, rectangle, ellipse, polygon, together } from "./outlines.ts";
 export { measure } from "./measure.ts";
 export { dash, outline } from "./stroke.ts";
-export { drawing, drawings, layersOf, transformed, bounds, markup } from "./drawing.ts";
+export { drawings, layersOf, transformed, bounds, markup, type Drawing } from "./drawing.ts";
 export { pass } from "./shading.ts";
 export { paint } from "./picture.ts";
 export { font } from "./font.ts";
 export { typeset } from "./typeset.ts";
-export { pieces, cut, assemble, silhouette, specimen } from "./pieces.ts";
+export { cut, assemble, silhouette, specimen } from "./pieces.ts";

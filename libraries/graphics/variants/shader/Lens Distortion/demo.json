@@ -4,7 +4,7 @@
     "lens-distortion": {
       "kind": "shader",
       "inputs": { "image": "checkerboard.image" },
-      "settings": {
+      "values": {
         "source": "name Lens Distortion;\ninput image: texture, \"The texture to bend.\";\ninput bend: f32 = 0.35, -1 to 1 %, \"How strongly it bends, from -1 for inward to 1 for outward.\";\ninput fringe: f32 = 0.3, 0 to 1 %, \"How far the colors come apart near the edge, from 0 to 1.\";\ninput zoom: f32 = 1, 0.2 to 4, \"How large the texture is, where 1 is unchanged.\";\n\nfn bent(p: vec2f, by: f32) -> vec2f {\n  let corner = 0.25 * dot(size, size);\n  let fit = 1 / (1 + max(by, 0));\n  return toPixel(p * fit * (1 + by * dot(p, p) / corner) / max(zoom, 0.01));\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at);\n  var sum = vec4f(0);\n  var weight = vec4f(0);\n  for (var i = 0; i < 12; i++) {\n    let t = (f32(i) + 0.5) / 6 - 1;\n    let part = vec4f(max(0, t), 1 - abs(t), max(0, -t), 1.0 / 6);\n    let place = bent(p * (1 + 0.04 * fringe * t * dot(p, p) / (0.25 * dot(size, size))), bend);\n    let inside = select(0.0, 1.0, all(place >= vec2f(0)) && all(place <= size));\n    sum += look(image, place) * part * inside;\n    weight += part;\n  }\n  return sum / weight;\n}",
         "bend": 0.9,
         "fringe": 1,
@@ -13,7 +13,7 @@
     },
     "checkerboard": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Checkerboard;\ninput firstColor: color = #ffffff, \"The color of the first squares.\";\ninput secondColor: color = #1d2228, \"The color of the squares in between.\";\ninput square: f32 = 120, 1 to 1000 px, \"How large each square is, in pixels.\";\ninput position: vec2f, \"How far the pattern is moved.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let width = max(square, 1);\n  let p = (fromMiddle(at) - position) / width;\n  let side = clamp((abs(fract(p / 2) - 0.5) - 0.25) * 4 * width, vec2f(-1), vec2f(1));\n  return mix(secondColor, firstColor, 0.5 + 0.5 * side.x * side.y);\n}",
         "firstColor": [0.067, 0.161, 0.282, 1],
         "secondColor": [1, 0.773, 0.18, 1],

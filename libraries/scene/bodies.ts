@@ -1,5 +1,5 @@
-import { color, number, optional, points, vector, type Fields, type Mesh, type Points, type ValueOf, type Vector3 } from "@gemma/core";
-import { atMost, memo, spaces } from "@gemma/core/internal.ts";
+import type { Fields, Mesh, Points, ValueOf, Vector3 } from "@gemma/core";
+import { atMost, color, memo, number, optional, points, spaces, vector } from "@gemma/core/internal.ts";
 import { about, fromRecord, isColumn } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { copiesAt, geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";

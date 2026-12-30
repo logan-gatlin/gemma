@@ -8,7 +8,7 @@ use crate::editor::{
     catalog::Kinds,
     compare::{
         Action as Back, Before, Change, Difference, Extras, Refresh, Restore, Review, compare,
-        value,
+        moved_setting, value,
     },
     hand::{Grasp, Side as Part, shown as label},
     motion::{MOVE, Slide},
@@ -44,7 +44,7 @@ struct Side {
     paths: HashMap<String, String>,
     bounds: HashMap<String, Bounds<Pixels>>,
     order: Vec<String>,
-    closed: Vec<Socket>,
+    plugs: Vec<Socket>,
     inputs: HashMap<Endpoint, (Endpoint, bool)>,
     slice: Option<Slice>,
 }
@@ -85,7 +85,7 @@ impl Side {
             .iter()
             .map(|w| (w.to.clone(), (w.from.clone(), w.late)))
             .collect();
-        let closed = workspace.layout.sockets();
+        let plugs = workspace.layout.plugs.clone();
         let mut faces = HashSet::new();
         if let Some(mut cards) = cards {
             faces.extend(cards.displays.keys().cloned());
@@ -107,7 +107,7 @@ impl Side {
             cast,
             paths,
             order,
-            closed,
+            plugs,
             inputs,
             slice: None,
             bounds: HashMap::new(),
@@ -422,7 +422,7 @@ impl Editor {
         }
         self.close_inspection();
         match action {
-            Back::Toggle(socket) => self.toggle_port(socket, cx),
+            Back::SetPlug(socket, closed) => self.set_port(socket, closed, cx),
             Back::Move(at) => {
                 self.record_step("restore position");
                 self.positions.insert(id, at);
@@ -536,12 +536,8 @@ impl Comparison {
                     ("Output", Part::Output)
                 };
                 let name = format!("{kind} {}", new.label(id, part, port));
-                let socket = Socket {
-                    endpoint: endpoint(port),
-                    input: *input,
-                };
                 let [left, right] = [&old, &new].map(|side| {
-                    if side.closed.contains(&socket) {
+                    if Socket::closed(&side.plugs, id, port, *input) {
                         "closed".into()
                     } else {
                         "open".into()
@@ -560,7 +556,7 @@ impl Comparison {
                     .push(key.clone());
                 let [left, right] = [&old, &new].map(|side| {
                     let snapshot = side.cast.snapshot();
-                    let saved = snapshot.node(id).and_then(|node| node.config.get(key));
+                    let saved = snapshot.node(id).and_then(|node| node.saved(key));
                     let control = snapshot
                         .interfaces
                         .get(id)
@@ -568,6 +564,12 @@ impl Comparison {
                     value(saved.or(control))
                 });
                 if left != right
+                    && !old
+                        .cast
+                        .snapshot()
+                        .node(id)
+                        .zip(new.cast.snapshot().node(id))
+                        .is_some_and(|(a, b)| moved_setting(key, a, b))
                     && !before.extras.ambiguous.contains(id)
                     && !before
                         .extras
@@ -1035,7 +1037,7 @@ impl Comparison {
                 };
                 Some((id, screen, opacity, unique && weight < 0.5))
             });
-            std::mem::swap(&mut editor.controls.closed, &mut side.closed);
+            std::mem::swap(&mut editor.controls.plugs, &mut side.plugs);
             editor.at_scale(scale, |editor| {
                 side.cast.play(editor, |editor| {
                     for (id, screen, opacity, faint) in visible {
@@ -1046,9 +1048,7 @@ impl Comparison {
                         };
                         let card = match editor.place_of(id).unwrap() {
                             Place::Node(node) if data.display.is_none() => {
-                                let name = node.name.as_deref().unwrap_or_else(|| {
-                                    editor.worker.title(&editor.worker.snapshot, node)
-                                });
+                                let name = editor.worker.title(node);
                                 let label = one_line(bold(name, 15. * scale)).text_color(rgb(INK));
                                 let card = editor
                                     .shell(data.layout, cx)
@@ -1076,7 +1076,7 @@ impl Comparison {
                     }
                 })
             });
-            std::mem::swap(&mut editor.controls.closed, &mut side.closed);
+            std::mem::swap(&mut editor.controls.plugs, &mut side.plugs);
         }
         let gestures = div()
             .absolute()

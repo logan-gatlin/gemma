@@ -1,9 +1,9 @@
-import { dense, all, gp, input, node, number, output, transform, vector, type Transform, type Vector2, type View, setting, typeOf } from "@gemma/core";
+import { all, dense, gp, type Transform, type Vector2, type View, type Unit, type Span, type Range } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
-import { vectors } from "@gemma/core/internal.ts";
-import { apart, fitBoard, outline, plot, squareSize, view } from "./board.ts";
+import { vectors, plugged } from "@gemma/core/internal.ts";
+import { apart, fitBoard, outline, plot, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
-import { path, type Path } from "./knots.ts";
+import { type Path } from "./knots.ts";
 import { measure } from "./measure.ts";
 import { carriage, inside, neat, practice, rider, stand, type Rail } from "./rail.ts";
 
@@ -63,41 +63,60 @@ function register(results: { readonly [K in Line]?: number | Vector2 | Transform
   return lines.reduce((part, output, i) => part.ports({ output, at: (i + 0.5) / lines.length }), panel);
 }
 
-export default node({
-  name: "Point on Path",
-  description: "Find a place on a path and which way it runs there",
-  tags: ["sample path", "curve", "along path", "motion", "position", "normal", "direction", "tangent", "distance", "follow", "length", "arrow", "measure"],
-  accent,
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>
-    <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
-  </svg>`,
-  settings: { square: setting(squareSize, null) },
-  inputs: {
-    path: input(path(), null, "The path to follow."),
-    progress: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far along the path to go, from 0 to 1."),
-  },
-  outputs: {
-    position: output(vector(2), "The place reached on the path."),
-    tangent: output(vector(2), "The direction the path runs there."),
-    normal: output(vector(2), "The direction straight away from the path there."),
-    transform: output(transform(2), "The place and direction together, to put something on the path."),
-    distance: output(number(), "How far that is from the start, along the path."),
-    length: output(number(), "How long the whole path is."),
-  },
-  execute({ path, progress }) {
-    if (path === null) return null;
-    const { place, length } = survey(dense(path), progress);
-    return {
-      position: place && place.position, tangent: place && place.tangent, normal: place && place.normal,
-      transform: place && frame(place), distance: place && place.distance, length,
-    };
-  },
-  display({ path: input, square, progress }, last) {
-    const path = typeOf("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), square), to = view(size);
-    const results = all()[1], others = Array.isArray(results.transform) ? results.transform.filter((t, i) => i !== results.item && t) : [];
-    const found = path && !last.error ? survey(path, progress) : null;
-    const face = plot({ ...size, lines(p) {
+type Row = {
+  /** The path to follow. */
+  path: Path | null;
+  /** How far along the path to go, from 0 to 1. */
+  progress: Unit<"%"> & Span<0, 1> | null;
+};
+
+type Result = {
+  /** The place reached on the path. */
+  position: Vector2 | null;
+  /** The direction the path runs there. */
+  tangent: Vector2 | null;
+  /** The direction straight away from the path there. */
+  normal: Vector2 | null;
+  /** The place and direction together, to put something on the path. */
+  transform: Transform<2> | null;
+  /** How far that is from the start, along the path. */
+  distance: number | null;
+  /** How long the whole path is. */
+  length: number | null;
+};
+
+export default class PointOnPath {
+  static meta = {
+    name: "Point on Path",
+    description: "Find a place on a path and which way it runs there",
+    tags: ["sample path", "curve", "along path", "motion", "position", "normal", "direction", "tangent", "distance", "follow", "length", "arrow", "measure"],
+    accent,
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>
+      <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
+    </svg>`,
+  };
+  progress: Unit<"%"> & Span<0, 1> = 0.5;
+  square: Range<0.000001> | null = null;
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ path, progress }) => {
+      if (path === null) return { position: null, tangent: null, normal: null, transform: null, distance: null, length: null };
+      const { place, length } = survey(dense(path), progress);
+      return {
+        position: place && place.position, tangent: place && place.tangent, normal: place && place.normal,
+        transform: place && frame(place), distance: place && place.distance, length,
+      };
+    });
+  }
+
+  display({ path: input, progress }: Row) {
+    const { outputs, index } = all<PointOnPath>(), result = outputs[index];
+    const path = plugged("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), this.square), to = view(size);
+    const others: Transform<2>[] = [];
+    outputs.forEach(({ transform }, i) => { if (i !== index && transform) others.push(transform); });
+    const found = path && (path === practice || result?.length != null) ? survey(path, progress) : null;
+    const face = plot({ ...size, zoomTo: value => { this.square = value; }, lines(p) {
       outline(p, path, to, sheet, accent, { trace: true });
       if (found?.place) outline(p, found.line.slice(0, found.place.distance), to, sheet, accent);
     } }, p => {
@@ -110,14 +129,14 @@ export default node({
       carriage(p, place, along, "progress");
       cross(p, place, along, 36);
       p.circle(...place, 3.4, "#0f1416");
-      p.circle(...place, 2.2, typeOf("progress") ? "cable" : "#fffef5");
+      p.circle(...place, 2.2, plugged("progress") ? "cable" : "#fffef5");
       const move = rider(line, progress, to.scale);
-      p.circle(...place, 13, { id: "carriage", cursor: "grab", onDrag: { progress: pull => {
-        if (!pull.dx && !pull.dy) return progress;
+      p.circle(...place, 13, { id: "carriage", cursor: "grab", onDrag: pull => {
+        if (!pull.dx && !pull.dy) return { progress };
         const at = move(pull);
-        return at < 0 || at > 1 ? neat(at - floor(at)) : at;
-      } } });
+        return { progress: at < 0 || at > 1 ? neat(at - floor(at)) : at };
+      } });
     });
-    return plate(face.ports({ input: "path" }), field("progress", { min: 0, max: 1 }), register(last));
-  },
-});
+    return plate(face.ports({ input: "path" }), field("progress", { min: 0, max: 1 }), register(result ?? {}));
+  }
+}

@@ -22,19 +22,19 @@
         "halves": {
           "kind": "@gemma/math#math",
           "at": [960, 0],
-          "settings": { "op": "Multiply", "b": 2 },
+          "values": { "op": "Multiply", "b": 2 },
           "inputs": { "a": "beat.selected" }
         },
         "notes": {
           "kind": "@gemma/basics#list",
           "at": [1440, 480],
-          "settings": { "kind": "Vector", "in0": 69, "in1": 72, "in2": 76, "in3": 74, "in4": 72, "in5": 69, "in6": 67, "in7": 64 },
+          "values": { "in0": 69, "in1": 72, "in2": 76, "in3": 74, "in4": 72, "in5": 69, "in6": 67, "in7": 64 },
           "inputs": { "in0": "in.1", "in1": "in.2", "in2": "in.3", "in3": "in.4", "in4": "in.5", "in5": "in.6", "in6": "in.7", "in7": "in.8" }
         },
         "turn": {
           "kind": "@gemma/math#math",
           "at": [1440, 0],
-          "settings": { "op": "Mod", "b": 8 },
+          "values": { "op": "Mod", "b": 8 },
           "inputs": { "a": "halves.result" }
         },
         "now": {
@@ -45,19 +45,19 @@
         "part": {
           "kind": "@gemma/math#math",
           "at": [2400, 0],
-          "settings": { "op": "Mod", "b": 1 },
+          "values": { "op": "Mod", "b": 1 },
           "inputs": { "a": "halves.result" }
         },
         "rest": {
           "kind": "@gemma/math#math",
           "at": [2400, 480],
-          "settings": { "op": "Min", "b": 0.75 },
+          "values": { "op": "Min", "b": 0.75 },
           "inputs": { "a": "now.item" }
         },
         "gate": {
           "kind": "@gemma/math#compare",
           "at": [2880, 0],
-          "settings": { "op": "<" },
+          "values": { "op": "<" },
           "inputs": { "a": "part.result", "b": "rest.result" }
         }
       }

@@ -1,4 +1,4 @@
-import { gp, node, number, output, type Vector2 } from "@gemma/core";
+import { gp, type Vector2, all } from "@gemma/core";
 import { clamp, frameRate } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 
@@ -8,17 +8,27 @@ const at = (rate: number, radius: number): Vector2 => [middle + radius * Math.si
 const ticks = Array.from({ length: 13 }, (_, i) => gp.trail([at(10 * i, reach - (i % 3 ? 5 : 10)), at(10 * i, reach)])).join("");
 const rim = (from: number, to: number) => `M${gp.point(at(from, reach))}A${reach} ${reach} 0 0 1 ${gp.point(at(to, reach))}`;
 
-export default node({
-  name: "Frame Rate", description: "Measure how many new pictures are shown each second",
-  tags: ["fps", "frames per second", "speed", "performance", "slow", "lag", "stutter", "quality", "phone", "web", "website", "measure", "input"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M3.2 14.2a7.2 7.2 0 1 1 11.6 0M9 10.4l3-3.8"/><circle cx="9" cy="10.4" r="1" fill="currentColor"/>
-  </svg>`,
-  accent: "#7bbcff",
-  outputs: { rate: output(number(), "How many new pictures are shown each second, or the frame rate of the film in a film.") },
-  execute: () => ({ rate: frameRate() || usual }),
-  display(_, outputs) {
-    const rate = outputs.rate ?? usual, needle = travel("needle", clamp(rate, 0, most));
+type Result = {
+  /** How many new pictures are shown each second, or the frame rate of the film in a film. */
+  rate: number | null;
+};
+
+export default class FrameRate {
+  static meta = {
+    name: "Frame Rate", description: "Measure how many new pictures are shown each second",
+    tags: ["fps", "frames per second", "speed", "performance", "slow", "lag", "stutter", "quality", "phone", "web", "website", "measure", "input"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.2 14.2a7.2 7.2 0 1 1 11.6 0M9 10.4l3-3.8"/><circle cx="9" cy="10.4" r="1" fill="currentColor"/>
+    </svg>`,
+    accent: "#7bbcff",
+  };
+
+  execute(): Result[] {
+    return [{ rate: frameRate() || usual }];
+  }
+
+  display() {
+    const rate = all<FrameRate>().outputs[0]?.rate ?? usual, needle = travel("needle", clamp(rate, 0, most));
     return plate(canvas(width, height, p => {
       p.rect(0, 0, width, height, "paper");
       p.path(rim(0, 24), { stroke: "fault", width: 4 });
@@ -28,5 +38,5 @@ export default node({
       p.circle(middle, pivot, 5.5, "screw");
       p.show(rate, 0, 98, width, 30, { size: 20, unit: "fps" });
     }).ports({ output: "rate" }));
-  },
-});
+  }
+}

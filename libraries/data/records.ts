@@ -1,24 +1,20 @@
-import { any, array, boolean, choice, color, number, string, type Color, type Kind, type Table } from "@gemma/core";
-import { plural, kindsOf, mediaIn, shades } from "@gemma/core/internal.ts";
+import type { Kind, Table, Range, Step } from "@gemma/core";
+import { array, isRecord, isShade, kindsOf, plural, shades } from "@gemma/core/internal.ts";
 import { words } from "@gemma/ui";
 
-const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
-export type Type = keyof typeof types;
-type Step = string | number | true;
-export type Path = readonly Step[];
+const types = ["number", "string", "boolean", "color", "any"] as const;
+export type Type = typeof types[number];
+export type Path = readonly (string | (Range<0> & Step<1>) | true)[];
 interface Sort { readonly type?: Type; readonly lists: number }
 interface Tint extends Sort { readonly type: "color" }
-export interface Picked { readonly port: string; readonly path: Path; readonly type: Type; readonly lists: number }
+export interface Picked { readonly port: string; readonly path: Path; readonly type: Type; readonly lists: Range<0, 15> & Step<1> }
 type Found = Omit<Picked, "port">;
 
 const labels: Table<string> = { number: "a number", string: "a text", boolean: "true or false", color: "a color", object: "a record" };
 const own = Object.hasOwn, known = (value: unknown) => value !== null && value !== undefined;
-export const isColor = (value: unknown): value is Color => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
 
-export const pickType = choice(...Object.keys(types) as Type[]);
-const isType = (name: unknown): name is Type => typeof name === "string" && own(types, name);
+const isType = (name: unknown): name is Type => typeof name === "string" && types.some(type => type === name);
 const isObject = (value: unknown): value is Record<string, unknown> => known(value) && typeof value === "object" && !Array.isArray(value);
-export const isRecord = (value: unknown): value is Record<string, unknown> => isObject(value) && !mediaIn(value, false) && !ArrayBuffer.isView(value);
 
 const counts = (name: string) => String(Number(name) >>> 0) === name && name !== "4294967295";
 
@@ -49,8 +45,6 @@ function take(value: unknown, path: Path, type: Type, lists: number, i = 0): unk
   for (let k = 0; k < taken.length; k++) taken[k] = take(items[k], path, type, lists, i + 1);
   return taken;
 }
-
-const depth = ({ path, lists }: Found) => path.filter(step => step === true).length + lists;
 
 export const pickFrom = (data: unknown, { path, type, lists }: Found) => take(data, path, type, lists);
 
@@ -97,7 +91,6 @@ function shapeAt(shape: Kind | undefined, path: Path): Kind | undefined {
 }
 
 const isTint = (kinds: readonly Kind[]) => kinds.every(({ name }) => name === "color");
-const isShade = (value: unknown) => isColor(value) && value.every(part => part >= 0 && part <= 1);
 
 export function tintAt(shape: Kind | undefined, path: Path, data: unknown): Tint | undefined {
   const at = shapeAt(shape, path);
@@ -119,14 +112,6 @@ export function given(shape: Kind | undefined, pick: Picked): Picked {
   if (pick.type === "color") return pick;
   const at = shapeAt(shape, pick.path);
   return at ? { ...pick, ...(tintOf(at, pick.path) ?? { type: "any", lists: 0 }) } : pick;
-}
-
-export function shapeOf(shape: Kind | undefined, pick: Picked) {
-  const known = pick.type === "color" ? undefined : shapeAt(shape, pick.path);
-  if (known) return known;
-  let out: Kind = types[pick.type];
-  for (let i = depth(pick); i > 0; i--) out = array(out);
-  return out;
 }
 
 function odd(value: unknown, type: Type, lists: number): string | null {

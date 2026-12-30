@@ -13,37 +13,37 @@
         "pitch": {
           "kind": "@gemma/math#math",
           "at": [0, 0],
-          "settings": { "op": "Hertz", "a": 33 },
+          "values": { "op": "Hertz", "a": 33 },
           "inputs": { "a": "in.Pitch" }
         },
         "tone": {
           "kind": "tone",
           "at": [480, 0],
-          "settings": { "wave": "Saw" },
+          "values": { "wave": "Saw" },
           "inputs": { "frequency": "pitch.result" }
         },
         "hold": {
           "kind": "@gemma/motion#envelope",
           "at": [0, 480],
-          "settings": { "attack": 0.005, "decay": 0.35, "sustain": 0.45, "release": 0.12 },
+          "values": { "attack": 0.005, "decay": 0.35, "sustain": 0.45, "release": 0.12 },
           "inputs": { "start": "in.Start" }
         },
         "open": {
           "kind": "@gemma/math#math",
           "at": [480, 480],
-          "settings": { "op": "Multiply", "b": 900 },
+          "values": { "op": "Multiply", "b": 900 },
           "inputs": { "a": "hold.value", "b": "in.Filter" }
         },
         "soft": {
           "kind": "sound-filter",
           "at": [960, 0],
-          "settings": { "pass": "Low", "resonance": 1.4 },
+          "values": { "pass": "Low", "resonance": 1.4 },
           "inputs": { "sound": "tone.sound", "frequency": "open.result" }
         },
         "note": {
           "kind": "@gemma/math#math",
           "at": [1440, 0],
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "soft.sound", "b": "hold.value" }
         },
         "voices": {

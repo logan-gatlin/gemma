@@ -58,7 +58,7 @@
             0,
             480
           ],
-          "settings": {
+          "values": {
             "shape": "Plane",
             "width": 1000,
             "height": 1000,
@@ -76,7 +76,7 @@
             "depthMap": "depth.depthMap",
             "height": "in.Height"
           },
-          "settings": {
+          "values": {
             "source": "name Relief;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput height: f32 = 500, 0 to 2000, \"How far the nearest part stands out.\";\n\nfn place(v: Vertex) -> vec3f {\n  let room = vec2f(textureDimensions(depthMap));\n  let far = clamp(look(depthMap, v.uv).r, 500, 5000);\n  let near = (1 / far - 1 / 5000.0) / (1 / 500.0 - 1 / 5000.0);\n  return vec3f(v.position.xy * room / max(room.x, room.y), height * near);\n}"
           }
         },
@@ -89,10 +89,7 @@
           "inputs": {
             "image": "cut.image"
           },
-          "settings": {
-            "roughness": 1,
-            "alpha": "Cutout"
-          }
+          "values": { "alpha": "Cutout", "roughness": 1 }
         },
         "object": {
           "kind": "object",
@@ -114,7 +111,7 @@
           "inputs": {
             "position": "in.Position"
           },
-          "settings": {
+          "values": {
             "position": [
               -450,
               250,
@@ -133,7 +130,7 @@
             1840,
             960
           ],
-          "settings": {
+          "values": {
             "intensity": 1
           }
         },
@@ -159,7 +156,7 @@
             "image": "depth.image",
             "depthMap": "depth.depthMap"
           },
-          "settings": {
+          "values": {
             "source": "name Cut Cliffs;\ninput image: texture;\ninput depthMap: map, \"The depth map from Find Depth.\";\ninput steep: f32 = 0.09, 0 to 1 %, \"How large a jump in depth is cut open.\";\n\nfn near(at: vec2f) -> f32 { return 500 / clamp(look(depthMap, at).r, 500, 5000); }\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = size / 256;\n  var low = 1.0;\n  var high = 0.0;\n  for (var y = -1; y < 2; y++) {\n    for (var x = -1; x < 2; x++) {\n      let one = near(clamp(at + vec2f(f32(x), f32(y)) * cell, vec2f(0.5), size - 0.5));\n      low = min(low, one);\n      high = max(high, one);\n    }\n  }\n  return look(image, at) * f32(high - low < steep);\n}"
           }
         }

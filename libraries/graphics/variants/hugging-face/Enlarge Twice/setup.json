@@ -8,7 +8,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "Xenova/swin2SR-classical-sr-x2-64",
         "revision": {
           "name": "Xenova/swin2SR-classical-sr-x2-64",

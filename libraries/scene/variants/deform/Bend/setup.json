@@ -5,12 +5,12 @@
   "nodes": {
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Box", "width": 58, "height": 480, "depth": 100, "divisions": 72 }
+      "values": { "shape": "Box", "width": 58, "height": 480, "depth": 100, "divisions": 72 }
     },
     "deform": {
       "kind": "deform",
       "inputs": { "mesh": "mesh.mesh" },
-      "settings": {
+      "values": {
         "source": "name Bend;\ninput angle: f32 = 180, -360 to 360 °, \"How far to bend, with negative angles turning the other way.\";\ninput axis: vec3f = 0, 1, 0, \"The direction along the mesh, with Y bending toward X by default.\";\ninput start: f32 = -240, -1000 to 1000, \"Where the bend starts along the axis.\";\ninput reach: f32 = 480, 1 to 2000, \"The length that bends before the mesh continues straight.\";\n\nfn place(v: Vertex) -> vec3f {\n  let p = v.position;\n  if (abs(angle) < 0.00001 || length(axis) == 0) { return p; }\n  let way = normalize(axis);\n  let along = dot(p, way) - start;\n  if (along <= 0) { return p; }\n  let up = select(vec3f(0, 0, 1), vec3f(0, 1, 0), abs(way.z) > 0.999);\n  let side = normalize(cross(way, up));\n  let arc = min(along, reach);\n  let tail = along - arc;\n  let degrees = angle * (arc / reach);\n  let a = radians(degrees - round(degrees / 360) * 360);\n  let radius = reach / radians(angle) - dot(p, side);\n  let halfSine = sin(a / 2);\n  let x = radius * sin(a) + tail * cos(a);\n  let y = radius * 2 * halfSine * halfSine + tail * sin(a);\n  return p + way * (x - along) + side * y;\n}"
       }
     }

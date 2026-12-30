@@ -62,6 +62,7 @@ fn halves(text: &str, width: impl Fn(&str) -> Pixels) -> Option<[&str; 2]> {
 pub(super) fn legends(
     spec: &gemma::Interface,
     spare: Option<Spare<'_>>,
+    mut labels: HashMap<(bool, usize), String>,
     width: &dyn Fn(&str, Type) -> Pixels,
 ) -> Vec<Legend> {
     let width = |text: &str| width(text, Type::Port);
@@ -82,6 +83,9 @@ pub(super) fn legends(
             .chain(more)
             .chain(spare.map(|spare| spare.caption.to_owned()));
         let legend = |(index, text): (usize, String)| {
+            let text = labels
+                .remove(&(input, index))
+                .map_or(text, |s| single_line(&s).trim().to_owned());
             let parts = match halves(&text, width) {
                 Some(pair) if width(&text) > room => pair.to_vec(),
                 _ => vec![text.as_str()],

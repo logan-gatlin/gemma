@@ -1,11 +1,11 @@
-import type { Picture, Vector2, Vector4 } from "@gemma/core";
+import type { Picture, Vector2, Vector4, Range } from "@gemma/core";
 import { clamp, memo, patiently } from "@gemma/core/internal.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 interface Sample { readonly shift: Vector2; readonly weak: boolean }
 export interface Spot {
-  readonly path: readonly Vector2[];
-  readonly radius: number;
+  readonly path: readonly (readonly [Range<0, 1>, Range<0, 1>])[];
+  readonly radius: Range<0.00001, 0.2>;
   readonly clone: boolean;
   readonly source: Vector2;
   readonly sample?: Sample;

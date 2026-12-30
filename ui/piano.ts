@@ -1,7 +1,7 @@
 function pianoKeys(width: number, held: Iterable<number>, color?: string) {
   const { keys, least, most, rim, high, short, half, keyWidth } = current().keyboard, lit = new Set(held), key = keyWidth(width);
   const face = instruments.face(width, high, p => {
-    const { draw } = p, free = (sets?: Sets) => sets && Object.keys(sets).some(name => !currentCard().wired(name));
+    const { draw } = p, free = (sets?: Sets) => sets && (typeof sets === "function" || Object.keys(sets).some(name => !currentCard().wired(name)));
     const play = face.data.drag || free(face.hands?.drag);
     const ink = color ?? (play || free(face.hands?.press) ? instruments.amber : instruments.mint);
     draw.rect(0, 0, width, high, { radius: 4, fill: "#14191b" });

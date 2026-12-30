@@ -11,12 +11,12 @@
     "mesh": {
       "kind": "mesh",
       "at": [-528, -330],
-      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "transform": {
       "kind": "transform-3d",
       "at": [-616, 264],
-      "settings": { "position": [0, -200, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, -200, 0], "rotation": [-90, 0, 0] }
     }
   }
 }

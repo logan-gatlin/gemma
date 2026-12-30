@@ -10,7 +10,7 @@ mkdir -p "$projects" "$place/new"; mkdir -m 700 "$run"
 fail() { echo "The installed Gemma fails: $*" >&2; [ -z "${DISPLAY-}" ] || import -window root "$out/failed.png"; tail -n 20 "$out"/*.log >&2; exit 1; }
 soon() { local end=$((SECONDS + $1)); shift; until "$@" > /dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.2; done; }
 try() { local name=$1; shift; "${clean[@]}" timeout 1800 "$@" > "$out/$name.log" 2>&1 || fail "$name"; }
-starts() { grep -c "/Projects/.*\.beat$" "$place/starts"; }
+starts() { grep -c "/bun\.js .*\.beat$" "$place/starts"; }
 cards() { local name=$1; shift; bun release/cards.js "$place/heard" "$projects/$name" "$@" > "$out/cards.log" || fail "in $name: $(paste -sd ' ' "$out/cards.log")"; }
 edit() {
   rm -rf "$place/heard"; mkdir "$place/heard"
@@ -64,6 +64,10 @@ edit "$own"
 cards Own 180
 soon 180 test -s "$own/proof.txt" || { cards Own 0; fail "an own node gets no value"; }
 cards Own 30
+printf 'export const byte = (_part: number) => 871254;\n' > "$own/byte.ts"
+soon 60 grep -qx 871254 "$own/proof.txt" || fail "the editor did not reload an imported file"
+sed -i 's/String(byte(total))/String(byte(total) + 1)/' "$own/nodes/proof.ts"
+soon 60 grep -qx 871255 "$own/proof.txt" || fail "the editor did not recheck an own node"
 import -window root "$out/own.png"
 soon 20 test -s "$own/tsconfig.json" || fail "an own node brings no tsconfig.json"
 bun node_modules/typescript/bin/tsc -p "$own" > "$out/types.log" || fail "a code editor does not know the types of an own node: $(head -n 1 "$out/types.log")"
@@ -74,10 +78,11 @@ try picture "$gemma" export "$shipped" render image "$out/picture.png" --size 40
 try film "$gemma" export "$shipped" blur image "$out/film.mp4" --frames 10
 try square "$gemma" export "$own" square image "$out/square.png"
 try page "$gemma" page "$shipped#render.image" "$out/page"
+rm "$own/proof.txt"
 try pack "$gemma" pack "$own" "$place/Own"
 rm -r "$home"; mkdir "$home"
 "${clean[@]}" "$place/Own" > "$out/alone.log" 2>&1 &
-written() { find "$place" -name proof.txt | grep .; }
+written() { find "$place" -name proof.txt -type f -size +0c | grep .; }
 soon 180 written || fail "an exported program gets no value"
 echo "$hash" > "$out/passed"
 echo "$(basename "$archive") works when it is installed"

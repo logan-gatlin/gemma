@@ -68,18 +68,14 @@ impl Document {
         let spec = self.live.preview_node(node, Default::default());
         let spec = spec.map_err(|error| self.failure(error))?;
         for (prefix, group) in &spec.groups {
-            if !group.stays {
-                continue;
-            }
             let ends = wires.iter().filter(|wire| wire.to.node == id);
-            let more = ends.map(|wire| wire.to.port.clone()).filter(|port| {
+            let mut more = ends.map(|wire| &wire.to.port).filter(|port| {
                 let number = port.strip_prefix(prefix.as_str());
                 let row = number.is_some_and(|number| number.parse::<u32>().is_ok());
                 row && !group.members.contains(port)
             });
-            let more: Vec<_> = more.collect();
-            if !more.is_empty() {
-                node.open.extend(group.members.iter().cloned().chain(more));
+            if more.next().is_some() {
+                super::keep_rows(node, id, group.members.iter().cloned(), wires);
             }
         }
         Ok(())
@@ -283,6 +279,7 @@ fn drop_unused(graph: &mut Graph, specs: &Interfaces, seat: Option<&str>, mut un
 mod tests {
     use super::*;
     use crate::editor::document::excerpt;
+    use crate::fixture::Fixture;
     use gemma::{Endpoint, Values};
     use serde_json::{Value, json};
 
@@ -508,11 +505,14 @@ mod tests {
     #[tokio::test]
     async fn a_companion_stays_while_someone_listens_to_it() {
         let (mut doc, red, _) = mixes().await;
-        for (kind, save) in [("sender", true), ("listener", false)] {
+        for (kind, mode) in [("sender", "save"), ("listener", "address")] {
             let node = format!(
-                "export default {{ settings: {{ on: setting(address('channel:', {{save: {save}}}), 'channel:Beat') }} }}"
+                "export default class {{
+                    static test = 'args on:{mode}(channel:)';
+                    constructor(on = 'channel:Beat') {{ this.on = on; }}
+                }}"
             );
-            doc.live.register(kind, &node).await.unwrap();
+            doc.live.fixture(kind, &node).unwrap();
         }
         let mut clip = cut(&doc, &["mix-3"]);
         clip.nodes.push(Node::new("sender-1", "sender"));

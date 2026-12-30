@@ -19,7 +19,11 @@ function arranged(box: Element, build: (child: Element, i: number) => Data): Dat
     data.style = addStyle({ ...!across && size?.width?.endsWith("px") && { align_self: "Center" }, ...gap && { margin: across ? { left: length(gap) } : { top: length(gap) } } }, data.style ?? {});
     made.push(data);
   };
-  box.items.forEach(put);
+  for (const child of box.items) {
+    const key = child.brings?.input;
+    if (key && currentCard().hidden[0].get(key) === false && currentCard().groups.includes(key)) continue;
+    put(child, made.length);
+  }
   if (holds === "face") {
     const { stray, shown } = currentCard();
     for (const name of unseen()) put(parts.field(name), made.length);
@@ -32,8 +36,8 @@ function arranged(box: Element, build: (child: Element, i: number) => Data): Dat
   return made;
 }
 function unseen() {
-  const { inputs, groups, vacant, stray, group, shown } = currentCard();
-  const open = (name: string) => !shown.has(name) && !vacant.includes(name) && !stray.includes(name) && !onlyNamed(name);
+  const { inputs, groups, vacant, stray, group, shown, hidden } = currentCard();
+  const open = (name: string) => !shown.has(name) && !hidden[0].has(name) && !vacant.includes(name) && !stray.includes(name) && !onlyNamed(name);
   if (!groups.length) return Object.keys(inputs).filter(open);
   const lists = groups.map(name => [name, group(name).members] as const), grown = new Set(lists.flatMap(([, members]) => members));
   return [...Object.keys(inputs).filter(name => !grown.has(name) && open(name)),
@@ -132,15 +136,18 @@ const { kit, whole, standard } = (() => {
       children?.forEach(find);
     };
     children.forEach(find);
-    const sides = [[...Object.keys(inputs), ...groups], [...outputs, ...gone]].map((names, side) => names.filter(name => !own[side].has(name) && (side || !vacant.includes(name) || ends.has("input:" + name))));
-    const key = JSON.stringify([sides[0].map(name => [name, inputs[name]]), sides[1]]), shell = shells.get(key) ?? cased(sides);
+    for (const { output } of card.data.anchors ?? []) if (output !== undefined) ends.set("output:" + output, null);
+    currentCard().sizeOutputs?.();
+    const { hidden } = currentCard();
+    const sides = [[...Object.keys(inputs), ...groups], [...outputs, ...gone]].map((names, side) => names.filter(name => !own[side].has(name) && hidden[side].get(name) !== false && (side || !vacant.includes(name) || ends.has("input:" + name))));
+    const key = JSON.stringify([sides[0].map(name => [name, inputs[name]]), sides[1], ...hidden.map(side => [...side.keys()])]), shell = shells.get(key) ?? cased(sides);
     card.data.style = card.data.style ? addStyle({ ...shell.look }, card.data.style) : shell.look;
     shells.set(key, card.shell = shell);
     body.built = { ...shell.body, children };
     card.items = [...shell.before, body, ...shell.after, ...card.items];
   }
 
-  const standard = () => plate(...[...currentCard().settings, ...unseen()].map(name => parts.field(name)), ...currentCard().outputs.filter(name => !currentCard().known(name)).map(name => parts.field(">" + name)));
+  const standard = () => plate(...[...currentCard().args, ...unseen()].map(name => parts.field(name)), ...currentCard().outputs.filter(name => !Object.hasOwn(currentCard().inputs, name)).map(name => parts.field(">" + name)));
 
   function refresh(data: Data): Card["refresh"] {
     const gauge = seats.get(data)?.gauge;
@@ -176,7 +183,10 @@ const { kit, whole, standard } = (() => {
       if (h !== undefined && size?.height === "100%") face.height(h);
     }
     const root = standing({}, () => face.build()), { children = [] } = root, at = children.findIndex(child => child.holds === "face"), body = children[at], { shell } = face;
-    if (!shell || !body) return { root };
+    if (!shell || !body) {
+      currentCard().sizeOutputs?.();
+      return { root };
+    }
     const untouched = root.style === shell.look && Object.keys(root).length === 2 && children.length === shell.before.length + 1 + shell.after.length;
     if (untouched && current().motion && !current().motion?.moving) currentCard().refresh = refresh(body);
     const cut = (): Data => ({ ...root, children: children.with(at, shell.body) });
@@ -223,30 +233,30 @@ function onPaper(part: Data): Data {
 const indexed = new WeakMap<Data, ReturnType<typeof controlsIn>>();
 function controlsIn(face: Data) {
   const { hands } = currentCard(), keys = new Map<string, Button>(), controls: { data: Data; key?: string }[] = [];
-  function visit(data: Data): { alone: boolean; input?: string; setting?: string } {
+  function visit(data: Data): { alone: boolean; input?: string; binding?: string } {
     const { id, port, anchors, style, children = [] } = data, button = buttons.get(data), seat = seats.get(data);
     if (button && !keys.has(button.port)) keys.set(button.port, button);
     const at = controls.length, alone = id !== undefined || !!seat;
     let input = anchors?.find(a => a.input !== undefined)?.input ?? (port?.input ? port.name : undefined);
-    let nested = false, active = false, setting: string | undefined;
+    let nested = false, active = false, binding: string | undefined;
     for (const act of [data.press, data.rightPress, data.drag, data.edit, data.words] as (Partial<Act> | undefined)[]) if (act) {
       active = true;
       const set = act.binding ?? (act.data as Partial<Act> | undefined)?.binding, sets = hands.get(act.action ?? set ?? act.name ?? "");
-      setting ??= sets ? Object.keys(sets)[0] : set;
+      binding ??= sets ? Object.keys(sets)[0] : set;
     }
     for (const child of children) {
       const found = visit(child);
       nested ||= found.alone;
       input ??= found.input;
-      setting ??= found.setting;
+      binding ??= found.binding;
     }
     const boxed = !nested && !data.holds && style && ["bg", "box_shadow", "border_widths"].some(look => look in style);
     if (port || data.shows) controls.length = at;
     else if (alone || data.text !== undefined || data.canvas || data.image || active || boxed) {
       controls.length = at;
-      controls.push({ data, key: id ?? seat?.part ?? input ?? setting });
+      controls.push({ data, key: id ?? seat?.part ?? input ?? binding });
     }
-    return { alone: alone || nested, input, setting };
+    return { alone: alone || nested, input, binding };
   }
   visit(face);
   const found = new Map<string, Data>();

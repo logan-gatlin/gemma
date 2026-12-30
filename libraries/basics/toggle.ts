@@ -1,4 +1,4 @@
-import { boolean, gp, node, output, setting } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { canvas, plate, travel, type Tint } from "@gemma/ui";
 
 const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
@@ -46,23 +46,34 @@ function lever(on: boolean) {
   });
 }
 
-export default node({
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M6 3 2 7v6l4 4h6l4-4V7l-4-4"/>
-    <path d="M6 8a3.6 3.6 0 1 0 6 0"/>
-    <path d="M9 2v8" stroke-width="3"/>
-  </svg>`,
-  accent: "#82bfff",
-  name: "Toggle",
-  settings: { on: setting(boolean(), false) },
-  outputs: { on: output(boolean(), "Whether the switch is on.") },
-  execute: ({ on }) => ({ on }),
-  display({ on }) {
+type Result = {
+  /** Whether the switch is on. */
+  on: boolean | null;
+};
+
+export default class Toggle {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3 2 7v6l4 4h6l4-4V7l-4-4"/>
+      <path d="M6 8a3.6 3.6 0 1 0 6 0"/>
+      <path d="M9 2v8" stroke-width="3"/>
+    </svg>`,
+    accent: "#82bfff",
+    name: "Toggle",
+    description: "Switch between true and false", tags: ["logic", "toggle", "switch", "on off", "flip", "checkbox", "flip-flop"],
+  };
+  on = false;
+
+  execute(): Result[] {
+    return [{ on: this.on }];
+  }
+
+  display() {
+    const { on } = this;
     let latched: boolean | undefined;
-    return plate(lever(on).onDrag({ on: ({ dy, held }) => {
+    return plate(lever(on).onDrag(({ dy, held }) => {
       if (Math.abs(dy) >= 12) latched = dy < 0;
-      return latched ?? (held ? undefined : !on);
-    } }).cursor("ns-resize").ports({ output: "on" }));
-  },
-  description: "Switch between true and false", tags: ["logic", "toggle", "switch", "on off", "flip", "checkbox", "flip-flop"],
-});
+      if (latched !== undefined || !held) return { on: latched ?? !on };
+    }).cursor("ns-resize").ports({ output: "on" }));
+  }
+}

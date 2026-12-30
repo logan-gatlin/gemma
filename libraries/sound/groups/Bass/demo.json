@@ -5,7 +5,10 @@
     "picture": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "level": "loud.level", "since": "since.result", "note": "note.item" },
-      "settings": { "source": "name Bass;\ninput level: f32;\ninput since: f32;\ninput note: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  c = over(c, coral, box(p, vec2f(-40, 90), vec2f(1060, 590), 0));\n  for (var i = 0; i < 5; i++) { c = over(c, cream, box(p, vec2f(150 + 210 * f32(i), 90), vec2f(158 + 210 * f32(i), 590), 0)); }\n  for (var i = 0; i < 4; i++) { if (i != 1) { c = over(c, yellow, ball(p, vec2f(259 + 210 * f32(i), 340), 24)); } }\n  let low = note < 33;\n  let fret = select(select(0.0, 3.0, note > 35), 3.0, note > 30 && low);\n  let here = select(2, 3, low);\n  let stop = select(-60.0, 154 + 210 * (fret - 1), fret > 0);\n  for (var i = 0; i < 4; i++) {\n    let y = 153 + 125 * f32(i);\n    let thick = 5 + 2.5 * f32(i);\n    var far = abs(p.y - y) - thick;\n    if (i == here) {\n      let x = saturate((p.x - stop) / (1180 - stop));\n      let swing = min(75 * level, 46) * sin(3.14159 * x);\n      let whip = y + swing * cos(since * 150);\n      c = mix(c, cream, 0.35 * edge(abs(p.y - y) - thick - swing));\n      far = abs(p.y - whip) - thick;\n    }\n    c = over(c, navy, abs(p.y - y - 14) - thick * 0.6 + 1e3 * f32(i == here));\n    c = over(c, white, far);\n    if (i == here && fret > 0) { c = over(c, navy, ball(p, vec2f(stop - 50, y), 34)); }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n", "size": [1020, 680], "resize": true }
+      "values": {
+        "source": "name Bass;\ninput level: f32;\ninput since: f32;\ninput note: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  c = over(c, coral, box(p, vec2f(-40, 90), vec2f(1060, 590), 0));\n  for (var i = 0; i < 5; i++) { c = over(c, cream, box(p, vec2f(150 + 210 * f32(i), 90), vec2f(158 + 210 * f32(i), 590), 0)); }\n  for (var i = 0; i < 4; i++) { if (i != 1) { c = over(c, yellow, ball(p, vec2f(259 + 210 * f32(i), 340), 24)); } }\n  let low = note < 33;\n  let fret = select(select(0.0, 3.0, note > 35), 3.0, note > 30 && low);\n  let here = select(2, 3, low);\n  let stop = select(-60.0, 154 + 210 * (fret - 1), fret > 0);\n  for (var i = 0; i < 4; i++) {\n    let y = 153 + 125 * f32(i);\n    let thick = 5 + 2.5 * f32(i);\n    var far = abs(p.y - y) - thick;\n    if (i == here) {\n      let x = saturate((p.x - stop) / (1180 - stop));\n      let swing = min(75 * level, 46) * sin(3.14159 * x);\n      let whip = y + swing * cos(since * 150);\n      c = mix(c, cream, 0.35 * edge(abs(p.y - y) - thick - swing));\n      far = abs(p.y - whip) - thick;\n    }\n    c = over(c, navy, abs(p.y - y - 14) - thick * 0.6 + 1e3 * f32(i == here));\n    c = over(c, white, far);\n    if (i == here && fret > 0) { c = over(c, navy, ball(p, vec2f(stop - 50, y), 34)); }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680]
+      }
     },
     "bass": {
       "name": "Bass",
@@ -14,32 +17,32 @@
       "nodes": {
         "bass-pitch": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Hertz", "a": 33 },
+          "values": { "op": "Hertz", "a": 33 },
           "inputs": { "a": "in.Pitch" }
         },
         "bass-tone": {
           "kind": "tone",
-          "settings": { "wave": "Saw" },
+          "values": { "wave": "Saw" },
           "inputs": { "frequency": "bass-pitch.result" }
         },
         "bass-hold": {
           "kind": "@gemma/motion#envelope",
-          "settings": { "attack": 0.005, "decay": 0.35, "sustain": 0.45, "release": 0.12 },
+          "values": { "attack": 0.005, "decay": 0.35, "sustain": 0.45, "release": 0.12 },
           "inputs": { "start": "in.Start" }
         },
         "bass-open": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply", "b": 900 },
+          "values": { "op": "Multiply", "b": 900 },
           "inputs": { "a": "bass-hold.value", "b": "in.Filter" }
         },
         "bass-soft": {
           "kind": "sound-filter",
-          "settings": { "pass": "Low", "resonance": 1.4 },
+          "values": { "pass": "Low", "resonance": 1.4 },
           "inputs": { "sound": "bass-tone.sound", "frequency": "bass-open.result" }
         },
         "bass-note": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply" },
+          "values": { "op": "Multiply" },
           "inputs": { "a": "bass-soft.sound", "b": "bass-hold.value" }
         },
         "bass-voices": {
@@ -58,31 +61,31 @@
     "since": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Mod", "b": 0.5 }
+      "values": { "op": "Mod", "b": 0.5 }
     },
     "on": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "since.result" },
-      "settings": { "op": "<", "b": 0.36 }
+      "values": { "op": "<", "b": 0.36 }
     },
     "whole": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed" },
-      "settings": { "op": "Divide", "b": 0.5 }
+      "values": { "op": "Divide", "b": 0.5 }
     },
     "index": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "turn.result" },
-      "settings": { "op": "Mod", "b": 4 }
+      "values": { "op": "Mod", "b": 4 }
     },
     "turn": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "whole.result" },
-      "settings": { "op": "Floor" }
+      "values": { "op": "Floor" }
     },
     "notes": {
       "kind": "@gemma/basics#list",
-      "settings": { "in0": 33, "in1": 36, "in2": 28, "in3": 31 }
+      "values": { "in0": 33, "in1": 36, "in2": 28, "in3": 31 }
     },
     "note": {
       "kind": "@gemma/basics#item",

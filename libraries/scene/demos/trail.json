@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.94736842105263,
         "saturation": 0.7755102040816326,
         "brightness": 0.49
@@ -40,11 +39,11 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+      "values": { "position": [0, 0, 1000], "target": [0, 0, 0] }
     },
     "lens": {
       "kind": "lens",
-      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+      "values": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
     },
     "list": {
       "kind": "@gemma/basics#list",
@@ -64,63 +63,62 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "list-2.value" },
-      "settings": { "life": 1.1, "thickness": 34 }
+      "values": { "life": 1.1, "thickness": 34 }
     },
     "list-2": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-3.value" } },
     "list-3": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math.result", "in1": "math-4.result", "in2": "number.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math.result", "in1": "math-4.result", "in2": "number.value" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig.result", "b": "b-3.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-2.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-2.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math-3": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 400 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 400 } },
     "math-4": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-2.result", "b": "b-6.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-2": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-5.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-5": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-6.result", "b": "b-5.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math-6": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b-4.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
-    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
-    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 0.0 } },
-    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
-    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "b-4": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
+    "b-5": { "kind": "@gemma/basics#number", "values": { "value": 0.0 } },
+    "b-6": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
+    "number": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "material": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -131,16 +129,15 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 78, "height": 78, "depth": 78, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 78, "height": 78, "depth": 78, "divisions": 48 }
     },
     "transform-3d": { "kind": "transform-3d", "inputs": { "position": "list-4.value" } },
     "list-4": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math.result", "in1": "math-4.result", "in2": "number-2.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math.result", "in1": "math-4.result", "in2": "number-2.value" }
     },
-    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95, 1] } },
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 40 } },
+    "material-2": { "kind": "material", "values": { "tint": [1, 0.98, 0.95, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": { "geometry": "trail-2.lines", "material": "material-3.material" }
@@ -148,50 +145,49 @@
     "trail-2": {
       "kind": "trail",
       "inputs": { "points": "list-5.value" },
-      "settings": { "life": 1.1, "thickness": 34 }
+      "values": { "life": 1.1, "thickness": 34 }
     },
     "list-5": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-6.value" } },
     "list-6": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math-7.result", "in1": "math-9.result", "in2": "number-3.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math-7.result", "in1": "math-9.result", "in2": "number-3.value" }
     },
     "math-7": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-3.result", "b": "b-8.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-3": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-8.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-8": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-6.result", "b": "b-7.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
-    "b-7": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
-    "b-8": { "kind": "@gemma/basics#number", "settings": { "value": 360 } },
+    "b-7": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
+    "b-8": { "kind": "@gemma/basics#number", "values": { "value": 360 } },
     "math-9": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-4.result", "b": "b-10.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-4": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-10.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-10": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-9.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
-    "b-9": { "kind": "@gemma/basics#number", "settings": { "value": 204.0 } },
-    "b-10": { "kind": "@gemma/basics#number", "settings": { "value": 230 } },
-    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "b-9": { "kind": "@gemma/basics#number", "values": { "value": 204.0 } },
+    "b-10": { "kind": "@gemma/basics#number", "values": { "value": 230 } },
+    "number-3": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "material-3": { "kind": "material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -202,11 +198,10 @@
     },
     "transform-3d-2": { "kind": "transform-3d", "inputs": { "position": "list-7.value" } },
     "list-7": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math-7.result", "in1": "math-9.result", "in2": "number-4.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math-7.result", "in1": "math-9.result", "in2": "number-4.value" }
     },
-    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
+    "number-4": { "kind": "@gemma/basics#number", "values": { "value": 40 } },
     "object-5": {
       "kind": "object",
       "inputs": { "geometry": "trail-3.lines", "material": "material-4.material" }
@@ -214,50 +209,49 @@
     "trail-3": {
       "kind": "trail",
       "inputs": { "points": "list-8.value" },
-      "settings": { "life": 1.1, "thickness": 34 }
+      "values": { "life": 1.1, "thickness": 34 }
     },
     "list-8": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-9.value" } },
     "list-9": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math-11.result", "in1": "math-13.result", "in2": "number-5.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math-11.result", "in1": "math-13.result", "in2": "number-5.value" }
     },
     "math-11": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-5.result", "b": "b-12.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-5": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-12.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-12": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-11.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
-    "b-11": { "kind": "@gemma/basics#number", "settings": { "value": 250 } },
-    "b-12": { "kind": "@gemma/basics#number", "settings": { "value": 280 } },
+    "b-11": { "kind": "@gemma/basics#number", "values": { "value": 250 } },
+    "b-12": { "kind": "@gemma/basics#number", "values": { "value": 280 } },
     "math-13": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig-6.result", "b": "b-14.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-6": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-14.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-14": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-13.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
-    "b-13": { "kind": "@gemma/basics#number", "settings": { "value": 425.0 } },
-    "b-14": { "kind": "@gemma/basics#number", "settings": { "value": 250 } },
-    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-    "material-4": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878, 1] } },
+    "b-13": { "kind": "@gemma/basics#number", "values": { "value": 425.0 } },
+    "b-14": { "kind": "@gemma/basics#number", "values": { "value": 250 } },
+    "number-5": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+    "material-4": { "kind": "material", "values": { "tint": [0.565, 0.718, 0.878, 1] } },
     "object-6": {
       "kind": "object",
       "inputs": {
@@ -268,18 +262,17 @@
     },
     "transform-3d-3": { "kind": "transform-3d", "inputs": { "position": "list-10.value" } },
     "list-10": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math-11.result", "in1": "math-13.result", "in2": "number-6.value" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math-11.result", "in1": "math-13.result", "in2": "number-6.value" }
     },
-    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
+    "number-6": { "kind": "@gemma/basics#number", "values": { "value": 40 } },
     "list-11": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -289,13 +282,11 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "surface-shader": {
       "kind": "surface-shader",
-      "settings": {
-        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
-      }
+      "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
     }
   }
 }

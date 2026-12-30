@@ -5,14 +5,14 @@
     "wheel": {
       "kind": "shader",
       "inputs": { "image": "paper.image", "time": "clock.elapsed" },
-      "settings": {
+      "values": {
         "source": "name Pinwheel;\ninput image: texture;\ninput time: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at - 0.5 * size;\n  let a = time * 3.14159265 / 9;\n  let q = vec2f(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));\n  let c = look(image, q + 0.5 * size);\n  return c + (1 - c.a) * toLight(vec4f(0.067, 0.161, 0.282, 1));\n}\n",
         "size": [1020, 680],
         "resize": true
       }
     },
-    "paper": { "kind": "cel", "inputs": { "drawing0": "file.drawing" }, "settings": { "size": [1020, 680] } },
-    "file": { "kind": "vector-file", "settings": { "file": "libraries/graphics/demos/pinwheel.svg" } },
+    "paper": { "kind": "cel", "inputs": { "drawing0": "file.drawing" }, "values": { "size": [1020, 680] } },
+    "file": { "kind": "vector-file", "values": { "file": "libraries/graphics/demos/pinwheel.svg" } },
     "clock": { "kind": "@gemma/motion#clock" }
   }
 }

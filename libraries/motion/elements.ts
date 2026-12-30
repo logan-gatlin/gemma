@@ -1,5 +1,8 @@
-import { struct, union, vector, type Numbers, type Vector3 } from "@gemma/core";
-import { rangeOf } from "@gemma/core/internal.ts";
+import type { Numbers, Vector2, Vector3 } from "@gemma/core";
+import { rangeOf, struct, union, vector } from "@gemma/core/internal.ts";
+
+export type Place = { position: Vector2 | Vector3 };
+export type Location = Vector2 | Vector3 | Place;
 
 const spot = union(vector(2), vector(3));
 export const place = union(spot, struct({ position: spot }, "place"));
@@ -10,16 +13,6 @@ export function positionOf(element: unknown): Vector3 | null {
   if (!Array.isArray(at) || at.length > 3) return null;
   const { 0: x, 1: y = 0, 2: z = 0 }: Numbers = at;
   return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
-}
-
-export function positionsOf(elements: Iterable<unknown>): Vector3[] | null {
-  const places = [];
-  for (const element of elements) {
-    const at = positionOf(element);
-    if (!at) return null;
-    places.push(at);
-  }
-  return places;
 }
 
 export const boundsOf = (places: readonly Numbers[]) => [0, 1, 2].map(axis => places.length ? rangeOf(places.map(at => at[axis])) : [0, 0]);

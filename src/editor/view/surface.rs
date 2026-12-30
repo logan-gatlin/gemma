@@ -318,11 +318,16 @@ impl<'a> Tree<'a> {
             if let Some(top) = top {
                 el = el.top(px(top * scale));
             }
-            if let Some(shut) = &part.shut
-                && let Some(port) = &part.port
-                && editor.closed(self.node, card.spec, &port.name, port.input)
-            {
-                gpui::Refineable::refine(el.style(), &shut.project(scale));
+            if let Some(port) = &part.port {
+                let side = usize::from(!port.input);
+                if let Some(dim) = card.layout.ports.dimmed[side].get(&port.name) {
+                    el = el.opacity(Look::opacity(*dim));
+                }
+                if let Some(shut) = &part.shut
+                    && editor.closed(self.node, card.spec, &port.name, port.input)
+                {
+                    gpui::Refineable::refine(el.style(), &shut.project(scale));
+                }
             }
         }
         if root && self.own() {

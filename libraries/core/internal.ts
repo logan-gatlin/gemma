@@ -1,8 +1,18 @@
 export { measure, readings, type Pass } from "./r128.ts";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Box, Press, Pull, Sets, Shade } from "./face.ts";
-import type { Answer, Arriving, Color, Definition, Filled, Inputs, Kind, Literal, Mesh, Monitor, Numbers, Outputs, Picture, Placed, Points, Remembered, Same, Settings, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { all } from "./index.ts";
+import type { Box, Handler, Press, Pull, Sets, Shade } from "./face.ts";
+import type { Color, Fields, Filled, Glance, Kind, Literal, Mesh, Monitor, Numbers, Picture, Placed, Points, Same, Shape, Size, Sound, Table, Transform, Transforms, ValueOf, Vector, Vector2, Vector3, Writing } from "./types.ts";
+
+export type Planar = { readonly x: Vector2; readonly y: Vector2; readonly origin: Vector2; readonly z?: undefined };
+export type Spatial = { readonly x: Vector3; readonly y: Vector3; readonly z: Vector3; readonly origin: Vector3 };
+
+export function sentence(name: string): string {
+  const words = (name === "in" ? "input" : name === "out" ? "output" : null) ??
+    name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\s-]+/g, " ").trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -98,7 +108,6 @@ export function traced(input?: unknown, output?: unknown, rate?: number) {
   while (first + 1 < points.length && points[first + 1][0] <= at - traceSpan) first++;
   curve.points = [...points.slice(first), [at, input, output]];
 }
-export const traceOf = ({ curve }: Remembered): Required<Curve> & { readonly span: number } => ({ points: curve?.points ?? [], now: curve?.now ?? 0, span: traceSpan });
 
 export const clamp = (n: number, low = 0, high = 1) => Math.max(low, Math.min(high, n));
 export function toward(from: number, to: number, share: number) {
@@ -149,7 +158,7 @@ export interface Saver {
   readonly name: string | null;
   readonly saved: string | null;
   trigger(pressed: boolean, input: boolean | null | undefined, file: string, check: () => string | null): "start" | "stop" | null;
-  start(path: string, setting?: string, audio?: boolean): void;
+  start(path: string, argument?: string, audio?: boolean): void;
   picture(picture: Picture | null, paper?: Paper): void;
   sound(sound: Sound | null): void;
   text(words: string, end?: string, seal?: (seconds: number) => string): void;
@@ -176,11 +185,17 @@ export interface MidiClock {
 export type RecordFields = readonly (readonly [name: string, width: number])[];
 export interface RecordSample { readonly start: number; readonly fields: RecordFields; readonly rows: readonly unknown[] }
 
+type InputRow<N> = ReturnType<typeof all<N>>["inputs"] extends readonly (infer Row)[] ? Row : never;
+type OutputRow<N> = ReturnType<typeof all<N>>["outputs"] extends readonly (infer Row)[] ? Row : never;
+
 interface Tools {
   patiently<T>(work: () => T): T;
   reconnected(name: string): boolean;
-  request(address: string, prepare?: () => ServiceCall): ServiceReply;
+  request(address: string, prepare?: () => ServiceCall, index?: number): ServiceReply;
   pixelsAs(image: Picture, format: "rgba8"): Uint8Array;
+  glanceAmong(image: Picture, count: number): Glance | null;
+  previewAmong(image: Picture, count: number): Picture;
+
   mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
   plot(): Curve | undefined;
   forward<T = unknown>(input: string): T;
@@ -190,6 +205,7 @@ interface Tools {
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
   raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
+  mapColumn<N>(given: readonly InputRow<N>[], inputs: keyof InputRow<N> | readonly (keyof InputRow<N>)[], map: (shared: InputRow<N>) => { [K in keyof OutputRow<N>]: { readonly length: number } } | null): readonly OutputRow<N>[] | undefined;
   sendClock(device: string, schedule: { zero: number; duration: number; bar: number; phase: string } | null): void;
   midiClock(device: string): MidiClock | null;
   series(input: string): Float64Array | number | undefined;
@@ -206,16 +222,18 @@ interface Tools {
   diagram(value: object): void;
   diagram<T extends object>(): T | undefined;
   networks(port: number): readonly { readonly name: string; readonly address: string; readonly shut: boolean }[] | null;
+  sendLights(index: number, messages: readonly Uint8Array[] | null): void;
   lightLevels(protocol: string, universe: number): { readonly levels: readonly number[]; readonly live: boolean; readonly error: string | null } | null;
   nodeId(): string;
   cabled(output: string): boolean;
   plugged(input: string): boolean;
+  typeOf<T = Kind | Table<Kind | undefined> & { readonly type?: never }>(input: string): T | undefined;
   sourceTitle(input: string): string | undefined;
-  speaker(device: string, block: Sound): void;
+  speaker(device: string, block: Sound, index: number): void;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean; last?: boolean };
-  soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
-  openFilm(path: string): Film | null;
+  soundFile(path: string, probe?: boolean, index?: number): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
+  openFilm(path: string, index?: number): Film | null;
   vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
   connection(address: string): number;
   elapsed(): number;
@@ -230,7 +248,7 @@ interface Tools {
   exporting(): boolean;
   ticking(): boolean;
   soon(): void;
-  saver(): Saver;
+  saver(index?: number): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
   again(): boolean;
@@ -241,6 +259,8 @@ interface Tools {
   response(every?: number): { readonly issue?: string; readonly charset?: string };
   warn(words: string): void;
   report(values: Table<unknown>): void;
+  reported(): Table<unknown>;
+  nodeError(): string | null;
   watchFile(path: string): readonly [file: string, stamp: string];
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
@@ -249,11 +269,14 @@ export const patiently = tool("patiently");
 const reconnected = tool("reconnected");
 export const request = tool("request");
 export const pixelsAs = tool("pixelsAs");
+export const glanceAmong = tool("glanceAmong");
+export const previewAmong = tool("previewAmong");
 const plot = tool("plot");
 export const forward = tool("forward");
 export const received = tool("received");
 export const column = tool("column");
 export const raw = tool("raw");
+export const mapColumn = tool("mapColumn");
 export const sendClock = tool("sendClock");
 export const midiClock = tool("midiClock");
 export const series = tool("series");
@@ -263,10 +286,13 @@ export const indices = tool("indices");
 export const mask = tool("mask");
 export const diagram = tool("diagram");
 export const networks = tool("networks");
+export const sendLights = tool("sendLights");
 export const lightLevels = tool("lightLevels");
 export const nodeId = tool("nodeId");
 export const cabled = tool("cabled");
 export const plugged = tool("plugged");
+export const typeOf = tool("typeOf");
+export const rowKeys = (group: string) => Object.keys(typeOf(group) ?? {});
 export const sourceTitle = tool("sourceTitle");
 export const speaker = tool("speaker");
 export const soundKey = tool("soundKey");
@@ -297,12 +323,14 @@ export const kindOf = tool("kindOf");
 export const take = tool("take");
 export const playPress = (value: number | ((pull: Pull) => number | undefined)) => ({ [Symbol.for("gemma.play")]: value });
 
-export function scrollPicture(box: Box, sets: Sets) {
+export function scrollPicture(box: Box, sets: Handler | Sets) {
   Reflect.get(box, Symbol.for("gemma.scroll")).call(box, sets);
 }
 export const response = tool("response");
 export const warn = tool("warn");
 export const report = tool("report");
+export const reported = tool("reported");
+export const nodeError = tool("nodeError");
 export const stampOf = (about: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null | undefined) => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 export const watched = tool("watchFile");
 export const watchFile = (path: string) => watched(path)[0];
@@ -310,6 +338,59 @@ export const watchFile = (path: string) => watched(path)[0];
 type Items<T> = T extends readonly (infer I)[] ? I : T extends Points<infer I> ? I : unknown;
 export const kindsOf = (type?: Kind): readonly Kind[] => !type || type.literal === null ? [] : type.union?.flatMap(kindsOf) ?? [type];
 export const oneOf = <T>(kinds: readonly Kind<T>[]) => kinds.length > 1 ? { type: "union", union: kinds } as unknown as Kind<T> : kinds[0];
+const typed = <T>(shape: Shape) => shape as Kind<T>;
+
+export function any() {
+  return typed<unknown>({ type: "any" });
+}
+export function number(options: Pick<Shape, "min" | "max" | "unit" | "step" | "span"> = {}) {
+  return typed<number>({ type: "number", ...options });
+}
+export function boolean(options: Pick<Shape, "names"> = {}) {
+  return typed<boolean>({ type: "boolean", ...options });
+}
+export function string(options: Writing = {}) {
+  return typed<string>({ type: "string", ...options });
+}
+export function texture() {
+  return typed<Picture>({ type: "texture" });
+}
+export function sound() {
+  return typed<Sound>({ type: "sound" });
+}
+export function mesh<C extends Table<Kind<number | readonly [number, ...number[]], false>>>(columns: C) {
+  return meshOf(columns);
+}
+export function array<T>(items: Kind<T, false>, length?: number) {
+  return typed<readonly T[]>({ type: "array", items, ...length !== undefined && { length } });
+}
+export function vector<N extends number>(length: N, options: Pick<Shape, "min" | "max" | "unit" | "step" | "names"> = {}) {
+  return typed<Vector<N>>({ type: "vector", items: number(), length, ...options });
+}
+export function color() {
+  return typed<Color>({ ...vector(4, { min: 0, max: 1 }), type: "color", name: "color" });
+}
+export function struct<F extends Table<Kind>>(fields: F, name?: string) {
+  return typed<Fields<F>>({ type: "struct", fields, ...name !== undefined && { name } });
+}
+export function points<F extends Table<Kind>>(columns: F, name?: string, length?: number) {
+  return typed<Points<Fields<F>>>({ ...array(struct(columns, name), length), type: "points" });
+}
+export function transform<N extends 2 | 3>(dimensions: N) {
+  if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
+  const names = ["x", "y", "z"].slice(0, dimensions);
+  return typed<Transform<N>>({ ...struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"), type: "transform" });
+}
+export function optional<T>(type: Kind<T, false>): Kind<T | undefined, true> {
+  return { ...typed<T | undefined>({ type: "optional" }), optional: type as Kind<Exclude<T, undefined>> };
+}
+export function union<K extends readonly Kind<unknown, false>[]>(...types: K) {
+  return typed<ValueOf<K[number]>>({ type: "union", union: types });
+}
+export function choice<const T extends Literal>(...values: T[]) {
+  return typed<T>({ type: "choice", union: values.map(value => literal(value)) });
+}
+
 export function meshOf<C extends Table<Kind>>(columns: C) {
   return { type: "mesh", mesh: columns } as unknown as Kind<Mesh<C>>;
 }
@@ -538,21 +619,7 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
   return Reflect.get(pull, Symbol.for("gemma.cell"));
 }
 
-interface Inner<Given, Out> {
-  compileWGSL?(text: string): "pending" | null | { readonly message: string; readonly place?: Vector2 };
-  readonly plays?: boolean | readonly string[];
-  readonly saves?: boolean;
-  readonly ahead?: string;
-  readonly instead?: Table<readonly string[]>;
-  readonly starts?: string;
-  downloads?(): readonly { readonly file: string; readonly size: number }[];
-  readonly whole?: "each" | ((given: Given, preview: (others: number) => void, ports: readonly string[]) => { readonly [K in keyof Out]: object | null } | "each" | null);
-}
-export function node<
-  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->(definition: Definition<S, I, O, R> & Inner<Arriving<S, I>, O>): object {
-  return Object.defineProperty(definition, Symbol.for("gemma.inner"), { value: definition, enumerable: true });
-}
+export const internal = Symbol.for("gemma.inner");
 
 export function literal<const T extends Literal>(value: T) {
   return { type: "literal", literal: value } as unknown as Kind<T>;
@@ -563,6 +630,14 @@ export function equalValues(a: unknown, b: unknown): boolean {
 }
 
 const toolkit = () => Reflect.get(globalThis, Symbol.for("gemma.ui"));
+
+export function withoutChoice(value: Literal): Writing {
+  return { [Symbol.for("gemma.omit")]: value };
+}
+
+export function withFallback<T extends object>(value: Literal, options: T): T {
+  return { ...options, [Symbol.for("gemma.fallback")]: value };
+}
 
 export function filePicker({ endings, refresh, ...options }: Writing & { readonly endings?: readonly string[]; readonly refresh?: boolean }) {
   return { ...options, [Symbol.for("gemma.picker")]: { endings, refresh } };
@@ -584,20 +659,24 @@ export function grid(p: object, left: number, top: number, right: number, bottom
   toolkit().grid(p, left, top, right, bottom, columns, rows);
 }
 
+export function controlDrag(names: string | readonly string[], drag: Handler): Handler {
+  return Object.assign((event: Pull) => drag(event), { [Symbol.for("gemma.controls")]: typeof names === "string" ? [names] : names });
+}
+
 export function loose(...names: readonly string[]): number {
   return toolkit().loose(names);
 }
 
-export function recordKey(port: string, x: number, y: number, on: boolean, down: boolean): Box {
-  return toolkit().recordKey(port, x, y, on, down);
+export function recordKey(port: string, x: number, y: number, on: boolean, down: boolean, press?: (held: boolean) => void): Box {
+  return toolkit().recordKey(port, x, y, on, down, press);
 }
 
-export function runKey(port: "start" | "reset", down: boolean, width: number): Box {
-  return toolkit().runKey(port, down, width);
+export function runKey(port: "start" | "reset", down: boolean, width: number, press?: (held: boolean) => void): Box {
+  return toolkit().runKey(port, down, width, press);
 }
 
 export const resetKey = (down?: boolean | null) => ({
-  size: 23, cursor: "pointer", fill: down ? "down" : "key", onDrag: { reset: ({ held }: Pull) => held },
+  size: 23, cursor: "pointer", fill: down ? "down" : "key", onDrag: ({ held }: Pull) => ({ reset: held }),
 } as const);
 
 export function windows(): { readonly monitors: readonly Monitor[]; readonly open: string | null } {
@@ -627,6 +706,10 @@ export function palette(name: string, color: Color | null, binding: string, chan
 export function readHex(text: string): Color {
   return toolkit().readHex(text);
 }
+
+export const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value) && !mediaIn(value, false) && !ArrayBuffer.isView(value);
+export const isColor = (value: unknown): value is Color => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
+export const isShade = (value: unknown) => isColor(value) && value.every(part => part >= 0 && part <= 1);
 
 export const shades = (() => {
   function from(value: unknown): Color | null {

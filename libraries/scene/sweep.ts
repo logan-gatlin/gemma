@@ -1,10 +1,9 @@
-import { dense, choice, input, node, number, output, setting, typeOf, type Pull, type Sets, type Vector2 } from "@gemma/core";
-import { clamp, filled, memo, vectors } from "@gemma/core/internal.ts";
+import { all, dense, type Pull, type Handler, type Vector2, type Range, type Span, type Step, type Mesh, type Kind, type Vector3, type Degrees, type Percent } from "@gemma/core";
+import { clamp, filled, nodeError, vectors, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate, row } from "@gemma/ui";
-import { stepsOf, Surface } from "./surface.ts";
-import { viewSetting } from "./orbit.ts";
-import { knot, path, rectangle } from "@gemma/graphics";
-import { joins } from "@gemma/graphics/drawing.ts";
+import { stepsOf } from "./surface.ts";
+import { home } from "./orbit.ts";
+import { knot, rectangle } from "@gemma/graphics";
 import { solidGlass, type Handle } from "./solid-view.ts";
 import { kept, rails, sections, sweep } from "./solids.ts";
 import { dieFace, guides, lookAt, paintSweep } from "./sweep-view.ts";
@@ -49,53 +48,78 @@ function handles(way: NonNullable<ReturnType<typeof guides>>, { at, right, up }:
     };
   };
   const start = pull("start"), end = pull("end");
-  if (hypot(...vectors.minus(spots.start, spots.end)) >= 16)
-    return [{ at: spots.start, onDrag: { start } }, { at: spots.end, way: arrow, onDrag: { end } }];
-  if (typeOf("end")) return [{ at: spots.start, onDrag: { start } }];
-  if (typeOf("start")) return [{ at: spots.end, way: arrow, onDrag: { end } }];
-  const choose = memo((p: Pull) => {
+  const first: Handle = { at: spots.start, onDrag: plugged("start") ? { start: ends.start } : p => ({ start: start(p) }) };
+  const last: Handle = { at: spots.end, way: arrow, onDrag: plugged("end") ? { end: ends.end } : p => ({ end: end(p) }) };
+  if (hypot(...vectors.minus(spots.start, spots.end)) >= 16) return [first, last];
+  if (plugged("end")) return [first];
+  if (plugged("start")) return [last];
+  const onDrag: Handler = p => {
     if (!p.dx && !p.dy) return ends;
     return vectors.dot([p.dx, p.dy], tangent) > 0 === ends.end - ends.start > 0.5 ? { start: start(p) } : { end: end(p) };
-  });
-  const onDrag: Sets = { start: p => choose(p).start, end: p => choose(p).end };
+  };
   return [{ at: spots.end, onDrag }];
 }
 
-export default node({
-  name: "Sweep",
-  description: "Carry a profile along a path",
-  tags: ["3d", "geometry", "solid", "tube", "pipe", "ribbon", "wire", "cable", "loft", "path", "profile", "curve", "surface", "mesh", "face", "torus", "donut", "bowl", "vase", "lathe", "revolve"],
-  accent: "#8fd0ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M1.8 15.8C1.8 6.4 5 2.6 12.6 2.6M7.4 15.8C7.4 11 8.8 8.6 12.6 8.6M1.8 15.8H7.4"/>
-    <ellipse cx="13" cy="5.6" rx="2.4" ry="3"/>
-  </svg>`,
-  settings: { join: setting(choice(...joins), "Sharp"), view: viewSetting },
-  inputs: {
-    path: input(path(), null, "The way to go along."),
-    profile: input(path(), null, "The outline that is carried along."),
-    rotation: input(number({ unit: "°" }), 0, "How far the outline is turned, in degrees."),
-    start: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 0, "Where on the path the mesh begins, from 0 to 1."),
-    end: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "Where on the path the mesh ends, from 0 to 1."),
-    curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
-  },
-  outputs: { mesh: output(Surface, "The finished mesh.") },
-  execute({ path, profile, rotation, start, end, curveSteps, join }) {
-    if (!path || !profile || rotation === null || start === null || end === null || curveSteps === null) return null;
-    return { mesh: solids(dense(profile), dense(path), stepsOf(curveSteps), join, start, end, rotation) };
-  },
-  display(config, { mesh, error }) {
-    const preview = !typeOf("path") && !typeOf("profile");
-    const able = (path: Path | null) => path && fits(path) ? path : null, path = preview ? bend : error ? null : able(dense(config.path)), profile = preview ? dieShape : error ? null : able(dense(config.profile));
-    const { rotation, start, end, view } = config, values = { path, profile, rotation, start, end };
+type Row = {
+  /** The way to go along. */
+  path: Path | null;
+  /** The outline that is carried along. */
+  profile: Path | null;
+  /** How far the outline is turned, in degrees. */
+  rotation: Degrees | null;
+  /** Where on the path the mesh begins, from 0 to 1. */
+  start: Percent & Span<0, 1> | null;
+  /** Where on the path the mesh ends, from 0 to 1. */
+  end: Percent & Span<0, 1> | null;
+  /** How many pieces each curve is cut into; more look smoother. */
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> | null;
+};
+
+type Result = {
+  /** The finished mesh. */
+  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }> | null;
+};
+
+export default class Sweep {
+  static meta = {
+    name: "Sweep",
+    description: "Carry a profile along a path",
+    tags: ["3d", "geometry", "solid", "tube", "pipe", "ribbon", "wire", "cable", "loft", "path", "profile", "curve", "surface", "mesh", "face", "torus", "donut", "bowl", "vase", "lathe", "revolve"],
+    accent: "#8fd0ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M1.8 15.8C1.8 6.4 5 2.6 12.6 2.6M7.4 15.8C7.4 11 8.8 8.6 12.6 8.6M1.8 15.8H7.4"/>
+      <ellipse cx="13" cy="5.6" rx="2.4" ry="3"/>
+    </svg>`,
+  };
+  view = home;
+  join: "Sharp" | "Round" | "Cut" = "Sharp";
+  rotation: Degrees = 0;
+  start: Percent & Span<0, 1> = 0;
+  end: Percent & Span<0, 1> = 1;
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> = 16;
+
+  execute(given: readonly Row[]): Result[] {
+    const { join } = this;
+    return given.map(({ path, profile, rotation, start, end, curveSteps }) => {
+      if (!path || !profile || rotation === null || start === null || end === null || curveSteps === null) return { mesh: null };
+      return { mesh: solids(dense(profile), dense(path), stepsOf(curveSteps), join, start, end, rotation) };
+    });
+  }
+
+  display(given: Row) {
+    const { outputs, index } = all<Sweep>(), mesh = outputs[index]?.mesh;
+    const config = { view: this.view, join: this.join, curveSteps: given.curveSteps };
+    const preview = !plugged("path") && !plugged("profile"), error = nodeError();
+    const able = (path: Path | null) => path && fits(path) ? path : null, path = preview ? bend : error ? null : able(dense(given.path)), profile = preview ? dieShape : error ? null : able(dense(given.profile));
+    const { rotation, start, end } = given, values = { path, profile, rotation, start, end };
     const guide = path && guides(path), note = !path ? "—" : !guide ? "The path has no length" : profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
     const look = note || !path ? null : lookAt(config, path, profile);
     return plate(
-      solidGlass({ view, preview, mesh, scale: look?.scale, error, note },
+      solidGlass(this, { preview, mesh, scale: look?.scale, note },
         draw => { if (look && path) paintSweep(draw, look, config, { ...values, path }); },
         look && guide && filled(values) ? handles(guide, look, values) : []).ports({ input: "profile", at: 0.73 }),
       row(field("rotation", { step: 1 }).width(238).height(50).fontSize(20), dieFace(config, profile, rotation)),
       field("start"), field("end"), field("curveSteps"), field("join", { label: "Corners" }),
     );
-  },
-});
+  }
+}

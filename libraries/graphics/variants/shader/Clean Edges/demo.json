@@ -3,8 +3,8 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "over-2.image", "before": "over.image" },
-      "settings": {
+      "inputs": { "after": "over-2.image", "image": "over.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -13,7 +13,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "fringed.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -22,15 +22,14 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 213.7674418604651,
         "saturation": 0.7624113475177304,
         "brightness": 0.282
@@ -38,16 +37,15 @@
     },
     "fringed": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Fringed;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 350);\n  let slice = 6.2831853 / 5;\n  let turned = atan2(q.x, -q.y);\n  let a = abs(turned - slice * round(turned / slice));\n  let s = length(q) * vec2f(sin(a), cos(a));\n  let far = wedge(s, vec2f(0, 330), vec2f(100, 138), vec2f(-100, 138)) ;\n  let star = min(far, max(length(q) - 172, -1e3)) - 26;\n  let cover = saturate(0.5 - star / 30);\n  let c = mix(vec3f(0.35, 0.9, 0.3), coral, smoothstep(2, -26, star));\n  return toLight(vec4f(c, 1)) * cover;\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nvar<private> soft: f32;\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "over-2": {
       "kind": "shader",
       "inputs": { "image": "clean-edges.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -56,7 +54,7 @@
     "clean-edges": {
       "kind": "shader",
       "inputs": { "image": "fringed.image" },
-      "settings": {
+      "values": {
         "source": "name Clean Edges;\ninput image: texture, \"The cut-out texture whose edges to clean.\";\ninput width: f32 = 6, 1 to 30 px, \"How far in from the edge the colors are replaced, in pixels.\";\ninput tighten: f32 = 0.35, 0 to 0.9 %, \"How much of the soft edge is cut away, from 0 to 1.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let cover = smoothstep(tighten, 1, c.a);\n  if (cover <= 0) { return vec4f(0); }\n  var inside = vec4f(0);\n  for (var i = 0; i < 48; i++) {\n    let k = f32(i) + 0.5;\n    let way = width * sqrt(k / 48) * vec2f(cos(2.3999632 * k), sin(2.3999632 * k));\n    let near = look(image, at + way);\n    inside += near * smoothstep(0.97, 1, near.a) * exp(-2 * k / 48);\n  }\n  let own = c.rgb / max(c.a, 1e-5);\n  let clean = select(own, inside.rgb / max(inside.a, 1e-5), inside.a > 0.01);\n  var rim = 0.0;\n  for (var i = 0; i < 12; i++) {\n    let turn = 6.2831853 * f32(i) / 12;\n    rim = max(rim, 1 - look(image, at + 0.6 * width * vec2f(cos(turn), sin(turn))).a);\n  }\n  return vec4f(mix(own, clean, smoothstep(0.02, 0.5, rim)), 1) * cover;\n}",
         "width": 26,
         "tighten": 0.5

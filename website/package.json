@@ -1,0 +1,8 @@
+{
+  "name": "gemma-website",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "typescript6": "npm:typescript@6.0.3"
+  }
+}

@@ -4,7 +4,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "transform-image.image", "under": "checks.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -12,10 +12,9 @@
     },
     "checks": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Checks;\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = floor(settle(at) / 56.67);\n  return toLight(vec4f(mix(white, vec3f(0.86, 0.84, 0.81), abs(cell.x + cell.y) % 2), 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nvar<private> soft: f32;\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "transform-image": {
@@ -25,15 +24,14 @@
     "flowers": {
       "kind": "shader",
       "inputs": { "back": "back.color" },
-      "settings": {
+      "values": {
         "source": "name Flowers;\ninput back: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = back;\n  let spots = array<vec4f, 4>(vec4f(300, 380, 215, 0), vec4f(720, 230, 175, 1), vec4f(800, 580, 150, 2), vec4f(60, 60, 120, 1));\n  for (var i = 0; i < 4; i++) {\n    let q = p - spots[i].xy;\n    let r = spots[i].z;\n    let tones = array<vec3f, 3>(coral, cream, pale);\n    let hearts = array<vec3f, 3>(yellow, coral, white);\n    let kind = i32(spots[i].w);\n    let slice = 6.2831853 / 8;\n    let turned = atan2(q.y, q.x) + 0.3 * f32(i);\n    let a = turned - slice * round(turned / slice);\n    let s = length(q) * vec2f(cos(a), sin(a));\n    let leaf = length((s - vec2f(0.62 * r, 0)) / vec2f(2, 1)) - 0.19 * r;\n    c = mix(c, toLight(vec4f(tones[kind], 1)), edge(leaf));\n    c = mix(c, toLight(vec4f(mix(tones[kind], navy, 0.35), 1)), edge(pill(s, vec2f(0.3 * r, 0), vec2f(0.72 * r, 0), 0.022 * r)));\n    c = mix(c, toLight(vec4f(hearts[kind], 1)), edge(length(q) - 0.29 * r));\n    c = mix(c, toLight(vec4f(navy, 1)), edge(length(q) - 0.11 * r));\n  }\n  return c;\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "back": {
       "kind": "color",
-      "settings": {
+      "values": {
         "hue": 213.8562091503268,
         "saturation": 0.6501416430594901,
         "brightness": 0.706
@@ -41,7 +39,7 @@
     },
     "transform": {
       "kind": "@gemma/scene#transform",
-      "settings": { "position": [40, 10], "rotation": 18, "scale": [0.62, 0.62] }
+      "values": { "position": [40, 10], "rotation": 18, "scale": [0.62, 0.62] }
     }
   }
 }

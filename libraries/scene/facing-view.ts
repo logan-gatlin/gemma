@@ -1,12 +1,12 @@
-import { choice, gp, typeOf, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, loose, rangeOf, vectors } from "@gemma/core/internal.ts";
+import { gp, type Handler, type Vector2, type Vector3 } from "@gemma/core";
+import { choice, clamp, loose, rangeOf, typeOf, vectors } from "@gemma/core/internal.ts";
 import { handle } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { canvas, moved, roundUp, steady, travel, type Pen } from "@gemma/ui";
 import { faced, isThere, nearest, type Shares, type Stand } from "./facing.ts";
-import { axisGlow, front, orbit, shade, spin } from "./orbit.ts";
+import { axisGlow, front, orbit, shade, spin, type Orbit } from "./orbit.ts";
 
-interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly strength: Shares; readonly each: boolean; readonly sides?: Float64Array | null; readonly view: Vector2; readonly target: Vector2 | Vector3 | null }
+interface Scene { readonly stand: Stand; readonly targets: Float64Array; readonly deep: boolean; readonly strength: Shares; readonly each: boolean; readonly sides?: Float64Array | null; readonly target: Vector2 | Vector3 | null }
 interface Dart { readonly at: Vector3; readonly ahead: Vector3; readonly up: Vector3; readonly share: number; readonly goal: Vector3 | null }
 export const width = 300;
 const height = 232, middle: Vector2 = [width / 2, height / 2], pitch = 20, rim = 26, most = 200, modes = choice("Flat", "Space");
@@ -59,12 +59,12 @@ function ring(p: Pen, [x, y]: Vector2, wired: boolean, small: boolean) {
   if (wired) p.circle(x, y, small ? 2 : 3.5, stroke);
 }
 
-export function scene(given: Scene | null) {
+export function scene(node: Orbit, given: Scene | null) {
   if (!given) return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     p.show(null, 8, 8, width - 16, height - 16);
   });
-  const { targets, deep, each, view, target } = given, wired = !!typeOf("target"), eye = deep ? orbit(view) : front, darts = dartsOf(given);
+  const { targets, deep, each, target } = given, wired = !!typeOf("target"), eye = deep ? orbit(node.view) : front, darts = dartsOf(given);
   const goals = each ? darts.flatMap(({ goal }) => goal ? [goal] : []) : Array.from({ length: targets.length / 3 }, (_, i) => goalAt(targets, i, deep));
   const box = three(k => darts.length ? rangeOf(darts.map(({ at }) => at[k])) : [0, 0] as const), low = box[1][0], high = box[1][1];
   const base = three(k => (box[k][0] + box[k][1]) / 2), level = max(low, min(high, 0)), needs = (points: readonly Vector3[], round = 0) => points.reduce((n, at) => {
@@ -85,7 +85,7 @@ export function scene(given: Scene | null) {
     p.rect(0, 0, width, height, "glass", () => {
       if (deep) {
         p.path(floorAt(hub, level, square, place), { stroke: "#2c4746", width: 0.8, opacity: min(1, 0.25 + 2 * abs(eye.toward[1])) });
-        p.rect(0, 0, width, height, { cursor: "grab", onDrag: spin(view) });
+        p.rect(0, 0, width, height, { cursor: "grab", onDrag: spin(node) });
       } else {
         const [x, y] = place([0, 0, 0]);
         let grid = "";
@@ -111,18 +111,18 @@ export function scene(given: Scene | null) {
     });
     if (!loose("target") || wired || !target || !goals.length) return;
     const [goal] = goals, spot = seen(place(goal));
-    if (!deep) return handle(p, spot, { dot: "hand", hitRadius: 14, onDrag: { target: ({ dx, dy }) => dx || dy ? [moved(target[0], dx, step), moved(target[1], -dy, step)] : target } });
+    if (!deep) return handle(p, spot, { dot: "hand", hitRadius: 14, onDrag: ({ dx, dy }) => ({ target: dx || dy ? [moved(target[0], dx, step), moved(target[1], -dy, step)] : target }) });
     const slope = hypot(eye.up[0], eye.up[2]), over = (x: number, z: number) => [x, z].map((n, k) => moved(goal[2 * k], n, step));
-    const glide: Sets = { target: ({ dx, dy }) => {
-      if (!dx && !dy) return target;
+    const glide: Handler = ({ dx, dy }) => {
+      if (!dx && !dy) return { target };
       const back = -dy / slope / slope, [x, z] = over(dx * eye.right[0] + back * eye.up[0], dx * eye.right[2] + back * eye.up[2]);
-      return [x, goal[1], z];
-    } };
-    const raise: Sets = { target: ({ dx, dy }) => {
-      if (!dx && !dy) return target;
+      return { target: [x, goal[1], z] };
+    };
+    const raise: Handler = ({ dx, dy }) => {
+      if (!dx && !dy) return { target };
       const [x, z] = over(dx * eye.right[0], dx * eye.right[2]);
-      return [x, moved(goal[1], -dy / eye.up[1], step), z];
-    } };
+      return { target: [x, moved(goal[1], -dy / eye.up[1], step), z] };
+    };
     const foot = place([goal[0], level, goal[2]]), steep = eye.up[1] < 0.35;
     if (slope > 0.2 && hypot(...minus(foot, spot)) > 17) handle(p, seen(foot), { r: 5, dot: "hand", onDrag: glide });
     handle(p, spot, { dot: "hand", hitRadius: 14, onDrag: steep ? glide : raise });
@@ -130,7 +130,7 @@ export function scene(given: Scene | null) {
 }
 
 export function modeKeys(target: Vector2 | Vector3) {
-  return canvas(width, 34, p => p.show(target.length === 3 ? "Space" : "Flat", 0, 0, width, 34, { type: modes, id: "mode", onPress: {
-    target: ({ value }) => value === "Flat" ? target.slice(0, 2) : target.length === 3 ? target : [...target, 0],
-  } }));
+  return canvas(width, 34, p => p.show(target.length === 3 ? "Space" : "Flat", 0, 0, width, 34, { type: modes, id: "mode", onPress: ({ value }) => ({
+    target: value === "Flat" ? target.slice(0, 2) : target.length === 3 ? target : [...target, 0],
+  }) }));
 }

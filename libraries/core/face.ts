@@ -28,6 +28,7 @@ export interface Pull {
   readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly from: { readonly x: number; readonly y: number };
   readonly held: boolean; readonly shift: boolean; readonly value: ReturnType<JSON["parse"]>;
 }
+export type Handler = (event: Pull) => Table<unknown> | void;
 export type Sets = { readonly [name: string]: ((pull: Pull) => unknown) | string | number | boolean | null | undefined | object };
 export type Look = (look: Box) => Box;
 export interface Limits { readonly format?: "default" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
@@ -40,11 +41,12 @@ export interface Box {
   child(child: Box | string | number): this;
   children(children: Iterable<Box | string | number>): this;
   ports(ends: Ends): this;
+  hide(name: string): this;
   port(name: string, toward?: Toward): this;
   locked(): this;
-  onPress(press: Press | Sets | false, options?: { readonly joins?: number }): this;
-  onRightPress(press: Sets): this;
-  onDrag(press: Press | Sets | Off, options?: { readonly follows?: boolean }): this;
+  onPress(press: Press | Handler | Sets | false, options?: { readonly joins?: number }): this;
+  onRightPress(press: Handler | Sets): this;
+  onDrag(press: Press | Handler | Sets | Off, options?: { readonly follows?: boolean }): this;
   edit(name: string, edit?: Edit): this;
   hover(look: Look): this;
   active(look: Look): this;
@@ -114,5 +116,5 @@ export interface Surfaces {
   canvas(paint: (canvas: Size & { readonly draw: Drawing }) => void, size?: Partial<Size>): Box;
 }
 
-export interface Ends { readonly input?: string; readonly output?: string; readonly at?: number }
+export interface Ends { readonly input?: string; readonly output?: string; readonly at?: number; readonly label?: string }
 export interface Shade { readonly hue: number; readonly saturation: number; readonly value: number }

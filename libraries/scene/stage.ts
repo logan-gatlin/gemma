@@ -1,14 +1,14 @@
-import { gp, transforms, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, loose, spaces, vectors } from "@gemma/core/internal.ts";
+import { gp, transforms, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, loose, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
 import { blank, cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { moved, type Pen } from "@gemma/ui";
+import { moved, type Look, type Pen } from "@gemma/ui";
 import { orbit } from "./orbit.ts";
 import type { Placement } from "./placing.ts";
 
 type Hoop = readonly [Vector3, Vector3];
 type Given = Placement<Vector3>;
-interface Result { readonly transform?: Transform<3> | null; readonly position?: Vector3 | null }
+interface Placed { readonly transform?: Transform<3> | null; readonly position?: Vector3 | null }
 const width = 282, height = 237, ring = 70, keys = ["x", "y", "z"] as const;
 const { dot, minus, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
 export const project = (v: Vector3): Vector2 => [dot(right, v), -dot(up, v)];
@@ -31,11 +31,12 @@ const around = ([from, to]: Hoop, degrees: number) => {
   return plus(times(from, Math.cos(angle)), to, Math.sin(angle));
 };
 
-function turning(rotation: Vector3, i: number, trace: (angle: number) => Vector2): Sets {
+function turning(rotation: Vector3, i: number, trace: (angle: number) => Vector2): Look["onDrag"] {
+  if (typeOf("rotation")) return { rotation };
   const start = rotation[i], grip = trace(start);
   let near = start;
-  return { rotation: ({ dx, dy }) => {
-    if (!dx && !dy) return rotation;
+  return ({ dx, dy }) => {
+    if (!dx && !dy) return { rotation };
     const hand = plus(grip, [dx, dy]), away = (angle: number) => distance(trace(angle), hand);
     let best = near, least = away(near);
     for (let delta = -180; delta < 180; delta += 5) {
@@ -49,16 +50,17 @@ function turning(rotation: Vector3, i: number, trace: (angle: number) => Vector2
       else low += third;
     }
     near = (low + high) / 2;
-    return rotation.with(i, moved(start, near - start, 1, { stops: 45 }));
-  } };
+    return { rotation: rotation.with(i, moved(start, near - start, 1, { stops: 45 })) };
+  };
 }
 
-function slide(position: Vector3, pivot: Vector3, square: number, second: 1 | 2): Sets {
+function slide(position: Vector3, pivot: Vector3, square: number, second: 1 | 2): Look["onDrag"] {
+  if (typeOf("position")) return { position };
   const [a, b] = [0, second].map(i => project(axis(i))), area = a[0] * b[1] - a[1] * b[0];
-  return { position: ({ dx, dy }) => {
+  return ({ dx, dy }) => {
     const shift = (i: number, by: number) => moved(position[i], by / area, square / pitch, kept(position[i], (i === 1 ? 3 : 4) * square, pivot[i]));
-    return position.with(0, shift(0, dx * b[1] - dy * b[0])).with(second, shift(second, dy * a[0] - dx * a[1]));
-  } };
+    return { position: position.with(0, shift(0, dx * b[1] - dy * b[0])).with(second, shift(second, dy * a[0] - dx * a[1])) };
+  };
 }
 
 function cube(p: Pen, frame: Transform<3>, at: (v: Vector3) => Vector2) {
@@ -72,14 +74,14 @@ function cube(p: Pen, frame: Transform<3>, at: (v: Vector3) => Vector2) {
   }
 }
 
-export function stage({ square: chosen, position, rotation, scale, pivot }: Given, { transform, position: result }: Result) {
+export function stage({ position, rotation, scale, pivot }: Given, { transform, position: result }: Placed, chosen: number, zoomTo: (square: number) => void) {
   const need = (v?: Vector3 | null) => v ? Math.max(...v.map((n, i) => Math.abs(n) / (i === 1 ? 3 : 4))) : 0;
   const gap = transform && result ? project(minus(transform.origin, result)) : [0, 0];
   const board = { width, height, ...scaleFor(chosen, Math.max(need(result), Math.abs(gap[0]) * pitch / 53, Math.abs(gap[1]) * pitch / 36)) };
-  const span = pitch / board.shown, delta = result ? times(project(result), span) : [0, 0];
+  const span = pitch / Math.max(board.shown, board.least), delta = result ? times(project(result), span) : [0, 0];
   const hub: Vector2 = [width / 2 + clamp(delta[0], -40, 40), height / 2 + clamp(delta[1], -30, 30)];
   const center: Vector2 = [hub[0] - delta[0], hub[1] - delta[1]];
-  return plot({ ...board, sheet: blank }, p => {
+  return plot({ ...board, zoomTo, sheet: blank }, p => {
     floor(p, v => plus(center, project(v), pitch), cooled(p, board, "position", "rotation", "scale", "pivot") > 0.5);
     if (!position || !pivot || !rotation || scale === null || !transform || !result) return void p.show(null, 0, 0, width, height);
     const foot = plus(hub, project([0, -result[1], 0]), span), ground = slide(position, pivot, board.square, 2);
@@ -103,7 +105,7 @@ export function stage({ square: chosen, position, rotation, scale, pivot }: Give
     band(true);
     const spots = [hub], clear = (v: Vector2) => spots.every(s => distance(s, v) >= 17);
     const grips: (() => void)[] = [];
-    const grip = (v: Vector2, onDrag: Sets, dot = "bright", square = false) => {
+    const grip = (v: Vector2, onDrag: Look["onDrag"], dot = "bright", square = false) => {
       spots.push(v);
       grips.push(() => {
         if (square) {
@@ -131,16 +133,16 @@ export function stage({ square: chosen, position, rotation, scale, pivot }: Give
         const end = [15, 32, 49].map(by => plus(tip, way, by)).find(([x, y]) => x > 12 && x < width - 12 && y > 12 && y < height - 12 && clear([x, y]));
         if (!end) continue;
         p.path([tip, end], { stroke: key, width: 2, opacity: loose("scale") });
-        grip(end, { scale: ({ dx, dy }) => {
+        grip(end, typeOf("scale") ? { scale } : ({ dx, dy }) => {
           const next = moved(values[i], dot([dx, dy], way) * Math.sign(values[i] || 1), 1 / (unit * length));
-          return typeof scale === "number" ? next : scale.with(i, next);
-        } }, key, true);
+          return { scale: typeof scale === "number" ? next : scale.with(i, next) };
+        }, key, true);
         break;
       }
     });
     for (const draw of grips) draw();
     const onDrag = slide(position, pivot, board.square, 1);
-    p.circle(...hub, 9, { fill: "brass", lift: 1, opacity: loose(...Object.keys(onDrag)) });
+    p.circle(...hub, 9, { fill: "brass", lift: 1, opacity: loose("position") });
     handle(p, hub, { cross: true, onDrag });
   }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });
 }

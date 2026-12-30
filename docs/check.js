@@ -3,9 +3,10 @@ import { docs } from "../website/make/docs.js";
 import { drawing } from "../website/make/faces.js";
 import { example, languageOf, sourceOf, staged } from "../website/make/examples.js";
 import { ask } from "../website/make/kit.js";
+import { source } from "../website/make/kinds.js";
 import { contents, pages as gathered } from "./pages.js";
 
-const pages = gathered(), index = pages.get("index"), faults = new Set(prepare());
+const pages = gathered(source()), index = pages.get("index"), faults = new Set(await prepare());
 if (faults.size) throw new Error([...faults].join("\n"));
 if (!await drawing()) throw new Error("There is no graphics driver here, so no picture can be checked");
 for (const said of await docs(new Map())) faults.add(said);
@@ -14,11 +15,10 @@ const fault = (page, line, said) => faults.add(`docs/${page.slug}.md, line ${lin
 for (const slug of listed) if (!pages.has(slug)) fault(index, 1, `there is no page ${slug}`);
 for (const page of pages.values()) if (page !== index && !listed.includes(page.slug)) fault(index, 1, `leaves out ${page.slug}`);
 
-const script = new Bun.Transpiler({ loader: "js" });
 let checked = 0;
 for (const page of pages.values()) {
   if (!page.title || !page.lead) fault(page, 1, "needs a title and a sentence below it");
-  for (const { name, said, line, to, told } of page.parts.flatMap(({ rows }) => rows)) {
+  for (const { name, said, line, to, told } of page === index ? [] : page.parts.flatMap(({ rows }) => rows)) {
     if (!name && !to) fault(page, line, `${said} is no name in code: write it as text`);
     if (!told && !to) fault(page, line, `${said} has no sentence`);
   }
@@ -28,18 +28,12 @@ for (const page of pages.values()) {
     try {
       if (language === "json") {
         const value = JSON.parse(code);
-        if (page.slug === "shots") ask("shots", code);
+        if (page.slug === "shots_and_demos") ask("shots", code);
         else if (value.nodes) ask("sheet", code, value.main ? "setup" : "project");
         checked++;
       }
-      if (!["js", "wgsl"].includes(language)) continue;
-      if (staged(block)) {
-        await example(block, {}, true);
-        checked++;
-        continue;
-      }
-      if (language === "js") script.transformSync(code);
-      await example(block, { at: 0.04 }, true);
+      if (!["js", "ts", "wgsl"].includes(language)) continue;
+      await example(block, staged(block) ? {} : { at: 0.04 }, true);
       checked++;
     } catch (error) { fault(page, line, error.message); }
   }

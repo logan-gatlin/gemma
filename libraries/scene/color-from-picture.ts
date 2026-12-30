@@ -1,5 +1,5 @@
-import { array, color, gp, input, node, number, output, points, texture, typeOf, vector, type Kind, type Picture, type Points, type Size, type Table, type ValueOf, type Vector4 } from "@gemma/core";
-import { cabled, exporting, keysOf, kindsOf, light } from "@gemma/core/internal.ts";
+import { gp, type Color, type Kind, type Picture, type Points, type Size, type Table, type Vector4, warn } from "@gemma/core";
+import { cabled, color, exporting, keysOf, light, nodeError, number, points, vector } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { about, fromRecord, toneOf, tonesOf, type Column } from "@gemma/graphics/pass.ts";
 import { canvas, plate } from "@gemma/ui";
@@ -7,7 +7,7 @@ import { breadth, columnIn, enough, floats, told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
 import { each, run, settings, threeOf } from "./on-card.ts";
 import { foreseePaint, paint } from "./painting.ts";
-import { isHoled, isTable, place, placesOf, spotsShape, type Listed, type Places } from "./places.ts";
+import { isHoled, isTable, placesOf, type Place, type Spots, type Listed, type Places } from "./places.ts";
 import { sized } from "./portrait.ts";
 import { lights, standard } from "./shapes.ts";
 import { cameras, viewOf } from "./view.ts";
@@ -80,18 +80,17 @@ ${each(`  let share = f32((i * 2654435769u) >> 8u) / 16777216.0;
   }
   color[4u * i + 3u] = 1.0;`)}`;
 
-const colored = (type?: Kind) => {
-  const [own, ...others] = kindsOf(type), kinds = !own || others.length ? null : own.type === "points" ? own.fields : own.items?.fields;
-  return points({ ...place, ...kinds as Partial<typeof place>, color: color(), opacity: number() }, "place");
-};
-type Colored = ValueOf<ReturnType<typeof colored>>;
+type Colored = Points<Place & { color: Color; opacity: number }>;
 const sheet = { colors: color(), brightness: number() };
 type Name = keyof typeof sheet;
-interface Look { readonly table: Points; readonly left: number }
-interface Given { readonly image: Picture | null; readonly places: Places | null }
-interface State {
-  readonly image: Picture | null; readonly spots: Places | null; readonly asked: readonly Name[]; readonly looks: readonly Look[];
-  readonly places: Colored | null; readonly colors: readonly (Vector4 | null)[] | null; readonly brightness: readonly (number | null)[] | null;
+interface Look { readonly table: Points; left: number }
+interface Readback {
+  readonly image: Picture;
+  readonly spots: Places;
+  readonly looks: Look[];
+  readonly places: Colored;
+  readonly colors: readonly (Vector4 | null)[] | null;
+  readonly brightness: readonly (number | null)[] | null;
 }
 
 const positionOf = (places: Places) => floats(columnIn(places, "position")!);
@@ -117,6 +116,8 @@ function look(colors: Column, count: number, asked: readonly Name[]): Look {
   for (const column of Object.values(columns)) column.order();
   return { table: fromRecord(points(Object.fromEntries(asked.map(name => [name, sheet[name]])) as Table<Kind>), { length: count, ...columns }), left: late };
 }
+function listed(look: Look, name: "colors"): (Vector4 | null)[];
+function listed(look: Look, name: "brightness"): (number | null)[];
 function listed({ table }: Look, name: Name) {
   const data = numbersOf(table, name);
   if (name === "brightness") return Array.from(data, n => n === n ? n : null);
@@ -138,46 +139,73 @@ function dotted(image: Picture, places: Places) {
   return paint(camera, sized({ width: w, height: h }), [fromRecord(points({ position: vector(3), scale: number(), color: vector(4) }), { length: count, position, scale: sizes, color }) as never], [lights.from()], standard).image;
 }
 
-export default node({
-  name: "Color from Picture",
-  description: "Read the colors of a picture at many places, for lamps, dots and particles",
-  tags: ["pixel mapping", "sample picture", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points", "projector", "slide", "multiply", "tint"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
-    <rect x="2" y="3" width="14" height="12" rx="1.5"/><g fill="currentColor" stroke="none"><circle cx="5.6" cy="6.7" r="1.1"/><circle cx="9" cy="6.7" r="1.7"/><circle cx="12.4" cy="6.7" r="1.1"/><circle cx="5.6" cy="11.3" r="1.7"/><circle cx="9" cy="11.3" r="1.1"/><circle cx="12.4" cy="11.3" r="1.7"/></g>
-  </svg>`,
-  inputs: {
-    image: input(texture(), null, "The picture to read."),
-    places: input(spotsShape, null, "Where to read, in pixels from the middle of the picture."),
-  },
-  outputs: () => ({
-    places: output(colored(typeOf("places") as Kind | undefined), "The same places, each in the color it lies on, which tints the color it had.", { label: "Colored places" }),
-    colors: output(array(color()), "The color at each place, clear black outside the picture."),
-    brightness: output(array(number()), "Display brightness times alpha at each place, from 0 to 1."),
-  }),
-  execute({ image, places }, last: Partial<State>) {
+type Row = {
+  /** The picture to read. */
+  image: Picture | null;
+  /** Where to read, in pixels from the middle of the picture. */
+  places: Spots | null;
+};
+
+type Result = {
+  /** The same places, each in the color it lies on, which tints the color it had. @label Colored places */
+  places: Colored | null;
+  /** The color at each place, clear black outside the picture. */
+  colors: readonly (Color | null)[] | null;
+  /** Display brightness times alpha at each place, from 0 to 1. */
+  brightness: readonly (number | null)[] | null;
+};
+
+export default class ColorFromPicture {
+  static meta = {
+    name: "Color from Picture",
+    description: "Read the colors of a picture at many places, for lamps, dots and particles",
+    tags: ["pixel mapping", "sample picture", "pixel map", "led", "leds", "led wall", "strip", "color at", "colour", "eyedropper", "lookup", "halftone", "mosaic", "dots", "sampleimage", "top to chop", "points", "projector", "slide", "multiply", "tint"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="2" y="3" width="14" height="12" rx="1.5"/><g fill="currentColor" stroke="none"><circle cx="5.6" cy="6.7" r="1.1"/><circle cx="9" cy="6.7" r="1.7"/><circle cx="12.4" cy="6.7" r="1.1"/><circle cx="5.6" cy="11.3" r="1.7"/><circle cx="9" cy="11.3" r="1.1"/><circle cx="12.4" cy="11.3" r="1.7"/></g>
+    </svg>`,
+  };
+  private reads?: (Readback | undefined)[];
+
+  execute(rows: readonly Row[]): Result[] {
     foresee(() => [...tonesOf(painted).flatMap(tone => [coloring(tone), showing(tone)]), measuring]);
     foreseePaint();
-    if (!image || !places) return { places: null, colors: null, brightness: null, spots: null, asked: [], looks: [], error: null, picture: null };
-    const asked = keysOf(sheet).filter(name => cabled(name)), fresh = image !== last.image || places !== last.spots, more = asked.some(name => !last.asked?.includes(name)), count = places.length;
-    if (!fresh && `${asked}` === `${last.asked}` && !last.looks?.length) return;
-    enough(count, "places");
-    const { table, read } = fresh || more ? recolored(image, places) : { table: last.places, read: null }, fits = count <= mostListed;
-    let looks = (more || !fits ? [] : last.looks ?? []).map(turn => ({ ...turn, left: turn.left - 1 })), seen: Look | null = null;
-    if (read && fits && asked.length) {
-      looks = [...looks, look(read, count, asked)];
-      if (more || last[asked[0]]?.length !== count || exporting()) [seen] = looks.splice(0).slice(-1);
-    }
-    if (looks.length && !looks[0].left) [seen, ...looks] = looks;
-    if (looks.length) performance.now();
-    const list = (name: Name) => !asked.includes(name) || !fits ? null : seen ? listed(seen, name) : count ? last[name] ?? null : [];
-    return {
-      places: table, colors: list("colors") as State["colors"], brightness: list("brightness") as State["brightness"], spots: places, asked, looks,
-      error: asked.length && !fits ? `Colors and Brightness hold at most ${mostListed.toLocaleString("en")} places, not ${count.toLocaleString("en")}` : null,
-      picture: ({ image, places }: Given) => image && places && dotted(image, places),
-    };
-  },
-  display({ image, places }, { picture }: { picture?: Picture | null }) {
+    const asked = keysOf(sheet).filter(name => cabled(name)), color = asked.includes("colors"), bright = asked.includes("brightness");
+    let reads: ColorFromPicture["reads"];
+    const results = rows.map(({ image, places }, i) => {
+      if (!image || !places) return { places: null, colors: null, brightness: null };
+      const count = places.length;
+      enough(count, "places");
+      const before = this.reads?.[i], more = color && !before?.colors || bright && !before?.brightness;
+      const fresh = more || image !== before?.image || places !== before.spots;
+      const { table, read } = fresh ? recolored(image, places) : { table: before.places, read: null };
+      if (!asked.length || count > mostListed) {
+        if (asked.length) warn(`Colors and Brightness hold at most ${mostListed.toLocaleString("en")} places, not ${count.toLocaleString("en")}`);
+        return { places: table, colors: null, brightness: null };
+      }
+      const looks = !more && count === before?.spots.length ? before.looks : [];
+      for (const turn of looks) turn.left--;
+      let seen: Look | undefined;
+      if (read) {
+        const next = look(read, count, asked);
+        if (more || before?.spots.length !== count || exporting()) {
+          looks.length = 0;
+          seen = next;
+        } else looks.push(next);
+      }
+      if (looks.length && looks[0].left <= 0) seen = looks.shift();
+      if (looks.length) performance.now();
+      const colors = !color ? null : seen ? listed(seen, "colors") : count ? before?.colors ?? null : [];
+      const brightness = !bright ? null : seen ? listed(seen, "brightness") : count ? before?.brightness ?? null : [];
+      (reads ??= [])[i] = { image, spots: places, looks, places: table, colors, brightness };
+      return { places: table, colors, brightness };
+    });
+    this.reads = reads;
+    return results;
+  }
+
+  display({ image, places }: Row) {
+    const picture = image && places && !nodeError() && dotted(image, places);
     const board = gp.div().relative().size(width, height).child(canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       const { box } = p.show(image, edge, edge, width - 2 * edge, height - 2 * edge);
@@ -188,5 +216,5 @@ export default node({
       board.child(gp.canvas(({ draw }) => draw.image(picture, (width - w) / 2, (height - h) / 2, w, h), { width, height }).absolute().inset(0));
     }
     return plate(board.ports({ input: "image", output: "places", at: 0.13 }).ports({ input: "places", output: "colors", at: 0.54 }).ports({ output: "brightness", at: 0.87 }));
-  },
-});
+  }
+}

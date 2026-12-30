@@ -82,13 +82,13 @@ impl Paste {
             None => vec![],
         };
         clip.resolve(doc, catalog)?;
+        for node in &clip.graph.nodes {
+            catalog.ensure(doc, &node.kind)?;
+        }
         clip.layout.complete(&clip.graph);
         let (interfaces, _) = doc.live.rehearse(&clip.graph, false).unwrap_or_default();
         clip.find_files(&catalog.entries, &interfaces);
         notes.extend(clip.bring_files(from.as_deref(), catalog, &mut brought));
-        for node in &clip.graph.nodes {
-            catalog.ensure(doc, &node.kind)?;
-        }
         let canvas = self.canvas.as_deref();
         let ids = match from {
             None => doc.paste(clip.graph, canvas, self.feeds)?,
@@ -354,10 +354,10 @@ mod tests {
         starter.apply(&mut doc, &mut catalog).unwrap();
         let picture = paths.root.join("assets/a.png");
         let clip = json!({"nodes":{
-            "n":{"kind":"number", "at":[440,0], "closed":[">value"]},
+            "n":{"kind":"number", "at":[440,0], "closed":[">value","value"]},
             "g":{"name":"Pictures", "at":[0,0], "nodes":{
-                "a":{"kind":"image", "at":[22,0], "settings":{"file":picture}, "brought":"b"},
-                "b":{"kind":"image", "at":[22,440], "settings":{"file":"/elsewhere/b.png"}}
+                "a":{"kind":"image", "at":[22,0], "values":{"file":picture}, "brought":"b"},
+                "b":{"kind":"image", "at":[22,440], "values":{"file":"/elsewhere/b.png"}}
             }}
         }});
         let paste = |clip: &serde_json::Value| Paste {
@@ -377,6 +377,7 @@ mod tests {
         assert_eq!(path("image-6"), "/elsewhere/b.png");
         let brought = [("image-5".to_owned(), "image-6".to_owned())];
         assert_eq!(doc.untouched(), brought.into());
+        assert_eq!(pasted.layout.plugs.len(), 2);
         let positions = pasted.layout.places();
         assert_eq!(positions["number-4"], pos(440., 0.));
         assert_eq!(positions["image-6"], pos(22., 440.));
@@ -395,10 +396,13 @@ mod tests {
         let [(_there, theirs), (_here, ours)] = [(); 2].map(|()| Paths::fixture());
         let code = |factor: u8| {
             format!(
-                "import {{ number }} from \"@gemma/core\";
-                import {{ add }} from \"./sums/add.ts\";
-                export default {{name: \"Own\", inputs: {{}},
-                    outputs: {{ sum: number() }}, execute: () => ({{ sum: add({factor}) }})}}"
+                "import {{ add }} from \"./sums/add.ts\";
+                export default class {{
+                    static meta = {{ name: \"Own\" }};
+                    static test = 'args picture:address(image/*); out sum:number';
+                    constructor(picture = '') {{ this.picture = picture; }}
+                    execute() {{ return [{{ sum: add({factor}) }}]; }}
+                }}"
             )
         };
         let put = |paths: &Paths, name: &str, text: &str| {
@@ -426,8 +430,8 @@ mod tests {
         let clip = json!({
             "project":theirs.root,
             "nodes":{
-                "a":{"kind":"image","settings":{"file":theirs.root.join("pictures/a.png")}},
-                "b":{"kind":"own"}
+                "a":{"kind":"image","values":{"file":theirs.root.join("pictures/a.png")}},
+                "b":{"kind":"own","args":{"picture":theirs.root.join("pictures/a.png")}}
             }
         });
         let mut paste = || {
@@ -442,6 +446,7 @@ mod tests {
             assert_eq!(doc.note, None);
             let mut last = doc.graph.nodes.iter().rev();
             let own = last.next().unwrap().clone();
+            assert_eq!(own.args["picture"], "assets/a.png");
             let path = last.next().unwrap().config["file"].clone();
             doc.live.refresh(std::slice::from_ref(&own.id)).unwrap();
             let name = catalog.entries[&own.kind].stem.clone();
@@ -449,7 +454,7 @@ mod tests {
             ((name, path, sum), brought)
         };
         let (first, brought) = paste();
-        assert_eq!(first, ("own-2".into(), json!("assets/a.png"), json!(3)));
+        assert_eq!(first, ("own-2".into(), json!("assets/a.png"), json!([3])));
         let (again, nothing) = paste();
         assert_eq!(again, first);
         catalog.give_back(&mut doc, nothing).unwrap();

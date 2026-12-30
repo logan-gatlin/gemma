@@ -1,7 +1,7 @@
-import { gp, input, node, number, output, points, texture, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, type Format, type Picture, type Vector2, type Vector3, all, type Points, type Pixels } from "@gemma/core";
 import { field, knob, plate, row } from "@gemma/ui";
 import { guide, preview } from "./ring.ts";
-import { keysOf, light, vectors } from "@gemma/core/internal.ts";
+import { keysOf, light, number, points, texture, vector, vectors } from "@gemma/core/internal.ts";
 import { compute, fromRecord, kindOf, order } from "./pass.ts";
 import { columnOf } from "./internal.ts";
 import { foresee } from "./foresee.ts";
@@ -10,7 +10,7 @@ type Look = ReturnType<typeof look>;
 interface Found { readonly position: Vector2; readonly size: number }
 interface Known extends Found { readonly id: number; readonly at: number; readonly speed: Vector2 }
 interface Seen { readonly picture: Picture; readonly size: Vector2 }
-interface State { readonly looks: readonly Look[]; readonly known: readonly Known[]; readonly seen: Seen | null }
+
 
 const finest = 320, drawings = { r32f: ["r32float", "c.r"], rg32f: ["rg32float", "length(c.xy)"], rgba16f: ["rgba16float", "paintedOf(c)"] } as const;
 const code = (drawing: keyof typeof drawings) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
@@ -119,43 +119,78 @@ function follow(found: readonly Found[], known: readonly Known[], smallest: numb
   })];
 }
 
-const none: State = { looks: [], known: [], seen: null };
 const listed = (blobs: readonly Known[]) => fromRecord(points(blob), { length: blobs.length,
   position: blobs.flatMap(({ position }) => position), size: blobs.map(({ size }) => size), id: blobs.map(({ id }) => id),
 });
 
-export default node({
-  name: "Find Blobs",
-  description: "Find the bright areas of a picture and follow each one under its own number",
-  tags: ["track", "blob track", "blob tracking", "people counting", "count", "contour", "detect", "centroid", "camera", "tracking", "interactive", "areas", "spots", "object detection", "people"],
-  accent: "#ffd166",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
-    <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>
-  </svg>`,
-  inputs: {
-    image: input(texture(), null, "The picture to search for bright areas."),
-    smallest: input(number({ min: 0, unit: "px" }), 20, "How wide an area must be to count, in pixels."),
-  },
-  outputs: { blobs: output(points(blob, "blob"), "Use Pick to read position, size or id for each area.") },
-  execute({ image, smallest }, last) {
-    foresee(() => keysOf(drawings).map(code));
-    if (!image || smallest === null) return null;
-    const size: Vector2 = [image.width, image.height], same = `${last.size}` === `${size}`, fresh = image !== last.image || smallest !== last.smallest;
-    let { looks, known, seen }: State = same ? last as State & typeof last : none, blobs = same ? last.blobs : null;
-    if (!fresh && !looks.length) return;
-    const now = performance.now() / 1000;
-    looks = looks.map(turn => ({ ...turn, left: turn.left - 1 }));
-    if (fresh) looks = [...looks, look(image, now)];
-    if (!looks[0].left) {
-      const [first, ...others] = looks, found = areas(first).filter(({ size }) => size >= patient * smallest).sort((a, b) => b.size - a.size).slice(0, most);
-      looks = others;
-      seen = { picture: fromRecord(texture(), { width: first.small.width, height: first.small.height, data: () => columnOf(first.small, first.shown) }), size: first.size };
-      known = follow(found, known, smallest, 0.03 * max(...first.size), first.at).sort((a, b) => a.id - b.id);
-      blobs = listed(known.filter(({ at }) => at === first.at));
+class Tracker {
+  image?: Picture;
+  smallest?: number;
+  looks: Look[] = [];
+  known: Known[] = [];
+  seen?: Seen;
+  blobs = listed([]);
+
+  track(image: Picture, smallest: number, now: number) {
+    for (const turn of this.looks) turn.left--;
+    if (image !== this.image || smallest !== this.smallest) {
+      this.looks.push(look(image, now));
+      this.image = image;
+      this.smallest = smallest;
     }
-    return { blobs: blobs ?? listed([]), looks, known, seen, size };
-  },
-  display({ image }, { blobs, seen }: { blobs?: ReturnType<typeof listed> | null; seen?: Seen | null }) {
+    if (this.looks[0]?.left === 0) {
+      const first = this.looks.shift()!;
+      const found = areas(first).filter(({ size }) => size >= patient * smallest).sort((a, b) => b.size - a.size).slice(0, most);
+      this.seen = { picture: fromRecord(texture(), { width: first.small.width, height: first.small.height, data: () => columnOf(first.small, first.shown) }), size: first.size };
+      this.known = follow(found, this.known, smallest, 0.03 * max(...first.size), first.at).sort((a, b) => a.id - b.id);
+      this.blobs = listed(this.known.filter(({ at }) => at === first.at));
+    }
+    return this.blobs;
+  }
+}
+
+type Row = {
+  /** The picture to search for bright areas. */
+  image: Picture | null;
+  /** How wide an area must be to count, in pixels. */
+  smallest: Pixels<0> | null;
+};
+
+type Result = {
+  /** Use Pick to read position, size or id for each area. */
+  blobs: Points<{ position: Vector2; size: number; id: number }> | null;
+};
+
+export default class FindBlobs {
+  static meta = {
+    name: "Find Blobs",
+    description: "Find the bright areas of a picture and follow each one under its own number",
+    tags: ["track", "blob track", "blob tracking", "people counting", "count", "contour", "detect", "centroid", "camera", "tracking", "interactive", "areas", "spots", "object detection", "people"],
+    accent: "#ffd166",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+      <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>
+    </svg>`,
+  };
+  smallest: Pixels<0> = 20;
+  private trackers: (Tracker | undefined)[] = [];
+
+  execute(given: readonly Row[]): Result[] {
+    foresee(() => keysOf(drawings).map(code));
+    this.trackers.length = given.length;
+    const now = performance.now() / 1000;
+    return given.map(({ image, smallest }, i) => {
+      if (!image || smallest === null) {
+        this.trackers[i] = undefined;
+        return { blobs: null };
+      }
+      const before = this.trackers[i]?.image;
+      if (before?.width !== image.width || before.height !== image.height) this.trackers[i] = new Tracker();
+      return { blobs: this.trackers[i]!.track(image, smallest, now) };
+    });
+  }
+
+  display({ image }: Row) {
+    const { index } = all<FindBlobs>(), { blobs, seen } = this.trackers[index] ?? {};
     const panel = preview(image && seen?.picture, (p, { box: [left, top], scale }) => {
       if (!seen || !blobs) return;
       const [width, height] = seen.size, step = scale / ceil(max(width, height) / finest), { position, size, id } = blobs;
@@ -175,5 +210,5 @@ export default node({
       }
     }).ports({ input: "image", output: "blobs" });
     return plate(panel, row(knob("smallest"), field("smallest", { step: 1 }).size(212, 43).fontSize(19)));
-  },
-});
+  }
+}

@@ -1,4 +1,5 @@
 use crate::common::{graphics, library_node, node_file, refused, wire, wired};
+use crate::fixture::Fixture;
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, MediaBuffer, Values};
@@ -16,11 +17,11 @@ use std::{
 const ROOT: &str = env!("GEMMA_TEST_ROOT");
 
 fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
-    let mut nodes = json!({"n":{"kind":kind,"settings":config}});
+    let mut nodes = json!({"n":{"kind":kind,"values":config}});
     let mut wires = Vec::new();
     for (port, value) in inputs.as_object().unwrap() {
         let source = if value.is_object() { "path" } else { "fixed" };
-        nodes[port] = json!({"kind":source,"settings":{"value":value}});
+        nodes[port] = json!({"kind":source,"values":{"value":value}});
         wires.push(wire([port, "value", "n", port]));
     }
     wired(nodes, wires)
@@ -28,16 +29,14 @@ fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
 
 async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     for kind in [kind, "fixed"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
+        engine.fixture(kind, library_node(kind)).unwrap();
     }
-    let source = format!(
-        r#"import {{ path }} from "{ROOT}/libraries/graphics/index.ts";
-        export default {{
-            settings: {{ value: setting(any()) }}, outputs: {{ value: path() }},
-            execute: ({{ value }}) => ({{ value }}),
-        }};"#
-    );
-    engine.register("path", source).await.unwrap();
+    let source = "export default class {
+            value = { contours: [] };
+            static test = 'fields value:@graphics/shape.path; in value; out value:@graphics/shape.path';
+            execute(given) { return given; }
+        }";
+    engine.fixture("path", source).unwrap();
     engine
 }
 
@@ -64,7 +63,7 @@ impl Bench {
     fn make(&mut self, inputs: Value, config: Value) -> Solid {
         let graph = graph(self.kind, &inputs, config);
         let mut plan = self.engine.compile(&graph).unwrap();
-        let faces = plan.run().unwrap()["n"]["mesh"]["faces"].clone();
+        let faces = plan.run().unwrap()["n"]["mesh"][0]["faces"].clone();
         let mut column = |key| match plan.read_buffer("n", "mesh", Some(key)).unwrap() {
             MediaBuffer::F32(data) => data,
             other => panic!("{other:?}"),
@@ -153,10 +152,10 @@ async fn library(kind: &str, code: &str) -> Value {
           pipe: path(disk(60), hole(disk(40))), twin: path(disk(24, {{ position: [-18, 0] }}), disk(24, {{ position: [18, 0] }})),
           beside: disk(30, {{ position: [40, 10] }}), ribbon: d.line({{ width: 60, height: 0 }}),
         }};
-        const run = (node, given) => node.execute({{
-          ...Object.fromEntries(Object.entries(node.settings).map(([name, {{ value }}]) => [name, value])),
-          depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...given,
-        }}, {{}});
+        const run = (Subject, given) => {{
+          const node = Object.assign(new Subject(), given);
+          return node.execute([node])[0];
+        }};
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
           const [position, normal, uv, face] = ["position", "normal", "uv", "face"].map(key => mesh[key]);
@@ -177,14 +176,14 @@ async fn library(kind: &str, code: &str) -> Value {
           for (let i = 3; i < bytes.length; i += 4) sum += bytes[i];
           return sum / 255;
         }};
-        export default {{
-            outputs: {{ result: any() }},
-            execute: () => ({{ result: (() => {{ {code} }})() }}),
+        export default class {{
+            static test = 'out result:unknown';
+            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
         }};"#
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
 }
 
 #[tokio::test]
@@ -895,7 +894,7 @@ fn refuses(bench: &mut Bench, inputs: &Value, large: &[(Value, &str)], wrong: &[
         let mut inputs = inputs.clone();
         inputs[missing] = Value::Null;
         let result = bench.result(inputs, json!({})).unwrap();
-        assert!(result["mesh"].is_null(), "{missing}");
+        assert!(result["mesh"][0].is_null(), "{missing}");
     }
     for (inputs, message) in large {
         let error = bench.result(inputs.clone(), json!({})).unwrap_err();
@@ -948,7 +947,7 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
 
     let faces = |bench: &mut Bench, depth: i32| {
         let inputs = json!({"path":square,"depth":depth});
-        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
+        bench.result(inputs, json!({})).unwrap()["mesh"][0]["faces"].clone()
     };
     assert_eq!(faces(&mut bench, -5), faces(&mut bench, 0));
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
@@ -1019,7 +1018,7 @@ async fn a_path_without_a_length_leaves_an_empty_tube() {
 
     let faces = |bench: &mut Bench, start: i32, end: i32| {
         let inputs = json!({"path":wave,"profile":round,"start":start,"end":end});
-        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
+        bench.result(inputs, json!({})).unwrap()["mesh"][0]["faces"].clone()
     };
     assert_eq!(faces(&mut bench, -1, 7), faces(&mut bench, 0, 1));
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
@@ -1080,9 +1079,9 @@ async fn a_pulled_end_of_a_solid_stays_under_the_pointer() {
 
     let mesh = solid.output("mesh").clone();
     let patch = solid.pull(0, &[[20., 20.]]);
-    assert_eq!(patch["view"], json!([20, 36]));
+    assert_eq!(patch, json!({}));
     assert_eq!(*solid.output("mesh"), mesh);
-    solid.set(json!({"view":[0, 0]}));
+    solid.pull(0, &[[20. / 0.6, -60.]]);
     assert_eq!(solid.grips("drag").len(), 1);
 
     let mut inputs = inputs;
@@ -1095,13 +1094,14 @@ async fn a_pulled_end_of_a_solid_stays_under_the_pointer() {
 async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
     let shapes = library("", "return { ways, profiles };").await;
     let inputs = json!({"path":shapes["ways"]["straight"],"profile":shapes["profiles"]["bar"]});
-    let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
-    let share = |tube: &Hand, key: &str| tube.setting(key).as_f64().unwrap();
+    let mut tube = hand("sweep", &inputs, json!({})).await;
+    tube.pull(0, &[[32. / 0.6, 110.]]);
+    let share = |tube: &Hand, key: &str| tube.saved(key).as_f64().unwrap();
     let (start, end) = (1, 2);
     let grips = tube.grips("drag");
     let [from, to] = [start, end].map(|i| grips[i].1);
     let long = to[0] - from[0];
-    assert!(long > 100. && (to[1] - from[1]).abs() < 1e-6);
+    assert!(long > 100. && (to[1] - from[1]).abs() < 1e-6, "{grips:?}");
     for (grip, key, by, expected) in [
         (end, "end", [-0.25 * long, 30.], 0.75),
         (start, "start", [0.4 * long, -8.], 0.4),
@@ -1155,7 +1155,8 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
 
     let mut inputs = inputs;
     inputs["end"] = json!(0.5);
-    let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
+    let mut tube = hand("sweep", &inputs, json!({})).await;
+    tube.pull(0, &[[32. / 0.6, 110.]]);
     assert_eq!(tube.grips("drag").len(), 3);
     let patch = pull(&mut tube, start, [long, 0.]);
     assert_eq!(patch, json!({"start":0.5}));
@@ -1179,15 +1180,20 @@ async fn draws_whatever_arrives(kind: &str, code: &str, views: [[f64; 2]; 3]) {
         return {code};"
     ))
     .await;
-    let mut live = editor(kind)
-        .await
-        .live(&graph(kind, &json!({}), json!({})))
-        .unwrap();
-    for ((name, inputs), view) in shapes.as_object().unwrap().iter().zip(views.iter().cycle()) {
-        live.update(&graph(kind, inputs, json!({"view":view})))
-            .unwrap();
-        live.step().unwrap();
-        let face = look(&mut live, &["n".into()], None).displays["n"].clone();
+    let mut hand = hand(kind, &json!({}), json!({})).await;
+    let mut previous = [32., 24.];
+    for ((name, inputs), view) in shapes
+        .as_object()
+        .unwrap()
+        .iter()
+        .zip(views.into_iter().cycle())
+    {
+        let [x, y] = previous;
+        hand.pull(0, &[[(x - view[0]) / 0.6, (view[1] - y) / 0.6]]);
+        previous = view;
+        hand.live.update(&graph(kind, inputs, json!({}))).unwrap();
+        hand.live.step().unwrap();
+        let face = look(&mut hand.live, &["n".into()], None).displays["n"].clone();
         assert!(face["error"].is_null(), "{name}: {}", face["error"]);
         let mut found = Vec::new();
         canvases(&face, &mut found);
@@ -1225,15 +1231,14 @@ async fn the_face_of_a_tube_draws_whatever_arrives() {
 }
 
 const IDENTITY: [[i32; 3]; 4] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]];
-const PARTS: &str = "import { any, string } from '@gemma/core';
-export default {
-    inputs: { objects: union(any(), array(any())) }, outputs: { text: string() },
-    execute: ({ objects }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
+const PARTS: &str = "export default class {
+    static test = 'in objects:unknown[]; out text:string';
+    execute(given) { return given.map(({ objects }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
         const read = key => geometry[key] ? [...geometry[key]] : null;
         const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
         return [name, row(read('position')), row(read('normal').slice(0, 3)), row(read('uv')), row(read('color')?.slice(0, 3)),
             row(material?.tint), [placement.x, placement.y, placement.z, placement.origin].map(row)];
-    })) }),
+    })) })); }
 }";
 
 #[tokio::test]
@@ -1292,15 +1297,15 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
         .register("model", library_node("model"))
         .await
         .unwrap();
-    engine.register("parts", PARTS).await.unwrap();
+    engine.fixture("parts", PARTS).unwrap();
     let mut read = |name: &str| -> Value {
         let graph: Graph = serde_json::from_value(json!({"nodes":{
-            "model":{"kind":"model","settings":{"file":folder.path().join(name)}},
+            "model":{"kind":"model","values":{"file":folder.path().join(name)}},
             "parts":{"kind":"parts","inputs":{"objects":"model.objects"}}
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["parts"]["text"][0].as_str().unwrap()).unwrap()
     };
     let first = json!([0, 0, 0, 100, 0, 0, 100, 100, 0]);
     let whole = json!([
@@ -1386,28 +1391,26 @@ async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
         "one.mtl",
         b"newmtl Bumpy\nmap_Pr bumps.png\nPr 0.5\nPm 0.25\nnorm -bm 1 bumps.png\n",
     );
-    let looks = format!(
-        "import {{ materialShape }} from '{ROOT}/libraries/scene/shapes.ts';
-const part = struct({{ geometry: mesh({{ position: vector(3) }}), material: optional(materialShape) }}, 'object');
-const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(value.data);
-export default {{ inputs: {{ objects: array(part) }}, outputs: {{ text: string() }},
-    execute: ({{ objects }}) => ({{ text: JSON.stringify(objects.map(({{ geometry, material: {{ image, roughness, metal, normalMap }} }}) =>
-        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.uv])) }}) }}"
-    );
+    let looks = "const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(value.data);
+export default class {
+    static test = 'in objects:@scene/model.objects; out text:string';
+    execute(rows) { return rows.map(({ objects }) => ({ text: JSON.stringify(objects.map(({ geometry, material: { image, roughness, metal, normalMap } }) =>
+        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.uv])) })); }
+}";
     let mut engine = Engine::new().unwrap();
     engine
         .register("model", library_node("model"))
         .await
         .unwrap();
-    engine.register("looks", looks).await.unwrap();
+    engine.fixture("looks", looks).unwrap();
     let mut read = |name: &str| -> Value {
         let graph: Graph = serde_json::from_value(json!({"nodes":{
-            "model":{"kind":"model","settings":{"file":folder.path().join(name)}},
+            "model":{"kind":"model","values":{"file":folder.path().join(name)}},
             "looks":{"kind":"looks","inputs":{"objects":"model.objects"}}
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["looks"]["text"].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["looks"]["text"][0].as_str().unwrap()).unwrap()
     };
     let leaning = json!([128, 128, 255, 255, 209, 128, 226, 255]);
     assert_eq!(
@@ -1470,34 +1473,33 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     std::fs::write(&path, gltf.to_string()).unwrap();
     let mut engine = Engine::new().unwrap();
     let kind = "animation";
-    engine.register(kind, library_node(kind)).await.unwrap();
+    engine.fixture(kind, library_node(kind)).unwrap();
     let things = format!(
         "import {{ readModel }} from '{ROOT}/libraries/scene/model-file.ts';
-import {{ rigShape }} from '{ROOT}/libraries/scene/rig.ts';
-import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.ts';
-const thing = struct({{ name: string(), ...objectShape.fields, rig: optional(rigShape) }}, 'object');
-export default {{ settings: {{ file: setting(string(), '') }}, outputs: {{ objects: array(thing) }},
-    async execute({{ file }}) {{ return {{ objects: (await readModel(file, signal())).objects }}; }} }}"
+export default class {{
+    file = '';
+    static test = 'fields file:string; in file; out objects:@scene/model.objects';
+    async execute([{{ file }}]) {{ return [{{ objects: (await readModel(file, signal())).objects }}]; }}
+}}"
     );
-    engine.register("things", things).await.unwrap();
-    let time = "import { number } from '@gemma/core';
-export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
-    engine.register("time", time).await.unwrap();
-    engine.register("parts", PARTS).await.unwrap();
+    engine.fixture("things", things).unwrap();
+    let time = "export default class { static test = 'out time:number'; execute() { return [{ time: 1.5 }]; } }";
+    engine.fixture("time", time).unwrap();
+    engine.fixture("parts", PARTS).unwrap();
     let mut parts = |looped: bool| -> Value {
         let graph: Graph = serde_json::from_value(json!({"nodes":{
-            "things":{"kind":"things","settings":{"file":path}},
+            "things":{"kind":"things","values":{"file":path}},
             "time":{"kind":"time"},
             "animation":{
                 "kind":"animation",
                 "inputs":{"objects":"things.objects","time":"time.time"},
-                "settings":{"loop":looped}
+                "values":{"loop":looped}
             },
             "parts":{"kind":"parts","inputs":{"objects":"animation.objects"}}
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["parts"]["text"][0].as_str().unwrap()).unwrap()
     };
     let (flat, up, tint) = (
         json!([100, 0, 0, 200, 0, 0, 100, 100, 0]),
@@ -1588,11 +1590,11 @@ async fn a_scan_turns_and_resizes_the_ellipsoids_with_their_centers() {
         let path = folder.path().join(name);
         std::fs::write(&path, bytes).unwrap();
         let graph = crate::common::graph(
-            json!({"scan": {"kind": "point-cloud", "settings": {"file": path}}}),
+            json!({"scan": {"kind": "point-cloud", "values": {"file": path}}}),
         );
         let mut plan = engine.compile(&graph).unwrap();
         let out = plan.run().unwrap();
-        let places = &out["scan"]["places"];
+        let places = &out["scan"]["places"][0];
         if name == "scan.ply" {
             let bright = places[0]["color"][0].as_f64().unwrap();
             assert!((bright - 1.628379167).abs() < 1e-6);
@@ -1658,10 +1660,10 @@ async fn packed_splats_use_the_bounds_of_their_own_chunk() {
         .await
         .unwrap();
     let graph =
-        crate::common::graph(json!({"scan": {"kind": "point-cloud","settings":{"file":path}}}));
+        crate::common::graph(json!({"scan": {"kind": "point-cloud","values":{"file":path}}}));
     let mut plan = engine.compile(&graph).unwrap();
     let out = plan.run().unwrap();
-    let places = &out["scan"]["places"];
+    let places = &out["scan"]["places"][0];
     assert_eq!(places[0]["position"][0].as_f64(), Some(-500.));
     let last = &places[256];
     assert_eq!(last["position"][0].as_f64(), Some(500.));
@@ -1714,27 +1716,30 @@ async fn a_point_cloud_is_the_same_whatever_the_file_is_written_in() {
     }
     save("wide.las", &las);
 
-    let seen = "import { any, points, string, vector } from '@gemma/core';
-export default {
-    inputs: { places: points({ position: vector(3), color: optional(vector(4)), opacity: optional(number()) }) }, outputs: { text: string() },
-    execute({ places }) {
+    let seen = "export default class {
+    static test = 'in places:points(position:vector3,color?:vector4,opacity?:number); out text:string';
+    execute([{ places }]) {
+        if (!places) return [{ text: null }];
         const row = value => value ? Array.from(value).flat().map(n => Math.round(n * 1000) / 1000 + 0) : null;
-        return { text: JSON.stringify([row(places.position), row(places.color), row(places.opacity)]) };
-    },
+        return [{ text: JSON.stringify([row(places.position), row(places.color), row(places.opacity)]) }];
+    }
 }";
     let mut engine = Engine::new().unwrap();
     let kind = library_node("point-cloud");
     engine.register("point-cloud", kind).await.unwrap();
-    engine.register("seen", seen).await.unwrap();
+    engine.fixture("seen", seen).unwrap();
     let mut read = |name: &str| -> Result<Value, String> {
         let graph: Graph = serde_json::from_value(json!({"nodes":{
-            "cloud":{"kind":"point-cloud","settings":{"file":folder.path().join(name)}},
+            "cloud":{"kind":"point-cloud","values":{"file":folder.path().join(name)}},
             "seen":{"kind":"seen","inputs":{"places":"cloud.places"}}
         }}))
         .unwrap();
-        let results = engine.compile(&graph).unwrap().run();
-        let results = results.map_err(|error| error.to_string())?;
-        Ok(serde_json::from_str(results["seen"]["text"].as_str().unwrap()).unwrap())
+        let mut plan = engine.compile(&graph).unwrap();
+        let results = plan.run().unwrap();
+        if let Some((_, warning)) = plan.warned().into_iter().next() {
+            return Err(warning);
+        }
+        Ok(serde_json::from_str(results["seen"]["text"][0].as_str().unwrap()).unwrap())
     };
     let risen = json!([
         -500, -125, 250, 500, -125, 250, -500, -125, -250, -500, 125, 250

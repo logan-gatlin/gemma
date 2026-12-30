@@ -77,12 +77,12 @@ async function unlocked<T>(work: () => Promise<T>) {
 
 const DRAFT = ".gemma-";
 
-async function drafted(goal: string, mode: number, fill: (draft: string) => Promise<unknown>, rename = promises.rename) {
+async function drafted(goal: string, mode: number, fill: (draft: string) => Promise<unknown>) {
   const draft = join(dirname(goal), DRAFT + crypto.randomUUID());
   try {
     await promises.writeFile(draft, "", { mode, flag: "wx" });
     await fill(draft);
-    await rename(draft, goal);
+    await unlocked(() => promises.rename(draft, goal));
   } catch (error) {
     await promises.rm(draft, { force: true });
     throw error;
@@ -143,7 +143,7 @@ async function keep(path: string, bytes: Uint8Array | null, progress: () => void
   if ((await unlocked(() => promises.readFile(path)).catch(unless("ENOENT")))?.equals(bytes)) return;
   const folder = dirname(path);
   await promises.mkdir(folder, { recursive: true, mode: 0o700 });
-  await drafted(path, 0o600, draft => fill(draft, bytes, progress), (from, to) => unlocked(() => promises.rename(from, to)));
+  await drafted(path, 0o600, draft => fill(draft, bytes, progress));
   if ((slack -= bytes.length) >= 0) return;
   slack = SLACK;
   await trim(folder);

@@ -14,11 +14,11 @@
         "track": {
           "kind": "track-face",
           "at": [0, 0],
-          "settings": { "picks": ["Left pupil", "Right pupil", "Between the eyes", "Upper lip"] },
+          "values": { "picks": ["Left pupil", "Right pupil", "Between the eyes", "Upper lip"] },
           "inputs": { "image": "in.Image" }
         },
         "pupils": { "kind": "@gemma/basics#list", "at": [560, 0], "inputs": { "in0": "track.Left pupil", "in1": "track.Right pupil" } },
-        "weight": { "kind": "@gemma/motion#spring", "at": [560, 420], "settings": { "settle": 0.6, "bounce": 0.8 }, "inputs": { "value": "track.Upper lip" } },
+        "weight": { "kind": "@gemma/motion#spring", "at": [560, 420], "values": { "settle": 0.6, "bounce": 0.8 }, "inputs": { "value": "track.Upper lip" } },
         "roll": { "kind": "@gemma/scene#look-at", "at": [1100, 0], "inputs": { "places": "pupils.value", "target": "weight.result" } },
         "far": {
           "name": "Distance",
@@ -27,8 +27,8 @@
           "outputs": { "Distance": "root.result" },
           "ends": [[-480, 220], [1760, 120]],
           "nodes": {
-            "back": { "kind": "@gemma/math#math", "at": [0, 480], "settings": { "op": "Negate" }, "inputs": { "a": "in.B" } },
-            "apart": { "kind": "@gemma/math#math", "at": [440, 0], "settings": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
+            "back": { "kind": "@gemma/math#math", "at": [0, 480], "values": { "op": "Negate" }, "inputs": { "a": "in.B" } },
+            "apart": { "kind": "@gemma/math#math", "at": [440, 0], "values": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
             "square": {
               "name": "Dot Product",
               "at": [880, 0],
@@ -36,21 +36,21 @@
               "outputs": { "Product": "sum.value" },
               "ends": [[-480, 220], [1320, 120]],
               "nodes": {
-                "second": { "kind": "@gemma/math#math", "at": [0, 480], "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
-                "product": { "kind": "@gemma/math#math", "at": [440, 0], "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-                "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "settings": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
+                "second": { "kind": "@gemma/math#math", "at": [0, 480], "values": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
+                "product": { "kind": "@gemma/math#math", "at": [440, 0], "values": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
+                "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "values": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
               }
             },
-            "root": { "kind": "@gemma/math#math", "at": [1320, 0], "settings": { "op": "Root" }, "inputs": { "a": "square.Product" } }
+            "root": { "kind": "@gemma/math#math", "at": [1320, 0], "values": { "op": "Root" }, "inputs": { "a": "square.Product" } }
           }
         },
-        "scale": { "kind": "@gemma/math#math", "at": [1200, 960], "settings": { "op": "Multiply", "b": 0.7 }, "inputs": { "a": "far.Distance" } },
-        "ball": { "kind": "shape", "at": [1700, 960], "settings": { "shape": "Ellipse" }, "inputs": { "width": "scale.result", "height": "scale.result" } },
+        "scale": { "kind": "@gemma/math#math", "at": [1200, 960], "values": { "op": "Multiply", "b": 0.7 }, "inputs": { "a": "far.Distance" } },
+        "ball": { "kind": "shape", "at": [1700, 960], "values": { "shape": "Ellipse" }, "inputs": { "width": "scale.result", "height": "scale.result" } },
         "paint": {
           "kind": "paint",
           "at": [2200, 700],
           "inputs": { "path": "ball.path" },
-          "settings": {
+          "values": {
             "gradient": "Radial",
             "fill0": [0.04, 0.04, 0.05, 1],
             "fill1": [0.04, 0.04, 0.05, 1],

@@ -1,12 +1,12 @@
-import { choice, color, gp, input, node, number, optional, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2 } from "@gemma/core";
-import { loose, memo, vectors } from "@gemma/core/internal.ts";
+import { all, gp, type Color, type Degrees, type Percent, type Picture, type Pixels, type Pull, type Several, type Vector2 } from "@gemma/core";
+import { controlDrag, internal, loose, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, readout } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { grip, guide } from "./ring.ts";
 import { isPicture } from "./pass.ts";
-import { foreseePass, pass, type Inputs } from "./shading.ts";
-import { extent, pixels, sizePort } from "./size.ts";
-import { fresh, grabbed, handlesSetting, ink, inked, ramp, ramped, opaque, stopsPort } from "./stops.ts";
+import { foreseePass, pass, type Inputs as Uniforms } from "./shading.ts";
+import { extent, pixels, type Dimensions } from "./size.ts";
+import { fresh, grabbed, ink, inked, ramp, ramped, opaque } from "./stops.ts";
 
 type Shape = typeof shapes[number];
 const { abs, atan2, cos, max, min, PI, round, sin } = Math, { minus, plus, times } = vectors, degrees = 180 / PI;
@@ -38,37 +38,64 @@ const spanOf = ([width, height]: Vector2, shape: Shape, [x, y]: Vector2) => shap
 const face = { width: 266, height: 166 }, arm = 46;
 const turn = (angle: number) => angle - 2 * PI * round(angle / (2 * PI));
 
-export default node({
-  name: "Gradient",
-  description: "Make a picture that goes from one color to the next",
-  tags: ["ramp", "linear gradient", "radial gradient", "round gradient", "conic", "angle", "sweep", "four color gradient", "4-color gradient", "blend", "fade", "background", "sky", "spot", "vignette", "color stops"],
-  accent: "#ff9ecb",
-  icon: `<svg viewBox="0 0 18 18" fill="none">
-    <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
-  </svg>`,
-  settings: { shape: setting(choice(...shapes), "Linear"), handles: handlesSetting },
-  inputs: ({ shape }) => ({
-    color: i => input(i < 2 ? color() : optional(color()), fresh(i), "One color of the gradient.", { label: shape === "Corners" ? corners[i] ?? "Not used" : undefined }),
-    ...shape !== "Corners" && { stops: stopsPort },
-    ...shape !== "Corners" && { position: input(vector(2, { unit: "px" }), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture.") },
-    ...["Linear", "Angular"].includes(shape) && { rotation: input(number({ unit: "°" }), 0, "How far the gradient is turned, in degrees.") },
-    ...["Linear", "Radial"].includes(shape) && { scale: input(number({ min: 0, unit: "%" }), 1, "How large the gradient is, where 1 fills the picture.") },
-    size: sizePort,
-  }),
-  outputs: { image: output(texture(), "The picture of the gradient.") },
-  execute({ shape, handles, stops, color, size: wide, position, rotation = 0, scale = 1 }) {
+type Row = {
+  /** One color of the gradient. */
+  color: Several<Color | null, 2>;
+  /** Where each color lies from 0 to 1, instead of the handles. */
+  stops?: readonly (number | null)[] | null;
+  /** Where the middle lies, in pixels right of and above the middle of the picture. */
+  position: readonly [Pixels, Pixels] | null;
+  /** How far the gradient is turned, in degrees. */
+  rotation: Degrees | null;
+  /** How large the gradient is, where 1 fills the picture. */
+  scale: Percent<0> | null;
+  /** The width and height of the new picture, in pixels, or a picture to take them from. */
+  size: Dimensions | Picture | null;
+};
+
+type Result = {
+  /** The picture of the gradient. */
+  image: Picture | null;
+};
+
+export default class Gradient {
+  static meta = {
+    name: "Gradient",
+    description: "Make a picture that goes from one color to the next",
+    tags: ["ramp", "linear gradient", "radial gradient", "round gradient", "conic", "angle", "sweep", "four color gradient", "4-color gradient", "blend", "fade", "background", "sky", "spot", "vignette", "color stops"],
+    accent: "#ff9ecb",
+    icon: `<svg viewBox="0 0 18 18" fill="none">
+      <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
+    </svg>`,
+  };
+  static [internal] = { defaultValue: (key: string) => /^color\d+$/.test(key) ? fresh(Number(key.slice(5))) : undefined };
+  shape: Shape = "Linear";
+  handles: Record<string, number> = Object.freeze({});
+  color: Color[] = [fresh(0), fresh(1)];
+  position: readonly [Pixels, Pixels] = [0, 0];
+  rotation: Degrees = 0;
+  scale: Percent<0> = 1;
+  size: Dimensions = [1920, 1080];
+
+  execute(given: readonly Row[]): Result[] {
+    const { shape, handles } = this, names = rowKeys("color");
     foreseePass(() => [code(shape)]);
-    const shade = ramp(Object.values(color), Object.keys(color), handles, stops, { title: "Color" }), size = pixels(wide);
-    if (!shade || !size) return null;
-    const { colors } = shade, drawn = (inputs: Inputs) => pass(code(shape), { ...inputs, size });
-    if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
-    if (!position || rotation === null || scale === null) return null;
-    const way = wayOf(rotation);
-    return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
-  },
-  display(given, { image }) {
-    const { shape, handles: kept, color, size: wide, position } = given;
-    const size = pixels(wide), shade = ramp(Object.values(color), Object.keys(color), kept, given.stops);
+    return given.map(({ stops, color, size: wide, position, rotation: angle, scale: factor }) => {
+      const shade = ramp(color, names, handles, shape === "Corners" ? undefined : stops, { title: "Color" }), size = pixels(wide);
+      if (!shade || !size) return { image: null };
+      const { colors } = shade, drawn = (inputs: Uniforms) => pass(code(shape), { ...inputs, size }) ?? { image: null };
+      if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
+      const rotation = shape === "Radial" ? 0 : angle, scale = shape === "Angular" ? 1 : factor;
+      if (!position || rotation === null || scale === null) return { image: null };
+      const way = wayOf(rotation);
+      return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
+    });
+  }
+
+  display(given: Row) {
+    const { outputs, index } = all<Gradient>(), image = outputs[index]?.image;
+    const { shape, handles } = this, { color, size: wide, position } = given;
+    const size = pixels(wide), shade = ramp(color, rowKeys("color"), handles, shape === "Corners" ? undefined : given.stops);
     const radial = shape === "Radial", angular = shape === "Angular", plain = shape === "Corners";
     const rotation = radial ? 0 : given.rotation, scale = angular ? 1 : given.scale;
     const panel = canvas(face.width, face.height, p => {
@@ -82,21 +109,21 @@ export default node({
         const length = angular ? arm : (radial ? t : t - 0.5) * long;
         return [middle[0] + length * axis[0], middle[1] - length * axis[1]] as const;
       }, spots = stops.map(spotAt);
-      const places = spots.map(at => gp.within(at, face, 12)), fixed = typeOf("position"), turned = typeOf("rotation"), scaled = typeOf("scale");
+      const places = spots.map(at => gp.within(at, face, 12)), fixed = plugged("position"), turned = plugged("rotation"), scaled = plugged("scale");
       const locked = !!(radial ? scaled : angular ? turned : scaled && turned);
       const path = angular ? gp.oval(middle, arm) + gp.trail([middle, spots[0]]) : gp.trail([spots[0], spots[last]]) + (radial && long < 1e5 ? gp.oval(middle, long) : "");
       const shift = ({ dx, dy }: Pull) => [moved(position[0], dx, 1 / unit, { stops: [0] }), moved(position[1], -dy, 1 / unit, { stops: [0] })];
-      p.rect(0, 0, face.width, face.height, { cursor: "grab", onDrag: { position: shift } });
+      p.rect(0, 0, face.width, face.height, { cursor: "grab", onDrag: pull => ({ position: shift(pull) }) });
       p.rect(4, 4, face.width - 8, face.height - 8, {}, () => {
         guide(p, path, locked);
-        if (!radial && places.every(at => Math.hypot(...minus(at, middle)) >= 18)) grip(p, middle, { position: shift }, true);
+        if (!radial && places.every(at => Math.hypot(...minus(at, middle)) >= 18)) grip(p, middle, "position", pull => ({ position: shift(pull) }), true);
       });
       const order = stops.map((_, i) => i).slice(1, last).concat(angular ? [0] : [0, last]);
       for (const i of order) {
         const place = places[i];
-        const change = memo((pull: Pull) => {
+        const onDrag = (pull: Pull) => {
           const { dx, dy } = pull;
-          if (!dx && !dy) return { position, rotation, scale, handles: kept };
+          if (!dx && !dy) return;
           const [x, y] = minus(place, middle), spin = angular ? turn(atan2(x + dx, y + dy) - atan2(x, y)) : 0;
           const [forward, aside] = angular ? [spin * arm, 0] : radial ? [dx, dy] : [dx * way[0] - dy * way[1], dx * way[1] + dy * way[0]];
           const held = grabbed(places, stops, i, forward, aside);
@@ -104,7 +131,7 @@ export default node({
             const reach = angular ? 2 * PI * arm : long;
             if (!reach) return {};
             const at = moved(stops[held], forward, 1 / reach, { min: stops[held - 1], max: stops[held + 1] });
-            return { handles: { ...kept, [used[held]]: at } };
+            return { handles: { ...handles, [used[held]]: at } };
           }
           if (angular) return { rotation: moved(rotation, spin * degrees, 1, { stops: 45 }) };
           if (radial) return held ? { scale: moved(scale, dx, 1 / unit / span, { min: 0, stops: [1] }) } : { position: shift(pull) };
@@ -115,21 +142,24 @@ export default node({
           const large = scaled ? scale : moved(0, whole * unit, 1 / unit / width, { stops: [1] });
           const center = still.map((v, i) => moved(0, (v + side * large * width * next[i] / 2) * unit, 1 / unit, { stops: [0] }));
           return { position: center, rotation: lean, scale: large };
-        });
-        const inner = i > 0 && i < last;
-        const onDrag: Sets = {
-          ...!inner && !angular && (radial ? !i : !locked) && { position: pull => change(pull).position },
-          ...!inner && !radial && { rotation: pull => change(pull).rotation },
-          ...!inner && !angular && (!radial || i) && { scale: pull => change(pull).scale },
-          ...(inner || stops.slice(1, last).some(at => at === stops[i] || angular && at === 1)) && { handles: pull => change(pull).handles },
         };
-        p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag, id: used[i] }));
-        if (!given.stops) p.circle(...place, inner ? 4.5 : 5.5, { fill: opaque(colors[i]), stroke: "bright", width: 0.8, opacity: loose(...Object.keys(onDrag)) });
+        const inner = i > 0 && i < last;
+        const keys = inner ? [] : angular ? ["rotation"] : radial ? [i ? "scale" : "position"] : locked ? ["rotation", "scale"] : ["position", "rotation", "scale"];
+        if (inner || stops.slice(1, last).some(at => at === stops[i] || angular && at === 1)) keys.push("handles");
+        p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag: controlDrag(keys, onDrag), id: used[i] }));
+        if (!given.stops) p.circle(...place, inner ? 4.5 : 5.5, { fill: opaque(colors[i]), stroke: "bright", width: 0.8, opacity: loose(...keys) });
       }
       if (given.stops) shade.stops.forEach((t, i) => p.circle(...gp.within(spotAt(t), face, 12), 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));
     });
-    return plate(panel.ports({ input: plain ? undefined : "stops", output: "image" }), field("color"), field("shape", { label: "" }),
+    const colors = field("color");
+    if (plain) {
+      panel.hide("stops").hide("position");
+      color.forEach((_, i) => colors.ports({ input: "color" + i, label: corners[i] ?? "Not used" }));
+    }
+    if (plain || radial) panel.hide("rotation");
+    if (plain || angular) panel.hide("scale");
+    return plate(panel.ports({ input: plain ? undefined : "stops", output: "image" }), colors, field("shape", { label: "" }),
       !plain && field("position", { step: 1 }), !plain && !radial && field("rotation", { step: 1 }), !plain && !angular && field("scale"),
       isPicture(wide) ? readout(extent(wide), { color: "cable" }).ports({ input: "size" }) : field("size"));
-  },
-});
+  }
+}

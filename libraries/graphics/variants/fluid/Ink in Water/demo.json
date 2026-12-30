@@ -4,16 +4,15 @@
   "nodes": {
     "fluid": {
       "kind": "fluid",
-      "inputs": { "push": "ink-drops.push" },
-      "settings": { "swirl": 0.2, "fade": 5 }
+      "inputs": { "push": "ink-drops.extras0" },
+      "values": { "swirl": 0.2, "fade": 5 }
     },
     "ink-drops": {
       "kind": "shader",
       "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
-      "settings": {
+      "values": {
         "source": "name Ink Drops;\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput every: f32 = 1.3, 0.1 to 10 s, \"How long until the next drop.\";\ninput width: f32 = 0.045, 0 to 0.5 %, \"How wide a drop is, as a part of the height.\";\ninput speed: f32 = 0.6, 0 to 5 %, \"How much of the height ink falls in a second.\";\ninput firstInk: color = #3f72b4, \"The color of the first drop.\";\ninput secondInk: color = #ff5638, \"The color of the second drop.\";\ninput thirdInk: color = #112948, \"The color of the third drop.\";\ninput fourthInk: color = #ffc52e, \"The color of the fourth drop.\";\noutput push: vec2f, \"What the ink does to the water, for Fluid.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size.y;\n  let since = clamp(time - before, 0, 0.25);\n  let inks = array(firstInk, secondInk, thirdInk, fourthInk);\n  var ink = vec4f(0);\n  push = vec2f(0);\n  for (var k = 0; k < 2; k++) {\n    let turn = floor(time / every) - f32(k);\n    let age = time / every - turn;\n    let wide = width * smoothstep(0, 0.1, age) * smoothstep(1.35, 0.7, age);\n    if (turn < 0 || wide <= 0) { continue; }\n    let middle = size.x / size.y * (0.2 + 0.6 * fract(0.618 * turn + 0.5)) + 0.25 * width * sin(8 * age + turn);\n    let far = length(vec2f(p.x - middle, max(0, p.y - 0.02))) / wide;\n    ink = mix(ink, inks[i32(turn) % 4], (1 - exp(-40 * since)) * smoothstep(1, 0.8, far));\n    push -= vec2f(0, speed * size.y * since) * smoothstep(1.4, 0.9, far);\n  }\n  return ink;\n}",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "clock": { "kind": "@gemma/motion#clock" },
@@ -27,15 +26,15 @@
         "time": "clock.elapsed",
         "before": "previous.previous"
       },
-      "settings": {
+      "values": {
         "source": "name Carry;\ninput image: texture, \"The new ink, or a picture to smear.\";\ninput map: texture, \"How far each pixel came, from Fluid or Find Motion.\";\ninput carried: texture, \"What was carried so far: a cable from Image back to here.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput cover: f32 = 1, 0 to 1 %, \"How much the new picture covers the old one in a tenth of a second.\";\ninput keep: f32 = 0.5, 0 to 1 %, \"How much of the old picture is left after a second.\";\n\nfn beat(time: f32) -> f32 { return floor(30 * time + 0.1); }\n\nfn sharp(at: vec2f) -> vec4f {\n  let t = fract(at - 0.5);\n  let near = at - t;\n  let far = near + 1;\n  let first = t * (t * (2 - t) - 1) / 2;\n  let last = t * t * (t - 1) / 2;\n  let both = 1 - first - last;\n  let middle = near + t * (t * (4 - 3 * t) + 1) / 2 / both;\n  let sum = both.x * both.y * look(carried, middle)\n    + first.x * both.y * look(carried, vec2f(near.x - 1, middle.y)) + last.x * both.y * look(carried, vec2f(far.x + 1, middle.y))\n    + both.x * first.y * look(carried, vec2f(middle.x, near.y - 1)) + both.x * last.y * look(carried, vec2f(middle.x, far.y + 1));\n  let corners = array(look(carried, near), look(carried, vec2f(far.x, near.y)), look(carried, vec2f(near.x, far.y)), look(carried, far));\n  let least = min(min(corners[0], corners[1]), min(corners[2], corners[3]));\n  let most = max(max(corners[0], corners[1]), max(corners[2], corners[3]));\n  return clamp(sum / (both.x + both.y - both.x * both.y), least, most);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let fresh = look(image, at) * select(1 - pow(1 - cover, 10 * max(time - before, 0)), 1, cover >= 1);\n  let left = select(pow(keep, max(beat(time) - beat(before), 0) / 30), 0, keep <= 0);\n  let way = look(map, at).xy * size / vec2f(textureDimensions(map));\n  return fresh + sharp(at + way) * (1 - fresh.a) * left;\n}",
         "keep": 0.8
       }
     },
     "water": {
       "kind": "shader",
-      "inputs": { "ink": "carry.image" },
-      "settings": {
+      "inputs": { "image": "carry.image" },
+      "values": {
         "source": "name Water;\ninput ink: texture, \"The ink in the water, from Carry.\";\ninput topColor: color = #f3f7f8, \"The color of the water at the top.\";\ninput lowColor: color = #bfd3e0, \"The color of the water at the bottom.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(ink, at);\n  return c + (1 - c.a) * mix(topColor, lowColor, at.y / size.y);\n}"
       }
     }

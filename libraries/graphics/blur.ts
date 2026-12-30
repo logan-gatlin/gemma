@@ -1,4 +1,4 @@
-import { input, node, number, output, texture, union, vector, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { type Numbers, type Picture, type Table, type Vector2, all, type Names, type Pixels } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
 import { ring } from "./ring.ts";
@@ -60,7 +60,7 @@ function reduced(size: number, radius: number) {
     spread -= (size / next) ** 2 / 6 + (size / last) ** 2 / 12;
   }
   spread = Math.max(1e-6, spread / scale ** 2);
-  return { sizes, least, settings: { scale, spread, reach: Math.ceil(3.5 * Math.sqrt(spread)) } };
+  return { sizes, least, filter: { scale, spread, reach: Math.ceil(3.5 * Math.sqrt(spread)) } };
 }
 
 export function blur(image: Picture, radius: Vector2) {
@@ -71,32 +71,44 @@ export function blur(image: Picture, radius: Vector2) {
     const [across, down] = [x, y].map(({ sizes, least }) => sizes[i] ?? least), last = soft;
     draw([across, down], shrink, { scale: [last.width / across, last.height / down] });
   }
-  draw([width, y.least], soften, { ...x.settings, way: [1, 0] });
-  draw([width, height], soften, { ...y.settings, way: [0, 1] });
+  draw([width, y.least], soften, { ...x.filter, way: [1, 0] });
+  draw([width, height], soften, { ...y.filter, way: [0, 1] });
   return soft;
 }
 
 const sides = (radius: number | Vector2): Vector2 => typeof radius === "number" ? [radius, radius] : radius;
 
-export default node({
-  name: "Blur",
-  description: "Soften a picture",
-  tags: ["gaussian blur", "fast box blur", "smooth", "soft", "glow", "low pass", "feather", "drop shadow", "out of focus", "fog", "haze"],
-  accent: "#8ec5ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
-    <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>
-  </svg>`,
-  inputs: {
-    image: input(texture(), null, "The picture to soften."),
-    radius: input(union(number({ min: 0, unit: "px" }), vector(2, { names: ["Across", "Up"], min: 0, unit: "px" })), 20, "How far each pixel spreads, in pixels."),
-  },
-  outputs: { image: output(texture(), "The softened picture.") },
-  execute({ image, radius }) {
+type Row = {
+  /** The picture to soften. */
+  image: Picture | null;
+  /** How far each pixel spreads, in pixels. */
+  radius: Pixels<0> | readonly [Pixels<0>, Pixels<0>] & Names<["Across","Up"]> | null;
+};
+
+type Result = {
+  /** The softened picture. */
+  image: Picture | null;
+};
+
+export default class Blur {
+  static meta = {
+    name: "Blur",
+    description: "Soften a picture",
+    tags: ["gaussian blur", "fast box blur", "smooth", "soft", "glow", "low pass", "feather", "drop shadow", "out of focus", "fog", "haze"],
+    accent: "#8ec5ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
+      <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>
+    </svg>`,
+  };
+  radius: Pixels<0> | readonly [Pixels<0>, Pixels<0>] & Names<["Across","Up"]> = 20;
+
+  execute(rows: readonly Row[]): Result[] {
     foreseePass(() => [shrink, soften]);
-    if (!image || radius === null) return null;
-    return { image: blur(image, sides(radius)) };
-  },
-  display({ radius }, { image }) {
+    return rows.map(({ image, radius }) => ({ image: image && radius !== null ? blur(image, sides(radius)) : null }));
+  }
+
+  display({ radius }: Row) {
+    const { outputs, index } = all<Blur>(), image = outputs[index]?.image;
     return plate(ring(image, radius), field("radius", { step: 1 }));
-  },
-});
+  }
+}

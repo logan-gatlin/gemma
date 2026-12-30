@@ -1,4 +1,5 @@
-import { choice, gp, type Pull, type Sets, type Vector2 } from "@gemma/core";
+import { gp, type Handler, type Vector2 } from "@gemma/core";
+import { choice } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
 import * as curve from "./keys.ts";
 
@@ -8,37 +9,45 @@ const place = ([at, value]: Vector2): Vector2 => [left + time * at, zero - unit 
 const lcd = "#c3d1a5", frame = "#303b3d", ink = "#182f2c", soft = "#526656";
 
 export interface Shown {
+  readonly select: (i: number) => void;
   readonly keys: curve.Keys; readonly frames: number; readonly selected: number; readonly stretch: number;
   readonly progress: number | null | undefined; readonly value: number | null | undefined;
 }
 
-function pulled(keys: curve.Keys, index: number, frames: number): Sets {
+function pulled(keys: curve.Keys, index: number, { frames, select }: Shown): Handler {
   const { at, value } = keys[index];
-  return { keys: ({ dx, dy }) => curve.move(keys, index, [dx ? curve.snap(keys, index, at + dx / time, frames) : at, moved(value, -dy, 1 / unit, { stops: [0, 1] })], frames), selected: index };
-}
-
-function added(keys: curve.Keys, frames: number): Sets {
-  const scale = frames || 1000;
-  const start = ({ from }: Pull) => curve.insert(keys, Math.max(0, Math.min(1, Math.round(scale * (from.x - left) / time) / scale)));
-  return {
-    keys(pull) {
-      const { keys, index } = start(pull);
-      return index === null ? undefined : (pulled(keys, index, frames).keys as (pull: Pull) => unknown)(pull);
-    },
-    selected: pull => start(pull).index ?? undefined,
+  return ({ dx, dy }) => {
+    select(index);
+    const x = dx ? curve.snap(keys, index, at + dx / time, frames) : at;
+    const y = moved(value, -dy, 1 / unit, { stops: [0, 1] });
+    return { keys: curve.move(keys, index, [x, y], frames) };
   };
 }
 
-export const without = (keys: curve.Keys, index: number, selected: number): Sets => keys.length <= 2 ? {}
-  : { keys: curve.remove(keys, index), selected: index > selected ? selected : Math.max(0, selected - 1) };
+function added(shown: Shown): Handler {
+  const scale = shown.frames || 1000;
+  return by => {
+    const at = Math.round(scale * (by.from.x - left) / time) / scale;
+    const { keys, index } = curve.insert(shown.keys, Math.max(0, Math.min(1, at)));
+    if (index !== null) return pulled(keys, index, shown)(by);
+  };
+}
+
+function without({ keys, selected, select }: Shown, index: number) {
+  return () => {
+    if (keys.length <= 2) return;
+    if (index <= selected) select(Math.max(0, selected - 1));
+    return { keys: curve.remove(keys, index) };
+  };
+}
 
 function arms({ keys, selected, stretch }: Shown) {
   return ([[selected, "in"], [selected, "out"], [stretch, "out"], [stretch + 1, "in"]] as const)
     .filter(([key, side], i, all) => curve.active(keys, key, side) && all.findIndex(([k, s]) => k === key && s === side) === i)
     .map(([key, side]) => {
-      const { at, value } = keys[key], [ahead, level] = curve.arm(keys, key, side), sets: Sets = {
-        keys: ({ dx, dy }) => dx || dy ? curve.bend(keys, key, side, [moved(ahead, dx, 1 / time), moved(level, -dy, 1 / unit, { stops: [0] })], time / unit, 15 / unit) : keys,
-      };
+      const { at, value } = keys[key], [ahead, level] = curve.arm(keys, key, side), sets: Handler = ({ dx, dy }) => ({
+        keys: dx || dy ? curve.bend(keys, key, side, [moved(ahead, dx, 1 / time), moved(level, -dy, 1 / unit, { stops: [0] })], time / unit, 15 / unit) : keys,
+      });
       return { from: place([at, value]), to: place([at + ahead, value + level]), sets, level: { keys: curve.align(keys, key, side, time / unit) } };
     });
 }
@@ -77,7 +86,7 @@ export function board(p: Pen, shown: Shown) {
   p.show(value, middle + 19, 8, middle - 33, 26, figure);
 
   for (const { from, to } of handles) p.path([from, to], { stroke: "#53695a", width: 1.4 });
-  const line = (way: string, chosen = false) => p.path(way, { stroke: ink, width: chosen ? 3.8 : 1.6, cursor: "DragCopy", onDrag: added(keys, shown.frames) });
+  const line = (way: string, chosen = false) => p.path(way, { stroke: ink, width: chosen ? 3.8 : 1.6, cursor: "DragCopy", onDrag: added(shown) });
   line(gp.trail([[edge, pins[0][1]], pins[0]]));
   line(gp.trail([pins[pins.length - 1], [width - edge, pins[pins.length - 1][1]]]));
   keys.slice(1).forEach((_, i) => {
@@ -94,7 +103,7 @@ export function board(p: Pen, shown: Shown) {
   pins.forEach(([x, y], i) => {
     if (i === selected) p.circle(x, y, 9, { fill: lcd, stroke: ink, width: 2 });
     p.circle(x, y, 5.7, { fill: ink, stroke: lcd });
-    p.circle(x, y, 11, { cursor: "grab", onDrag: pulled(keys, i, shown.frames), onRightPress: without(keys, i, selected) });
+    p.circle(x, y, 11, { cursor: "grab", onDrag: pulled(keys, i, shown), onRightPress: without(shown, i) });
   });
 
   if (progress == null) return;
@@ -104,12 +113,13 @@ export function board(p: Pen, shown: Shown) {
 }
 
 const cross = 108, arm = 17, ways = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
-export function keypad(p: Pen, { keys, selected, stretch, frames }: Shown) {
+export function keypad(p: Pen, shown: Shown) {
+  const { keys, selected, stretch, frames, select } = shown;
   const high = (cross - 12) / 2, x = width - cross / 2, y = 44 + cross / 2, { at, value } = keys[selected];
-  p.show(curve.formOf(keys, stretch), 0, 0, width, 34, { type: choice(...curve.forms), onPress: { keys: ({ value }) => curve.reshape(keys, stretch, value) } });
+  p.show(curve.formOf(keys, stretch), 0, 0, width, 34, { type: choice(...curve.forms), onPress: ({ value }) => ({ keys: curve.reshape(keys, stretch, value) }) });
   const [a, b] = keys.slice(stretch), scale = frames || 1000, next = curve.insert(keys, Math.round((a.at + b.at) * scale / 2) / scale);
-  p.show("Add point", 0, 44, width - cross - 12, high, { fill: "key", onPress: next.index !== null && { keys: next.keys, selected: next.index } });
-  p.show("Remove point", 0, 44 + high + 12, width - cross - 12, high, { fill: "key", onPress: keys.length > 2 && without(keys, selected, selected) });
+  p.show("Add point", 0, 44, width - cross - 12, high, { fill: "key", onPress: next.index !== null && (() => { select(next.index); return { keys: next.keys }; }) });
+  p.show("Remove point", 0, 44 + high + 12, width - cross - 12, high, { fill: "key", onPress: keys.length > 2 && without(shown, selected) });
   p.circle(x, y, cross / 2, "hole");
   const turned = ([dx, dy]: Vector2) => (along: number, side: number): Vector2 => [x + dx * along + dy * side, y - dy * along + dx * side];
   p.path(gp.trail(ways.flatMap(way => [[arm, -arm], [48, -arm], [48, arm]].map(([along, side]) => turned(way)(along, side))), true), { fill: "handle", lift: 2 });
@@ -117,7 +127,7 @@ export function keypad(p: Pen, { keys, selected, stretch, frames }: Shown) {
   for (const way of ways) {
     const [dx, dy] = way, point = turned(way), moves = curve.nudge(keys, selected, { dx, dy }, frames)[selected], free = moves.at !== at || moves.value !== value;
     p.path([point(41, 0), point(30, 7), point(30, -7), point(41, 0)], { fill: free ? "#f6eedb" : "#7b868a" });
-    p.path(gp.trail([point(0, 0), point(arm, -arm), point(48, -arm), point(48, arm), point(arm, arm)], true), { fill: "#ffffff00", onPress: free && { keys: ({ shift }) => curve.nudge(keys, selected, { dx, dy }, frames, shift ? 0.001 : 0.01) } });
+    p.path(gp.trail([point(0, 0), point(arm, -arm), point(48, -arm), point(48, arm), point(arm, arm)], true), { fill: "#ffffff00", onPress: free && (({ shift }) => ({ keys: curve.nudge(keys, selected, { dx, dy }, frames, shift ? 0.001 : 0.01) })) });
   }
 }
 

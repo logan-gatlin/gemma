@@ -11,30 +11,30 @@
       "outputs": { "Image": "over.image" },
       "ends": [[-440, 440], [4000, 440]],
       "nodes": {
-        "track": { "kind": "track-face", "at": [0, 0], "settings": { "count": 4 }, "inputs": { "image": "in.Image" } },
+        "track": { "kind": "track-face", "at": [0, 0], "values": { "count": 4 }, "inputs": { "image": "in.Image" } },
         "fox": {
           "kind": "shader",
           "at": [0, 960],
-          "settings": {
+          "values": {
             "source": "name Fox;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y) * 1000 / size.y;\n  let q = vec2f(abs(p.x), p.y);\n  let far = length(q / vec2f(480, 440));\n  var c = mix(orange, rust, smoothstep(0.55, 1.05, far));\n  let cheek = q.y + 62 - 0.42 * q.x + 0.0011 * q.x * q.x - 26 * sin(q.x * 0.072);\n  c = over(c, white, cheek);\n  c = over(c, white, oval(q, vec2f(0, -205), vec2f(215, 150)));\n  c = over(c, rust, bow(q, vec2f(150, 245), 62, -30, 15));\n  c = over(c, yellow, bow(q, vec2f(150, 262), 48, -26, 9));\n  for (var i = 0; i < 3; i++) {\n    let y = 40.0 + 78 * f32(i);\n    c = over(c, navy, pill(q, vec2f(455 - 14 * f32(i), y), vec2f(338 - 6 * f32(i), y - 22), 13, 2));\n  }\n  c = over(c, yellow, gem(p, vec2f(0, 262), vec2f(36, 74)));\n  c = over(c, navy, gem(p, vec2f(0, 262), vec2f(15, 32)));\n  c = over(c, yellow, min(length(q - vec2f(52, 332)) - 11, length(q - vec2f(88, 312)) - 8));\n  c = over(c, navy, min(oval(q, vec2f(150, 122), vec2f(104, 58)), min(pill(q, vec2f(190, 130), vec2f(292, 196), 38, 3), pill(q, vec2f(100, 112), vec2f(46, 62), 26, 4))));\n  c = over(c, navy, min(oval(p, vec2f(0, -42), vec2f(66, 44)), pill(p, vec2f(0, -60), vec2f(0, -150), 7, 6)));\n  c = over(c, white, oval(p, vec2f(-18, -26), vec2f(17, 8)));\n  c = over(c, navy, oval(p, vec2f(0, -194), vec2f(128, 50)));\n  for (var i = 0; i < 3; i++) { c = over(c, navy, length(q - vec2f(186 + 34 * f32(i % 2), -112 - 30 * f32(i))) - 8); }\n  return toLight(vec4f(c, 1));\n}\n\nconst orange = vec3f(1, 0.47, 0.16);\nconst rust = vec3f(0.79, 0.24, 0.12);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst white = vec3f(1, 0.98, 0.95);\nconst navy = vec3f(0.067, 0.161, 0.282);\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, saturate(0.5 - far * size.y / 1000)); }\nfn oval(p: vec2f, at: vec2f, r: vec2f) -> f32 {\n  let k = (p - at) / r;\n  return length(k) * (length(k) - 1) / max(length(k / r), 1e-6);\n}\nfn gem(p: vec2f, at: vec2f, r: vec2f) -> f32 {\n  let k = abs(p - at) / r;\n  return (k.x + k.y - 1) / length(1 / r);\n}\nfn pill(p: vec2f, a: vec2f, b: vec2f, thick: f32, thin: f32) -> f32 {\n  let way = b - a;\n  let t = saturate(dot(p - a, way) / dot(way, way));\n  return length(p - a - way * t) - mix(thick, thin, t);\n}\nfn bow(p: vec2f, at: vec2f, half: f32, bend: f32, r: f32) -> f32 {\n  let x = clamp(p.x - at.x, -half, half);\n  return length(p - at - vec2f(x, bend * x * x / half / half)) - r * (1.2 - abs(x) / half);\n}\n",
             "size": [1024, 1024]
           }
         },
         "paint": { "kind": "@gemma/signals#switch", "at": [520, 960], "inputs": { "case0": "in.Mask", "case1": "fox.image" } },
-        "material": { "kind": "@gemma/scene#material", "at": [1000, 760], "settings": { "roughness": 0.6 }, "inputs": { "image": "paint.selected" } },
+        "material": { "kind": "@gemma/scene#material", "at": [1000, 760], "values": { "roughness": 0.6 }, "inputs": { "image": "paint.selected" } },
         "object": { "kind": "@gemma/scene#object", "at": [1520, 0], "inputs": { "geometry": "track.mesh", "material": "material.material" } },
         "size": { "kind": "image-size", "at": [560, 1360], "inputs": { "image": "in.Image" } },
-        "height": { "kind": "@gemma/basics#item", "at": [1000, 1360], "settings": { "index": 1 }, "inputs": { "list": "size.size" } },
+        "height": { "kind": "@gemma/basics#item", "at": [1000, 1360], "values": { "index": 1 }, "inputs": { "list": "size.size" } },
         "lens": {
           "kind": "@gemma/scene#lens",
           "at": [1520, 1100],
-          "settings": { "projection": "Orthographic" },
+          "values": { "projection": "Orthographic" },
           "inputs": { "viewHeight": "height.item", "size": "size.size" }
         },
         "camera": {
           "kind": "@gemma/scene#camera",
           "at": [2040, 900],
-          "settings": { "position": [0, 0, 10000], "target": [0, 0, 0], "square": 5000 },
+          "values": { "position": [0, 0, 10000], "target": [0, 0, 0] },
           "inputs": { "lens": "lens.lens" }
         },
         "render": { "kind": "@gemma/scene#render", "at": [2640, 0], "inputs": { "camera": "camera.camera", "object0": "object.object" } },

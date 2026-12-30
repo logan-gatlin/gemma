@@ -1,5 +1,5 @@
-import { boolean, choice, input, output, setting } from "@gemma/core";
-import { node } from "@gemma/core/internal.ts";
+import { all } from "@gemma/core";
+import { mapColumn, mask } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const ops = ["AND", "OR", "XOR", "NOT"] as const;
@@ -10,7 +10,7 @@ const name = (value: Signal) => value == null ? null : value ? "True" : "False";
 
 function gate(a: Signal, b: Signal, result: Signal, op: typeof ops[number]) {
   const x = 141, lens = 33, unary = op === "NOT", curved = op === "OR" || op === "XOR", pins = unary ? [0] : [-7, 7];
-  return canvas(width, height, p => {
+  const panel = canvas(width, height, p => {
     const lead = (d: string, value: Signal) => {
       p.path(d, { stroke: "#2a3438", width: 6 });
       p.path(d, { stroke: value ? "#74e4cb" : "#5a6a6e", width: 2.5, glow: value ? 5 : 0 });
@@ -39,26 +39,51 @@ function gate(a: Signal, b: Signal, result: Signal, op: typeof ops[number]) {
     }
     mark(`m${unary ? 18 : curved ? 16 : 14} 0H${x + lens}`);
     p.show(name(result), x - 21, y + 14, 42, 16, { color, size: 11 });
-  }).ports({ input: "a", at: top / height }).ports({ input: "b", at: bottom / height }).ports({ output: "result" });
+  }).ports({ input: "a", at: top / height }).ports({ output: "result" });
+  panel.ports({ input: "b", at: bottom / height });
+  return unary ? panel.hide("b") : panel;
 }
 
-export default node({
-  whole: "each",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1.5 4.5h4v9h-4M5.5 9h3"/><circle cx="12.7" cy="9" r="4.2" fill="currentColor" stroke="none"/>
-  </svg>`,
-  accent: "#c5acff",
-  name: "Logic", description: "Combine true and false signals, or invert one",
-  tags: ["and", "boolean", "or", "xor", "not", "logic gate", "both", "all", "any", "conditions", "if"],
-  settings: { op: setting(choice(...ops), "AND") },
-  inputs: ({ op }) => ({
-    a: input(boolean(), null, "The first signal."),
-    ...op !== "NOT" && { b: input(boolean(), null, "The second signal.") },
-  }),
-  outputs: { result: output(boolean(), "Whether the rule holds for the signals.") },
-  execute({ a, b, op }) {
-    if (a === null || b === null) return null;
-    return { result: { AND: a && !!b, OR: a || !!b, XOR: a !== b, NOT: !a }[op] };
-  },
-  display: ({ op, a, b }, { result }) => plate(gate(a, b, result, op), field("op", { label: "" })),
-});
+type Row = {
+  /** The first signal. */
+  a: boolean | null;
+  /** The second signal. */
+  b: boolean | null;
+};
+
+type Result = {
+  /** Whether the rule holds for the signals. */
+  result: boolean | null;
+};
+
+export default class Logic {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1.5 4.5h4v9h-4M5.5 9h3"/><circle cx="12.7" cy="9" r="4.2" fill="currentColor" stroke="none"/>
+    </svg>`,
+    accent: "#c5acff",
+    name: "Logic", description: "Combine true and false signals, or invert one",
+    tags: ["and", "boolean", "or", "xor", "not", "logic gate", "both", "all", "any", "conditions", "if"],
+  };
+  op: typeof ops[number] = "AND";
+
+  execute(given: readonly Row[]): readonly Result[] {
+    const op = this.op;
+    const combine = (a: boolean, b?: boolean | null) => op === "AND" ? a && !!b : op === "OR" ? a || !!b : op === "XOR" ? a !== b : !a;
+    const mapped = mapColumn<Logic>(given, ["a", "b"], () => {
+      const a = mask("a"), b = op === "NOT" ? null : mask("b");
+      if (a?.length !== given.length || op !== "NOT" && b?.length !== given.length) return null;
+      return { result: a.map((value, i) => combine(value!, b?.[i])) };
+    });
+    if (mapped) return mapped;
+    return given.map(({ a, b }) => {
+      if (a === null || op !== "NOT" && b === null) return { result: null };
+      return { result: combine(a, b) };
+    });
+  }
+
+  display({ a, b }: Row) {
+    const { outputs, index } = all<Logic>(), result = outputs[index]?.result;
+    return plate(gate(a, b, result, this.op), field("op", { label: "" }));
+  }
+}

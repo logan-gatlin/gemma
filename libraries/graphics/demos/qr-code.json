@@ -4,9 +4,9 @@
     "poster": {
       "kind": "shader",
       "inputs": {
-        "code": "qr-code.image"
+        "image": "qr-code.image"
       },
-      "settings": {
+      "values": {
         "source": "name Poster;\ninput code: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let a = turned(p - vec2f(330, 340), -0.05);\n  var c = yellow;\n  c = over(c, navy, box(a, vec2f(222, 262), 14));\n  c = over(c, white, box(a, vec2f(208, 248), 6));\n  let tile = a - vec2f(0, -38);\n  if (max(abs(tile.x), abs(tile.y)) < 196) { c = toScreen(look(code, (tile / 392 + 0.5) * size)).rgb; }\n  c = over(c, coral, box(a - vec2f(0, 198), vec2f(168, 13), 13));\n  let b = turned(p - vec2f(770, 370), 0.1);\n  c = over(c, navy, box(b, vec2f(150, 262), 40));\n  c = over(c, pale, box(b, vec2f(130, 242), 24));\n  let seen = b - vec2f(0, -28);\n  c = over(c, white, box(seen, vec2f(92, 92), 4));\n  if (max(abs(seen.x), abs(seen.y)) < 88) { c = toScreen(look(code, (seen / 176 + 0.5) * size)).rgb; }\n  let corner = abs(box(seen, vec2f(112, 112), 16)) - 6;\n  if (min(abs(seen.x), abs(seen.y)) > 62) { c = over(c, coral, corner); }\n  c = over(c, white, length(b - vec2f(0, 176)) - 30);\n  c = over(c, coral, length(b - vec2f(0, 176)) - 20);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, half: vec2f, r: f32) -> f32 {\n  let q = abs(p) - half + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn turned(p: vec2f, angle: f32) -> vec2f { let c = cos(angle); let s = sin(angle); return vec2f(c * p.x + s * p.y, c * p.y - s * p.x); }\n",
         "size": [
           1020,
@@ -17,7 +17,7 @@
     },
     "qr-code": {
       "kind": "qr-code",
-      "settings": {
+      "values": {
         "text": "https://gemma.logan.md"
       }
     }

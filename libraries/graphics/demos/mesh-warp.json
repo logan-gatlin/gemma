@@ -5,7 +5,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "mesh-warp.image", "under": "pole.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,131 +13,128 @@
     },
     "pole": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Pole;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = pale;\n  c = over(c, white, min(pill(p, vec2f(700, 600), vec2f(900, 600), 40), pill(p, vec2f(790, 555), vec2f(820, 555), 40)));\n  c = over(c, navy, pill(p, vec2f(120, 50), vec2f(120, 720), 15));\n  c = over(c, yellow, ball(p, vec2f(120, 40), 28));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "mesh-warp": {
       "kind": "mesh-warp",
       "inputs": { "image": "flag.image", "points": "list.value" },
-      "settings": { "grid": [7, 4] }
+      "values": { "grid": [7, 4] }
     },
     "flag": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Flag;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = coral;\n  c = over(c, cream, p.x - 340);\n  c = over(c, blue, 680 - p.x);\n  c = over(c, yellow, ball(p, vec2f(510, 340), 130));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "list": {
-      "kind": "@gemma/basics#list",
-      "inputs": { "in0": "math.result", "in1": "math-5.result" },
-      "settings": { "kind": "Vector" }
+      "kind": "@gemma/basics#vector",
+      "inputs": { "in0": "math.result", "in1": "math-5.result" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-2.result", "b": "b-4.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math-2": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-3.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "math-3": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-4.result", "b": "b-2.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
     "math-4": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "number-series.numbers", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "number-series": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": 0, "to": 27, "count": 28 }
+      "values": { "from": 0, "to": 27, "count": 28 }
     },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 7 } },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 6 } },
-    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 740 } },
-    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": -380 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 7 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 6 } },
+    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 740 } },
+    "b-4": { "kind": "@gemma/basics#number", "values": { "value": -380 } },
     "math-5": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-6.result", "b": "math-10.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math-6": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "a.value", "b": "math-7.result" },
-      "settings": { "op": "Subtract" }
+      "values": { "op": "Subtract" }
     },
-    "a": { "kind": "@gemma/basics#number", "settings": { "value": 230 } },
+    "a": { "kind": "@gemma/basics#number", "values": { "value": 230 } },
     "math-7": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-8.result", "b": "b-6.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "math-8": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-9.result" },
-      "settings": { "op": "Floor" }
+      "values": { "op": "Floor" }
     },
     "math-9": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "number-series.numbers", "b": "b-5.value" },
-      "settings": { "op": "Divide" }
+      "values": { "op": "Divide" }
     },
-    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 7 } },
-    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 142 } },
+    "b-5": { "kind": "@gemma/basics#number", "values": { "value": 7 } },
+    "b-6": { "kind": "@gemma/basics#number", "values": { "value": 142 } },
     "math-10": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-11.result", "b": "math-15.result" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "math-11": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "trig.result", "b": "b-9.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math-12.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math-12": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-13.result", "b": "math-14.result" },
-      "settings": { "op": "Subtract" }
+      "values": { "op": "Subtract" }
     },
     "math-13": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-7.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
-    "b-7": { "kind": "@gemma/basics#number", "settings": { "value": 400 } },
+    "b-7": { "kind": "@gemma/basics#number", "values": { "value": 400 } },
     "math-14": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b-8.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b-8": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
-    "b-9": { "kind": "@gemma/basics#number", "settings": { "value": 46 } },
+    "b-8": { "kind": "@gemma/basics#number", "values": { "value": 180 } },
+    "b-9": { "kind": "@gemma/basics#number", "values": { "value": 46 } },
     "math-15": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-16.result", "b": "b-11.value" },
-      "settings": { "op": "Min" }
+      "values": { "op": "Min" }
     },
     "math-16": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "math-3.result", "b": "b-10.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
-    "b-10": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
-    "b-11": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+    "b-10": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
+    "b-11": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
   }
 }

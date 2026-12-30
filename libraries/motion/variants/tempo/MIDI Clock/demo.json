@@ -8,23 +8,19 @@
   "nodes": {
     "tempo": {
       "kind": "tempo",
-      "settings": {
-        "source": "MIDI Out",
-        "tempo": 75
-      }
+      "values": { "source": "MIDI Out", "tempo": 75 }
     },
     "dial": {
       "kind": "@gemma/graphics#shader",
       "inputs": {
         "bar": "tempo.barPosition"
       },
-      "settings": {
+      "values": {
         "source": "name MIDI Clock;\ninput bar: f32, \"How far the current bar has come, in beats.\";\n\nconst ink = vec3f(0.065, 0.13, 0.185);\nconst cream = vec3f(1, 0.95, 0.795);\nconst red = vec3f(1, 0.29, 0.15);\nconst mint = vec3f(0.31, 0.95, 0.81);\nconst gold = vec3f(1, 0.75, 0.21);\nconst turn = 6.2831853;\n\nfn coat(under: vec3f, color: vec3f, d: f32) -> vec3f {\n  return mix(under, color, saturate(0.5 - d));\n}\nfn rounded(p: vec2f, extent: vec2f, radius: f32) -> f32 {\n  let d = abs(p) - extent + radius;\n  return length(max(d, vec2f(0))) + min(max(d.x, d.y), 0.0) - radius;\n}\nfn polar(p: vec2f, angle: f32) -> vec2f {\n  let d = vec2f(sin(angle), cos(angle));\n  return vec2f(dot(p, vec2f(d.y,-d.x)), dot(p,d));\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) / min(size.x / 1020, size.y / 680);\n  let beat = i32(floor(bar)) % 4;\n  let phase = fract(bar);\n  let body = rounded(p, vec2f(416, 264), 56);\n  var c = mix(gold * 0.84, gold * 1.15, saturate(0.5 + p.y / 870 - p.x / 2000));\n  let shade = rounded(p + vec2f(-6,24), vec2f(416,264), 56);\n  c = mix(c, ink, 0.4 * (1 - smoothstep(-9,36,shade)));\n  c = coat(c, ink * 0.52, rounded(p + vec2f(0,12), vec2f(416,264), 56));\n  c = coat(c, ink * 2.45, body);\n  c = coat(c, ink * (1.5 + p.y / 950), body + 3);\n  c = coat(c, ink, body + 15);\n  c = coat(c, ink * (1.23 + p.y / 1600), body + 18);\n  let screw = abs(p) - vec2f(377,225);\n  c = coat(c, ink * 0.45, length(screw) - 9);\n  c = coat(c, cream * 0.6, length(screw) - 7);\n  c = coat(c, ink, rounded(polar(screw,0.7),vec2f(1.6,6),1));\n\n  let dial = p + vec2f(127,0);\n  let r = length(dial);\n  c = coat(c, ink * 0.43, r - 231);\n  c = coat(c, cream * (0.68 + dial.y / 700), r - 223);\n  c = coat(c, ink * 0.65, r - 218);\n  c = coat(c, cream * (0.985 - 0.16 * smoothstep(182,226,r)), r - 210);\n  let mark = round(atan2(dial.x,dial.y) * 24 / turn);\n  let local = polar(dial,mark * turn / 24);\n  let strong = i32(mark) % 6 == 0;\n  let tick = rounded(local - vec2f(0,select(177.0,168.0,strong)),vec2f(select(3.0,6.0,strong),select(15.0,24.0,strong)),2);\n  c = coat(c, select(ink,red,strong), tick);\n  c = coat(c, ink, abs(r - 133) - 1.3);\n  let hand = polar(dial, phase * turn);\n  c = coat(c, cream * 0.73, rounded(polar(dial + vec2f(-3,6),phase * turn) - vec2f(0,46),vec2f(8,106),7));\n  c = coat(c, red * 0.68, rounded(hand - vec2f(0,46),vec2f(9,106),7));\n  c = coat(c, red, rounded(hand - vec2f(0,48),vec2f(7,104),6));\n  c = coat(c, ink, r - 30);\n  c = coat(c, gold, r - 18);\n  c = coat(c, cream, r - 10);\n\n  let panel = p - vec2f(235,0);\n  c = coat(c, ink * 2.1, rounded(panel, vec2f(108,214), 35));\n  c = coat(c, ink * 0.52, rounded(panel - vec2f(0,2), vec2f(106,211), 33));\n  for (var i = 0; i < 4; i++) {\n    let q = panel + vec2f(0, 98 * (f32(i) - 1.5));\n    let lit = i == beat;\n    let bulb = select(mint,red,i == 0);\n    let level = select(0.33, 0.79 + 0.21 * pow(1-phase,3), lit);\n    let glass = rounded(q, vec2f(87,39), 15);\n    c = coat(c, ink * 1.35, glass);\n    c = coat(c, ink * 0.4, glass + 2);\n    c = coat(c, bulb * level * (1 + q.y / 250), glass + 6);\n    c = coat(c, bulb * level * 1.16, rounded(q - vec2f(0,25), vec2f(69,2), 2));\n    for (var j = 0; j <= i; j++) {\n      c = coat(c, ink, length(q - vec2f(28 * (f32(j) - 0.5 * f32(i)),0)) - 7);\n    }\n    if lit { c += bulb * 0.11 * (1 - smoothstep(-30,19,glass)); }\n  }\n  return toLight(vec4f(c,1));\n}\n",
         "size": [
           1020,
           680
-        ],
-        "resize": true
+        ]
       }
     }
   }

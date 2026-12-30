@@ -4,7 +4,7 @@
   "nodes": {
     "frame": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Frame;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(coral, ink, 0.28 * smoothstep(60, -40, box(p, vec2f(110, 70), vec2f(930, 640), 20)));\n  c = over(c, white, box(p, vec2f(90, 45), vec2f(930, 635), 16));\n  c = mix(c, displayRGB(look(image, (p - vec2f(135, 90)) / vec2f(750, 500) * size).rgb), edge(box(p, vec2f(135, 90), vec2f(885, 590), 0)));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -24,70 +24,70 @@
       "nodes": {
         "folder": {
           "kind": "@gemma/data#folder",
-          "settings": { "folder": "", "kind": "Images" },
+          "values": { "folder": "", "kind": "Images" },
           "inputs": { "folder": "in.Folder" }
         },
         "files": {
           "kind": "@gemma/basics#total",
-          "settings": { "way": "Count" },
+          "values": { "way": "Count" },
           "inputs": { "list": "folder.files" }
         },
         "some": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Max", "b": 1 },
+          "values": { "op": "Max", "b": 1 },
           "inputs": { "a": "files.value" }
         },
         "clock": { "kind": "@gemma/motion#clock" },
-        "least": { "kind": "@gemma/basics#number", "settings": {"value": 0.1} },
+        "least": { "kind": "@gemma/basics#number", "values": {"value": 0.1} },
         "time": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Max", "b": 5 },
+          "values": { "op": "Max", "b": 5 },
           "inputs": { "a": "least.value", "b": "in.Seconds" }
         },
         "longest": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Multiply", "b": 0.6 },
+          "values": { "op": "Multiply", "b": 0.6 },
           "inputs": { "a": "time.result" }
         },
         "fits": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Min", "b": 1.5 },
+          "values": { "op": "Min", "b": 1.5 },
           "inputs": { "a": "longest.result", "b": "in.Fade" }
         },
         "turn": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Divide" },
+          "values": { "op": "Divide" },
           "inputs": { "a": "clock.elapsed", "b": "time.result" }
         },
         "early": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Add", "b": 0.1 },
+          "values": { "op": "Add", "b": 0.1 },
           "inputs": { "a": "turn.result" }
         },
         "next": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Floor" },
+          "values": { "op": "Floor" },
           "inputs": { "a": "early.result" }
         },
-        "slots": { "kind": "@gemma/basics#list", "settings": {"in0": 0, "in1": 1} },
+        "slots": { "kind": "@gemma/basics#list", "values": {"in0": 0, "in1": 1} },
         "off": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Subtract" },
+          "values": { "op": "Subtract" },
           "inputs": { "a": "next.result", "b": "slots.value" }
         },
         "back": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Mod", "b": 2 },
+          "values": { "op": "Mod", "b": 2 },
           "inputs": { "a": "off.result" }
         },
         "wanted": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Subtract" },
+          "values": { "op": "Subtract" },
           "inputs": { "a": "next.result", "b": "back.result" }
         },
         "round": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Mod" },
+          "values": { "op": "Mod" },
           "inputs": { "a": "wanted.result", "b": "some.result" }
         },
         "pick": {
@@ -97,12 +97,12 @@
         "photo": { "kind": "image", "inputs": {"file": "pick.item"} },
         "fit": {
           "kind": "resize",
-          "settings": { "fit": "Fill", "size": [1920, 1080] },
+          "values": { "fit": "Fill", "size": [1920, 1080] },
           "inputs": { "image": "photo.image", "size": "in.Size" }
         },
         "even": {
           "kind": "@gemma/math#math",
-          "settings": { "op": "Mod", "b": 2 },
+          "values": { "op": "Mod", "b": 2 },
           "inputs": { "a": "turn.result" }
         },
         "crossfade": {
@@ -112,59 +112,59 @@
           "nodes": {
             "each": {
               "kind": "@gemma/basics#number-series",
-              "settings": { "count": 2 },
+              "values": { "count": 2 },
               "inputs": { "count": "in.Count" }
             },
             "nth": {
               "kind": "@gemma/basics#total",
-              "settings": { "way": "Count" },
+              "values": { "way": "Count" },
               "inputs": { "list": "each.numbers" }
             },
             "places": {
               "kind": "@gemma/math#math",
-              "settings": { "op": "Subtract", "b": 1 },
+              "values": { "op": "Subtract", "b": 1 },
               "inputs": { "a": "nth.soFar" }
             },
             "gap": {
               "kind": "@gemma/math#math",
-              "settings": { "op": "Subtract", "b": 0 },
+              "values": { "op": "Subtract", "b": 0 },
               "inputs": { "a": "places.result", "b": "in.Index" }
             },
             "whole": {
               "kind": "@gemma/math#math",
-              "settings": { "op": "Ceil" },
+              "values": { "op": "Ceil" },
               "inputs": { "a": "gap.result" }
             },
             "away": {
               "kind": "@gemma/math#math",
-              "settings": { "op": "Abs" },
+              "values": { "op": "Abs" },
               "inputs": { "a": "whole.result" }
             },
             "chosen": {
               "kind": "@gemma/math#compare",
-              "settings": { "op": "<", "b": 1 },
+              "values": { "op": "<", "b": 1 },
               "inputs": { "a": "away.result" }
             },
             "fade": {
               "kind": "@gemma/motion#spring",
-              "settings": { "settle": 2, "bounce": 0 },
+              "values": { "settle": 2, "bounce": 0 },
               "inputs": { "value": "chosen.result", "settle": "in.Fade" }
             }
           }
         },
         "blend": {
           "kind": "composite",
-          "settings": { "mode0": "Add" },
+          "values": { "modes": { "layer0": "Add" } },
           "inputs": { "layer0": "fit.image", "opacity0": "crossfade.Weights" }
         }
       }
     },
     "place": {
       "kind": "@gemma/basics#text",
-      "settings": { "text": "libraries/graphics/groups/Slideshow/slides" }
+      "values": { "text": "libraries/graphics/groups/Slideshow/slides" }
     },
-    "seconds": { "kind": "@gemma/basics#number", "settings": {"value": 2} },
-    "dissolve": { "kind": "@gemma/basics#number", "settings": {"value": 1.2} },
-    "room": { "kind": "@gemma/basics#list", "settings": {"kind": "Vector", "in0": 750, "in1": 500} }
+    "seconds": { "kind": "@gemma/basics#number", "values": {"value": 2} },
+    "dissolve": { "kind": "@gemma/basics#number", "values": {"value": 1.2} },
+    "room": { "kind": "@gemma/basics#vector", "values": { "in0": 750, "in1": 500 } }
   }
 }

@@ -1,4 +1,4 @@
-import { address, boolean, input, node, number, optional, output, sound } from "@gemma/core";
+import { all, warn, type Address, type Names, type Sound as SoundValue } from "@gemma/core";
 import { kernel, standard, stereo } from "@gemma/core/blocks.ts";
 import { asClock, clamp, memo, momentOf, period, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
@@ -34,6 +34,7 @@ function tape(file: Track | null, position: number | null, loop: boolean | null,
 
 const fade = 240, tolerance = 0.002 * standard;
 type Track = Omit<SoundFile, "chunk" | "guard">;
+interface Player { track?: Track; cursor?: Cursor; left?: number; play?: boolean | null }
 type Reader = NonNullable<ReturnType<typeof soundFile>>;
 interface Head { position: number; speed: number }
 interface Cursor extends Head {
@@ -142,53 +143,82 @@ function follow(file: Reader, loop: boolean, time: number, span: ReturnType<type
   return { samples, cursor: { clock, request, shift, position: position + count * step, speed, leaving } };
 }
 
-export default node({
-  name: "Sound", accent: "#f0a35e",
-  description: "The sound of a file, such as an MP3, a WAV or a film",
-  tags: ["audio", "song", "sample", "clip", "file", "wav", "music", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player", "film", "movie", "video", "mp4"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-    <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
-  </svg>`,
-  inputs: {
-    file: input(address("audio/*"), "", "The path of the sound file."),
-    time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
-    play: input(optional(boolean()), null, "Off prepares Time in silence, turning on plays from that exact sample."),
-    loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
-  },
-  outputs: {
-    sound: output(sound(), "The sound of the file."),
-    ready: output(boolean(), "On when all samples needed to play from this time are buffered."),
-    duration: output(number(), "How long it lasts, in seconds."),
-  },
-  execute({ file: path, time, loop, play }, last: { track?: Track; cursor?: Cursor; left?: number; play?: boolean | null }) {
-    const empty = { sound: null, ready: false, cursor: null, left: 0 };
-    const closed = { ...empty, duration: null, track: null, error: null };
-    if (!path?.trim()) return closed;
-    const waiting = play === false, start = play === true && last.play === false;
-    const span = soundSpan(standard), { first, count } = span;
-    const file = soundFile(path, waiting || start);
-    if (!file) return closed;
-    const { rate, frames, seconds, shape, stamp } = file, track = { rate, frames, seconds, shape, stamp }, error = file.warning ?? null;
-    const facts = { duration: seconds, track, error };
-    if (time === null || loop === null || play === null) return { ...empty, ...facts };
-    const at = time === undefined ? first : time * standard;
-    const inside = !!frames && (loop || at >= 0 && at < frames * standard / rate);
-    const buffered = () => {
-      const frames = waiting && time !== undefined && span.playing ? 0 : count;
-      return inside && !!render(file, loop, { position: at, speed: 1 }, Math.max(frames, Math.ceil(standard * period())), true);
-    };
-    if (waiting) return { ...empty, ...facts, ready: buffered(), sound: { samples: stereo(count), rate: standard } };
-    const { cursor: previous, left = 0 } = stamp === last.track?.stamp && !start ? last : {};
-    const { samples, cursor } = time === undefined
-      ? { samples: render(file, loop, { position: first, speed: 1 }, count), cursor: null }
-      : follow(file, loop, time, span, left === fade, previous, start);
-    ahead(file, loop, cursor ?? { position: first + count, speed: 1 });
-    if (!samples) return { ...empty, ...facts, cursor, left: fade, error: file.trouble };
-    const ready = count && cursor?.speed !== 0 ? inside : buffered();
-    for (let i = 0; i < 2 * Math.min(count, left); i++) samples[i] *= (fade - left + (i >> 1)) / fade;
-    return { ...facts, ready, sound: { samples, rate: standard }, cursor, left: Math.max(0, left - count) };
-  },
-  display({ file, time, loop }, { track = null, duration, ready }) {
+type Row = {
+  /** The path of the sound file. */
+  file: Address<"audio/*"> | null;
+  /** The moment to play, in seconds, instead of running by itself. */
+  time?: number | null;
+  /** Off prepares Time in silence, turning on plays from that exact sample. */
+  play?: boolean | null;
+  /** Whether it starts again after the end. */
+  loop: boolean & Names<["Once","Loop"]> | null;
+};
+
+type Result = {
+  /** The sound of the file. */
+  sound: SoundValue | null;
+  /** On when all samples needed to play from this time are buffered. */
+  ready: boolean | null;
+  /** How long it lasts, in seconds. */
+  duration: number | null;
+};
+
+export default class Sound {
+  static meta = {
+    name: "Sound", accent: "#f0a35e",
+    description: "The sound of a file, such as an MP3, a WAV or a film",
+    tags: ["audio", "song", "sample", "clip", "file", "wav", "music", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player", "film", "movie", "video", "mp4"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
+    </svg>`,
+  };
+  private players: Player[] = [];
+  play?: boolean;
+  file: Address<"audio/*"> = "";
+  loop: boolean & Names<["Once","Loop"]> = true;
+
+  execute(given: readonly Row[]): Result[] {
+    this.players.length = given.length;
+    return given.map(({ file: path, time, loop, play }, index) => {
+      const last = this.players[index] ?? {}, waiting = play === false, start = play === true && last.play === false;
+      const player: Player = { play };
+      this.players[index] = player;
+      if (!path?.trim()) return { sound: null, ready: false, duration: null };
+      const span = soundSpan(standard), { first, count } = span;
+      const file = soundFile(path, waiting || start, index);
+      if (!file) return { sound: null, ready: false, duration: null };
+      const { rate, frames, seconds: duration, shape, stamp } = file;
+      player.track = { rate, frames, seconds: duration, shape, stamp };
+      if (file.warning) warn(file.warning);
+      if (time === null || loop === null || play === null) return { sound: null, ready: false, duration };
+      const at = time === undefined ? first : time * standard;
+      const inside = !!frames && (loop || at >= 0 && at < frames * standard / rate);
+      const buffered = () => {
+        const frames = waiting && time !== undefined && span.playing ? 0 : count;
+        return inside && !!render(file, loop, { position: at, speed: 1 }, Math.max(frames, Math.ceil(standard * period())), true);
+      };
+      if (waiting) return { duration, ready: buffered(), sound: { samples: stereo(count), rate: standard } };
+      const { cursor: previous, left = 0 } = stamp === last.track?.stamp && !start ? last : {};
+      const { samples, cursor } = time === undefined
+        ? { samples: render(file, loop, { position: first, speed: 1 }, count), cursor: null }
+        : follow(file, loop, time, span, left === fade, previous, start);
+      ahead(file, loop, cursor ?? { position: first + count, speed: 1 });
+      player.cursor = cursor ?? undefined;
+      if (!samples) {
+        player.left = fade;
+        if (file.trouble) warn(file.trouble);
+        return { sound: null, ready: false, duration };
+      }
+      const ready = count && cursor?.speed !== 0 ? inside : buffered();
+      for (let i = 0; i < 2 * Math.min(count, left); i++) samples[i] *= (fade - left + (i >> 1)) / fade;
+      player.left = Math.max(0, left - count);
+      return { duration, ready, sound: { samples, rate: standard } };
+    });
+  }
+
+  display({ file, time, loop }: Row) {
+    const { outputs, index } = all<Sound>(), { ready, duration } = outputs[index] ?? {};
+    const track = this.players[index]?.track ?? null;
     return plate(tape(file && duration != null ? track : null, file && track ? momentOf({ time }) : null, loop, !!ready), field("file"), field("loop"));
-  },
-});
+  }
+}

@@ -1,36 +1,17 @@
-import { array, struct, union, vector, type Kind, type Vector2 } from "@gemma/core";
-import { kindsOf } from "@gemma/core/internal.ts";
+import type { Pixels, Points, Vector2 } from "@gemma/core";
 
-type Point = Vector2 | { readonly position: Vector2 };
-export type Positions = Point | readonly (Point | null)[] | null;
-export const position = vector(2, { unit: "px" }), point = union(position, struct({ position }));
-export const many = (value: Positions): value is readonly (Point | null)[] => Array.isArray(value) && typeof value[0] !== "number";
+export type Pixel = readonly [Pixels, Pixels];
+type Group = Points<{ position: Pixel }>;
+export type Point = Pixel | { readonly position: Pixel };
+export type Positions = Point | Group | readonly (Point | null)[];
+export const many = (value: Positions | null): value is readonly (Point | null)[] => Array.isArray(value) && typeof value[0] !== "number";
+export const packed = (value: Positions | null): value is Group => !!value && "position" in value && value.position instanceof Float64Array;
+export const pair = ({ position }: Group, i: number): Vector2 => [position[2 * i], position[2 * i + 1]];
 export const at = (point: Point) => "position" in point ? point.position : point;
-const numeric = (item: Kind) => item.type === "number" || typeof item.literal === "number";
 
-export function resultOf(type?: Kind) {
-  let single = false;
-  const lengths = new Set<number | undefined>();
-  for (const kind of kindsOf(type)) {
-    if (kind.type === "array") {
-      const items = kindsOf(kind.items);
-      const pair = kind.length === 2 || kind.length === undefined;
-      if (pair && items.some(item => item.type === "any" || numeric(item))) single = true;
-      if (!pair || !items.length || items.some(item => !numeric(item))) lengths.add(kind.length);
-    } else if (kind.type === "points") lengths.add(kind.length);
-    else {
-      single = true;
-      if (kind.type === "any") lengths.add(undefined);
-    }
-  }
-  if (!lengths.size) return position;
-  const list = array(position, lengths.size === 1 ? [...lengths][0] : undefined);
-  return single ? union(position, list) : list;
-}
-
-export function mapped(map: (point: Vector2) => Vector2 | null, value: Positions, type?: Kind) {
+export function mapped(map: (point: Vector2) => Vector2 | null, value: Positions | null) {
   const project = (p: Point | null) => p && map(at(p));
+  if (packed(value)) return Array.from({ length: value.length }, (_, i) => map(pair(value, i)));
   if (!many(value)) return project(value);
-  if (value[0] == null && resultOf(type).type === "vector") return null;
   return value.map(project);
 }

@@ -1,4 +1,5 @@
 use crate::common::{every_ms, library_node};
+use crate::fixture::Fixture;
 use crate::patience::until;
 use gemma::Project;
 use serde_json::{Value, json};
@@ -30,8 +31,8 @@ fn area(contour: &Value) -> f64 {
 
 #[test]
 fn a_ring_becomes_two_closed_lines() {
-    let ring = "export default {
-        outputs: { image: texture() },
+    let ring = "export default class {
+        static test = 'out image:texture';
         execute() {
             const shown = performance.now() > 5;
             const data = Array.from({ length: 40000 }, (_, i) => {
@@ -39,12 +40,12 @@ fn a_ring_becomes_two_closed_lines() {
                 const light = shown * 255 * Math.min(1, Math.max(0, Math.min(80.5 - far, far - 39.5)));
                 return [light, light, light, 255];
             });
-            return { image: { width: 200, height: 200, data: Uint8Array.from(data.flat()) } };
-        },
+            return [{ image: { width: 200, height: 200, data: Uint8Array.from(data.flat()) } }];
+        }
     };";
     let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
     let mut engine = project.engine(&Default::default()).unwrap();
-    engine.register_at("ring", ring, None).unwrap();
+    engine.fixture("ring", ring).unwrap();
     engine
         .register_at("trace", &library_node("trace"), None)
         .unwrap();
@@ -59,11 +60,13 @@ fn a_ring_becomes_two_closed_lines() {
         let tick = graph.step().unwrap().tick.unwrap();
         graph.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
         assert_eq!(graph.errors(), &Default::default());
-        graph.results()["one"]["path"]["contours"] != json!([])
+        graph.results()["one"]["path"][0]["contours"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty())
     });
     let results = graph.results();
-    assert_eq!(results["none"]["path"], Value::Null);
-    let lines = results["one"]["path"]["contours"].as_array().unwrap();
+    assert_eq!(results["none"]["path"], json!([null]));
+    let lines = results["one"]["path"][0]["contours"].as_array().unwrap();
     assert_eq!(lines.len(), 2);
     for (line, radius) in lines.iter().zip([80.0, 40.0_f64]) {
         assert_eq!(line["closed"], true);

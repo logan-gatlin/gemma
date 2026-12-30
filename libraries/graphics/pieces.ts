@@ -1,15 +1,13 @@
-import { array, number, rgba, string, struct, vector, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
-import { drawing, drawings, frozen, gathered, lookOf, mapped, partsOf, type Drawing, type Look, type Part } from "./drawing.ts";
+import { rgba, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { drawings, frozen, gathered, lookOf, mapped, partsOf, type Drawing, type Look, type Part } from "./drawing.ts";
 import { typeset, type Printed } from "./typeset.ts";
 import type { Contour, Knot, Path } from "./knots.ts";
 
-const range = vector(2);
-const type = array(struct({
-  id: string(), index: number(), order: number(), position: vector(2), drawing: drawing(),
-  text: string(), characters: range, words: range, lines: range,
-}, "text piece"));
-export const pieces = () => type;
-export type Piece = ValueOf<typeof type>[number];
+export interface Piece {
+  readonly id: string; readonly index: number; readonly order: number;
+  readonly position: Vector2; readonly drawing: Drawing; readonly text: string;
+  readonly characters: Vector2; readonly words: Vector2; readonly lines: Vector2;
+}
 export type Unit = keyof typeof units;
 interface Standing { readonly position: Vector2 | Vector3; readonly drawing: Drawing }
 type Layout = ReturnType<typeof typeset>;

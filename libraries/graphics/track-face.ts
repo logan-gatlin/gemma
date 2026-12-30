@@ -1,12 +1,13 @@
-import { array, output, points, type Vector2 } from "@gemma/core";
+import { type Picture, type Step, type Vector2 } from "@gemma/core";
 import type { Pen } from "@gemma/ui";
-import { path } from "./knots.ts";
+import { internal } from "@gemma/core/internal.ts";
+import type { Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
 import { wide, type Joints } from "./tracked-card.ts";
-import { flat, joint, modelOf, placed } from "./tracked.ts";
+import { flat, modelOf, placed } from "./tracked.ts";
 import { tracker } from "./tracked-node.ts";
-import { skin, skinOf } from "./tracked-skin.ts";
+import { skinOf } from "./tracked-skin.ts";
 
 const model = modelOf({
   name: "Track Face", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
@@ -23,9 +24,9 @@ const model = modelOf({
 type Faces = readonly (Joints | null)[] | null | undefined;
 type Place = readonly [name: string, right: number, left: number, x: number, y: number];
 const middle = wide / 2, cloth = "#21363a";
-const single: Place[] = [["Forehead", 10, 10, 0, 14], ["Between the eyes", 168, 168, 0, 96], ["Nose tip", 1, 1, 0, 168], ["Upper lip", 13, 13, 0, 212], ["Lower lip", 14, 14, 0, 236], ["Chin", 152, 152, 0, 274]];
-const pairs: Place[] = [["pupil", 468, 473, 47, 120], ["inner eye corner", 133, 362, 18, 122], ["outer eye corner", 33, 263, 76, 118], ["upper eyelid", 159, 386, 47, 104], ["lower eyelid", 145, 374, 47, 136], ["inner brow", 107, 336, 21, 80],
-  ["brow", 105, 334, 52, 67], ["outer brow", 70, 300, 84, 82], ["ear", 234, 454, 102, 128], ["cheek", 205, 425, 66, 180], ["mouth corner", 61, 291, 40, 218], ["jaw", 172, 397, 63, 240.5]];
+const single = [["Forehead", 10, 10, 0, 14], ["Between the eyes", 168, 168, 0, 96], ["Nose tip", 1, 1, 0, 168], ["Upper lip", 13, 13, 0, 212], ["Lower lip", 14, 14, 0, 236], ["Chin", 152, 152, 0, 274]] as const satisfies readonly Place[];
+const pairs = [["pupil", 468, 473, 47, 120], ["inner eye corner", 133, 362, 18, 122], ["outer eye corner", 33, 263, 76, 118], ["upper eyelid", 159, 386, 47, 104], ["lower eyelid", 145, 374, 47, 136], ["inner brow", 107, 336, 21, 80],
+  ["brow", 105, 334, 52, 67], ["outer brow", 70, 300, 84, 82], ["ear", 234, 454, 102, 128], ["cheek", 205, 425, 66, 180], ["mouth corner", 61, 291, 40, 218], ["jaw", 172, 397, 63, 240.5]] as const satisfies readonly Place[];
 const places = [...single.map(([name, i, , x, y]) => ({ name, i, at: [middle + x, y] as Vector2 })),
   ...pairs.flatMap(([name, right, left, x, y]) => [{ name: "Left " + name, i: left, at: [middle + x, y] as Vector2 }, { name: "Right " + name, i: right, at: [middle - x, y] as Vector2 }])];
 const spots = new Map(places.map(({ name, i }) => [name, i])), spotOf = (name: string) => spots.get(name) ?? 0;
@@ -46,20 +47,34 @@ function head(p: Pen) {
   p.path(oval, cloth);
 }
 
-export const face = (from = model) => tracker(from, {
+export type Row = {
+  /** The picture to look for faces in. */
+  image: Picture | null;
+  /** How many faces to follow at the same time. */
+  count: Step<1> | null;
+};
+
+type Result = {
+  /** The 478 points of every face; a face that is gone leaves its place empty. */
+  faces: readonly (Joints | null)[] | null;
+  /** The outlines of the face, eyes, brows and lips, ready to paint. */
+  outlines: Path | null;
+  /** The skin of every face, open at the eyes and the mouth, to paint with a picture. */
+  mesh: ReturnType<typeof skinOf> | null;
+} & {
+  /** Where this spot is in the picture. */
+  [Name in typeof single[number][0] | `${"Left" | "Right"} ${typeof pairs[number][0]}`]: Vector2 | null;
+};
+
+export const face = (from = model) => tracker<Row, Result>(from, {
   name: "Track Face",
   description: "Find the faces in a picture and follow their features. Click a spot to give it a port",
   tags: ["face tracking", "head", "facial", "landmarks", "mouth", "lips", "eye", "eyes", "blink", "pupil", "gaze", "nose", "mask", "face filter", "face paint", "makeup", "mediapipe", "tracking", "camera", "webcam", "interactive", "tracker", "expression", "person", "people"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 1.8c3.6 0 5.8 2.6 5.8 6.2 0 4.2-2.6 8.2-5.8 8.2S3.2 12.2 3.2 8C3.2 4.4 5.4 1.8 9 1.8ZM6.5 7.2v.6M11.5 7.2v.6M6.6 11.6c1.4 1.3 3.4 1.3 4.8 0"/>
   </svg>`,
-  image: "The picture to look for faces in.", count: [1, "How many faces to follow at the same time."],
+  count: 1,
   picks: places.map(({ name }) => name), pick: "spot", jacks: { faces: 1 / 6, outlines: 1 / 2, mesh: 5 / 6 }, height: 288, chains: closed,
-  outputs: {
-    faces: output(array(points(joint, "point")), "The 478 points of every face; a face that is gone leaves its place empty."),
-    outlines: output(path(), "The outlines of the face, eyes, brows and lips, ready to paint."),
-    mesh: output(skin, "The skin of every face, open at the eyes and the mouth, to paint with a picture."),
-  },
   find: (seen, image) => ({
     faces: seen.map(one => one && placed(one.places, image)), mesh: skinOf(seen, image),
     outlines: together(seen.flatMap(one => one ? outlines.map(chain => polyline(chain.map(i => flat(one.places[i], image)), true)) : [])),
@@ -75,4 +90,6 @@ export const face = (from = model) => tracker(from, {
   dolls: ({ faces }: { readonly faces?: Faces }) => [{ at: places.map(({ at }) => at), names: places.map(({ name }) => name), seen: !!faces?.some(Boolean), behind: head, lines: drawn }],
 });
 
-export default face();
+export default class TrackFace extends face() {
+  static [internal] = { downloads: model.parts };
+}

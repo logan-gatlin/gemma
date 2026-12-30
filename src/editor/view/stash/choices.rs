@@ -247,8 +247,12 @@ impl Editor {
         let mut list = vec![];
         let graph = &self.worker.snapshot.graph;
         let nodes = graph.nodes.iter().filter(|node| cards.contains(&node.id));
-        let set = nodes
-            .filter(|node| !node.config.is_empty() || !node.open.is_empty() || node.name.is_some());
+        let set = nodes.filter(|node| {
+            !node.args.is_empty()
+                || !node.config.is_empty()
+                || !node.open.is_empty()
+                || node.name.is_some()
+        });
         let set: Vec<_> = set.map(|node| node.id.clone()).collect();
         let changed = !set.is_empty();
         list.push(Choice::new(Item::Factory(set), "Factory settings").sometimes(changed));
@@ -280,6 +284,16 @@ impl Editor {
         let Some((id, kind)) = node else {
             return list;
         };
+        if let Some(node) = self.worker.snapshot.node(id) {
+            list.extend(node.args.keys().map(|key| {
+                let target = crate::editor::controls::Target::new(id, key);
+                Choice::new(
+                    Item::ResetArgument(target),
+                    format!("Reset {}", gemma::words::capital(key)),
+                )
+                .sometimes(true)
+            }));
+        }
         list.extend(self.bond_choices(kind));
         let kinds = self.kinds();
         let saved = self.stash.list.iter();

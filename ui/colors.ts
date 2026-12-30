@@ -231,7 +231,7 @@ const colors = (() => {
   }
 
   function box(context: Card["context"], key: string, { width, height, opens, path, connected = false, color = context.config[key] as Color | null }: Coded): Element {
-    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held), text = hex(shown, key);
+    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held), text = free && currentCard().defaults.includes(key) ? "Default" : hex(shown, key);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)

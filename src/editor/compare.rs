@@ -253,6 +253,11 @@ fn keys<K: Copy + Ord, V>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>) -> BTreeSet<K>
     a.keys().chain(b.keys()).copied().collect()
 }
 
+pub(super) fn moved_setting(key: &str, left: &Node, right: &Node) -> bool {
+    left.args.contains_key(key) && right.config.contains_key(key)
+        || left.config.contains_key(key) && right.args.contains_key(key)
+}
+
 fn same(left: Option<&Value>, right: Option<&Value>) -> bool {
     match (left, right) {
         (Some(x), Some(y)) => hand::same(x, y),
@@ -378,12 +383,31 @@ pub(super) fn compare(before: &Workspace, now: &Workspace, extras: &Extras) -> V
                 }) {
                     add(id, Ports, "Open sockets changed".into());
                 }
-                let all: BTreeSet<_> = x.config.keys().chain(y.config.keys()).collect();
+                let all: BTreeSet<_> = x
+                    .args
+                    .keys()
+                    .chain(y.args.keys())
+                    .chain(x.config.keys())
+                    .chain(y.config.keys())
+                    .collect();
                 for key in all {
-                    let (left, right) = (x.config.get(key), y.config.get(key));
-                    if !same(left, right) {
-                        let text =
-                            format!("{key}   {}", extras.transition(value(left), value(right)));
+                    let (left, right) = (x.saved(key), y.saved(key));
+                    let moved = moved_setting(key, x, y);
+                    if moved || !same(left, right) {
+                        let show = |node: &Node, saved| {
+                            let value = value(saved);
+                            if !moved {
+                                value
+                            } else if node.args.contains_key(key) {
+                                format!("Argument {value}")
+                            } else {
+                                format!("Input {value}")
+                            }
+                        };
+                        let text = format!(
+                            "{key}   {}",
+                            extras.transition(show(x, left), show(y, right))
+                        );
                         add(id, Setting(key.clone()), text);
                     }
                 }
@@ -537,15 +561,20 @@ pub(super) fn compare(before: &Workspace, now: &Workspace, extras: &Extras) -> V
             );
         }
     }
-    let closed = |layout: &workspace::Layout| layout.sockets().into_iter().collect::<HashSet<_>>();
-    let (left, right) = (closed(&before.layout), closed(&now.layout));
-    let mut sockets: Vec<_> = left.symmetric_difference(&right).collect();
+    let (left, right) = (&before.layout.plugs, &now.layout.plugs);
+    let mut sockets: Vec<_> = left
+        .iter()
+        .chain(right)
+        .filter(|s| left.contains(s) != right.contains(s))
+        .collect();
     sockets.sort_by_key(|s| (&s.endpoint.node, s.input, &s.endpoint.port));
+    sockets.dedup();
     for s in sockets {
         let Endpoint { node: id, port } = &s.endpoint;
         if a.has(id) && b.has(id) {
             let direction = if s.input { "Input" } else { "Output" };
-            let change = if left.contains(s) != extras.update.is_some() {
+            let was_closed = left.contains(s);
+            let change = if was_closed != extras.update.is_some() {
                 "closed → open"
             } else {
                 "open → closed"
@@ -731,12 +760,12 @@ mod tests {
     fn saves_compare_served_files_separately_from_imports() {
         let (_a, left) = sources::Paths::bare();
         let (_b, right) = sources::Paths::bare();
-        let text = r#"{"nodes":{"s":{"kind":"serve","settings":{"folder":"site"}}}}"#;
+        let text = r#"{"nodes":{"s":{"kind":"serve","values":{"folder":"site"}}}}"#;
         for root in [&left.root, &right.root] {
             fs::write(root.join("workspace.json"), text).unwrap();
             fs::write(
                 root.join("nodes/serve.js"),
-                r#"import "../helper.js"; export default "./poster.png";"#,
+                r#"import "../helper.js"; export default class { poster = "./poster.png"; folder = ""; static test = 'fields poster:string folder:address(/); in folder'; }"#,
             )
             .unwrap();
             fs::write(root.join("helper.js"), "import './shared.js';").unwrap();
@@ -810,7 +839,7 @@ mod tests {
     #[test]
     fn saving_preserves_the_comparison_and_motion_is_secondary() {
         let mut page = Workspace::parse(
-            br#"{"nodes":{"a":{"kind":"dial","at":[12.25,8],"settings":{"angle":3,"rate":12}}}}"#,
+            br#"{"nodes":{"a":{"kind":"dial","at":[12.25,8],"values":{"angle":3,"rate":12}}}}"#,
         )
         .unwrap();
         let saved = Workspace::parse(page.text().as_bytes()).unwrap();

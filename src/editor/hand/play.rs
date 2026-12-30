@@ -1269,7 +1269,7 @@ impl Player {
     async fn lands(&mut self, card: &str) -> Does<()> {
         let start = Instant::now();
         self.until(LONG, |editor, _, _| {
-            let landed = start.elapsed() > RESTS && editor.worker.shows_edits(card);
+            let landed = start.elapsed() > RESTS && editor.worker.confirmed(card);
             landed.then_some(())
         })
         .await?;

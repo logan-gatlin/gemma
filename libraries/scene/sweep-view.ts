@@ -1,6 +1,6 @@
-import { gp, typeOf, type Drawing, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, type Drawing, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, moved } from "@gemma/ui";
-import { filled, loose } from "@gemma/core/internal.ts";
+import { filled, loose, typeOf } from "@gemma/core/internal.ts";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { paintSolid, rimsOf, sight, thinned, type Body, type Sight } from "./solid-view.ts";
 import { stepsOf } from "./surface.ts";
@@ -110,14 +110,14 @@ export function dieFace(config: Pick<Setup, "curveSteps">, profile: Path | null,
       p.circle(middle, middle, seat, "glass");
       p.circle(middle, middle, seat - 2, { stroke: "cable", width: 1.3 });
     }
-    p.circle(middle, middle, seat, { fill: "brass", opacity: free, onDrag: { rotation: ({ from, dx, dy }) => {
-      if (rotation === null || !dx && !dy) return rotation;
+    p.circle(middle, middle, seat, { fill: "brass", opacity: free, onDrag: wired ? { rotation } : ({ from, dx, dy }) => {
+      if (rotation === null || !dx && !dy) return { rotation };
       const x = from.x - middle, y = middle - from.y, a = x + dx, b = y - dy;
       if (hypot(a, b) < 3) return;
       const angle = rotation + Math.atan2(b * x - a * y, a * x + b * y) * 180 / PI;
       near = angle + 360 * Math.round((near - angle) / 360);
-      return moved(rotation, near - rotation, 1, { stops: 45 });
-    } }, cursor: "grab" });
+      return { rotation: moved(rotation, near - rotation, 1, { stops: 45 }) };
+    }, cursor: "grab" });
     if (rotation === null) return;
     const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(rotation * PI / 180) * scale);
     const at = (point: number): Vector2 => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];

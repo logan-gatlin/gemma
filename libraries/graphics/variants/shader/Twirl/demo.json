@@ -4,7 +4,7 @@
     "twirl": {
       "kind": "shader",
       "inputs": { "image": "rays.image" },
-      "settings": {
+      "values": {
         "source": "name Twirl;\ninput image: texture, \"The texture to twirl.\";\ninput rotation: f32 = 180, -720 to 720 °, \"How far the center is turned, in degrees.\";\ninput radius: f32 = 500, 1 to 2000 px, \"How far from the center it works, in pixels.\";\ninput center: vec2f, \"The point it turns around.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let near = saturate(1 - length(p) / max(radius, 1));\n  let a = -radians(rotation) * near * near;\n  let back = vec2f(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y);\n  return look(image, toPixel(center + back));\n}",
         "rotation": 150,
         "radius": 560
@@ -12,10 +12,9 @@
     },
     "rays": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Rays;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at) - vec2f(510, 340);\n  let slice = 6.2831853 / 16;\n  let turned = atan2(p.y, p.x) / slice;\n  let r = length(p);\n  let far = (abs(fract(turned) - 0.5) - 0.25) * slice * r;\n  var c = over(yellow, coral, far);\n  c = over(c, navy, r - 60);\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

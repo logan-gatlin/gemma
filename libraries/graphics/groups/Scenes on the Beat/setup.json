@@ -19,48 +19,48 @@
         "slots": {
           "kind": "@gemma/basics#total",
           "at": [480, 0],
-          "settings": { "way": "Count" },
+          "values": { "way": "Count" },
           "inputs": { "list": "gaps.result" }
         },
         "length": {
           "kind": "@gemma/math#math",
           "at": [960, 0],
-          "settings": { "op": "Max", "b": 1 },
+          "values": { "op": "Max", "b": 1 },
           "inputs": { "a": "slots.value" }
         },
         "one": {
           "kind": "@gemma/basics#number",
           "at": [0, 1000],
-          "settings": { "value": 1 }
+          "values": { "value": 1 }
         },
         "every": {
           "kind": "@gemma/math#math",
           "at": [480, 1000],
-          "settings": { "op": "Max", "b": 16 },
+          "values": { "op": "Max", "b": 16 },
           "inputs": { "a": "one.value", "b": "in.Every" }
         },
         "start": {
           "kind": "@gemma/signals#switch",
           "at": [0, 500],
-          "settings": { "case1": 0 },
+          "values": { "case1": 0 },
           "inputs": { "case0": "in.Beats" }
         },
         "turn": {
           "kind": "@gemma/math#math",
           "at": [960, 500],
-          "settings": { "op": "Divide" },
+          "values": { "op": "Divide" },
           "inputs": { "a": "start.selected", "b": "every.result" }
         },
         "step": {
           "kind": "@gemma/math#math",
           "at": [1440, 500],
-          "settings": { "op": "Floor" },
+          "values": { "op": "Floor" },
           "inputs": { "a": "turn.result" }
         },
         "round": {
           "kind": "@gemma/math#math",
           "at": [1920, 500],
-          "settings": { "op": "Mod" },
+          "values": { "op": "Mod" },
           "inputs": { "a": "step.result", "b": "length.result" }
         },
         "scene": {
@@ -76,22 +76,22 @@
         "fade": {
           "kind": "@gemma/motion#spring",
           "at": [3360, 0],
-          "settings": { "settle": 1, "bounce": 0 },
+          "values": { "settle": 1, "bounce": 0 },
           "inputs": { "value": "chosen.result", "settle": "in.Fade" }
         },
         "blend": {
           "kind": "composite",
           "at": [3840, -340],
-          "settings": { "mode0": "Add" },
+          "values": { "modes": { "layer0": "Add" } },
           "inputs": { "layer0": "in.Pictures", "opacity0": "fade.result" }
         },
         "black": {
           "kind": "shader",
           "at": [4430, -340],
-          "settings": {
+          "values": {
             "source": "name On Black;\ninput picture: texture, \"The pictures mixed together.\";\n\nfn draw(at: vec2f) -> vec4f {\n  return vec4f(look(picture, at).rgb, 1);\n}"
           },
-          "inputs": { "picture": "blend.image" }
+          "inputs": { "image": "blend.image" }
         }
       }
     }

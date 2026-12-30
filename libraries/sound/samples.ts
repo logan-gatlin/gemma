@@ -1,6 +1,6 @@
-import { delta, typeOf, type Sound, type Table } from "@gemma/core";
+import { delta, type Sound, type Table } from "@gemma/core";
 import { convert, leave, standard, stereo, type Channels, type Conversion, type Part } from "@gemma/core/blocks.ts";
-import { soundKey, soundSpan } from "@gemma/core/internal.ts";
+import { soundKey, soundSpan, typeOf } from "@gemma/core/internal.ts";
 
 export const settle = (n: number) => Number.isFinite(n) && Math.abs(n) >= 1e-15 ? n : 0;
 
@@ -34,9 +34,11 @@ export function incoming(sound: Sound | null, last?: Source | null, port = "soun
   return { sound: block.sound, ended: false, source: { rate: standard, ...block.state && { key: soundKey(port), conversion: block.state } } };
 }
 
-export function strips(sound: Table<readonly (Sound | null)[] | null | undefined>, levels?: Table<number>) {
-  return Object.entries(sound).map(([name, list]) => {
-    const parts: Part[] = [], key = soundKey(name);
+export type Sounds = readonly (Sound | null)[] | null;
+
+export function strips(sound: readonly Sounds[], names: readonly string[], levels?: Table<number>) {
+  return sound.map((list, i) => {
+    const name = names[i] ?? "sound" + i, key = soundKey(name), parts: Part[] = [];
     list?.forEach((block, i) => {
       if (block) {
         const id = Reflect.get(block, "id");

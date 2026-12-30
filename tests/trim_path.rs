@@ -1,4 +1,5 @@
 use crate::common::{close, library_node, shipped};
+use crate::fixture::Fixture;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
@@ -25,15 +26,15 @@ async fn library(code: &str) -> Value {
             () => alone(d.ellipse({{ position: place(), width: random(1, 300), height: random(0.1, 9) }})),
             () => d.corners([place()]), () => d.corners([]),
         ])();
-        export default {{
-            outputs: {{ result: any() }},
-            execute: () => ({{ result: (() => {{ {code} }})() }}),
+        export default class {{
+            static test = 'out result:unknown';
+            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
         }};"#,
         env!("GEMMA_TEST_ROOT")
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
 }
 
 #[tokio::test]
@@ -231,7 +232,18 @@ async fn node(kind: &str) -> impl FnMut(Value, Value) -> Value {
     engine.register("node", library_node(kind)).await.unwrap();
     move |config, inputs| {
         let results = engine.execute("node", &values(config), &values(inputs));
-        results.map_or_else(|error| json!(error.to_string()), |results| json!(results))
+        results.map_or_else(
+            |error| json!(error.to_string()),
+            |results| {
+                results
+                    .into_iter()
+                    .map(|(name, column)| {
+                        assert_eq!(column.as_array().unwrap().len(), 1);
+                        (name, column[0].clone())
+                    })
+                    .collect()
+            },
+        )
     }
 }
 
@@ -340,13 +352,13 @@ fn a_node_can_place_beads_at_regular_distances_on_a_path() {
     let near = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/beads.js");
     let source = include_str!("fixtures/beads.js");
     engine
-        .register_at("beads", source, Some(near.as_ref()))
+        .fixture_at("beads", source, Some(near.as_ref()))
         .unwrap();
     let inputs = values(json!({"path": line(&[[0., 0.], [100., 0.]])}));
     let results = engine
         .execute("beads", &values(json!({"gap":30})), &inputs)
         .unwrap();
-    let dots = results["path"]["contours"].as_array().unwrap();
+    let dots = results["path"][0]["contours"].as_array().unwrap();
     let places: Vec<_> = dots.iter().map(|dot| point(&dot["knots"][0])).collect();
     assert_eq!(places, [[0., 0.], [30., 0.], [60., 0.], [90., 0.]]);
 }

@@ -1,62 +1,81 @@
 # Variants
 
-A variant saves a node or group under a new name with its settings, files and any nodes you want to bring along.
+A variant is a named configuration of a node or group.
+It can include [constructor arguments](properties.md#constructor-arguments), field values, connected helper nodes, and files.
+Applying a variant preserves existing input cables.
 
 ```plan files
 Documents/Gemma/Library/
   Nodes/                        | Nodes for all projects
-    breath.js
+    minutes.ts
   Groups/                       | Saved groups
   Variants/
-    Breath/                     | Node title
-      Asleep/                   | Variant name
+    Minutes/                    | Node title
+      Tea/                      | Variant name
         setup.json
         picture.png
         files/                  | Files used by this setup
 ```
 
-In a [package](packages.md#node-names-in-package-files), use the node’s key instead of its title, for example `variants/breath/Asleep/`. The Scene library keeps Bend and Taper in `variants/deform/Bend/` and `variants/deform/Taper/`. Both are variants of Deform. Put a [demo](shots.md#library-demos) in `demo.json` inside the variant folder.
+In the personal library, the parent folder takes the node’s title.
+A [package](packages.md#node-names-in-package-files) uses its node key.
+For example, the Scene package stores Bend and Taper under `variants/deform/Bend/` and `variants/deform/Taper/`.
+An optional [library demo](shots_and_demos.md#library-demos) lives in `demo.json` inside the variant folder.
 
-## Set up the variant
+## Variant setup
 
-Save the following in `setup.json` for [Breath](index.md). Asleep should start at four breaths a minute with the pace controlled by Number.
+The `setup.json` file describes a small [workspace](workspace.md).
+The `main` field identifies the node or group that receives the variant.
+The library uses `description` for the summary and `tags` for search.
 
 ```json
 {
-  "main": "breath",
-  "description": "Four slow breaths a minute.",
-  "tags": ["calm", "sleep"],
+  "main": "timer",
+  "description": "A four-minute steep.",
+  "tags": ["tea", "duration"],
   "nodes": {
-    "speed": {
+    "amount": {
       "kind": "@gemma/basics#number",
-      "settings": { "value": 4 }
+      "values": { "value": 4 }
     },
-    "breath": {
-      "kind": "breath",
-      "inputs": { "pace": "speed.value" }
+    "timer": {
+      "kind": "minutes",
+      "inputs": { "minutes": "amount.value" }
     }
   }
 }
 ```
 
-Write a small [workspace](workspace.md) with three extra fields. Set `main` to the id of the node or group that gets the variant. Use `description` for a sentence in the library and `tags` for search words.
+Tea supplies four minutes to [Minutes](properties.md) through a Number node.
+A node placed from a variant takes the variant’s name.
+For [Frame](io.md#hiding-ports), `"values": { "shape": "Free", "height": 80 }` selects the two-input layout and sets its initial Height.
 
-For a variant with no helper, omit Speed and replace the `inputs` entry on Breath with `"settings": { "pace": 4 }`.
+## Files
 
-## Include a file
+The `files/` folder sits beside `setup.json`.
+A file input contains a path relative to the variant folder.
+For [Read text](io.md#files), the entry is `"values": { "file": "files/note.txt" }`.
+A bundled path stays inside the variant and cannot contain `..`.
 
-Put the file in `files/` beside `setup.json`. Give its path from the variant folder as a string directly in the node’s `settings`. For [Read text](files.md), use `"settings": { "file": "files/note.txt" }`. Keep the path inside the variant and leave out `..`.
+| Source when saving | Stored reference |
+| --- | --- |
+| File selected for reading | A copy in `files/`. References to the same file share a copy. Distinct files with the same name get numbered copies. |
+| Folder, missing file, or file outside the [picker’s filters](io.md#address) | Absolute path. |
+| Empty path or URL | Original value. |
 
-When you save a variant in Gemma, it copies the files chosen for reading into `files/`. Several references to one file share a copy. If two different files have the same name, Gemma numbers the second one. Folders, missing files and files that fail the [picker’s filters](files.md#address) get absolute paths. Empty paths and URLs stay as they are.
-
-When you apply the variant, Gemma copies `files/note.txt` to `assets/note.txt` in the project and changes the setting to `"assets/note.txt"`. If a file there has the same name and contents, Gemma reuses it. If the contents differ, Gemma tries `note 2.txt`, then `note 3.txt` and so on. Gemma treats `Note.txt` and `note.txt` as the same name.
+Applying the variant copies `files/note.txt` to `assets/note.txt` in the project and updates the file input.
+Gemma reuses an existing file with the same name and contents.
+For different contents it tries `note 2.txt`, then `note 3.txt`, and so on.
+Name comparisons ignore case.
 
 ## In the project
 
-A variant leaves existing cables in place. If the user has already connected Pace, applying Asleep keeps that cable and skips the Speed node that would have supplied Pace.
+If Minutes already has a cable on its input, the existing cable takes precedence and Gemma skips the Number node that Tea would have supplied.
 
 ### brought
 
-On each node the variant brings along, Gemma records the id of the main node.
+Identifies the main node on each helper added by the variant.
 
-If Pace was free, Speed gets `"brought": "breath"` in `workspace.json`. When the user replaces the variant, Speed leaves too unless the user has edited it.
+For a main node with id `timer`, the helper’s entry in `workspace.json` includes `"brought": "timer"`.
+Replacing the variant removes an untouched helper.
+An edited helper stays in the project.

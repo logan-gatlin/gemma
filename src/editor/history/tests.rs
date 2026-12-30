@@ -13,11 +13,11 @@ use serde_json::json;
 fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
     for (name, hue, weight) in [("Blue", 240, 3), ("Red", 0, 5)] {
         let saved = json!({"main":"m", "nodes":{
-            "c":{"kind":"color","settings":{"hue":hue}},
+            "c":{"kind":"color","values":{"hue":hue}},
             "m":{
                 "kind":"mix",
                 "inputs":{"color1":"c.color"},
-                "settings":{"weights":{"color0":weight}}
+                "values":{"weights":{"color0":weight}}
             }
         }});
         let place = folder.join("Variants/Mix").join(name);
@@ -34,7 +34,7 @@ struct Desk {
     history: History,
     positions: HashMap<String, Pos>,
     order: Vec<String>,
-    closed: Vec<Socket>,
+    plugs: Vec<Socket>,
     film: Option<(f64, gemma::Exposure)>,
     note: Option<String>,
     error: Option<String>,
@@ -72,7 +72,7 @@ impl Desk {
             history: History::default(),
             positions: HashMap::new(),
             order: vec![],
-            closed: vec![],
+            plugs: vec![],
             film: None,
             note: None,
             error: None,
@@ -87,7 +87,7 @@ impl Desk {
             worker: &self.worker,
             positions: &self.positions,
             order: &self.order,
-            closed: &self.closed,
+            plugs: &self.plugs,
             film: self.film,
         };
         act(&mut self.history, &view)
@@ -135,7 +135,7 @@ impl Desk {
             let cards = Cards {
                 positions: &mut self.positions,
                 order: &mut self.order,
-                closed: &mut self.closed,
+                plugs: &mut self.plugs,
                 film: &mut self.film,
             };
             trip.place(known, cards);
@@ -155,7 +155,7 @@ impl Desk {
     }
 
     fn save(&mut self) {
-        let layout = Layout::new(&self.positions, &self.order, &self.closed, None);
+        let layout = Layout::new(&self.positions, &self.order, &self.plugs, None);
         self.worker.save_workspace(layout);
     }
 
@@ -256,52 +256,66 @@ impl Desk {
 }
 
 #[tokio::test]
+async fn a_closed_input_opens_with_a_cable_and_closes_again() {
+    let mut desk = Desk::new().await;
+    let id = desk.add("number").await;
+    let socket = Socket {
+        endpoint: port(&id, "value"),
+        input: true,
+    };
+    desk.plugs.push(socket.clone());
+    let snapshot = &mut *desk.worker.snapshot;
+    assert!(socket.shut(&desk.plugs, snapshot));
+    snapshot.graph.connections.push(Connection::new(
+        port("source", "out"),
+        socket.endpoint.clone(),
+    ));
+    assert!(!socket.shut(&desk.plugs, snapshot));
+    snapshot.graph.connections.pop();
+    assert!(socket.shut(&desk.plugs, snapshot));
+}
+
+#[tokio::test]
 async fn closed_ports_come_back_with_their_card_and_closing_one_is_a_step() {
     let mut desk = Desk::new().await;
-    let id = desk.add("math").await;
-    let socket = |name: &str, input| Socket {
-        endpoint: port(&id, name),
+    let id = desk.add("number").await;
+    let plug = |input| Socket {
+        endpoint: port(&id, "value"),
         input,
     };
-    let (a, sum) = (socket("a", true), socket("value", false));
-    let close = |desk: &mut Desk, socket: &Socket| {
+    let (a, sum) = (plug(true), plug(false));
+    for plug in [&a, &sum] {
         let step = desk.worker.begin_step();
         desk.look(|history, view| {
             let before = history.state(view);
-            history.record(step, "close port", before);
+            history.record(step, "toggle port", before);
         });
-        desk.closed.push(socket.clone());
+        desk.plugs.push(plug.clone());
         desk.save();
-    };
-    close(&mut desk, &a);
-    close(&mut desk, &sum);
-    let saved = |desk: &Desk| -> usize {
+    }
+    let saved = |desk: &Desk| {
         let file = std::fs::read(desk.folder.path().join("workspace.json")).unwrap();
         let file: Value = serde_json::from_slice(&file).unwrap();
-        let nodes = file["nodes"].as_object().unwrap().values();
-        nodes
-            .filter_map(|node| node["closed"].as_array())
-            .map(Vec::len)
-            .sum()
+        file["nodes"][&id]["closed"].as_array().map_or(0, Vec::len)
     };
     desk.settle().await;
     assert_eq!(saved(&desk), 2);
 
     desk.press([Edit::Delete(set([&id]))]).await;
-    desk.closed.clear();
+    desk.plugs.clear();
     desk.go(Way::Undo).await;
-    assert!(desk.closed.contains(&a) && desk.closed.contains(&sum));
+    assert!(desk.plugs.contains(&a) && desk.plugs.contains(&sum));
     assert_eq!(saved(&desk), 2);
 
     desk.go(Way::Undo).await;
     assert_eq!(desk.changes.cards, set([&id]));
-    assert!(desk.closed == [a.clone()]);
+    assert!(desk.plugs == [a.clone()]);
     desk.go(Way::Undo).await;
-    assert!(desk.closed.is_empty());
+    assert!(desk.plugs.is_empty());
     assert_eq!(saved(&desk), 0);
     desk.go(Way::Redo).await;
     desk.go(Way::Redo).await;
-    assert!(desk.closed == [a, sum]);
+    assert!(desk.plugs == [a, sum]);
     assert_eq!(desk.steps(), [3, 1]);
 }
 
@@ -513,6 +527,90 @@ async fn undo_brings_back_which_card_lies_on_top() {
 }
 
 #[tokio::test]
+async fn dragging_fields_and_resetting_a_constructor_argument_are_separate_steps() {
+    let mut desk = Desk::new().await;
+    desk.write(
+        "gain.js",
+        r#"
+import { field, plate } from "@gemma/ui"
+export default class Gain {
+    static test = 'args scale:number; fields amount:number bias:number(0,20); in amount; out result:number';
+    constructor(scale = 3) { this.scale = scale }
+    amount = 2
+    bias = 3
+    display() { return plate(field("amount"), field("scale"), field("bias")) }
+    execute(given) { return given.map(({ amount }) => ({ result: this.scale * amount + this.bias })) }
+}"#,
+    );
+    desk.until(|desk| desk.kind("gain").is_some()).await;
+    let kind = desk.kind("gain").unwrap();
+    let id = desk.add(&kind).await;
+    let scale = |desk: &Desk| {
+        desk.worker
+            .snapshot
+            .node(&id)
+            .unwrap()
+            .args
+            .get("scale")
+            .cloned()
+    };
+    desk.worker.begin_step();
+    desk.worker
+        .set(&id, Values::from([("amount".into(), json!(5))]));
+    desk.settle().await;
+    desk.worker.begin_step();
+    desk.worker.begin_drag(&id);
+    for n in [4, 7, 11] {
+        desk.worker.drag_field(&id, "scale", json!(n));
+        desk.settle().await;
+    }
+    assert!(desk.worker.end_drags(None));
+    assert!(desk.history.finish_drag(&desk.worker));
+    assert_eq!(scale(&desk), Some(json!(11)));
+    desk.press([Edit::ResetArgument(crate::editor::controls::Target::new(
+        &id, "scale",
+    ))])
+    .await;
+    assert_eq!(scale(&desk), None);
+    desk.go(Way::Undo).await;
+    assert_eq!(scale(&desk), Some(json!(11)));
+    desk.go(Way::Undo).await;
+    assert_eq!(scale(&desk), None);
+    assert_eq!(desk.setting(&id, "amount"), json!(5));
+    desk.go(Way::Redo).await;
+    assert_eq!(scale(&desk), Some(json!(11)));
+    assert!(
+        !desk
+            .worker
+            .snapshot
+            .node(&id)
+            .unwrap()
+            .config
+            .contains_key("scale")
+    );
+    desk.worker.begin_step();
+    desk.worker.begin_drag(&id);
+    for n in [4, 7, 11] {
+        desk.worker.drag_field(&id, "bias", json!(n));
+        desk.settle().await;
+    }
+    assert!(desk.worker.end_drags(None));
+    assert!(desk.history.finish_drag(&desk.worker));
+    assert_eq!(desk.setting(&id, "bias"), json!(11));
+    desk.go(Way::Undo).await;
+    assert!(
+        !desk
+            .worker
+            .snapshot
+            .node(&id)
+            .unwrap()
+            .config
+            .contains_key("bias")
+    );
+    assert_eq!(scale(&desk), Some(json!(11)));
+}
+
+#[tokio::test]
 async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     let value = |value: i64| Values::from([("value".into(), json!(value))]);
     let mut desk = Desk::new().await;
@@ -588,8 +686,12 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
 async fn a_step_fits_the_code_that_the_nodes_have_now() {
     let gauge = |first: &str, output: &str| {
         format!(
-            "export default {{ settings: {{ {first}: setting(number(), 1), kept: setting(number(), 1) }}, outputs: {{ {output}: number() }}, 
-execute: () => ({{ {output}: 1 }}) }}"
+            "export default class {{
+                {first} = 1;
+                kept = 1;
+                static test = 'fields {first}:number kept:number; in {first} kept; out {output}:number';
+                execute() {{ return [{{ {output}: 1 }}]; }}
+            }}"
         )
     };
     let mut desk = Desk::new().await;
@@ -615,7 +717,8 @@ execute: () => ({{ {output}: 1 }}) }}"
         let mut wires = snapshot.graph.connections.iter();
         assert!(wires.any(|wire| wire.from.node == id));
         let spec = &snapshot.interfaces[&id];
-        assert_ne!(spec.covers(true, "old") && spec.covers(false, "x"), fits);
+        assert_eq!(spec.inputs.contains_key("old"), fits);
+        assert_ne!(spec.covers(false, "x"), fits);
     };
     desk.write("gauge.js", &gauge("next", "y"));
     desk.until(|desk| next(desk, &kind)).await;
@@ -671,7 +774,7 @@ async fn the_history_stays_small_and_shares_what_is_the_same() {
         let node = now.parts.nodes.last_mut().unwrap();
         let mut new = (**node).clone();
         assert_eq!(new.id, text);
-        new.config
+        new.args
             .insert("text".into(), json!(format!("{n}{}", "-".repeat(size))));
         *node = Arc::new(new);
         std::mem::replace(now, now.clone())
@@ -765,9 +868,11 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     let mut desk = Desk::new().await;
     let root = desk.folder.path().real().unwrap();
     std::fs::create_dir(root.join(".private")).unwrap();
-    let source = r#"export default {
-        name: "Page", settings: { file: setting(address(".txt"), "") }, outputs: { file: string() },
-        execute: ({ file }) => ({ file }),
+    let source = r#"export default class {
+        static meta = { name: "Page" };
+        static test = 'args file:address(.txt); out file:string';
+        constructor(file = "") { this.file = file; }
+        execute() { return [{ file: this.file }]; }
     }"#;
     desk.write("page.js", source);
     desk.until(|desk| desk.kind("page").is_some()).await;
@@ -794,7 +899,10 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     for file in ["b.txt", "a.txt"] {
         desk.go(Way::Undo).await;
         let file = root.join(".private").join(file);
-        assert_eq!(desk.setting(&page, "file"), json!(file));
+        assert_eq!(
+            desk.worker.snapshot.node(&page).unwrap().args["file"],
+            json!(file)
+        );
     }
 }
 
@@ -802,7 +910,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
 fn changing_the_sign_of_zero_is_not_an_edit() {
     let library = Library::default();
     let parts = |zero: f64, like: Option<&Parts>| {
-        let node = json!({"nodes": {"n": {"kind": "number", "settings": {"value": [zero]}}}});
+        let node = json!({"nodes": {"n": {"kind": "number", "values": {"value": [zero]}}}});
         let graph: Graph = serde_json::from_value(node).unwrap();
         Parts::of(&graph, &[].into(), &library, like)
     };

@@ -3,10 +3,9 @@
   "nodes": {
     "day": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Sunlight;\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - size * vec2f(0.5, 0.4)) / min(size.x, size.y);\n  let r = length(p);\n  let angle = atan2(p.y, p.x) * 6;\n  let ray = max(abs(r - 0.298) - 0.043, abs(sin(angle)) * 0.05 - 0.012);\n  var c = mix(vec3f(1, 0.87, 0.64), vec3f(1, 0.33, 0.16), edge(min(r - 0.2, ray)));\n  c = mix(c, vec3f(0.92, 0.39, 0.24), edge(0.32 - p.y - 0.13 * sin(4.8 * p.x)));\n  c = mix(c, vec3f(0.62, 0.19, 0.2), edge(0.44 - p.y + 0.12 * sin(6 * p.x)));\n  return toLight(vec4f(c, 1));\n}\n\nfn edge(d: f32) -> f32 {\n  return saturate(0.5 - d * min(size.x, size.y));\n}",
-        "size": [794, 440],
-        "resize": true
+        "size": [794, 440]
       }
     },
     "meter": {
@@ -15,20 +14,20 @@
       "outputs": {"Brightness": "mean.value"},
       "nodes": {
         "size": {"kind": "image-size", "inputs": {"image": "in.Picture"}},
-        "step": {"kind": "@gemma/math#math", "settings": {"op": "Divide", "b": 32}, "inputs": {"a": "size.size"}},
-        "grid": {"kind": "@gemma/scene#distribute", "settings": {"layout": "Grid", "count": 32, "rows": 32}, "inputs": {"spacing": "step.result"}},
+        "step": {"kind": "@gemma/math#math", "values": { "op": "Divide", "b": 32 }, "inputs": {"a": "size.size"}},
+        "grid": {"kind": "@gemma/scene#distribute", "values": { "layout": "Grid", "count": 32, "rows": 32 }, "inputs": {"spacing": "step.result"}},
         "read": {"kind": "@gemma/scene#color-from-picture", "inputs": {"image": "in.Picture", "places": "grid.places"}},
-        "mean": {"kind": "@gemma/basics#total", "settings": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
+        "mean": {"kind": "@gemma/basics#total", "values": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
       }
     },
     "view": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Light Meter;\ninput picture: texture;\ninput brightness: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at - vec2f(510, 280);\n  let panel = abs(p) - vec2f(367, 190);\n  let d = length(max(panel, vec2f(0))) - 30;\n  let image = look(picture, size * (p / vec2f(794, 440) + 0.5));\n  let paper = toLight(vec4f(0.976, 0.925, 0.851, 1));\n  let c = mix(paper, image, saturate(0.5 - d));\n  let bar = vec2f(clamp(at.x, 140., 880.), 574);\n  let track = length(at - bar);\n  let dot = length(at - vec2f(140 + brightness * 740, 574));\n  let ink = toLight(vec4f(0.067, 0.161, 0.282, 1));\n  let bright = toLight(vec4f(1, 0.34, 0.22, 1));\n  return mix(mix(c, ink, saturate(19.5 - track)), bright, saturate(37.5 - dot));\n}",
         "size": [1020, 680],
         "resize": true
       },
-      "inputs": {"picture": "day.image", "brightness": "meter.Brightness"}
+      "inputs": {"image": "day.image", "brightness": "meter.Brightness"}
     }
   }
 }

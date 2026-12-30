@@ -34,7 +34,7 @@ export function pendulum(level: number | null, rate: number | null, phase: numbe
     p.circle(x, pivot, 4.5, "screw");
     const opacity = loose("rate");
     if (opacity < 1) p.circle(bx, by, 7, { fill: "steel", lift: 2 });
-    p.circle(bx, by, 17, { fill: "brass", lift: 3, opacity, cursor: "ns-resize", onDrag: { rate: ({ dy }) => dy ? moved(rate ?? 0, -dy, 1 / 18, { min: 0 }) : rate } });
+    p.circle(bx, by, 17, { fill: "brass", lift: 3, opacity, cursor: "ns-resize", onDrag: ({ dy }) => ({ rate: dy ? moved(rate ?? 0, -dy, 1 / 18, { min: 0 }) : rate }) });
     p.circle(bx, by, 14, { fill: ["#f9d993", "#c38a40"], stroke: "#935f29", opacity });
     p.circle(bx, by, 10, { stroke: "#97662c", width: 0.8, opacity });
     p.circle(bx, by, 5.5, { fill: "screw", opacity });

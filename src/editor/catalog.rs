@@ -17,9 +17,10 @@ use super::{
 use gemma::{
     Interface, Metadata, Project, Values,
     project::{SCRIPTS, moved},
+    signatures::{Declaration, Execution, NodeSignature, Several},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     thread::sleep,
@@ -94,6 +95,7 @@ pub struct NodeKind {
     pub metadata: Metadata,
     pub icon: Arc<gpui::RenderImage>,
     pub source: Arc<str>,
+    signature: Option<Arc<gemma::signatures::NodeSignature>>,
     pub rejected: Option<Rejected>,
     pub listed: bool,
     pub interface: Interface,
@@ -130,10 +132,11 @@ pub(super) const BUDGET: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(super) struct Checks {
     files: Option<Arc<Sources>>,
-    entries: BTreeMap<String, NodeKind>,
+    entries: Library,
     error: Option<String>,
     looks: usize,
     pub anew: bool,
+    pub held: HashSet<String>,
 }
 
 struct Shown {
@@ -159,15 +162,27 @@ impl Checks {
         }
     }
 
+    pub fn staged(catalog: Catalog) -> Self {
+        Self {
+            files: Some(Arc::new(catalog.sources)),
+            entries: catalog.entries,
+            ..Self::default()
+        }
+    }
+
     fn matches(&self, files: &Sources) -> bool {
         self.files
             .as_deref()
-            .is_some_and(|old| old.ui == files.ui && !files.needs_restart(old))
+            .is_some_and(|old| old.runs_like(files))
     }
 
-    fn get(&self, files: &Sources, stem: &str, source: &str) -> Option<&NodeKind> {
+    pub fn covers(&self, files: &Sources) -> bool {
+        self.entries.len() == files.nodes.len() && self.matches(files)
+    }
+
+    fn get(&self, stem: &str, source: &str) -> Option<&NodeKind> {
         let entry = self.entries.get(stem)?;
-        (entry.source.as_ref() == source && self.matches(files)).then_some(entry)
+        (entry.source.as_ref() == source).then_some(entry)
     }
 }
 
@@ -191,6 +206,7 @@ impl NodeKind {
             icon: icon.unwrap_or_else(none),
             metadata,
             source: "".into(),
+            signature: None,
             rejected: None,
             listed: false,
             interface: Interface::default(),
@@ -236,25 +252,26 @@ impl NodeKind {
         source: &str,
     ) -> Result<(Self, Option<Page>), String> {
         let path = files.path(stem);
-        let result = live
-            .register_at(stem, source, Some(&path))
-            .map_err(Self::diagnostic)
-            .and_then(|()| Page::ask(live, stem))
-            .and_then(|page| Ok((page.node(source)?, Some(page))));
+        let checked = files.checked().signature(&path);
+        let known = checked.as_ref().ok().and_then(Clone::clone);
+        let result = checked.and_then(|signature| {
+            live.register_signed_at(stem, source, Some(&path), signature.as_deref())
+                .map_err(Self::diagnostic)?;
+            let page = Page::ask(live, stem)?;
+            let node = page.node(source)?;
+            Ok((node, Some(page)))
+        });
         let trace = match result {
             Ok(staged) => return Ok(staged),
             Err(trace) => trace,
         };
-        let ports = live.recover_ports().unwrap_or_default();
-        let name = serde_json::json!(live.name(stem).unwrap_or_else(|| split(stem).1));
-        let inert = format!("export default {{ ...{ports}, name: {name} }}");
+        let name = live.name(stem).unwrap_or_else(|| split(stem).1).to_owned();
         let key = format!("#placeholder#{stem}");
-        live.register_at(&key, &inert, None)
-            .map_err(Self::diagnostic)?;
-        let mut t = Self::resolve(live, &key, &inert)?;
+        let signature = known.unwrap_or_else(|| Arc::new(Self::empty_signature()));
+        let mut t = Self::inert(live, &key, &name, signature)?;
         t.rejected = Some(Rejected {
             trace: trace.into(),
-            runnable: inert.into(),
+            runnable: t.source.clone(),
             placeholder: true,
         });
         t.source = source.into();
@@ -267,51 +284,47 @@ impl NodeKind {
         refused.map_or(Ok(()), |rejected| Err(rejected.trace.to_string()))
     }
 
+    fn empty_signature() -> NodeSignature {
+        NodeSignature {
+            args: Default::default(),
+            fields: Default::default(),
+            inputs: Default::default(),
+            outputs: Default::default(),
+            variables: vec![],
+            execute: Execution::Sync,
+        }
+    }
+
     fn inert(
+        live: &mut gemma::LiveGraph,
+        key: &str,
         name: &str,
-        config: &gemma::Config,
-        inputs: &gemma::Ports,
-        groups: &std::collections::BTreeSet<&str>,
-        outputs: &gemma::Ports,
-    ) -> String {
-        use gemma::Shape;
+        mut signature: Arc<NodeSignature>,
+    ) -> Result<Self, String> {
         use serde_json::{Map, json};
-        let free = Shape::Optional {
-            optional: Shape::Any.into(),
-        };
-        let single = |key: &str| {
-            let group = key.trim_end_matches(|c: char| c.is_ascii_digit());
-            group == key || !groups.contains(group)
-        };
-        let settings: Map<_, _> = config
+        Arc::make_mut(&mut signature).execute = Execution::Sync;
+        let empty: Map<_, _> = signature
+            .outputs
             .iter()
-            .filter(|(key, _)| single(key) && !inputs.contains_key(*key))
-            .map(|(key, value)| (key.clone(), json!({"setting": Shape::Any, "value": value})))
-            .collect();
-        let ports: Map<_, _> = inputs
-            .iter()
-            .filter(|(key, _)| single(key))
-            .map(|(key, shape)| {
-                let port = if config.contains_key(key) {
-                    &free
+            .map(|(key, port)| {
+                let value = if port.several.is_some() {
+                    json!([])
                 } else {
-                    shape
+                    json!(null)
                 };
-                (key.clone(), json!(port))
+                (key.clone(), value)
             })
             .collect();
-        let row = json!({"input": free, "value": 0});
-        let rows: String = groups
-            .iter()
-            .map(|group| format!(", {}: () => ({row})", json!(group)))
-            .collect();
-        format!(
-            "export default {{ name: {}, settings: {}, inputs: {{ ...{}{rows} }}, outputs: {} }}",
+        let source = format!(
+            "export default class {{ static meta = {{ name: {} }}; execute(rows) {{ return rows.map(() => ({})); }} }}",
             json!(name),
-            json!(settings),
-            json!(ports),
-            json!(outputs),
-        )
+            json!(empty),
+        );
+        live.register_signed_at(key, &source, None, Some(&signature))
+            .map_err(Self::diagnostic)?;
+        let mut entry = Self::resolve(live, key, &source)?;
+        entry.signature = Some(signature);
+        Ok(entry)
     }
 
     fn with_file(mut self, stem: &str, files: &Sources) -> Self {
@@ -359,13 +372,27 @@ impl Kinds {
         let nodes = graph.nodes.iter();
         let faces = nodes.map(|node| (node.id.clone(), self.library[&node.kind].display.clone()));
         let kept = self.cards.iter().flat_map(|cards| cards.displays.clone());
-        faces.chain(kept).collect()
+        let mut faces: BTreeMap<_, _> = faces.chain(kept).collect();
+        for wire in &graph.connections {
+            for (side, end) in [(0, &wire.to), (1, &wire.from)] {
+                if let Some(face) = faces.get_mut(&end.node)
+                    && face
+                        .card
+                        .as_ref()
+                        .is_some_and(|card| card.ports.hidden[side].contains(&end.port))
+                    && let Some(card) = &mut Arc::make_mut(face).card
+                {
+                    card.ports.hidden[side].retain(|name| name != &end.port);
+                }
+            }
+        }
+        faces
     }
 
     pub fn interfaces(&self, graph: &gemma::Graph) -> gemma::Interfaces {
         let nodes = graph.nodes.iter().map(|node| {
             let mut spec = self.library[&node.kind].interface.clone();
-            let config = node.config.iter();
+            let config = node.config.iter().chain(node.args.iter());
             spec.config
                 .extend(config.map(|(key, value)| (key.clone(), value.clone())));
             (&*node.id, spec)
@@ -478,13 +505,25 @@ impl Catalog {
             {
                 continue;
             }
-            let mut config = gemma::Config::new();
-            let mut inputs = gemma::Ports::new();
-            let mut outputs = gemma::Ports::new();
+            let mut signature = NodeKind::empty_signature();
             let mut groups = std::collections::BTreeSet::new();
             for node in graph.nodes.iter().filter(|n| n.kind == *stem) {
+                for key in node.args.keys() {
+                    signature.args.entry(key.clone()).or_default();
+                }
                 for key in node.config.keys() {
-                    config.insert(key.clone(), serde_json::Value::Null);
+                    let local = Declaration {
+                        optional: true,
+                        ..Default::default()
+                    };
+                    signature.fields.insert(key.clone(), local.clone());
+                    signature.inputs.insert(
+                        key.clone(),
+                        Declaration {
+                            field: Some(key.clone()),
+                            ..local
+                        },
+                    );
                 }
                 for name in &node.open {
                     let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -494,11 +533,27 @@ impl Catalog {
                 }
                 for wire in &graph.connections {
                     if wire.to.node == node.id {
-                        inputs.insert(wire.to.port.clone(), gemma::Shape::Any);
+                        signature.inputs.entry(wire.to.port.clone()).or_default();
                     }
                     if wire.from.node == node.id {
-                        outputs.insert(wire.from.port.clone(), gemma::Shape::NULL);
+                        signature.outputs.entry(wire.from.port.clone()).or_default();
                     }
+                }
+            }
+            signature.inputs.retain(|key, _| {
+                let group = key.trim_end_matches(|c: char| c.is_ascii_digit());
+                !signature.args.contains_key(key) && (group == key || !groups.contains(group))
+            });
+            for group in groups {
+                if !signature.args.contains_key(group) {
+                    signature.inputs.insert(
+                        group.into(),
+                        Declaration {
+                            optional: true,
+                            several: Some(Several { min: 0 }),
+                            ..Default::default()
+                        },
+                    );
                 }
             }
             let (key, original) = match existing {
@@ -507,11 +562,8 @@ impl Catalog {
             };
             let name = original.as_ref().map(|entry| entry.metadata.name.clone());
             let name = name.unwrap_or_else(|| format!("Missing · {stem}"));
-            let source = NodeKind::inert(&name, &config, &inputs, &groups, &outputs);
-            doc.live
-                .register_at(&key, &source, None)
-                .map_err(NodeKind::diagnostic)?;
-            let mut entry = NodeKind::resolve(&mut doc.live, &key, &source)?;
+            let mut entry = NodeKind::inert(&mut doc.live, &key, &name, Arc::new(signature))?;
+            let runnable = entry.source.clone();
             entry.stem = stem.clone();
             entry.listed = original.as_ref().is_some_and(|entry| entry.listed);
             let trace = if let Some(original) = original {
@@ -522,7 +574,7 @@ impl Catalog {
             };
             entry.rejected = Some(Rejected {
                 trace,
-                runnable: source.into(),
+                runnable,
                 placeholder: true,
             });
             self.entries.insert(key, Arc::new(entry));
@@ -564,7 +616,7 @@ impl Catalog {
             .map_err(|e| format!("Could not copy {name} into the project. {e}"))?;
         let checks = Checks {
             files: Some(Arc::new(sources.clone())),
-            entries: [(id.to_owned(), (*own).clone())].into(),
+            entries: [(id.to_owned(), own.clone())].into(),
             ..Checks::new()
         };
         self.reload_checked(doc, sources, &checks)?;
@@ -604,10 +656,11 @@ impl Catalog {
                 .get(kind)
                 .ok_or_else(|| format!("Missing node {kind}"))?;
             doc.live
-                .register_at(
+                .register_signed_at(
                     kind,
                     entry.runnable(),
                     Some(&self.sources.path(&entry.stem)),
+                    entry.signature.as_deref(),
                 )
                 .map_err(NodeKind::diagnostic)?;
         }
@@ -622,7 +675,7 @@ impl Catalog {
         checks.files = Some(Arc::new(new.clone()));
         let mut stage = None;
         for (stem, source) in &new.nodes {
-            if old.ui == new.ui && old.nodes.get(stem) == Some(source) {
+            if old.ui == new.ui && new.same_node(old, stem) {
                 continue;
             }
             if stage.is_none() {
@@ -635,7 +688,7 @@ impl Catalog {
                 }
             }
             if let Ok(t) = NodeKind::stage(stage.as_mut().unwrap(), new, stem, source) {
-                checks.entries.insert(stem.clone(), t);
+                checks.entries.insert(stem.clone(), Arc::new(t));
             }
         }
         checks
@@ -644,13 +697,15 @@ impl Catalog {
     pub fn ui_only(&self, files: &Sources, checks: &Checks) -> bool {
         files.ui != self.sources.ui
             && files.nodes == self.sources.nodes
+            && files.checked() == self.sources.checked()
             && files.project == self.sources.project
             && files.shared == self.sources.shared
             && files.read_errors == self.sources.read_errors
             && !self.entries.values().any(|old| {
                 old.rejected.is_some()
+                    && checks.matches(files)
                     && checks
-                        .get(files, &old.stem, &old.source)
+                        .get(&old.stem, &old.source)
                         .is_some_and(|next| next.rejected.is_none())
             })
     }
@@ -663,10 +718,10 @@ impl Catalog {
     ) -> impl FnOnce() -> Result<Result<Rebuilt, Checks>, String> + Send + use<> {
         let catalog = self.clone();
         let mut entries = self.entries.clone();
-        let check = Self::check_instances(doc, &entries);
+        let check = Self::check_instances(doc, &entries, &files.ui);
         move || {
             catalog.check_templates(&files, &checks, &mut entries)?;
-            let shown = check(&files.ui)?;
+            let shown = check()?;
             checks.looks += 1;
             if shown.late && checks.looks < LOOKS {
                 sleep(PAUSE);
@@ -688,7 +743,7 @@ impl Catalog {
         self.check_templates(files, checks, entries)?;
         let mut lost = None;
         for _ in 0..LOOKS {
-            let shown = Self::check_instances(doc, entries)(&files.ui)?;
+            let shown = Self::check_instances(doc, entries, &files.ui)()?;
             lost = shown.lost;
             if !shown.late {
                 break;
@@ -705,9 +760,8 @@ impl Catalog {
         checks: &Checks,
         entries: &mut Library,
     ) -> Result<(), String> {
-        if checks.matches(files)
-            && let Some(error) = &checks.error
-        {
+        let checked = checks.matches(files);
+        if checked && let Some(error) = &checks.error {
             return Err(error.clone());
         }
         let mut stage = None;
@@ -716,7 +770,7 @@ impl Catalog {
                 continue;
             }
             let candidate;
-            let t = if let Some(t) = checks.get(files, &old.stem, old.runnable()) {
+            let t = if checked && let Some(t) = checks.get(&old.stem, old.runnable()) {
                 t
             } else {
                 if stage.is_none() {
@@ -729,7 +783,9 @@ impl Catalog {
             if let Some(rejection) = &t.rejected {
                 return Err(format!("{}: {}", old.metadata.name, rejection.trace));
             }
-            Arc::make_mut(old).display = t.display.clone();
+            let old = Arc::make_mut(old);
+            old.interface = t.interface.clone();
+            old.display = t.display.clone();
         }
         Ok(())
     }
@@ -737,7 +793,8 @@ impl Catalog {
     fn check_instances(
         doc: &mut Document,
         entries: &Library,
-    ) -> impl FnOnce(&str) -> Result<Shown, String> + Send + use<> {
+        source: &str,
+    ) -> impl FnOnce() -> Result<Shown, String> + Send + use<> {
         let nodes = doc.graph.nodes.iter();
         let names: BTreeMap<_, _> = nodes
             .filter_map(|node| {
@@ -746,9 +803,9 @@ impl Catalog {
             })
             .collect();
         let ids: Vec<_> = names.keys().cloned().collect();
-        let check = doc.live.prepare_ui_check(&ids);
-        move |source| {
-            let ([old, new], late) = check(source).map_err(|e| e.to_string())?;
+        let check = doc.live.check_ui(&ids, source);
+        move || {
+            let ([old, new], late) = check.map_err(|e| e.to_string())?;
             let current = old.displays;
             let next = new.displays;
             let lost = current.keys().find(|id| !next.contains_key(*id));
@@ -786,28 +843,31 @@ impl Catalog {
         checks: &Checks,
     ) -> Result<(), String> {
         let fresh = files.needs_restart(&self.sources);
-        let mixed = !fresh && files.ui != self.sources.ui;
+        let checked = checks.matches(&files);
+        let mixed = files.ui != self.sources.ui;
         let mut stage = None;
         let mut entries = Library::new();
         let mut changes = BTreeMap::new();
-        let mut by_stem = BTreeMap::new();
+        let mut by_stem = BTreeMap::<_, Vec<_>>::new();
         for (key, entry) in &self.entries {
-            by_stem.insert(entry.stem.clone(), Some(key.clone()));
+            by_stem
+                .entry(entry.stem.clone())
+                .or_default()
+                .push(key.clone());
         }
         for stem in files.nodes.keys() {
-            by_stem.entry(stem.clone()).or_insert(None);
+            by_stem.entry(stem.clone()).or_default();
         }
 
-        for (stem, old) in by_stem {
+        for (stem, keys) in by_stem {
+            let old = keys
+                .iter()
+                .find(|key| self.entries[*key].listed)
+                .or(keys.first())
+                .cloned();
             let stem = stem.as_str();
             let listed = files.nodes.contains_key(stem);
-            if !listed
-                && !doc
-                    .graph
-                    .nodes
-                    .iter()
-                    .any(|n| Some(&n.kind) == old.as_ref())
-            {
+            if !listed && !doc.graph.nodes.iter().any(|n| keys.contains(&n.kind)) {
                 continue;
             }
             let source = files
@@ -816,15 +876,16 @@ impl Catalog {
                 .map(String::as_str)
                 .unwrap_or_else(|| &self.entries[old.as_ref().unwrap()].source);
             let read_error = files.read_errors.get(stem);
-            let (key, mut definition) = if !fresh
+            let (key, mut definition) = if (!fresh || files.ships(stem))
                 && read_error == self.sources.read_errors.get(stem)
+                && (!listed || files.same_node(&self.sources, stem))
                 && let Some(key) = &old
                 && self.entries[key].source.as_ref() == source
                 && !(mixed && self.entries[key].rejected.is_some())
             {
                 (key.clone(), self.entries[key].clone())
             } else {
-                let mut t = if let Some(t) = checks.get(&files, stem, source) {
+                let mut t = if checked && let Some(t) = checks.get(stem, source) {
                     t.clone()
                 } else {
                     if stage.is_none() {
@@ -844,23 +905,31 @@ impl Catalog {
                 } else {
                     self.next_kind(doc)
                 };
-                if let Some(old) = old
-                    && old != key
-                {
-                    changes.insert(old, key.clone());
-                }
                 (key, Arc::new(t))
             };
+            for old in keys {
+                if old != key {
+                    changes.insert(old, key.clone());
+                }
+            }
             if definition.listed != listed {
                 Arc::make_mut(&mut definition).listed = listed;
             }
             entries.insert(key, definition);
         }
 
+        if checks.files.is_some() && !files.current() {
+            return Ok(());
+        }
         if mixed {
             self.install_ui(doc, &files, checks, &mut entries)?;
         }
-        if let Err(error) = self.switch_kinds(doc, &mut entries, changes, &files) {
+        if fresh {
+            doc.live
+                .reload_imports(self.sources.imports())
+                .map_err(|e| e.to_string())?;
+        }
+        if let Err(error) = self.switch_kinds(doc, &mut entries, changes, &files, &checks.held) {
             if mixed {
                 doc.live
                     .install_ui(&self.sources.ui)
@@ -881,6 +950,7 @@ impl Catalog {
         entries: &mut Library,
         mut changes: BTreeMap<String, String>,
         files: &Sources,
+        held: &HashSet<String>,
     ) -> Result<(), String> {
         let fresh = files.needs_restart(&self.sources);
         loop {
@@ -888,13 +958,24 @@ impl Catalog {
             let mut changed = fresh;
             for node in &mut graph.nodes {
                 if let Some(new) = changes.get(&node.kind) {
+                    if held.contains(&node.id) {
+                        let mut old = (*self.entries[&node.kind]).clone();
+                        old.listed = false;
+                        entries.insert(node.kind.clone(), Arc::new(old));
+                        continue;
+                    }
                     changed = true;
                     node.kind.clone_from(new);
                 }
                 if doc.live.metadata(&node.kind).is_none() {
                     let entry = &entries[&node.kind];
                     doc.live
-                        .register_at(&node.kind, entry.runnable(), Some(&files.path(&entry.stem)))
+                        .register_signed_at(
+                            &node.kind,
+                            entry.runnable(),
+                            Some(&files.path(&entry.stem)),
+                            entry.signature.as_deref(),
+                        )
                         .map_err(NodeKind::diagnostic)?;
                 }
             }
@@ -914,10 +995,15 @@ impl Catalog {
                     };
                     let old = &node.kind;
                     changes.remove(old);
-                    let failed = entries.remove(&kind).unwrap();
+                    let failed = &entries[&kind];
                     let mut previous = (*self.entries[old]).clone();
                     previous.reject(&failed.source, message);
-                    previous.listed = failed.listed;
+                    let shared = changes.values().any(|other| other == &kind)
+                        || doc.graph.nodes.iter().any(|node| node.kind == kind);
+                    previous.listed = failed.listed && !shared;
+                    if !shared {
+                        entries.remove(&kind);
+                    }
                     entries.insert(old.clone(), Arc::new(previous));
                 }
                 Err(error) => return Err(doc.refuse(error, &graph).into()),
@@ -980,14 +1066,20 @@ impl Catalog {
             .validation(Some((path, source)))
             .map_err(|e| e.to_string())?;
         let shared = self.sources.has_shipped(path);
+        let checked = self.sources.check(None, Some((path, source)));
         for (key, entry) in &self.entries {
             let apart = !shared && self.sources.ships(&entry.stem);
             if apart && !doc.graph.nodes.iter().any(|node| node.kind == *key) {
                 continue;
             }
             let origin = self.sources.path(&entry.stem);
+            let signature = if entry.rejected.is_some() {
+                entry.signature.clone()
+            } else {
+                checked.signature(&origin)?
+            };
             stage
-                .register_at(key, entry.runnable(), Some(&origin))
+                .register_signed_at(key, entry.runnable(), Some(&origin), signature.as_deref())
                 .map_err(NodeKind::diagnostic)?;
             if !apart && entry.rejected.is_none() {
                 NodeKind::resolve(&mut stage, key, entry.runnable())
@@ -995,6 +1087,7 @@ impl Catalog {
             }
         }
         Document::new(stage).fit(&doc.graph)?;
+        checked.verify()?;
         let done = super::packages::write(path, expected, Some(source));
         doc.note = done.map_err(could_not_save)?.beside.map(Note::from);
         Ok(())
@@ -1071,10 +1164,12 @@ impl Catalog {
             || self.sources.path(&draft),
             |old| self.sources.path(&self.entries[old].stem),
         );
+        let mut checked = self.sources.check(Some((&path, &source)), None);
+        let mut signature = checked.signature(&path)?;
         let mut definition = {
             let mut stage = doc.live.validation(None).map_err(|e| e.to_string())?;
             stage
-                .register_at(&kind, &source, Some(&path))
+                .register_signed_at(&kind, &source, Some(&path), signature.as_deref())
                 .map_err(NodeKind::diagnostic)?;
             NodeKind::resolve(&mut stage, &kind, &source)?
         };
@@ -1089,12 +1184,13 @@ impl Catalog {
             };
             own.check(&self.sources.project)?;
         }
+        checked.verify()?;
         let mut rollback = None;
         if let Some(old) = previous
             && doc.graph.nodes.iter().any(|node| node.kind == *old)
         {
             doc.live
-                .register_at(&kind, &source, Some(&path))
+                .register_signed_at(&kind, &source, Some(&path), signature.as_deref())
                 .map_err(NodeKind::diagnostic)?;
             definition = NodeKind::resolve(&mut doc.live, &kind, &source)?;
             let original = doc.graph.clone();
@@ -1111,6 +1207,18 @@ impl Catalog {
             None if definition.metadata.name_is_default => self.new_stem(&kind, &prefix),
             None => self.new_stem(&definition.metadata.name, &prefix),
         };
+        let final_path = self.sources.path(&stem);
+        if path != final_path {
+            checked = self.sources.check(Some((&final_path, &source)), None);
+            signature = checked.signature(&final_path)?;
+            let mut stage = doc.live.validation(None).map_err(|e| e.to_string())?;
+            stage
+                .register_signed_at(&kind, &source, Some(&final_path), signature.as_deref())
+                .map_err(NodeKind::diagnostic)?;
+            definition = NodeKind::resolve(&mut stage, &kind, &source)?;
+            checked.verify()?;
+        }
+        definition.signature = signature;
         let definition = definition.with_file(&stem, &self.sources);
         let saved = self.sources.save(&definition.stem, expected, Some(&source));
         match saved {
@@ -1196,40 +1304,108 @@ mod tests {
     }
 
     #[test]
-    fn a_remembered_node_can_still_give_what_it_could() {
+    fn automatic_connections_follow_the_fresh_and_current_face() {
+        use crate::editor::{WireSource, plugs::Want};
+        use serde_json::json;
+        let mut engine = gemma::Engine::new().unwrap();
+        let number = json!({"kind":{"type":"number"}});
+        let signature = serde_json::from_value(json!({
+            "args": {}, "fields": {"flip":{"kind":{"type":"boolean"},"initialized":true}},
+            "variables": [], "execute":"sync", "inputs":{"feedback":number, "hidden":number},
+            "outputs":{"a":number,"b":number}
+        }))
+        .unwrap();
+        let source = r#"import { plate } from "@gemma/ui";
+            export default class {
+                flip = false;
+                execute() { return [{a:1, b:2}]; }
+                display() { return plate().hide("hidden").hide(this.flip ? "b" : "a"); }
+            }"#;
+        engine
+            .register_signed_at("meter", source, None, Some(&signature))
+            .unwrap();
+        let graph = serde_json::from_value(json!({"nodes":{"x":{"kind":"meter"}}})).unwrap();
+        let mut doc = Document::new(engine.live(&graph).unwrap());
+        doc.graph = graph;
+        let end = gemma::Endpoint {
+            node: "x".into(),
+            port: "feedback".into(),
+        };
+        let wire = WireSource::EmptyInput(end.clone());
+        let want = Want::of(&wire, doc.live.interfaces()).unwrap();
+        let fresh = Page::ask(&mut doc.live, "meter")
+            .unwrap()
+            .node(source)
+            .unwrap();
+        let choices = want.seats(&fresh.interface);
+        assert_eq!(
+            choices.iter().map(|(_, key)| *key).collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert_eq!(doc.plug(&wire, "x", &[]).unwrap().from.port, "b");
+        doc.set("x", Values::from([("flip".into(), json!(true))]))
+            .unwrap();
+        assert_eq!(doc.graph.connections[0].from.port, "b");
+        doc.disconnect(&end, true).unwrap();
+        assert_eq!(doc.plug(&wire, "x", &[]).unwrap().from.port, "a");
+        let x = doc.swap("x", "meter").unwrap();
+        assert_eq!(doc.graph.connections[0].from.port, "b");
+        doc.disconnect(&doc.graph.connections[0].to.clone(), true)
+            .unwrap();
+        let y = doc.add("meter").unwrap();
+        let group = doc.group(&[x, y], &[], 0).unwrap();
+        let group = doc.graph.group(&group).unwrap();
+        assert_eq!(group.inputs, ["Feedback", "Feedback 2"]);
+        assert_eq!(group.outputs, ["B", "B 2"]);
+    }
+
+    impl Sources {
+        fn sample(&mut self, stem: String, code: String) {
+            self.update_node(&stem, self.path(&stem), Some(code));
+        }
+    }
+
+    #[test]
+    fn a_remembered_node_keeps_its_generic_ports() {
         let files = Paths::local().read().unwrap();
         let mut live = files.engine().unwrap();
-        let either = "export default { inputs: { in: optional(any()) },
-            outputs: () => ({ out: typeOf('in') ?? number() }) }";
-        let (asked, page) = NodeKind::stage_page(&mut live, &files, "either", either).unwrap();
+        let either = "export default class { static test = 'in value?:T; out value:T'; execute(rows) { return rows; } }";
+        use crate::fixture::Fixture;
+        live.fixture("either", either).unwrap();
+        let page = Page::ask(&mut live, "either").unwrap();
         let kept = serde_json::to_string(&page).unwrap();
         let kept: Page = serde_json::from_str(&kept).unwrap();
-        let kept = kept.node(either).unwrap().interface.could;
-        assert!(!kept.is_empty());
-        assert_eq!(kept, asked.interface.could);
+        let kept = kept.node(either).unwrap();
+        assert_eq!(kept.interface.signature.variables.len(), 1);
+        assert_eq!(
+            kept.signature,
+            Some(page.node(either).unwrap().interface.signature)
+        );
     }
 
     #[test]
     fn the_toolkit_and_a_node_can_change_a_name_in_the_same_save() {
-        let mut files = Paths::local().read().unwrap();
-        files.nodes.clear();
+        let (_folder, paths) = Paths::bare();
+        let files = paths.read().unwrap();
         let version = |name: &str, max: u32| {
             let mut next = files.clone();
             next.ui += &format!(
                 "numberProfiles.default = {{ ...numberProfiles.default, format: n => ({{ text: '{name} ' + n }}) }};"
             );
-            next.nodes.insert(
+            next.sample(
                 "meter".into(),
                 format!(
                     r#"
                 import {{ words }} from "@gemma/ui";
-                export default {{
-                    settings: {{ count: setting(number({{ max: {max}, step: 1 }}), 0) }},
-                    display: ({{ count }}) => gp.text(words(count)),
+                export default class {{
+                    count = 0;
+                    static test = 'fields count:number(,{max},1); in count';
+                    display({{ count }}) {{ return gp.text(words(count)); }}
                 }}
             "#
                 ),
             );
+            std::fs::write(next.path("meter"), &next.nodes["meter"]).unwrap();
             next
         };
         let (mut doc, mut catalog) = Catalog::open(version("First", 4)).unwrap();
@@ -1270,18 +1446,104 @@ mod tests {
     }
 
     #[test]
+    fn a_type_error_keeps_the_last_working_ports_until_the_import_is_fixed() {
+        let (_folder, paths) = Paths::bare();
+        let file = paths.root.join("nodes/own.ts");
+        let dependency = paths.root.join("row.ts");
+        let helper = paths.root.join("helper.ts");
+        fs::write(&helper, "export const n: number = 1;").unwrap();
+        fs::write(
+            paths.root.join("nodes/other.ts"),
+            r#"import { n } from "../helper.ts";
+            export default class Other {
+                execute() { return [{ n }]; }
+            }"#,
+        )
+        .unwrap();
+        let source = r#"import type { Row } from "../row.ts";
+            export default class Own {
+                execute(rows: Row[]) { return rows.map(({ value }) => ({ first: value, status: "started" })); }
+            }"#;
+        fs::write(&file, source).unwrap();
+        fs::write(&dependency, "export type Row = { value: number | null };").unwrap();
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        let initial = &catalog.entries["own"];
+        assert!(
+            initial.rejected.is_none(),
+            "{:?}",
+            initial.rejected.as_ref().map(|e| &e.trace)
+        );
+        assert!(initial.interface.outputs.contains_key("first"));
+        catalog.ensure(&mut doc, "own").unwrap();
+        let id = doc.add("own").unwrap();
+        catalog.ensure(&mut doc, "other").unwrap();
+        let other = doc.add("other").unwrap();
+        let reading = |doc: &mut Document| {
+            doc.live.refresh(std::slice::from_ref(&other)).unwrap();
+            doc.live.results()[&other]["n"].clone()
+        };
+        let running = |doc: &mut Document| {
+            doc.live.step().unwrap();
+            doc.live.refresh(std::slice::from_ref(&id)).unwrap();
+            doc.live.results()[&id]["status"].clone()
+        };
+        assert_eq!(running(&mut doc), serde_json::json!(["started"]));
+        assert_eq!(reading(&mut doc), serde_json::json!([1]));
+        fs::write(&dependency, "export type Row = { value: Missing };").unwrap();
+        fs::write(&helper, "export const n: number = 2;").unwrap();
+        let broken = paths.read_again(&catalog.sources).unwrap();
+        assert!(broken.needs_restart(&catalog.sources));
+        catalog.reload(&mut doc, broken).unwrap();
+        assert_eq!(reading(&mut doc), serde_json::json!([2]));
+        let rejected = &catalog.entries["own"];
+        assert!(
+            rejected
+                .rejected
+                .as_ref()
+                .unwrap()
+                .trace
+                .contains("row.ts:1:")
+        );
+        assert!(rejected.interface.outputs.contains_key("first"));
+        assert_eq!(running(&mut doc), serde_json::json!(["started"]));
+        fs::write(&dependency, "export type Row = { value: string | null };").unwrap();
+        let fixed = paths.read_again(&catalog.sources).unwrap();
+        catalog.reload(&mut doc, fixed).unwrap();
+        let entry = catalog
+            .entries
+            .values()
+            .find(|entry| entry.stem == "own")
+            .unwrap();
+        assert!(entry.rejected.is_none());
+        assert_eq!(entry.interface.outputs["first"], gemma::Shape::String);
+        let edit = Destination::of(entry, &catalog.sources.project);
+        catalog
+            .apply(
+                &mut doc,
+                edit,
+                source
+                    .replace("first", "second")
+                    .replace("started", "repaired"),
+            )
+            .unwrap();
+        assert_eq!(running(&mut doc), serde_json::json!(["repaired"]));
+        assert_eq!(
+            doc.live.interfaces()[&id].outputs["second"],
+            gemma::Shape::String
+        );
+    }
+
+    #[test]
     fn invalid_files_do_not_reject_working_nodes() {
         let (_folder, paths) = Paths::fixture();
         let mut files = paths.read().unwrap();
-        files
-            .nodes
-            .insert("repeat".into(), "export default {".into());
-        files.nodes.insert(
+        files.sample("repeat".into(), "export default class {".into());
+        files.sample(
             "broken".into(),
-            r#"export default {
-                name: "Bad display",
-                inputs: { file: input(address(".txt"), "") },
-                outputs: { places: array(transform(3)) },
+            r#"export default class {
+                static meta = { name: "Bad display" };
+                file = "";
+                static test = 'fields file:address(.txt); in file; out places:record(x:number)[]';
                 display() { missing(); }
             }"#
             .into(),
@@ -1291,7 +1553,7 @@ mod tests {
         scene.graph.nodes.push(gemma::Node::new("a", "broken"));
         scene.apply(&mut doc, &mut catalog).unwrap();
         let broken = &catalog.entries["broken"];
-        let trace = &broken.rejected.as_ref().unwrap().trace;
+        let trace = broken.display.error.as_ref().unwrap();
         assert!(
             trace.contains("missing") && trace.contains("at display"),
             "{trace}"
@@ -1306,15 +1568,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_node_keeps_its_settings_without_guessing_their_type() {
+    fn a_missing_node_keeps_args_and_values_without_guessing_their_type() {
         use crate::editor::workspace::Workspace;
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
-        let node =
-            serde_json::json!({"kind":"missing", "settings":{"transmits":"channel:Signal%3F"}});
+        let node = serde_json::json!({"kind":"missing", "args":{"scale":3}, "values":{"transmits":"channel:Signal%3F"}});
         let file = serde_json::json!({"nodes":{"a":node}}).to_string();
         let file = Workspace::parse(file.as_bytes()).unwrap();
         file.apply(&mut doc, &mut catalog).unwrap();
+        assert_eq!(doc.graph.nodes[0].args["scale"], 3);
         assert_eq!(doc.graph.nodes[0].config["transmits"], "channel:Signal%3F");
         assert!(doc.live.interfaces()["a"].channels.is_empty());
     }
@@ -1347,13 +1609,13 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let mut files = catalog.sources.clone();
-        files.nodes.insert(
+        files.sample(
             "broken".into(),
             r#"
-            export default {
-                settings() { throw new Error("missing data"); },
-                outputs: () => ({foo: number(), bar: string()}),
-                execute: () => ({foo: 8, bar: "wrong"})
+            throw new Error("missing data");
+            export default class {
+                static test = 'out foo:number bar:string';
+                execute() { return [{ foo: 8, bar: "wrong" }]; }
             }
         "#
             .into(),
@@ -1366,25 +1628,30 @@ mod tests {
             .unwrap();
         let rejected = entry.rejected.as_ref().unwrap();
         assert!(rejected.placeholder);
-        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at settings"));
+        assert!(rejected.trace.contains("missing data"));
         assert!(doc.live.metadata(key).is_none());
         catalog.ensure(&mut doc, key).unwrap();
         let id = doc.add(key).unwrap();
         let ids = [id.clone(), "mix-3".into()];
         doc.live.refresh(&ids).unwrap();
         assert_eq!(doc.live.results()[&id].len(), 2);
-        assert!(doc.live.results()[&id].values().all(|v| v.is_null()));
-        assert_eq!(doc.live.results()["mix-3"]["mixed"][0], 0.6);
-        files.nodes.insert(
+        assert!(
+            doc.live.results()[&id]
+                .values()
+                .all(|v| v == &serde_json::json!([null]))
+        );
+        assert_eq!(doc.live.results()["mix-3"]["mixed"][0][0], 0.6);
+        files.sample(
             "broken".into(),
-            r#"export default {
-            outputs: () => ({foo:number(),bar:string()}), execute:()=>({foo:9,bar:"ok"})
+            r#"export default class {
+            static test = 'out foo:number bar:string';
+            execute() { return [{ foo: 9, bar: "ok" }]; }
         }"#
             .into(),
         );
         catalog.reload(&mut doc, files).unwrap();
         doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()[&id]["foo"], 9);
+        assert_eq!(doc.live.results()[&id]["foo"], serde_json::json!([9]));
         assert!(catalog.entries[node_kind(&doc, &id)].rejected.is_none());
     }
 
@@ -1400,13 +1667,18 @@ mod tests {
             import { words } from '@gemma/ui';
             const code = `@group(0) @binding(1) var<storage, read_write> position: array<f32>;
                 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = 1; }`;
-            export default {
-                outputs: { places: points({ position: vector(3) }) },
-                execute: () => ({ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }),
-                display: (_, { places }) => gp.text(places?.position?.[0] ? words(31) : ''),
-            };";
+            export default class {
+                static test = 'out places:points(position:vector3)';
+                execute() {
+                    return [{ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }];
+                }
+                display() {
+                    const { outputs, index } = all();
+                    return gp.text(outputs[index]?.places?.position?.[0] ? words(31) : '');
+                }
+            }";
         let places = places.replace("ROOT", env!("GEMMA_TEST_ROOT"));
-        files.nodes.insert("places".into(), places);
+        files.sample("places".into(), places);
         let (mut doc, mut catalog) = Catalog::open(files.clone()).unwrap();
         let (key, _) = catalog
             .entries
@@ -1424,28 +1696,25 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_that_new_code_refuses_waits_for_code_that_takes_it() {
+    fn an_input_value_that_new_code_refuses_waits_for_code_that_takes_it() {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let mut files = catalog.sources.clone();
         let original = files.nodes["color"].clone();
         let links = doc.graph.connections.clone();
         let changed = original
-            .replace("input(number(), 30)", "input(choice(30, 120), 30)")
-            .replace(
-                r##"accent: "#ff927d","##,
-                "execute: () => ({color:[0,1,0,1]}),",
-            );
-        files.nodes.insert("color".into(), changed);
+            .replace("hue:number", r#"hue:{"type":"choice","union":[{"type":"literal","literal":30},{"type":"literal","literal":120}]}"#)
+            .replace("[...color, 1]", "[0, 1, 0, 1]");
+        files.sample("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
-        files.nodes.insert("mix".into(), mix);
+        files.sample("mix".into(), mix);
         catalog.reload(&mut doc, files.clone()).unwrap();
         let ids = ["color-1".into(), "color-2".into()];
         doc.live.refresh(&ids).unwrap();
         for id in &ids {
             assert_eq!(
                 doc.live.results()[id]["color"],
-                serde_json::json!([0, 1, 0, 1])
+                serde_json::json!([[0, 1, 0, 1]])
             );
         }
         assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
@@ -1455,12 +1724,12 @@ mod tests {
             "Blend"
         );
         assert_eq!(doc.graph.connections, links);
-        files.nodes.insert("color".into(), original);
+        files.sample("color".into(), original);
         catalog.reload(&mut doc, files).unwrap();
         assert_eq!(doc.graph.connections, links);
         doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()["color-1"]["color"][0], 1.);
-        assert_eq!(doc.live.results()["color-2"]["color"][1], 0.6);
+        assert_eq!(doc.live.results()["color-1"]["color"][0][0], 1.);
+        assert_eq!(doc.live.results()["color-2"]["color"][0][1], 0.6);
     }
 
     #[test]
@@ -1469,13 +1738,14 @@ mod tests {
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let color = catalog.entries["color"].source.clone();
         let mut files = catalog.sources.clone();
-        files.nodes.insert(
+        files.sample(
             "a".into(),
-            "export default {outputs: () => ({x:number()}),execute:()=>({x:42})}".into(),
+            "export default class { static test = 'args n:number; out x:number'; constructor(n = 2) { this.n = n; } execute() { return [{ x: this.n }]; } }"
+                .into(),
         );
-        files.nodes.insert(
+        files.sample(
             "b".into(),
-            "export default {inputs: () => ({ y:number() })}".into(),
+            "export default class { static test = 'in y:number'; }".into(),
         );
         catalog.reload(&mut doc, files.clone()).unwrap();
         let key = |name: &str| {
@@ -1491,6 +1761,7 @@ mod tests {
             catalog.ensure(&mut doc, &key(name)).unwrap();
         }
         let a = doc.add(&key("a")).unwrap();
+        doc.set(&a, [("n".into(), 9.into())].into()).unwrap();
         let b = doc.add(&key("b")).unwrap();
         doc.connect(
             gemma::Endpoint {
@@ -1504,16 +1775,14 @@ mod tests {
         )
         .unwrap();
         let links = doc.graph.connections.clone();
-        files
-            .nodes
-            .insert("color".into(), color.replace(r#""Color""#, r#""Updated""#));
-        files.nodes.insert(
+        files.sample("color".into(), color.replace(r#""Color""#, r#""Updated""#));
+        files.sample(
             "a".into(),
-            "export default {outputs: () => ({x:string()}),execute:()=>({x:'ok'})}".into(),
+            "export default class { static test = 'fields n:number; out x:string'; n = 2; execute() { return [{ x: String(this.n) }]; } }".into(),
         );
-        files.nodes.insert(
+        files.sample(
             "b".into(),
-            "export default {inputs: () => ({ y:string() })}".into(),
+            "export default class { static test = 'in y:string'; }".into(),
         );
         catalog.reload(&mut doc, files).unwrap();
         assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
@@ -1523,7 +1792,7 @@ mod tests {
         );
         assert_eq!(links, doc.graph.connections);
         doc.live.refresh(std::slice::from_ref(&a)).unwrap();
-        assert_eq!(doc.live.results()[&a]["x"], "ok");
+        assert_eq!(doc.live.results()[&a]["x"], serde_json::json!(["2"]));
     }
 
     #[test]
@@ -1538,7 +1807,7 @@ mod tests {
             .apply(
                 &mut doc,
                 file(&catalog, "color"),
-                "export default {}".into(),
+                "export default class {}".into(),
             )
             .unwrap_err();
         assert!(err.contains("just changed on disk"), "{err}");
@@ -1581,16 +1850,26 @@ mod tests {
         };
         let mut files = paths.read().unwrap();
         files
-            .save("custom", None, Some("export default {name:'candidate'}"))
+            .save(
+                "custom",
+                None,
+                Some("export default class { static meta = { name: 'candidate' } }"),
+            )
             .unwrap();
         let (mut doc, mut catalog) = Catalog::open(files).unwrap();
         assert_eq!(catalog.entries["custom"].metadata.name, "candidate");
 
         let mut kind = "custom".to_owned();
         for (source, expected) in [
-            ("export default {name:'placeholder'}", "placeholder"),
-            ("export default {name:'node-2'}", "node-2"),
-            ("export default {}", "custom"),
+            (
+                "export default class { static meta = { name: 'placeholder' } }",
+                "placeholder",
+            ),
+            (
+                "export default class { static meta = { name: 'node-2' } }",
+                "node-2",
+            ),
+            ("export default class {}", "custom"),
         ] {
             catalog.ensure(&mut doc, &kind).unwrap();
             let id = doc.add(&kind).unwrap();
@@ -1619,7 +1898,7 @@ mod tests {
             stems.filter(|stem| !stem.starts_with("@gemma/")).count()
         };
         assert_eq!(own(&catalog), 0);
-        let source = "export default {name:'../Gain control'}";
+        let source = "export default class { static meta = { name: '../Gain control' } }";
         for _ in 0..2 {
             catalog
                 .apply(&mut doc, Destination::New, source.into())
@@ -1628,13 +1907,13 @@ mod tests {
         assert_eq!(catalog.sources.nodes["gain-control"], source);
         assert_eq!(catalog.sources.nodes["gain-control-2"], source);
         let file = catalog.sources.path("outside");
-        fs::write(&file, "export default {}").unwrap();
-        let source = "export default { name:'Outside' }";
+        fs::write(&file, "export default class {}").unwrap();
+        let source = "export default class { static meta = { name: 'Outside' } }";
         catalog
             .apply(&mut doc, Destination::New, source.into())
             .unwrap();
         assert_eq!(catalog.sources.nodes["outside-2"], source);
-        assert_eq!(fs::read_to_string(file).unwrap(), "export default {}");
+        assert_eq!(fs::read_to_string(file).unwrap(), "export default class {}");
         let (doc, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         assert!(doc.graph.nodes.is_empty());
         assert_eq!(own(&catalog), 4);
@@ -1674,10 +1953,9 @@ mod tests {
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let original = catalog.entries["color"].source.clone();
         let links = doc.graph.connections.clone();
-        let updated = original.replace(r#""Color""#, r#""Shared""#).replace(
-            r##"accent: "#ff927d","##,
-            "execute: () => ({ color: [0, 1, 0, 1] }),",
-        );
+        let updated = original
+            .replace(r#""Color""#, r#""Shared""#)
+            .replace("[...color, 1]", "[0, 1, 0, 1]");
         catalog
             .apply(&mut doc, file(&catalog, "color"), updated.clone())
             .unwrap();
@@ -1693,21 +1971,21 @@ mod tests {
         doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
-            serde_json::json!([0, 1, 0, 1])
+            serde_json::json!([[0, 1, 0, 1]])
         );
         assert_eq!(
             doc.live.results()[&third]["color"],
-            serde_json::json!([0, 1, 0, 1])
+            serde_json::json!([[0, 1, 0, 1]])
         );
 
         for bad in [
-            "export default {",
-            "export default {outputs: () => ({p:'bad'})}",
-            "export default {display:()=>gp.text('missing').edit('missing')}",
-            "export default {icon: '<svg><path></svg>'}",
-            "export default {display:()=>gp.svg('<svg><path></svg>')}",
-            "export default {display:()=>gp.svg('<svg/>', {width:0})}",
-            "export default {display:()=>gp.svg('<svg/>', {height:1025})}",
+            "export default class {",
+            "export default class { execute() { return 42; } }",
+            "export default class { display() { return gp.text('missing').edit('missing'); } }",
+            "export default class { static meta = { icon: '<svg><path></svg>' } }",
+            "export default class { display() { return gp.svg('<svg><path></svg>'); } }",
+            "export default class { display() { return gp.svg('<svg/>', {width:0}); } }",
+            "export default class { display() { return gp.svg('<svg/>', {height:1025}); } }",
         ] {
             assert!(
                 catalog
@@ -1720,7 +1998,11 @@ mod tests {
             assert_eq!(doc.graph.connections, links);
         }
         catalog
-            .apply(&mut doc, file(&catalog, &kind), "export default {}".into())
+            .apply(
+                &mut doc,
+                file(&catalog, &kind),
+                "export default class {}".into(),
+            )
             .unwrap();
         for (wire, link) in doc.graph.connections.iter().zip(&links) {
             assert_eq!((&wire.from, &wire.to), (&link.from, &link.to));
@@ -1749,11 +2031,15 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         {
             let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
-            let source = r##"export default {
-              name: "Message", tags: ["Caption", "Sign"],
-              icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
-              description: "Edit labels", accent: "#abcdef", settings: { code: setting(string(), "1") },
-              display: () => gp.div().edit("code", { language: "javascript" })
+            let source = r##"export default class {
+              static meta = {
+                name: "Message", tags: ["Caption", "Sign"],
+                icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
+                description: "Edit labels", accent: "#abcdef",
+              };
+              static test = 'args code:string';
+              constructor(code = "1") { this.code = code; }
+              display() { return gp.div().edit("code", { language: "javascript" }); }
             }"##;
             catalog
                 .apply(&mut doc, Destination::New, source.into())
@@ -1762,7 +2048,7 @@ mod tests {
                 .apply(
                     &mut doc,
                     file(&catalog, "number"),
-                    "export default {name:'Compass'}".into(),
+                    "export default class { static meta = { name: 'Compass' } }".into(),
                 )
                 .unwrap();
             catalog.trash(&mut doc, "list").unwrap();
@@ -1770,20 +2056,23 @@ mod tests {
                 .apply(
                     &mut doc,
                     file(&catalog, "mix"),
-                    "export default {name:'Local'}".into(),
+                    "export default class { static meta = { name: 'Local' } }".into(),
                 )
                 .unwrap();
             let saved = paths.read().unwrap();
             assert_eq!(saved.nodes["message"], source);
             assert!(!saved.nodes.contains_key("list"));
-            assert_eq!(saved.nodes["number"], "export default {name:'Compass'}");
+            assert_eq!(
+                saved.nodes["number"],
+                "export default class { static meta = { name: 'Compass' } }"
+            );
             assert!(!saved.nodes.contains_key("compass"));
             assert!(
                 catalog
                     .apply(
                         &mut doc,
                         Destination::New,
-                        "export default {tags: 42}".into()
+                        "export default class { static meta = { tags: 42 } }".into()
                     )
                     .is_err()
             );
@@ -1812,7 +2101,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_can_change_while_the_code_is_broken() {
+    fn arguments_can_change_while_the_code_is_broken() {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         catalog.ensure(&mut doc, "text").unwrap();
@@ -1820,9 +2109,7 @@ mod tests {
         let draft = Destination::Text(Target::new(&id, "text"));
         let good = catalog.sources.clone();
         let mut broken = good.clone();
-        broken
-            .nodes
-            .insert("text".into(), "export default {".into());
+        broken.sample("text".into(), "export default class {".into());
         catalog.reload(&mut doc, broken).unwrap();
         catalog.apply(&mut doc, draft, "written".into()).unwrap();
         assert_eq!(doc.live.interfaces()[&id].config["text"], "written");
@@ -1844,6 +2131,6 @@ mod tests {
             )
             .unwrap();
         doc.live.refresh(std::slice::from_ref(&id)).unwrap();
-        assert_eq!(doc.live.results()[&id]["text"], value);
+        assert_eq!(doc.live.results()[&id]["text"], serde_json::json!([value]));
     }
 }

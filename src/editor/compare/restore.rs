@@ -10,7 +10,7 @@ pub(in crate::editor) enum Action {
     Move(Pos),
     Paper(String, u8),
     Partial(Box<Workspace>, usize),
-    Toggle(Socket),
+    SetPlug(Socket, bool),
     Set(String, gemma::Deed),
     Name(String, String),
     Port(Endpoint, String),
@@ -301,13 +301,24 @@ impl Difference {
                 }
                 if !now.interfaces.get(id).is_some_and(|spec| {
                     spec.config.contains_key(key) || spec.inputs.contains_key(key)
-                }) && !ctx.new.nodes[id].config.contains_key(key)
+                }) && ctx.new.nodes[id].saved(key).is_none()
                 {
                     return Err("Setting missing".into());
                 }
                 let mut values = gemma::Values::new();
                 let mut free = vec![];
-                if let Some(v) = node.config.get(key) {
+                if let Some(v) = node.saved(key) {
+                    let class = &library[kind(library, &node.kind)?];
+                    if class.metadata.args.contains_key(key) != node.args.contains_key(key) {
+                        let place = if node.args.contains_key(key) {
+                            "argument"
+                        } else {
+                            "input"
+                        };
+                        return Err(format!(
+                            "Restore the class that declares {key} as an {place}"
+                        ));
+                    }
                     values.insert(key.clone(), v.clone());
                 } else {
                     free.push(key.clone());
@@ -347,18 +358,15 @@ impl Difference {
                         spec.outputs.contains_key(port)
                     }
                 });
-                let wired = now
-                    .graph
-                    .connections
-                    .iter()
-                    .any(|w| if *input { w.to == end } else { w.from == end });
-                if !known || wired {
-                    return Err("Socket missing or in use".into());
+                if !known {
+                    return Err("Socket missing".into());
                 }
-                Ok(Action::Toggle(Socket {
+                let socket = Socket {
                     input: *input,
                     endpoint: end,
-                }))
+                };
+                let closed = before.layout.plugs.contains(&socket);
+                Ok(Action::SetPlug(socket, closed))
             }
             Moved => before
                 .layout
@@ -565,9 +573,13 @@ impl Action {
         if let Action::Paste(saved) = self {
             for id in &saved.cards {
                 layout.move_from(before, id);
-                if let Some(ports) = before.closed.get(id) {
-                    layout.closed.insert(id.clone(), ports.clone());
-                }
+                layout.plugs.extend(
+                    before
+                        .plugs
+                        .iter()
+                        .filter(|p| &p.endpoint.node == id)
+                        .cloned(),
+                );
             }
         }
         layout

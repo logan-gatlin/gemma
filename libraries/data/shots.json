@@ -4,31 +4,31 @@
     "text": {
       "inputs": { "date": "date-2.text" },
       "nodes": {
-        "date-2": { "kind": "@gemma/basics#text", "settings": { "text": "2027-02-08 07:05:09" } }
+        "date-2": { "kind": "@gemma/basics#text", "values": { "text": "2027-02-08 07:05:09" } }
       }
     },
     "dotted": {
       "inputs": { "date": "date-2.text" },
-      "nodes": { "date-2": { "kind": "@gemma/basics#text", "settings": { "text": "1.9.2026" } } }
+      "nodes": { "date-2": { "kind": "@gemma/basics#text", "values": { "text": "1.9.2026" } } }
     },
     "feed": {
       "inputs": { "date": "date-2.text" },
       "nodes": {
         "date-2": {
           "kind": "@gemma/basics#text",
-          "settings": { "text": "Wed, 30 Sep 2026 21:14:00 GMT" }
+          "values": { "text": "Wed, 30 Sep 2026 21:14:00 GMT" }
         }
       }
     },
     "seconds": {
       "inputs": { "date": "date-2.value" },
-      "nodes": { "date-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } } }
+      "nodes": { "date-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } } }
     },
     "broken": {
       "inputs": { "date": "date-2.text" },
       "error": "is no date",
       "nodes": {
-        "date-2": { "kind": "@gemma/basics#text", "settings": { "text": "tomorrow at noon" } }
+        "date-2": { "kind": "@gemma/basics#text", "values": { "text": "tomorrow at noon" } }
       }
     },
     "waiting": { "inputs": { "date": "load.text" }, "nodes": { "load": { "kind": "load" } } },
@@ -39,23 +39,23 @@
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
         },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "2026-12-24" } },
-        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "2026-12-31" } },
-        "text-3": { "kind": "@gemma/basics#text", "settings": { "text": "2027-01-06" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "2026-12-24" } },
+        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "2026-12-31" } },
+        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "2027-01-06" } }
       }
     }
   },
   "folder": {
-    "pictures": { "settings": { "folder": "tests/images", "kind": "Images" } },
-    "all": { "settings": { "folder": "assets" } },
-    "none": { "settings": { "folder": "tests/sounds", "kind": "Images" } },
-    "gone": { "settings": { "folder": "no/such/folder" }, "error": "There is no such folder" },
-    "file": { "settings": { "folder": "package.json" }, "error": "This is a file, not a folder" },
+    "pictures": { "values": { "folder": "tests/images", "kind": "Images" } },
+    "all": { "values": { "folder": "assets" } },
+    "none": { "values": { "folder": "tests/sounds", "kind": "Images" } },
+    "gone": { "values": { "folder": "no/such/folder" }, "error": "There is no such folder" },
+    "file": { "values": { "folder": "package.json" }, "error": "This is a file, not a folder" },
     "wired": {
       "inputs": { "folder": "folder-2.text" },
-      "settings": { "kind": "Texts" },
+      "values": { "kind": "Texts" },
       "nodes": {
-        "folder-2": { "kind": "@gemma/basics#text", "settings": { "text": "tests/images" } }
+        "folder-2": { "kind": "@gemma/basics#text", "values": { "text": "tests/images" } }
       }
     },
     "list": {
@@ -65,28 +65,28 @@
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "text.text", "in1": "text-2.text" }
         },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "tests/sounds" } },
-        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "tests/images" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "tests/sounds" } },
+        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "tests/images" } }
       }
     }
   },
   "load": {
-    "file": { "settings": { "file": "package.json" } },
-    "gone": { "settings": { "file": "no/such/file.csv" }, "error": "There is no such file" },
-    "folder": { "settings": { "file": "libraries" }, "error": "This is a folder, not a file" },
+    "file": { "values": { "file": "package.json" } },
+    "gone": { "values": { "file": "no/such/file.csv" }, "error": "There is no such file" },
+    "folder": { "values": { "file": "libraries" }, "error": "This is a folder, not a file" },
     "picture": {
-      "settings": { "file": "libraries/graphics/fonts/NotoSans-Bold.ttf" },
+      "values": { "file": "libraries/graphics/fonts/NotoSans-Bold.ttf" },
       "error": "This is not a text"
     },
     "address": {
-      "settings": { "file": "http://127.0.0.1:9/weather.json?key=abc" },
+      "values": { "file": "http://127.0.0.1:9/weather.json?key=abc" },
       "error": "127.0.0.1:9 can't be reached"
     },
     "wired": {
       "inputs": { "file": "file.text", "every": "every.value" },
       "nodes": {
-        "file": { "kind": "@gemma/basics#text", "settings": { "text": "package.json" } },
-        "every": { "kind": "@gemma/basics#number", "settings": { "value": 60 } }
+        "file": { "kind": "@gemma/basics#text", "values": { "text": "package.json" } },
+        "every": { "kind": "@gemma/basics#number", "values": { "value": 60 } }
       }
     },
     "list": {
@@ -97,22 +97,22 @@
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
         },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "package.json" } },
-        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "justfile" } },
-        "text-3": { "kind": "@gemma/basics#text", "settings": { "text": "nothing.txt" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "package.json" } },
+        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "justfile" } },
+        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "nothing.txt" } }
       }
     }
   },
   "looks": {
     "stored": {
       "inputs": {"record": "record.record"},
-      "settings": {
+      "values": {
         "slots": [{"id": 0, "name": "Cinder", "colors": ["Tint"], "values": {"Tint": [1, 0.12, 0.05, 1], "Size": 0.35, "X": 0.24}}, {"id": 1, "name": "Ice", "colors": ["Tint"], "values": {"Tint": [0.07, 0.75, 0.96, 1], "Size": 0.85, "X": 0.68}}, {"id": 2, "name": "Lime", "colors": ["Tint"], "values": {"Tint": [0.52, 0.93, 0.14, 1], "Size": 0.6, "X": 0.54}}]
       },
       "nodes": {
         "record": {
           "kind": "record",
-          "settings": {
+          "values": {
             "fields": [{"id": 0, "name": "Tint", "text": "#ffbd39"}, {"id": 1, "name": "Size", "text": "0.55"}, {"id": 2, "name": "X", "text": "0.42"}]
           }
         }
@@ -125,7 +125,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\n  \"city\": \"Lisbon\",\n  \"now\": {\"temperature\": 17.4, \"rain\": false},\n  \"hours\": [\n    {\"at\": \"09:00\", \"temperature\": 15.1, \"clouds\": null},\n    {\"at\": \"12:00\", \"temperature\": 18.9, \"clouds\": 0.4}\n  ]\n}"
           }
         }
@@ -136,7 +136,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "[{\"city\":\"Lisbon\",\"temperature\":17.4,\"rain\":false},{\"city\":\"Oslo\",\"temperature\":-3.2,\"rain\":false},{\"city\":\"Quito\",\"temperature\":12,\"rain\":true},{\"city\":\"Hanoi\",\"temperature\":21.7,\"rain\":true}]"
           }
         }
@@ -147,7 +147,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "city,temperature,rain,note\nLisbon,17.4,false,\nOslo,-3.2,false,\"cold, dry\"\nQuito,12,true,\nHanoi,21.7,true,a very long remark that goes on and on\nLima,19,false,\nRome,14,true,"
           }
         }
@@ -155,9 +155,9 @@
     },
     "bare": {
       "inputs": { "text": "text.text" },
-      "settings": { "names": "None" },
+      "values": { "names": "None" },
       "nodes": {
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "1;2,5;x\n2;3,5;y\n3;4;z" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "1;2,5;x\n2;3,5;y\n3;4;z" } }
       }
     },
     "xml": {
@@ -165,7 +165,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "<?xml version=\"1.0\"?>\n<feed xmlns=\"x\">\n  <title>Birds &amp; bees</title>\n  <item id=\"1\"><name>Wren</name></item>\n  <item id=\"2\"><name>Robin</name></item>\n</feed>"
           }
         }
@@ -177,7 +177,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\n  \"city\": \"Lisbon\",\n  \"country\": \"Portugal\",\n  \"temperature\": 17.4\n  \"rain\": false,\n  \"wind\": 12,\n  \"clouds\": 0.3\n}"
           }
         }
@@ -189,7 +189,7 @@
       "nodes": {
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "[{\"city\":\"Lisbon\",\"temperature\":17.4,\"rain\":false},{\"city\":\"Oslo\",\"temperature\":-3.2,\"rain\":false},{\"city\":\"Quito\",\"temperature\":12,\"rain\":true},{\"city\":\"Hanoi\",\"temperature\":21.7,\"rain\":treu},{\"city\":\"Lima\",\"temperature\":19,\"rain\":false}]"
           }
         }
@@ -198,15 +198,15 @@
     "words": {
       "inputs": { "text": "text.text" },
       "error": "This text is neither JSON nor CSV nor XML",
-      "nodes": { "text": { "kind": "@gemma/basics#text", "settings": { "text": "Hello" } } }
+      "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "Hello" } } }
     },
     "empty": {
       "inputs": { "text": "text.text" },
-      "nodes": { "text": { "kind": "@gemma/basics#text", "settings": { "text": "" } } }
+      "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "" } } }
     },
     "none": {
       "inputs": { "text": "text.text" },
-      "nodes": { "text": { "kind": "@gemma/basics#text", "settings": { "text": "[]" } } }
+      "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "[]" } } }
     }
   },
   "pick": {
@@ -214,10 +214,10 @@
       "inputs": { "data": "paint.places" },
       "nodes": {
         "paint": { "kind": "@gemma/scene#color-from-picture", "inputs": { "image": "s.image", "places": "g.places" } },
-        "g": { "kind": "@gemma/scene#distribute", "settings": { "count": 4, "rows": 1, "spacing": [8, 8] } },
+        "g": { "kind": "@gemma/scene#distribute", "values": { "count": 4, "rows": 1, "spacing": [8, 8] } },
         "s": {
           "kind": "@gemma/graphics#shader",
-          "settings": {
+          "values": {
             "source": "fn draw(at: vec2f) -> vec4f { let x=i32(at.x/8); return vec4f(f32(x==0||x==3),f32(x==1||x==3),f32(x>=2),1); }",
             "size": [32, 16]
           }
@@ -230,7 +230,7 @@
         "weather": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"city\":\"Lisbon\",\"now\":{\"temperature\":17.4,\"rain\":false,\"wind\":{\"speed\":12.5,\"direction\":230}},\"hours\":[{\"at\":\"09:00\",\"temperature\":15.1,\"clouds\":null,\"place\":[38.7,-9.1]},{\"at\":\"12:00\",\"temperature\":18.9,\"clouds\":0.4,\"place\":[38.8,-9.2]},{\"at\":\"15:00\",\"temperature\":19.6,\"clouds\":0.1,\"place\":[38.9,-9.3]}],\"days\":[14.2,17.8,19.1,16],\"stations\":[{\"name\":\"A\",\"hours\":[{\"t\":1},{\"t\":2}]},{\"name\":\"B\",\"hours\":[{\"t\":3}]}],\"empty\":[],\"nothing\":null}"
           }
         }
@@ -238,7 +238,7 @@
     },
     "one": {
       "inputs": { "data": "weather.data" },
-      "settings": {
+      "values": {
         "picks": [
           { "port": "city", "path": ["city"], "type": "string", "lists": 0 },
           { "port": "temperature", "path": ["now", "temperature"], "type": "number", "lists": 0 }
@@ -248,7 +248,7 @@
         "weather": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"city\":\"Lisbon\",\"now\":{\"temperature\":17.4,\"rain\":false,\"wind\":{\"speed\":12.5,\"direction\":230}},\"hours\":[{\"at\":\"09:00\",\"temperature\":15.1,\"clouds\":null,\"place\":[38.7,-9.1]},{\"at\":\"12:00\",\"temperature\":18.9,\"clouds\":0.4,\"place\":[38.8,-9.2]},{\"at\":\"15:00\",\"temperature\":19.6,\"clouds\":0.1,\"place\":[38.9,-9.3]}],\"days\":[14.2,17.8,19.1,16],\"stations\":[{\"name\":\"A\",\"hours\":[{\"t\":1},{\"t\":2}]},{\"name\":\"B\",\"hours\":[{\"t\":3}]}],\"empty\":[],\"nothing\":null}"
           }
         }
@@ -256,8 +256,7 @@
     },
     "inside": {
       "inputs": { "data": "weather.data" },
-      "settings": {
-        "place": ["hours"],
+      "values": {
         "picks": [
           {
             "port": "temperature",
@@ -272,7 +271,7 @@
         "weather": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"city\":\"Lisbon\",\"now\":{\"temperature\":17.4,\"rain\":false,\"wind\":{\"speed\":12.5,\"direction\":230}},\"hours\":[{\"at\":\"09:00\",\"temperature\":15.1,\"clouds\":null,\"place\":[38.7,-9.1]},{\"at\":\"12:00\",\"temperature\":18.9,\"clouds\":0.4,\"place\":[38.8,-9.2]},{\"at\":\"15:00\",\"temperature\":19.6,\"clouds\":0.1,\"place\":[38.9,-9.3]}],\"days\":[14.2,17.8,19.1,16],\"stations\":[{\"name\":\"A\",\"hours\":[{\"t\":1},{\"t\":2}]},{\"name\":\"B\",\"hours\":[{\"t\":3}]}],\"empty\":[],\"nothing\":null}"
           }
         }
@@ -280,8 +279,7 @@
     },
     "deep": {
       "inputs": { "data": "weather.data" },
-      "settings": {
-        "place": ["stations", true, "hours"],
+      "values": {
         "picks": [
           {
             "port": "t",
@@ -296,7 +294,7 @@
         "weather": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"city\":\"Lisbon\",\"now\":{\"temperature\":17.4,\"rain\":false,\"wind\":{\"speed\":12.5,\"direction\":230}},\"hours\":[{\"at\":\"09:00\",\"temperature\":15.1,\"clouds\":null,\"place\":[38.7,-9.1]},{\"at\":\"12:00\",\"temperature\":18.9,\"clouds\":0.4,\"place\":[38.8,-9.2]},{\"at\":\"15:00\",\"temperature\":19.6,\"clouds\":0.1,\"place\":[38.9,-9.3]}],\"days\":[14.2,17.8,19.1,16],\"stations\":[{\"name\":\"A\",\"hours\":[{\"t\":1},{\"t\":2}]},{\"name\":\"B\",\"hours\":[{\"t\":3}]}],\"empty\":[],\"nothing\":null}"
           }
         }
@@ -304,8 +302,7 @@
     },
     "table": {
       "inputs": { "data": "parse.data" },
-      "settings": {
-        "top": 2,
+      "values": {
         "picks": [
           { "port": "city", "path": [true, "city"], "type": "string", "lists": 0 },
           { "port": "temperature", "path": [true, "temperature"], "type": "number", "lists": 0 },
@@ -316,7 +313,7 @@
         "parse": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "city,temperature,rain,wind,humidity,pressure,clouds,note,station\nLisbon,17.4,false,12,0.4,1013,0.2,,S0\nOslo,-3.2,false,12,0.4,1013,0.2,,S1\nQuito,12,true,12,0.4,1013,0.2,,S2\nHanoi,21.7,true,12,0.4,1013,0.2,,S3"
           }
         }
@@ -324,7 +321,7 @@
     },
     "changed": {
       "inputs": { "data": "weather.data" },
-      "settings": {
+      "values": {
         "picks": [
           { "port": "city", "path": ["city"], "type": "number", "lists": 0 },
           { "port": "temperature", "path": ["then", "temperature"], "type": "number", "lists": 0 }
@@ -334,7 +331,7 @@
         "weather": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"city\":\"Lisbon\",\"now\":{\"temperature\":17.4,\"rain\":false,\"wind\":{\"speed\":12.5,\"direction\":230}},\"hours\":[{\"at\":\"09:00\",\"temperature\":15.1,\"clouds\":null,\"place\":[38.7,-9.1]},{\"at\":\"12:00\",\"temperature\":18.9,\"clouds\":0.4,\"place\":[38.8,-9.2]},{\"at\":\"15:00\",\"temperature\":19.6,\"clouds\":0.1,\"place\":[38.9,-9.3]}],\"days\":[14.2,17.8,19.1,16],\"stations\":[{\"name\":\"A\",\"hours\":[{\"t\":1},{\"t\":2}]},{\"name\":\"B\",\"hours\":[{\"t\":3}]}],\"empty\":[],\"nothing\":null}"
           }
         }
@@ -342,11 +339,7 @@
     },
     "long": {
       "inputs": { "data": "parse.data" },
-      "settings": {
-        "place": [
-          "a very long name of a part of the data that goes on",
-          "the next one is also not short"
-        ],
+      "values": {
         "picks": [
           {
             "port": "the last name in this row is the longest one of them all",
@@ -364,7 +357,7 @@
         "parse": { "kind": "parse", "inputs": { "text": "text.text" } },
         "text": {
           "kind": "@gemma/basics#text",
-          "settings": {
+          "values": {
             "text": "{\"a very long name of a part of the data that goes on\":{\"the next one is also not short\":{\"the last name in this row is the longest one of them all\":\"and its value is a sentence that also does not want to end\",\"x\":1}}}"
           }
         }
@@ -374,47 +367,44 @@
       "inputs": { "data": "parse.data" },
       "nodes": {
         "parse": { "kind": "parse", "inputs": { "text": "text.text" } },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "12.5" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "12.5" } }
       }
     },
     "empty": {
       "inputs": { "data": "parse.data" },
       "nodes": {
         "parse": { "kind": "parse", "inputs": { "text": "text.text" } },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "[]" } }
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "[]" } }
       }
     },
     "many": {
       "inputs": { "data": "total.soFar" },
-      "settings": {
-        "top": 98765,
-        "picks": [{ "port": "value 98766", "path": [98766], "type": "number", "lists": 0 }]
-      },
+      "values": { "picks": [{ "port": "value 98766", "path": [98766], "type": "number", "lists": 0 }] },
       "nodes": {
         "total": {
           "kind": "@gemma/basics#total",
           "inputs": { "list": "repeat.repeated" },
-          "settings": { "way": "Count" }
+          "values": { "way": "Count" }
         },
         "repeat": {
           "kind": "@gemma/basics#repeat",
           "inputs": { "list": "list.value" },
-          "settings": { "count": 50000 }
+          "values": { "count": 50000 }
         },
         "list": {
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 0 } }
       }
     },
     "waiting": {
-      "settings": { "picks": [{ "port": "city", "path": ["city"], "type": "string", "lists": 0 }] }
+      "values": { "picks": [{ "port": "city", "path": ["city"], "type": "string", "lists": 0 }] }
     },
     "colors": {
       "inputs": { "data": "table.data" },
-      "settings": {
+      "values": {
         "picks": [
           { "port": "Color", "path": [true, "Color"], "type": "color", "lists": 0 },
           { "port": "Name", "path": [true, "Name"], "type": "string", "lists": 0 }
@@ -423,7 +413,7 @@
       "nodes": {
         "table": {
           "kind": "table",
-          "settings": {
+          "values": {
             "table": {
               "names": ["Name", "Color", "Size"],
               "rows": [
@@ -439,13 +429,11 @@
     },
     "odd": {
       "inputs": { "data": "table.data" },
-      "settings": {
-        "picks": [{ "port": "Color", "path": [true, "Color"], "type": "color", "lists": 0 }]
-      },
+      "values": { "picks": [{ "port": "Color", "path": [true, "Color"], "type": "color", "lists": 0 }] },
       "nodes": {
         "table": {
           "kind": "table",
-          "settings": {
+          "values": {
             "table": {
               "names": ["Color", "Two", "", ""],
               "rows": [
@@ -462,7 +450,7 @@
   },
   "record": {
     "typed": {
-      "settings": {
+      "values": {
         "fields": [
           { "id": 0, "name": "city", "text": "Lisbon" },
           { "id": 1, "name": "temperature", "text": "17,4" },
@@ -479,7 +467,7 @@
         "field3": "color.color",
         "field4": "load.text"
       },
-      "settings": {
+      "values": {
         "fields": [
           { "id": 0, "name": "city", "text": "" },
           { "id": 1, "name": "place", "text": "typed before" },
@@ -489,17 +477,16 @@
         ]
       },
       "nodes": {
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "Lisbon" } },
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "Lisbon" } },
         "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value" },
-          "settings": { "kind": "Vector" }
+          "kind": "@gemma/basics#vector",
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 38.7 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": -9.1 } },
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 38.7 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": -9.1 } },
         "image": {
           "kind": "@gemma/graphics#image",
-          "settings": { "file": "tests/images/figure.png" }
+          "values": { "file": "tests/images/figure.png" }
         },
         "color": { "kind": "@gemma/graphics#color" },
         "load": { "kind": "load" }
@@ -507,7 +494,7 @@
     },
     "list": {
       "inputs": { "field0": "list.value", "field1": "list-2.value" },
-      "settings": {
+      "values": {
         "fields": [
           { "id": 0, "name": "city", "text": "" },
           { "id": 1, "name": "temperature", "text": "" },
@@ -519,20 +506,20 @@
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
         },
-        "text": { "kind": "@gemma/basics#text", "settings": { "text": "Lisbon" } },
-        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "Oslo" } },
-        "text-3": { "kind": "@gemma/basics#text", "settings": { "text": "Quito" } },
+        "text": { "kind": "@gemma/basics#text", "values": { "text": "Lisbon" } },
+        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "Oslo" } },
+        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "Quito" } },
         "list-2": {
           "kind": "@gemma/basics#list",
           "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
         },
-        "number": { "kind": "@gemma/basics#number", "settings": { "value": 17.4 } },
-        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": -3.2 } },
-        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 12 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 17.4 } },
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": -3.2 } },
+        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 12 } }
       }
     },
     "names": {
-      "settings": {
+      "values": {
         "fields": [
           { "id": 0, "name": "city", "text": "Lisbon" },
           { "id": 1, "name": "city", "text": "Oslo" },
@@ -545,46 +532,46 @@
         ]
       }
     },
-    "none": { "settings": { "fields": [] } }
+    "none": { "values": { "fields": [] } }
   },
   "save": {
     "print": {
       "inputs": { "image": "photo.image" },
-      "settings": { "file": "paper.png", "depth": "16 bit", "ppi": 300 },
-      "nodes": { "photo": { "kind": "@gemma/graphics#image", "settings": { "file": "libraries/graphics/demos/photo.webp" } } }
+      "values": { "file": "paper.png", "depth": "16 bit", "ppi": 300 },
+      "nodes": { "photo": { "kind": "@gemma/graphics#image", "values": { "file": "libraries/graphics/demos/photo.webp" } } }
     },
-    "film": { "settings": { "file": "take.mp4" } },
+    "film": { "values": { "file": "take.mp4" } },
     "picture": {
       "inputs": { "image": "image.image" },
-      "settings": { "file": "/home/me/Pictures/exhibition/spring poster.png" },
+      "values": { "file": "/home/me/Pictures/exhibition/spring poster.png" },
       "nodes": {
         "image": {
           "kind": "@gemma/graphics#image",
-          "settings": { "file": "tests/images/figure.png" }
+          "values": { "file": "tests/images/figure.png" }
         }
       }
     },
     "sound": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "file": "take.wav" },
+      "values": { "file": "take.wav" },
       "nodes": { "tone": { "kind": "@gemma/sound#tone" } }
     },
     "table": {
       "inputs": { "data": "table.data" },
-      "settings": { "file": "rows.csv" },
+      "values": { "file": "rows.csv" },
       "nodes": { "table": { "kind": "table" } }
     },
     "wired": {
       "inputs": { "file": "file.text", "save": "save-2.on" },
       "nodes": {
-        "file": { "kind": "@gemma/basics#text", "settings": { "text": "take.mp4" } },
-        "save-2": { "kind": "@gemma/basics#toggle", "settings": { "on": true } }
+        "file": { "kind": "@gemma/basics#text", "values": { "text": "take.mp4" } },
+        "save-2": { "kind": "@gemma/basics#toggle", "values": { "on": true } }
       }
     }
   },
   "table": {
     "filled": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["city", "temperature", "rain", "country"],
           "rows": [
@@ -596,9 +583,9 @@
         }
       }
     },
-    "one": { "settings": { "table": { "names": ["word"], "rows": [["alpha"], ["beta"]] } } },
+    "one": { "values": { "table": { "names": ["word"], "rows": [["alpha"], ["beta"]] } } },
     "long": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["name", "amount", "ok", "", "share", "empty"],
           "rows": [
@@ -623,13 +610,11 @@
             ["Row 18", "54", "false", "", "2,18", ""],
             ["Row 19", "57", "true", "x", "2,19", ""]
           ]
-        },
-        "top": 7,
-        "left": 1
+        }
       }
     },
     "mixed": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["month", "rain", "days"],
           "rows": [
@@ -643,7 +628,7 @@
       }
     },
     "end": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["name", "amount"],
           "rows": [
@@ -657,12 +642,11 @@
             ["Row 7", "21"],
             ["Row 8", "24"]
           ]
-        },
-        "top": 99
+        }
       }
     },
     "wide": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["a very long name of a column", "amount"],
           "rows": [["a text that is much longer than its column", "1234567890123"], ["a"], []]
@@ -670,7 +654,7 @@
       }
     },
     "colors": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["Name", "Color", "Size"],
           "rows": [
@@ -683,7 +667,7 @@
       }
     },
     "clear": {
-      "settings": {
+      "values": {
         "table": {
           "names": ["Color", "Two", "", ""],
           "rows": [
@@ -696,7 +680,7 @@
       }
     },
     "palette": {
-      "settings": { "table": { "names": ["Color"], "rows": [["#F9B233"], ["#3A7BD5"]] } }
+      "values": { "table": { "names": ["Color"], "rows": [["#F9B233"], ["#3A7BD5"]] } }
     }
   }
 }

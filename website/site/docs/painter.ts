@@ -34,7 +34,7 @@ const rounded = (line: number[][], r: number, fine = 6) => line.flatMap(([x, y],
 
 const button = (r: number, h: number, edge: number, turns = 96) => ({ shape: turned(rounded([[0.0001, h], [r, h], [r, 0]], edge, 10), turns), low: turned(rounded([[0.0001, h], [r, h], [r, 0]], edge, 3), 28) });
 const brick = { shape: box(6), low: box(1) }, spun = (turn: number) => [0, sin(turn / 2), 0, cos(turn / 2)];
-const puts = (made: Scene) => (shape: Shape | Design, tint: string, gloss = 0.7, number = 1, more: Parameters<Scene["add"]>[2] = {}) => { const { shape: full, low } = "shape" in shape ? shape : { shape }, thing = made.add(full, number, { low, gloss, ...more }); return (i: number, spot: number[], turn = level, size = one) => thing.set(i, lay(spot), turn, size, tints[tint]); };
+const puts = (made: Scene) => (shape: Shape | Design, tint: string | number[], gloss = 0.7, number = 1, more: Parameters<Scene["add"]>[2] = {}) => { const { shape: full, low } = "shape" in shape ? shape : { shape }, thing = made.add(full, number, { low, gloss, ...more }); return (i: number, spot: number[], turn = level, size = one, now = tint) => thing.set(i, lay(spot), turn, size, typeof now === "string" ? tints[now] : now); };
 function braid(made: Scene, fine = 480) {
   const P = 5, K = 5, R = 3.2, A = 0.66, D = 0.42, B = 0.36;
   const strand = (j: number, count: number, sides: number) => cord(Array.from({ length: count + 2 }, (_, i) => { const t = 2 * PI * i / count, f = K * t + 2 * PI * j / P, r = R + A * cos(f); return lay([r * cos(t), r * sin(t), D / 2 + B + B * sin((P - 1) * f)]); }), D / 2, sides);
@@ -50,6 +50,52 @@ function eyes(made: Scene) {
 }
 
 const scenes: Record<string, Chapter> = {
+  book: {
+    set: { ...above, toSun: [-0.55, 1, 0.6], bounds: [[-17, 0, -9], [17, 3.2, 9]], ground: [0.13, 0.07, 0.34], shade: [0.02, 0, 0.1], dark: 1.1 },
+    make(made, { book }) {
+      const W = 10.4, H = 11.6, T = 1.7, B = 0.2, TOP = T + 2 * B, MID = 0.2, put = puts(made), plum = [0.4, 0.17, 0.86], gilt = [1, 0.74, 0.2];
+      const flat2 = (ring: number[][], cuts: number[], deep: number) => word({ letters: [{ rings: [ring.flat()], cuts }] }, deep, 0.02)[0];
+      const star = (points: number, inner: number, deep = 0.12) => flat2(Array.from({ length: 2 * points }, (_, k) => { const a = PI / 2 + k * PI / points, r = k % 2 ? inner : 1; return [r * cos(a), r * sin(a)]; }),
+        [...Array.from({ length: points }, (_, i) => [(2 * i + 2 * points - 1) % (2 * points), 2 * i, 2 * i + 1]), ...Array.from({ length: points - 2 }, (_, j) => [1, 2 * j + 3, 2 * j + 5])].flat(), deep);
+      const moon = (() => {
+        const N = 40, R = 0.8, C = 0.42, x = (1 - R * R + C * C) / (2 * C), tip = Math.atan2(Math.sqrt(1 - x * x), x), dip = Math.atan2(Math.sqrt(1 - x * x), x - C) - 0.02;
+        const outer = Array.from({ length: N }, (_, i) => { const a = tip + (2 * PI - 2 * tip) * i / (N - 1); return [cos(a), sin(a)]; }), within = Array.from({ length: N }, (_, i) => { const a = -dip + 2 * dip * i / (N - 1); return [C - R * cos(a), R * sin(a)]; });
+        return flat2([...outer, ...within], Array.from({ length: N - 1 }, (_, i) => [i, i + 1, 2 * N - 2 - i, i, 2 * N - 2 - i, 2 * N - 1 - i]).flat(), 0.14);
+      })();
+      const boards = put(brick, plum, 0.3, 2, { round: 0.08 }), spine = put(brick, plum, 0.3, 1, { round: 0.34 }), pages = put(brick, "cream", 0.2, 1, { round: 0.04 });
+      const metal: number[][][] = [
+        ...[-2, -1, 0, 1, 2].map(i => [[-W / 2 + 0.2, i * H / 5.4, TOP / 2], [0.86, TOP + 0.1, 0.3]]),
+        ...[-1, 1].flatMap(side => [B / 2, TOP - B / 2].map(z => [[W / 2 - 0.36, side * (H / 2 - 0.36), z], [0.8, B + 0.12, 0.8]])),
+        ...[-1, 1].flatMap(side => [[[MID, side * (H / 2 - 0.8), TOP + 0.02], [W - 2.3, 0.08, 0.12]], [[MID, side * (H / 2 - 1.08), TOP + 0.02], [W - 2.86, 0.06, 0.05]]]),
+        ...[-1, 1].flatMap(side => [[[MID + side * (W / 2 - 1.15), 0, TOP + 0.02], [0.12, 0.08, H - 1.6]], [[MID + side * (W / 2 - 1.43), 0, TOP + 0.02], [0.05, 0.06, H - 2.16]]]),
+        ...[-1, 1].map(side => [[MID + side * 2.1, 2.3, TOP + 0.02], [2.6, 0.07, 0.06]]),
+      ], gold = put(brick, gilt, 0.9, metal.length, { round: 0.03 });
+      const title = cut(book, 0.16).map(shape => made.add(shape, 1, { gloss: 0.8 })), crescent = put(moon, gilt, 0.9), seal = put({ shape: turned(rounded([[2.72, 0], [2.72, 0.08], [2.84, 0.08], [2.84, 0]], 0.03, 3), 120), low: turned([[2.72, 0], [2.72, 0.08], [2.84, 0.08], [2.84, 0]], 40) }, gilt, 0.9), big = put(star(5, 0.4, 0.16), gilt, 0.9), gem = put({ shape: turned([[0.0001, 0.34], [0.2, 0.34], [0.5, 0.1], [0.0001, -0.5]], 8), low: turned([[0.0001, 0.34], [0.2, 0.34], [0.5, 0.1], [0.0001, -0.5]], 8) }, "pink", 0.95, 3);
+      const near = [[-3.05, 1.5, 0.34], [3.1, 1.45, 0.26], [-3.1, -4.05, 0.26], [3.05, -4.1, 0.34], [1.75, -2.75, 0.2], [0.35, 0.35, 0.15], [2.1, -0.6, 0.13]];
+      let seed = 11;
+      const chance = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; }, far: number[][] = [];
+      while (far.length < 64) { const x = (chance() - 0.5) * 34, y = (chance() - 0.5) * 17; if (abs(x) > W / 2 + 0.8 || abs(y) > H / 2 + 0.8) far.push([x, y, 0.22 + 0.8 * chance() ** 2.4, chance() * PI, chance() * 2 * PI, chance()]); }
+      const sparks = put(star(4, 0.3), gilt, 0.9, near.length + far.length), shades = [gilt, tints.cream, tints.pink, [0.72, 0.56, 1]];
+      const line = Array.from({ length: 41 }, (_, i) => { const t = i / 40; return [1.9 + 0.5 * t * t + 0.14 * sin(8 * t), -H / 2 + 1.2 - 3.4 * t, B + T * 0.56 + (0.1 - B - T * 0.56) * soft(part(t, 0.3, 0.75))]; });
+      const tie = put({ shape: cord(line.map(lay), 0.085, 12), low: cord(line.map(lay), 0.085, 5) }, "pink", 0.5), bead = put({ shape: ball(24, 40), low: ball(10, 16) }, gilt, 0.9);
+      return (p, wide, high) => {
+        for (const [i, z] of [B / 2, TOP - B / 2].entries()) boards(i, [0, 0, z], level, [W, B, H]);
+        spine(0, [-W / 2 + 0.2, 0, TOP / 2], level, [0.78, TOP, H]);
+        pages(0, [0.12, 0, TOP / 2], level, [W - 0.62, T, H - 0.5]);
+        for (const [i, [spot, size]] of metal.entries()) gold(i, spot, level, size);
+        for (const letter of title) letter.set(0, lay([MID, 2.95, TOP + 0.05]), flat(), [0.9, 0.9, 1], gilt);
+        for (const [i, x] of [-0.62, 0, 0.62].entries()) gem(i, [MID + x * (i === 1 ? 1 : 6.1), 2.3, TOP + 0.1], spun(PI / 8 + (p - 0.5) * (i === 1 ? 4 : -4)), i === 1 ? [0.62, 0.3, 0.62] : [0.34, 0.2, 0.34]);
+        seal(0, [MID, -1.5, TOP]);
+        crescent(0, [MID - 0.25, -1.65, TOP + 0.06], flat(0.62), [2.05, 2.05, 1]);
+        big(0, [MID + 0.72, -0.98, TOP + 0.07], flat(-1.4 * (p - 0.5)), [0.74, 0.74, 1]);
+        for (const [i, [x, y, size]] of near.entries()) { const now = size * (0.72 + 0.28 * sin(i * 2.4 + p * 14)); sparks(i, [MID + x, y, TOP + 0.05], flat(i + 2 * p), [now, now, 1]); }
+        for (const [i, [x, y, size, turn, phase, kind]] of far.entries()) { const now = size * (0.55 + 0.45 * sin(phase + p * 12)); sparks(near.length + i, [x, y, 0.06], flat(turn + 1.5 * (p - 0.5)), [now, now, 1], shades[Math.floor(kind * shades.length)]); }
+        tie(0, none);
+        bead(0, [line[40][0], line[40][1], 0.17], level, [0.34, 0.34, 0.34]);
+        return over(wide, high, min(high / 15.4, wide / 13.2), { far: 34, up: 1.5, at: [0.5, 0.5] });
+      };
+    },
+  },
   node: {
     set: { ...above, bounds: [[-5.6, 0, -5.6], [5.6, 2.2, 5.6]], ground: [0.32, 0.62, 0.78], shade: [0.004, 0.1, 0.3] },
     make(made, { node }) {

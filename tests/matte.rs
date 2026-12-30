@@ -1,4 +1,5 @@
 use crate::common::node_file;
+use crate::fixture::Fixture;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -21,7 +22,14 @@ impl Lab {
                 "{source}
                 for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {place};"
             );
-            engine.register_at(kind, &source, None).unwrap();
+            let signature = (*kind == "cut").then(|| crate::common::signature("remove-background"));
+            if signature.is_some() {
+                engine
+                    .register_signed_at(kind, &source, None, signature)
+                    .unwrap();
+            } else {
+                engine.fixture(kind, source).unwrap();
+            }
         }
         let graph: Graph = serde_json::from_value(graph).unwrap();
         let ids: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
@@ -37,14 +45,14 @@ impl Lab {
     fn check(name: &str) -> Value {
         let source = format!(
             "import {{ {name} }} from '{ROOT}/tests/fixtures/matte-checks.js';
-            export default {{
-                outputs: {{ found: string() }},
-                async execute() {{ return {{ found: JSON.stringify(await {name}()) }}; }},
+            export default class {{
+                static test = 'out found:string';
+                async execute() {{ return [{{ found: JSON.stringify(await {name}()) }}]; }}
             }};"
         );
         let nodes = json!({"ticks":1000,"nodes":{"check":{"kind":"check"}}});
         let lab = Self::new(&[("check", source)], nodes);
-        let found = lab.graph.results()["check"]["found"].clone();
+        let found = lab.graph.results()["check"]["found"][0].clone();
         serde_json::from_str(found.as_str().unwrap()).unwrap()
     }
 
@@ -58,19 +66,19 @@ impl Lab {
 
 #[test]
 fn the_subject_stays_and_the_rest_turns_clear() {
-    let photo = "export default {
-        outputs: { image: texture() },
+    let photo = "export default class {
+        static test = 'out image:texture';
         execute() {
             const pixel = (x, y) => [
                 ...y < 10 || y >= 30 || x < 19 || x >= 40 ? [100, 100, 100] : x === 19 ? [160, 105, 105] : [220, 0, 0],
                 x >= 20 && y < 14 ? 100 : 255,
             ];
             const data = Array.from({ length: 2400 }, (_, i) => pixel(i % 60, Math.floor(i / 60)));
-            return { image: { width: 60, height: 40, data: Uint8Array.from(data.flat()) } };
-        },
+            return [{ image: { width: 60, height: 40, data: Uint8Array.from(data.flat()) } }];
+        }
     };";
     let cut = format!(
-        "import node from {:?}; import {{ standin }} from '{ROOT}/tests/fixtures/matte-standin.ts'; export default standin(node);",
+        "import RemoveBackground from {:?}; import {{ models }} from '{ROOT}/tests/fixtures/matte-standin.ts'; export default class extends RemoveBackground {{ get models() {{ return models; }} }}",
         node_file("remove-background")
     );
     let mut lab = Lab::new(
@@ -131,9 +139,9 @@ fn the_cache_stays_small_and_clean() {
 #[test]
 fn a_film_without_the_models_says_so() {
     let folder = tempfile::tempdir().unwrap();
-    let photo = "export default {
-        outputs: { image: texture() },
-        execute: () => ({ image: { width: 1, height: 1, data: new Uint8Array(4) } }),
+    let photo = "export default class {
+        static test = 'out image:texture';
+        execute() { return [{ image: { width: 1, height: 1, data: new Uint8Array(4) } }]; }
     };";
     let cut = format!(
         "for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {};
@@ -148,8 +156,15 @@ fn a_film_without_the_models_says_so() {
     .unwrap();
     let empty = serde_json::from_value(json!({"nodes":{}})).unwrap();
     let mut engine = Project::open(ROOT).unwrap().engine(&empty).unwrap();
-    engine.register_at("photo", photo, None).unwrap();
-    engine.register_at("cut", &cut, None).unwrap();
+    engine.fixture("photo", photo).unwrap();
+    engine
+        .register_signed_at(
+            "cut",
+            &cut,
+            None,
+            Some(crate::common::signature("remove-background")),
+        )
+        .unwrap();
     let mut film = engine.compile(&graph).unwrap();
     let error = film.run_at(Duration::ZERO).unwrap_err().to_string();
     assert!(error.contains("Press Download on its card"), "{error}");

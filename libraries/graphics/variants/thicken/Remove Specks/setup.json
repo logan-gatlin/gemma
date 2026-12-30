@@ -19,8 +19,8 @@
       "kind": "thicken",
       "at": [0, 0],
       "inputs": { "image": "thicken-2.image" },
-      "settings": { "amount": 8 }
+      "values": { "amount": 8 }
     },
-    "thicken-2": { "kind": "thicken", "at": [-506, 0], "settings": { "amount": -8 } }
+    "thicken-2": { "kind": "thicken", "at": [-506, 0], "values": { "amount": -8 } }
   }
 }

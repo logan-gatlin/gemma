@@ -12,12 +12,12 @@
       "ends": [[-480, 220], [1860, 160]],
       "nodes": {
         "shuffle-empty": { "kind": "@gemma/math#equals", "at": [0, 420], "inputs": {"a": "in.List"} },
-        "shuffle-slots": { "kind": "@gemma/basics#total", "at": [460, 420], "settings": {"way": "Count"}, "inputs": {"list": "shuffle-empty.result"} },
+        "shuffle-slots": { "kind": "@gemma/basics#total", "at": [460, 420], "values": {"way": "Count"}, "inputs": {"list": "shuffle-empty.result"} },
         "shuffle-keys": { "kind": "@gemma/motion#noise", "at": [920, 420], "inputs": {"place": "shuffle-slots.soFar", "seed": "in.Seed"} },
         "shuffle-sort": { "kind": "@gemma/basics#sort", "at": [1380, 0], "inputs": {"list": "in.List", "by": "shuffle-keys.value"} }
       }
     },
-    "list": { "kind": "@gemma/basics#number-series", "at": [-460, 0], "settings": {"count": 5, "to": 4} },
-    "seed": { "kind": "@gemma/basics#number", "at": [-460, 420], "settings": {"value": 2} }
+    "list": { "kind": "@gemma/basics#number-series", "at": [-460, 0], "values": {"count": 5, "to": 4} },
+    "seed": { "kind": "@gemma/basics#number", "at": [-460, 420], "values": {"value": 2} }
   }
 }

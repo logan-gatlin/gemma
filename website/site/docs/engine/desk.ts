@@ -5,21 +5,14 @@ import type { Picture, Size } from "../monitor.js";
 const { width = 1920, height = 1080 } = globalThis.screen ?? {};
 const MONITORS = [{ id: "this-screen", name: "This screen", place: [0, 0, width, height], width, height }];
 
-const GIVEN = `import { any, setting } from "@gemma/core";
-export default {
-  name: "Given",
-  settings: { value: setting(any(), null), shape: setting(any(), any()) },
-  outputs: ({ shape }) => ({ value: shape }),
-  execute: ({ value }) => ({ value }),
-};
-`;
-
 export class Desk {
   declare call: Call;
   declare source?: string;
   declare nodes: Node[];
   declare cables: Wire[];
   declare files: Files;
+  declare lines: Example["lines"];
+  declare signatures: Example["signatures"];
   declare faults: Files;
   declare groups: Group[];
   declare time: number;
@@ -44,8 +37,8 @@ export class Desk {
   declare outside: Outside;
   declare touched?: Record<string, readonly unknown[]>;
 
-  constructor(call: Call, { source, nodes, cables = [], files = {}, groups = [] }: Example) {
-    Object.assign(this, { call, source, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, time: 0 });
+  constructor(call: Call, { source, nodes, cables = [], files = {}, signatures, lines, groups = [] }: Example) {
+    Object.assign(this, { call, source, nodes: nodes.map(node => ({ args: {}, config: {}, given: {}, ...node })), cables, files, signatures, lines, groups, time: 0 });
     this.clear();
   }
 
@@ -57,20 +50,22 @@ export class Desk {
   get titles() { return Object.fromEntries(this.nodes.map(({ id, kind, title }) => [id, title ?? this.facts?.[kind]?.name ?? id])); }
   node(id: string) { return this.nodes.find(node => node.id === id)!; }
 
+  original(kind: string, line: number) { return this.lines?.[kind]?.[line - 1] ?? line; }
+
   note(id: string) {
     const { gave, ...note } = this.notes[this.node(id).kind] ?? {}, { outputs = {} } = this.interfaces?.[id] ?? {}, all = Object.entries(gave ?? {});
     return { ...note, gave: gave && Object.fromEntries(all.filter(([name]) => name in outputs)), kept: all.filter(([name]) => !(name in outputs)).map(([name, value]) => `${name}: ${value}`).join(", ") };
   }
 
   edits() {
-    return { source: this.source, nodes: this.nodes.map(({ id, kind, config }) => ({ id, kind, config })), cables: [...this.cables] };
+    return { source: this.source, nodes: this.nodes.map(({ id, kind, args, config }) => ({ id, kind, args, config })), cables: [...this.cables] };
   }
 
   graph() {
     const graph = this.edits(), { nodes, cables } = graph;
     for (const { id, given } of this.nodes) for (const [port, value] of Object.entries(given)) {
-      const from = id + ">" + port, input = this.interfaces?.[id].inputs[port];
-      nodes.push({ id: from, kind: "given", config: { value, shape: input && input.type !== "one" ? input : { type: "any" } } });
+      const from = id + ">" + port;
+      nodes.push({ id: from, kind: "given", args: {}, config: { value } });
       cables.push({ from: { node: from, port: "value" }, to: { node: id, port } });
     }
     return graph;
@@ -78,12 +73,11 @@ export class Desk {
 
   async open() {
     const kinds = [...new Set([...this.nodes.map(({ kind }) => kind), "given"])];
-    const { stage, faults, facts, ...ports } = await this.call("open", kinds, { ...this.files, "given.js": GIVEN }, this.graph());
+    const { stage, faults, facts, ...ports } = await this.call("open", kinds, this.files, this.graph(), this.signatures);
     this.clear();
     Object.assign(this, { stage, faults, facts });
     if (Object.keys(faults).length || !ports.interfaces || !ports.wrong || !ports.signs) return false;
     this.taken({ interfaces: ports.interfaces, wrong: ports.wrong, signs: ports.signs });
-    if (this.nodes.some(node => Object.keys(node.given).length)) await this.update();
     await this.arrange({}, {});
     return true;
   }
@@ -122,6 +116,13 @@ export class Desk {
     for (const { id } of this.nodes) if (this.layouts[id]?.error) errors[id] ??= this.layouts[id].error;
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
+    for (const [kind, note] of Object.entries(notes)) {
+      if (!this.lines?.[kind]) continue;
+      const original = (line: number) => this.original(kind, line);
+      if (note.fell) note.fell = note.fell.map(original);
+      for (const marks of [note.reads, note.parts ?? {}])
+        for (const key of Object.keys(marks)) marks[key] = marks[key].map(original);
+    }
     Object.assign(this.notes, notes);
     for (const [mine, news] of [[this.parts, parts], [this.prints, prints]] as const) for (const [id, part] of Object.entries(news)) {
       if (part === null) delete mine[id];

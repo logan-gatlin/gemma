@@ -40,7 +40,7 @@ pub struct Saved {
     pub shipped: bool,
     pub package: Option<String>,
     pub channel: Option<Channel>,
-    pub config: Option<Config>,
+    standing: Option<Node>,
     setup: Vec<u8>,
     pub origin: Option<gemma::GroupOrigin>,
     damage: Option<String>,
@@ -137,9 +137,6 @@ impl Workspace {
             let Some(fields) = item.resources.as_ref().or_else(|| self.resources.get(id)) else {
                 return;
             };
-            let Some(config) = &mut item.settings else {
-                return;
-            };
             for slot in &fields.files {
                 if slot.role == gemma::FileRole::Target {
                     continue;
@@ -149,7 +146,12 @@ impl Workspace {
                     title: String::new(),
                     slot: slot.clone(),
                 };
-                if let Some((text, path)) = pick.setting(config) {
+                let config = item
+                    .args
+                    .as_mut()
+                    .filter(|args| args.contains_key(&slot.key))
+                    .or(item.values.as_mut());
+                if let Some((text, path)) = config.and_then(|config| pick.setting(config)) {
                     let hash = proof.get(project.root.join(path));
                     text.push('#');
                     text.push_str(hash.as_deref().unwrap_or("missing"));
@@ -196,9 +198,19 @@ impl Saved {
     pub fn standing(kind: &NodeKind, config: Config) -> Self {
         let stem = Some(kind.stem.clone());
         let name = kind.metadata.name.clone();
+        let path = PathBuf::from("standing").join(json!([stem, config]).to_string());
+        let mut node = Node::new("main", &kind.stem);
+        for (key, value) in config {
+            let map = if kind.metadata.args.contains_key(&key) {
+                &mut node.args
+            } else {
+                &mut node.config
+            };
+            map.insert(key, value);
+        }
         Self {
             example: None,
-            path: PathBuf::from("standing").join(json!([stem, config]).to_string()),
+            path,
             name: name.clone(),
             node: Some(name),
             kinds: stem.iter().cloned().collect(),
@@ -214,7 +226,7 @@ impl Saved {
             shipped: true,
             package: None,
             channel: None,
-            config: Some(config),
+            standing: Some(node),
             setup: vec![],
             origin: None,
             damage: None,
@@ -235,13 +247,21 @@ impl Saved {
         })
     }
 
+    pub fn edits(&self) -> Config {
+        let Some(node) = &self.standing else {
+            return Config::new();
+        };
+        node.args
+            .iter()
+            .chain(node.config.iter())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
+
     pub(in crate::editor) fn open(&self) -> Result<(Workspace, String), String> {
-        if let Some((config, kind)) = self.config.as_ref().zip(self.kind.as_ref()) {
+        if let Some(node) = &self.standing {
             let graph = Graph {
-                nodes: vec![Node {
-                    config: config.clone().into(),
-                    ..Node::new("main", kind)
-                }],
+                nodes: vec![node.clone()],
                 ..Graph::default()
             };
             return Ok((Sheet::from(graph).into(), "main".into()));
@@ -275,6 +295,8 @@ impl<'a> Kinds<'a> {
         let twins = Twins::of(library);
         let here = library
             .iter()
+            .filter(|(_, kind)| !kind.listed)
+            .chain(library.iter().filter(|(_, kind)| kind.listed))
             .map(|(key, kind)| (&*kind.stem, (&**key, &**kind)));
         let all = twins.all().chain(here);
         let stems = all.filter(|(_, (_, kind))| sound(kind)).collect();
@@ -434,7 +456,11 @@ impl Fit {
                 let same = |node: &&gemma::Node| node.id == id && node.kind == kind;
                 match doc.graph.nodes.iter().find(same) {
                     Some(_) => (Some(id), None, None),
-                    None => (Some(doc.swap(&id, &kind)?), None, Some(at)),
+                    None => (
+                        Some(doc.swap_from(&id, &clip.graph, &main)?),
+                        None,
+                        Some(at),
+                    ),
                 }
             }
         };

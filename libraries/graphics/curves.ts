@@ -1,5 +1,5 @@
-import { array, choice, gp, input, node, number, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, filled, grid, loose, plural } from "@gemma/core/internal.ts";
+import { gp, type Pull, type Handler, type Vector2, type Vector3, all, type Picture, type Range, type Step } from "@gemma/core";
+import { choice, clamp, filled, grid, loose, plugged, plural } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -84,57 +84,76 @@ function shifted(points: Line, i: number, { dx, dy }: Pull) {
   return points.with(i, [moved(x, dx, 1 / room.w, { min: least, max: max(least, most) }), moved(y, -dy, 1 / room.h, { min: 0, max: 1, stops: [0, 1] })]);
 }
 
-function added(key: Key, points: Line): Sets {
-  const insert = ({ from }: Pull) => {
-    const x = Math.round(1000 * clamp((from.x - room.x) / room.w)) / 1000;
+function added(key: Key, points: Line, select: (i: number) => void): Handler {
+  return pull => {
+    const x = Math.round(1000 * clamp((pull.from.x - room.x) / room.w)) / 1000;
     if (points.some(([other]) => abs(other - x) < gap)) return;
     const i = points.filter(([other]) => other < x).length;
-    return { i, next: points.toSpliced(i, 0, [x, clamp(sample(points, x))]) };
-  };
-  return {
-    selected: pull => insert(pull)?.i,
-    [key]: pull => { const at = insert(pull); return at && shifted(at.next, at.i, pull); },
+    select(i);
+    return { [key]: shifted(points.toSpliced(i, 0, [x, clamp(sample(points, x))]), i, pull) };
   };
 }
 
-const curved = (what: string) => input(array(vector(2)), straight, `The curve for ${what}, as points from 0 to 1.`);
+type Row = {
+  /** The picture to change. */
+  image: Picture | null;
+  /** The curve for all colors together, as points from 0 to 1. */
+  all: readonly (Vector2 | null)[] | null;
+  /** The curve for red, as points from 0 to 1. */
+  red: readonly (Vector2 | null)[] | null;
+  /** The curve for green, as points from 0 to 1. */
+  green: readonly (Vector2 | null)[] | null;
+  /** The curve for blue, as points from 0 to 1. */
+  blue: readonly (Vector2 | null)[] | null;
+  /** The curve for alpha, as points from 0 to 1. */
+  alpha: readonly (Vector2 | null)[] | null;
+};
 
-export default node({
-  name: "Curves",
-  description: "Bend a line to brighten, darken or tint the dark, middle and bright parts of a picture",
-  tags: ["rgb curves", "contrast", "s-curve", "brightness", "color correction", "adjustment layer", "tone curve", "grade", "color grading", "red", "green", "blue", "alpha", "channel", "histogram", "photoshop", "solarize", "cross process"],
-  accent: "#ffcc77",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
-    <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>
-  </svg>`,
-  settings: { channel: setting(choice(...names), "All"), selected: setting(number({ min: 0, step: 1 }), 1) },
-  inputs: {
-    image: input(texture(), null, "The picture to change."),
-    all: curved("all colors together"),
-    red: curved("red"),
-    green: curved("green"),
-    blue: curved("blue"),
-    alpha: curved("alpha"),
-  },
-  outputs: { image: output(texture(), "The changed picture.") },
-  execute(given) {
+type Result = {
+  /** The changed picture. */
+  image: Picture | null;
+};
+
+export default class Curves {
+  static meta = {
+    name: "Curves",
+    description: "Bend a line to brighten, darken or tint the dark, middle and bright parts of a picture",
+    tags: ["rgb curves", "contrast", "s-curve", "brightness", "color correction", "adjustment layer", "tone curve", "grade", "color grading", "red", "green", "blue", "alpha", "channel", "histogram", "photoshop", "solarize", "cross process"],
+    accent: "#ffcc77",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
+      <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>
+    </svg>`,
+  };
+  channel: Name = "All";
+  selected: Range<0> & Step<1> = 1;
+  all: readonly Vector2[] = straight;
+  red: readonly Vector2[] = straight;
+  green: readonly Vector2[] = straight;
+  blue: readonly Vector2[] = straight;
+  alpha: readonly Vector2[] = straight;
+
+  execute(rows: readonly Row[]): Result[] {
     foreseePass(() => [colored]);
     for (const shape of [{}, single]) foreseePass(() => tonesOf().map(counted), shape);
-    if (!filled(given, "image", ...keys)) return null;
-    const { image } = given, curves = keys.map(key => pointsOf(given[key]));
-    if (curves.every(plain)) return { image };
-    const knots: Vector3[] = [], lines: Vector2[] = [];
-    for (const points of curves) {
-      const ways = slopes(points);
-      lines.push([knots.length, knots.length + points.length]);
-      points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
-    }
-    const bend = { image, lines, knots };
-    return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
-      ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
-  },
-  display(given, last) {
-    const { image, channel, selected } = given, key = keyOf(channel), locked = !!typeOf(key), free = loose(key);
+    return rows.map(given => {
+      if (!given.image || !filled(given, ...keys)) return { image: null };
+      const { image } = given, curves = keys.map(key => pointsOf(given[key]));
+      if (curves.every(plain)) return { image };
+      const knots: Vector3[] = [], lines: Vector2[] = [];
+      for (const points of curves) {
+        const ways = slopes(points);
+        lines.push([knots.length, knots.length + points.length]);
+        points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
+      }
+      const bend = { image, lines, knots };
+      return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
+        ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
+    });
+  }
+
+  display(given: Row) {
+    const { outputs, index } = all<Curves>(), result = outputs[index]?.image;
+    const { channel, selected } = this, { image } = given, key = keyOf(channel), locked = plugged(key), free = loose(key);
     const points = given[key] && pointsOf(given[key]), chosen = points ? min(Math.floor(selected), points.length - 1) : 0;
     const counts = image && histogram(image, holdsNumbers(kindOf(image)) ? "Level" : channel);
     const scope = canvas(graph.width, graph.height, p => {
@@ -146,17 +165,25 @@ export default node({
       if (!points) return p.show(null, 0, 0, graph.width, graph.height);
       const line = trail(points);
       p.path(line, { stroke: "#0b1013a0", width: 4 });
-      p.path(line, { stroke: inks[key], width: 2, ...!locked && { cursor: "DragCopy", onDrag: added(key, points) } });
+      p.path(line, { stroke: inks[key], width: 2, ...!locked && { cursor: "DragCopy", onDrag: added(key, points, i => { this.selected = i; }) } });
       points.forEach((point, i) => {
         const [x, y] = held(point);
-        const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : given[key] };
-        const remove = points.length > 2 ? { [key]: points.toSpliced(i, 1), selected: i > chosen ? chosen : max(0, chosen - 1) } : {};
+        const onDrag: Handler = pull => {
+          if (locked) return;
+          this.selected = i;
+          if (pull.dx || pull.dy) return { [key]: shifted(points, i, pull) };
+        };
+        const remove = () => {
+          if (points.length <= 2) return;
+          this.selected = i > chosen ? chosen : max(0, chosen - 1);
+          return { [key]: points.toSpliced(i, 1) };
+        };
         if (i === chosen) p.circle(x, y, 11, { stroke: "hand", width: 2, opacity: free });
         handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, opacity: free, dot: i === chosen ? "hand" : "bright" });
       });
     });
     const choices = canvas(rail, graph.height, p => p.show(channel, 0, 0, rail, graph.height,
-      { type: "channel", onPress: { channel: ({ value }) => value } }));
+      { type: choice(...names), onPress: ({ value }) => { this.channel = value; } }));
     keys.forEach((input, i) => choices.ports({ input, at: (2 + (i + 0.5) * seat) / graph.height }));
     const width = rail + graph.width + 7;
     const pair = canvas(width, 30, p => locked ? p.show(points && plural(points.length, "point"), 0, 0, width, 30, { fill: "glass", color: "cable" }) : [0, 1].forEach(axis => {
@@ -165,6 +192,6 @@ export default node({
         type: `${key}.${chosen}.${axis}`, label: "XY"[axis], unit: "%", min: least, max: max(least, most),
       });
     }));
-    return plate(screen(last.image, { width, height: 156 }).ports({ input: "image", output: "image" }), row(choices, scope), pair);
-  },
-});
+    return plate(screen(result, { width, height: 156 }).ports({ input: "image", output: "image" }), row(choices, scope), pair);
+  }
+}

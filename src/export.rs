@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.exr|FILE.mp4|FILE.mov [--setup NAME] [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG or EXR name for a numbered sequence.";
+const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.exr|FILE.mp4|FILE.mov [--setup NAME] [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--arg NODE.KEY=JSON] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG or EXR name for a numbered sequence.";
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
@@ -73,6 +73,14 @@ pub fn select(
     let mut warnings = vec![];
     let mut known = HashSet::new();
     for node in &graph.nodes {
+        #[cfg(test)]
+        if engine.metadata(&node.kind).is_none()
+            && let Some(path) = project.nodes.get(&node.kind)
+            && let Ok(source) = std::fs::read_to_string(path)
+            && let Some(signature) = crate::fixture::signature(&source)
+        {
+            engine.register_signed_at(&node.kind, &source, Some(path), Some(&signature))?;
+        }
         match project.equip(engine, &node.kind) {
             Ok(()) => {
                 known.insert(node.id.clone());
@@ -299,9 +307,9 @@ fn run(mut args: impl Iterator<Item = String>, setup: Option<&str>) -> Result<St
                 let (w, h) = size.split_once('x').ok_or(USAGE)?;
                 job.size = Some((w.parse()?, h.parse()?));
             }
-            "--set" => {
+            "--arg" | "--set" => {
                 let setting = value()?.parse::<Setting>()?;
-                if !setting.fill(&mut job.graph) {
+                if !setting.fill(&mut job.graph, arg == "--arg") {
                     return Err(setting.lost().into());
                 }
             }
@@ -340,9 +348,16 @@ impl FromStr for Setting {
 }
 
 impl Setting {
-    pub fn fill(&self, graph: &mut Graph) -> bool {
+    pub fn fill(&self, graph: &mut Graph, argument: bool) -> bool {
         let node = graph.nodes.iter_mut().find(|node| node.id == self.node);
-        let old = node.map(|node| node.config.insert(self.key.clone(), self.value.clone()));
+        let old = node.map(|node| {
+            let map = if argument {
+                &mut node.args
+            } else {
+                &mut node.config
+            };
+            map.insert(self.key.clone(), self.value.clone())
+        });
         old.is_some()
     }
 
@@ -902,7 +917,7 @@ mod tests {
             let file = folder.path().join("nodes").join(format!("{kind}.js"));
             fs::write(
                 file,
-                format!("import {{ write }} from '@gemma/core'; export default {source}"),
+                format!("import {{ write }} from '@gemma/core'; export default class {source}"),
             )
             .unwrap();
         }
@@ -929,11 +944,11 @@ mod tests {
 
     #[test]
     fn a_numbered_print_keeps_alpha_between_byte_values() {
-        let paint = "{ outputs: { image: texture() }, execute() {
+        let paint = "{ static test = 'out image:texture'; execute() {
             const frame = Math.round(performance.now() * 24 / 1000);
-            if (frame % 2 === 0) return {image:null};
-            if (frame === 5) return {image:{width:2,height:1,data:new Uint8Array([255,0,0,255,0,0,0,0])}};
-            return { image: { width: 1, height: 1, data: new Float16Array([0.125, 0, 0, 0.5]) } };
+            if (frame % 2 === 0) return [{ image: null }];
+            if (frame === 5) return [{ image: { width: 2, height: 1, data: new Uint8Array([255,0,0,255,0,0,0,0]) } }];
+            return [{ image: { width: 1, height: 1, data: new Float16Array([0.125, 0, 0, 0.5]) } }];
         } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         job.frames = 2..7;
@@ -958,9 +973,9 @@ mod tests {
 
     #[test]
     fn a_half_open_shutter_averages_half_a_frame_of_light() {
-        let paint = "{ outputs: { image: texture() }, execute(_, { time = -1 / 24, count = 0 }) {
-            time += delta();
-            if (Math.abs(performance.now() / 1000 - time) > 1e-8) throw Error('Time drifted');
+        let paint = "{ static test = 'out image:texture';
+        execute() {
+            const time = performance.now() / 1000, count = Math.round(time * 24);
             const data = new Uint8Array(4 * 144 * 64);
             for (let i = 0; i < 144 * 64; i++) {
                 const x = i % 144 + 0.5 - time * 24 * 64;
@@ -968,7 +983,7 @@ mod tests {
                 data[i*4+1] = count;
                 data[i*4+3] = 255;
             }
-            return { time, count: count + 1, image: { width: 144, height: 64, data } };
+            return [{ image: { width: 144, height: 64, data } }];
         } }";
         let (_folder, mut job) = job(&[("paint", paint)]);
         job.frames = 1..2;
@@ -995,9 +1010,11 @@ mod tests {
 
     #[test]
     fn a_picture_tells_what_its_nodes_warn_of_and_a_broken_one_beside_them_does_not_stop_it() {
-        let paint = "{ name: 'Paint', outputs: { image: texture() }, async execute() {
-            return { error: 'Old paint', image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
-        let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
+        let paint =
+            "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; async execute() {
+            warn('Old paint');
+            return [{ image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }]; } }";
+        let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs = 5 ")]);
         let done = Export::Picture(job)
             .export(&Interrupt::default(), None)
             .unwrap();
@@ -1010,9 +1027,10 @@ mod tests {
 
     #[test]
     fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
-        let paint = "{ name: 'Paint', outputs: { image: texture() }, execute() {
+        let paint =
+            "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; execute() {
             if (performance.now() > 2.5) throw Error('No paint left');
-            return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
+            return [{ image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }]; } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 1000.into());
         job.graph.ticks = 1000;
@@ -1039,9 +1057,9 @@ mod tests {
     fn a_film_never_gets_lost_nor_covers_a_file_that_came_while_it_was_made() {
         for taken in [Taken::Next, Taken::Refuse, Taken::Replace] {
             let paint =
-                "{ name: 'Paint', outputs: { image: texture() }, execute() { performance.now();
+                "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; execute() { performance.now();
                 process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
-                return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
+                return [{ image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }]; } }";
             let (folder, mut job) = job(&[("paint", paint)]);
             (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
             let made = Export::Picture(job).export(&Interrupt::default(), None);
@@ -1062,10 +1080,11 @@ mod tests {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let there = server.local_addr().unwrap();
         let stuck = format!(
-            "{{ outputs: {{ image: texture() }},
+            "{{ static test = 'out image:texture';
                 async execute() {{
                     try {{ await fetch('http://{there}', {{ signal: signal() }}); }}
                     finally {{ await Bun.sleep(30); write('closed', 'done'); }}
+                    return [];
                 }} }}"
         );
         let (folder, job) = job(&[("stuck", &stuck)]);

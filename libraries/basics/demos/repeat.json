@@ -10,10 +10,9 @@
         "night": "night.on",
         "origin": "repeat-2.repeated"
       },
-      "settings": {
+      "values": {
         "source": "name Links;\ninput above: array<color>;\ninput below: array<color>;\ninput origin: array<f32>;\ninput kind: i32 = 0;\ninput night: bool = false;\n\nfn spot(i: i32, count: i32, y: f32) -> vec2f {\n  let step = min(1000 / f32(count), 190.0);\n  return vec2f(510 + (f32(i) - 0.5 * f32(count - 1)) * step, y);\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = select(cream, navy, night);\n  c = over(c, select(deep, ink, night), 420 - p.y);\n  for (var i = 0; i < originCount; i++) {\n    let start = spot(i32(round(origin[i])), aboveCount, 180);\n    c = over(c, select(select(peach, pale, p.y > 420), select(deep, blue, p.y > 420), night), pill(p, start, spot(i, belowCount, 550), 9));\n  }\n  for (var i = 0; i < aboveCount; i++) { c = over(c, paint(above[i]), shape(p, spot(i, aboveCount, 180), min(46, 440 / f32(aboveCount)), kind)); }\n  for (var i = 0; i < belowCount; i++) { c = over(c, paint(below[i]), shape(p, spot(i, belowCount, 550), min(46, 440 / f32(belowCount)), kind)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn tree(p: vec2f, foot: vec2f, tall: f32) -> f32 {\n  let q = (p - foot) / tall;\n  let far = min(min(wedge(q, vec2f(0, -1), vec2f(0.2, -0.58), vec2f(-0.2, -0.58)), wedge(q, vec2f(0, -0.78), vec2f(0.27, -0.3), vec2f(-0.27, -0.3))),\n    wedge(q, vec2f(0, -0.54), vec2f(0.34, 0.02), vec2f(-0.34, 0.02)));\n  return far * tall;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn square(p: vec2f, at: vec2f, half: f32) -> f32 { return box(p, at - half, at + half, 0.25 * half); }\nfn shape(p: vec2f, at: vec2f, r: f32, kind: i32) -> f32 {\n  if (kind == 1) { return square(p, at, 0.88 * r); }\n  if (kind == 2) { return tree(p, at + vec2f(0, 1.5 * r), 3 * r); }\n  return ball(p, at, r);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "colors": {
@@ -22,29 +21,29 @@
     },
     "color": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+      "values": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
     },
     "color-2": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+      "values": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
     },
     "color-3": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 213.8562091503268,
         "saturation": 0.6501416430594901,
         "brightness": 0.706
       }
     },
     "repeat": { "kind": "repeat", "inputs": { "count": "count.value", "list": "colors.value" } },
-    "count": { "kind": "number", "settings": { "value": 3 } },
+    "count": { "kind": "number", "values": { "value": 3 } },
     "repeat-2": {
       "kind": "repeat",
       "inputs": { "count": "count-2.value", "list": "number-series.numbers" }
     },
-    "number-series": { "kind": "number-series", "settings": { "from": 0, "to": 2, "count": 3 } },
-    "count-2": { "kind": "number", "settings": { "value": 3 } },
-    "kind": { "kind": "number", "settings": { "value": 2 } },
-    "night": { "kind": "toggle", "settings": { "on": false } }
+    "number-series": { "kind": "number-series", "values": { "from": 0, "to": 2, "count": 3 } },
+    "count-2": { "kind": "number", "values": { "value": 3 } },
+    "kind": { "kind": "number", "values": { "value": 2 } },
+    "night": { "kind": "toggle", "values": { "on": false } }
   }
 }

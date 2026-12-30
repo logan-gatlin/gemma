@@ -510,7 +510,7 @@ fn set(
                 covers.push((id.clone(), cover));
             }
             let start = (!shown.stands()).then(Instant::now);
-            if start.is_some() && spent >= most {
+            if seat.fade == 0. && start.is_some() && spent >= most {
                 blank = true;
                 return None;
             }
@@ -1142,6 +1142,7 @@ impl Editor {
                 light = light.posed(sway.view);
                 light.fade = sway.fade;
             }
+            light.fade *= 1. - wire.look.dim;
             decks[wire.deck()].push(light);
         }
         decks
@@ -1523,7 +1524,7 @@ impl Editor {
         if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        if self.canvas.opening {
+        if self.canvas.opening && !self.worker.placeholders() {
             let spots = layers.iter().flat_map(|layer| &layer.spots);
             let mut spots: Vec<_> = spots.collect();
             spots.sort_by_key(|spot| spot.corner.y);

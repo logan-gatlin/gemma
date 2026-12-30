@@ -171,7 +171,8 @@ fn render(root: &Path, kept: &Kept) -> Result<(u32, u64, Vec<String>), Failure> 
         }
         let size = values
             .get(&from.node)
-            .and_then(|given| given.get(&from.port));
+            .and_then(|given| given.get(&from.port))
+            .map(|given| given.get(0).unwrap_or(given));
         let size =
             size.map(|given| ["width", "height"].map(|side| given["texture"][side].as_u64()));
         if size != Some([SIZE.0, SIZE.1].map(|side| Some(side.into()))) {

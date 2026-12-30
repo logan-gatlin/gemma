@@ -574,9 +574,10 @@ impl Editor {
                     return Ok(None);
                 };
                 let new = name.clone();
+                let inherits_meta = matches!(&thing, Thing::Node(kind) if self.worker.library[kind].metadata.inherits_meta);
                 let work = cx.background_spawn(async move {
                     let said = match thing {
-                        Thing::Node(_) => nodes::rename(&path, &old, &new)?,
+                        Thing::Node(_) => nodes::rename(&path, &old, &new, inherits_meta)?,
                         Thing::Saved(_) => rename(&path, &new).map(|_| None)?,
                         Thing::Project(_) => None,
                     };

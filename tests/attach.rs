@@ -1,4 +1,5 @@
 use crate::common::{library_node, node_path};
+use crate::fixture::Fixture;
 use crate::hand::Hand;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
@@ -18,7 +19,7 @@ fn close(a: Vec3, b: Vec3, tolerance: f64) {
 
 const TOOLS: &str = r#"
     import * as d from "ROOT/libraries/graphics/index.ts";
-    import { any, transforms } from "@gemma/core";
+    import { transforms } from "@gemma/core";
     import { surfacePoints } from "ROOT/libraries/scene/surface.ts";
     import { surfaceOf } from "ROOT/libraries/scene/primitives.ts";
     import pinned from "PINNED";
@@ -51,22 +52,22 @@ const TOOLS: &str = r#"
     }, 0), 0);
     const attach = (faces, art, pin, { angle = 0, scale = 1 } = {}) =>
         pieces(faces, spread(faces, [art].flat(), locate(faces, pin), { angle, scale }));
-    export default { outputs: { result: any() }, execute: () => ({ result: (() => { CODE })() }) };"#;
+    export default class { static test = 'out result:unknown'; execute() { return [{ result: (() => { CODE })() }]; } };"#;
 
-async fn library(code: &str) -> Value {
+fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
     let pinned = &node_path("attach-to-surface");
     let source = TOOLS
         .replace("ROOT", ROOT)
         .replace("PINNED", pinned)
         .replace("CODE", code);
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
 }
 
-#[tokio::test]
-async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
+#[test]
+fn a_pin_walks_over_every_edge_and_back_without_a_step() {
     let result = library(
         r#"
         const step = 1e-6;
@@ -99,8 +100,7 @@ async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
         const corner = locate(solid().faces, { face: 0, u: 1.5, v: 1.5 }), told = ({ face, u, v, turn }) => [face, u, v, ...turn];
         const box = solid(), pinned = pose(box.mesh, locate(box.faces, { face: 1, u: 1, v: 0.25 }), 90);
         return { checked, jump, turn, bend, drift, pinned, rounds: rounds.map(told), corner: told(corner) };"#,
-    )
-    .await;
+    );
     assert_eq!(result["checked"], 4 * 6 * 4 * 4);
     close(vec3(&result["pinned"]["origin"]), [0.5, -0.25, -0.5], 1e-6);
     close(vec3(&result["pinned"]["x"]), [0., 1., 0.], 1e-6);
@@ -126,8 +126,8 @@ async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
     assert_eq!(result["corner"], json!([4, 0.5, 0.5, 0, 1, -1, 0]));
 }
 
-#[tokio::test]
-async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
+#[test]
+fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
     let result = library(
         r#"
         let checked = 0, wrong = 0, pieced = 0;
@@ -154,15 +154,14 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
             }
         }
         return { checked, wrong, pieced };"#,
-    )
-    .await;
+    );
     assert!(result["checked"].as_u64().unwrap() > 8_500, "{result}");
     assert_eq!(result["wrong"], 0, "{result}");
     assert_eq!(result["pieced"], 6);
 }
 
-#[tokio::test]
-async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
+#[test]
+fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
     let result = library(
         r#"
         const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => mirrored(circle(r));
@@ -194,16 +193,15 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
             results.push([most, sum / direct.reduce((all, n) => all + n, 0)]);
         }
         return results;"#,
-    )
-    .await;
+    );
     for found in result.as_array().unwrap() {
         let [most, share] = [0, 1].map(|i| found[i].as_f64().unwrap());
         assert!(most <= 16. && share < 1e-3, "{result}");
     }
 }
 
-#[tokio::test]
-async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
+#[test]
+fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
     let result = library(
         r#"
         const { mesh, faces } = solid({ width: 1.2, depth: 0.7 }), find = surfacePoints(mesh), { index } = plan(faces);
@@ -235,8 +233,7 @@ async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
         const dot = spread(faces, [disc(0.2)], locate(faces, { face: 0, u: 0.5, v: 0.5 }), { angle: 0, scale: 1 });
         const order = net(faces, dot, { unit: 100 }).layers.map(({ fill, stroke }) => stroke ? stroke.dash.length ? "fold" : "cut" : fill[1] ? "paper" : "dot");
         return { whole, parted: parted.length, folds: folds.length, outlines: outlines.map(points => [points.length, area([points])]), size, sheets, order, gap, lost };"#,
-    )
-    .await;
+    );
     assert_eq!(
         result["whole"],
         json!([
@@ -280,8 +277,8 @@ async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
     assert!(result["lost"].as_f64().unwrap() < 1e-6, "{result}");
 }
 
-#[tokio::test]
-async fn open_edges_dents_and_loops_keep_to_the_surface() {
+#[test]
+fn open_edges_dents_and_loops_keep_to_the_surface() {
     let result = library(
         r#"
         const square = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -328,8 +325,7 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
             around: around1, joined: [joined.length, joined[0].drawing.layers.length, covered(joined) - covered([{ drawing: disc(0.5) }])],
             bent: [parts.length, parts[0].drawing.layers.length, wrong], missed, five: [folds.length, outlines.flat().length, size, room, area(outlines)], thin,
         };"#,
-    )
-    .await;
+    );
     assert_eq!(result["gone"], json!([true, 1.1, null]));
     let near = |found: &Value, expected: f64| {
         let found = found.as_f64().unwrap();
@@ -357,32 +353,27 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
     assert_eq!(result["thin"], json!([true, true, true, true]));
 }
 
-#[tokio::test]
-async fn a_pin_on_the_solid_follows_the_pointer() {
+#[test]
+fn a_pin_on_the_solid_follows_the_pointer() {
     let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     for kind in ["attach-to-surface", "fixed"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
+        engine.fixture(kind, library_node(kind)).unwrap();
     }
-    let place = json!({"face":0,"across":0.5,"up":0.5,"rotation":0,"view":[0,0]});
+    let place = json!({"face":0,"across":0.5,"up":0.5,"rotation":0});
     let graph = json!({"nodes":{
-        "a":{"kind":"attach-to-surface","settings":place},
-        "face":{"kind":"fixed","settings":{"value":0}},
-        "v":{"kind":"fixed","settings":{"value":0.2}}
+        "a":{"kind":"attach-to-surface","values":place},
+        "face":{"kind":"fixed","values":{"value":0}},
+        "v":{"kind":"fixed","values":{"value":0.2}}
     }});
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
     let across = 1.6 * 115. / 3_f64.sqrt();
     let aside = [0.25 * across, -0.3 * across];
     let (turn, pin) = (1, 2);
+    assert_eq!(hand.pull(0, &[[32. / 0.6, -40.]]), json!({}));
     for (from, grip, way, found) in [
         (json!({}), pin, aside, json!({"across":0.75,"up":0.8})),
         (json!({}), pin, [9. * across, 0.], json!({"across":1})),
-        (
-            json!({"view":[45,0]}),
-            pin,
-            [across / 2_f64.sqrt(), 0.],
-            json!({"face":1}),
-        ),
         (json!({}), turn, [-40., -40.], json!({"rotation":90})),
         (
             json!({"rotation":350}),
@@ -398,4 +389,11 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
     }
     hand.wire(&[["face", "value", "a", "face"], ["v", "value", "a", "up"]]);
     assert_eq!(hand.pull(pin, &[aside]), json!({"across":0.75}));
+    hand.wire(&[]);
+    hand.set(place);
+    assert_eq!(hand.pull(0, &[[-75., 0.]]), json!({}));
+    assert_eq!(
+        hand.pull(pin, &[[across / 2_f64.sqrt(), 0.]]),
+        json!({"face":1})
+    );
 }

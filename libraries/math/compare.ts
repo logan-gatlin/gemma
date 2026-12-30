@@ -1,8 +1,7 @@
-import { boolean, choice, gp, input, number, output, setting } from "@gemma/core";
-import { keysOf, node } from "@gemma/core/internal.ts";
+import { gp, all } from "@gemma/core";
 import { canvas, field, plate, travel } from "@gemma/ui";
 
-const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" }, tests = keysOf(passing);
+const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" };
 type Test = keyof typeof passing;
 const width = 212, height = 98, x = 84, y = 88.5, stop = 0.98, split = 0.1575;
 const panes: readonly (readonly [sign: string, from: number, to: number])[] = [["<", -stop, -split], ["=", -split, split], [">", split, stop]];
@@ -36,27 +35,44 @@ const meter = (a: number | null, b: number | null, result: boolean | null | unde
   p.show(result, 178, height / 2 - 13, 26, 26);
 });
 
-export default node({
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 13.5a7.2 7.2 0 0 1 14 0M4 16.2h10M9 13.5l3.4-6"/>
-  </svg>`,
-  accent: "#c5acff",
-  name: "Compare", description: "Compare numbers or test a threshold",
-  tags: ["condition", "less", "greater", "more", "larger", "bigger", "smaller", "above", "below"],
-  settings: { op: setting(choice(...tests), ">") },
-  inputs: {
-    a: input(number(), null, "The number to test."),
-    b: input(number(), 0, "The number to compare it with."),
-  },
-  outputs: { result: output(boolean(), "Whether the comparison is true.") },
-  execute({ a, b, op }) {
-    if (a === null || b === null || a !== a || b !== b) return null;
-    return { result: op === "<" ? a < b : op === "≤" ? a <= b : op === "≥" ? a >= b : a > b };
-  },
-  whole: "each",
-  display: ({ op, a, b }, { result }) => plate(
-    meter(a, b, result, op).ports({ input: "a", output: "result" }),
-    field("op", { label: "" }),
-    field("b"),
-  ),
-});
+type Row = {
+  /** The number to test. */
+  a: number | null;
+  /** The number to compare it with. */
+  b: number | null;
+};
+
+type Result = {
+  /** Whether the comparison is true. */
+  result: boolean | null;
+};
+
+export default class Compare {
+  static meta = {
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 13.5a7.2 7.2 0 0 1 14 0M4 16.2h10M9 13.5l3.4-6"/>
+    </svg>`,
+    accent: "#c5acff",
+    name: "Compare", description: "Compare numbers or test a threshold",
+    tags: ["condition", "less", "greater", "more", "larger", "bigger", "smaller", "above", "below"],
+  };
+  op: "<" | "≤" | "≥" | ">" = ">";
+  b = 0;
+
+  execute(given: readonly Row[]): Result[] {
+    const { op } = this;
+    return given.map(({ a, b }) => {
+      if (a === null || b === null || a !== a || b !== b) return { result: null };
+      return { result: op === "<" ? a < b : op === "≤" ? a <= b : op === "≥" ? a >= b : a > b };
+    });
+  }
+
+  display({ a, b }: Row) {
+    const { outputs, index } = all<Compare>(), result = outputs[index]?.result;
+    return plate(
+      meter(a, b, result, this.op).ports({ input: "a", output: "result" }),
+      field("op", { label: "" }),
+      field("b"),
+    );
+  }
+}

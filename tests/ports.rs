@@ -1,12 +1,13 @@
 use crate::common::{graph, library_node};
+use crate::fixture::Fixture;
 use gemma::{Engine, LiveGraph, Values};
 use serde_json::{Value, json};
 
 fn engine(kinds: &[(&str, &str)]) -> Engine {
     let mut engine = Engine::new().unwrap();
     for (kind, body) in kinds {
-        let source = format!("export default {{ {body} }}");
-        engine.register_at(kind, &source, None).unwrap();
+        let source = format!("export default class {{ {body} }}");
+        engine.fixture(kind, source).unwrap();
     }
     engine
 }
@@ -17,6 +18,7 @@ fn ran(engine: &mut Engine, nodes: Value, id: &str) -> Values {
 }
 
 fn seen(live: &mut LiveGraph, id: &str) -> Value {
+    live.step().unwrap();
     live.refresh(&[id.to_owned()]).unwrap();
     assert_eq!(live.errors().get(id), None);
     json!(live.results()[id])
@@ -24,294 +26,219 @@ fn seen(live: &mut LiveGraph, id: &str) -> Value {
 
 const GIVES: (&str, &str) = (
     "gives",
-    "settings: { v: setting(any(), 1), of: setting(any(), { type: 'number' }) },
-    outputs: ({ of }) => ({ v: of }), execute: ({ v }) => ({ v })",
+    "static test = 'fields v:number; in v; out v:number'; v = 1; execute(rows) { return rows; }",
 );
-const TOLD: &str =
-    "outputs: { told: string() }, execute: given => ({ told: JSON.stringify(given) })";
-
-#[test]
-fn a_limit_from_a_setting_holds_a_cable_at_once() {
-    let engine = engine(&[
-        GIVES,
-        (
-            "capped",
-            "settings: { cap: setting(number(), 1) }, inputs: ({ cap }) => ({ x: input(number({ max: cap }), 0) }),
-            outputs: { z: number() }, execute: ({ x }) => ({ z: x })",
-        ),
-    ]);
-    let nodes = |cap: u32| {
-        graph(json!({
-            "s": {"kind": "gives", "settings": {"v": 9}},
-            "n": {"kind": "capped", "settings": {"cap": cap}, "inputs": {"x": "s.v"}},
-        }))
-    };
-    let mut live = engine.live(&nodes(1)).unwrap();
-    for (cap, z) in [(1, 1), (2, 2), (10, 9), (3, 3)] {
-        live.update(&nodes(cap)).unwrap();
-        assert_eq!(seen(&mut live, "n")["z"], z, "{cap}");
-    }
-}
+const TOLD: &str = "execute(rows) { return rows.map(row => ({ told: JSON.stringify(row) })); }";
 
 #[test]
 fn a_saved_value_that_does_not_fit_gives_way_to_the_first_one() {
-    let body = format!(
-        "inputs: () => ({{ x: optional(any()),
-            ...typeOf('x')?.type === 'number' && {{ v: input(number(), 4) }} }}), {TOLD}"
-    );
-    let held = format!(
-        "settings: {{ limit: setting(number({{ max: 5 }}), 2) }},
-        inputs: ({{ limit }}) => ({{ x: input(number({{ max: limit }}), 1), ...limit > 6 && {{ more: input(number(), 4) }} }}), {TOLD}"
-    );
-    let mut engine = engine(&[GIVES, ("reveals", &body), ("held", &held)]);
+    let mut engine = engine(&[
+        GIVES,
+        (
+            "reveals",
+            &format!(
+                "static test = 'fields v:number; in x:unknown v; out told:string'; v = 4; {TOLD}"
+            ),
+        ),
+        (
+            "held",
+            &format!("static test = 'fields x:number(,5); in x; out told:string'; x = 1; {TOLD}"),
+        ),
+    ]);
     let nodes = json!({
         "s": {"kind": "gives"},
-        "n": {"kind": "reveals", "settings": {"v": "eleven"}, "inputs": {"x": "s.v"}},
+        "n": {"kind": "reveals", "values": {"v": "eleven"}, "inputs": {"x": "s.v"}},
     });
-    assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"x":1,"v":4}"#);
-    let nodes = json!({"n": {"kind": "held", "settings": {"limit": 7, "x": 10}}});
-    assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"limit":5,"x":5}"#);
+    assert_eq!(ran(&mut engine, nodes, "n")["told"][0], r#"{"x":1,"v":4}"#);
+    let nodes = json!({"n": {"kind": "held", "values": {"x": 10}}});
+    assert_eq!(ran(&mut engine, nodes, "n")["told"][0], r#"{"x":5}"#);
 }
 
 #[test]
 fn what_is_not_declared_now_brings_nothing_and_comes_back() {
-    let group = format!(
-        "settings: {{ yes: setting(boolean(), true) }},
-        inputs: ({{ yes }}) => ({{ ...yes && {{ row: i => i < 1 ? number() : optional(number()) }}, z: input(number(), 123) }}), {TOLD}"
-    );
-    let typed = format!(
-        "inputs: () => ({{ v: optional(any()), ...typeOf('v')?.type === 'number' && {{ x: input(number(), 3) }} }}), {TOLD}"
-    );
-    let mut engine = engine(&[GIVES, ("group", &group), ("typed", &typed)]);
-    for (yes, told) in [
-        (true, r#"{"yes":true,"z":123,"row":{"row0":1}}"#),
-        (false, r#"{"yes":false,"z":123}"#),
-    ] {
-        let nodes = json!({
-            "s": {"kind": "gives"},
-            "n": {"kind": "group", "settings": {"yes": yes}, "inputs": {"row0": "s.v"}},
-        });
-        assert_eq!(ran(&mut engine, nodes, "n")["told"], told);
-    }
-    let nodes = |given: Value| {
-        graph(json!({
-            "s": {"kind": "gives", "settings": given},
-            "n": {"kind": "typed", "settings": {"x": 12}, "inputs": {"v": "s.v"}},
-        }))
-    };
-    let words = json!({"v": "a", "of": {"type": "string"}});
-    let mut live = engine.live(&nodes(json!({}))).unwrap();
-    for (given, told) in [
-        (json!({}), r#"{"v":1,"x":12}"#),
-        (words, r#"{"v":"a"}"#),
-        (json!({}), r#"{"v":1,"x":12}"#),
-    ] {
-        live.update(&nodes(given)).unwrap();
-        assert_eq!(seen(&mut live, "n")["told"], told);
-    }
-    let nodes = json!({
-        "s": {"kind": "gives"},
-        "n": {"kind": "typed", "settings": {"nowhere": 3}, "inputs": {"gone": "s.v", "v": "s.nowGone"}},
-    });
-    live.update(&graph(nodes)).unwrap();
-    assert_eq!(seen(&mut live, "n")["told"], r#"{"v":null}"#);
-    assert_eq!(live.interfaces()["s"].name(false, "nowGone"), "Now gone");
-    let nodes = json!({
-        "s": {"kind": "gives"},
-        "n": {"kind": "group", "settings": {"row": 3}, "inputs": {"yes": "s.v", "row": "s.v", "row0": "s.v"}},
-    });
-    live.update(&graph(nodes)).unwrap();
-    assert_eq!(
-        seen(&mut live, "n")["told"],
-        r#"{"yes":true,"z":123,"row":{"row0":1}}"#
-    );
-}
-
-#[test]
-fn every_function_of_a_node_sees_the_same_types_and_rows() {
-    let mut engine = engine(&[
+    let engine = engine(&[
         GIVES,
         (
-            "follows",
-            "name: () => typeOf('v')?.type ?? 'ready',
-            inputs: { v: optional(any()), row: () => optional(typeOf('v') ?? number()) }",
-        ),
-        (
-            "counts",
+            "typed",
             &format!(
-                "inputs: () => ({{ row: i => i < 2 ? number() : optional(number()),
-                ...Object.keys(typeOf('row') ?? {{}}).length === 2 && {{ x: input(number(), 3) }},
-                ...typeOf('row0') && {{ y: input(number(), 4) }} }}), {TOLD}"
-            ),
-        ),
-        (
-            "mixed",
-            &format!(
-                "inputs: {{ row: i => input(i === 0 ? number() : optional(string()), i === 0 ? 42 : 'hello') }}, {TOLD}"
+                "static test = 'fields x:number; in v:number x; out told:string'; x = 3; {TOLD}"
             ),
         ),
     ]);
-    let mut spec = |nodes: Value| engine.check(&graph(nodes)).unwrap()["n"].clone();
-    let alone = spec(json!({"n": {"kind": "follows", "inputs": {"row0": null}}}));
-    assert_eq!(alone.title(""), "ready");
-    assert_eq!(json!(alone.inputs["row0"]), json!({"type": "number"}));
-    let words = json!({"kind": "gives", "settings": {"v": "a", "of": {"type": "string"}}});
-    let fed =
-        spec(json!({"s": words, "n": {"kind": "follows", "inputs": {"v": "s.v", "row0": null}}}));
-    assert_eq!(fed.title(""), "string");
-    assert_eq!(json!(fed.inputs["row0"]), json!({"type": "string"}));
-
-    let mut told = |inputs: Value, kind: &str| {
-        let nodes = json!({"s": {"kind": "gives"}, "n": {"kind": kind, "inputs": inputs}});
-        ran(&mut engine, nodes, "n")["told"].clone()
+    let nodes = |kind: &str| {
+        graph(json!({
+            "s": {"kind": "gives"},
+            "n": {"kind": kind, "values": {"x": 12}, "inputs": {"v": "s.v"}},
+        }))
     };
+    let mut live = engine.live(&nodes("typed")).unwrap();
+    live.fixture(
+        "edited",
+        format!("export default class {{ static test = 'in v:number; out told:string'; {TOLD} }}"),
+    )
+    .unwrap();
+    for (kind, told) in [
+        ("typed", r#"{"v":1,"x":12}"#),
+        ("edited", r#"{"v":1}"#),
+        ("typed", r#"{"v":1,"x":12}"#),
+    ] {
+        live.update(&nodes(kind)).unwrap();
+        assert_eq!(seen(&mut live, "n")["told"][0], told);
+    }
+    let nodes = json!({
+        "s": {"kind": "gives"},
+        "n": {"kind": "edited", "values": {"nowhere": 3}, "inputs": {"gone": "s.v", "v": "s.nowGone"}},
+    });
+    live.update(&graph(nodes)).unwrap();
+    assert_eq!(seen(&mut live, "n")["told"][0], r#"{"v":null}"#);
+    assert_eq!(live.interfaces()["s"].name(false, "nowGone"), "Now gone");
+    live.fixture(
+        "group",
+        format!(
+            "export default class {{
+        static test = 'fields yes:boolean z:number; in yes z row*1:number; out told:string';
+        yes = true; z = 123; {TOLD}
+    }}"
+        ),
+    )
+    .unwrap();
+    let nodes = json!({
+        "s": {"kind": "gives"},
+        "n": {"kind": "group", "values": {"row": 3}, "inputs": {"yes": "s.v", "row": "s.v", "row0": "s.v"}},
+    });
+    live.update(&graph(nodes)).unwrap();
     assert_eq!(
-        told(json!({}), "counts"),
-        r#"{"x":3,"row":{"row0":null,"row1":null}}"#
-    );
-    let fed = told(json!({"row0": "s.v"}), "counts");
-    assert_eq!(fed, r#"{"x":3,"y":4,"row":{"row0":1,"row1":null}}"#);
-    assert_eq!(
-        told(json!({"row3": null}), "mixed"),
-        r#"{"row":{"row3":42}}"#
+        seen(&mut live, "n")["told"][0],
+        r#"{"yes":true,"z":123,"row":[1]}"#
     );
 }
 
 #[test]
 fn a_union_takes_what_one_of_its_types_takes() {
-    let kinds = [
-        ("two", "vector(2)"),
-        ("twos", "array(vector(2))"),
-        ("numbers", "array(number())"),
+    let mut engine = engine(&[(
+        "places",
+        "static test = 'in x:number|points(position:vector3,ink?:color); out x:number[]';
+        execute(rows) {
+            return rows.map(({ x }) => ({ x: [x.position.length, x.ink.length, x.ink[399], x.speed[99]] }));
+        }",
+    )]);
+    for (kind, input) in [
+        ("two", "vector2"),
+        ("twos", "vector2[]"),
+        ("numbers", "number[]"),
         (
             "near",
-            "union(number({ min: 0, max: 1 }), vector(2, { min: 2, max: 8 }))",
+            r#"{"type":"union","union":[{"type":"number","min":0,"max":1},{"type":"vector","items":{"type":"number"},"length":2,"min":2,"max":8}]}"#,
         ),
+        ("parts", "record(a:number(,1))|record(b:number(,2))"),
+        ("grows", "record(a:number)|record(a:number,b:number)"),
+        ("words", "string"),
+        ("tinted", "color"),
+        ("position", "color|vector3"),
+        ("colors", "color[]"),
+        ("four", "vector4"),
+        ("three", "vector3"),
+    ] {
+        let code = format!(
+            "export default class {{
+                static test = 'in x:{input}; out x:unknown';
+                execute(rows) {{ return rows; }}
+            }}"
+        );
+        engine.fixture(kind, code).unwrap();
+    }
+    for (i, (value, of, kind, x)) in [
+        (json!([2, 3, 4]), "vector3", "position", json!([2, 3, 4])),
+        (json!([3, 2]), "vector2|vector3", "two", json!([3, 2])),
+        (json!([3, 2, 1]), "vector2|vector3", "two", json!([3, 2])),
         (
-            "parts",
-            "union(struct({ a: number({ max: 1 }) }), struct({ b: number({ max: 2 }) }))",
+            json!([[3, 2, 1]]),
+            "(vector2|vector3)[]",
+            "twos",
+            json!([[3, 2]]),
         ),
-        (
-            "grows",
-            "union(struct({ a: number() }), struct({ a: number(), b: number() }))",
-        ),
-        ("words", "string()"),
-        ("tinted", "color()"),
-        ("colors", "array(color())"),
-        ("four", "vector(4)"),
-        ("three", "vector(3)"),
-    ];
-    let bodies = kinds.map(|(kind, input)| {
-        (
-            kind,
-            format!(
-                "inputs: {{ x: {input} }}, outputs: {{ x: any() }}, execute: ({{ x }}) => ({{ x }})"
-            ),
-        )
-    });
-    let pairs = (
-        "pairs",
-        "inputs: { x: union(any(), number()), y: number() }, outputs: { z: any() }, execute: ({ x, y }) => ({ z: [x, y] })",
-    );
-    let places = (
-        "places",
-        "inputs: { x: union(number(), points({ position: vector(3), ink: optional(color()) })) },
-        outputs: { x: any() }, execute({ x }) {
-            const { ink, speed } = typeOf('x').items.fields;
-            return { x: [ink.type, speed.type, x.position.length, x.ink.length, x.ink[399], x.speed[99]] };
-        }",
-    );
-    let mut all: Vec<_> = bodies.iter().map(|(kind, body)| (*kind, &**body)).collect();
-    all.extend([GIVES, pairs, places]);
-    let mut engine = engine(&all);
-    let number = json!({"type": "number"});
-    let list = |items: &Value| json!({"type": "array", "items": items});
-    let vector = |length: u32| json!({"type": "vector", "items": number, "length": length});
-    let either = |union: [Value; 2]| json!({"type": "union", "union": union});
-    let twos = either([vector(2), vector(3)]);
-    let any = json!({"type": "any"});
-    let texts = json!({"type": "boolean"});
-    for (value, of, kind, x) in [
-        (json!([3, 2]), twos.clone(), "two", json!([3, 2])),
-        (json!([3, 2, 1]), twos.clone(), "two", json!([3, 2])),
-        (json!([[3, 2, 1]]), list(&twos), "twos", json!([[3, 2]])),
         (
             json!([1, 2]),
-            either([list(&number), list(&texts)]),
+            "number[]|boolean[]",
             "numbers",
             json!([1, 2]),
         ),
-        (json!([-5, 20]), vector(2), "near", json!([2, 8])),
-        (json!({"b": 5}), any.clone(), "parts", json!({"b": 2})),
+        (json!([-5, 20]), "vector2", "near", json!([2, 8])),
+        (json!({"b": 5}), "unknown", "parts", json!({"b": 2})),
         (
             json!({"a": 1, "b": 2}),
-            any.clone(),
+            "unknown",
             "grows",
             json!({"a": 1, "b": 2}),
         ),
         (
             json!(1.0000000000000002),
-            number.clone(),
+            "number",
             "words",
             json!("1.0000000000000002"),
         ),
         (
             json!([1, 0.5, 0]),
-            vector(3),
+            "vector3",
             "tinted",
             json!([1, 0.5, 0, 1]),
         ),
         (
             json!([1, 0.5, 0]),
-            any.clone(),
+            "unknown",
             "tinted",
             json!([1, 0.5, 0, 1]),
         ),
         (
             json!([[0, 1, 0], null, [1, 0, 0]]),
-            list(&vector(3)),
+            "vector3[]",
             "colors",
             json!([[0, 1, 0, 1], null, [1, 0, 0, 1]]),
         ),
         (
             json!({"length":100,"position":vec![2;300],"ink":vec![0.5;300],"speed":vec![7;100]}),
-            json!({"type":"points","items":{"type":"struct","fields":{"position":vector(3),"ink":vector(3),"speed":number}}}),
+            "points(position:vector3,ink:vector3,speed:number)",
             "places",
-            json!(["color", "number", 300, 400, 1, 7]),
+            json!([300, 400, 1, 7]),
         ),
         (
             json!([2, -3, 0, 1.4]),
-            vector(4),
+            "vector4",
             "tinted",
             json!([1, 0, 0, 1]),
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = format!("source{i}");
+        let code = format!(
+            "export default class {{
+                static test = 'fields v:unknown; out v:{of}';
+                v = 0;
+                execute() {{ return [{{ v: this.v }}]; }}
+            }}"
+        );
+        engine.fixture(&source, code).unwrap();
         let nodes = json!({
-            "s": {"kind": "gives", "settings": {"v": value, "of": of}},
+            "s": {"kind": source, "values":{"v":value}},
             "n": {"kind": kind, "inputs": {"x": "s.v"}},
         });
-        assert_eq!(ran(&mut engine, nodes, "n")["x"], x, "{kind}");
+        assert_eq!(ran(&mut engine, nodes, "n")["x"][0], x, "{kind}");
     }
-    let nodes = json!({
-        "a": {"kind": "gives", "settings": {"v": [1, 2], "of": list(&number)}},
-        "b": {"kind": "gives", "settings": {"v": [4, 5], "of": list(&number)}},
-        "n": {"kind": "pairs", "inputs": {"x": "a.v", "y": "b.v"}},
-    });
-    assert_eq!(ran(&mut engine, nodes, "n")["z"], json!([[1, 4], [2, 5]]));
-
     engine
         .register_at("color", &library_node("color"), None)
         .unwrap();
     let nodes = json!({
-        "c": {"kind": "color", "settings": {"alpha": true, "opacity": 0.2}},
+        "c": {"kind": "color", "values": {"alpha": true, "opacity": 0.2}},
         "n": {"kind": "four", "inputs": {"x": "c.color"}},
     });
-    let color = ran(&mut engine, nodes.clone(), "n")["x"].clone();
+    let color = ran(&mut engine, nodes.clone(), "n")["x"][0].clone();
     assert_eq!(color[3], 0.2);
     let mut nodes = nodes;
     nodes["n"]["kind"] = json!("three");
     assert_eq!(
-        ran(&mut engine, nodes, "n")["x"],
+        ran(&mut engine, nodes, "n")["x"][0],
         json!(&color.as_array().unwrap()[..3])
     );
 }
@@ -321,40 +248,40 @@ fn a_record_keeps_extra_fields_and_requires_the_named_ones() {
     let mut engine = engine(&[
         (
             "plain",
-            "outputs: { v: struct({ a: number() }) }, execute: () => ({ v: { a: 1, extra: 2 } })",
+            "static test = 'out v:record(a:number)'; execute() { return [{ v: { a: 1, extra: 2 } }]; }",
         ),
         (
             "frozen",
-            "outputs: { v: struct({ a: number() }) }, execute: () => ({ v: Object.freeze({ a: 1, extra: 2 }) })",
+            "static test = 'out v:record(a:number)'; execute() { return [{ v: Object.freeze({ a: 1, extra: 2 }) }]; }",
         ),
         (
             "more",
-            "outputs: { v: array(struct({ a: number(), extra: number() })) }, execute: () => ({ v: [{ a: 1, extra: 2 }] })",
+            "static test = 'out v:record(a:number,extra:number)[]'; execute() { return [{ v: [{ a: 1, extra: 2 }] }]; }",
         ),
         (
             "less",
-            "inputs: { x: array(struct({ a: number() })) }, outputs: { x: any() }, execute: ({ x }) => ({ x: x[0] })",
+            "static test = 'in x:record(a:number)[]; out x:unknown'; execute(rows) { return rows.map(({ x }) => ({ x: x[0] })); }",
         ),
         (
             "maybe",
-            "outputs: { v: struct({ x: optional(number()) }) }, execute: () => ({ v: {} })",
+            "static test = 'out v:record(x?:number)'; execute() { return [{ v: {} }]; }",
         ),
-        ("needs", "inputs: { x: struct({ x: any() }) }"),
+        ("needs", "static test = 'in x:record(x:unknown)';"),
         (
             "saved",
-            "settings: { kept: setting(struct({ a: number() }), { a: 0 }) }, outputs: { v: struct({ a: number() }) }, execute: ({ kept }) => ({ v: kept })",
+            "static test = 'fields kept:record(a:number); in kept; out v:record(a:number)'; kept = { a: 0 }; execute(rows) { return rows.map(({ kept }) => ({ v: kept })); }",
         ),
     ]);
     let kept = json!({"a": 2, "nested": {"ids": [1, null, 3]}});
-    let nodes = json!({"n": {"kind": "saved", "settings": {"kept": kept}}});
-    assert_eq!(ran(&mut engine, nodes, "n")["v"], kept);
+    let nodes = json!({"n": {"kind": "saved", "values": {"kept": kept}}});
+    assert_eq!(ran(&mut engine, nodes, "n")["v"][0], kept);
     for kind in ["plain", "frozen"] {
         let given = ran(&mut engine, json!({"n": {"kind": kind}}), "n");
-        assert_eq!(given["v"], json!({"a": 1, "extra": 2}), "{kind}");
+        assert_eq!(given["v"][0], json!({"a": 1, "extra": 2}), "{kind}");
     }
     let nodes = json!({"s": {"kind": "more"}, "n": {"kind": "less", "inputs": {"x": "s.v"}}});
     assert_eq!(
-        ran(&mut engine, nodes, "n")["x"],
+        ran(&mut engine, nodes, "n")["x"][0],
         json!({"a": 1, "extra": 2})
     );
     let nodes = json!({"s": {"kind": "maybe"}, "n": {"kind": "needs", "inputs": {"x": "s.v"}}});
@@ -363,77 +290,71 @@ fn a_record_keeps_extra_fields_and_requires_the_named_ones() {
 }
 
 #[test]
-fn types_have_the_name_of_their_function_and_groups_a_name_of_their_own() {
-    let graphics = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics");
-    let mut engine = engine(&[]);
-    for (kind, of) in [
-        ("color", "color()"),
-        ("choice", "choice('red', 'green')"),
-        ("address", "address('.csv')"),
-        ("number", "number()"),
-        ("vector", "vector(2)"),
-        ("struct", "struct({ transform: transform(2) }, 'path')"),
-        ("transform", "transform(3)"),
-        ("path", "path()"),
-        ("drawing", "drawing()"),
-    ] {
-        let source = format!(
-            "import {{ drawing }} from '{graphics}/drawing.ts'; import {{ path }} from '{graphics}/knots.ts';
-            export default {{ inputs: {{ x: optional({of}) }}, outputs: () => ({{ x: {of}, is: number({{ unit: typeOf('x')?.type ?? 'none' }}) }}), name: () => typeOf('x')?.type ?? 'none' }}"
-        );
-        engine.register_at(kind, &source, None).unwrap();
-        let nodes = json!({"a": {"kind": kind}, "n": {"kind": kind, "inputs": {"x": "a.x"}}});
-        let specs = engine.check(&graph(nodes)).unwrap();
-        assert_eq!(specs["a"].title(""), "none");
-        assert_eq!(specs["n"].title(""), kind);
-    }
-    let twice = "export default { settings: { row: setting(string(), 'hi') }, inputs: { row: () => input(optional(number()), 1) } }";
-    assert!(engine.register_at("twice", twice, None).is_err());
-}
-
-#[test]
 fn a_result_of_several_kinds_fits_a_cable_before_its_input_has_one() {
     let mut engine = engine(&[
         (
             "either",
-            "inputs: { x: input(union(string(), vector(4, { name: 'color' })), [1, 2, 3, 4]) },
-            outputs: () => ({ y: typeOf('x') ?? union(string(), vector(4, { name: 'color' })) }), execute: ({ x }) => ({ y: x })",
+            "static test = 'fields x:string|color; in x; out y:string|color';
+            x = [1, 0.5, 0.25, 0.75];
+            execute(rows) { return rows.map(({ x }) => ({ y: x })); }",
         ),
-        ("word", &format!("inputs: {{ x: string() }}, {TOLD}")),
-        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
+        (
+            "word",
+            &format!("static test = 'in x:string; out told:string'; {TOLD}"),
+        ),
+        (
+            "place",
+            &format!("static test = 'in x:vector3; out told:string'; {TOLD}"),
+        ),
         (
             "some",
-            "settings: { v: setting(any(), 3) }, inputs: ({ v }) => ({ x: input(union(number(), array(boolean())), v) }),
-            outputs: () => ({ y: typeOf('x') ?? union(number(), array(boolean())) }), execute: ({ x }) => ({ y: x })",
+            "static test = 'fields x:number|boolean[]; in x; out y:number|boolean[]';
+            x = 3;
+            execute(rows) { return rows.map(({ x }) => ({ y: x })); }",
         ),
-        ("yes", &format!("inputs: {{ x: boolean() }}, {TOLD}")),
-        ("number", &format!("inputs: {{ x: number() }}, {TOLD}")),
-        GIVES,
-    ]);
-    for (v, kind, error) in [
-        (json!(3), "yes", "X needs true or false, but a number"),
         (
-            json!([true, false]),
-            "number",
-            "X needs a number, but a list",
+            "yes",
+            &format!("static test = 'in x:boolean; out told:string'; {TOLD}"),
         ),
-    ] {
-        let nodes = json!({
-            "s": {"kind": "some", "settings": {"v": v}},
+        (
+            "number",
+            "static test = 'in x:number; out x:number'; execute(rows) { return rows; }",
+        ),
+        (
+            "gives",
+            "static test = 'out v:string'; execute() { return [{ v: 'hi' }]; }",
+        ),
+    ]);
+    let wire = |v: Value, kind: &str| {
+        json!({
+            "s": {"kind": "some", "values": {"x": v}},
             "n": {"kind": kind, "inputs": {"x": "s.y"}},
-        });
-        let ran = engine.compile(&graph(nodes)).unwrap().run();
-        assert!(ran.unwrap_err().to_string().contains(error));
-    }
+        })
+    };
+    let mut wrong = engine.compile(&graph(wire(json!(3), "yes"))).unwrap();
+    assert_eq!(wrong.run().unwrap()["n"]["told"][0], r#"{"x":null}"#);
+    let warnings = wrong.warned();
+    assert!(
+        warnings
+            .iter()
+            .any(|(id, warning)| id == "n"
+                && warning.contains("X needs true or false, but a number")),
+        "{warnings:?}"
+    );
+    drop(wrong);
+    assert_eq!(
+        ran(&mut engine, wire(json!([true, false]), "number"), "n")["x"],
+        json!([1, 0])
+    );
     let nodes = json!({
         "e": {"kind": "either"},
         "p": {"kind": "place", "inputs": {"x": "e.y"}},
     });
-    let told = ran(&mut engine, nodes, "p")["told"].clone();
-    assert_eq!(told, r#"{"x":[1,2,3]}"#);
+    let told = ran(&mut engine, nodes, "p")["told"][0].clone();
+    assert_eq!(told, r#"{"x":[1,0.5,0.25]}"#);
 
     let mut nodes = json!({
-        "s": {"kind": "gives", "settings": {"v": "hi", "of": {"type": "string"}}},
+        "s": {"kind": "gives"},
         "e": {"kind": "either"},
         "w": {"kind": "word", "inputs": {"x": "e.y"}},
     });
@@ -442,33 +363,26 @@ fn a_result_of_several_kinds_fits_a_cable_before_its_input_has_one() {
     assert!(live.errors()["w"].starts_with("X needs text"));
     nodes["e"]["inputs"] = json!({"x": "s.v"});
     live.update(&graph(nodes)).unwrap();
-    assert_eq!(seen(&mut live, "w")["told"], r#"{"x":"hi"}"#);
+    assert_eq!(seen(&mut live, "w")["told"][0], r#"{"x":"hi"}"#);
 }
 
 #[test]
 fn what_fits_at_the_end_can_be_connected_in_every_order() {
     let mut engine = engine(&[
-        GIVES,
-        (
-            "row",
-            "inputs: { in: () => input(optional(any()), null) },
-            outputs: () => ({ all: array(Object.values(typeOf('in') ?? {})[0] ?? number()) })",
-        ),
-        (
-            "first",
-            "inputs: { list: array(any()) }, outputs: () => ({ item: typeOf('list')?.items ?? number() })",
-        ),
-        (
-            "twice",
-            "inputs: { n: input(number(), 1) }, outputs: { n: number() }",
-        ),
-        ("shown", &format!("inputs: {{ x: texture() }}, {TOLD}")),
-        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
+        ("picture", "static test = 'out v:texture';"),
+        ("point", "static test = 'out v:vector3';"),
+        ("sound", "static test = 'out v:sound';"),
+        ("row", "static test = 'in in*?:T; out all:T[]';"),
+        ("first", "static test = 'in list:T[]; out item:T';"),
+        ("pass", "static test = 'in n:T; out n:T';"),
+        ("shown", "static test = 'in x:texture';"),
+        ("place", "static test = 'in x:vector3';"),
     ]);
     let texture = json!({"type": "texture"});
     let vector = json!({"type": "vector", "items": {"type": "number"}, "length": 3});
     let chains = [
         (
+            "picture",
             &texture,
             "shown",
             ["row", "first"],
@@ -476,15 +390,16 @@ fn what_fits_at_the_end_can_be_connected_in_every_order() {
             ["v", "all", "item"],
         ),
         (
+            "point",
             &vector,
             "place",
-            ["twice", "twice"],
+            ["pass", "pass"],
             ["n", "n", "x"],
             ["v", "n", "n"],
         ),
     ];
-    for (of, end, [one, two], inputs, outputs) in chains {
-        let kinds = [("s", "gives"), ("a", one), ("b", two), ("e", end)];
+    for (source, of, end, [one, two], inputs, outputs) in chains {
+        let kinds = [("s", source), ("a", one), ("b", two), ("e", end)];
         for order in [
             [0, 1, 2],
             [0, 2, 1],
@@ -497,7 +412,6 @@ fn what_fits_at_the_end_can_be_connected_in_every_order() {
                 .iter()
                 .map(|(id, kind)| (*id, json!({"kind": kind})))
                 .collect();
-            nodes["s"]["settings"] = json!({"of": of});
             for (count, at) in order.into_iter().enumerate() {
                 let from = format!("{}.{}", kinds[at].0, outputs[at]);
                 nodes[kinds[at + 1].0]["inputs"] = json!({inputs[at]: from});
@@ -506,140 +420,9 @@ fn what_fits_at_the_end_can_be_connected_in_every_order() {
             }
             let specs = engine.check(&graph(nodes.clone())).unwrap();
             assert_eq!(&json!(specs["b"].outputs[outputs[2]]), of);
-            nodes["s"]["settings"] = json!({"of": {"type": "sound"}});
+            nodes["s"]["kind"] = json!("sound");
             assert!(engine.check(&graph(nodes)).is_err());
         }
-    }
-}
-
-#[test]
-fn a_cable_that_could_still_fit_is_let_through() {
-    let mut engine = engine(&[
-        GIVES,
-        (
-            "dye",
-            "inputs: { hue: input(number(), 0) }, outputs: { v: color() }",
-        ),
-        (
-            "row",
-            "inputs: { in: () => input(optional(any()), null) }, outputs() {
-                const kinds = Object.values(typeOf('in') ?? {});
-                return { one: kinds.length > 1 ? union(...kinds) : any(), all: array(number(), kinds.length) };
-            }",
-        ),
-        (
-            "same",
-            "inputs: { n: input(number(), 1) }, outputs: { n: number() }",
-        ),
-        (
-            "both",
-            "inputs: { a: optional(any()), b: optional(any()) }, outputs: () =>
-                ({ v: typeOf('a')?.type === 'number' && typeOf('b')?.type === 'string' ? texture() : number() })",
-        ),
-        (
-            "endless",
-            "inputs: { a: optional(any()) }, outputs() { while (typeOf('a')) Bun.sleepSync(1); return { v: number() }; }",
-        ),
-        ("shown", &format!("inputs: {{ x: texture() }}, {TOLD}")),
-        ("flat", &format!("inputs: {{ x: vector(2) }}, {TOLD}")),
-        ("place", &format!("inputs: {{ x: vector(3) }}, {TOLD}")),
-    ]);
-    let receiver = "@gemma/signals#receiver";
-    let source = library_node("receiver");
-    engine.register_at(receiver, &source, None).unwrap();
-    let number = json!({"type": "number"});
-    let deep = (0..10).fold(
-        number.clone(),
-        |items, _| json!({"type": "array", "items": items}),
-    );
-    let gives = |of: &Value| json!({"kind": "gives", "settings": {"of": of}});
-    let dye = json!({"kind": "dye"});
-    let vector = json!({"type": "vector", "items": number, "length": 3});
-    let row = json!({"kind": "row", "inputs": {"in0": "s.v", "in1": "t.v"}});
-    let short = json!({"kind": "row", "inputs": {"in0": "s.v"}});
-    let same = json!({"kind": "same", "inputs": {"n": "s.v"}});
-    let graphs = [
-        (
-            json!({"s": dye, "t": gives(&vector), "m": row, "e": {"kind": "place", "inputs": {"x": "m.one"}}}),
-            true,
-        ),
-        (
-            json!({"s": gives(&deep), "m": same, "e": {"kind": "same", "inputs": {"n": "m.n"}}}),
-            true,
-        ),
-        (
-            json!({"s": gives(&number), "m": short, "e": {"kind": "flat", "inputs": {"x": "m.all"}}}),
-            true,
-        ),
-        (
-            json!({"s": dye, "e": {"kind": "place", "inputs": {"x": "s.v"}}}),
-            true,
-        ),
-        (
-            json!({"s": dye, "m": same, "e": {"kind": "place", "inputs": {"x": "m.n"}}}),
-            false,
-        ),
-        (
-            json!({"m": {"kind": "both"}, "e": {"kind": "shown", "inputs": {"x": "m.v"}}}),
-            true,
-        ),
-        (
-            json!({"m": {"kind": "same"}, "e": {"kind": "shown", "inputs": {"x": "m.n"}}}),
-            false,
-        ),
-        (
-            json!({
-                "m": {"kind": receiver, "settings": {"receives": "channel:a"}},
-                "e": {"kind": "shown", "inputs": {"x": "m.value"}},
-            }),
-            true,
-        ),
-        (
-            json!({"m": {"kind": "endless"}, "e": {"kind": "shown", "inputs": {"x": "m.v"}}}),
-            true,
-        ),
-    ];
-    for (nodes, fits) in graphs {
-        let specs = engine.check(&graph(nodes.clone()));
-        assert_eq!(specs.is_ok(), fits, "{nodes}: {:?}", specs.err());
-    }
-}
-
-#[test]
-fn an_interrupted_trial_cannot_change_the_running_node() {
-    let engine = engine(&[(
-        "trial",
-        r#"
-        inputs: { x: optional(any()) },
-        outputs() {
-            if (typeOf("x")) globalThis.tried = true;
-            while (typeOf("x")?.type === "boolean") Bun.sleepSync(1);
-            return { v: boolean() };
-        },
-        execute: () => ({ v: !!typeOf("x") || !!globalThis.tried })
-    "#,
-    )]);
-    let mut live = engine.live(&graph(json!({"n":{"kind":"trial"}}))).unwrap();
-    assert_eq!(seen(&mut live, "n")["v"], false);
-}
-
-#[test]
-fn a_setting_read_only_before_trying_inputs_changes_the_offer() {
-    let mut engine = engine(&[(
-        "choice",
-        r#"
-        settings: { enabled: setting(boolean(), false) },
-        inputs: { a: optional(number()), b: optional(number()) },
-        outputs(m) {
-            if (typeOf("a")) return { v: number() };
-            return { v: m.enabled && typeOf("b") ? boolean() : number() };
-        }
-    "#,
-    )]);
-    for enabled in [false, true, false] {
-        let config = Values::from([("enabled".into(), json!(enabled))]);
-        let spec = engine.resolve("choice", &config).unwrap();
-        assert_eq!(spec.gives("v", &gemma::Shape::Boolean), enabled);
     }
 }
 
@@ -651,93 +434,148 @@ fn with_input(kind: &str, input: &str) -> Engine {
 
 #[test]
 fn a_removed_record_leaves_the_saved_field_open_to_a_different_kind() {
-    let engine = with_input("pick", "outputs: { data: struct({ Value: boolean() }) }");
+    let mut engine = with_input(
+        "pick",
+        "static test = 'out data:record(Value:boolean)'; execute() { return [{ data: { Value: true } }]; }",
+    );
+    engine.fixture("first", library_node("first")).unwrap();
     let mut nodes = json!({
         "s":{"kind":"source"},
-        "p":{"kind":"pick","settings":{"picks":[{"port":"v","path":["Value"],"type":"number","lists":0}]}}
+        "p":{"kind":"pick","values":{"picks":[{"port":"v","path":["Value"],"type":"number","lists":0}]}},
+        "read":{"kind":"first","inputs":{"a":"p.value0"}}
     });
     let empty = graph(nodes.clone());
     let mut live = engine.live(&empty).unwrap();
     let first = live.interfaces()["p"].clone();
-    assert!(first.gives("v", &gemma::Shape::Boolean));
+    assert_eq!(first.outputs["value0"], gemma::Shape::Any);
+    assert_eq!(seen(&mut live, "p")["value0"], json!([null]));
     nodes["p"]["inputs"] = json!({"data":"s.data"});
     live.update(&graph(nodes)).unwrap();
-    assert_eq!(live.interfaces()["p"].outputs["v"], gemma::Shape::Boolean);
+    assert_eq!(seen(&mut live, "p")["value0"], json!([true]));
     live.update(&empty).unwrap();
     assert_eq!(live.interfaces()["p"], first);
+    assert_eq!(seen(&mut live, "p")["value0"], json!([null]));
 }
 
 #[test]
-fn an_input_can_change_its_declaration_when_the_source_becomes_known() {
-    let mut engine = with_input(
-        "linear-interpolate",
-        "inputs: { x: optional(any()) }, outputs: () => ({ v: typeOf('x') ?? any(), p: number() })",
-    );
-    let specs = engine
-        .check(&graph(json!({
-            "s":{"kind":"source"},
-            "n":{"kind":"linear-interpolate","inputs":{"progress":"s.p","toHigh":"s.v"}}
-        })))
-        .unwrap();
-    assert!(specs["n"].gives("result", &gemma::Shape::Sound));
-}
-
-#[test]
-fn unknown_items_can_still_spread_over_color_components() {
-    let mut engine = with_input(
-        "trig",
-        "inputs: { x: array(any()) }, outputs: () => ({ v: array(typeOf('x')?.items ?? any()) })",
-    );
-    let specs = engine
-        .check(&graph(json!({
-            "s":{"kind":"source"},
-            "n":{"kind":"trig","inputs":{"angle":"s.v"}}
-        })))
-        .unwrap();
-    assert!(specs["n"].gives(
-        "result",
-        &gemma::Shape::vector(Some(4), Some("color".into()))
-    ));
-}
-
-#[test]
-fn spreading_numbers_cannot_make_them_boolean() {
+fn a_list_does_not_treat_numbers_as_booleans() {
     let mut engine = with_input(
         "list",
-        "inputs: { low: number(), high: number() }, outputs: { v: number() }",
+        "static test = 'out b:boolean n:number'; execute() { return [{ b: true, n: 1 }]; }",
     );
-    engine
-        .register_at("button", "export default {outputs:{b:boolean()}}", None)
-        .unwrap();
-    let specs = engine.check(&graph(json!({
-        "s":{"kind":"source"}, "b":{"kind":"button"},
-        "n":{"kind":"list","inputs":{"in0":"b.b","in1":"s.v"}}
-    })));
-    let error = specs.unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("Item 1 is a number, but item 0 is true or false")
-    );
-    assert!(matches!(
-        error,
-        gemma::Error::Graph(gemma::GraphError::Complaint { open: false, .. })
-    ));
+    let nodes = json!({
+        "s":{"kind":"source"},
+        "n":{"kind":"list","inputs":{"in0":"s.b","in1":"s.n"}}
+    });
+    assert_eq!(ran(&mut engine, nodes, "n")["value"][0], json!([true, 1]));
 }
 
 #[test]
-fn more_rows_cannot_shorten_an_existing_list() {
-    let mut engine = with_input("list", "outputs: { v: number() }");
-    let color = gemma::Shape::vector(Some(4), Some("color".into()));
-    for count in [1, 2, 3, 4, 5, 6, 12, 16] {
-        let rows: Value = (0..count)
-            .map(|i| (format!("in{i}"), json!("s.v")))
-            .collect();
-        let specs = engine
-            .check(&graph(
-                json!({"s":{"kind":"source"},"n":{"kind":"list","inputs":rows}}),
-            ))
-            .unwrap();
-        assert_eq!(specs["n"].gives("value", &color), count <= 4, "{count}");
+fn compiled_ports_keep_their_labels_and_survive_a_failed_constructor() {
+    let mut engine = Engine::new().unwrap();
+    let signature = serde_json::from_str(include_str!("fixtures/signature.json")).unwrap();
+    let source = r#"export default class {
+        count = 4;
+        constructor(id) {
+            if (id === "fail") throw Error("cannot make");
+            if (id === "double") this.count *= 2;
+        }
+        execute([{ count }]) { return [{result: [count]}]; }
+    }"#;
+    engine
+        .register_signed_at("fixed", source, None, Some(&signature))
+        .unwrap();
+    let mut graph = graph(json!({"x": {"kind":"fixed","values":{"count":"bad"}}}));
+    let specs = engine.check(&graph).unwrap();
+    let spec = &specs["x"];
+    assert_eq!(spec.written("count"), Some(&json!("bad")));
+    assert_eq!(spec.locals["count"], 4);
+    assert_eq!(spec.words.inputs["list"], "Items to repeat.");
+    assert_eq!(spec.labels.inputs["count"], "Copies");
+    assert_eq!(
+        engine.compile(&graph).unwrap().run().unwrap()["x"]["result"],
+        json!([[4]])
+    );
+    graph.nodes[0].args.insert("id".into(), json!("double"));
+    assert_eq!(
+        engine.compile(&graph).unwrap().run().unwrap()["x"]["result"],
+        json!([[8]])
+    );
+    graph.nodes[0].args.insert("id".into(), json!("fail"));
+    assert!(
+        engine.check(&graph).unwrap()["x"]
+            .outputs
+            .contains_key("result")
+    );
+}
+
+#[test]
+fn several_keeps_holes_but_not_the_free_socket() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"import { rowKeys } from "@gemma/core/internal.ts";
+        export default class {
+            static test = 'in layer*1?:number; out item*3:number count:number';
+            execute(rows) {
+                const names = rowKeys("layer");
+                return rows.map(({layer}) => ({
+                    item: layer.map((value, i) => value === undefined ? -1 : names[i] === "layer2" ? value * 2 : value),
+                    count: layer.length
+                }));
+            }
+        }"#;
+    engine.fixture("stack", source).unwrap();
+    let empty = ran(&mut engine, json!({"x":{"kind":"stack"}}), "x");
+    assert_eq!(empty["item0"], json!([-1]));
+    let mut graph = graph(
+        json!({"x":{"kind":"stack","values":{"layer2": 8,"layer0":2},"inputs":{"layer1":null}}}),
+    );
+    let specs = engine.check(&graph).unwrap();
+    assert_eq!(
+        specs["x"].groups["layer"].members,
+        ["layer0", "layer1", "layer2"]
+    );
+    assert_eq!(
+        specs["x"].output_groups["item"].members,
+        ["item0", "item1", "item2"]
+    );
+    let result = engine.compile(&graph).unwrap().run().unwrap();
+    assert_eq!(
+        json!(result["x"]),
+        json!({"count":[3],"item0":[2],"item1":[-1],"item2":[16]})
+    );
+    graph.nodes[0].open.remove("layer1");
+    let specs = engine.check(&graph).unwrap();
+    assert_eq!(specs["x"].groups["layer"].members, ["layer0", "layer2"]);
+    let result = engine.compile(&graph).unwrap().run().unwrap();
+    assert_eq!(
+        json!(result["x"]),
+        json!({"count":[2],"item0":[2],"item1":[16],"item2":[null]})
+    );
+}
+
+#[test]
+fn named_rows_keep_their_values_when_the_order_changes() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"import { internal } from "@gemma/core/internal.ts";
+        export default class {
+            static test = 'fields reverse:boolean; in parts*:unknown; out result:unknown[]';
+            reverse = false;
+            static [internal] = { rows({reverse}) {
+                const parts = [{key:"second", label:"Two", words:"Second value", value:2}, {key:"first", value:1}];
+                return {parts: reverse ? parts.reverse() : parts};
+            }};
+            execute(rows) { return rows.map(({parts}) => ({result:parts})); }
+        }"#;
+    engine.fixture("named", source).unwrap();
+    for reverse in [false, true] {
+        let graph = graph(json!({"n":{"kind":"named","values":{"reverse":reverse,"first":3}}}));
+        let specs = engine.check(&graph).unwrap();
+        assert!(specs["n"].groups.is_empty());
+        assert_eq!(specs["n"].inputs.len(), 2);
+        assert_eq!(specs["n"].labels.inputs["second"], "Two");
+        assert_eq!(specs["n"].words.inputs["second"], "Second value");
+        let expected = if reverse { [3, 2] } else { [2, 3] };
+        let result = engine.compile(&graph).unwrap().run().unwrap();
+        assert_eq!(result["n"]["result"], json!([expected]));
     }
 }

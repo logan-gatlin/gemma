@@ -1,4 +1,5 @@
-import { glance, texture, type Picture, type Size, type Table } from "@gemma/core";
+import { glance, type Picture, type Size, type Table } from "@gemma/core";
+import { glanceAmong, texture } from "@gemma/core/internal.ts";
 import { canvas, column, row, screen } from "@gemma/ui";
 import { extent } from "./size.ts";
 import { fromRecord } from "./pass.ts";
@@ -6,8 +7,8 @@ import { centered, coverage, level, stencil, type Channel } from "./pixels.ts";
 
 const feed = { width: 92, height: 60 }, height = 2 * feed.height + 14, taps = 2;
 
-export function sampled(image: Picture) {
-  try { return glance(image); } catch { return undefined; }
+export function sampled(image: Picture, count = 1) {
+  try { return count > 1 ? glanceAmong(image, count) : glance(image); } catch { return undefined; }
 }
 
 export function levels(mask: Picture, frame: Size, settings: { readonly channel: Channel; readonly invert?: boolean }) {

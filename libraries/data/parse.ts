@@ -1,10 +1,10 @@
-import { any, choice, input, node, output, string, typeOf, setting } from "@gemma/core";
+import { all, warn } from "@gemma/core";
+import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
-import { firstRow, formOf, forms, placeOf, read, type Form } from "./formats.ts";
+import { firstRow, formOf, placeOf, read, type Form } from "./formats.ts";
 import { page, width } from "./page.ts";
 import { measure } from "./records.ts";
 
-const titles = ["Auto", "First row", "None"] as const;
 
 const examples = {
   JSON: '{\n  "city": "Oslo",\n  "hours": [9, 12, 15]\n}',
@@ -31,16 +31,47 @@ function inks(line: string, form: Form | undefined, names: { readonly separator?
   return colors;
 }
 
-export default node({
-  name: "Parse",
-  settings: { form: setting(choice("Auto", ...forms), "Auto"), names: setting(choice(...titles), "Auto") },
-  inputs: { text: input(string(), null, "The JSON, CSV or XML text to read.") },
-  outputs: { data: output(any(), "The values found in the text.") },
-  async execute({ text, form, names }) {
-    return text?.trim() ? { data: read(text, form, names) } : null;
-  },
-  display({ text: source, form: chosen, names }, { data, error }) {
-    const preview = !typeOf("text"), text = preview ? examples[chosen === "Auto" ? "JSON" : chosen] : (source ?? "").replace(/^\ufeff/, "");
+type Row = {
+  /** The JSON, CSV or XML text to read. */
+  text: string | null;
+};
+
+type Result = {
+  /** The values found in the text. */
+  data: unknown;
+};
+
+export default class Parse {
+  static meta = {
+    name: "Parse",
+    description: "Read JSON, CSV or XML text into values",
+    tags: ["json", "decode", "csv", "tsv", "xml", "rss", "data", "table", "spreadsheet", "records", "read", "api", "text to number", "import", "weather", "extract", "document"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.4 2.4C4 2.4 5.4 8 2.4 9c3 1 1.6 6.6 4 6.6M11.6 2.4c2.4 0 1 5.6 4 6.6-3 1-1.6 6.6-4 6.6"/><path d="M7.8 9h2.4"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+  form: "Auto" | "JSON" | "CSV" | "XML" = "Auto";
+  names: "Auto" | "First row" | "None" = "Auto";
+
+  async execute(given: readonly Row[]): Promise<Result[]> {
+    const { form, names } = this;
+    return given.map(({ text }, i) => {
+      if (!text?.trim()) return { data: null };
+      try {
+        return { data: read(text, form, names) };
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        warn(given.length > 1 ? `Item ${i + 1}: ${error}` : String(error));
+        return { data: null };
+      }
+    });
+  }
+
+  display({ text: source }: Row) {
+    const view = all<Parse>(), { data } = view.outputs[view.index] ?? {};
+    const { form: chosen, names } = this, error = nodeError();
+    const preview = !plugged("text"), text = preview ? examples[chosen === "Auto" ? "JSON" : chosen] : (source ?? "").replace(/^\ufeff/, "");
     const form = chosen === "Auto" ? formOf(text) : chosen, csv = form === "CSV" && firstRow(text);
     const titled = csv && (names === "Auto" ? csv.names : names === "First row");
     const filled = !!text.trim(), wrong = filled && !!error, place = wrong && placeOf(error);
@@ -58,12 +89,5 @@ export default node({
     });
     return plate(paper.ports({ input: "text", at: 0.39 }).ports({ output: "data", at: 0.90 }), field("form", { label: "" }),
       csv && field("names", { label: "First row", names: ["Auto", "Names", "Values"] }));
-  },
-
-  description: "Read JSON, CSV or XML text into values",
-  tags: ["json", "decode", "csv", "tsv", "xml", "rss", "data", "table", "spreadsheet", "records", "read", "api", "text to number", "import", "weather", "extract", "document"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M6.4 2.4C4 2.4 5.4 8 2.4 9c3 1 1.6 6.6 4 6.6M11.6 2.4c2.4 0 1 5.6 4 6.6-3 1-1.6 6.6-4 6.6"/><path d="M7.8 9h2.4"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+  }
+}

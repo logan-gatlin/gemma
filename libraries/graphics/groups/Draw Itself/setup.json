@@ -28,7 +28,7 @@
         "trim": {
           "kind": "trim-path",
           "at": [560, 0],
-          "settings": {
+          "values": {
             "contours": "Together"
           },
           "inputs": {
@@ -39,7 +39,7 @@
         "paint": {
           "kind": "paint",
           "at": [1120, 0],
-          "settings": {
+          "values": {
             "thickness": 10,
             "stroke": [1, 0.773, 0.18, 1],
             "cap": "Round",

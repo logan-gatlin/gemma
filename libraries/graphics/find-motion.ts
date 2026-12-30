@@ -1,4 +1,4 @@
-import { gp, input, node, output, texture, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
+import { gp, type Picture, type Size, type Table, type Vector2, type Vector4, all } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 import { sampled } from "./monitor.ts";
 import { foresee } from "./foresee.ts";
@@ -190,29 +190,65 @@ function arrows(motion: Picture, seen: NonNullable<ReturnType<typeof sampled>>, 
   return path;
 }
 
-export default node({
-  name: "Find Motion",
-  description: "Find how far every part of a picture moved since the last picture",
-  tags: ["motion", "flow", "velocity", "movement", "motion vectors", "detect motion", "camera", "video", "tracking", "optical flow", "direction"],
-  accent: "#7fd3ff",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
-  </svg>`,
-  inputs: { image: input(texture(), null, "The moving picture to watch.") },
-  outputs: { motionMap: output(texture(), "Offset to the previous picture in pixels, with red pointing right and green down.") },
-  execute({ image }, { image: before, levels, at = 0, moving = false }) {
+interface Frame {
+  image: Picture;
+  levels: readonly Picture[];
+  at: number;
+  moving: boolean;
+  motionMap: Picture;
+}
+
+type Row = {
+  /** The moving picture to watch. */
+  image: Picture | null;
+};
+
+type Result = {
+  /** Offset to the previous picture in pixels, with red pointing right and green down. */
+  motionMap: Picture | null;
+};
+
+export default class FindMotion {
+  static meta = {
+    name: "Find Motion",
+    description: "Find how far every part of a picture moved since the last picture",
+    tags: ["motion", "flow", "velocity", "movement", "motion vectors", "detect motion", "camera", "video", "tracking", "optical flow", "direction"],
+    accent: "#7fd3ff",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
+    </svg>`,
+  };
+  private frames: (Frame | undefined)[] = [];
+
+  execute(given: readonly Row[]): Result[] {
     foreseePass(() => [...tonesOf().map(shrink), ...Object.values(steps), agree]);
     foresee(() => [nothing, spread]);
-    if (!image) return null;
-    if (levels && before === image) return moving && performance.now() / 1000 - at >= patience - near ? { ...motionOf(levels, null, image), moving: false } : undefined;
-    const older = before && levels && alike(before, image) ? levels : null, next = levelsOf(image);
-    return { ...motionOf(next, older, image), levels: next, at: performance.now() / 1000, moving: !!older };
-  },
-  display({ image }, { motionMap, error }) {
+    this.frames.length = given.length;
+    const now = performance.now() / 1000;
+    return given.map(({ image }, i) => {
+      let frame = this.frames[i];
+      if (!image) {
+        this.frames[i] = undefined;
+        return { motionMap: null };
+      }
+      if (image !== frame?.image) {
+        const older = frame && alike(frame.image, image) ? frame.levels : null, levels = levelsOf(image);
+        const { motionMap } = motionOf(levels, older, image);
+        this.frames[i] = frame = { image, levels, at: now, moving: !!older, motionMap };
+      } else if (frame.moving && now - frame.at >= patience - near) {
+        frame.motionMap = motionOf(frame.levels, null, image).motionMap;
+        frame.moving = false;
+      }
+      return { motionMap: frame.motionMap };
+    });
+  }
+
+  display({ image }: Row) {
+    const { outputs, index } = all<FindMotion>(), motionMap = outputs[index]?.motionMap;
     const seen = motionMap && sampled(motionMap);
     return plate(canvas(266, 154, p => {
       p.rect(0, 0, 266, 154, "glass");
-      const frame = p.show(error ? null : motionMap && seen === undefined ? motionMap : image, 5, 5, 256, 144);
+      const frame = p.show(!motionMap ? null : seen === undefined ? motionMap : image, 5, 5, 256, 144);
       if (!seen || !motionMap) return;
       const path = arrows(motionMap, seen, frame.box);
       if (path) {
@@ -220,5 +256,5 @@ export default node({
         p.path(path, { stroke: "hand", width: 1.5 });
       }
     }).ports({ input: "image", output: "motionMap" }));
-  },
-});
+  }
+}

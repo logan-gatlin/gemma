@@ -20,7 +20,8 @@ pub struct Scene {
     pub file: PathBuf,
     pub workspace: String,
     pub subject: String,
-    pub config: Values,
+    pub args: Values,
+    pub values: Values,
     pub lit: bool,
     pub busy: bool,
     pub at: f64,
@@ -105,7 +106,7 @@ impl fmt::Display for Showcase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for entry in self.own() {
             let states: Vec<_> = entry.states.all.keys().map(String::as_str).collect();
-            let title = entry.title.as_deref().unwrap_or("?");
+            let title = entry.title.as_deref().unwrap_or(&entry.label);
             writeln!(f, "{} ({title}): {}", entry.label, states.join(", "))?;
         }
         Ok(())
@@ -153,7 +154,7 @@ fn shipped(name: &str, film: &Film) -> Result<Entry, String> {
                 .graph
                 .nodes
                 .iter_mut()
-                .flat_map(|node| node.config.values_mut())
+                .flat_map(|node| node.args.values_mut().chain(node.config.values_mut()))
             {
                 if let Value::String(name) = value
                     && name.starts_with("files/")
@@ -212,8 +213,7 @@ fn read_states(path: &Path) -> Result<IndexMap<String, States>, String> {
 
 fn title(path: &Path) -> Option<String> {
     let source = fs::read_to_string(path).ok()?;
-    let pattern = regex::Regex::new(r#"\bname:\s*"([^"]+)""#).unwrap();
-    Some(pattern.captures(&source)?[1].to_owned())
+    crate::editor::declared_name(&source)
 }
 
 impl Showcase {
@@ -334,7 +334,7 @@ impl Showcase {
         }
         let lower = name.to_lowercase();
         let titled = |entry: &&Entry| {
-            let title = entry.title.as_deref().unwrap_or_default();
+            let title = entry.title.as_deref().unwrap_or(&entry.label);
             title.to_lowercase() == lower
         };
         let found: Vec<_> = self.entries.iter().filter(titled).collect();
@@ -419,7 +419,8 @@ impl Showcase {
                     file: file(out, &name),
                     subject,
                     workspace,
-                    config: state.settings.as_deref().cloned().unwrap_or_default(),
+                    args: state.args.as_deref().cloned().unwrap_or_default(),
+                    values: state.values.as_deref().cloned().unwrap_or_default(),
                     lit: staged.lit,
                     busy: staged.busy,
                     at: after,
@@ -435,7 +436,7 @@ impl Showcase {
             };
             if let Some(custom) = &options.custom {
                 if entry.staged.values().any(|staged| staged.card.is_some()) {
-                    return Err("--set and --input need a node of a library".into());
+                    return Err("--arg, --set and --input need a node of a library".into());
                 }
                 add("custom", custom)?;
                 continue;
@@ -496,60 +497,34 @@ fn seat(sheet: &mut Sheet, id: &str) {
 }
 
 pub fn given(state: &mut Item, port: String, value: Value) -> Result<(), String> {
-    let (kind, output, settings) = match &value {
-        Value::Bool(_) => ("@gemma/basics#toggle", "on", None),
-        Value::Number(_) => ("@gemma/basics#number", "value", None),
-        Value::String(_) => ("@gemma/basics#text", "text", None),
-        _ => {
-            let color = serde_json::from_value::<[f64; 4]>(value.clone())
-                .or_else(|_| {
-                    serde_json::from_value::<[f64; 3]>(value.clone()).map(|[r, g, b]| [r, g, b, 1.])
-                })
-                .map_err(|_| "--input takes true, a number, a text, [r,g,b] or [r,g,b,a]")?;
-            let color = paint(color);
-            ("@gemma/graphics#color", "color", Some(color))
-        }
+    let (kind, output) = match value {
+        Value::Bool(_) => ("@gemma/basics#toggle", "on"),
+        Value::Number(_) => ("@gemma/basics#number", "value"),
+        Value::String(_) => ("@gemma/basics#text", "text"),
+        _ => ("@gemma/graphics#color", "color"),
     };
-    let settings = settings.unwrap_or_else(|| [(output.to_owned(), value)].into());
+    let values = if output == "color" {
+        gemma::swatch(&value).ok_or("--input takes true, a number, a text, [r,g,b] or [r,g,b,a]")?
+    } else {
+        Values::from([(output.into(), value)])
+    };
     let nodes = &mut state.nodes.get_or_insert_default().0;
     let id = format!("source{}", nodes.len() + 1);
     state.inputs.insert(port, Some(format!("{id}.{output}")));
     let source = Item {
         kind: Some(kind.to_owned()),
-        settings: Some(settings.into()),
+        values: Some(values.into()),
         ..Item::default()
     };
     nodes.insert(id, source);
     Ok(())
 }
 
-fn paint([r, g, b, a]: [f64; 4]) -> Values {
-    let value = r.max(g).max(b);
-    let range = value - r.min(g).min(b);
-    let sector = match value {
-        _ if range == 0. => 0.,
-        _ if value == r => (g - b) / range,
-        _ if value == g => 2. + (b - r) / range,
-        _ => 4. + (r - g) / range,
-    };
-    let saturation = if range == 0. { 0. } else { range / value };
-    [
-        ("hue", 60. * sector),
-        ("saturation", saturation),
-        ("brightness", value),
-        ("opacity", a),
-    ]
-    .map(|(key, n)| (key.into(), json!(n)))
-    .into_iter()
-    .chain([("alpha".into(), json!(a < 1.))])
-    .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shot::demos;
-    use gemma::Graph;
+    use gemma::{Graph, NodeGroup};
 
     fn showcase() -> Showcase {
         Showcase::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -566,11 +541,16 @@ mod tests {
         for (name, graph) in saved {
             let interfaces = engine.check(graph);
             let interfaces = interfaces.unwrap_or_else(|e| panic!("{name}: {e}"));
-            for node in &graph.nodes {
+            let inlets: Vec<_> = graph.groups.iter().map(NodeGroup::inlet).collect();
+            let fed = |id: &str| {
+                let mut cables = graph.connections.iter();
+                cables.any(|cable| cable.to.node == id && inlets.contains(&cable.from.node))
+            };
+            for node in graph.nodes.iter().filter(|node| !fed(&node.id)) {
                 let Some(interface) = interfaces.get(&node.id) else {
                     continue;
                 };
-                for key in node.config.keys() {
+                for key in node.args.keys().chain(node.config.keys()) {
                     assert!(interface.config.contains_key(key), "{name}: {key}");
                 }
             }

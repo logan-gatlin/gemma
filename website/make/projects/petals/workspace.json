@@ -5,7 +5,7 @@
       "kind": "@gemma/graphics#cel",
       "at": [798, 258],
       "inputs": { "drawing0": "instance-2.copies" },
-      "settings": { "size": [1000, 760] }
+      "values": { "size": [1000, 760] }
     },
     "instance-2": {
       "kind": "@gemma/scene#instance",
@@ -16,7 +16,7 @@
       "kind": "@gemma/graphics#paint",
       "at": [-42, 318],
       "inputs": { "path": "shape-4.path" },
-      "settings": {
+      "values": {
         "fill0": [1.0, 0.7725, 0.1804, 1],
         "stroke": [0.0784, 0.0863, 0.1059, 1],
         "thickness": 10
@@ -25,19 +25,19 @@
     "shape-4": {
       "kind": "@gemma/graphics#shape",
       "at": [-462, 220],
-      "settings": { "shape": "Ellipse", "width": 150, "height": 310 }
+      "values": { "shape": "Ellipse", "width": 150, "height": 310 }
     },
     "distribute-5": {
       "kind": "@gemma/scene#distribute",
       "at": [-42, -242],
       "inputs": { "count": "number-6.value", "rotation": "accumulate-7.total" },
-      "settings": { "layout": "Ring", "plane": "Wall", "radius": 205 }
+      "values": { "layout": "Ring", "plane": "Wall", "radius": 205 }
     },
     "accumulate-7": {
       "kind": "@gemma/motion#accumulate",
       "at": [-462, -72],
-      "settings": { "rate": 6 }
+      "values": { "rate": 6 }
     },
-    "number-6": { "kind": "@gemma/basics#number", "at": [-462, -242], "settings": { "value": 8 } }
+    "number-6": { "kind": "@gemma/basics#number", "at": [-462, -242], "values": { "value": 8 } }
   }
 }

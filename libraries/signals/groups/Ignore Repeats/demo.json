@@ -4,10 +4,9 @@
   "nodes": {
     "view": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Ignore Repeats;\ninput before: array<f32>;\ninput after: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  for (var row = 0; row < 2; row++) {\n    let y = 200 + 280 * f32(row);\n    let ink = select(cream, yellow, row == 1);\n    c = over(c, blue, pill(p, vec2f(94, y), vec2f(926, y), 5));\n    for (var i = 1; i < beforeCount; i++) {\n      let val = select(before[i], after[i], row == 1);\n      let prev = select(before[i - 1], after[i - 1], row == 1);\n      if (val > 0.5 && prev < 0.5) {\n        let x = 94 + 832 * f32(i) / f32(beforeCount - 1);\n        c = over(c, ink, pill(p, vec2f(x, y - 60), vec2f(x, y + 60), 21));\n      }\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       },
       "inputs": { "before": "before.history", "after": "after.history" }
     },
@@ -16,22 +15,22 @@
       "inputs": { "Trigger": "taps.on", "Wait": "wait.value" },
       "outputs": { "Pulse": "ignore-pass.result" },
       "nodes": {
-        "ignore-edge": { "kind": "@gemma/signals#rising-edge", "settings": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
+        "ignore-edge": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
         "ignore-clock": { "kind": "@gemma/motion#clock" },
-        "ignore-since": { "kind": "@gemma/math#math", "settings": {"op": "Subtract"}, "inputs": {"a": "ignore-clock.elapsed", "b": "~ignore-remember.stored"} },
-        "ignore-rounded": { "kind": "@gemma/math#math", "settings": {"op": "Add", "b": 1e-09}, "inputs": {"a": "ignore-since.result"} },
-        "ignore-ready": { "kind": "@gemma/math#compare", "settings": {"op": "≥", "b": 0.5}, "inputs": {"a": "ignore-rounded.result", "b": "in.Wait"} },
-        "ignore-first": { "kind": "@gemma/signals#switch", "settings": {"case1": true}, "inputs": {"case0": "ignore-ready.result"} },
-        "ignore-pass": { "kind": "@gemma/math#logic", "settings": {"op": "AND"}, "inputs": {"a": "ignore-edge.pulse", "b": "ignore-first.selected"} },
+        "ignore-since": { "kind": "@gemma/math#math", "values": { "op": "Subtract" }, "inputs": {"a": "ignore-clock.elapsed", "b": "~ignore-remember.stored"} },
+        "ignore-rounded": { "kind": "@gemma/math#math", "values": { "op": "Add", "b": 1e-09 }, "inputs": {"a": "ignore-since.result"} },
+        "ignore-ready": { "kind": "@gemma/math#compare", "values": {"op": "≥", "b": 0.5}, "inputs": {"a": "ignore-rounded.result", "b": "in.Wait"} },
+        "ignore-first": { "kind": "@gemma/signals#switch", "values": {"case1": true}, "inputs": {"case0": "ignore-ready.result"} },
+        "ignore-pass": { "kind": "@gemma/math#logic", "values": { "op": "AND" }, "inputs": {"a": "ignore-edge.pulse", "b": "ignore-first.selected"} },
         "ignore-remember": { "kind": "@gemma/signals#sample", "inputs": {"value": "ignore-clock.elapsed", "trigger": "ignore-pass.result"} }
       }
     },
-    "taps": { "kind": "@gemma/motion#steps", "settings": {"pads": [false, true, false, true, false, true, false, false, false, true, false, true, false, true, false, false]} },
-    "wait": { "kind": "@gemma/basics#number", "settings": {"value": 0.75} },
-    "stretch": { "kind": "@gemma/signals#rising-edge", "settings": {"hold": 0.065}, "inputs": {"trigger": "ignore.Pulse"} },
-    "pulse": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0, "fall": 0}, "inputs": {"value": "stretch.pulse"} },
-    "press": { "kind": "@gemma/motion#smooth", "settings": {"rise": 0, "fall": 0}, "inputs": {"value": "taps.on"} },
-    "before": { "kind": "@gemma/motion#history", "settings": {"back": 1.6, "count": 97}, "inputs": {"value": "press.result"} },
-    "after": { "kind": "@gemma/motion#history", "settings": {"back": 1.6, "count": 97}, "inputs": {"value": "pulse.result"} }
+    "taps": { "kind": "@gemma/motion#steps", "values": {"pads": [false, true, false, true, false, true, false, false, false, true, false, true, false, true, false, false]} },
+    "wait": { "kind": "@gemma/basics#number", "values": {"value": 0.75} },
+    "stretch": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0.065}, "inputs": {"trigger": "ignore.Pulse"} },
+    "pulse": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "stretch.pulse"} },
+    "press": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "taps.on"} },
+    "before": { "kind": "@gemma/motion#history", "values": {"back": 1.6, "count": 97}, "inputs": {"value": "press.result"} },
+    "after": { "kind": "@gemma/motion#history", "values": {"back": 1.6, "count": 97}, "inputs": {"value": "pulse.result"} }
   }
 }

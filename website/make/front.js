@@ -4,13 +4,17 @@ import { bud } from "../site/flower.js";
 import { face } from "./faces.js";
 import { canvas, opened } from "./graph.js";
 import { at, families, homes, logo, text } from "./kinds.js";
+import { verified } from "./verify.js";
 import { plugs } from "./plugs.js";
 
 const project = name => opened(at("website/make/projects", name), name, "project");
 const named = body => body.replaceAll(/(["(])prints\//g, "$1docs/prints/").replace(/<g class="cable"[^]*?<\/g>/g, all => all.replace(/ d="[^"]*"/g, path => path.replace(/\d+\.\d+/g, n => Math.round(n * 10) / 10)));
 
 async function drawn(name, files, wrong) {
-  const { example, positions } = project(name), { shelf, files: own, nodes, groups, cables, time } = example, made = await face({ source: shelf["workspace.json"], nodes, groups, cables, files: own, time, positions });
+  const { example, positions } = project(name), checked = await verified(example.files);
+  if (checked) Object.assign(example, checked, { files: { ...example.files, ...checked.files } });
+  const { shelf, files: own, signatures, nodes, groups, cables, time } = example;
+  const made = await face({ source: shelf["workspace.json"], nodes, groups, cables, files: own, signatures, time, positions });
   const errors = [...Object.values(made.cards ?? {}).map(card => card.error), ...Object.values(made.wrong ?? {}).flatMap(ports => Object.values(ports))].filter(Boolean);
   if (made.problem || made.faults || errors.length) {
     wrong.push(...[made.problem, ...Object.values(made.faults ?? {}), ...errors].filter(Boolean).map(said => `The project "${name}" has no picture: ${said.message ?? said}`));

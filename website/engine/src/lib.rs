@@ -22,6 +22,8 @@ mod scripts;
 #[path = "../../../src/shapes.rs"]
 mod shapes;
 mod sheet;
+#[path = "../../../src/signatures.rs"]
+pub mod signatures;
 mod stage;
 #[path = "../../../src/words.rs"]
 mod words;

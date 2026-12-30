@@ -5,7 +5,7 @@
     "over": {
       "kind": "shader",
       "inputs": { "image": "cel.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,17 +14,16 @@
     "plain": {
       "kind": "shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "tint": { "kind": "color", "settings": { "hue": 9, "saturation": 0.78, "brightness": 1 } },
+    "tint": { "kind": "color", "values": { "hue": 9, "saturation": 0.78, "brightness": 1 } },
     "cel": {
       "kind": "cel",
       "inputs": { "drawing0": "tinted.drawing" },
-      "settings": { "size": [1020, 680] }
+      "values": { "size": [1020, 680] }
     },
     "letters-fly-to-a-ring": {
       "name": "Letters Fly to a Ring",
@@ -34,34 +33,32 @@
         "letters": {
           "kind": "text-layout",
           "inputs": { "text": "in.Text", "size": "in.Size" },
-          "settings": { "text": "MERRY-GO-ROUND", "size": 100, "weight": "Bold" }
+          "values": { "text": "MERRY-GO-ROUND", "size": 100, "weight": "Bold" }
         },
         "order": {
           "kind": "@gemma/data#pick",
           "inputs": { "data": "letters.textPieces" },
-          "settings": {
-            "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }]
-          }
+          "values": { "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }] }
         },
         "clockwise": {
           "kind": "@gemma/basics#sort",
-          "inputs": { "list": "letters.textPieces", "by": "order.order" },
-          "settings": { "way": "Falling" }
+          "inputs": { "list": "letters.textPieces", "by": "order.value0" },
+          "values": { "way": "Falling" }
         },
         "ring": {
           "kind": "@gemma/scene#distribute",
           "inputs": { "items": "letters.textPieces", "radius": "in.Radius" },
-          "settings": { "layout": "Ring", "radius": 240, "rotation": -90 }
+          "values": { "layout": "Ring", "radius": 240, "rotation": -90 }
         },
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "list": "clockwise.sorted", "time": "in.Time" },
-          "settings": { "delay": 0.05, "each": 3.4 }
+          "values": { "delay": 0.05, "each": 3.4 }
         },
         "trip": {
           "kind": "@gemma/motion#curve",
           "inputs": { "progress": "stagger.progress" },
-          "settings": {
+          "values": {
             "keys": [
               { "at": 0, "value": 0, "shape": "Bezier" },
               { "at": 0.35, "value": 1, "shape": "Bezier" },
@@ -81,14 +78,14 @@
       },
       "at": [0, 0]
     },
-    "text": { "kind": "@gemma/basics#text", "settings": { "text": "MERRY-GO-ROUND" } },
-    "size": { "kind": "@gemma/basics#number", "settings": { "value": 88 } },
-    "radius": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
+    "text": { "kind": "@gemma/basics#text", "values": { "text": "MERRY-GO-ROUND" } },
+    "size": { "kind": "@gemma/basics#number", "values": { "value": 88 } },
+    "radius": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
     "clock": { "kind": "@gemma/motion#clock" },
     "tinted": {
       "kind": "@gemma/scene#pose",
       "inputs": { "items": "letters-fly-to-a-ring.Drawing" },
-      "settings": { "color": [0.976, 0.925, 0.851, 1] }
+      "values": { "color": [0.976, 0.925, 0.851, 1] }
     }
   }
 }

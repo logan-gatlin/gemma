@@ -678,11 +678,11 @@ mod tests {
         fs::write(
             root.join("nodes/gauge.js"),
             format!(
-                r#"export default {{
-                    name: {name:?},
-                    inputs: {{ value: input(number(), 0) }},
-                    outputs: {{ value: number() }},
-                    execute: ({{ value }}) => ({{ value: value }}),
+                r#"export default class {{
+                    static meta = {{ name: {name:?} }};
+                    value = 0;
+                    static test = 'fields value:number; in value; out value:number';
+                    execute(given) {{ return given.map(({{ value }}) => ({{ value }})); }}
                 }}"#
             ),
         )
@@ -698,11 +698,11 @@ mod tests {
         fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
             root.join("nodes/dial.js"),
-            r#"export default {
-                settings: { at: setting(number(), 0) },
-                outputs: { at: number() },
-                execute: ({ at }) => ({ at: at }),
-                display: ({at}) => gp.text("at " + at).edit("at"),
+            r#"export default class {
+                at = 0;
+                static test = 'fields at:number; in at; out at:number';
+                execute(given) { return given.map(({ at }) => ({ at })); }
+                display({ at }) { return gp.text("at " + at).edit("at"); }
             }"#,
         )
         .unwrap();
@@ -711,7 +711,7 @@ mod tests {
     }
 
     fn at(path: &Path) -> f64 {
-        let settings = &json(path)["nodes"]["d"]["settings"];
+        let settings = &json(path)["nodes"]["d"]["values"];
         settings["at"].as_f64().unwrap_or(0.)
     }
 
@@ -751,7 +751,7 @@ mod tests {
     }
 
     fn text(value: i64) -> String {
-        json!({"nodes":{"g":{"kind":"gauge","settings":{"value":value}}}}).to_string()
+        json!({"nodes":{"g":{"kind":"gauge","values":{"value":value}}}}).to_string()
     }
 
     fn unreadable(value: i64) -> String {
@@ -1289,13 +1289,15 @@ mod tests {
         let code = |name: &str| {
             format!(
                 r#"import {{ appendFileSync }} from "node:fs";
-                export default {{
-                    name: {name:?},
-                    inputs: {{ value: input(number(), 0) }},
-                    execute(_, last) {{
-                        if (!last.state) appendFileSync({log:?}, "on ");
-                        return {{ state: true }};
-                    }},
+                export default class {{
+                    static meta = {{ name: {name:?} }};
+                    value = 0;
+                    static test = 'fields value:number; in value';
+                    execute() {{
+                        if (!this.started) appendFileSync({log:?}, "on ");
+                        this.started = true;
+                        return [];
+                    }}
                 }}"#
             )
         };
@@ -1370,14 +1372,15 @@ mod tests {
             format!(
                 r#"import {{ appendFileSync, readFileSync }} from "node:fs";
                 import {{ version }} from "../modules/more.js";
-                export default {{
-                    name: {name:?},
-                    inputs: {{ value: input(number(), 0) }},
-                    outputs: {{ note: string() }},
-                    execute(_, last) {{
-                        if (!last.note) appendFileSync("nodes/log.txt", `${{version}}\n`);
-                        return {{ note: readFileSync("nodes/note.txt", "utf8") }};
-                    }},
+                export default class {{
+                    static meta = {{ name: {name:?} }};
+                    value = 0;
+                    static test = 'fields value:number; in value; out note:string';
+                    execute() {{
+                        if (!this.note) appendFileSync("nodes/log.txt", `${{version}}\n`);
+                        this.note = readFileSync("nodes/note.txt", "utf8");
+                        return [{{ note: this.note }}];
+                    }}
                 }}"#
             )
         };
@@ -1437,12 +1440,12 @@ mod tests {
             (away, away),
         ];
         let node = |(place, (path, _)): (usize, &(&str, &str))| {
-            let node = json!({"kind": "@gemma/graphics#image", "settings": {"file": path}});
+            let node = json!({"kind": "@gemma/graphics#image", "values": {"file": path}});
             (format!("image-{place}"), node)
         };
         let mut nodes: Value = paths.iter().enumerate().map(node).collect();
         let text = json!({"text": ".private/a.png"});
-        nodes["text"] = json!({"kind": "@gemma/basics#text", "settings": text});
+        nodes["text"] = json!({"kind": "@gemma/basics#text", "values": text});
         let graph = json!({"nodes": nodes});
         fs::write(root.join("workspace.json"), graph.to_string()).unwrap();
         let mut desk = Desk::start(&root).await;
@@ -1459,9 +1462,9 @@ mod tests {
         let saved = json(&own.join("workspace.json"));
         let nodes = &saved["nodes"];
         for (place, (_, path)) in paths.iter().enumerate() {
-            assert_eq!(&nodes[format!("image-{place}")]["settings"]["file"], path);
+            assert_eq!(&nodes[format!("image-{place}")]["values"]["file"], path);
         }
-        assert_eq!(nodes["text"]["settings"], text);
+        assert_eq!(nodes["text"]["values"], text);
     }
 
     #[tokio::test]
@@ -2091,7 +2094,7 @@ mod tests {
             };
             desk.until(told).await;
             desk.worker.queue(Edit::Add("gauge".into(), Pos::default()));
-            fs::write(two.join("nodes/extra.js"), "export default {}").unwrap();
+            fs::write(two.join("nodes/extra.js"), "export default class {}").unwrap();
             desk.until(|desk| {
                 desk.worker
                     .library

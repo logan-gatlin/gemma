@@ -358,7 +358,7 @@ mod tests {
         let list = nodes.iter().map(|(id, file, _)| {
             (
                 id.to_string(),
-                json!({"kind": id, "settings": {"file": file}}),
+                json!({"kind": id, "values": {"file": file}}),
             )
         });
         let graph = json!({"nodes": list.collect::<serde_json::Map<_, _>>()});

@@ -17,6 +17,10 @@ pub fn enabled() -> bool {
     !REDUCED.load(Ordering::Relaxed)
 }
 
+pub fn reduce() {
+    REDUCED.store(true, Ordering::Relaxed);
+}
+
 pub fn span(milliseconds: u64) -> Duration {
     if !enabled() {
         Duration::ZERO
@@ -34,7 +38,7 @@ pub fn ask(cx: &gpui::App) {
     cx.background_executor()
         .spawn(async {
             if still_desktop().await.unwrap_or(false) {
-                REDUCED.store(true, Ordering::Relaxed);
+                reduce();
             }
         })
         .detach();

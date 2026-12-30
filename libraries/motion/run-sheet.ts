@@ -1,4 +1,5 @@
-import { gp, typeOf } from "@gemma/core";
+import { plugged } from "@gemma/core/internal.ts";
+import { gp } from "@gemma/core";
 import { canvas, moved, row, steady, travel } from "@gemma/ui";
 
 const width = 252, height = 192;
@@ -24,7 +25,7 @@ const none = { delays: [], factors: [], length: 0, total: null };
 
 export function runSheet({ plan, delay, elapsed, progress, preview, picked }: Sheet) {
   const { delays, factors, length, total } = plan ?? none;
-  const each = !typeOf("each"), shift = !typeOf("delay");
+  const each = !plugged("each"), shift = !plugged("delay");
   const count = delays.length, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
@@ -58,9 +59,9 @@ export function runSheet({ plan, delay, elapsed, progress, preview, picked }: Sh
       }
       const cut = Math.max(start + 2, end - 10);
       if (factor && delay !== null) p.rect(start - 7, y - pitch / 2, cut - start + 7, pitch, {
-        cursor: "grab", onDrag: { delay: ({ dx }) => moved(delay, dx, unit / factor) },
+        cursor: "grab", onDrag: ({ dx }) => ({ delay: moved(delay, dx, unit / factor) }),
       });
-      p.rect(cut, y - pitch / 2, end - cut + 8, pitch, { cursor: "ew-resize", onDrag: { each: ({ dx }) => moved(length, dx, unit, { min: 0 }) } });
+      p.rect(cut, y - pitch / 2, end - cut + 8, pitch, { cursor: "ew-resize", onDrag: ({ dx }) => ({ each: moved(length, dx, unit, { min: 0 }) }) });
     }
     if (preview && count) p.rect(2, top, width - 4, bottom - top, { fill: "#fffbed", opacity: 0.38 });
     if (picked !== null) for (const { index, y } of bars) {

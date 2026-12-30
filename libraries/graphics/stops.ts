@@ -1,5 +1,5 @@
-import { any, array, color, input, number, rgba, optional, setting, type Color, type Kind, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
-import { clamp, mustMatch } from "@gemma/core/internal.ts";
+import { rgba, type Color, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp, color, mustMatch } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 
 export type Stop = readonly [at: number, r: number, g: number, b: number, a: number];
@@ -20,9 +20,6 @@ export function places(stops: Held, names: readonly string[], { ends = false }: 
   let reached = 0;
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
-
-export const handlesSetting = setting(any() as Kind<Held>, {});
-export const stopsPort = input(optional(array(number())), null, "Where each color lies from 0 to 1, instead of the handles.");
 
 export type Listed = readonly (number | null)[] | null | undefined;
 export function ramp(values: Colors, names: readonly string[], handles: Held, listed: Listed, { ends, title }: { readonly ends?: boolean; readonly title?: string } = {}) {

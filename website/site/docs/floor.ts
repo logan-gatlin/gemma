@@ -1,4 +1,4 @@
-import type { Angles, End, Group, Layout, Lead, Places, Route, Terminals, Wire } from "./engine/view.js";
+import type { Angles, Canvas, End, Group, Layout, Lead, Places, Route, Terminals, Wire } from "./engine/view.js";
 
 interface Options { across?: number; down?: number; most?: number; inside?: boolean }
 export interface Arrangement {
@@ -126,12 +126,12 @@ export function nested(lay: Arrange, ids: string[], cables: Wire[], sizes: Place
   return { ...top, places, layouts };
 }
 
-const paint = painter({});
-export function frame({ id }: Group, layouts: Layouts, wires: Wires) {
-  const layout = layouts[id];
+export function frame(group: Group, layouts: Layouts, wires: Wires, cap?: Canvas) {
+  const paint = painter({ cap });
+  const { id } = group, layout = layouts[id];
   if (!("rails" in layout)) throw new Error("Missing frame for " + id);
   const inside = [["/in", "<", ">"], ["/out", ">", "<"]].flatMap(([end, own, other]) => Object.entries(wires[id + end] ?? {}).filter(([port]) => port[0] === own).map(([port, joints]) => [other + port.slice(1), joints]));
-  return paint({ layout, facts: layout.facts, wires: wires[id], inside: Object.fromEntries(inside) });
+  return paint({ layout, plugs: group, facts: layout.facts, wires: wires[id], inside: Object.fromEntries(inside) });
 }
 
 export function cabled(lead: (given: Lead) => Route, cables: Wire[], places: Places, layouts: Layouts) {

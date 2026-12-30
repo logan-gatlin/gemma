@@ -1,4 +1,5 @@
-import { number, points, vector, type Bounds, type Door, type Points, type Vector3 } from "@gemma/core";
+import type { Bounds, Door, Points, Vector3 } from "@gemma/core";
+import { number, points, vector } from "@gemma/core/internal.ts";
 import { fromRecord, isColumn } from "@gemma/graphics/pass.ts";
 import type { Fall } from "./bodies-run.ts";
 import { bodiesOf, driven, match, reformed, wide, type Form, type Gathered, type Rows } from "./bodies.ts";

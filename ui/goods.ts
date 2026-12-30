@@ -76,7 +76,7 @@ function goods() {
     const { draw } = p;
     const picture: Tools["picture"] = (image, x, y, width, height, { align = "middle", opacity = 1, backed } = {}) => {
       const [, top, w, h] = gp.fit(image, { x, y, width, height }).box, left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align];
-      if (backed && media().view(image)?.format.endsWith("a8")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
+      if (backed && media().about(media().forDisplay(image)).texture.format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
       draw.image(image, left, top, w, h, { opacity });
     };
 

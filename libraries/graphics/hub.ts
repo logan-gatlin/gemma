@@ -1,4 +1,3 @@
-import { array, number, string, struct, type ValueOf } from "@gemma/core";
 import { file as depth } from "./depth-model.ts";
 import { folder, type Source } from "./onnx-files.ts";
 
@@ -13,11 +12,10 @@ export const tasks = {
   "zero-shot-image-classification": "Match a picture to your words",
 };
 export type Task = keyof typeof tasks;
-export const revision = struct({
-  name: string(), commit: string(), task: string(), license: string(),
-  files: array(struct({ name: string(), size: number(), hash: string() })),
-});
-export type Revision = ValueOf<typeof revision>;
+export interface Revision {
+  readonly name: string; readonly commit: string; readonly task: string; readonly license: string;
+  readonly files: readonly { readonly name: string; readonly size: number; readonly hash: string }[];
+}
 export interface Offer { readonly pin?: Revision; readonly issue?: string; readonly alternative?: string; readonly retry?: boolean }
 
 interface Remote { readonly rfilename: string; readonly size: number; readonly blobId: string; readonly lfs?: { readonly sha256: string } }

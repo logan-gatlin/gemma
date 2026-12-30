@@ -10,7 +10,7 @@
   "nodes": {
     "model": {
       "kind": "hugging-face",
-      "settings": {
+      "values": {
         "model": "Xenova/whisper-tiny",
         "revision": {
           "name": "Xenova/whisper-tiny",

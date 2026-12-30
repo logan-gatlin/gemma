@@ -1,4 +1,4 @@
-import { gp, setting, transforms, vector, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, transforms, type Mesh, type Numbers, type Handler, type Pull, type Vector2, type Vector3 } from "@gemma/core";
 import { plural, vectors } from "@gemma/core/internal.ts";
 import { moved, roundUp, type Pen } from "@gemma/ui";
 import { about } from "@gemma/graphics/pass.ts";
@@ -6,8 +6,8 @@ import { about } from "@gemma/graphics/pass.ts";
 export type Eye = ReturnType<typeof orbit>;
 const { abs, hypot, max, round } = Math, { dot } = vectors;
 
-export const home: Vector2 = [32, 24];
-export const viewSetting = setting(vector(2), home);
+export const home: Vector2 = Object.freeze([32, 24]);
+export interface Orbit { view: Vector2 }
 
 export function orbit([around, above]: Vector2) {
   const { x: right, y: up, z: toward } = transforms.from({ rotation: [-above, around, 0] });
@@ -24,14 +24,19 @@ export function shade(way: Numbers) {
   return gp.blend("#1a4742", "#5fb9a2", max(0, round(20 * (0.35 + 0.65 * lit)) / 20));
 }
 
-export function spin(view: Vector2): Sets {
+export function spin(node: Orbit): Handler {
+  const turn = spun(node.view);
+  return pull => { node.view = turn(pull); };
+}
+
+export function spun(view: Vector2) {
   const [around, above] = view;
-  return { view: ({ dx, dy, shift }) => {
+  return ({ dx, dy, shift }: Pull): Vector2 => {
     if (!dx && !dy) return view;
     const pace = 0.6, turn = around - dx * pace;
-    const next = [moved(around - 360 * round(turn / 360), -dx, pace), moved(above, dy, pace, { min: -90, max: 90 })];
+    const next: Vector2 = [moved(around - 360 * round(turn / 360), -dx, pace), moved(above, dy, pace, { min: -90, max: 90 })];
     return !shift && next.every((n, i) => abs(n - home[i]) < 4) ? home : next;
-  } };
+  };
 }
 
 export function measures(p: Pen, width: number, height: number, scale?: number, mesh?: Mesh | null, color = "#b1c4c4") {

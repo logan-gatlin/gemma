@@ -774,6 +774,7 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
 
     #[test]
     fn a_draft_takes_over_a_changed_file_until_someone_types() {
@@ -805,17 +806,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_bun_module_error_points_at_the_bad_token_after_a_surrogate_pair() {
-        let source = "export default {\n  name: '🪟', value: = 12,\n};";
+        let source = "export default class {\n  static test = ''; title = '🪟'; value = = 12;\n}";
         let mut engine = gemma::Engine::new().unwrap();
-        let message = engine
-            .register("node-27", source)
-            .await
-            .unwrap_err()
-            .to_string();
+        let message = engine.fixture("node-27", source).unwrap_err().to_string();
         let b = Buffer::new(source, Language::JavaScript);
         let own = Path::new("/node-1.ts");
         let error = Diagnostic::new(message.clone(), Some(own), &b);
-        assert_eq!(error.offset, source.find('='), "{message}");
+        assert_eq!(error.offset, source.rfind('='), "{message}");
         assert_eq!(error.summary, trace::message(&message));
         let elsewhere = Diagnostic::new(message.clone(), Some(Path::new("/x/b.js")), &b);
         assert_eq!(elsewhere.offset, None);

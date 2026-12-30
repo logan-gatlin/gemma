@@ -3,17 +3,17 @@
   "description": "Fly a camera along a path through a scanned place. Choose your own scan in Point Cloud and draw the way on Path",
   "tags": ["point cloud", "scan", "lidar", "drone", "fly through", "camera path"],
   "nodes": {
-    "toggle": { "kind": "@gemma/basics#toggle", "at": [-2640, 560], "settings": { "on": true } },
+    "toggle": { "kind": "@gemma/basics#toggle", "at": [-2640, 560], "values": { "on": true } },
     "progress": {
       "kind": "@gemma/motion#progress",
       "at": [-2200, 560],
       "inputs": { "start": "toggle.on" },
-      "settings": { "duration": 24 }
+      "values": { "duration": 24 }
     },
     "path": {
       "kind": "@gemma/graphics#path",
       "at": [-2300, 0],
-      "settings": {
+      "values": {
         "points": [[0, -640], [270, -330], [480, 60], [200, 440], [-260, 430], [-500, 0], [-330, -430]],
         "ends": "Closed"
       }
@@ -26,7 +26,7 @@
     "height": {
       "kind": "transform-3d",
       "at": [-1760, 900],
-      "settings": { "position": [0, 70, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 70, 0], "rotation": [-90, 0, 0] }
     },
     "fly": {
       "kind": "apply-transform",
@@ -37,12 +37,12 @@
       "kind": "camera",
       "at": [-760, 0],
       "inputs": { "position": "fly.result" },
-      "settings": { "target": [0, -50, -40] }
+      "values": { "target": [0, -50, -40] }
     },
     "cloud": {
       "kind": "point-cloud",
       "at": [-760, 900],
-      "settings": { "file": "files/garden.ply" }
+      "values": { "file": "files/garden.ply" }
     },
     "render": {
       "kind": "render",

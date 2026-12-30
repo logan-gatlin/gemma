@@ -1,10 +1,25 @@
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 const [, , base, out] = process.argv;
-const fresh = `${out}.new`, modules = `${fresh}/node_modules`, scope = `${fresh}/@gemma`;
+const fresh = `${out}.${process.pid}`, modules = `${fresh}/node_modules`, scope = `${fresh}/@gemma`;
 const read = path => JSON.parse(readFileSync(path, "utf8")), write = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const manifestOf = (name, from) => realpathSync(Bun.resolveSync(`${name}/package.json`, from));
+
+const development = resolve(base) === resolve(import.meta.dir, "..");
+function digest() {
+  const hash = new Bun.CryptoHasher("sha256");
+  const sources = new Bun.Glob("libraries/**/*.{ts,tsx,mts,cts,js,json}");
+  const files = [...sources.scanSync({ cwd: base })].filter(path => !path.split(/[\\/]/).includes("node_modules")).sort();
+  for (const path of ["release/types.js", "bun.lock", "package.json", ...files]) {
+    const bytes = readFileSync(resolve(base, path));
+    hash.update(JSON.stringify([path, bytes.length])).update(bytes);
+  }
+  return hash.digest("hex");
+}
+const key = development && digest();
+if (key && ["tsconfig.json", "jsconfig.json", "globals.d.ts", "@gemma/core/index.d.ts", "digest"].every(path => existsSync(`${out}/${path}`))
+  && readFileSync(`${out}/digest`, "utf8") === key) process.exit(0);
 
 rmSync(fresh, { recursive: true, force: true });
 const { exitCode } = Bun.spawnSync([
@@ -19,6 +34,7 @@ const index = library => `./@gemma/${library}/index.d.ts`;
 const options = {
   strict: true, noEmit: true, skipLibCheck: true, allowJs: true, allowImportingTsExtensions: true,
   target: "esnext", lib: ["esnext"], module: "preserve", types: [],
+  typeRoots: ["./node_modules/@types", "./node_modules"],
   paths: { ...Object.fromEntries(whole.map(library => [`@gemma/${library}`, [index(library)]])), "@gemma/*": ["./@gemma/*"] },
 };
 const files = ["./globals.d.ts", ...whole.map(index)], every = kinds => kinds.map(kind => `\${configDir}/**/*.${kind}`);
@@ -43,5 +59,13 @@ function place(name, from) {
   for (const need in read(manifest).dependencies) place(need, folder);
 }
 for (const name of globals) place(name, realpathSync(base));
+place("@types/draco3dgltf", realpathSync(base));
+place("webgpu", realpathSync(`${base}/libraries/graphics`));
+place("meshoptimizer", realpathSync(`${base}/libraries/scene`));
+const mesh = `${modules}/meshoptimizer`;
+for (const [name, entry] of Object.entries(read(`${mesh}/package.json`).exports)) {
+  if (name.startsWith("./") && entry.types) cpSync(`${mesh}/${entry.types}`, `${mesh}/${name}.d.ts`);
+}
+if (key) writeFileSync(`${fresh}/digest`, key);
 rmSync(out, { recursive: true, force: true });
 renameSync(fresh, out);

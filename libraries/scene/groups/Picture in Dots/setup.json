@@ -23,18 +23,18 @@
         "resize": {
           "kind": "@gemma/graphics#resize",
           "at": [0, 0],
-          "settings": { "fit": "Whole", "size": [1000, 600] },
+          "values": { "fit": "Whole", "size": [1000, 600] },
           "inputs": { "image": "in.Image" }
         },
         "grid": {
           "kind": "distribute",
           "at": [0, 620],
-          "settings": { "count": 200, "rows": 120, "spacing": [5, 5] }
+          "values": { "count": 200, "rows": 120, "spacing": [5, 5] }
         },
         "small": {
           "kind": "pose",
           "at": [880, 620],
-          "settings": { "scale": [0.15, 0.15, 0.15] },
+          "values": { "scale": [0.15, 0.15, 0.15] },
           "inputs": { "items": "grid.places" }
         },
         "sample": {
@@ -45,21 +45,21 @@
         "grow": {
           "kind": "pose",
           "at": [2320, 200],
-          "settings": { "scale": [8, 8, 8] },
+          "values": { "scale": [8, 8, 8] },
           "inputs": { "items": "sample.places", "strength": "sample.brightness" }
         },
         "lens": {
           "kind": "lens",
           "at": [2320, 900],
-          "settings": { "projection": "Orthographic", "viewHeight": 600, "size": [2000, 1200] }
+          "values": { "projection": "Orthographic", "viewHeight": 600, "size": [2000, 1200] }
         },
         "camera": {
           "kind": "camera",
           "at": [2860, 900],
-          "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] },
+          "values": { "position": [0, 0, 1000], "target": [0, 0, 0] },
           "inputs": { "lens": "lens.lens" }
         },
-        "light": { "kind": "ambient-light", "at": [3460, 900], "settings": { "intensity": 1 } },
+        "light": { "kind": "ambient-light", "at": [3460, 900], "values": { "intensity": 1 } },
         "render": {
           "kind": "render",
           "at": [4080, 200],

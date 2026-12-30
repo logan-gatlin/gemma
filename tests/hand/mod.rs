@@ -39,7 +39,15 @@ impl Hand {
 
     pub fn set(&mut self, patch: Value) {
         let patch: Values = serde_json::from_value(patch).unwrap();
-        self.graph.nodes[0].config.extend(patch);
+        let node = &mut self.graph.nodes[0];
+        let kind = self.live.metadata(&node.kind).unwrap();
+        for (key, value) in patch {
+            if kind.args.contains_key(&key) {
+                node.args.insert(key, value);
+            } else {
+                node.config.insert(key, value);
+            }
+        }
         self.live.update(&self.graph).unwrap();
         self.live.refresh(std::slice::from_ref(&self.id)).unwrap();
         assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
@@ -50,8 +58,8 @@ impl Hand {
         self.set(json!({}));
     }
 
-    pub fn setting(&self, key: &str) -> &Value {
-        self.graph.nodes[0].config.get(key).unwrap_or(&Value::Null)
+    pub fn saved(&self, key: &str) -> &Value {
+        self.graph.nodes[0].saved(key).unwrap_or(&Value::Null)
     }
 
     pub fn output(&self, port: &str) -> &Value {
@@ -97,9 +105,11 @@ impl Hand {
 
     pub fn act(&mut self, action: &str, event: Value) -> Value {
         let deed = self.live.ui_action(&self.id, action, &event).unwrap();
-        self.graph.nodes[0]
-            .config
-            .retain(|name, _| !deed.free.contains(name));
+        let node = &mut self.graph.nodes[0];
+        for name in deed.free {
+            node.args.shift_remove(&name);
+            node.config.shift_remove(&name);
+        }
         let patch = json!(deed.values);
         self.set(patch.clone());
         patch

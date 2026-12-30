@@ -18,7 +18,7 @@
       "at": [0, 0],
       "inputs": { "original": "model.objects", "places": "look-at.transforms" }
     },
-    "model": { "kind": "model", "at": [-528, -396], "settings": { "file": "files/figure.glb" } },
+    "model": { "kind": "model", "at": [-528, -396], "values": { "file": "files/figure.glb" } },
     "look-at": {
       "kind": "look-at",
       "at": [-572, 308],
@@ -27,7 +27,7 @@
     "distribute": {
       "kind": "distribute",
       "at": [-1408, -264],
-      "settings": {
+      "values": {
         "plane": "Floor",
         "turn": "Upright",
         "count": 16,
@@ -43,7 +43,7 @@
     "transform-3d": {
       "kind": "transform-3d",
       "at": [-1716, 836],
-      "settings": { "position": [0, 0, 900], "scale": [4, 0, 1] }
+      "values": { "position": [0, 0, 900], "scale": [4, 0, 1] }
     },
     "find-blobs": {
       "kind": "@gemma/graphics#find-blobs",
@@ -54,7 +54,7 @@
       "kind": "@gemma/graphics#shader",
       "at": [-2332, 308],
       "inputs": { "time": "clock.elapsed" },
-      "settings": {
+      "values": {
         "source": "name Wandering Light;\ninput time: f32, \"The time in seconds.\";\ninput wide: f32 = 60, 10 to 200 px, \"How wide the light is.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let middle = 0.38 * size * vec2f(sin(time), 0.4 * sin(1.7 * time));\n  let light = saturate(0.5 * wide - length(fromMiddle(at) - middle));\n  return vec4f(vec3f(light), 1);\n}\n",
         "size": [640, 360]
       }

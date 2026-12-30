@@ -12,7 +12,7 @@
       "kind": "@gemma/graphics#paint",
       "at": [-748, -484],
       "inputs": { "path": "shape.path" },
-      "settings": {
+      "values": {
         "gradient": "Radial",
         "fill0": [0.067, 0.161, 0.282, 1],
         "fill1": [0.067, 0.161, 0.282, 1],
@@ -29,7 +29,7 @@
     "shape": {
       "kind": "@gemma/graphics#shape",
       "at": [-1232, -308],
-      "settings": { "shape": "Ellipse", "width": 104, "height": 104 }
+      "values": { "shape": "Ellipse", "width": 104, "height": 104 }
     },
     "look-at": {
       "kind": "look-at",
@@ -39,13 +39,13 @@
     "distribute": {
       "kind": "distribute",
       "at": [-1452, 220],
-      "settings": { "count": 7, "rows": 4, "spacing": [130, 130] }
+      "values": { "count": 7, "rows": 4, "spacing": [130, 130] }
     },
     "smooth": {
       "kind": "@gemma/motion#smooth",
       "at": [-1056, 748],
       "inputs": { "value": "pointer.position" },
-      "settings": { "rise": 0.12, "fall": 0.12 }
+      "values": { "rise": 0.12, "fall": 0.12 }
     },
     "pointer": { "kind": "@gemma/devices#pointer", "at": [-1496, 748] }
   }

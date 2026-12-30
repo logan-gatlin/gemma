@@ -1,4 +1,4 @@
-import { read } from "@gemma/core";
+import { read, write } from "@gemma/core";
 import { clamp, escapeName } from "@gemma/core/internal.ts";
 import { parted } from "./learn.ts";
 import { unpack } from "./osc-message.ts";
@@ -8,6 +8,20 @@ const buttons = ["Lower button", "Right button", "Left button", "Upper button", 
 const notes = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 export const midi = (name: string) => `midi:${escapeName(name)}` as const;
 export const small = (n: number) => Math.round(clamp(n) * 127);
+
+export function send<T>(node: { device: string; wire: string }, given: readonly T[], message: (row: T) => Uint8Array | null) {
+  const { device, wire } = node;
+  if (wire && wire !== device) write(wire, null);
+  node.wire = device;
+  const messages: Uint8Array[] = [];
+  const rows = given.map(row => {
+    const bytes = message(row);
+    if (bytes) messages.push(bytes);
+    return {};
+  });
+  if (device) write(device, messages.length ? messages : null);
+  return rows;
+}
 
 export function played(part: string, device: string, take: (part: string, kind: number, a: number, b: number) => void) {
   const suffix = / \(channel (\d+)\)$/.exec(part), channel = Number(suffix?.[1] ?? 1) - 1;

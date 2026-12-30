@@ -3,7 +3,6 @@ import background from "./background.ts";
 import cameras from "./cameras.ts";
 import cards from "./cards.ts";
 import doors from "./doors.ts";
-import envoy from "./envoy.ts";
 import ferry from "./ferry.ts";
 import film from "./film.ts";
 import groups from "./groups.ts";
@@ -28,5 +27,5 @@ import type { Makes } from "./types.ts";
 
 export default (budget: number): Makes => ({
   values, kinds, late, media, steps, cards, simulation, groups, background, items, sound, helper,
-  addresses, envoy, ferry, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
+  addresses, ferry, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
 });

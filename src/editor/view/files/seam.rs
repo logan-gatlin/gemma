@@ -1014,14 +1014,15 @@ mod tests {
             let folder = tempfile::tempdir_in("target").unwrap();
             let root = folder.path().real().unwrap().join("beat");
             std::fs::create_dir_all(root.join("nodes")).unwrap();
-            let node = r#"export default {
-                settings: { view: setting(array(number()), [0, 0]) }, outputs: { x: number() },
-                execute: ({ view }) => ({ x: view[0] }),
+            let node = r#"export default class {
+                view = [0, 0];
+                static test = 'in view:number[]; out x:number';
+                execute(given) { return given.map(({ view }) => ({ x: view?.[0] ?? null })); }
             }"#;
             for name in ["orbit", "spare"] {
                 std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();
             }
-            let node = json!({"kind": "orbit", "settings": {"view": START}});
+            let node = json!({"kind": "orbit", "values": {"view": START}});
             let workspace = json!({"nodes": {"cube": node}});
             let file = root.join("workspace.json");
             std::fs::write(&file, workspace.to_string()).unwrap();
@@ -1144,7 +1145,7 @@ mod tests {
         fn on_disk(&self) -> [f64; 2] {
             let text = std::fs::read_to_string(&self.file).unwrap();
             let mut workspace: Value = serde_json::from_str(&text).unwrap();
-            serde_json::from_value(workspace["nodes"]["cube"]["settings"]["view"].take()).unwrap()
+            serde_json::from_value(workspace["nodes"]["cube"]["values"]["view"].take()).unwrap()
         }
     }
 

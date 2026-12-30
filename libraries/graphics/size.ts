@@ -1,4 +1,4 @@
-import { input, texture, union, vector, type Picture, type Vector2 } from "@gemma/core";
+import type { Names, Picture, Range, Step, Vector2 } from "@gemma/core";
 import { isPicture, most, widest } from "./pass.ts";
 
 const less: ((kind: string, said: string) => void) | undefined = Reflect.get(globalThis, Symbol.for("gemma.less"));
@@ -16,4 +16,5 @@ export function pixels(size: Picture | Vector2 | null): Vector2 | null {
 
 export const extent = (picture: Picture | null | undefined) => picture ? pixels(picture).join(" × ") : "—";
 
-export const sizePort = input(union(vector(2, { names: ["Width", "Height"], min: 1, max: most, step: 1 }), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from.");
+type Dimension = Range<1, typeof most> & Step<1>;
+export type Dimensions = readonly [Dimension, Dimension] & Names<["Width", "Height"]>;

@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use crate::shown::look;
 use std::time::{Duration, SystemTime};
 
@@ -22,13 +23,13 @@ fn milliseconds(tick: u64, hz: u64) -> f64 {
 
 fn reader(ticking: bool) -> String {
     format!(
-        "export default {{
-            outputs: {{now: number(), again: number()}},
+        "export default class {{
+            static test = 'out now:number again:number';
             execute() {{
                 const now = performance.now();
                 if (!{ticking}) Bun.sleepSync(1);
-                return {{now, again: performance.now()}};
-            }},
+                return [{{now, again: performance.now()}}];
+            }}
         }}"
     )
 }
@@ -48,7 +49,7 @@ async fn a_film_clock_reaches_a_cue_on_its_exact_picture() {
     ] {
         let mut film = engine.compile_at(&graph, rate).unwrap();
         let mut now = |frame| {
-            film.run_frame(frame, rate).unwrap()["clock"]["elapsed"]
+            film.run_frame(frame, rate).unwrap()["clock"]["elapsed"][0]
                 .as_f64()
                 .unwrap()
         };
@@ -57,11 +58,11 @@ async fn a_film_clock_reaches_a_cue_on_its_exact_picture() {
     }
 }
 
-#[tokio::test]
-async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
+#[test]
+fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     let mut engine = Engine::new().unwrap();
-    engine.register("pure", reader(false)).await.unwrap();
-    engine.register("ticking", reader(true)).await.unwrap();
+    engine.fixture("pure", reader(false)).unwrap();
+    engine.fixture("ticking", reader(true)).unwrap();
     let nodes = json!({"a":{"kind":"pure"},"b":{"kind":"pure"},"c":{"kind":"ticking"}});
     for hz in [1, 3, 24, 60, 144, 1000, 1024, 44_100, 1_000_000] {
         let g = graph(hz, nodes.clone());
@@ -71,7 +72,7 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
             for ns in [start, (start + next) / 2, next - 2] {
                 let sample = plan.run_at(Duration::from_nanos(ns)).unwrap();
                 for id in ["a", "b", "c"] {
-                    let read = |port: &str| sample[id][port].as_f64().unwrap();
+                    let read = |port: &str| sample[id][port][0].as_f64().unwrap();
                     let expected = milliseconds(tick, hz);
                     assert_eq!(read("now"), expected, "{id} at {ns} ns and {hz} Hz");
                     assert_eq!(read("again"), expected, "{id} at {ns} ns and {hz} Hz");
@@ -81,10 +82,10 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     }
 }
 
-#[tokio::test]
-async fn one_millisecond_steps_never_show_a_fraction() {
+#[test]
+fn one_millisecond_steps_never_show_a_fraction() {
     let mut engine = Engine::new().unwrap();
-    engine.register("pure", reader(false)).await.unwrap();
+    engine.fixture("pure", reader(false)).unwrap();
     let g = graph(1000, json!({"n":{"kind":"pure"}}));
     let mut plan = engine.compile(&g).unwrap();
     for (ns, expected) in [
@@ -98,48 +99,50 @@ async fn one_millisecond_steps_never_show_a_fraction() {
     ] {
         let sample = plan.run_at(Duration::from_nanos(ns)).unwrap();
         for port in ["now", "again"] {
-            assert_eq!(sample["n"][port].to_string(), expected, "{port} at {ns} ns");
+            assert_eq!(
+                sample["n"][port][0].to_string(),
+                expected,
+                "{port} at {ns} ns"
+            );
         }
     }
     drop(plan);
     engine
-        .register(
+        .fixture(
             "watch",
-            r#"export default {
-        outputs:{ticks:number()},
+            r#"export default class {
+        static test = 'out ticks:number';
         execute() {
             const now = performance.now();
             if (now !== performance.now() || !Number.isInteger(now)) throw Error(performance.now() + " reads " + now);
-            return {ticks:performance.now()};
+            return [{ticks:performance.now()}];
         }
     }"#,
         )
-        .await
         .unwrap();
     let g = graph(1000, json!({"n":{"kind":"watch"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(20)).unwrap();
-    assert_eq!(sample["n"]["ticks"], 20_000);
+    assert_eq!(sample["n"]["ticks"][0], 20_000);
 }
 
-#[tokio::test]
-async fn dates_follow_the_wall_across_seeks_and_when_live() {
+#[test]
+fn dates_follow_the_wall_across_seeks_and_when_live() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "clocks",
             r#"
         import { performance as hooks } from "node:perf_hooks";
         const { now } = performance;
-        export default {
-            outputs: { ticks: array(number()), dates: array(number()), lasts: number() },
-            execute: () => ({
+        export default class {
+            static test = 'out ticks:number[] dates:number[] lasts:number';
+            execute() { return [{
                 ticks: [performance.now(), hooks.now(), now()], lasts: delta(),
                 dates: [Date.now(), +new Date(), new Date(Date()).getTime() + 999],
-            }),
+            }]; }
         }"#,
         )
-        .await
         .unwrap();
     let g = graph(60, json!({"n":{"kind":"clocks"}}));
     let wall = || {
@@ -158,32 +161,32 @@ async fn dates_follow_the_wall_across_seeks_and_when_live() {
     };
     for (ms, tick) in [(0, 0), (2090, 125), (1000, 60), (60_000, 3600), (2090, 125)] {
         let sample = seen(ms);
-        for ticks in sample["ticks"].as_array().unwrap() {
+        for ticks in sample["ticks"][0].as_array().unwrap() {
             assert_eq!(ticks.as_f64().unwrap(), milliseconds(tick, 60));
         }
-        assert_eq!(sample["lasts"], 1. / 60.);
-        check_dates(&sample["dates"]);
+        assert_eq!(sample["lasts"][0], 1. / 60.);
+        check_dates(&sample["dates"][0]);
     }
     drop(plan);
     let mut live = engine.live(&g).unwrap();
     live.rehearse_to(Duration::from_secs(1), None).unwrap();
     live.refresh(&["n".into()]).unwrap();
-    check_dates(&live.results()["n"]["dates"]);
+    check_dates(&live.results()["n"]["dates"][0]);
     live.refresh_at(&["n".into()], Duration::from_secs(60))
         .unwrap();
-    check_dates(&live.results()["n"]["dates"]);
+    check_dates(&live.results()["n"]["dates"][0]);
 }
 
-#[tokio::test]
-async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
+#[test]
+fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "dates",
             r#"
         class Deadline extends Date { left() { return this - new Date(); } }
-        export default {
-            outputs: { failed: string() },
+        export default class {
+            static test = 'out failed:string';
             execute() {
                 const checks = {
                     number: new Date(5).getTime() === 5,
@@ -206,59 +209,52 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
                     measure: performance.measure("n", {start:3, end:10}).duration === 7,
                     span: performance.measure("o", {start:3, duration:5}).duration === 5,
                 };
-                return { failed: Object.keys(checks).filter(name => !checks[name]).join() };
-            },
+                return [{ failed: Object.keys(checks).filter(name => !checks[name]).join() }];
+            }
         }"#,
         )
-        .await
         .unwrap();
     let g = graph(1000, json!({"n":{"kind":"dates"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(1)).unwrap();
-    assert_eq!(sample["n"]["failed"], "");
+    assert_eq!(sample["n"]["failed"][0], "");
 }
 
-#[tokio::test]
-async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
+#[test]
+fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     let mut engine = Engine::new().unwrap();
+    engine.fixture("fixed", library_node("fixed")).unwrap();
     engine
-        .register("fixed", library_node("fixed"))
-        .await
-        .unwrap();
-    engine
-        .register(
+        .fixture(
             "sometimes",
             r#"let calls = 0;
-        export default {
-            inputs: { on: boolean() }, outputs: {now: number(), calls: number()},
-            execute: ({ on }) => ({now: on ? performance.now() : -1, calls: ++calls}),
+        export default class {
+            static test = 'in on:boolean; out now:number calls:number';
+            execute(rows) { return rows.map(({ on }) => ({now: on ? performance.now() : -1, calls: ++calls})); }
         }"#,
         )
-        .await
         .unwrap();
     engine
-        .register(
+        .fixture(
             "after",
             r#"let calls = 0;
-        export default {
-            inputs: { x: number() }, outputs: {x: number(), calls: number()},
-            execute: ({ x }) => ({x: x, calls: ++calls}),
+        export default class {
+            static test = 'in x:number; out x:number calls:number';
+            execute(rows) { return rows.map(({ x }) => ({x: x, calls: ++calls})); }
         }"#,
         )
-        .await
         .unwrap();
     engine
-        .register(
+        .fixture(
             "still",
             r#"let calls = 0;
-        export default {outputs: {calls: number()}, execute: () => ({calls: ++calls})}"#,
+        export default class { static test = 'out calls:number'; execute() { return [{calls: ++calls}]; } }"#,
         )
-        .await
         .unwrap();
     let mut g = graph(
         1000,
         json!({
-            "lever":{"kind":"fixed","settings":{"value":false}},
+            "lever":{"kind":"fixed","values":{"value":false}},
             "n":{"kind":"sometimes","inputs":{"on":"lever.value"}},
             "after":{"kind":"after","inputs":{"x":"n.now"}},
             "still":{"kind":"still"}
@@ -271,7 +267,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
         let progress = live.advance_to(Duration::from_millis(ms), 1000).unwrap();
         assert!(progress.reached);
         live.refresh_at(&ids, Duration::from_millis(ms)).unwrap();
-        let seen = |id: &str, port: &str| live.results()[id][port].as_i64().unwrap();
+        let seen = |id: &str, port: &str| live.results()[id][port][0].as_i64().unwrap();
         (
             seen("n", "now"),
             [
@@ -295,22 +291,21 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     assert_eq!(run(&mut live, &g, 91), (91, [23, 23, 1], true));
 }
 
-#[tokio::test]
-async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick() {
+#[test]
+fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick() {
     let mut engine = editor();
     engine
-        .register(
+        .fixture(
             "source",
-            r#"export default {
-        outputs: {now: number()},
+            r#"export default class {
+        static test = 'out now:number';
         execute() {
             const now = performance.now();
             if (now === 3) throw Error("not at three");
-            return {now};
-        },
+            return [{now}];
+        }
     }"#,
         )
-        .await
         .unwrap();
     let g = graph(1000, json!({"n":{"kind":"source"}}));
     let mut live = engine.live(&g).unwrap();
@@ -319,19 +314,20 @@ async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick(
         live.refresh_at(&ids, Duration::from_millis(ms)).unwrap();
         assert_eq!(live.errors().contains_key("n"), ms == 3);
         let expected = if ms == 3 { Value::Null } else { json!(ms) };
-        assert_eq!(live.results()["n"]["now"], expected);
+        assert_eq!(live.results()["n"]["now"][0], expected);
     }
 }
 
-const FACE: &str = r#"export default {
-    display: () => gp.text(performance.now() + " " + performance.now()),
+const FACE: &str = r#"export default class {
+    static test = '';
+    display() { return gp.text(performance.now() + " " + performance.now()); }
 }"#;
 
-#[tokio::test]
-async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
+#[test]
+fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
     let mut engine = editor();
-    engine.register("face", FACE).await.unwrap();
-    engine.register("now", library_node("now")).await.unwrap();
+    engine.fixture("face", FACE).unwrap();
+    engine.fixture("now", library_node("now")).unwrap();
     let ids = ["n".to_owned()];
     for (hz, text) in [
         (60, "33.333333333333336 33.333333333333336"),
@@ -350,27 +346,27 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         engine = editor();
-        engine.register("face", FACE).await.unwrap();
-        engine.register("now", library_node("now")).await.unwrap();
+        engine.fixture("face", FACE).unwrap();
+        engine.fixture("now", library_node("now")).unwrap();
     }
 }
 
-#[tokio::test]
-async fn reading_the_clock_does_not_schedule_another_async_call() {
+#[test]
+fn reading_the_clock_does_not_schedule_another_async_call() {
     for now in ["Date.now()", "performance.now()", "delta()"] {
         let mut engine = editor();
         let source = format!(
             "let calls = 0;
-            export default {{
-                outputs: {{ n: number() }},
+            export default class {{
+                static test = 'out n:number';
                 async execute() {{
                     await Promise.resolve();
                     {now};
-                    return {{ n: ++calls }};
+                    return [{{ n: ++calls }}];
                 }}
             }}"
         );
-        engine.register("time", source).await.unwrap();
+        engine.fixture("time", source).unwrap();
         let ids = ["n".into()];
         let mut live = engine
             .live(&graph(1000, json!({"n":{"kind":"time"}})))
@@ -378,23 +374,23 @@ async fn reading_the_clock_does_not_schedule_another_async_call() {
         for tick in 0..3 {
             assert!(live.step().unwrap().next.is_none());
             live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
-            assert_eq!(live.results()["n"]["n"], 1, "{now}");
+            assert_eq!(live.results()["n"]["n"][0], 1, "{now}");
         }
     }
 }
 
-#[tokio::test]
-async fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
-    let source = r#"export default {
-        outputs: { now: number(), dt: number() },
-        execute() { return { now: performance.now(), dt: delta() }; }
+#[test]
+fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
+    let source = r#"export default class {
+        static test = 'out now:number dt:number';
+        execute() { return [{ now: performance.now(), dt: delta() }]; }
     }"#;
     for nodes in [
         json!({"t":{"kind":"time"}}),
         json!({"g":{"independent":true,"nodes":{"t":{"kind":"time"}}}}),
     ] {
         let mut engine = editor();
-        engine.register("time", source).await.unwrap();
+        engine.fixture("time", source).unwrap();
         let mut live = engine.live(&graph(100, nodes)).unwrap();
         let mut previous = 0;
         for (start, next) in [
@@ -415,31 +411,31 @@ async fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
             );
             live.refresh_at(&["t".into()], time).unwrap();
             let sample = &live.results()["t"];
-            assert!((sample["now"].as_f64().unwrap() - start as f64 / 1000.).abs() < 1e-9);
+            assert!((sample["now"][0].as_f64().unwrap() - start as f64 / 1000.).abs() < 1e-9);
             assert!(
-                (sample["dt"].as_f64().unwrap() - (start - previous) as f64 / 1e6).abs() < 1e-9
+                (sample["dt"][0].as_f64().unwrap() - (start - previous) as f64 / 1e6).abs() < 1e-9
             );
             previous = start;
         }
     }
 }
 
-#[tokio::test]
-async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
+#[test]
+fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
     let mut engine = editor();
     let source = r#"const read = () => performance.now() + " " + delta();
-        export default {
-            outputs: { before: string(), after: string() },
+        export default class {
+            static test = 'out before:string after:string';
             async *execute() {
                 for (;;) {
                     const before = read();
                     await Bun.sleep(5);
-                    yield { before, after: read() };
+                    yield [{ before, after: read() }];
                 }
-            },
-            display: () => gp.text(read()),
+            }
+            display() { return gp.text(read()); }
         }"#;
-    engine.register("span", source).await.unwrap();
+    engine.fixture("span", source).unwrap();
     let ids = ["s".to_owned()];
     let at = Duration::from_millis(500);
     let mut live = engine
@@ -462,19 +458,16 @@ async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
         let face = look(&mut live, &ids, None);
         assert_eq!(face.displays["s"]["card"]["root"]["text"], expected);
         live.refresh_at(&ids, time).unwrap();
-        assert_eq!(live.results()["s"]["before"], expected);
-        assert_eq!(live.results()["s"]["after"], expected);
+        assert_eq!(live.results()["s"]["before"][0], expected);
+        assert_eq!(live.results()["s"]["after"][0], expected);
     }
 }
 
-#[tokio::test]
-async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
+#[test]
+fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     let mut engine = editor();
-    engine.register("face", FACE).await.unwrap();
-    engine
-        .register("fixed", library_node("fixed"))
-        .await
-        .unwrap();
+    engine.fixture("face", FACE).unwrap();
+    engine.fixture("fixed", library_node("fixed")).unwrap();
     let mut g = graph(1000, json!({"n":{"kind":"fixed"},"face":{"kind":"face"}}));
     let mut live = engine.live(&g).unwrap();
     let mut presenter = Presenter::default();
@@ -508,29 +501,33 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     assert_eq!(next(&mut live, 10), None);
 }
 
-async fn oscillators(engine: &mut Engine) {
+fn oscillators(engine: &mut Engine) {
     engine
-        .register(
+        .fixture(
             "phase",
-            r#"export default {
-        settings: { rate: setting(number(), 1) }, outputs: {phase: number(), last: number()},
-        execute({rate}, {phase = 0, last = 0}) {
+            r#"export default class {
+        rate = 1;
+        static test = 'fields rate:number; in rate; out phase:number last:number';
+        phase = 0;
+        last = 0;
+        execute([{ rate }]) {
             const now = performance.now();
-            return {phase: phase + (now - last) * rate, last: now};
-        },
+            this.phase += (now - this.last) * rate;
+            this.last = now;
+            return [{ phase: this.phase, last: now }];
+        }
     }"#,
         )
-        .await
         .unwrap();
     engine
-        .register(
+        .fixture(
             "wave",
-            "export default {
-        settings: { scale: setting(number(), 1) }, outputs: {value: number(), at: number()},
-        execute: ({ scale }) => ({value: Math.sin(performance.now()) * scale, at: performance.now()}),
+            "export default class {
+        scale = 1;
+        static test = 'fields scale:number; in scale; out value:number at:number';
+        execute(rows) { return rows.map(({ scale }) => ({value: Math.sin(performance.now()) * scale, at: performance.now()})); }
     }",
         )
-        .await
         .unwrap();
 }
 
@@ -541,11 +538,11 @@ fn read(live: &mut LiveGraph, at: Duration) -> [Values; 2] {
     ids.map(|id| live.results()[&id].clone())
 }
 
-#[tokio::test]
-async fn steps_pauses_batches_and_replays_reach_the_same_values() {
+#[test]
+fn steps_pauses_batches_and_replays_reach_the_same_values() {
     for hz in [60, 1000] {
         let mut engine = Engine::new().unwrap();
-        oscillators(&mut engine).await;
+        oscillators(&mut engine);
         let mut g = graph(hz, json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}));
         let at = |tick: u64| Duration::from_secs_f64(tick as f64 / hz as f64);
         let mut live = engine.live(&g).unwrap();
@@ -564,8 +561,8 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
             while live.step().unwrap().tick != Some(end) {}
         });
         let end = Some(milliseconds(50, hz));
-        assert_eq!(stepped.1[0]["last"].as_f64(), end);
-        assert_eq!(stepped.1[1]["at"].as_f64(), end);
+        assert_eq!(stepped.1[0]["last"][0].as_f64(), end);
+        assert_eq!(stepped.1[1]["at"][0].as_f64(), end);
         let batched = play(&mut live, &|live, end| {
             assert!(live.advance_to(at(end), 1000).unwrap().reached);
         });
@@ -582,10 +579,10 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
     }
 }
 
-#[tokio::test]
-async fn seeking_in_any_order_gives_what_playback_gave() {
+#[test]
+fn seeking_in_any_order_gives_what_playback_gave() {
     let mut engine = Engine::new().unwrap();
-    oscillators(&mut engine).await;
+    oscillators(&mut engine);
     for hz in [50, 60, 1000, 48_000] {
         let g = graph(hz, json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}));
         let mut plan = engine.compile(&g).unwrap();
@@ -598,49 +595,46 @@ async fn seeking_in_any_order_gives_what_playback_gave() {
     }
 }
 
-#[tokio::test]
-async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
+#[test]
+fn modules_start_at_zero_even_when_added_during_playback() {
     let mut engine = Engine::new().unwrap();
     let source = r#"
-        const born = [performance.now()];
-        const declared = [];
-        const look = () => { declared.push(performance.now()); return {seen: string()}; };
-        export default {
-            outputs: look,
-            execute: () => ({seen: [...new Set([...born, ...declared])].join() + "/" + performance.now()}),
+        const born = performance.now();
+        export default class {
+            static test = 'out seen:string';
+            execute() { return [{seen: born + "/" + performance.now()}]; }
         }"#;
-    engine.register("first", source).await.unwrap();
+    engine.fixture("first", source).unwrap();
     let mut g = graph(1000, json!({"n":{"kind":"first"}}));
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     live.refresh_at(&ids, Duration::from_millis(500)).unwrap();
-    assert_eq!(live.results()["n"]["seen"], "0/500");
-    live.register("second", source).await.unwrap();
+    assert_eq!(live.results()["n"]["seen"][0], "0/500");
+    live.fixture("second", source).unwrap();
     g.nodes[0].kind = "second".into();
     live.update(&g).unwrap();
     live.refresh_at(&ids, Duration::from_millis(501)).unwrap();
-    assert_eq!(live.results()["n"]["seen"], "0/501");
+    assert_eq!(live.results()["n"]["seen"][0], "0/501");
 }
 
-#[tokio::test]
-async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
+#[test]
+fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     let budget = Duration::from_millis(200);
     let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), budget).unwrap();
     engine
-        .register(
+        .fixture(
             "waits",
-            r#"export default {
-        outputs: {now: number()},
-        execute() { while (performance.now() < 50) Bun.sleepSync(1); return {now: performance.now()}; },
+            r#"export default class {
+        static test = 'out now:number';
+        execute() { while (performance.now() < 50) Bun.sleepSync(1); return [{now: performance.now()}]; }
     }"#,
         )
-        .await
         .unwrap();
     engine
-        .register(
+        .fixture(
             "times",
-            r#"export default {
-        outputs: {report: string()},
+            r#"export default class {
+        static test = 'out report:string';
         execute() {
             const { write } = process.stderr;
             let report = "";
@@ -649,11 +643,10 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
             Bun.sleepSync(20);
             console.timeEnd("work");
             process.stderr.write = write;
-            return {report};
-        },
+            return [{report}];
+        }
     }"#,
         )
-        .await
         .unwrap();
     let g = graph(
         1000,
@@ -664,7 +657,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     let error = &live.errors()["waits"];
     assert!(error.contains("took longer than 0.2 s"), "{error}");
-    let report = live.results()["times"]["report"].as_str().unwrap();
+    let report = live.results()["times"]["report"][0].as_str().unwrap();
     let time: String = report
         .chars()
         .skip_while(|c| !c.is_ascii_digit())

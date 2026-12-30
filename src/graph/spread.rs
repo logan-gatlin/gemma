@@ -1,7 +1,7 @@
-use super::could::FREE;
 use crate::shapes::{Length, holds};
 use crate::{Interface, Literal, Ports, Shape};
 use serde::Serialize;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -10,6 +10,7 @@ pub(crate) enum Turn {
     Solid,
     Number,
     Text,
+    Vector(u32),
 }
 
 impl Turn {
@@ -91,32 +92,22 @@ pub(crate) struct Level {
 }
 
 impl Level {
-    pub(super) fn free() -> Self {
-        Self {
-            ports: vec![],
-            lengths: vec![FREE],
-            vector: false,
-        }
-    }
-
     pub(super) fn join(&mut self, other: &Self) {
-        let free = |lengths: &[u32]| lengths.is_empty() || lengths.contains(&FREE);
         self.vector &= other.vector;
-        if self.lengths.is_empty() || free(&self.lengths) && !other.lengths.is_empty() {
+        if self.lengths.is_empty() {
             self.lengths.clone_from(&other.lengths);
-        } else if !free(&other.lengths) {
+        } else if !other.lengths.is_empty() {
             self.lengths.retain(|length| other.lengths.contains(length));
         }
         self.ports.extend(other.ports.iter().cloned());
     }
 
-    fn collect(&self, item: Shape) -> Shape {
-        if self.vector && item == Shape::Number {
-            let lengths = self.lengths.iter();
-            let vectors = lengths.map(|length| Shape::vector(Some(*length), None));
-            return one_of(vectors).unwrap_or(Shape::vector(None, None));
-        }
-        Shape::array(item, one(&self.lengths))
+    fn components(&self) -> Shape {
+        let vectors = self
+            .lengths
+            .iter()
+            .map(|length| Shape::vector(Some(*length), None));
+        one_of(vectors).unwrap_or(Shape::vector(None, None))
     }
 }
 
@@ -161,6 +152,16 @@ impl Shape {
         }
     }
 
+    pub fn connects(&self, output: &Self) -> bool {
+        self.takes(output) || self.takes(&output.among(self))
+    }
+
+    pub fn can_wire(&self, output: &Self) -> bool {
+        self.connects(output)
+            || self.wired(output)
+            || output.item().is_some_and(|item| self.wired(item))
+    }
+
     pub fn takes(&self, output: &Self) -> bool {
         self.holds(output) || self.conversion(output).is_some()
     }
@@ -182,17 +183,17 @@ impl Shape {
         ways.find(|(_, made)| self.holds(made))
     }
 
-    pub(super) fn arrive(&self, given: &Self) -> (Vec<Level>, Self) {
+    pub(super) fn arrive(&self, given: &Self) -> Self {
         if (!given.is_list() || *self == Self::Any || self.is_list()) && self.accepts(given) {
-            return (Vec::new(), given.clone());
+            return given.clone();
         }
         let name = String::new();
         let turned = self.turned(given).map(|(_, made)| made);
         let given = turned.unwrap_or_else(|| given.clone());
         let declared = Ports::from([(name.clone(), self.clone())]);
         let mut item = Ports::from([(name.clone(), given)]);
-        let levels = spread([&name].into_iter(), &declared, &mut item);
-        (levels, item.swap_remove(&name).unwrap_or(Self::NULL))
+        spread([&name].into_iter(), &declared, &mut item);
+        item.swap_remove(&name).unwrap_or(Self::NULL)
     }
 
     pub(super) fn narrowed(&self, other: &Self) -> Option<Self> {
@@ -236,6 +237,27 @@ impl Shape {
         let mut inner = self;
         while let Some(items) = inner.item() {
             inner = items;
+        }
+        if let Self::Union { union } = inner
+            && union.iter().all(|item| matches!(item, Self::Vector { .. }))
+            && !wanted.fits(self)
+        {
+            let with = |item| {
+                let mut list = self.clone();
+                let mut inner = &mut list;
+                while let Self::Array { items, .. } | Self::Points { items, .. } = inner {
+                    inner = items;
+                }
+                *inner = item;
+                list
+            };
+            let keeps = |item: &&Self| wanted.fits(&with((*item).clone()));
+            if let Some(vectors) = one_of(union.iter().filter(keeps).cloned()) {
+                let whole = with(vectors);
+                if wanted.fits(&whole) {
+                    return whole;
+                }
+            }
         }
         if !matches!(inner, Self::Union { .. }) || wanted.takes(self) {
             return self.clone();
@@ -294,6 +316,35 @@ impl Shape {
         fit(output) || matches!(output, Self::Union { union } if union.iter().all(fit))
     }
 
+    pub(super) fn mixed_batch<'a>(&self, batch: &'a Self) -> Option<Cow<'a, Self>> {
+        let Self::Union { union } = self else {
+            return None;
+        };
+        let Self::Array { items, length } = batch else {
+            return None;
+        };
+        if items.is_list() || **items == Self::Any {
+            return None;
+        }
+        let takes = |batch: &Self| {
+            union
+                .iter()
+                .any(|kind| kind.item().is_some() && kind.accepts(batch))
+        };
+        if takes(batch) {
+            return Some(Cow::Borrowed(batch));
+        }
+        let Self::Union { union } = &**items else {
+            return None;
+        };
+        if items.extends(self) || !self.accepts(items) {
+            return None;
+        }
+        let rows = one_of(union.iter().filter(|kind| kind.extends(self)).cloned())?;
+        let narrowed = Self::array(rows, *length);
+        takes(&narrowed).then_some(Cow::Owned(narrowed))
+    }
+
     pub(super) fn wrapped(self) -> Self {
         Self::array(self, Some(1))
     }
@@ -307,6 +358,20 @@ impl Shape {
         match self {
             Self::Union { union } => union.iter().any(Self::is_list),
             _ => self.item().is_some(),
+        }
+    }
+
+    pub(super) fn variable_rows(&self) -> bool {
+        match self {
+            Self::Any | Self::One => true,
+            Self::Union { union } => {
+                union.iter().any(Self::variable_rows)
+                    || self.is_list()
+                        && union
+                            .iter()
+                            .any(|kind| *kind != Self::NULL && !kind.is_list())
+            }
+            _ => false,
         }
     }
 }
@@ -352,58 +417,24 @@ pub(super) fn spread<'a>(
     }
 }
 
-pub(super) fn collected(shape: &Shape, levels: &[Level]) -> Shape {
-    let levels = levels.iter().rev();
-    levels.fold(shape.clone(), |shape, level| level.collect(shape))
-}
-
 impl Interface {
     pub(crate) fn collect(&mut self, levels: &[Level]) {
-        self.spread = levels.iter().map(|level| level.ports.clone()).collect();
-        for (name, shape) in &mut self.outputs {
-            *shape = collected(shape, levels);
-            if !levels.is_empty()
-                && let Some(written) = self.written.get_mut(name)
-            {
-                fn fill(value: &mut serde_json::Value, levels: usize, written: &serde_json::Value) {
-                    if levels == 0 {
-                        value.clone_from(written);
-                    } else if let Some(members) =
-                        value.get_mut("union").and_then(|v| v.as_array_mut())
-                    {
-                        for member in members {
-                            fill(member, levels, written);
-                        }
-                    } else {
-                        fill(&mut value["items"], levels - 1, written);
-                    }
-                }
-                let mut whole = serde_json::json!(shape);
-                fill(&mut whole, levels.len(), written);
-                *written = whole;
-            }
-        }
-    }
-
-    pub fn meant(&self, output: &str, given: &Shape, wanted: &Shape) -> Shape {
-        let could = self.could.get(output);
-        could.map_or_else(|| given.clone(), |could| could.meant(given, wanted))
+        self.components = levels
+            .last()
+            .filter(|level| level.vector)
+            .map(Level::components);
     }
 
     pub fn gives(&self, output: &str, wanted: &Shape) -> bool {
-        let given = self.outputs.get(output);
-        given.is_some_and(|given| wanted.takes(&self.meant(output, given, wanted)))
+        self.outputs
+            .get(output)
+            .is_some_and(|given| wanted.connects(given))
     }
 
     pub fn fed(&self, port: &str, given: &Shape) -> Vec<Shape> {
-        let group = self.groups.get(port).map(|group| &group.shape);
-        let wanted = self.inputs.get(port).or(group).unwrap_or(&Shape::Any);
-        let (levels, item) = wanted.arrive(given);
-        let own = Some(&item).filter(|given| !given.is_open());
-        let outputs = self.outputs.values().map(|shape| {
-            let same = own.filter(|_| shape == wanted);
-            collected(same.unwrap_or(shape), &levels)
-        });
-        outputs.collect()
+        if let Some(spec) = self.with_input(port, given) {
+            return spec.outputs.into_values().collect();
+        }
+        self.outputs.values().cloned().collect()
     }
 }

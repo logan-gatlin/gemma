@@ -117,7 +117,9 @@ pub(super) struct PortLayout {
     placed: [Vec<Option<Placed>>; 2],
     feet: [Vec<f32>; 2],
     hubs: [Option<f32>; 2],
-    absent: Vec<usize>,
+    absent: Vec<(bool, usize)>,
+    trailing: Vec<usize>,
+    pub dimmed: [HashMap<String, f32>; 2],
     left_out: Vec<(bool, usize)>,
 }
 
@@ -134,17 +136,27 @@ impl PortLayout {
             feet,
             hubs: [None; 2],
             absent: vec![],
+            trailing: vec![],
+            dimmed: Default::default(),
             left_out: vec![],
         }
     }
 
-    pub fn without(mut self, absent: Vec<usize>) -> Self {
+    pub fn rows(mut self, absent: Vec<(bool, usize)>, trailing: Vec<usize>) -> Self {
         self.absent = absent;
+        self.trailing = trailing;
         self
     }
 
+    pub fn dim(&self, input: bool, name: &str) -> f32 {
+        self.dimmed[usize::from(!input)]
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+    }
+
     fn is_absent(&self, input: bool, index: usize) -> bool {
-        input && self.absent.contains(&index)
+        self.absent.contains(&(input, index))
     }
 
     pub fn put(&mut self, input: bool, index: usize, rect: Bounds<Pixels>, way: Way) {
@@ -190,7 +202,7 @@ impl PortLayout {
         self.placed[usize::from(!input)][index].is_some()
     }
 
-    fn on_rail(&self, input: bool, index: usize) -> bool {
+    pub(super) fn on_rail(&self, input: bool, index: usize) -> bool {
         !self.is_placed(input, index) && !self.is_absent(input, index)
     }
 
@@ -276,6 +288,9 @@ impl PortLayout {
             let mut slots = vec![None; side.len()];
             let mut left = vec![];
             for index in (0..side.len()).filter(|index| self.on_rail(input, *index)) {
+                if !input && self.trailing.contains(&index) {
+                    continue;
+                }
                 let (y, foot) = (side[index], feet[index]);
                 let fits = y.filter(|y| {
                     taken.iter().all(|&(other, below)| {
@@ -309,6 +324,17 @@ impl PortLayout {
                 slots[index] = Some(y);
                 taken.insert(j, (y, foot));
             }
+            if !input {
+                for &index in &self.trailing {
+                    if self.on_rail(false, index) {
+                        let y = taken
+                            .last()
+                            .map_or(first, |(y, foot)| y + foot + PORT_RADIUS);
+                        slots[index] = Some(y);
+                        taken.push((y, feet[index]));
+                    }
+                }
+            }
             if let Some((y, foot)) = taken.last() {
                 height = height.max(y + foot + FOOT_EDGE);
             }
@@ -322,6 +348,9 @@ impl PortLayout {
     }
 
     pub fn seat(&self, input: bool, index: usize) -> Option<Berth> {
+        if self.is_absent(input, index) {
+            return None;
+        }
         let on_rail = || {
             let side = if input { &self.inputs } else { &self.outputs };
             let x = if input {

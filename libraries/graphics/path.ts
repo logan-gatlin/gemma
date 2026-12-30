@@ -1,10 +1,10 @@
-import { dense, array, choice, gp, input, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
-import { loose, memo, literal } from "@gemma/core/internal.ts";
+import { all, dense, gp, type Numbers, type Pull, type Handler, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
+import { choice, loose, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
-import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareSize, view } from "./board.ts";
+import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { through } from "./outlines.ts";
-import { nearest, path, pointAt, segments, split, still, straight, tangentAt, type Contour, type Knot } from "./knots.ts";
+import { nearest, pointAt, segments, split, still, straight, tangentAt, type Contour, type Knot, type Path as PathValue } from "./knots.ts";
 
 const { hypot, max } = Math;
 const paper = { width: 308, height: 198 }, accent = "#b18cff";
@@ -76,10 +76,10 @@ function grab({ bends, selected }: { readonly bends: readonly Bend[]; readonly s
 const filled = <T>(list: readonly T[], length: number, empty: T) => Array.from({ length }, (_, i) => list[i] ?? empty);
 const replaced = <T>(list: readonly T[], i: number, value: T, empty: T) => filled(list, max(list.length, i + 1), empty).with(i, value);
 
-function pulling(config: Written, known: ReturnType<typeof present>, selected: number, contour: Contour, at: View, square: number, wired: boolean): Sets {
+function pulling(config: Written, known: ReturnType<typeof present>, selected: number, contour: Contour, at: View, square: number, wired: boolean) {
   const { points, order, own } = known, n = points.length, start = { ...own, selected };
   const unit = square / pitch, most = limits(paper, square);
-  const change = memo(({ from, dx, dy }: Pull): Sets => {
+  return ({ from, dx, dy }: Pull) => {
     const place: Vector2 = [from.x, from.y], held = grab(start, contour, place, at);
     const along = (n: number, way: number, i: 0 | 1, from: number) => moved(n, way, unit, kept(n, most[i], from));
     const travel = ([x, y]: Vector2, [left, up]: Numbers = [0, 0]): Vector2 => [along(x, dx, 0, left), along(y, -dy, 1, up)];
@@ -122,8 +122,7 @@ function pulling(config: Written, known: ReturnType<typeof present>, selected: n
     if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "Auto");
     if (straight(side)) return insert(a + 1, point, "Sharp");
     return insert(a + 1, point, "Smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);
-  });
-  return { points: pull => change(pull).points, selected: pull => change(pull).selected, bends: pull => change(pull).bends, handles: pull => change(pull).handles };
+  };
 }
 
 function without(config: Written, points: readonly Vector2[], i: number) {
@@ -135,43 +134,62 @@ function without(config: Written, points: readonly Vector2[], i: number) {
   };
 }
 
-export default node({
-  name: "Path",
-  description: "A curve through points that you draw",
-  tags: ["draw", "bezier", "curve", "pen", "spline", "line", "points", "vector", "handles", "polyline", "line chart", "line graph", "plot", "connect the dots"],
-  accent,
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round">
-    <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>
-    <circle cx="3" cy="14" r="1.6" fill="#ffd27a"/><circle cx="15" cy="4" r="1.6" fill="#ffd27a"/>
-  </svg>`,
-  settings: {
-    bend: setting(choice(...shapes), "Auto"),
-    bends: setting(array(union(choice(...shapes), literal(null))), []),
-    handles: setting(array(union(vector(4), literal(null))), []),
-    selected: setting(union(number(), literal(null))),
-    ends: setting(choice("Open", "Closed"), "Open"),
-    square: setting(squareSize, null),
-  },
-  inputs: { points: input(array(vector(2, { step: 10 })), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
-  outputs: { path: output(path(), "The curve.") },
-  execute(given) {
-    const { points } = given;
-    if (!points) return null;
-    const { points: known, own } = present(points, given);
-    return { path: draw(own, known) };
-  },
-  display({ points: list, selected: index, square, ...config }, last) {
-    const wired = !!typeOf("points"), known = present(list ?? [], config), { order, points, own } = known;
-    const selected = order.indexOf(index ?? -1), all = selected < 0, path = dense(last.path ?? null) ?? draw(own, points), contour = path.contours[0];
-    const sheet = fitBoard(paper, boxOf(path), square), at = view(sheet);
+type Row = {
+  /** The points the curve runs through. */
+  points: readonly (readonly [Step<10>, Step<10>] | null)[] | null;
+};
+
+type Result = {
+  /** The curve. */
+  path: PathValue | null;
+};
+
+export default class Path {
+  static meta = {
+    name: "Path",
+    description: "A curve through points that you draw",
+    tags: ["draw", "bezier", "curve", "pen", "spline", "line", "points", "vector", "handles", "polyline", "line chart", "line graph", "plot", "connect the dots"],
+    accent,
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round">
+      <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>
+      <circle cx="3" cy="14" r="1.6" fill="#ffd27a"/><circle cx="15" cy="4" r="1.6" fill="#ffd27a"/>
+    </svg>`,
+  };
+  points: readonly (readonly [Step<10>, Step<10>])[] = [[-300, -100], [-100, 100], [100, -100], [300, 100]];
+  bend: Bend = "Auto";
+  bends: Written["bends"] = [];
+  handles: Written["handles"] = [];
+  selected: number | null = null;
+  ends: "Open" | "Closed" = "Open";
+  square: Range<0.000001> | null = null;
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ points }) => {
+      if (!points) return { path: null };
+      const { points: known, own } = present(points, this);
+      return { path: draw(own, known) };
+    });
+  }
+
+  display({ points: list }: Row) {
+    const { bend: mode, bends, handles, ends } = this, config = { bend: mode, bends, handles, ends };
+    const { outputs, index } = all<Path>(), result = outputs[index];
+    const wired = plugged("points"), known = present(list ?? [], config), { order, points, own } = known;
+    const selected = order.indexOf(this.selected ?? -1), together = selected < 0, path = dense(result?.path ?? null) ?? draw(own, points), contour = path.contours[0];
+    const sheet = fitBoard(paper, boxOf(path), this.square), at = view(sheet);
     const inside = ([x, y]: Vector2) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
     const near = points.map((point, i): [Vector2, number] => [at.at(point), i]).filter(([place]) => inside(place)), gap = apart(near.map(([place]) => place));
     const roomy = near.length <= maxPins && gap >= 12, pins = near.filter(([, i]) => roomy || i === selected);
-    const onDrag = pulling(config, known, selected, contour ?? { closed: false, knots: [] }, at, sheet.square, wired);
-    const { points: _, ...bending } = onDrag;
-    const face = plot({ ...sheet, lines: p => outline(p, path, at, paper, accent) }, p => {
+    const pull = pulling(config, known, selected, contour ?? { closed: false, knots: [] }, at, sheet.square, wired);
+    const edit = ({ selected, ...values }: { selected?: number | null } & Record<string, unknown>) => {
+      if (selected !== undefined) this.selected = selected;
+      return values;
+    };
+    const onDrag: Handler = event => edit(pull(event));
+    const remove = (i: number) => () => edit(without(config, points, i));
+    const face = plot({ ...sheet, zoomTo: value => { this.square = value; }, lines: p => outline(p, path, at, paper, accent) }, p => {
       if (!points.length) {
         if (wired) p.show(null, 0, 0, paper.width, paper.height);
         else p.path("M144 99h20M154 89v20", { stroke: "quiet", width: 2 });
@@ -183,31 +201,31 @@ export default node({
         const arm = (along: number, across: number): Vector2 => [x + tx * along - ty * across, y - ty * along - tx * across];
         if (inside([x, y]) && !still(side)) p.path([arm(-4, 5), arm(3, 0), arm(-4, -5)], { stroke: "#584787", width: 2.2 });
       }
-      if (!all) for (const hand of hands) for (const line of clip([at.at(points[selected]), hand], paper))
+      if (!together) for (const hand of hands) for (const line of clip([at.at(points[selected]), hand], paper))
         p.path(line, { stroke: "brass", width: 2.6 });
       if (!wired || points.length) p.rect(0, 0, paper.width, paper.height, { onDrag, cursor: wired ? "pointer" : "crosshair" });
       for (const [place, i] of pins.toSorted(([, a], [, b]) => Number(a === selected) - Number(b === selected))) {
-        const held = all || i === selected;
+        const held = together || i === selected;
         if (held) p.circle(...place, 9.4, { fill: "brass", lift: 1, opacity: loose("points") });
-        handle(p, place, { r: held ? 6.2 : 5.5, onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
+        handle(p, place, { port: "points", r: held ? 6.2 : 5.5, onDrag, onRightPress: !wired && remove(i), cursor: wired ? "pointer" : "grab" });
       }
       for (const hand of hands) if (inside(hand)) {
-        handle(p, hand, { r: 5, hitRadius: 10, dot: "#00000000", onDrag: bending });
+        handle(p, hand, { r: 5, hitRadius: 10, dot: "#00000000", onDrag });
       }
     });
-    const bend = own.bends[max(0, selected)] ?? config.bend, mixed = all && own.bends.some(other => other !== bend);
-    const onPress: Sets = all ? { bend: ({ value }) => value, bends: [], handles: [] }
-      : { bends: ({ value }) => replaced(config.bends, order[selected], value, null) };
-    const point = all ? canvas(175, 32, p => p.show(null, 0, 0, 175, 32, { color: "quiet" }))
+    const bend = own.bends[max(0, selected)] ?? config.bend, mixed = together && own.bends.some(other => other !== bend);
+    const onPress: Handler = ({ value }) => together ? { bend: value, bends: [], handles: [] }
+      : { bends: replaced(config.bends, order[selected], value, null) };
+    const point = together ? canvas(175, 32, p => p.show(null, 0, 0, 175, 32, { color: "quiet" }))
       : field(`points.${order[selected]}`, { label: "" }).width(175);
     return plate(
       face.ports({ input: "points", output: "path" }),
       canvas(paper.width, 34, p => p.show(mixed ? null : bend, 0, 0, paper.width, 34, { type: choice(...shapes), onPress })),
       row(point, canvas(126, 32, p => {
-        p.show("All", 0, 0, 42, 32, { fill: all ? "down" : "key", onPress: !!points.length && { selected: null } });
-        p.show("Remove", 46, 0, 80, 32, { fill: "key", onPress: !wired && !!points.length && without(config, points, selected) });
+        p.show("All", 0, 0, 42, 32, { fill: together ? "down" : "key", onPress: !!points.length && (() => { this.selected = null; }) });
+        p.show("Remove", 46, 0, 80, 32, { fill: "key", onPress: !wired && !!points.length && remove(selected) });
       })),
       field("ends", { label: "" }),
     );
-  },
-});
+  }
+}

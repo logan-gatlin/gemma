@@ -1,5 +1,5 @@
-import { input, mesh, node, number, output, points, typeOf, vector, type Mesh } from "@gemma/core";
-import { atMost, memo } from "@gemma/core/internal.ts";
+import { all, type Mesh, type Kind, type Vector3, type Range, type Step, type Degrees } from "@gemma/core";
+import { atMost, memo, plugged, points, vector } from "@gemma/core/internal.ts";
 import { about, drawn, fromRecord, goOn, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { field, plate } from "@gemma/ui";
 import { preview } from "./copies-screen.ts";
@@ -9,10 +9,10 @@ import { boxAround, originOf } from "./moved.ts";
 import { most } from "./places.ts";
 import { columnOf } from "./internal.ts";
 import { each, positionsOnCard, run, settings, threeOf } from "./on-card.ts";
-import { viewSetting } from "./orbit.ts";
+import { home } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
-import { linksShape, linesShape, type Lines } from "./shapes.ts";
+import { linksShape, type Lines } from "./shapes.ts";
 import { guessOf, meshBox, sixOf } from "./surface.ts";
 
 const hashing = `${settings(["count", "slots", "a", "b"])}
@@ -31,7 +31,8 @@ ${position}
 @group(0) @binding(4) var<storage, read_write> places: array<f32>;
 ${each(`  let p = point(i);
   for (var k = 0u; k < 3u; k++) { places[3u * i + k] = p[k]; }
-  var slot = hash(bitcast<vec3u>(select(p, vec3f(0), p == vec3f(0))));
+  let bits = bitcast<vec3u>(p);
+  var slot = hash(select(bits, vec3u(0), (bits & vec3u(0x7fffffffu)) == vec3u(0)));
   loop {
     let old = atomicCompareExchangeWeak(&owners[slot], 0u, i + 1u);
     if (old.exchanged) { break; }
@@ -83,7 +84,7 @@ ${each(`  let first = i - i % 3u;
   atomicAdd(&sides[3u * slot + 2u], i);
   keys[i] = 3u * slot;
   ends[i] = edge;`, "Edges")}`;
-const tracing = `${settings(["count", "limit", "allEdges", "a"])}
+const tracing = `${settings(["count", "sine", "cosine", "allEdges"])}
 ${position}
 ${neighbor}
 @group(0) @binding(2) var<storage, read> sides: array<u32>;
@@ -105,7 +106,7 @@ ${each(`  let slot = keys[i];
     let along = scaled(point(edge.y) - a);
     let one = normal(a, along, i);
     let two = normal(a, along, other);
-    if (atan2(length(cross(one, two)), -dot(one, two)) <= settings.limit) { return; }
+    if (length(cross(one, two)) * settings.cosine <= -dot(one, two) * settings.sine) { return; }
   }
   starts[i] = f32(edge.x);
   stops[i] = f32(edge.y);
@@ -138,37 +139,53 @@ export function edgesOf(mesh: Mesh, angle: number, width: number): Lines | null 
   const last = drawn.last as typeof bounds | undefined;
   if (last !== bounds) bounds.previous = last?.current;
   drawn.last = bounds;
-  const limit = angle * Math.PI / 180;
-  const links = run(tracing, length, [limit, Number(angle === 0), 0], tables, { from: length, to: length, opacity: length });
+  const limit = Math.min(180, Math.max(0, angle)), radians = Math.PI / 180;
+  const sine = Math.sin(Math.min(limit, 180 - limit) * radians), cosine = Math.sin((90 - limit) * radians);
+  const links = run(tracing, length, [sine, cosine, Number(limit === 0)], tables, { from: length, to: length, opacity: length });
   return { points, links: fromRecord(linksShape, { length, ...links }), width };
 }
 
-export default node({
-  name: "Edges",
-  description: "Draw the edges of a mesh once, keeping open borders and sharp folds",
-  tags: ["wireframe", "edges", "outline", "lines", "crease", "border", "triangle", "mesh", "wire", "plotter", "3d"],
-  accent: "#8fd0c0",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-    <path d="M2 13 6 3l10 8-7 4-7-2ZM6 3l3 12"/><path d="M2 13l14-2" stroke-dasharray="2 2" opacity=".55"/>
-  </svg>`,
-  settings: { view: viewSetting },
-  inputs: {
-    mesh: input(mesh({ position: vector(3) }), null, "Up to 1,333,333 triangles, joining corners at the same position."),
-    angle: input(number({ min: 0, max: 180, step: 0.1, unit: "°" }), 0.1, "Keep borders and bends above this many degrees, or set zero for every triangle edge."),
-    thickness: input(number({ min: 0, step: 0.1 }), 2, "How thick the lines are."),
-  },
-  outputs: { lines: output(linesShape, "The lines for Render or Object, with positive opacity on links in use.") },
-  execute: ({ mesh, angle, thickness }) => ({
-    lines: mesh && angle !== null && thickness !== null ? edgesOf(mesh, angle, thickness) : null,
-    picture: ({ view, angle, thickness }, { lines }) => {
-      const drawn = typeOf("mesh") || angle === null || thickness === null ? lines : edgesOf(previewBox(), angle, thickness);
-      return drawn && portrait([drawn], view);
-    },
-  }),
-  display(_, { picture, error }) {
+type Row = {
+  /** Up to 1,333,333 triangles, joining corners at the same position. */
+  mesh: Mesh<{ position: Kind<Vector3> }> | null;
+  /** Keep borders and bends above this many degrees, or set zero for every triangle edge. */
+  angle: Degrees<0, 180> & Step<0.1> | null;
+  /** How thick the lines are. */
+  thickness: Range<0> & Step<0.1> | null;
+};
+
+type Result = {
+  /** The lines for Render or Object, with positive opacity on links in use. */
+  lines: Lines | null;
+};
+
+export default class Edges {
+  static meta = {
+    name: "Edges",
+    description: "Draw the edges of a mesh once, keeping open borders and sharp folds",
+    tags: ["wireframe", "edges", "outline", "lines", "crease", "border", "triangle", "mesh", "wire", "plotter", "3d"],
+    accent: "#8fd0c0",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M2 13 6 3l10 8-7 4-7-2ZM6 3l3 12"/><path d="M2 13l14-2" stroke-dasharray="2 2" opacity=".55"/>
+    </svg>`,
+  };
+  view = home;
+  angle: Degrees<0, 180> & Step<0.1> = 0.1;
+  thickness: Range<0> & Step<0.1> = 2;
+
+  execute(given: readonly Row[]): Result[] {
+    return given.map(({ mesh, angle, thickness }) => ({
+      lines: mesh && angle !== null && thickness !== null ? edgesOf(mesh, angle, thickness) : null,
+    }));
+  }
+
+  display({ angle, thickness }: Row) {
+    const { outputs, index } = all<Edges>(), result = outputs[index], loose = !plugged("mesh");
+    const lines = result && loose && angle !== null && thickness !== null ? edgesOf(previewBox(), angle, thickness) : result?.lines;
+    const picture = lines && portrait([lines], this.view);
     return plate(
-      preview(picture, !typeOf("mesh"), error).ports({ input: "mesh", output: "lines" }),
+      preview(this, picture, loose).ports({ input: "mesh", output: "lines" }),
       field("angle"), field("thickness"),
     );
-  },
-});
+  }
+}

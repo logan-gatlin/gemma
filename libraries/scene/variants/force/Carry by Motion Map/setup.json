@@ -18,7 +18,7 @@
       "kind": "force",
       "at": [0, 0],
       "inputs": { "time": "clock.elapsed", "before": "previous.previous" },
-      "settings": {
+      "values": {
         "source": "name Carry by Motion Map;\ninput map: texture, \"How far each pixel moved, from Fluid or Find Motion.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput grip: f32 = 4, 0 to 20, \"How quickly they take on the speed of the picture.\";\n\nfn push(p: Particle) -> vec3f {\n  let whole = vec2f(textureDimensions(map));\n  let seconds = time - before;\n  if (seconds <= 0 || whole.x < 2 || any(abs(p.position.xy) > whole / 2)) { return vec3f(); }\n  let way = look(map, vec2f(0.5) + p.position.xy / whole).xy / seconds;\n  return grip * (vec3f(-way.x, way.y, 0) - p.velocity);\n}"
       }
     },

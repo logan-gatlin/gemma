@@ -1,15 +1,15 @@
-import { dense, any, array, gp, node, output, struct, type Limits, type Pull, type Color, setting, string, number } from "@gemma/core";
+import { gp, type Limits, type Pull, type Color } from "@gemma/core";
 import { cellEdit, clamp, memo, palette, readHex } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
-import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf, type Cell } from "./formats.ts";
+import { blockOf, clear, columnsOf, kindOf, recordsOf, type Cell } from "./formats.ts";
 
 const width = 484, gutter = 54, side = 30, head = 32, pitch = 28, rows = 8, most = 4, bar = 24, room = 10_000;
 const page = rows * pitch, inner = width - gutter - side;
 
 interface Sheet { readonly names: readonly string[]; readonly rows: readonly (readonly string[])[] }
 interface View { readonly table: Sheet; readonly top: number; readonly left: number }
-interface Column { readonly kind: Cell; readonly side?: "Right" | "Center"; readonly gaps: boolean; readonly wanted?: Cell; readonly empty?: boolean; readonly loose?: boolean }
+interface Column { readonly kind: Cell; readonly side?: "Right" | "Center"; readonly wanted?: Cell; readonly empty?: boolean }
 
 const sides: { readonly [K in Cell]?: Column["side"] } = { number: "Right", comma: "Right", truth: "Center" };
 
@@ -19,12 +19,12 @@ const reads = (words: string) => {
 };
 
 function columnAt(rows: Sheet["rows"], k: number): Column {
-  const kind = kindOf(rows.length, i => rows[i][k], clear), side = sides[kind], gaps = rows.some(row => !row[k]);
-  if (kind === "color" || kind === "glass") return { kind, wanted: "color", gaps };
-  if (kind !== "text") return { kind, side, gaps };
+  const kind = kindOf(rows.length, i => rows[i][k], clear), side = sides[kind];
+  if (kind === "color" || kind === "glass") return { kind, wanted: "color" };
+  if (kind !== "text") return { kind, side };
   const found = Map.groupBy(rows.map(row => row[k]).filter(Boolean).map(reads), kind => kind), count = found.values().reduce((sum, { length }) => sum + length, 0);
   const [wanted] = [...found].find(([, { length }]) => length > count / 2) ?? [];
-  return { kind, gaps, empty: !count, loose: found.size > 1 || !count, wanted: wanted === kind ? undefined : wanted };
+  return { kind, empty: !count, wanted: wanted === kind ? undefined : wanted };
 }
 
 const columnsIn = memo((table: Sheet) => table.names.map((_, k) => columnAt(table.rows, k)));
@@ -39,29 +39,41 @@ function place({ table: { names, rows: lines }, top, left }: View) {
   return { down, across, top: Math.min(Math.floor(top), down), left: Math.min(Math.floor(left), across), shown: Math.min(names.length, most) };
 }
 
-export default node({
-  name: "Table",
-  settings: {
-    table: setting(struct({ names: array(string()), rows: array(array(string())) }), { names: ["Name", "Value"], rows: [] } as Sheet),
-    top: setting(number({ min: 0, step: 1 }), 0),
-    left: setting(number({ min: 0, step: 1 }), 0),
-  },
-  outputs({ table }) {
+type Result = {
+  /** One record for each row, with the columns as names. */
+  data: readonly Record<string, unknown>[];
+};
+
+export default class Table {
+  static meta = {
+    name: "Table",
+    description: "Rows typed by hand, as a list of records",
+    tags: ["spreadsheet", "sheet", "grid", "rows", "columns", "data", "csv", "cells", "records", "list", "type", "paste", "excel", "colors", "palette"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M2.4 3.2h13.2v11.6H2.4zM2.4 7.2h13.2M2.4 11h13.2M7.2 7.2v7.6"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+  table: Sheet = { names: ["Name", "Value"], rows: [] };
+  protected top = 0;
+  protected left = 0;
+
+  execute(): Result[] {
+    const { table } = this;
     if (!table.names.length) throw "A table needs a name for a column";
-    const titles = columnsOf(table.names);
-    const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
-    return { data: output(array(record), "One record for each row, with the columns as names.") };
-  },
-  execute({ table }) {
-    const sheet = dense(table);
-    return { data: recordsOf(sheet.names, sheet.rows, columnsIn(sheet).map(({ kind }) => kind)) };
-  },
-  display({ table: data, top, left: start }) {
-    const table = dense(data), { names, rows: lines } = table, count = names.length;
+    return [{ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }];
+  }
+
+  display() {
+    const { table, top, left: start } = this;
+    const { names, rows: lines } = table, count = names.length;
     const { down, across, top: first, left, shown } = place({ table, top, left: start });
-    const fill = memo((pull: Pull): Partial<View> => {
+    const edits = (pull: Pull) => {
       const { path: [part, ...at], text, gesture } = cellEdit(pull), from = part === "names" ? -1 : Number(at[0]), col = Number(at.at(-1));
-      const show = (last: number) => ({ top: from < 0 ? first : Math.min(from, Math.max(first, last + 1 - rows)), left: clamp(left, col + 1 - most, col) });
+      const show = (last: number) => {
+        this.top = from < 0 ? first : Math.min(from, Math.max(first, last + 1 - rows));
+        this.left = clamp(left, col + 1 - most, col);
+      };
       if (gesture === "go") return from > lines.length ? {} : show(from);
       const block = blockOf(text), titles = [...names], result = [...lines];
       if (from === lines.length && block.every(cells => cells.every(cell => !cell))) return {};
@@ -74,9 +86,9 @@ export default node({
       });
       if (titles.length * result.length > room && titles.length * result.length > count * lines.length)
         throw `A table has room for ${room.toLocaleString("en")} cells. Save this as a CSV file and read it with Load.`;
-      return { table: { ...table, names: titles, rows: result }, ...gesture !== "drag" && show(from + block.length) };
-    });
-    const edits = { table: (p: Pull) => fill(p).table, top: (p: Pull) => fill(p).top, left: (p: Pull) => fill(p).left };
+      if (gesture !== "drag") show(from + block.length);
+      return { table: { ...table, names: titles, rows: result } };
+    };
     const at = (n: number) => n < 0 ? ["names", n + count] : ["rows", Math.floor(n / count), n % count];
     const near = (n: number) => ({ path: at(n), below: at(n + count), next: at(n + 1), previous: n > -count ? at(n - 1) : undefined });
     const wide = inner / shown, height = head + page + (across ? bar : 0), titles = columnsOf(names), looks = columnsIn(table);
@@ -91,35 +103,39 @@ export default node({
       for (const i of seen) {
         const pos = y(i), add = i === lines.length;
         p.rect(2, pos + pitch, width - side - 2, 1, "#d3cdb8");
-        if (add) p.show("+", 2, pos, gutter - 4, pitch, { size: 21, onPress: { table: () => ({ ...table, rows: [...lines, []] }), top: Math.max(first, i + 2 - rows) } });
+        if (add) p.show("+", 2, pos, gutter - 4, pitch, { size: 21, onPress: () => {
+          this.top = Math.max(first, i + 2 - rows);
+          return { table: { ...table, rows: [...lines, []] } };
+        } });
         else {
-          p.show("×", 2, pos, 22, pitch, { size: 17, color: "quiet", onPress: { table: () => ({ ...table, rows: lines.toSpliced(i, 1) }) } });
+          p.show("×", 2, pos, 22, pitch, { size: 17, color: "quiet", onPress: () => ({ table: { ...table, rows: lines.toSpliced(i, 1) } }) });
           const to = (dy: number) => clamp(i + Math.round(dy / pitch), 0, lines.length - 1);
-          p.show(String(i), 24, pos, gutter - 26, pitch, { size: 12, color: "quiet", cursor: "ns-resize", onDrag: {
-            table: ({ dy }) => ({ ...table, rows: lines.toSpliced(i, 1).toSpliced(to(dy), 0, lines[i]) }),
-            top: ({ dy }) => clamp(first, to(dy) + 1 - rows, to(dy)),
+          p.show(String(i), 24, pos, gutter - 26, pitch, { size: 12, color: "quiet", cursor: "ns-resize", onDrag: ({ dy }) => {
+            this.top = clamp(first, to(dy) + 1 - rows, to(dy));
+            return { table: { ...table, rows: lines.toSpliced(i, 1).toSpliced(to(dy), 0, lines[i]) } };
           } });
         }
       }
-      if (cross) for (const k of columns) p.show("×", x(k) + wide - cross, 1, cross, head - 1, { color: "quiet", size: 17, onPress: {
-        table: () => ({ ...table, names: names.toSpliced(k, 1), rows: lines.map(line => line.toSpliced(k, 1)) }),
-      } });
-      p.show("+", width - side, 1, side - 2, head - 1, { size: 21, onPress: {
-        table: () => ({ ...table, names: [...names, ""] }), left: Math.max(0, count + 1 - most),
+      if (cross) for (const k of columns) p.show("×", x(k) + wide - cross, 1, cross, head - 1, { color: "quiet", size: 17, onPress: () => ({
+        table: { ...table, names: names.toSpliced(k, 1), rows: lines.map(line => line.toSpliced(k, 1)) },
+      }) });
+      p.show("+", width - side, 1, side - 2, head - 1, { size: 21, onPress: () => {
+        this.left = Math.max(0, count + 1 - most);
+        return { table: { ...table, names: [...names, ""] } };
       } });
       if (down) {
         const track = page - 52, length = Math.max(20, track * rows / (lines.length + 1)), run = track - length, pos = width - side;
         p.rect(pos + 10, head + 26, 10, track, { fill: "#ddd7c4", radius: 5 });
         p.rect(pos + 11, head + 26 + run * first / down, 8, length, "steel");
-        p.rect(pos, head + 26, side, track, { cursor: "ns-resize", onDrag: { top: ({ dy }) => clamp(Math.round(first + dy * down / run), 0, down) } });
-        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", pos, dir < 0 ? head : head + page - 26, side, 26, { color: "quiet", size: 17, onPress: { top: clamp(first + dir, 0, down) } });
+        p.rect(pos, head + 26, side, track, { cursor: "ns-resize", onDrag: ({ dy }) => { this.top = clamp(Math.round(first + dy * down / run), 0, down); } });
+        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", pos, dir < 0 ? head : head + page - 26, side, 26, { color: "quiet", size: 17, onPress: () => { this.top = clamp(first + dir, 0, down); } });
       }
       if (across) {
         const track = inner - 52, length = Math.max(20, track * most / count), run = track - length;
         p.rect(gutter + 26, height - 17, track, 10, { fill: "#ddd7c4", radius: 5 });
         p.rect(gutter + 26 + run * left / across, height - 16, length, 8, "steel");
-        p.rect(gutter + 26, height - bar, track, bar, { cursor: "ew-resize", onDrag: { left: ({ dx }) => clamp(Math.round(left + dx * across / run), 0, across) } });
-        for (const dir of [-1, 1]) p.show(dir < 0 ? "◂" : "▸", dir < 0 ? gutter : width - side - 26, height - bar, 26, bar, { color: "quiet", size: 17, onPress: { left: clamp(left + dir, 0, across) } });
+        p.rect(gutter + 26, height - bar, track, bar, { cursor: "ew-resize", onDrag: ({ dx }) => { this.left = clamp(Math.round(left + dx * across / run), 0, across); } });
+        for (const dir of [-1, 1]) p.show(dir < 0 ? "◂" : "▸", dir < 0 ? gutter : width - side - 26, height - bar, 26, bar, { color: "quiet", size: 17, onPress: () => { this.left = clamp(left + dir, 0, across); } });
       }
     });
     const sheet = gp.div().relative().size(width, height).child(paper).ports({ output: "data", at: (head + page / 2) / height });
@@ -153,12 +169,5 @@ export default node({
       }
     }
     return plate(sheet);
-  },
-
-  description: "Rows typed by hand, as a list of records",
-  tags: ["spreadsheet", "sheet", "grid", "rows", "columns", "data", "csv", "cells", "records", "list", "type", "paste", "excel", "colors", "palette"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M2.4 3.2h13.2v11.6H2.4zM2.4 7.2h13.2M2.4 11h13.2M7.2 7.2v7.6"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+  }
+}

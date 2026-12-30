@@ -635,7 +635,10 @@ mod tests {
             let mut manifest = json!({ "name": key, "gemma": gemma });
             for id in nodes {
                 manifest["gemma"]["nodes"][id] = format!("./{id}.js").into();
-                let node = format!("export default {{ name: {:?} }}", id.replace('-', " "));
+                let node = format!(
+                    "export default class {{ static meta = {{ name: {:?} }} }}",
+                    id.replace('-', " ")
+                );
                 write(format!("node_modules/{key}/{id}.js"), node);
             }
             write(
@@ -651,7 +654,7 @@ mod tests {
         package("colors", json!({ "name": "Colors" }), &["shade", "tint"]);
         write(
             "nodes/own.js".into(),
-            "export default { name: 'Own sum' }".into(),
+            "export default class { static meta = { name: 'Own sum' } }".into(),
         );
         let needs = json!({ "@gemma/math": "1", "colors": "1" });
         write(

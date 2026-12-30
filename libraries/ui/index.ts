@@ -1,4 +1,4 @@
-import type { Box, Color, Kind, Off, Sets, Toward, Vector2, Vector4, Writing as TextOptions } from "@gemma/core";
+import type { Box, Color, Handler, Kind, Off, Sets, Toward, Vector2, Vector4, Writing as TextOptions } from "@gemma/core";
 
 export type Tint = string | Color | readonly [from: string | Color, to: string | Color, angle?: number];
 export interface Writing extends TextOptions {
@@ -8,7 +8,7 @@ export interface Writing extends TextOptions {
 export interface Look extends Writing {
   readonly fill?: Tint; readonly stroke?: Tint; readonly width?: number; readonly radius?: number; readonly opacity?: number; readonly lift?: number; readonly glow?: number;
   readonly color?: Tint; readonly size?: number; readonly align?: "start" | "center" | "end"; readonly font?: "code"; readonly type?: Kind | string; readonly id?: string;
-  readonly onPress?: Sets | false; readonly onDrag?: Sets | Off; readonly onRightPress?: Sets | Off; readonly cursor?: Parameters<Box["cursor"]>[0];
+  readonly onPress?: Handler | Sets | false; readonly onDrag?: Handler | Sets | Off; readonly onRightPress?: Handler | Sets | Off; readonly cursor?: Parameters<Box["cursor"]>[0];
 }
 export interface Place { readonly box: Vector4; readonly scale: number; at(point: Vector2): Vector2; from(place: Vector2): Vector2 }
 export interface Pen {
@@ -26,7 +26,7 @@ interface Kit {
   icon(): Box;
   ring(name: string, toward?: Toward): Box;
   field(name: string, options?: Writing): Box;
-  canvas(width: number, height: number, paint: (p: Pen) => void): Box;
+  canvas(width: number, height: number, paint: ((p: Pen) => Generator<void, void>) | ((p: Pen) => void)): Box;
   screen(value: unknown, size?: { readonly width?: number; readonly height?: number }): Box;
   readout(value: unknown, look?: Look): Box;
   knob(name: string): Box;

@@ -8,7 +8,7 @@ pub type Misfits = BTreeMap<String, GraphError>;
 impl GraphError {
     pub fn giver(&self) -> Option<&Endpoint> {
         match self {
-            Self::Mismatch { from, .. } | Self::Complaint { from, .. } => Some(from),
+            Self::Mismatch { from, .. } => Some(from),
             _ => None,
         }
     }
@@ -18,11 +18,11 @@ impl GraphError {
     }
 }
 
-impl Step<'_> {
+impl Step {
     pub fn loosen(&mut self, error: &GraphError) -> bool {
         let here = |to: &Endpoint| to.node == self.node.id;
         let ports: Vec<_> = match error {
-            GraphError::Mismatch { to, .. } | GraphError::Complaint { to, .. } if here(to) => {
+            GraphError::Mismatch { to, .. } if here(to) => {
                 vec![to.port.clone()]
             }
             GraphError::FeedbackType(ids) if ids.contains(&self.node.id) => {

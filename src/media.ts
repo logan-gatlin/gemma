@@ -1,21 +1,21 @@
-import { literal, meshOf } from "../libraries/core/internal.ts";
+import { array, boolean, number, optional, string, struct, union, vector, literal } from "../libraries/core/internal.ts";
 import type { Format, Glance, Kind, Mesh, Picture, PictureSource, Size, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Built, Columnar, Columns, Derived, Drawn, Fail, Far, Kinds, List, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Results, Shared, Show, Strip, Values } from "./types.ts";
+import type { Built, Columnar, Columns, Derived, Drawn, Fail, Far, Kinds, List, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Results, Shared, Strip, Values } from "./types.ts";
 
 type Shaped = Pick<Partial<Mesh>, "faces" | "box" | "closed">;
 type Find = (place: bigint) => unknown;
-interface Lend { readonly across?: number; readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean; readonly numberOf?: (look: Show) => string }
+interface Lend { readonly across?: number; readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean }
 
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { array, boolean, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
-    checkedValue, closures, snapshot, sameValue, extent, shape, trace, record, exactKeys, widthOf, roomOf, bulk,
+    lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
+    checkedValue, snapshot, sameValue, extent, trace, record, exactKeys, widthOf, roomOf, bulk,
   } = api, { freezeTree, isFar, own, owned: stored, dictionary } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
 
-  const { prepare, forFace, Undrawn, Unmade, isLate, isUnmade, pairOf } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
+  const { prepare, forFace, Undrawn, Unmade, isLate, isUnmade } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
 
   function filmed(given: Picture) {
@@ -241,7 +241,13 @@ export default (api: Shared & Values & Kinds) => {
   const models = new WeakMap<object, Picture>();
   function lateMesh(attributes: Table<Kind>, columns: () => Table<unknown>, vertices: number, { outlives, preview, faces = [], box, closed }: Shaped & { outlives?(): readonly object[]; preview?(mesh: Mesh): Picture | null } = {}) {
     extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
-    const kinds = shape(meshOf(attributes), "mesh").mesh ?? {}, size = Object.values(kinds).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
+    const kinds = api.mapRecord(attributes, "mesh", kind => kind.type === "color" ? { ...vector(4, { min: kind.min, max: kind.max }), name: "color" } : kind);
+    if (!Object.keys(kinds).length) fail("mesh", "expected mesh attributes");
+    if (kinds.color && kinds.color.length !== 4) fail("mesh.color", "expected four numbers per vertex, red, green, blue and alpha");
+    for (const [key, { type, length, items }] of Object.entries(kinds)) {
+      if (type !== "number" && !(type === "vector" && items?.type === "number" && Number.isInteger(length) && length! > 0)) fail("mesh." + key, "expected a number or a fixed nonempty vector");
+    }
+    const size = Object.values(kinds).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const build = () => {
       const data = record(columns(), "mesh");
       exactKeys(data, Object.keys(kinds), "mesh");
@@ -377,39 +383,26 @@ export default (api: Shared & Values & Kinds) => {
 
   function settleAll<T extends object>(whole: T, find: Find) {
     const items = whole as Record<string, unknown>;
-    if (Array.isArray(whole)) for (let i = 0; i < whole.length; i++) whole[i] = settle(whole[i], find, whole);
+    if (Array.isArray(whole)) for (let i = 0; i < whole.length; i++) whole[i] = settle(whole[i], find);
     else {
       Object.setPrototypeOf(items, null);
-      for (const key of Object.keys(items)) items[key] = settle(items[key], find, whole);
+      for (const key of Object.keys(items)) items[key] = settle(items[key], find);
     }
     return whole;
   }
 
-  function settle(item: unknown, find: Find, parent?: object): unknown {
-    if (typeof item === "bigint") {
-      const found = find(item);
-      if (parent && typeof found === "function") closures.add(parent);
-      return found;
-    }
+  function settle(item: unknown, find: Find): unknown {
+    if (typeof item === "bigint") return find(item);
     if (item === null || typeof item !== "object") return item;
     if (!lists.isTyped(item) && !Object.isFrozen(item)) settleAll(item, find);
-    if (!closures.has(item)) return own(Array.isArray(item) ? lists.mark(item) : item);
-    if (parent) closures.add(parent);
-    return Object.freeze(item);
+    return own(Array.isArray(item) ? lists.mark(item) : item);
   }
 
-  function pack(root: unknown, { known = [], across, sends = false, cuts = false, numberOf }: Lend = {}) {
+  function pack(root: unknown, { known = [], across, sends = false, cuts = false }: Lend = {}) {
     const places = new Map<unknown, bigint>(known.map((item, place) => [item, BigInt(place)])), media: Parcel[] = [];
     if (!cuts && pictures.isPlain(root)) return { value: root, media, handles: known };
     let pending = false;
     const copy = (given: unknown): unknown => {
-      if (typeof given === "function" && numberOf) {
-        if (!places.has(given)) {
-          media.push({ look: numberOf(given as Show) });
-          places.set(given, BigInt(places.size));
-        }
-        return places.get(given);
-      }
       if (given === null || typeof given !== "object" || lists.isTyped(given)) return given;
       const item = lists.solid(given) as object;
       if (!places.has(item)) {
@@ -443,7 +436,7 @@ export default (api: Shared & Values & Kinds) => {
     return { value, media, handles: places.keys().toArray() as object[] };
   }
 
-  function* opening({ value, media = [] }: Pick<Reply, "value" | "media">, known: readonly object[] = [], before: readonly unknown[] = [], lookOf?: (look: string) => Show | undefined): Generator<undefined, Opened> {
+  function* opening({ value, media = [] }: Pick<Reply, "value" | "media">, known: readonly object[] = [], before: readonly unknown[] = []): Generator<undefined, Opened> {
     const handles = [...known], joined: unknown[] = [];
     for (const part of media) {
       const extra = part.extra ? settle(part.extra, i => handles[Number(i)]) as Results : undefined;
@@ -451,10 +444,6 @@ export default (api: Shared & Values & Kinds) => {
         const old = before[joined.length], made = part.pieces ? yield* join(part, handles, old) : yield* loaded(part.list, old, extra);
         joined.push(made);
         handles.push(withFields(made, extra));
-        continue;
-      }
-      if (part.look !== undefined) {
-        handles.push(lookOf?.(part.look) as Show);
         continue;
       }
       if (part.failed && "texture" in part.handle) {
@@ -492,7 +481,7 @@ export default (api: Shared & Values & Kinds) => {
     if (lists.isPacked(value)) return value.rows ? brief(value.open()) : value.open();
     const known = about.get(value);
     if (known || pictures.isPlain(value)) return known ?? value;
-    if (lists.isTable(value)) return lists.short(value);
+    if (lists.isTable(value)) return brief(lists.tableOf(value));
     return Array.isArray(value) ? value.map(brief) : Object.fromEntries(Object.entries(value).map(([name, item]) => [name, brief(item)]));
   }
   const briefly = (values: Results) => lists.view(values, brief);
@@ -526,7 +515,7 @@ export default (api: Shared & Values & Kinds) => {
   const pictures: Pictures = make.pictures({ probe, forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
-    forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
+    forFace, Undrawn, isLate, isUnmade, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
     written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold, models,
   };
 };

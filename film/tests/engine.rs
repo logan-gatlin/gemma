@@ -1,18 +1,20 @@
-use crate::{films::film, patience::until};
+use crate::{films::film, fixture::Fixture, patience::until};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command, time::Duration};
 
 const TELLER: &str = "import { openFilm } from '@gemma/core/internal.ts';
-export default {
-    settings: { path: setting(string(), ''), times: setting(array(number()), [0]) }, outputs: { number: number(), ready: boolean() },
-    execute({ path, times }) {
-        const film = openFilm(path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
+export default class {
+    static test = 'args path:string; fields times:number[]; in times; out number:number ready:boolean';
+    constructor(path = '') { this.path = path; }
+    times = [0];
+    execute([{ times }]) {
+        const film = openFilm(this.path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
-        if (!picture) return null;
+        if (!picture) return [{ ready: false, number: null }];
         const light = picture.data, row = 8 * film.width;
-        return { ready: film.ready(time), number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
-    },
+        return [{ ready: film.ready(time), number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) }];
+    }
 };";
 const TIMES: [f64; 9] = [0., 2.5, 0.31, 2.95, 2.9, 1.2, 0.033, 0.066, 0.099];
 const NUMBERS: [u32; 9] = [0, 75, 9, 88, 87, 36, 0, 1, 2];
@@ -31,9 +33,10 @@ fn graphics() -> bool {
 
 fn teller() -> (Engine, Graph) {
     let mut engine = Engine::new().unwrap();
-    engine.register_at("teller", TELLER, None).unwrap();
-    let config = json!({ "path": film("plain.mp4"), "times": TIMES });
-    let graph = graph(&json!({"teller":{"kind":"teller","settings":config}}));
+    engine.fixture("teller", TELLER).unwrap();
+    let graph = graph(
+        &json!({"teller":{"kind":"teller","args":{"path":film("plain.mp4")},"values":{"times":TIMES}}}),
+    );
     (engine, graph)
 }
 
@@ -46,8 +49,8 @@ fn an_export_waits_for_every_picture() {
     let mut plan = engine.compile(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
         let values = plan.run_at(Duration::from_secs(second)).unwrap();
-        assert_eq!(values["teller"]["ready"], true);
-        assert_eq!(values["teller"]["number"], number, "second {second}");
+        assert_eq!(values["teller"]["ready"][0], true);
+        assert_eq!(values["teller"]["number"][0], number, "second {second}");
     }
 }
 
@@ -64,10 +67,10 @@ fn a_waiting_project_comes_to_the_right_picture() {
             let progress = live.advance_to(time, usize::MAX).unwrap();
             live.refresh_at(&["teller".into()], time).unwrap();
             let seen = &live.results()["teller"];
-            if !progress.reached || seen["ready"] != true {
+            if !progress.reached || seen["ready"][0] != true {
                 return false;
             }
-            assert_eq!(seen["number"], number, "second {second}");
+            assert_eq!(seen["number"][0], number, "second {second}");
             progress.running == 0
         });
     }
@@ -80,21 +83,20 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
     }
     let mut engine = Engine::new().unwrap();
     engine
-        .register_at(
+        .fixture(
             "watch",
             r#"import { openFilm } from '@gemma/core/internal.ts';
-        export default {
-            settings: { path: setting(string(), '') },
-            outputs: { ready: boolean() },
-            execute({ path }) {
-                const film = openFilm(path), picture = film?.show(1.2);
-                return { ready: !!picture && film.ready(1.2) && !performance.now() && !delta() };
+        export default class {
+            static test = 'args path:string; out ready:boolean';
+            constructor(path = '') { this.path = path; }
+            execute() {
+                const film = openFilm(this.path), picture = film?.show(1.2);
+                return [{ ready: !!picture && film.ready(1.2) && !performance.now() && !delta() }];
             }
         }"#,
-            None,
         )
         .unwrap();
-    let nodes = json!({"watch":{"kind":"watch","settings":{"path":film("plain.mp4")}}});
+    let nodes = json!({"watch":{"kind":"watch","args":{"path":film("plain.mp4")}}});
     let mut live = engine.live(&graph(&nodes)).unwrap();
     assert!(live.play_to(Duration::ZERO).unwrap().pending);
     until(|| {
@@ -104,7 +106,7 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
     });
     live.refresh_at(&["watch".into()], Duration::ZERO).unwrap();
     assert_eq!(
-        live.results()["watch"]["ready"],
+        live.results()["watch"]["ready"][0],
         true,
         "{:?}",
         live.errors()
@@ -123,17 +125,18 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
         fs::rename(&fresh, &place).unwrap();
     };
     let source = "import { openFilm } from '@gemma/core/internal.ts';
-        export default {
-            settings: { path: setting(string(), '') }, outputs: { short: boolean(), blue: boolean(), ready: boolean() },
-            execute({ path }) {
-                const film = openFilm(path), at = Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0, light = film?.show(at)?.data;
-                return light ? { ready: film.ready(at), short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : null;
-            },
+        export default class {
+            static test = 'args path:string; out short:boolean blue:boolean ready:boolean';
+            constructor(path = '') { this.path = path; }
+            execute() {
+                const film = openFilm(this.path), at = Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0, light = film?.show(at)?.data;
+                return [light ? { ready: film.ready(at), short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : { ready: false, short: null, blue: null }];
+            }
         };";
     let mut engine = Engine::new().unwrap();
-    engine.register_at("watch", source, None).unwrap();
+    engine.fixture("watch", source).unwrap();
     put("plain.mp4");
-    let nodes = json!({"watch":{"kind":"watch","settings":{"path":place}}});
+    let nodes = json!({"watch":{"kind":"watch","args":{"path":place}}});
     let mut live = engine.live(&graph(&nodes)).unwrap();
     let mut time = Duration::ZERO;
     for (i, name) in ["plain.mp4", "blue-709.mp4"]
@@ -149,13 +152,13 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
             live.refresh_at(&["watch".into()], time).unwrap();
             let shown = &live.results()["watch"];
             if i > 0 {
-                assert!(shown["blue"].is_boolean());
+                assert!(shown["blue"][0].is_boolean());
             }
-            assert_eq!(shown["short"], shown["blue"], "{i}");
-            if shown["ready"] == true {
-                assert_eq!(shown["short"], i % 2 == 1);
+            assert_eq!(shown["short"][0], shown["blue"][0], "{i}");
+            if shown["ready"][0] == true {
+                assert_eq!(shown["short"][0], i % 2 == 1);
             }
-            shown["ready"] == true
+            shown["ready"][0] == true
         });
     }
 }
@@ -166,14 +169,11 @@ fn every_film_shows_its_own_colors() {
         return;
     }
     let mut engine = Engine::new().unwrap();
-    let library = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../libraries/graphics/video.ts"
-    );
+    let library = gemma::libraries().unwrap().join("graphics/video.ts");
     let source = format!("export {{ default }} from {library:?};");
     engine.register_at("video", &source, None).unwrap();
     for name in ["blue-601.mp4", "blue-709.mp4", "blue-2020.mkv"] {
-        let nodes = json!({"video":{"kind":"video","settings":{"file":film(name)}}});
+        let nodes = json!({"video":{"kind":"video","values":{"file":film(name)}}});
         let mut plan = engine.compile(&graph(&nodes)).unwrap();
         plan.run_at(Duration::ZERO).unwrap();
         let picture = match plan.read_buffer("video", "image", None) {
@@ -214,12 +214,9 @@ fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
         fs::copy(film("plain.mp4"), copy).unwrap();
     }
     let ids = ["bad", "good"].map(str::to_owned);
-    let node = |i: usize| {
-        let config = json!({ "path": films[i], "times": [0] });
-        json!({ "kind": "teller", "settings": config })
-    };
+    let node = |i: usize| json!({ "kind": "teller", "args": { "path": films[i] } });
     let mut engine = Engine::new().unwrap();
-    engine.register_at("teller", TELLER, None).unwrap();
+    engine.fixture("teller", TELLER).unwrap();
     let mut live = engine
         .live(&graph(&json!({ "bad": node(0), "good": node(1) })))
         .unwrap();
@@ -232,7 +229,7 @@ fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
             done(&live).then_some(()).ok_or(live.errors().clone())
         });
     };
-    let shows = |live: &LiveGraph, i: usize| live.results()[&ids[i]]["number"] == 0;
+    let shows = |live: &LiveGraph, i: usize| live.results()[&ids[i]]["number"][0] == 0;
     play(&|live| shows(live, 0) && shows(live, 1));
     let [bad, good] = [0, 1].map(|i| reader(&films[i]).unwrap());
     let kill = |program: &str| {

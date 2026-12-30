@@ -1,3 +1,4 @@
+import { whole } from "./syntax.ts";
 import type { Format, Glance, Kind, Mesh, Picture, Points, Samples, Size, Table } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
 import { columnOf } from "./internal.ts";
@@ -88,7 +89,6 @@ const bytesOf = (handle: Picture) => {
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
 
-export const whole = (value: string) => `gemmaWhole(${value})`;
 const checkedLight = (watch: boolean) => `${watch ? "@group(1) @binding(0) var<storage, read_write> gemmaLimit: atomic<u32>;" : ""}
 fn gemmaWhole(c: vec4f) -> vec4f {
   ${watch ? "if (any(abs(c.rgb) > vec3f(65504))) { atomicStore(&gemmaLimit, 1u); }" : ""}

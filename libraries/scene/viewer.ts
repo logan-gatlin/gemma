@@ -1,10 +1,10 @@
-import { gp, typeOf, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { gp, type Mesh, type Numbers, type Handler, type Sets, type Vector2, type Vector3 } from "@gemma/core";
+import { typeOf, vectors } from "@gemma/core/internal.ts";
 import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
 import { handle } from "@gemma/graphics/board.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { allOf } from "./moved.ts";
-import { behind, measures, orbit, shade, spin } from "./orbit.ts";
+import { behind, measures, orbit, shade, spin, type Orbit } from "./orbit.ts";
 import { surfacePoints } from "./surface.ts";
 
 export type Dimension = "width" | "height" | "depth";
@@ -30,8 +30,8 @@ export const digits: readonly (readonly (readonly Vector2[])[])[] = [
   [[[-0.17, -0.5], [0.12, -0.16], ...arc(0, 0.2, 0.29, 0.3, -20, -380)]],
 ];
 
-export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boolean, dimensions: readonly (number | null)[]) {
-  const sizes = dimensions.map(n => Math.max(0, n ?? 0)), { right, up, toward, look } = orbit(view);
+export function viewer(node: Orbit, mesh: Mesh | null | undefined, flat: boolean, dimensions: readonly (number | null)[]) {
+  const sizes = dimensions.map(n => Math.max(0, n ?? 0)), { right, up, toward, look } = orbit(node.view);
   const reach = Math.hypot(...sizes) / 2 || 1;
   const need = 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2), scale = 105 / travel("reach", steady(need, old => old >= need));
   const place = (p: Numbers): Vector2 => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
@@ -60,7 +60,7 @@ export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boole
     const x = Math.min(width - 32, Math.max(31, mx)), y = Math.min(height - 33, Math.max(13, my));
     const key = (["width", "height", "depth"] as const)[axis];
     const color = typeOf(key) ? "cable" : "hand";
-    const drag = (side: number): Sets => ({ [key]: ({ dx, dy }) => moved(sizes[axis], dx * way[0] + dy * way[1], 2 * side / (scale * norm), { min: 0 }) });
+    const drag = (side: number): Handler | Sets => typeOf(key) ? { [key]: sizes[axis] } : ({ dx, dy }) => ({ [key]: moved(sizes[axis], dx * way[0] + dy * way[1], 2 * side / (scale * norm), { min: 0 }) });
     if (!flat && long >= 19 && !typeOf(key) && Math.abs(toward[axis]) > 0.1) {
       const side = Math.sign(toward[axis]);
       p.circle(...place(sizes.map((n, i) => i === axis ? n * side / 2 : 0)), 14, { onDrag: drag(side), cursor: "grab" });
@@ -71,7 +71,7 @@ export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boole
       if (occupied.some(at => Math.hypot(...vectors.minus(end, at)) < 16)) continue;
       occupied.push(end);
       const onDrag = drag(i ? 1 : -1);
-      handle(p, end, { r: 5.6, hitRadius: 10, dot: "hand", onDrag });
+      handle(p, end, { r: 5.6, hitRadius: 10, dot: "hand", port: key, onDrag });
     }
     if (long < 32 || occupied.some(([u, v]) => Math.abs(x - u) < 35 && Math.abs(y - v) < 16)) return;
     occupied.push([x, y]);
@@ -82,7 +82,7 @@ export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boole
   }
 
   return canvas(width, height, p => {
-    p.rect(0, 0, width, height, { fill: "glass", onDrag: spin(view), cursor: "grab" });
+    p.rect(0, 0, width, height, { fill: "glass", onDrag: spin(node), cursor: "grab" });
     if (!mesh) return void p.show(null, 0, 0, width, height);
     paintMesh(mesh);
     measures(p, width, height, scale, mesh);

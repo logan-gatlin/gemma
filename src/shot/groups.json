@@ -1,13 +1,13 @@
 {
   "nodes": {
-    "number-11": { "kind": "@gemma/basics#number", "at": [-704, 660], "settings": { "value": 120 } },
-    "number-12": { "kind": "@gemma/basics#number", "at": [-704, 880], "settings": { "value": 0.5 } },
-    "number-13": { "kind": "@gemma/basics#number", "at": [-1100, 660], "settings": { "value": 3 } },
+    "number-11": { "kind": "@gemma/basics#number", "at": [-704, 660], "values": { "value": 120 } },
+    "number-12": { "kind": "@gemma/basics#number", "at": [-704, 880], "values": { "value": 0.5 } },
+    "number-13": { "kind": "@gemma/basics#number", "at": [-1100, 660], "values": { "value": 3 } },
     "math-14": {
       "kind": "@gemma/math#math",
       "at": [704, 660],
       "inputs": { "a": "group-6.value" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "clock-23": { "kind": "@gemma/motion#clock", "at": [-704, 1320] },
     "group-1": {
@@ -22,7 +22,7 @@
           "kind": "@gemma/math#math",
           "at": [418, 88],
           "inputs": { "a": "clock-2.elapsed", "b": "in.speed" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "trig-4": {
           "kind": "@gemma/math#trig",
@@ -33,7 +33,7 @@
           "kind": "@gemma/math#math",
           "at": [1254, 154],
           "inputs": { "a": "trig-4.result", "b": "in.size" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         }
       }
     },
@@ -49,7 +49,7 @@
           "kind": "@gemma/math#math",
           "at": [418, -572],
           "inputs": { "a": "clock-7.elapsed", "b": "in.speed" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         },
         "trig-9": {
           "kind": "@gemma/math#trig",
@@ -60,7 +60,7 @@
           "kind": "@gemma/math#math",
           "at": [1254, -506],
           "inputs": { "a": "trig-9.result", "b": "in.size" },
-          "settings": { "op": "Multiply" }
+          "values": { "op": "Multiply" }
         }
       }
     },
@@ -83,12 +83,12 @@
           "kind": "@gemma/math#math",
           "at": [440, -880],
           "inputs": { "a": "in.how far the second wheel turns in one step", "b": "in.b" },
-          "settings": { "op": "Add" }
+          "values": { "op": "Add" }
         },
         "text-21": {
           "kind": "@gemma/basics#text",
           "at": [880, -1100],
-          "settings": { "text": "A note inside" }
+          "values": { "text": "A note inside" }
         },
         "group-15": {
           "name": "Wobble inside",
@@ -102,7 +102,7 @@
               "kind": "@gemma/math#math",
               "at": [-22, 88],
               "inputs": { "a": "clock-16.elapsed", "b": "in.speed" },
-              "settings": { "op": "Multiply" }
+              "values": { "op": "Multiply" }
             },
             "trig-18": {
               "kind": "@gemma/math#trig",
@@ -113,7 +113,7 @@
               "kind": "@gemma/math#math",
               "at": [814, 154],
               "inputs": { "a": "trig-18.result", "b": "in.size" },
-              "settings": { "op": "Multiply" }
+              "values": { "op": "Multiply" }
             }
           }
         }

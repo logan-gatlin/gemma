@@ -10,9 +10,6 @@ default:
 editor:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ ! -f target/types/tsconfig.json || -n $(find libraries package.json release/types.js -name node_modules -prune -o -newer target/types/tsconfig.json -print -quit) ]]; then
-      bun release/types.js . target/types || echo "Other code editors will not know the newest libraries" >&2
-    fi
     dir=target/editor
     mkdir -p "$dir"
     stamp=$(
@@ -52,7 +49,7 @@ profile *args: editor
 shot *args:
     #!/usr/bin/env bash
     set -e
-    shoot=(bash -c 'cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- shot "$@"' shot "$@")
+    shoot=(bash -c 'set -e; bun reader/prepare.ts; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- shot "$@"' shot "$@")
     if [ -z "{{burst}}" ]; then exec "${shoot[@]}"; fi
     out=shots before=
     for arg; do
@@ -69,7 +66,7 @@ shot *args:
 demos *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    render='bash ui/join.sh; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- demos "$@"'
+    render='set -e; bun reader/prepare.ts; bash ui/join.sh; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- demos "$@"'
     exec {{ if burst == "" { "" } else { "burst --remote --" } }} bash -c "$render" demos "$@" 2> >(grep -v ^Warning: >&2)
 
 test:
@@ -88,7 +85,9 @@ test:
       set -e
       cargo fmt --all --check
       bash ui/join.sh
-      bunx --bun oxlint@1.99.0 src page libraries release website docs
+      bunx --bun oxlint@1.99.0 src reader page libraries release website docs
+      bunx --bun tsc -p reader
+      bun test reader
       bunx --bun tsc -p libraries --declaration
       bunx --bun tsc -p ui
       bunx --bun tsc -p src
@@ -98,6 +97,7 @@ test:
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
       bash website/make/engine.sh
+      bun test website/make/verify.test.js
       {{ if burst == "" { "" } else { "bash src/shot/screen.sh" } }}
       bun docs/check.js
       cargo test --locked --all-targets'
@@ -150,7 +150,7 @@ website port="8318":
     @exec bun --watch --no-clear-screen website/make/serve.js {{port}}
 
 website-engine:
-    {{ if burst == "" { "" } else { "burst --remote --out target/website-engine --" } }} bash website/make/engine.sh
+    {{ if burst == "" { "" } else { "burst --remote --out target/website-engine --out target/signatures.json --" } }} bash website/make/engine.sh
 
 website-build: website-engine website-cards
     GEMMA_OUT=target/website-online bun website/make/build.js whole

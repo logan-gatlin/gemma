@@ -1,37 +1,59 @@
 import { join } from "node:path";
-import { signal, array, choice, input, node, output, string, setting, address, read } from "@gemma/core";
-import { busy, endings, fileAddress, fileName, unescapeName, keysOf } from "@gemma/core/internal.ts";
+import { all, signal, read, type Address } from "@gemma/core";
+import { busy, endings, fileAddress, fileName, unescapeName } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
-const width = 304, pitch = 20, height = 8 * pitch, kinds = ["All", ...keysOf(endings)] as const;
+const width = 304, pitch = 20, height = 8 * pitch;
 const nameOf = (path: string) => unescapeName(path.split(/[\\/]/).findLast(Boolean) ?? path);
 type Kind = "All" | keyof typeof endings;
 const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
-export default node({
-  name: "Folder",
-  settings: { kind: setting(choice(...kinds), "All") },
-  inputs: { folder: input(address("/"), "", "The path of the folder.") },
-  outputs: {
-    files: output(array(string()), "The paths of the files in the folder."),
-    folders: output(array(string()), "The paths of the folders in it."),
-  },
-  async execute({ folder: path, kind }) {
-    signal();
-    if (!path) return null;
-    const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
-    if (!names) return null;
-    const files: string[] = [], folders: string[] = [], root = fileName(path);
-    for (const name of names) {
-      if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
-      const child = name.replace(/\/$/, ""), directory = name.endsWith("/");
-      const own = fileAddress(join(root, child), directory);
-      if (directory) folders.push(own);
-      else if (passes(name, kind)) files.push(own);
-    }
-    return { files, folders };
-  },
-  display(_, { files, folders }) {
+type Row = {
+  /** The path of the folder. */
+  folder: Address<"/"> | null;
+};
+
+type Result = {
+  /** The paths of the files in the folder. */
+  files: readonly (string | null)[] | null;
+  /** The paths of the folders in it. */
+  folders: readonly (string | null)[] | null;
+};
+
+export default class Folder {
+  static meta = {
+    name: "Folder",
+    description: "The files and folders in a folder, always up to date",
+    tags: ["directory", "files", "list", "read", "path", "pictures", "images", "sounds", "browse", "watch", "data"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 14.2V4.2h4.8l1.8 2H16v8z"/>
+    </svg>`,
+    accent: "#9bd3a6",
+  };
+  folder: Address<"/"> = "";
+  kind: "All" | "Images" | "Films" | "Sounds" | "Models" | "Texts" = "All";
+
+  async execute(given: readonly Row[]): Promise<Result[]> {
+    const { kind } = this;
+    return given.map(({ folder: path }) => {
+      signal();
+      if (!path) return { files: null, folders: null };
+      const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
+      if (!names) return { files: null, folders: null };
+      const files: string[] = [], folders: string[] = [], root = fileName(path);
+      for (const name of names) {
+        if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
+        const child = name.replace(/\/$/, ""), directory = name.endsWith("/");
+        const own = fileAddress(join(root, child), directory);
+        if (directory) folders.push(own);
+        else if (passes(name, kind)) files.push(own);
+      }
+      return { files, folders };
+    });
+  }
+
+  display() {
+    const view = all<Folder>(), { files, folders } = view.outputs[view.index] ?? {};
     const waiting = busy(), split = 5 * pitch;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -52,12 +74,5 @@ export default node({
     });
     return plate(panel.ports({ output: "files", at: split / 2 / height }).ports({ output: "folders", at: (height + split) / 2 / height }),
       field("folder"), field("kind", { label: "" }));
-  },
-
-  description: "The files and folders in a folder, always up to date",
-  tags: ["directory", "files", "list", "read", "path", "pictures", "images", "sounds", "browse", "watch", "data"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 14.2V4.2h4.8l1.8 2H16v8z"/>
-  </svg>`,
-  accent: "#9bd3a6",
-});
+  }
+}

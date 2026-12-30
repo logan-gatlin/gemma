@@ -1,4 +1,7 @@
-use crate::common::{graph, graphics, library_node, needs_graphics, node_file};
+use crate::{
+    common::{graph, graphics, library_node, needs_graphics, node_file, signature},
+    patience::until,
+};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer};
 use gemma_measure::{
     Vec3, add, cross, length, minus,
@@ -18,8 +21,10 @@ async fn probe(kind: &str, fixture: &str) -> Option<Engine> {
         return None;
     }
     let mut engine = Engine::new().unwrap();
+    let mut spec = signature(kind).clone();
+    let ports = json!(spec.inputs);
     let source = format!(
-        "import subject from {:?};
+        "import Subject from {:?};
         import {{ memo }} from '@gemma/core/internal.ts';
         import {{ take }} from '@gemma/graphics/pass.ts';
         import {{ cameras, lights, materials, objects }} from '@gemma/scene';
@@ -29,24 +34,43 @@ async fn probe(kind: &str, fixture: &str) -> Option<Engine> {
             : x?.intensity !== undefined ? lights.from(x)
             : x?.geometry ? objects.from({{ ...x, ...x.material && {{ material: materials.from(x.material) }} }})
             : x;
+        const ports = {ports};
         const prepare = memo(values => {{
-            const given = {{ detail: 1, object: {{}}, light: {{}} }};
+            const given = {{ detail: 1, object: [], light: [] }};
             for (const [name, value] of Object.entries(supply(values))) {{
                 const key = name.replace(/\\d+$/, '');
-                const port = subject.inputs[key];
-                const kind = (typeof port === 'function' ? port() : port).input;
-                const row = key === name ? given : given[key];
-                row[name] = value === null ? null : take(kind.optional ?? kind, complete(value), name);
+                const item = value === null ? null : take(ports[key].kind, complete(value), name);
+                if (key === name) given[key] = item;
+                else given[key].push(item);
             }}
             return given;
         }});
-        export default {{
-            settings: {{ values: setting(any(), {{}}) }}, outputs: subject.outputs,
-            execute: ({{ values }}, last) => subject.execute(prepare(values), {{ ...last.values && prepare(last.values), seen: last.seen }}),
+        export default class {{
+            values = {{}};
+            subject = new Subject();
+            execute(rows) {{ return this.subject.execute(rows.map(({{ values }}) => prepare(values))); }}
         }};",
         node_file(kind),
     );
-    engine.register(kind, source).await.unwrap();
+    spec.inputs.clear();
+    spec.fields.clear();
+    spec.fields.insert(
+        "values".into(),
+        gemma::signatures::Declaration {
+            initialized: true,
+            ..Default::default()
+        },
+    );
+    spec.inputs.insert(
+        "values".into(),
+        gemma::signatures::Declaration {
+            field: Some("values".into()),
+            ..Default::default()
+        },
+    );
+    engine
+        .register_signed_at(kind, &source, None, Some(&spec))
+        .unwrap();
     Some(engine)
 }
 
@@ -55,7 +79,7 @@ async fn library(kind: &str) -> Option<Engine> {
 }
 
 fn alone(kind: &str, values: Value) -> Graph {
-    graph(json!({"node": {"kind": kind, "settings": {"values": values}}}))
+    graph(json!({"node": {"kind": kind, "values": {"values": values}}}))
 }
 
 fn render(camera: &Value, objects: &Value, lights: &Value) -> Graph {
@@ -828,7 +852,7 @@ async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through(
         "import {{ transforms }} from '@gemma/core';
         import {{ copied }} from '{root}/libraries/scene/copies.ts';
         import {{ surfaceOf }} from '{root}/libraries/scene/primitives.ts';
-        function supply({{ camera, light0, settings: {{ shape = 'Box', places, alone }} }}) {{
+        function supply({{ camera, light0, values: {{ shape = 'Box', places, alone }} }}) {{
             const mesh = surfaceOf(shape, [100, shape === 'Plane' ? 160 : 100, shape === 'Plane' ? 0 : 100], shape === 'Sphere' ? 4 : 1);
             const object0 = alone ? places.map(place => ({{ geometry: mesh, placement: transforms.from(place), material: {{ tint: place.color }} }}))
                 : [{{ geometry: copied(mesh, places, 'Origin').copies }}];
@@ -840,7 +864,7 @@ async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through(
         return;
     };
     let mut shown = |camera: &Value, lights: Value, settings: Value| {
-        let values = json!({"camera": camera, "light0": lights, "settings": settings});
+        let values = json!({"camera": camera, "light0": lights, "values": settings});
         shoot(&mut engine, &alone("render", values))
     };
     let places: Value = [
@@ -909,11 +933,13 @@ async fn a_pick_meets_the_first_thing_on_its_ray() {
     let mut live = engine.live(&aimed([0.; 2])).unwrap();
     let mut pick = |spot: [f64; 2]| {
         live.update(&aimed(spot)).unwrap();
-        for _ in 0..2 {
+        live.step().unwrap();
+        until(|| {
             live.step().unwrap();
-        }
-        live.refresh(&[NODE.into()]).unwrap();
-        live.results()[NODE].clone()
+            live.refresh(&[NODE.into()]).unwrap();
+            let found = crate::common::row(&live.results()[NODE]);
+            found["over"].is_boolean().then_some(found).ok_or(spot)
+        })
     };
     let mut met = BTreeSet::new();
     for i in 0..60 {
@@ -1009,8 +1035,8 @@ async fn a_missing_input_gives_no_picture_and_a_fault_names_its_row() {
         }
         let made = engine.compile(&alone("render", values)).unwrap().run();
         made.map(|made| {
-            let given =
-                ["image", "depthMap", "objectMap", "scene"].map(|name| !made[NODE][name].is_null());
+            let given = ["image", "depthMap", "objectMap", "scene"]
+                .map(|name| !made[NODE][name][0].is_null());
             assert_eq!(given, [given[0]; 4]);
             given[0]
         })
@@ -1091,7 +1117,7 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
 }
 
 fn places(live: &LiveGraph) -> BTreeMap<u64, f64> {
-    let places = json!(live.results()[NODE]["places"]);
+    let places = json!(live.results()[NODE]["places"][0]);
     let found: Vec<_> = places
         .as_array()
         .unwrap()
@@ -1117,12 +1143,13 @@ async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
         .unwrap();
     let settings =
         json!({"rate": 300, "life": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
-    let node = json!({"node": {"kind": "particles", "settings": settings}});
+    let node = json!({"node": {"kind": "particles", "values": settings}});
     let mut live = engine.live(&graph(node)).unwrap();
     let ticks: Vec<_> = (0..60)
         .map(|_| {
             live.step().unwrap();
             live.refresh(&[NODE.into()]).unwrap();
+            assert!(live.errors().is_empty(), "{:?}", live.errors());
             places(&live)
         })
         .collect();

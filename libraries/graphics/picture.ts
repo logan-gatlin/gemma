@@ -1,6 +1,6 @@
-import { array, number, struct, texture, vector, type Gappy, type Size, type Vector2, type Vector4 } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
-import { channel, drawing, layerOf, lookOf, stacked, type Drawing, type Gradient, type Layer } from "./drawing.ts";
+import type { Gappy, Size, Vector2, Vector4 } from "@gemma/core";
+import { array, clamp, number, struct, texture, vector } from "@gemma/core/internal.ts";
+import { channel, drawingShape, layerOf, lookOf, stacked, type Drawing, type Gradient, type Layer } from "./drawing.ts";
 import { flatten } from "./knots.ts";
 import { fromRecord, take } from "./pass.ts";
 import { Edges, scan } from "./raster.ts";
@@ -102,7 +102,7 @@ export function pixels(drawings: Gappy<readonly Drawing[]>, options: Options) {
   return out;
 }
 
-const painting = struct({ art: array(drawing()), view: struct({ width: number(), height: number(), scale: number(), center: vector(2) }) });
+const painting = struct({ art: array(drawingShape), view: struct({ width: number(), height: number(), scale: number(), center: vector(2) }) });
 export function paint(drawings: Gappy<readonly Drawing[]>, options: Options) {
   const { art, view } = take(painting, { art: drawings, view: checked(options) }, "paint");
   return fromRecord(texture(), { width: view.width, height: view.height, data: () => pixels(art, view) });

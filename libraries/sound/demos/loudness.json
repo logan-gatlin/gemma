@@ -10,24 +10,23 @@
         "short": "loudness.short",
         "peak": "loudness.peak"
       },
-      "settings": {
+      "values": {
         "source": "name Meter;\ninput programme: f32;\ninput short: f32;\ninput peak: f32;\ninput levels: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let i = clamp(i32((p.x - 60) / 30), 0, 29);\n  let x = 75 + 30 * f32(i);\n  let head = array<f32, 3>(programme, short, peak);\n  for (var row = 0; row < 3; row++) {\n    let y = 110 + 90 * f32(row);\n    let color = select(select(blue, yellow, i > 19), coral, i > 25);\n    let lit = f32(i) + 0.5 < 30 + 0.5 * head[row];\n    c = over(c, select(deep, color, lit), box(p, vec2f(x - 11, y - 32), vec2f(x + 11, y + 32), 5));\n  }\n  let k = clamp(i32((p.x - 60) / 15), 0, 59);\n  let t = 67.5 + 15 * f32(k);\n  let v = 119 * levels[k];\n  c = over(c, cream, pill(p, vec2f(t, 480 - v), vec2f(t, 480 + v), 5));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "history": { "kind": "@gemma/motion#history", "inputs": {"value": "level.level"}, "settings": {"back": 1.5, "count": 60} },
+    "history": { "kind": "@gemma/motion#history", "inputs": {"value": "level.level"}, "values": {"back": 1.5, "count": 60} },
     "level": { "kind": "sound-level", "inputs": {"sound": "pulse.result"} },
     "loudness": { "kind": "loudness", "inputs": {"sound": "pulse.result"} },
-    "pulse": { "kind": "@gemma/math#math", "inputs": {"a": "tap.sound", "b": "gate.selected"}, "settings": {"op": "Multiply"} },
-    "tap": { "kind": "tone", "settings": {"wave": "Noise"} },
+    "pulse": { "kind": "@gemma/math#math", "inputs": {"a": "tap.sound", "b": "gate.selected"}, "values": { "op": "Multiply" } },
+    "tap": { "kind": "tone", "values": { "wave": "Noise" } },
     "gate": { "kind": "@gemma/signals#switch", "inputs": {"case0": "off.value", "case1": "on.value", "index": "compare.result"} },
-    "compare": { "kind": "@gemma/math#compare", "inputs": {"a": "phase.result", "b": "length.value"}, "settings": {"op": "<"} },
-    "phase": { "kind": "@gemma/math#math", "inputs": {"a": "clock.elapsed", "b": "period.value"}, "settings": {"op": "Mod"} },
+    "compare": { "kind": "@gemma/math#compare", "inputs": {"a": "phase.result", "b": "length.value"}, "values": {"op": "<"} },
+    "phase": { "kind": "@gemma/math#math", "inputs": {"a": "clock.elapsed", "b": "period.value"}, "values": { "op": "Mod" } },
     "clock": { "kind": "@gemma/motion#clock" },
-    "period": { "kind": "@gemma/basics#number", "settings": {"value": 1.5} },
-    "length": { "kind": "@gemma/basics#number", "settings": {"value": 0.49} },
-    "off": { "kind": "@gemma/basics#number", "settings": {"value": 0} },
-    "on": { "kind": "@gemma/basics#number", "settings": {"value": 1} }
+    "period": { "kind": "@gemma/basics#number", "values": {"value": 1.5} },
+    "length": { "kind": "@gemma/basics#number", "values": {"value": 0.49} },
+    "off": { "kind": "@gemma/basics#number", "values": {"value": 0} },
+    "on": { "kind": "@gemma/basics#number", "values": {"value": 1} }
   }
 }

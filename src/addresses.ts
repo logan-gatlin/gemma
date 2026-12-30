@@ -5,7 +5,7 @@ import audio from "./audio.ts";
 import { LIMIT, NETWORKS, Visitors, type Turn } from "./visitors.ts";
 import type { Plate } from "./porch.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
-import type { Active, Asks, Draft, Doer, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Reply, Schemes, Shared, Shown, Spot, Step, Thread, Told, Trail, Values } from "./types.ts";
+import type { Active, Draft, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Schemes, Shared, Shown, Spot, Step, Told, Trail, Values } from "./types.ts";
 
 type News = readonly [control: string, value: unknown, trouble?: string | null];
 interface Shape { readonly buttons?: readonly (string | { readonly pressed: boolean })[]; readonly wheel?: number }
@@ -20,7 +20,7 @@ interface Entry extends Source {
 }
 interface Ahead { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[]; last?: Value | null; broken?: boolean }
 interface Write {
-  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Thread;
+  readonly order: number; readonly size: number; readonly spot: Spot; readonly exact: boolean; readonly by?: Errand;
 }
 interface Midi { readonly sender: string; readonly index: number; readonly message: Buffer; readonly raw?: string }
 interface Goal extends Source { last?: Value | null; raw?: Map<string, Buffer>; broken?: boolean; writer?: string; pending?: Set<string>; reported?: boolean; readonly key: string; waits: Write[]; failed?: Set<string>; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
@@ -34,7 +34,7 @@ interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "
   readonly radio: Radio;
   readonly schemes: Schemes;
   announce(id: string): void;
-  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
+  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(index?: number): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
 }
 
 export default (api: Surroundings) => {
@@ -53,7 +53,7 @@ export default (api: Surroundings) => {
   const presents = () => displays.size > 0 || speakers.size > 0 || serves();
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
   interface Tuned { readonly id: number; turns: number }
-  let tuned = new Map<string, Tuned>(), looking = false, looked = -Infinity, desk: Office | undefined, porch: Office | undefined, plated = "", main = "127.0.0.1", orders = 0, moves = false, later: (() => boolean)[] = [];
+  let tuned = new Map<string, Tuned>(), looking = false, looked = -Infinity, desk: Office | undefined, porch: Office | undefined, plated = "", main = "127.0.0.1", orders = 0, moves = false;
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told: string | undefined, home: string | undefined, playing = false, turned: number | undefined;
 
   let density = 1;
@@ -61,7 +61,6 @@ export default (api: Surroundings) => {
   const post = (...order: Parameters<Office["post"]>) => (desk ??= office()).post(...order);
   const usher = (...order: Parameters<Office["post"]>) => (porch ??= office("porch")).post(...order);
   const bufferOf = ({ buffer, byteOffset, byteLength }: Uint8Array) => Buffer.from(buffer, byteOffset, byteLength);
-  const owned = (value: unknown): unknown => value instanceof Uint8Array ? bufferOf(value) : Array.isArray(value) ? value.map(owned) : value;
   const settled = ({ at, since, first }: Seen) => at - since >= SETTLED || since - first >= RESTLESS;
   const under = (spot: Spot, prefix: Spot) => prefix.every((part, i) => spot[i] === part);
 
@@ -116,6 +115,7 @@ export default (api: Surroundings) => {
   }
 
   function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>, draft = watch.node?.draft) {
+    if (requests.size && draft?.ticking && !draft.errand && !draft.film) finishRequests(id, draft.requests);
     if (!files && !reads.has(id)) {
       samples.saw(id, undefined, draft);
       return;
@@ -224,7 +224,10 @@ export default (api: Surroundings) => {
     entry.asked = wall();
     if (entry.loose && mode !== "rehearsal") Object.assign(entry, { loose: false, stamp: "" });
     if (entry.stamp || line(entry) || sight(entry)) return entry;
-    if (mode !== "live" && local(entry)) reload(entry);
+    if ((mode !== "live" || watch.node?.draft?.errand && entry.kind === "file") && local(entry)) {
+      if (goals.get(key)?.waits.length) stand(() => goals.get(key)?.waits.length);
+      reload(entry);
+    }
     else if (!entry.loading && !writing(entry)) load(entry);
     return entry;
   }
@@ -249,11 +252,10 @@ export default (api: Surroundings) => {
 
   const tunedTo = new WeakMap<Step, { address: string; source: Source }>();
   function channel(name: string, spot: Spot, draft?: Draft, item?: Active) {
-    const air = radio.read(name, spot, item);
+    const air = draft?.errand ? radio.within(draft.scope, () => radio.read(name, spot, item)) : radio.read(name, spot, item);
     if (draft?.required) {
       const failure = name === "channel:" ? radio.released.values().find(one => one.fault) : radio.released.get(name);
       if (failure?.fault) {
-        while (draft.outer) draft = draft.outer;
         draft.dependency ??= { by: failure.id, message: failure.fault };
         draft.fault ??= failure.fault;
         throw failure.fault;
@@ -267,7 +269,7 @@ export default (api: Surroundings) => {
     const source = last && last.address === address ? last.source : parse(address, id, "read");
     if (source.kind !== "channel") return open(source);
     if (node && source !== last?.source) tunedTo.set(node.step, { address, source });
-    const { value, key, stamp } = channel(source.name, here(), node?.draft);
+    const { value, key, stamp } = channel(source.name, here(), node?.draft, node?.draft?.errand?.item);
     if (node?.draft) schemes.observed(node.draft, source, key, stamp);
     return value;
   }
@@ -286,6 +288,11 @@ export default (api: Surroundings) => {
     if (source.page) open(source.page);
     if (source.kind === "list" && !source.name.startsWith(NETWORKS) && live) useDevice();
     const entry = entryOf(source, mode), goal = goals.get(entry.key), acts = !live && goal && aheadOf(goal)?.acts || [];
+    if (entry.kind === "web" && live && node?.draft) {
+      const { every, again } = node.draft;
+      if (every) (entry.every ??= new Map()).set(id, Math.max(1, every) * 1000);
+      if (again && !entry.loading && wall() - entry.from >= ROUND) load(entry);
+    }
     if (sight(source)) {
       if (node?.draft) {
         device(captures, id, source.name);
@@ -298,6 +305,7 @@ export default (api: Surroundings) => {
     const held = live || !line(entry) ? laid(entry.held, acts.map(({ piece }) => piece)) : stands(entry), old = entry.lent.get(id);
     if (node?.draft) schemes.observed(node.draft, source, entry.key, acts.at(-1)?.stamp ?? entry.stamp);
     if (live) admit(entry, source, id);
+    if (node?.draft && entry.kind === "web") node.draft.response = { issue: held.issue, charset: held.charset };
     if (held.fault !== undefined) throw held.fault;
     if (old?.from === held) return old.value;
     const value = live && entry.kind === "crowd" ? pileOf(entry, here(), mode).held?.value : lent(source, held.value);
@@ -368,7 +376,6 @@ export default (api: Surroundings) => {
       if (what === "visitor") (entry.queue ??= { list: [], size: 0 }).list.push(value);
       else Object.assign(entry, { listening: value, trouble: more, anew: !more });
     }
-    later = later.filter(act => !act());
     for (const goal of goals.values()) if (goal.waits.length && closing.expired(goal)) {
       const message = "Gemma stopped waiting after ten seconds without a write";
       written(goal.key, 0, goal.waits.at(-1)!.order, "", { message }, true);
@@ -387,7 +394,7 @@ export default (api: Surroundings) => {
   }
 
   const pending = () => goals.values().some(({ waits }) => waits.length);
-  const working = () => later.length > 0 || pending() || loads.values().some(({ size }) => size === undefined);
+  const working = () => pending() || loads.values().some(({ size }) => size === undefined);
   function finishing() {
     for (const goal of goals.values()) if (goal.waits.length) closing.start(goal, goal.label ?? goal.name);
   }
@@ -451,19 +458,27 @@ export default (api: Surroundings) => {
     }
   }
 
-  const requests = new Map<string, ServiceReply & { address: string; stop?: AbortController }>();
+  const requests = new Map<string, ServiceReply & { id: string; address: string; stop?: AbortController }>();
+  function finishRequests(id: string, items?: ReadonlyMap<string, string>) {
+    for (const [item, call] of requests) if (call.id === id && items?.get(item) !== call.address) {
+      call.stop?.abort();
+      requests.delete(item);
+    }
+  }
+
   function cancelRequests() {
     for (const call of requests.values()) call.stop?.abort();
     requests.clear();
   }
 
-  function request(address: string, prepare?: () => ServiceCall): ServiceReply {
+  function request(address: string, prepare?: () => ServiceCall, index = 0): ServiceReply {
     const node = watch.node, draft = node?.draft, idle = { text: null, waiting: false, error: null };
     if (!node || !draft || api.inputs || draft.film || node.clock?.look !== undefined || api.mode() !== "live") return idle;
-    const { id } = node, old = requests.get(id), current = old?.address === address ? old : undefined;
+    const { id } = node, spot = here(index), item = JSON.stringify(spot), old = requests.get(item), current = old?.address === address ? old : undefined;
+    (draft.requests ??= new Map()).set(item, address);
     const sending = draft.ticking && prepare && (playing || draft.play !== undefined);
     if (current && !sending) return current;
-    const saved = labelled(JSON.stringify(["Request", api.resolve("."), id, address]));
+    const saved = labelled(JSON.stringify(["Request", api.resolve("."), ...spot, address]));
     let prior: unknown;
     if (!current && address) {
       const key = keyOf(saved);
@@ -472,7 +487,6 @@ export default (api: Surroundings) => {
     }
     const text = current?.text ?? (typeof prior === "string" ? prior : null);
     if (!sending) return { ...idle, text };
-    if (node.step.spread.length) return { text, waiting: false, error: "Send one request at a time." };
     const failed = (error: unknown) => ({ text, waiting: false, error: typeof error === "string" ? error : "The request failed." });
     let send: ServiceCall;
     try { send = prepare(); }
@@ -481,23 +495,23 @@ export default (api: Surroundings) => {
       const reply = failed(error);
       note(() => {
         old?.stop?.abort();
-        requests.set(id, { ...reply, address });
+        requests.set(item, { ...reply, id, address });
       });
       return reply;
     }
-    const stop = new AbortController(), call = { address, text, waiting: true, error: null, stop };
+    const stop = new AbortController(), call = { id, address, text, waiting: true, error: null, stop };
     const finish = (reply: ServiceReply) => {
-      if (requests.get(id) !== call) return;
+      if (requests.get(item) !== call) return;
       if (!reply.error) {
         try { put([id], saved, packed(reply.text), false, "live"); }
         catch { reply = { ...reply, error: "The reply couldn't be saved on this computer." }; }
       }
-      requests.set(id, { ...reply, address });
+      requests.set(item, { ...reply, id, address });
       again(id);
     };
     note(() => {
       old?.stop?.abort();
-      requests.set(id, call);
+      requests.set(item, call);
       send(stop.signal).then(
         text => finish({ text, waiting: false, error: null }),
         error => finish(failed(error)),
@@ -542,20 +556,14 @@ export default (api: Surroundings) => {
   }
 
   const opens = (goal: Goal) => local(goal) || (sight(goal) ? goal.lit ||= playing : playing && (!goal.down || !!goal.own || goal.name.startsWith("clock:")));
-  function pass(goal: Goal, value: Value | null, more: boolean, spot?: Spot, mode?: Mode, by?: Errand<Doer>) {
+  function pass(goal: Goal, value: Value | null, more: boolean, spot?: Spot, mode?: Mode, by?: Errand) {
     const { key, name, kind, socket } = goal, messages = value as readonly Message[];
     if (local(goal) && spot) {
+      if (by?.controller?.signal.aborted) closing.wrote(by);
       const writes = by?.item && (by.item.writes ??= { file: name });
-      if (writes && by?.thread && by.item) {
-        writes.file = goal.label ?? name;
-        const files = by.thread.files ??= new Map(), owned = files.get(by.item.key) ?? new Set();
-        files.set(by.item.key, owned.add(writes.file));
-      }
-      if (by?.thread && closing.has(by.thread)) {
-        closing.start(goal, goal.label ?? name);
-        closing.start(by.thread, goal.label ?? name);
-      } else if (mode === "exact") closing.start(goal, goal.label ?? name);
-      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", by: by?.thread });
+      if (writes) writes.file = goal.label ?? name;
+      if (mode === "exact" || by?.controller.signal.aborted) closing.start(goal, goal.label ?? name);
+      goal.waits.push({ order: ++orders, size: weigh(value), spot, exact: mode === "exact", by });
       post("write", key, orders, value, more, kind === "kept");
     } else if (socket) {
       if (!tuned.has(name)) tune();
@@ -581,7 +589,7 @@ export default (api: Surroundings) => {
     pass(goal, value, true);
   }
 
-  function play(goal: Goal, spot: Spot, messages: readonly Buffer[] | null, more: boolean, run?: Errand<Doer>) {
+  function play(goal: Goal, spot: Spot, messages: readonly Buffer[] | null, more: boolean, run?: Errand) {
     const group = goal.key + "\0", held = new Set<string>(), open = opens(goal), sender = JSON.stringify(spot);
     const append = (message: Buffer, keep?: (other: Buffer) => boolean, holds = false) => {
       if (open) note(() => {
@@ -670,7 +678,7 @@ export default (api: Surroundings) => {
     else note(() => resend(goal, false));
   }
 
-  function commit(goal: Goal, spot: Spot, value: Value | null, more: boolean, mode: Mode, stamp: string, run?: Errand<Doer>) {
+  function commit(goal: Goal, spot: Spot, value: Value | null, more: boolean, mode: Mode, stamp: string, run?: Errand) {
     const loose = mode === "rehearsal", entry = loose ? entryOf(goal, mode) : entries.get(goal.key);
     goal.ahead = undefined;
     if (local(goal)) {
@@ -695,8 +703,9 @@ export default (api: Surroundings) => {
   const crowded = (goal?: Goal) => !!goal && goal.waits.reduce((size, write) => size + write.size, 0) > MOST;
 
   const ownOf = (source: Source, spot: Spot): Source => ({ ...source, name: source.name + Bun.randomUUIDv5(JSON.stringify([hostname(), home ??= api.resolve("."), ...spot]), "url") });
-  function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand<Doer>) {
+  function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand) {
     const draft = run?.draft ?? watch.node?.draft, { own: apart } = source;
+    if (run?.item?.expired) return false;
     if (apart) source = ownOf(source, spot);
     if (source.kind === "sound") {
       known.add(spot[0]);
@@ -749,7 +758,7 @@ export default (api: Surroundings) => {
     if (own && crowded(goal)) throw `The disk is too slow for all of this: ${name}`;
     const stamp = mode !== "live" && own ? String(++orders) : "";
     if (stamp) ahead?.acts.push({ stamp, piece: [value as Buffer | null, more] });
-    if (run) commit(to, spot, value, more, mode, stamp, run);
+    if (run && kind !== "crowd") commit(to, spot, value, more, mode, stamp, run);
     else note(() => commit(to, spot, value, more, mode, stamp));
     return opens(goal);
   }
@@ -815,8 +824,7 @@ export default (api: Surroundings) => {
   }
 
   function leave(id: string) {
-    requests.get(id)?.stop?.abort();
-    requests.delete(id);
+    finishRequests(id);
     samples.leave(id);
     radio.leave(id);
     release([id]);
@@ -854,7 +862,8 @@ export default (api: Surroundings) => {
     taken.set(path, { name, ids: ids.add(id) });
   }
 
-  const here = (items?: Trail): Spot => {
+  const here = (items?: Trail | number): Spot => {
+    if (typeof items === "number") return place(items) ?? [watch.node?.id ?? "", items];
     const [id = watch.node?.id ?? "", ...trail] = place() ?? [];
     return [id, ...items ?? trail];
   };
@@ -865,7 +874,7 @@ export default (api: Surroundings) => {
       took(here()[0], name, source.name);
       return open(source);
     }
-    put(here(), source, packed(value), false, api.mode());
+    put(here(), source, packed(value), false, api.mode(), watch.node?.draft?.errand);
     return value;
   }
 
@@ -873,13 +882,18 @@ export default (api: Surroundings) => {
   const missing = ({ name }: Pick<Load, "name">, size?: number | null) => `${name}${amount(size)} is not on this computer yet. Open the project and let Gemma load it.`;
 
   function download(address: string) {
+    const run = watch.node?.draft?.errand;
+    if (run) return new Promise<string>((resolve, reject) => fetchFor(run.step.id, address, run, told => {
+      if (told.fault !== undefined) reject(told.fault);
+      else resolve(told.path);
+    }));
     const from = origin(address), { label, path } = from;
     if (watch.node) fail("download", "only an async execute can load a file");
     took("", label, path);
     return cached(path) ? Promise.resolve(path) : Promise.reject(missing(from));
   }
 
-  function fetchFor(id: string, address: string, { film, mode, number }: Errand<Doer>, answer: (told: Told) => void) {
+  function fetchFor(id: string, address: string, { film, mode, number }: Errand, answer: (told: Told) => void) {
     const from = origin(address), { label, path } = from;
     took(id, label, path);
     if (cached(path)) return answer({ path });
@@ -946,110 +960,6 @@ export default (api: Surroundings) => {
     Object.assign(pile, { list: [], size: 0, full: false });
     if (full) return { held: { fault: tooMuch(entry) }, stamp };
     return { held: kind === "news" ? { value: list } : held, stamp };
-  }
-
-  function tried(work: () => boolean): Receipt {
-    try {
-      return { value: work() };
-    } catch (error) {
-      return { fault: String(error) };
-    }
-  }
-
-  const waitsFor = (asks: Asks) => "send" in asks || "reads" in asks || "before" in asks || "writes" in asks || "lost" in asks || "stays" in asks;
-
-  function hear(thread: Thread, run: Errand<Doer> | undefined, { asks, by, items = [] }: Reply) {
-    if (!asks) return;
-    const { id } = thread, spot: Spot = [id, ...items], waits = waitsFor(asks);
-    const answer = (told: Receipt) => {
-      if (waits) thread.tell({ answer: told });
-      return true;
-    };
-    function attempt(): boolean {
-      if (!asks || !run || run.number !== by || thread.run !== run || run.item?.expired) return answer({});
-      const { mode } = run;
-      function register(key: string, stamp: string) {
-        run?.reads.set(key, stamp);
-        run?.item?.files.set(key, stamp);
-        if (run) run.seen = wall();
-        saw(id, [...reads.get(id) ?? [], [key, stamp]], opened.get(id), run?.draft);
-      }
-      if ("send" in asks) {
-        known.add(id);
-        const { send, packet } = asks;
-        return answer(tried(() => {
-          const { value } = api.unpack(packet);
-          if (!sight(send)) return radio.write(send.name, spot, value, run);
-          if (mode === "live") useDevice();
-          return put(spot, send, value as Picture | null, false, mode, run);
-        }));
-      }
-      if ("reads" in asks) {
-        const source = asks.reads;
-        if (source.kind === "sound") {
-          if (mode !== "live") return answer({ held: { value: null } });
-          const key = source.name, stamp = samples.stamp();
-          run.draft.timed = 2;
-          useDevice();
-          register(key, stamp);
-          try {
-            const value = playing && run.draft.ticking ? samples.read(key, run.draft.scope, run.clock) : null;
-            return answer({ key, stamp, held: { value } });
-          } catch (error) { return answer({ key, stamp, held: { fault: String(error) } }); }
-        }
-        if (source.kind === "channel" || sight(source)) {
-          if (sight(source)) device(captures, id, source.name);
-          try {
-            const air = source.kind === "channel" ? channel(source.name, spot, run.draft, run.item) : undefined;
-            const { key, stamp } = air ?? entryOf(source, mode);
-            register(key, stamp);
-            const data = air ? air.value : eyes.frame(source.name, mode !== "live", id);
-            const { value, media } = api.pack(data, { sends: true });
-            return answer({ key, stamp, packet: { value, media } });
-          } catch (error) { return answer({ fault: String(error) }); }
-        }
-        const entry = entryOf(asks.reads, mode);
-        if (entry.kind === "web" && mode === "live") {
-          if (asks.every) (entry.every ??= new Map()).set(id, Math.max(1, asks.every) * 1000);
-          if (run.again && !entry.loading && wall() - entry.from >= ROUND) load(entry);
-        }
-        if (mode !== "live" && entry.loading && !entry.stamp) return false;
-        if (mode === "live" && entry.kind === "crowd") {
-          register(entry.key, entry.stamp);
-          try { admit(entry, asks.reads, id); } catch (error) { return answer({ held: { fault: String(error) }, stamp: entry.stamp }); }
-        }
-        const receipt = pileOf(entry, spot, mode);
-        if (mode === "live" && entry.kind !== "crowd") register(entry.key, receipt.stamp!);
-        return answer(receipt);
-      }
-      if ("before" in asks) {
-        try {
-          const key = keyOf(asks.before), goal = goals.get(key), entry = entries.get(key), acts = goal && aheadOf(goal)?.acts;
-          if (acts?.length) return answer({ key, pieces: acts.map(({ piece }) => piece), stamp: acts.at(-1)?.stamp });
-          if (entry?.loose && mode === "rehearsal") return answer({ key, pieces: [[entry.held.value as Buffer | null, false]], stamp: entry.stamp });
-          return !goal?.waits.length && answer({ key });
-        } catch (error) { return answer({ fault: String(error) }); }
-      }
-      if ("writes" in asks) {
-        const [source, value, more] = asks.writes;
-        if (local(source) && crowded(goals.get(keyOf(source)))) return false;
-        return answer(tried(() => put(spot, source, owned(value) as Value | null, more, mode, run)));
-      }
-      if ("saw" in asks) register(...asks.saw);
-      else if ("took" in asks) took(id, ...asks.took);
-      else if ("loads" in asks) fetchFor(id, asks.loads, run, told => thread.tell({ loaded: [asks.loads, told] }));
-      else if ("accept" in asks) radio.accept(run);
-      else if ("lost" in asks || "stays" in asks) {
-        if (!run.cancelled && !run.closing) {
-          if ("stays" in asks) stay(spot, ...asks.stays);
-          else lost(spot, asks.lost ?? undefined, mode);
-        }
-        return answer({});
-      }
-      return true;
-    }
-    const visit = () => radio.within(run?.draft.scope, attempt);
-    if (!visit()) later.push(visit);
   }
 
   function flush(ranAt: RanAt) {
@@ -1262,27 +1172,30 @@ export default (api: Surroundings) => {
     turned = undefined;
   }
 
+  function write(address: string, value: unknown, index?: number) {
+    if (!watch.node?.draft) fail("write", "only execute can write");
+    const mode = api.mode(), goal = parse(address, watch.node.id, "write", mode);
+    if (!goal) return false;
+    const { more, ...source } = goal;
+    if (source.kind === "channel" || source.kind === "page") {
+      const spot = here();
+      known.add(spot[0]);
+      const { scope, errand } = watch.node.draft;
+      return errand ? radio.within(scope, () => radio.write(source.name, spot, value, errand)) : radio.write(source.name, spot, value);
+    }
+    const cargo = mode === "rehearsal" ? null : cast(source, value);
+    if (sight(source) && mode === "live") useDevice();
+    return put(here(index), source, cargo, more, mode, watch.node.draft.errand);
+  }
+
   const outside: Outside = {
     read: read as Outside["read"], keep: keep as Outside["keep"], download, fits, saw, within: (_, __, work) => work(),
-    speaker(device, block) {
+    speaker(device, block, index) {
       if (!watch.node?.draft) fail("Speaker", "only execute can play sound");
       const mode = api.mode(), source = api.schemes.speaker(device, watch.node.id, mode);
-      put(here(), source, mode === "rehearsal" ? null : cast(source, block), true, mode);
+      put(here(index), source, mode === "rehearsal" ? null : cast(source, block), true, mode, watch.node.draft.errand);
     },
-    write(address, value) {
-      if (!watch.node?.draft) fail("write", "only execute can write");
-      const mode = api.mode(), goal = parse(address, watch.node.id, "write", mode);
-      if (!goal) return false;
-      const { more, ...source } = goal;
-      if (source.kind === "channel" || source.kind === "page") {
-        const spot = here();
-        known.add(spot[0]);
-        return radio.write(source.name, spot, value);
-      }
-      const cargo = mode === "rehearsal" ? null : cast(source, value);
-      if (sight(source) && mode === "live") useDevice();
-      return put(here(), source, cargo, more, mode);
-    },
+    write: (address, value) => write(address, value),
     stays(items, count, ids) {
       const spot = here(items);
       if (known.has(spot[0])) stay(spot, count, ids);
@@ -1314,12 +1227,13 @@ export default (api: Surroundings) => {
       const { name } = parse(device, watch.node?.id ?? "", "read");
       return name.startsWith("midi:") ? open({ name: name.replace(/^midi:/, "clock:"), kind: "list" }) : null;
     },
+    sendLights: (index: number, messages: readonly Uint8Array[] | null) => write("lights:", messages, index),
     lightLevels: (protocol: string, universe: number) => open({ name: `lights:${protocol}:${universe}`, kind: "list" }),
     clockFor, connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode, request, cancelRequests,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     subscriptions: (plan: Plan) => radio.subscriptions(plan, reads),
-    hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, notes, passNotes, takeNotes, moved, outdated, pending, gather, reset,
+    allow, came, turn, poll, flush, begun, over, saw, leave, notes, passNotes, takeNotes, moved, outdated, pending, gather, reset,
     lost: (id: string) => release([id]),
     stampsOf: (id: string) => [...reads.get(id) ?? []].map(([key, stamp]) => [key, fits(key, stamp) ? stamp : null] as const),
     refresh() {
@@ -1327,6 +1241,7 @@ export default (api: Surroundings) => {
       for (const entry of entries.values()) if (local(entry) && !entry.loose) reload(entry);
     },
     stirs: () => entries.values().some(stirs) || reads.values().some(files => radio.stale(files)),
+    get playing() { return playing; },
     perform(plays: boolean) {
       const begins = plays && !playing;
       playing = plays;
@@ -1394,7 +1309,7 @@ export default (api: Surroundings) => {
       touched.clear();
       return news;
     },
-    busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length + later.length,
+    busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length,
     fault(id: string) {
       for (const key of reads.get(id)?.keys() ?? []) {
         const entry = entries.get(key);

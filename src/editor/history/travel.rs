@@ -28,7 +28,7 @@ impl Editor {
             worker: &self.worker,
             positions: &self.positions,
             order: &self.order,
-            closed: &self.controls.closed,
+            plugs: &self.controls.plugs,
             film: self.lasting,
         };
         let result = act(&mut history, &view);
@@ -194,7 +194,7 @@ impl Editor {
         let cards = Cards {
             positions: &mut self.positions,
             order: &mut self.order,
-            closed: &mut self.controls.closed,
+            plugs: &mut self.controls.plugs,
             film: &mut self.lasting,
         };
         landing.trip.place(known, cards);

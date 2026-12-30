@@ -1,12 +1,11 @@
-import { boolean, gp, input, output, transform, transforms, union, vector, type Transform, type Vector2, typeOf, type Kind } from "@gemma/core";
-import { node, spaces, vectors } from "@gemma/core/internal.ts";
-import { depths, finite, spread } from "./placing.ts";
+import { all, gp, transforms, type Names, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { spaces, vectors } from "@gemma/core/internal.ts";
+import { finite } from "./placing.ts";
 import { field, plate, travel } from "@gemma/ui";
 import { scope, type Point } from "./scope.ts";
 
-interface Holding { readonly child: Transform | null; readonly parent: Transform | null; readonly position: boolean | null; readonly rotation: boolean | null; readonly scale: boolean | null }
 const movedTo = (transform: Transform, place: (i: number) => number) => ({ ...transform, origin: transform.origin.map((_, i) => place(i)) }) as unknown as Transform;
-function hold({ child, parent, position, rotation, scale }: Holding) {
+function hold({ child, parent, position, rotation, scale }: Row) {
   if (!child || !parent || position === null || rotation === null || scale === null) return null;
   const turn = rotation !== scale ? spaces.rotation(parent) : null;
   const linear = scale && movedTo(parent, () => 0), back = linear && turn && transforms.inverse(turn);
@@ -53,40 +52,53 @@ function linkage(parent: Transform | null, held: Transform | null | undefined, f
   }).ports({ input: "parent", at: 0.32 }).ports({ input: "child", at: 0.68 }).ports({ output: "transform" });
 }
 
-const either = union(transform(2), transform(3)), follows = boolean({ names: ["Stays", "Follows"] });
+type Follows = boolean & Names<["Stays", "Follows"]>;
+type Row<T = Transform> = {
+  /** The transform that leads. */
+  parent: T | null;
+  /** The transform that is carried along. */
+  child: T | null;
+  /** Whether the child moves along. */
+  position: Follows | null;
+  /** Whether the child turns along. */
+  rotation: Follows | null;
+  /** Whether the child grows along. */
+  scale: Follows | null;
+};
 
-export default node({
-  whole: "each",
-  name: "Parent",
-  description: "Hold one transform by another and choose what it follows",
-  tags: ["attachment", "transform", "attach", "child", "follow", "inherit", "constraint", "group", "chain", "2d", "space", "3d", "move together"],
-  accent: "#ffb45c",
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>
-  </svg>`,
-  inputs: {
-    parent: input(either, null, "The transform that leads."),
-    child: input(either, null, "The transform that is carried along."),
-    position: input(follows, true, "Whether the child moves along."),
-    rotation: input(follows, true, "Whether the child turns along."),
-    scale: input(follows, true, "Whether the child grows along."),
-  },
-  outputs() {
-    const wired = ["parent", "child"].flatMap(key => typeOf<Kind>(key) ?? []), [a, b = [2]] = (wired.length ? wired : [either]).map(depths);
-    const all = [...new Set(a.flatMap(m => b.map(n => n > m ? n : m)))];
-    return {
-      transform: output(spread(all, n => transform(n)), "Where the child ends up, how it is turned and how large it is."),
-      position: output(spread(all, n => vector(n)), "Where the child ends up."),
-    };
-  },
-  execute(given) {
-    const held = hold(given);
-    return held && finite(held) ? { transform: held, position: held.origin } : null;
-  },
-  display({ parent, position }, { transform }) {
+type Result<T> = {
+  /** Where the child ends up, how it is turned and how large it is. */
+  transform: T | null;
+  /** Where the child ends up. */
+  position: (T extends Transform<2> ? Vector2 : Vector3) | null;
+};
+
+export default class Parent<T extends Transform> {
+  static meta = {
+    name: "Parent",
+    description: "Hold one transform by another and choose what it follows",
+    tags: ["attachment", "transform", "attach", "child", "follow", "inherit", "constraint", "group", "chain", "2d", "space", "3d", "move together"],
+    accent: "#ffb45c",
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>
+    </svg>`,
+  };
+  position: Follows = true;
+  rotation: Follows = true;
+  scale: Follows = true;
+
+  execute(given: readonly Row<T>[]): Result<T>[] {
+    return given.map(row => {
+      const held = hold(row);
+      return held && finite(held) ? { transform: held, position: held.origin } : { transform: null, position: null };
+    }) as Result<T>[];
+  }
+
+  display({ parent, position }: Row<T>) {
+    const { outputs, index } = all<Parent<T>>();
     return plate(
-      linkage(parent, transform, !!position), field(">position").ports({ output: "position" }),
+      linkage(parent, outputs[index]?.transform, !!position), field(">position").ports({ output: "position" }),
       field("position"), field("rotation"), field("scale"),
     );
-  },
-});
+  }
+}

@@ -89,6 +89,8 @@ impl Editor {
         let pushes = self.buttons(id).is_some_and(|all| !all.is_empty());
         let mut lines = vec![];
         let display = self.worker.previews.displays.get(id);
+        let node = self.worker.snapshot.node(id);
+        let kind = node.and_then(|node| self.worker.library.get(&node.kind));
         for key in parts(spec, Side::Setting) {
             let switch = spec.written(key).is_some_and(Value::is_boolean);
             let own = grasps.iter().flatten().filter(|grasp| {
@@ -123,7 +125,16 @@ impl Editor {
                 let choices = words::list(choices.map(told).filter(|_| closely), 12);
                 let choices = choices.map_or(String::new(), |all| format!(", can be {all}"));
                 let value = if closely { whole(value) } else { told(value) };
-                lines.push(format!("set {name} = {value}{details}{choices}"));
+                let origin = if kind.is_some_and(|kind| kind.metadata.args.contains_key(key)) {
+                    if node.is_some_and(|node| node.args.contains_key(key)) {
+                        ", argument"
+                    } else {
+                        ", argument at Default"
+                    }
+                } else {
+                    ""
+                };
+                lines.push(format!("set {name} = {value}{origin}{details}{choices}"));
             }
         }
         if closely && pushes {
@@ -340,7 +351,19 @@ impl Editor {
                     text += &format!(" (`{key}`)");
                 }
                 text += &format!(": {}\n", meta.description);
+                for (key, shape) in &meta.args {
+                    let name = shown(&node.interface, Side::Setting, key);
+                    let value = node.interface.written(key).filter(|v| plain(v));
+                    let default = value.map_or(String::new(), |v| format!(" ({})", told(v)));
+                    text += &format!(
+                        "  argument {name}, {} = Default{default}\n",
+                        words::a_kind(shape)
+                    );
+                }
                 for key in parts(&node.interface, Side::Setting) {
+                    if meta.args.contains_key(key) {
+                        continue;
+                    }
                     let value = node.interface.written(key);
                     if let Some(value) = value.filter(|value| plain(value)) {
                         let name = shown(&node.interface, Side::Setting, key);
@@ -367,7 +390,16 @@ fn plain(value: &Value) -> bool {
 
 fn about(spec: &gemma::Interface, input: bool, key: &str) -> String {
     let shapes = if input { &spec.inputs } else { &spec.outputs };
-    let kind = shapes.get(key).map(words::a_kind).unwrap_or_default();
+    let groups = if input {
+        &spec.groups
+    } else {
+        &spec.output_groups
+    };
+    let kind = shapes
+        .get(key)
+        .or_else(|| groups.get(key).map(|group| &group.shape))
+        .map(words::a_kind)
+        .unwrap_or_default();
     let about = spec.words(input, key).unwrap_or_default();
     format!(": {kind}. {about}").trim_end().to_owned()
 }

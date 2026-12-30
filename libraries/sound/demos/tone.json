@@ -5,29 +5,28 @@
     "waves": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "one": "waveform.left", "three": "waveform-3.left", "two": "waveform-2.left" },
-      "settings": {
+      "values": {
         "source": "name Waves;\ninput one: array<f32>;\ninput two: array<f32>;\ninput three: array<f32>;\n\nfn line(p: vec2f, y: f32, a: f32, b: f32, c: f32, x: f32, step: f32) -> f32 {\n  return min(pill(p, vec2f(x - step, y - a), vec2f(x, y - b), 13), pill(p, vec2f(x, y - b), vec2f(x + step, y - c), 13));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let row = min(i32(p.y / 226.67), 2);\n  let y = 113.33 + 226.67 * f32(row);\n  var c = select(select(coral, yellow, row == 1), blue, row == 2);\n  let step = 1020 / f32(oneCount - 1);\n  let i = i32(round(p.x / step));\n  var far = 1e6;\n  for (var k = max(i - 2, 1); k <= min(i + 2, oneCount - 2); k++) {\n    var v = vec3f(one[k - 1], one[k], one[k + 1]);\n    if (row == 1) { v = vec3f(two[k - 1], two[k], two[k + 1]); }\n    if (row == 2) { v = vec3f(three[k - 1], three[k], three[k + 1]); }\n    v *= 72;\n    far = min(far, line(p, y, v.x, v.y, v.z, f32(k) * step, step));\n  }\n  return toLight(vec4f(over(c, select(white, navy, row == 1), far), 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "tone.sound" },
-      "settings": { "window": 0.02, "count": 90 }
+      "values": { "window": 0.02, "count": 90 }
     },
-    "tone": { "kind": "tone", "settings": { "frequency": 110, "wave": "Sine" } },
+    "tone": { "kind": "tone", "values": { "wave": "Sine", "frequency": 110 } },
     "waveform-2": {
       "kind": "waveform",
       "inputs": { "sound": "tone-2.sound" },
-      "settings": { "window": 0.02, "count": 90 }
+      "values": { "window": 0.02, "count": 90 }
     },
-    "tone-2": { "kind": "tone", "settings": { "frequency": 220, "wave": "Triangle" } },
+    "tone-2": { "kind": "tone", "values": { "wave": "Triangle", "frequency": 220 } },
     "waveform-3": {
       "kind": "waveform",
       "inputs": { "sound": "tone-3.sound" },
-      "settings": { "window": 0.02, "count": 90 }
+      "values": { "window": 0.02, "count": 90 }
     },
-    "tone-3": { "kind": "tone", "settings": { "frequency": 440, "wave": "Saw" } }
+    "tone-3": { "kind": "tone", "values": { "wave": "Saw", "frequency": 440 } }
   }
 }

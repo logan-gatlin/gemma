@@ -1,31 +1,31 @@
 {
   "main": "ruler",
   "nodes": {
-    "ruler": { "kind": "@gemma/graphics#shader", "inputs": { "one": "one.value", "two": "two.value", "far": "distance.Distance" }, "settings": { "source": "name Distance;\ninput one: vec2f;\ninput two: vec2f;\ninput far: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hub = vec2f(510, 270);\n  let a = hub + one * vec2f(1, -1);\n  let b = hub + two * vec2f(1, -1);\n  let low = 510 - 0.5 * far;\n  let high = 510 + 0.5 * far;\n  var c = over(cream, navy, pill(p, a, b, 5));\n  c = over(c, coral, ball(p, a, 40));\n  c = over(c, blue, ball(p, b, 40));\n  c = over(c, yellow, box(p, vec2f(low, 520), vec2f(high, 600), 0));\n  let step = 50.0;\n  let mark = low + step * round((p.x - low) / step);\n  let long = select(24.0, 40.0, i32(round((mark - low) / step)) % 2 == 0);\n  if (mark > low + 1 && mark < high - 1) { c = over(c, navy, box(p, vec2f(mark - 3, 520), vec2f(mark + 3, 520 + long), 0)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n", "size": [1020, 680], "resize": true} },
-    "one": { "kind": "@gemma/basics#list", "inputs": { "in0": "one-x.value", "in1": "one-y.value" }, "settings": { "kind": "Vector" } },
-    "one-x": { "kind": "@gemma/basics#number", "settings": { "value": -240 } },
-    "one-y": { "kind": "@gemma/basics#number", "settings": { "value": -170 } },
-    "two": { "kind": "@gemma/basics#list", "inputs": { "in0": "two-x.value", "in1": "two-y.value" }, "settings": { "kind": "Vector" } },
-    "two-x": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
-    "two-y": { "kind": "@gemma/basics#number", "settings": { "value": 190 } },
+    "ruler": { "kind": "@gemma/graphics#shader", "inputs": { "one": "one.value", "two": "two.value", "far": "distance.Distance" }, "values": { "source": "name Distance;\ninput one: vec2f;\ninput two: vec2f;\ninput far: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hub = vec2f(510, 270);\n  let a = hub + one * vec2f(1, -1);\n  let b = hub + two * vec2f(1, -1);\n  let low = 510 - 0.5 * far;\n  let high = 510 + 0.5 * far;\n  var c = over(cream, navy, pill(p, a, b, 5));\n  c = over(c, coral, ball(p, a, 40));\n  c = over(c, blue, ball(p, b, 40));\n  c = over(c, yellow, box(p, vec2f(low, 520), vec2f(high, 600), 0));\n  let step = 50.0;\n  let mark = low + step * round((p.x - low) / step);\n  let long = select(24.0, 40.0, i32(round((mark - low) / step)) % 2 == 0);\n  if (mark > low + 1 && mark < high - 1) { c = over(c, navy, box(p, vec2f(mark - 3, 520), vec2f(mark + 3, 520 + long), 0)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n", "size": [1020, 680] } },
+    "one": { "kind": "@gemma/basics#vector", "inputs": { "in0": "one-x.value", "in1": "one-y.value" } },
+    "one-x": { "kind": "@gemma/basics#number", "values": { "value": -240 } },
+    "one-y": { "kind": "@gemma/basics#number", "values": { "value": -170 } },
+    "two": { "kind": "@gemma/basics#vector", "inputs": { "in0": "two-x.value", "in1": "two-y.value" } },
+    "two-x": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
+    "two-y": { "kind": "@gemma/basics#number", "values": { "value": 190 } },
     "distance": {
       "name": "Distance",
       "inputs": { "A": "one.value", "B": "two.value" },
       "outputs": { "Distance": "root.result" },
       "nodes": {
-        "back": { "kind": "math", "settings": { "op": "Negate" }, "inputs": { "a": "in.B" } },
-        "apart": { "kind": "math", "settings": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
+        "back": { "kind": "math", "values": { "op": "Negate" }, "inputs": { "a": "in.B" } },
+        "apart": { "kind": "math", "values": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
         "square": {
           "name": "Dot Product",
           "inputs": { "A": "apart.result", "B": "apart.result" },
           "outputs": { "Product": "sum.value" },
           "nodes": {
-            "second": { "kind": "math", "settings": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
-            "product": { "kind": "math", "settings": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-            "sum": { "kind": "@gemma/basics#total", "settings": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
+            "second": { "kind": "math", "values": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
+            "product": { "kind": "math", "values": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
+            "sum": { "kind": "@gemma/basics#total", "values": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
           }
         },
-        "root": { "kind": "math", "settings": { "op": "Root" }, "inputs": { "a": "square.Product" } }
+        "root": { "kind": "math", "values": { "op": "Root" }, "inputs": { "a": "square.Product" } }
       }
     }
   }

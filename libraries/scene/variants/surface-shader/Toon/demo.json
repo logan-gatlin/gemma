@@ -4,7 +4,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -13,15 +13,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -39,9 +38,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 260, 1000], "target": [0, 125, 0] }
+      "values": { "position": [0, 260, 1000], "target": [0, 125, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 34, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 34, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "object.object", "in1": "object-2.object", "in2": "object-3.object" }
@@ -57,17 +56,17 @@
     "deform": {
       "kind": "deform",
       "inputs": { "mesh": "mesh.mesh", "tall": "tall.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall": { "kind": "@gemma/basics#number", "settings": { "value": 330 } },
+    "tall": { "kind": "@gemma/basics#number", "values": { "value": 330 } },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 64 }
+      "values": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 64 }
     },
-    "transform-3d": { "kind": "transform-3d", "settings": { "position": [-290, 165, -30] } },
-    "material": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "transform-3d": { "kind": "transform-3d", "values": { "position": [-290, 165, -30] } },
+    "material": { "kind": "material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -78,10 +77,10 @@
     },
     "mesh-2": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 270, "height": 270, "depth": 270, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 270, "height": 270, "depth": 270, "divisions": 48 }
     },
-    "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [20, 135, 40] } },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "transform-3d-2": { "kind": "transform-3d", "values": { "position": [20, 135, 40] } },
+    "material-2": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -92,20 +91,20 @@
     },
     "mesh-3": {
       "kind": "mesh",
-      "settings": { "shape": "Box", "width": 190, "height": 190, "depth": 190, "divisions": 1 }
+      "values": { "shape": "Box", "width": 190, "height": 190, "depth": 190, "divisions": 1 }
     },
     "transform-3d-3": {
       "kind": "transform-3d",
-      "settings": { "position": [310, 95, 0], "rotation": [0, 35, 0] }
+      "values": { "position": [310, 95, 0], "rotation": [0, 35, 0] }
     },
-    "material-3": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "material-3": { "kind": "material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.1,
         "rotation": -50,
         "tilt": 40,
@@ -115,11 +114,11 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.2, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.2, "color": [0.8, 0.88, 1, 1] }
     },
     "toon": {
       "kind": "surface-shader",
-      "settings": {
+      "values": {
         "source": "name Toon;\ninput shades: i32 = 3, 2 to 8, \"How many steps there are from dark to bright.\";\ninput outline: f32 = 0.3, 0 to 1 %, \"How thick the outline is, from 0 to 1.\";\ninput ink: color = #14181d, \"The color of the outline.\";\n\nfn shade(s: Surface) -> vec3f {\n  let light = brightnessOf(vec4f(s.lit, 1)) / max(brightnessOf(vec4f(s.color, 1)), 0.001);\n  let level = saturate(light) * f32(shades);\n  let soft = smoothstep(1 - fwidth(level), 1, fract(level));\n  let flat = (min(floor(level) + soft, f32(shades - 1)) + 0.5) / (f32(shades) - 0.5);\n  let edge = dot(s.normal, s.toEye);\n  let line = ink.a * saturate((outline - edge) / max(fwidth(edge), 0.0001));\n  return mix(s.color * linearRGB(vec3f(flat)), ink.rgb / max(ink.a, 0.001), line);\n}",
         "shades": 3,
         "outline": 0.28,

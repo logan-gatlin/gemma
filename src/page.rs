@@ -5,8 +5,9 @@ use crate::{
     saving::Failure,
 };
 use gemma::{
-    CORE, Endpoint, Engine, Graph, Interface, Interfaces, Interrupt, Kit, Project, Shape,
-    bun_command, embedded_prelude, libraries, project::linked, toolkit, words::moment,
+    CORE, Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
+    embedded_prelude, libraries, project::linked, signatures::NodeSignature, toolkit,
+    words::moment,
 };
 use gemma_shared::{Real as _, Sequence, Stamp};
 use image::{
@@ -21,11 +22,10 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Arc,
     time::Duration,
 };
 
-const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--setup NAME] [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
+const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--setup NAME] [--arg NODE.KEY=JSON] [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
 const WIDEST: u32 = 1920;
 const BLOCK: usize = 16;
 const FPS: u32 = 60;
@@ -73,6 +73,7 @@ struct Scene {
     name: String,
     root: PathBuf,
     kinds: IndexMap<String, usize>,
+    signatures: IndexMap<String, NodeSignature>,
     live: Vec<Box<RawValue>>,
     shown: (String, String),
     recorded: BTreeMap<String, PathBuf>,
@@ -330,58 +331,6 @@ pub fn still_of(mut paper: image::DynamicImage, own: &Path) -> Result<Still, Fai
     Ok(still)
 }
 
-fn bared(
-    engine: &mut Engine,
-    graph: &Graph,
-    before: &Interfaces,
-) -> Result<Vec<Box<RawValue>>, Failure> {
-    let routes = graph.routes()?;
-    let unused = |spec: &Interface| spec.unused.clone();
-    let unused = before.iter().map(|(id, spec)| (id, unused(spec)));
-    let mut covered: BTreeMap<_, _> = unused.collect();
-    for wire in &graph.connections {
-        let from = routes.source(&wire.from);
-        let given = from.and_then(|from| before.get(&from.node).zip(Some(&from.port)));
-        let given = given.is_some_and(|(spec, port)| !spec.covers(false, port));
-        let Endpoint { node, port } = &wire.to;
-        let takes =
-            |spec: &Arc<Interface>| !spec.misfits.contains_key(port) && !spec.covers(true, port);
-        if let Some(ports) = covered.get_mut(node)
-            && given
-            && before.get(node).is_some_and(takes)
-        {
-            ports.insert(port.clone());
-        }
-    }
-    loop {
-        let mut plain = graph.clone();
-        for node in &mut plain.nodes {
-            if let Some(ports) = covered.get(&node.id) {
-                node.config.retain(|key, _| !ports.contains(key));
-            }
-        }
-        let (after, plan) = engine.recorded(&plain)?;
-        let whole = covered.len();
-        covered.retain(|id, _| {
-            let (old, new) = (&before[*id], &after[*id]);
-            let takes = |spec: &Interface| {
-                let inputs = spec.inputs.iter();
-                let inputs = inputs.filter(|(name, _)| !old.unused.contains(*name));
-                inputs
-                    .map(|(name, shape)| (name.clone(), shape.clone()))
-                    .collect::<Vec<_>>()
-            };
-            takes(old) == takes(new)
-                && old.outputs == new.outputs
-                && old.groups == new.groups
-                && old.misfits.len() == new.misfits.len()
-        });
-        if covered.len() == whole {
-            return Ok(serde_json::from_slice::<Vec<_>>(&plan)?.split_off(1));
-        }
-    }
-}
-
 const REQUEST: &str = "@gemma/data#request";
 
 pub fn program_warning(graph: &Graph) -> Option<&'static str> {
@@ -405,6 +354,7 @@ fn scene(
     } = subject;
     let mut requests = IndexSet::new();
     for node in graph.nodes.iter_mut().filter(|node| node.kind == REQUEST) {
+        node.args.clear();
         node.config.clear();
         requests.insert(node.id.clone());
     }
@@ -419,8 +369,19 @@ fn scene(
         &graph,
         from.as_ref().map(|from| from.node.as_str()),
     )?;
-    let graph = selected.graph;
-    let (interfaces, _) = engine.recorded(&graph)?;
+    let mut graph = selected.graph;
+    let routes = graph.routes()?;
+    let wired: IndexSet<_> = graph
+        .connections
+        .iter()
+        .filter(|wire| routes.source(&wire.from).is_some())
+        .map(|wire| (&wire.to.node, &wire.to.port))
+        .collect();
+    for node in &mut graph.nodes {
+        node.config
+            .retain(|port, _| !wired.contains(&(&node.member.id, port)));
+    }
+    let (interfaces, plan) = engine.recorded(&graph)?;
     let mut from = match from {
         Some(from) => from,
         None => picture(&graph, &interfaces)?.ok_or(BARE)?,
@@ -445,9 +406,26 @@ fn scene(
         });
     }
     let mut kinds = IndexMap::new();
+    let mut signatures = IndexMap::new();
     for node in &graph.nodes {
         let file = project.nodes[&node.kind].real()?;
         kinds.insert(node.kind.clone(), files.insert_full(file).0);
+        signatures.entry(node.kind.clone()).or_insert_with(|| {
+            let mut data = (*interfaces[&node.id].signature).clone();
+            for port in [
+                &mut data.args,
+                &mut data.fields,
+                &mut data.inputs,
+                &mut data.outputs,
+            ]
+            .into_iter()
+            .flat_map(|ports| ports.values_mut())
+            {
+                port.help = None;
+                port.label = None;
+            }
+            data
+        });
     }
     if from.port.is_empty() {
         let mut outputs = interfaces[&from.node].outputs.iter();
@@ -486,13 +464,11 @@ fn scene(
         });
     });
     let title = |node: &gemma::Node| {
-        let name = engine.name(&node.kind)?;
-        let spec = interfaces.get(&node.id);
-        let title = spec.map_or(name, |spec| spec.title(name));
+        let title = node.name.as_deref().or_else(|| engine.name(&node.kind))?;
         Some((node.id.clone(), title.to_owned()))
     };
     let names: BTreeMap<_, _> = graph.nodes.iter().filter_map(title).collect();
-    let live = bared(&mut engine, &graph, &interfaces)?;
+    let live = serde_json::from_slice::<Vec<_>>(&plan)?.split_off(1);
     for (node, spec) in &interfaces {
         for error in spec.misfits.values() {
             let title = names.get(node).unwrap_or(node);
@@ -508,6 +484,7 @@ fn scene(
         name,
         root,
         kinds,
+        signatures,
         live,
         shown: (from.node, from.port),
         recorded,
@@ -835,7 +812,7 @@ fn subject(word: &str, at: Duration, setup: Option<&str>) -> Result<Subject, Fai
 #[derive(Default)]
 struct Wish {
     setup: Option<String>,
-    settings: Vec<Setting>,
+    overrides: Vec<(Setting, bool)>,
     at: Duration,
 }
 
@@ -844,10 +821,10 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
         .iter()
         .map(|word| subject(word, wish.at, wish.setup.as_deref()));
     let mut subjects = subjects.collect::<Result<Vec<_>, _>>()?;
-    for setting in &wish.settings {
+    for (setting, argument) in &wish.overrides {
         let mut filled = false;
         for subject in &mut subjects {
-            filled |= setting.fill(&mut subject.graph);
+            filled |= setting.fill(&mut subject.graph, *argument);
         }
         if !filled {
             return Err(setting.lost().into());
@@ -912,7 +889,7 @@ fn run(mut words: impl Iterator<Item = String>, setup: Option<&str>) -> Result<(
         let mut value = || words.next().ok_or(USAGE);
         match &*word {
             "--force" => force = true,
-            "--set" => wish.settings.push(value()?.parse()?),
+            "--arg" | "--set" => wish.overrides.push((value()?.parse()?, word == "--arg")),
             "--at" => wish.at = Duration::try_from_secs_f64(value()?.parse()?)?,
             _ if word.starts_with("--") => return Err(USAGE.into()),
             _ => places.push(word),
@@ -1171,7 +1148,7 @@ mod tests {
         let photo = fs::read("tests/images/cutout.png").unwrap();
         fs::write(root.join(name), &photo).unwrap();
         fs::copy("tests/images/display-p3.png", root.join(name.trim())).unwrap();
-        let graph = json!({"nodes":{"a":{"kind":"@gemma/graphics#image","settings":{"file":gemma::address::file(name, false)}}}});
+        let graph = json!({"nodes":{"a":{"kind":"@gemma/graphics#image","values":{"file":gemma::address::file(name, false)}}}});
         fs::write(root.join("workspace.json"), graph.to_string()).unwrap();
         let out = home.path().join("out");
         export(&[root.display().to_string()], &out, &Wish::default(), false).unwrap();
@@ -1191,30 +1168,33 @@ mod tests {
         fs::create_dir_all(project.join("nodes")).unwrap();
         let dot = "import { readFile } from 'node:fs/promises';
             import { write } from '@gemma/core';
+            import { field } from '@gemma/ui';
             import { watchFile } from '@gemma/core/internal.ts';
             interface Size { width: number; height: number }
             const size: Size = { width: 1, height: 1 };
-            export default { name: 'Dot', description: __dirname, settings: { caption: setting(string(), '') },
-            inputs: { file: input(address('.bin'), 'dot.bin') },
-            outputs: { image: texture() }, async execute({ file }) {
+            export default class {
+            static meta = { name: 'Dot', description: __dirname };
+            caption = ''; page = ''; static test = 'fields caption:string page:address(.html); in caption; out image:texture';
+            display() { return field('page'); }
+            async execute() {
             write('page:caption', ['import.meta.url', '/usr/bin/env', import.meta.url]);
-            return { image: { ...size, data: new Uint8Array(await readFile(watchFile(file))) } }; } }";
+            return [{ image: { ...size, data: new Uint8Array(await readFile(watchFile(this.page))) } }]; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
         fs::write(
             project.join("nodes/unused.ts"),
-            "export default { name: 'Unused', inputs: { file: input(address('.bin'), 'private.bin') }, outputs: {}, execute({file}) { read('page:name'); read(file); return {}; } }",
+            "export default class { file = 'private.bin'; static test = 'fields file:address(.bin); in file'; execute([{file}]) { read('page:name'); read(file); return []; } }",
         )
         .unwrap();
         fs::write(project.join("private.bin"), [1, 2, 3]).unwrap();
-        fs::write(project.join("dot.bin"), [0; 4]).unwrap();
+        fs::write(project.join("dot.html"), [0; 4]).unwrap();
         fs::write(
             project.join("nodes/broken.js"),
-            "export default { outputs: 5 ",
+            "export default class { outputs = 5 ",
         )
         .unwrap();
         let caption = "/usr/bin/env\nfile:///100% cotton\r\nfn draw() { } // silk";
         let cards = json!({"project":"../own", "nodes": {
-            "a":{"kind":"dot", "settings":{"caption":caption, "file":project.join("dot.bin")}},
+            "a":{"kind":"dot", "values":{"caption":caption, "page":project.join("dot.html")}},
             "b":{"kind":"broken"},
             "c":{"kind":"unused"}
         }});
@@ -1247,6 +1227,12 @@ mod tests {
         assert!(!scene.contains("broken") && !scene.contains("private.bin"));
         let scene: serde_json::Value = serde_json::from_str(&scene).unwrap();
         assert_eq!(scene["audio"]["deferred"], true);
+        let spec = &scene["live"][1][0]["interface"];
+        let path = spec["config"]["page"].as_str().unwrap();
+        assert!(path.ends_with("/dot.html"));
+        assert_eq!(spec["values"]["page"], path);
+        let asset = scene["assets"][path].as_str().unwrap();
+        assert_eq!(fs::read(out.join(asset)).unwrap(), [0; 4]);
         let code = fs::read_to_string(out.join(scene["nodes"].as_str().unwrap())).unwrap();
         assert!(code.contains("import.meta.url") && code.contains("/usr/bin/env"));
         assert_eq!(
@@ -1329,34 +1315,35 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("nodes")).unwrap();
         let own = [
-            ("hear", "return { value: read('channel:Height') ?? 1 };"),
-            ("say", "write('channel:Height', 7); return { value: 0 };"),
-            ("count", "return { value: (last.value ?? 0) + 1 };"),
+            ("hear", "return [{ value: read('channel:Height') ?? 1 }];"),
+            ("say", "write('channel:Height', 7); return [{ value: 0 }];"),
+            ("count", "return [{ value: ++this.count }];"),
             ("boom", "throw 'Boom';"),
-            ("wait", "return { value: read('channel:Late') ?? 2 };"),
-            ("scroll", "return { value: read('page:Scroll') ? 1 : 3 };"),
-            ("file", "return { value: read('floor.txt').length };"),
+            ("wait", "return [{ value: read('channel:Late') ?? 2 }];"),
+            ("scroll", "return [{ value: read('page:Scroll') ? 1 : 3 }];"),
+            ("file", "return [{ value: read('floor.txt').length }];"),
         ];
         for (kind, work) in own {
+            let state = if kind == "count" { "count = 0;" } else { "" };
             let code = format!(
-                "import {{ node, number, output, read, write }} from '@gemma/core';
-                export default node({{ name: '{kind}', outputs: {{ value: output(number()) }}, execute(_, last) {{ {work} }} }});"
+                "import {{ read, write }} from '@gemma/core';
+                export default class {{ static meta = {{ name: '{kind}' }}; {state} static test = 'out value:number'; execute() {{ {work} }} }}"
             );
             fs::write(home.path().join(format!("nodes/{kind}.ts")), code).unwrap();
         }
-        let keep = "import { input, number } from '@gemma/core';
-            import { node, record } from '@gemma/core/internal.ts';
-            export default node({ name: 'Keep', ahead: 'progress', outputs: {},
-            inputs: { floor: input(number(), 0), progress: input(number(), 0) },
-            execute({ floor }) { record(() => new Uint8Array([floor])); return {}; } });";
+        let keep = "import { internal, record } from '@gemma/core/internal.ts';
+            export default class {
+            static [internal] = { ahead: 'progress' };
+            floor = 0; progress = 0; static test = 'fields floor:number progress:number; in floor progress';
+            execute([{ floor }]) { record(() => new Uint8Array([floor])); return []; } }";
         fs::write(home.path().join("nodes/keep.ts"), keep).unwrap();
         let torn = keep.replace("new Uint8Array([floor])", "{ throw 'Torn'; }");
         fs::write(home.path().join("nodes/torn.ts"), torn).unwrap();
         fs::write(home.path().join("floor.txt"), "four").unwrap();
-        let late = "import { address, node, setting, write } from '@gemma/core';
-            export default node({ name: 'Late', outputs: {},
-            settings: { to: setting(address('channel:', { save: true }), 'channel:Late') },
-            execute({ to }) { if (performance.now() >= 100) write(to, 0); return {}; } });";
+        let late = "import { write } from '@gemma/core';
+            export default class {
+            static test = 'args to:save(channel:)'; constructor(to = 'channel:Late') { this.to = to; }
+            execute() { if (performance.now() >= 100) write(this.to, 0); return []; } }";
         fs::write(home.path().join("nodes/late.ts"), late).unwrap();
         let kept = |kind: &str, floor: &str| json!({"kind": kind, "inputs": {"floor": floor, "progress": "half.value"}});
         let keep = |floor: &str| kept("keep", floor);
@@ -1399,7 +1386,7 @@ mod tests {
         let project = home.path().join("Tint.json");
         let shader = "input gain: f32 = 0.25, 0 to 1;\nfn draw(at: vec2f) -> vec4f { return vec4f(gain, 0, 0, 1); }";
         let cards = json!({"nodes": {
-            "tint": { "kind": "@gemma/graphics#shader", "settings": { "source": shader, "resize": true, "size": [2, 2] } }
+            "tint": { "kind": "@gemma/graphics#shader", "values": { "source": shader, "size": [2, 2] } }
         }});
         fs::write(&project, cards.to_string()).unwrap();
         let subject = subject(project.to_str().unwrap(), Duration::ZERO, None).unwrap();
@@ -1425,9 +1412,11 @@ mod tests {
             project.join("nodes/own.ts"),
             "import code from './look.shader' with { type: 'text' };
             import shape from '@gemma/graphics/shape.ts';
-            export default { name: 'Own', outputs: { image: texture() }, execute() {
-                if (!code.startsWith('fn draw') || !shape.icon || !shape.display) throw Error('Incomplete import');
-                return { image: { width: 1, height: 1, data: new Uint8Array(4) } };
+            export default class { static test = 'out image:texture'; execute() {
+                if (!code.startsWith('fn draw')) throw Error('Missing shader text');
+                if (!shape.meta.icon) throw Error('Missing library icon');
+                if (!shape.prototype.display) throw Error('Missing library display');
+                return [{ image: { width: 1, height: 1, data: new Uint8Array(4) } }];
             } }",
         )
         .unwrap();
@@ -1445,19 +1434,23 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join("Quiet");
         fs::create_dir_all(project.join("nodes")).unwrap();
-        let send = "import { address, setting, write } from '@gemma/core'; export default { name: 'Send', settings: { to: setting(address('channel:', { save: true })) }, outputs: {},
-            execute({ to }) { write(to, performance.now() < 60000 ? null : 1); return {}; } }";
-        let hear = "import { address, read, setting, texture } from '@gemma/core'; export default { name: 'Hear', settings: { from: setting(address('channel:')) }, outputs: { image: texture() },
-            execute: ({ from }) => ({ image: { width: 1, height: 1, data: new Uint8Array(4).fill(read(from) ?? 0) } }) }";
+        let send = "import { write } from '@gemma/core'; export default class {
+            static test = 'args to:save(channel:)';
+            constructor(to = '') { this.to = to; }
+            execute() { write(this.to, performance.now() < 60000 ? null : 1); return []; } }";
+        let hear = "import { read } from '@gemma/core'; export default class {
+            static test = 'args from:address(channel:); out image:texture';
+            constructor(from = '') { this.from = from; }
+            execute() { return [{ image: { width: 1, height: 1, data: new Uint8Array(4).fill(read(this.from) ?? 0) } }]; } }";
         fs::write(project.join("nodes/send.ts"), send).unwrap();
-        let after = "import { write } from '@gemma/core'; export default { name: 'After', inputs: { image: texture() }, outputs: {},
-            execute() { write('channel:a', performance.now() < 60000 ? null : 1); return {}; } }";
+        let after = "import { write } from '@gemma/core'; export default class { static test = 'in image:texture';
+            execute() { write('channel:a', performance.now() < 60000 ? null : 1); return []; } }";
         fs::write(project.join("nodes/hear.ts"), hear).unwrap();
         fs::write(project.join("nodes/after.ts"), after).unwrap();
         let cards = json!({ "nodes": {
-            "late": { "kind": "send", "settings": { "to": "channel:a" } },
-            "other": { "kind": "send", "settings": { "to": "channel:b" } },
-            "hear": { "kind": "hear", "settings": { "from": "channel:a" } },
+            "late": { "kind": "send", "args": { "to": "channel:a" } },
+            "other": { "kind": "send", "args": { "to": "channel:b" } },
+            "hear": { "kind": "hear", "args": { "from": "channel:a" } },
             "after": { "kind": "after", "inputs": { "image": "hear.image" } },
         } });
         fs::write(project.join("workspace.json"), cards.to_string()).unwrap();
@@ -1479,6 +1472,7 @@ mod tests {
         fs::create_dir_all(place("nodes")).unwrap();
         fs::create_dir_all(place("photos/quokka-folder")).unwrap();
         fs::write(place("photos/quokka.csv"), "quokka numbers").unwrap();
+        fs::write(place("photos/quokka-folder/quokka.png"), "quokka hidden").unwrap();
         let photo = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 60, 30, 255]));
         photo.save(place("photos/visible.png")).unwrap();
         let (aside, last) = (|said: &str| ["/", said, "/"].join("*"), "/".repeat(2));
@@ -1489,13 +1483,17 @@ mod tests {
             "fn double(x: f32) -> f32 { return 2 * x; } ",
             &last,
             " quokka at an end`;
-            export default { name: 'Own', inputs: { file: input(string(), '') },
-            outputs: { file: string() }, execute: ({ file }) => ({ file: code ? file : '' }) }",
+            export default class { file = ''; mode = 'open'; later = ''; note = ''; picks = {};
+            static test = 'fields file:string mode:string later:string note:string picks:unknown; in file mode; out file:string';
+            execute(rows) {
+                if (performance.now() >= 60000) return [{ file: this.later }];
+                return rows.map(({ file }) => ({ file: code && this.mode === 'open' && this.picks.file === 'take' ? file : '' }));
+            } }",
         ];
         fs::write(place("nodes/own.ts"), own.concat()).unwrap();
         fs::write(
             place("nodes/send.ts"),
-            "import { write } from '@gemma/core'; export default { name: 'Send', settings: { target: setting(string(), '') }, outputs: {}, execute({target}) { write(target, null); return {}; } }",
+            "import { write } from '@gemma/core'; export default class { target = ''; static test = 'fields target:string; in target'; execute([{target}]) { write(target, null); return []; } }",
         )
         .unwrap();
         let shader = format!(
@@ -1506,18 +1504,19 @@ mod tests {
         let cards = json!({
             "nodes": {
                 "folder": { "kind": "@gemma/data#folder", "name": "quokka name",
-                    "settings": { "kind": "Images", "folder": place("photos") } },
+                    "values": { "kind": "Images", "folder": place("photos") } },
                 "item": { "kind": "@gemma/basics#item", "inputs": { "list": "folder.files" } },
-                "own": { "kind": "own", "inputs": { "file": "item.item" }, "settings": { "file": "quokka under a cable" } },
-                "image": { "kind": "@gemma/graphics#image", "inputs": { "file": "own.file" }, "settings": { "file": "quokka.png" } },
-                "shader": { "kind": "@gemma/graphics#shader", "inputs": { "photo": "image.image" }, "settings": { "source": shader } },
-                "reporter": { "kind": "send", "settings": { "target": "page:percent" } },
-                "player": { "kind": "send", "settings": { "target": "sound:" } },
+                "own": { "kind": "own", "inputs": { "file": "item.item", "mode": "item.item" },
+                    "values": { "file": "quokka under a cable", "mode": "quokka mode", "picks": { "file": "take" }, "later": "later.png", "note": "kept" } },
+                "image": { "kind": "@gemma/graphics#image", "inputs": { "file": "own.file" }, "values": { "file": place("photos/quokka-folder/quokka.png") } },
+                "shader": { "kind": "@gemma/graphics#shader", "inputs": { "image": "image.image" }, "values": { "source": shader } },
+                "reporter": { "kind": "send", "values": { "target": "page:percent" } },
+                "player": { "kind": "send", "values": { "target": "sound:" } },
                 "quokka": { "name": "quokka group", "nodes": {
-                    "text": { "kind": "@gemma/basics#text", "settings": { "text": "quokka text" } },
-                    "serial": { "kind": "@gemma/devices#serial", "settings": { "device": "quokka" } },
+                    "text": { "kind": "@gemma/basics#text", "values": { "text": "quokka text" } },
+                    "serial": { "kind": "@gemma/devices#serial", "values": { "device": "quokka" } },
                     "sender": { "kind": "@gemma/signals#transmitter", "inputs": { "value": "text.text" },
-                        "settings": { "transmits": "channel:quokka channel" } },
+                        "values": { "transmits": "channel:quokka channel" } },
                 } },
             },
         });
@@ -1527,6 +1526,16 @@ mod tests {
         export(&words, &out, &Wish::default(), false).unwrap();
         let plan: serde_json::Value =
             serde_json::from_slice(&fs::read(out.join("Open.json")).unwrap()).unwrap();
+        let steps = plan["live"][1].as_array().unwrap();
+        let spec = |id: &str| &steps.iter().find(|step| step["id"] == id).unwrap()["interface"];
+        let own = spec("own");
+        assert_eq!(
+            own["values"],
+            json!({"picks":{"file":"take"},"later":"later.png","note":"kept"})
+        );
+        assert_eq!(own["config"]["mode"], "open");
+        assert_eq!(own["locals"]["file"], "");
+        assert!(spec("image")["values"].get("file").is_none());
         let ids = plan["live"][0].as_array().unwrap();
         assert!(ids.contains(&json!("reporter")) && ids.contains(&json!("player")));
         assert_eq!(plan["audio"]["deferred"], false);

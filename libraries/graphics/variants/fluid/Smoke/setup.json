@@ -15,12 +15,12 @@
     "rise"
   ],
   "nodes": {
-    "fluid": { "kind": "fluid", "at": [0, 0], "inputs": { "push": "smolder.push" } },
+    "fluid": { "kind": "fluid", "at": [0, 0], "inputs": { "push": "smolder.extras0" } },
     "smolder": {
       "kind": "shader",
       "at": [-528, 0],
-      "inputs": { "time": "clock.elapsed", "before": "previous.previous", "smoke": "~carry.image" },
-      "settings": {
+      "inputs": { "time": "clock.elapsed", "before": "previous.previous", "image": "~carry.image" },
+      "values": {
         "source": "name Smolder;\ninput smoke: texture, \"The smoke so far, from Carry, which rises faster the brighter it is.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput ink: color = #ffffff, \"The color of the smoke.\";\ninput width: f32 = 0.05, 0 to 0.5 %, \"How wide the fire is, as a part of the height.\";\ninput speed: f32 = 0.45, 0 to 5 %, \"How much of the height bright smoke rises in a second.\";\noutput push: vec2f, \"How the smoke rises, for Fluid.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let since = clamp(time - before, 0, 0.25);\n  let wide = max(width * size.y, 1);\n  let middle = vec2f(0.5 * size.x - 0.4 * wide * sin(2.3 * time) * sin(1.1 * time + 1), size.y - 0.6 * wide);\n  push = vec2f(0, speed * size.y * since * sqrt(saturate(brightnessOf(look(smoke, at)))));\n  return ink * (1 - exp(-10 * since)) * smoothstep(1, 0.2, length(at - middle) / wide);\n}",
         "size": [1280, 720],
         "resize": true
@@ -42,7 +42,7 @@
         "time": "clock.elapsed",
         "before": "previous.previous"
       },
-      "settings": {
+      "values": {
         "source": "name Carry;\ninput image: texture, \"The new ink, or a picture to smear.\";\ninput map: texture, \"How far each pixel came, from Fluid or Find Motion.\";\ninput carried: texture, \"What was carried so far: a cable from Image back to here.\";\ninput time: f32, \"The seconds that have passed, from Clock.\";\ninput before: f32, \"The time a moment ago, from Previous.\";\ninput cover: f32 = 1, 0 to 1 %, \"How much the new picture covers the old one in a tenth of a second.\";\ninput keep: f32 = 0.5, 0 to 1 %, \"How much of the old picture is left after a second.\";\n\nfn beat(time: f32) -> f32 { return floor(30 * time + 0.1); }\n\nfn sharp(at: vec2f) -> vec4f {\n  let t = fract(at - 0.5);\n  let near = at - t;\n  let far = near + 1;\n  let first = t * (t * (2 - t) - 1) / 2;\n  let last = t * t * (t - 1) / 2;\n  let both = 1 - first - last;\n  let middle = near + t * (t * (4 - 3 * t) + 1) / 2 / both;\n  let sum = both.x * both.y * look(carried, middle)\n    + first.x * both.y * look(carried, vec2f(near.x - 1, middle.y)) + last.x * both.y * look(carried, vec2f(far.x + 1, middle.y))\n    + both.x * first.y * look(carried, vec2f(middle.x, near.y - 1)) + both.x * last.y * look(carried, vec2f(middle.x, far.y + 1));\n  let corners = array(look(carried, near), look(carried, vec2f(far.x, near.y)), look(carried, vec2f(near.x, far.y)), look(carried, far));\n  let least = min(min(corners[0], corners[1]), min(corners[2], corners[3]));\n  let most = max(max(corners[0], corners[1]), max(corners[2], corners[3]));\n  return clamp(sum / (both.x + both.y - both.x * both.y), least, most);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let fresh = look(image, at) * select(1 - pow(1 - cover, 10 * max(time - before, 0)), 1, cover >= 1);\n  let left = select(pow(keep, max(beat(time) - beat(before), 0) / 30), 0, keep <= 0);\n  let way = look(map, at).xy * size / vec2f(textureDimensions(map));\n  return fresh + sharp(at + way) * (1 - fresh.a) * left;\n}",
         "keep": 0.55
       }

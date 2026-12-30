@@ -1,7 +1,7 @@
-import { unescapeName } from "../libraries/core/internal.ts";
+import { any, array, boolean, number, string, struct, unescapeName } from "../libraries/core/internal.ts";
 import { plainSound, Stream } from "./streams.ts";
 import type { Kind } from "../libraries/core/index.ts";
-import type { Active, Clock, Doer, Errand, Given, Plan, Spot, Step, Values } from "./types.ts";
+import type { Active, Clock, Errand, Given, Plan, Spot, Step, Values } from "./types.ts";
 
 export interface Broadcast { readonly node: string; readonly since: number; readonly value: unknown }
 interface Voice { readonly owner: string; readonly since: number; readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
@@ -9,12 +9,12 @@ type Band = Map<string, ReadonlyMap<string, Voice>>;
 type Reads = ReadonlyMap<string, ReadonlyMap<string, string>>;
 type Senders = Map<string, Map<number, number>>;
 interface Group { readonly nodes: number[]; waits: number; weakest: number }
-type Run = Errand<Doer>;
-type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "core" | "using" | "clocks"> & { plan(): Plan; changed(id: string): void };
+type Run = Errand;
+type Surroundings = Pick<Values, "sameValue" | "snapshot" | "valueShape"> & Pick<Given, "watch" | "using" | "clocks"> & { plan(): Plan; changed(id: string): void };
 
 export default (api: Surroundings) => {
   "use strict";
-  const { watch, core, sameValue, snapshot, valueShape } = api;
+  const { watch, sameValue, snapshot, valueShape } = api;
   const prefix = "channel:", is = (key: string) => key.startsWith(prefix);
   const live: Band = new Map(), released = new Map<string, { id: string; fault?: string }>();
   const readers = new Set<string>(), writers = new Set<string>();
@@ -90,10 +90,10 @@ export default (api: Surroundings) => {
 
   function subscriptions(plan: Plan, reads: Reads) {
     const names = new Set<string>();
-    for (const { id, settings, entry } of plan.values()) {
+    for (const { id, args, entry } of plan.values()) {
       for (const name of reads.get(id)?.keys() ?? []) if (is(name)) names.add(name);
       for (const [key, sends] of Object.entries(entry.interface.channels ?? {})) {
-        const name = settings?.[key];
+        const name = args?.[key];
         if (!sends && typeof name === "string" && is(name)) names.add(unescapeName(name));
       }
     }
@@ -297,7 +297,7 @@ export default (api: Surroundings) => {
     if (!item || !call) return;
     calls.delete(item);
     if (run.cancelled || run.closing || item.expired) return;
-    merge(live, proposals(call), !!run.draft.film);
+    merge(local?.current ?? live, proposals(call), !!run.draft.film);
     for (const [name, { offered }] of call.sent) if (is(name)) wrote(run.step.id, name, offered, call.key);
   }
 
@@ -353,10 +353,10 @@ export default (api: Surroundings) => {
 
   function prepare(steps: readonly Step[]) {
     const sending: [string, number][] = [], receiving = new Map<number, Set<string>>();
-    for (const [i, { id, entry, settings }] of steps.entries()) {
+    for (const [i, { id, entry, args }] of steps.entries()) {
       for (const [name, send] of Object.entries(entry.interface.channels ?? {})) {
         (send ? writers : readers).add(id);
-        const key = settings?.[name];
+        const key = args?.[name];
         if (typeof key !== "string" || !is(key)) continue;
         const address = unescapeName(key);
         if (send) sending.push([address, i]);
@@ -561,9 +561,9 @@ export default (api: Surroundings) => {
   }
 
   function plain(kind: Kind): Kind {
-    if (kind.type === "literal") return typeof kind.literal === "boolean" ? core.boolean() : typeof kind.literal === "number" ? core.number() : typeof kind.literal === "string" ? core.string() : core.any();
-    if (kind.fields) return core.struct(Object.fromEntries(Object.entries(kind.fields).map(([key, type]) => [key, plain(type)])));
-    if (kind.type === "array" && kind.items) return core.array(plain(kind.items));
+    if (kind.type === "literal") return typeof kind.literal === "boolean" ? boolean() : typeof kind.literal === "number" ? number() : typeof kind.literal === "string" ? string() : any();
+    if (kind.fields) return struct(Object.fromEntries(Object.entries(kind.fields).map(([key, type]) => [key, plain(type)])));
+    if (kind.type === "array" && kind.items) return array(plain(kind.items));
     return kind;
   }
 
@@ -620,9 +620,9 @@ export default (api: Surroundings) => {
 
   function likely(files: ReadonlyMap<string, string> | undefined, plan: Iterable<Step>) {
     const heard = (name: string) => is(name) && !!files && (files.has(prefix) || files.has(name));
-    return Iterator.from(plan).filter(({ id, settings, entry: { interface: { channels, unused } } }) =>
+    return Iterator.from(plan).filter(({ id, args, entry: { interface: { channels, unused } } }) =>
       Object.entries(channels ?? {}).some(([key, send]) => {
-        const address = settings?.[key];
+        const address = args?.[key];
         return send && !unused?.includes(key) && typeof address === "string" && heard(unescapeName(address));
       }) || [latest, writing].some(sent => sent.get(id)?.keys().some(heard))).map(({ id }) => id);
   }

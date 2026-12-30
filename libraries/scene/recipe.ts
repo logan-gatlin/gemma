@@ -1,5 +1,5 @@
-import { mesh, number, vector, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
-import { spaces, vectors } from "@gemma/core/internal.ts";
+import type { Bounds, Mesh, Transform, Vector3 } from "@gemma/core";
+import { number, spaces, vector, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { numbersOf } from "./moved.ts";
 import { row } from "./on-card.ts";
@@ -11,7 +11,6 @@ import type { Recipe } from "./laid.ts";
 const { abs, floor, max, min, sqrt } = Math, { cross, dot, times } = vectors;
 const mostTriangles = 1_000_000;
 export const added = { copy: number(), color: vector(4) };
-export const withCopies = (attributes: Table<Kind>) => mesh({ ...attributes, ...added });
 
 export function rowsOf(places: Settled | Frames, [a, b, c]: Vector3) {
   if (isFrames(places)) {

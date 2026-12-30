@@ -727,6 +727,7 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
     use crate::shown::look;
 
     fn tick(time: f64, interval: f64) -> Progress {
@@ -944,16 +945,14 @@ mod tests {
     async fn pause_step_reset_and_resume_use_the_graph_rate() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
-            .register(
+            .fixture(
                 "tick",
-                r#"export default {
-            outputs:{n:number()},
-            execute(_, last) { performance.now();
-              return {n:(last.n ?? 0)+1};
-            }
-        }"#,
+                r#"export default class {
+                    n = 0;
+                    static test = 'out n:number';
+                    execute() { performance.now(); return [{ n: ++this.n }]; }
+                }"#,
             )
-            .await
             .unwrap();
         let graph =
             serde_json::from_str(r#"{"ticks":2000,"nodes":{"t":{"kind":"tick"}}}"#).unwrap();
@@ -991,19 +990,20 @@ mod tests {
     async fn a_rehearsal_waits_for_work_in_the_background_or_for_the_first_report_of_one_node() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
-            .register(
+            .fixture(
                 "slow",
                 "import { report } from '@gemma/core/internal.ts';
-                export default { inputs: { n:input(number(), 1) }, outputs:{n:number()},
-                    async execute({n}) {
+                export default class {
+                    n = 1;
+                    static test = 'fields n:number; in n; out n:number';
+                    async execute([{ n }]) {
                         await Bun.sleep(30);
                         report({done:n});
                         if (n === 0) await Promise.withResolvers().promise;
                         await Bun.sleep(30);
-                        return {n:n === null ? null : n + 1};
+                        return [{ n: n === null ? null : n + 1 }];
                     } }",
             )
-            .await
             .unwrap();
         let graph = r#"{
             "ticks":1000,
@@ -1026,10 +1026,10 @@ mod tests {
             clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
             live.refresh_at(&["b".into()], until).unwrap();
-            assert_eq!(live.results()["b"]["n"], serde_json::json!(3));
+            assert_eq!(live.results()["b"]["n"], serde_json::json!([3]));
         }
         live.update(
-            &serde_json::from_str(r#"{"nodes":{"c":{"kind":"slow","settings":{"n":0}}}}"#).unwrap(),
+            &serde_json::from_str(r#"{"nodes":{"c":{"kind":"slow","values":{"n":0}}}}"#).unwrap(),
         )
         .unwrap();
         let rehearse = Command::Rehearse {
@@ -1047,16 +1047,18 @@ mod tests {
     async fn live_ticks_use_elapsed_time_and_take_edits_in_between() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
-            .register(
+            .fixture(
                 "log",
-                r#"export default {
-            settings: { level: setting(number(), 0) }, outputs:{log:any()},
-            execute({ level }, last) {
-              return {log:[...(last.log ?? []), [performance.now(), level]]};
-            }
-        }"#,
+                r#"export default class {
+                    level = 0;
+                    log = [];
+                    static test = 'fields level:number; in level; out log:vector2[]';
+                    execute([{ level }]) {
+                        this.log.push([performance.now(), level]);
+                        return [{ log: [...this.log] }];
+                    }
+                }"#,
             )
-            .await
             .unwrap();
         let mut graph: gemma::Graph =
             serde_json::from_str(r#"{"ticks":1000,"nodes":{"t":{"kind":"log"}}}"#).unwrap();
@@ -1082,7 +1084,7 @@ mod tests {
         assert!(shown.errors.is_empty());
         live.refresh_at(&["t".into()], Duration::from_secs(5))
             .unwrap();
-        let log = live.results()["t"]["log"].as_array().unwrap();
+        let log = live.results()["t"]["log"][0].as_array().unwrap();
         assert_eq!(
             log,
             serde_json::json!([[0, 0], [3.5, 0], [5000, 1]])

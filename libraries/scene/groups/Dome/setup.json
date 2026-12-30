@@ -24,14 +24,14 @@
           "inputs": { "position": "in.Position", "rotation": "in.Rotation" }
         },
         "ahead": { "kind": "transform-3d", "at": [0, 0] },
-        "left": { "kind": "transform-3d", "at": [0, 792], "settings": { "rotation": [0, 90, 0] } },
+        "left": { "kind": "transform-3d", "at": [0, 792], "values": { "rotation": [0, 90, 0] } },
         "right": {
           "kind": "transform-3d",
           "at": [0, 1584],
-          "settings": { "rotation": [0, -90, 0] }
+          "values": { "rotation": [0, -90, 0] }
         },
-        "up": { "kind": "transform-3d", "at": [0, 2376], "settings": { "rotation": [90, 0, 0] } },
-        "down": { "kind": "transform-3d", "at": [0, 3168], "settings": { "rotation": [-90, 0, 0] } },
+        "up": { "kind": "transform-3d", "at": [0, 2376], "values": { "rotation": [90, 0, 0] } },
+        "down": { "kind": "transform-3d", "at": [0, 3168], "values": { "rotation": [-90, 0, 0] } },
         "ways": {
           "kind": "@gemma/basics#list",
           "at": [792, 440],
@@ -53,30 +53,29 @@
           "at": [1804, 0],
           "inputs": { "position": "turned.transform", "lens": "lens.lens" }
         },
-        "sharp": { "kind": "@gemma/basics#number", "at": [552, 1100], "settings": { "value": 0.7 } },
+        "sharp": { "kind": "@gemma/basics#number", "at": [552, 1100], "values": { "value": 0.7 } },
         "share": {
           "kind": "@gemma/math#math",
           "at": [904, 968],
           "inputs": { "a": "sharp.value", "b": "in.Size" },
-          "settings": { "op": "Multiply", "b": 2048 }
+          "values": { "op": "Multiply", "b": 2048 }
         },
         "square": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [1276, 968],
-          "inputs": { "in0": "share.result", "in1": "share.result" },
-          "settings": { "kind": "Vector" }
+          "inputs": { "in0": "share.result", "in1": "share.result" }
         },
         "whole": {
-          "kind": "@gemma/basics#list",
+          "kind": "@gemma/basics#vector",
           "at": [2904, 1804],
           "inputs": { "in0": "in.Size", "in1": "in.Size" },
-          "settings": { "kind": "Vector", "in0": 2048, "in1": 2048 }
+          "values": { "in0": 2048, "in1": 2048 }
         },
         "lens": {
           "kind": "lens",
           "at": [1276, 572],
           "inputs": { "size": "square.value" },
-          "settings": { "viewAngle": 92 }
+          "values": { "viewAngle": 92 }
         },
         "pictures": {
           "kind": "render",
@@ -87,37 +86,37 @@
           "kind": "@gemma/basics#item",
           "at": [2904, 0],
           "inputs": { "list": "pictures.image" },
-          "settings": { "index": 0 }
+          "values": { "index": 0 }
         },
         "left-picture": {
           "kind": "@gemma/basics#item",
           "at": [2904, 352],
           "inputs": { "list": "pictures.image" },
-          "settings": { "index": 1 }
+          "values": { "index": 1 }
         },
         "right-picture": {
           "kind": "@gemma/basics#item",
           "at": [2904, 704],
           "inputs": { "list": "pictures.image" },
-          "settings": { "index": 2 }
+          "values": { "index": 2 }
         },
         "up-picture": {
           "kind": "@gemma/basics#item",
           "at": [2904, 1056],
           "inputs": { "list": "pictures.image" },
-          "settings": { "index": 3 }
+          "values": { "index": 3 }
         },
         "down-picture": {
           "kind": "@gemma/basics#item",
           "at": [2904, 1408],
           "inputs": { "list": "pictures.image" },
-          "settings": { "index": 4 }
+          "values": { "index": 4 }
         },
         "fisheye": {
           "kind": "@gemma/graphics#shader",
           "at": [3432, 352],
           "inputs": {
-            "ahead": "ahead-picture.item",
+            "image": "ahead-picture.item",
             "left": "left-picture.item",
             "right": "right-picture.item",
             "up": "up-picture.item",
@@ -125,7 +124,7 @@
             "angle": "in.Angle",
             "size": "whole.value"
           },
-          "settings": {
+          "values": {
             "source": "name Dome;\ninput ahead: texture;\ninput left: texture;\ninput right: texture;\ninput up: texture;\ninput down: texture;\ninput angle: f32 = 180, 10 to 270 °, \"How much of the sky the picture holds, from rim to rim.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let half = 0.5 * min(size.x, size.y);\n  let p = fromMiddle(at) / half;\n  let r = length(p);\n  let a = radians(0.5 * angle) * r;\n  let way = vec3f(sin(a) * p / max(r, 0.000001), cos(a));\n  let far = abs(way);\n  var c: vec4f;\n  if (way.z >= max(far.x, far.y)) { c = look(ahead, on(way.xy / far.z)); }\n  else if (far.x >= far.y && way.x < 0) { c = look(left, on(vec2f(way.z, way.y) / far.x)); }\n  else if (far.x >= far.y) { c = look(right, on(vec2f(-way.z, way.y) / far.x)); }\n  else if (way.y > 0) { c = look(up, on(vec2f(way.x, -way.z) / far.y)); }\n  else { c = look(down, on(vec2f(way.x, way.z) / far.y)); }\n  return c * saturate(half * (1 - r) + 0.5);\n}\n\nconst reach = tan(radians(46.0));\nfn on(spot: vec2f) -> vec2f { return (0.5 + 0.5 / reach * spot * vec2f(1, -1)) * size; }\n",
             "size": [2048, 2048],
             "resize": true

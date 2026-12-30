@@ -1,5 +1,5 @@
-import { any, array, boolean, choice, input, node, number, output, string, union, type Table, setting, optional, typeOf, type Kind } from "@gemma/core";
-import { diagram, fraction, indexed, indices, itemOf, lengthOf, mustMatch, series } from "@gemma/core/internal.ts";
+import { all, type Table, type Kind } from "@gemma/core";
+import { fraction, itemOf, mustMatch, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel, type Pen } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
 import { numericOrder } from "./order.ts";
@@ -15,7 +15,18 @@ function compare(a: Key, b: Key) {
   return typeof a === typeof b ? Number(a) - Number(b) : ranks[typeof a] - ranks[typeof b];
 }
 
-function orderOf(keys: readonly Key[], way: Way) {
+function orderOf(keys: readonly unknown[], way: Way) {
+  if (keys.length > 512 && (keys[0] === null || typeof keys[0] === "number")) {
+    const numbers = new Float64Array(keys.length);
+    let i = 0;
+    for (; i < keys.length; ++i) {
+      const key = keys[i];
+      if (key !== null && typeof key !== "number") break;
+      numbers[i] = key ?? NaN;
+    }
+    if (i === keys.length) return Array.from(numericOrder(numbers, way === "Falling"));
+  }
+  if (!keys.every(sortable)) throw "Connect a list of numbers, texts or switches to By, one for each item.";
   const sign = way === "Falling" ? -1 : 1, full: number[] = [], empty: number[] = [];
   keys.forEach((key, i) => (key === null ? empty : full).push(i));
   return full.sort((a, b) => sign * compare(keys[a], keys[b])).concat(empty);
@@ -63,52 +74,51 @@ function bars(p: Pen, levels: readonly Key[], ends: readonly number[], base: num
 
 const rows = { list: 23, by: 70, sorted: 129, order: 176 }, height = 195;
 
-export default node({
-  name: "Sort", accent: "#8fc7ff",
-  description: "Put a list in order, by its own numbers or texts or by a second list",
-  tags: ["order", "arrange", "rank", "ascending", "descending", "alphabetical", "smallest", "largest", "array", "list"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-    <path d="M3 14.8v-3.2M7 14.8V9M11 14.8V6.2M15 14.8V3"/>
-  </svg>`,
-  settings: { way: setting(choice(...ways), "Rising") },
-  inputs: {
-    list: input(array(any()), null, "The list to put in order."),
-    by: input(optional(array(union(number(), string(), boolean()))), null, "A number, text or switch for each item to sort by, instead of the items themselves."),
-  },
-  outputs: () => ({
-    sorted: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "The list in its new order."),
-    order: output(array(number(), lengthOf(typeOf("list"))), "The old index of each item, in the new order."),
-  }),
-  execute(given) {
-    const source = indexed("list"), way = given.way;
-    if (source) {
-      const levels = series("by") ?? (given.by === undefined ? series("list") : undefined);
-      if (levels !== undefined && typeof levels !== "number") {
-        mustMatch(["List", "By"], source, levels);
-        const rows = numericOrder(levels, way === "Falling");
-        const last = rows.findLast(at => !Number.isNaN(levels[at])) ?? rows[0];
-        diagram(overview({ levels, ends: [levels[rows[0]], levels[last]] }, rows));
-        return { sorted: source.take(rows), order: indices(rows) };
-      }
-    }
-    const { list, by } = given;
-    const keys = by === undefined ? list : by;
-    if (!list || !keys) return null;
-    if (!keys.every(sortable)) throw "Connect a list of numbers, texts or switches to By, one for each item.";
-    mustMatch(["List", "By"], list, keys);
-    const order = orderOf(keys, way);
-    return { sorted: order.map(i => list[i]), order };
-  },
-  display({ list, by, way }, last) {
-    const view = diagram<Diagram>(), order = last.order;
-    const type = typeOf<Kind>("list"), preview = !type && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order as readonly number[] | null;
-    const count = view?.count ?? values?.length ?? 0, pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), opacity = preview ? 0.48 : 1;
+type Row<T> = {
+  /** The list to put in order. */
+  list: readonly (T | null)[] | null;
+  /** A number, text or switch for each item to sort by, instead of the items themselves. */
+  by?: readonly (number | string | boolean | null)[] | null;
+};
+
+type Result<T> = {
+  /** The list in its new order. */
+  sorted: readonly (T | null)[] | null;
+  /** The old index of each item, in the new order. */
+  order: readonly (number | null)[] | null;
+};
+
+export default class Sort<T> {
+  static meta = {
+    name: "Sort",
+    accent: "#8fc7ff",
+    description: "Put a list in order, by its own numbers or texts or by a second list",
+    tags: ["order", "arrange", "rank", "ascending", "descending", "alphabetical", "smallest", "largest", "array", "list"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M3 14.8v-3.2M7 14.8V9M11 14.8V6.2M15 14.8V3"/>
+    </svg>`,
+  };
+  way: "Rising" | "Falling" = "Rising";
+
+  execute(given: readonly Row<T>[]): Result<T>[] {
+    return given.map(({ list, by }) => {
+      const keys = by === undefined ? list : by;
+      if (!list || !keys) return { sorted: null, order: null };
+      mustMatch(["List", "By"], list, keys);
+      const order = orderOf(keys, this.way);
+      return { sorted: order.map(i => list[i]), order };
+    });
+  }
+
+  display({ list, by }: Row<T>) {
+    const view = all<Sort<T>>(), order = view.outputs[view.index]?.order, way = this.way;
+    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order as readonly number[] | null;
+    const count = values?.length ?? 0, pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), opacity = preview ? 0.48 : 1;
     const place = (i: number) => width / 2 + (i + 0.5 - count / 2) * pitch;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!count) return p.show(null, 0, 0, width, height);
       if (count <= few && values) {
-        const kind = itemOf(type);
         values.forEach((value, i) => {
           chip(p, value, place(i), rows.list, pitch - 4, 27, kind, opacity);
           if (by) p.show(by[i], place(i) - pitch / 2 + 2, rows.by - 10, pitch - 4, 20, { size: 12 });
@@ -123,7 +133,7 @@ export default node({
         return;
       }
       const keys = by ?? values;
-      const chart = view ?? (sorted && keys?.every(sortable) && overview(scaleOf(keys, sorted, way), sorted));
+      const chart = sorted && keys?.every(sortable) && overview(scaleOf(keys, sorted, way), sorted);
       if (!chart) return p.show(null, 0, 0, width, height);
       bars(p, chart.before, chart.ends, 50, "quiet");
       bars(p, chart.after, chart.ends, 146, "cable");
@@ -135,5 +145,5 @@ export default node({
     }).ports({ input: "list", at: rows.list / height }).ports({ input: "by", at: rows.by / height })
       .ports({ output: "sorted", at: rows.sorted / height }).ports({ output: "order", at: rows.order / height });
     return plate(panel, field("way", { label: "" }));
-  },
-});
+  }
+}

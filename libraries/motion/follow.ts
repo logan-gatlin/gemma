@@ -1,23 +1,26 @@
-import { dense, any, boolean, typeOf, color, gp, number, output, union, vector, type Kind, type Numbers, type Sets, type Table, type Remembered, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
-import { clamp, distinct, grid, memo, kindsOf, oneOf, shades, traceOf, traced } from "@gemma/core/internal.ts";
+import { gp, delta, type Color, type Kind, type Numbers, type Handler, type Table, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { controlDrag, clamp, grid, memo, kindsOf, plugged, shades, typeOf } from "@gemma/core/internal.ts";
 import { canvas, moved, travel } from "@gemma/ui";
 
-export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
+export type Target = number | boolean | Vector2 | Vector3 | Vector4 | Color;
+export type Followed<T> = T extends boolean ? number : T;
 
 export interface Step { readonly gap: number; readonly speed: number }
 type Move = (last: Step, shift: number) => { readonly gap: number; readonly speed?: number } | null;
-type Followed = number | boolean | Numbers;
-export interface State { readonly result?: number | readonly (number | null)[] | null; readonly target?: Followed | null; readonly gap?: Numbers; readonly speed?: Numbers; readonly moving?: boolean }
+type SampleValue = number | boolean | Numbers;
+interface Motion { readonly result?: number | Numbers | null; readonly target?: SampleValue | null; readonly gap?: Numbers; readonly speed?: Numbers; readonly moving?: boolean }
 
-export function followedOf() {
-  const given = typeOf<Kind>("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
-  const outputs = given && colored(given) ? kinds.filter(kind => kind.type !== "vector" || kind.length !== 3) : kinds;
-  const unlike = distinct(outputs);
-  const result = kinds.some(({ type }) => type === "any") ? any() : oneOf(unlike) ?? number();
-  return { result: output(result as Kind<number | Numbers>, "The value on its way to the one it follows.") };
+const partsOf = (type?: Kind): readonly Kind[] => kindsOf(type).flatMap(kind => kind.type === "array" ? partsOf(kind.items) : [kind]);
+
+const alternatives = memo((type: Kind) => partsOf(type));
+function colorOf(value: SampleValue | null) {
+  if (!Array.isArray(value)) return null;
+  const type = typeOf<Kind>("value");
+  if (!type) return null;
+  const kinds = alternatives(type);
+  if (kinds.some(k => k.name !== "color" && (k.type === "any" || k.type === "vector" && k.length === value.length))) return null;
+  return kinds.some(k => k.name === "color") ? shades.from(value) : null;
 }
-
-const colored = memo((type: Kind) => kindsOf(type).some(({ name }) => name === "color"));
 
 const still = { gap: 0, speed: 0 };
 const thick = ([r, g, b, alpha]: Numbers) => [r * alpha, g * alpha, b * alpha, alpha];
@@ -44,13 +47,13 @@ function chasedAll(last: { readonly gap: Numbers; readonly speed: Numbers } | nu
   return { gap, speed, value: target.map((n, k) => k > 2 ? alpha : between(alpha ? value[k] / alpha : n, n)) };
 }
 
-const parts = (value: Followed): Numbers => Array.isArray(value) ? value : [Number(value)];
+const parts = (value: SampleValue): Numbers => Array.isArray(value) ? value : [Number(value)];
 
-export function follow(given: { readonly value: Followed | null } & Table<unknown>, last: State, move: Move) {
-  const { value: aim } = given, { gap: gaps, speed: speeds, result: previous = null, target: prior } = last, held = dense(previous);
+function follow(given: { readonly value: SampleValue | null } & Table<unknown>, last: Motion, move: Move) {
+  const { value: aim } = given, { gap: gaps, speed: speeds, result: held = null, target: prior } = last;
   if (aim === null) return { result: null, target: null };
   if (Object.values(given).includes(null)) return null;
-  const listed = Array.isArray(aim), type = listed && typeOf<Kind>("value"), color = type && colored(type) ? shades.from(aim) : null;
+  const listed = Array.isArray(aim), color = colorOf(aim);
   const target = color ?? parts(aim);
   const known = prior != null && gaps && speeds && Array.isArray(prior) === listed ? { gap: gaps, speed: speeds } : null, before = known ? parts(prior!) : target;
   const { gap, speed, value } = chasedAll(known, before, target, !!color, move), result = listed ? value : value[0];
@@ -58,9 +61,6 @@ export function follow(given: { readonly value: Followed | null } & Table<unknow
   const same = was !== null && value.length === was.length && value.every((n, k) => n === was[k]);
   const moving = !same || !known || target.some((n, k) => n !== before[k]);
   if (moving || value !== target) delta();
-  if (moving !== last.moving) traced(color ?? aim, result);
-  else if (moving) traced(color ?? aim, result, rate);
-  else traced();
   return { result: same ? held : result, gap, speed, moving, target: listed ? target : aim };
 }
 
@@ -90,13 +90,48 @@ function ribbon(rows: readonly Row[]) {
   }, { width, height }).absolute().inset(0);
 }
 
-export function chase(target: Followed | null, last: Remembered) {
-  const { now: time, span, points } = traceOf(last), type = typeOf<Kind>("value");
-  const colors = type && last.result != null && colored(type) ? shades.from(target) : null;
+const span = 4;
+type Sample = readonly [number, SampleValue, SampleValue];
+
+export class Follower {
+  items: Motion[] = [];
+  index = 0;
+  time = 0;
+  points: Sample[] = [];
+
+  advance<T extends Target>(i: number, given: { readonly value: T | null } & Table<unknown>, move: Move): { result: Followed<T> | null };
+  advance(i: number, given: { readonly value: SampleValue | null } & Table<unknown>, move: Move) {
+    const previous = this.items[i] ?? {}, next = follow(given, previous, move);
+    if (!next) return { result: null };
+    this.items[i] = next;
+    if (i === this.index && next.result !== null && next.target != null) {
+      const { points, time } = this;
+      if (next.moving || previous.moving || points.length && time - points.at(-1)![0] < span) {
+        this.time = performance.now() / 1000;
+        if (next.moving !== previous.moving || next.moving && Math.floor(this.time * rate + 1e-9) !== Math.floor(time * rate + 1e-9)) {
+          while (points.length >= 512 || points.length > 1 && points[1][0] <= this.time - span) points.shift();
+          points.push([this.time, next.target, next.result]);
+        }
+      }
+    }
+    return { result: next.result };
+  }
+
+  display(target: SampleValue | null, index: number) {
+    if (this.index !== index) {
+      this.index = index;
+      this.points = [];
+    }
+    return chase(target, this.items[index] ?? {}, this.time, this.points);
+  }
+}
+
+function chase(target: SampleValue | null, last: Motion, time: number, points: Sample[]) {
+  const colors = last.result != null ? colorOf(target) : null;
   const end: Row | null = target === null || last.result == null ? null : [now, colors ?? parts(target), parts(last.result)];
   const x = (at: number) => gp.round(Math.max(edge, now - (time - at) * (now - edge) / span));
   const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span));
-  const rows: Row[] = points.slice(first).map(([at, a, b]): Row => [x(at), parts(a as Followed), parts(b as Followed)]).filter(row => row[2].length === end?.[2].length);
+  const rows: Row[] = points.slice(first).map(([at, a, b]): Row => [x(at), parts(a), parts(b)]).filter(row => row[2].length === end?.[2].length);
   if (end) rows.push(end);
   const panel = canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
@@ -120,7 +155,7 @@ export function chase(target: Followed | null, last: Remembered) {
 }
 
 export function bent(name: string, value: number | null, sample: (t: number, amount: number) => number, peak?: (bounce: number) => number) {
-  const wired = !!typeOf(name), wide = 102, tall = 24, x = (t: number) => 10 + wide * t;
+  const wired = plugged(name), wide = 102, tall = 24, x = (t: number) => 10 + wide * t;
   return canvas(width, 44, p => {
     p.rect(0, 0, width, 44, wired ? "glass" : "paper");
     p.show(value, 119, 0, 93, 44, { type: name, fill: "#00000000" });
@@ -130,12 +165,12 @@ export function bent(name: string, value: number | null, sample: (t: number, amo
     if (peak) p.path([[x(0), 22], [x(1), 22]], { stroke: "faint" });
     p.path(Array.from({ length: 51 }, (_, i) => [x(i / 50), y(i / 50)] as const), { stroke: wired ? "cable" : "bright", width: 2 });
     const cursor = peak ? "ns-resize" : "ew-resize";
-    const onDrag: Sets = { [name]: ({ dx, dy }) => {
-      if (peak) return moved(value, -dy, 2 / tall, { min: 0, max: 1 });
-      if (!dx || dx > 0 && amount >= 0.99) return value;
+    const onDrag: Handler = controlDrag(name, ({ dx, dy }) => {
+      if (peak) return { [name]: moved(value, -dy, 2 / tall, { min: 0, max: 1 }) };
+      if (!dx || dx > 0 && amount >= 0.99) return { [name]: value };
       const part = clamp(amount + dx / wide, 0, Math.max(amount, 0.99));
-      return Number((0.5 * part / (1 - part)).toPrecision(4));
-    } };
+      return { [name]: Number((0.5 * part / (1 - part)).toPrecision(4)) };
+    });
     p.rect(0, 0, 119, 44, { cursor, onDrag });
     p.circle(x(at), y(at), 7, { fill: "handle", color: "hand", cursor, onDrag });
   }).ports({ input: name });

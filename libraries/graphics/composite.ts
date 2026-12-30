@@ -1,6 +1,6 @@
-import { array, choice, gp, input, node, number, optional, output, setting, string, texture, typeOf, union, type Picture, type Pull, type Sets } from "@gemma/core";
-import { canvas, column, field, moved, plate, row, travel, type Pen } from "@gemma/ui";
-import { keysOf, mustMatch, plugged } from "@gemma/core/internal.ts";
+import { all, gp, type Percent, type Picture, type Pull, type Sets, type Several, type Span } from "@gemma/core";
+import { canvas, column, moved, plate, row, travel, type Pen } from "@gemma/ui";
+import { choice, internal, keysOf, mustMatch, plugged, rowKeys } from "@gemma/core/internal.ts";
 import { laid } from "./pixels.ts";
 import { extent } from "./size.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -15,6 +15,7 @@ const blends = {
   "Color Burn": painted("burn"), "Color Dodge": painted("dodge"), "Hard Light": painted("hardLight"), Luminosity: painted("luminosity"),
 };
 const modes = keysOf(blends);
+type Mode = typeof modes[number];
 const most = 14;
 const names = Array.from({ length: most }, (_, i) => "picture" + i);
 const code = (count: number) => `input background: texture;
@@ -88,21 +89,13 @@ fn draw(at: vec2f) -> vec4f {
   return back;
 }`;
 
-type Mode = typeof modes[number];
-type Own<K extends string, P> = { readonly [N in `${K}${number}`]: P };
-const own = <K extends string>(kind: K, layer: string) => kind + layer.slice(5) as `${K}${number}`;
-const layersIn = () => {
-  const names = Object.keys(typeOf<object>("layer") ?? {});
-  return names.length ? names : ["layer0"];
-};
-const each = <K extends string, P>(kind: K, port: (layer: string) => P) => Object.fromEntries(layersIn().map(layer => [own(kind, layer), port(layer)])) as Own<K, P>;
 const arranged = (names: readonly string[], order?: readonly (string | null)[] | null) => {
   const place = (name: string) => order?.indexOf(name) ?? -1;
   return names.toReversed().sort((a, b) => place(a) - place(b));
 };
 const chosenOf = (names: readonly string[], chosen?: string | null) => chosen && names.includes(chosen) ? chosen : names[0];
-const share = number({ min: 0, max: 1, span: [0, 1], unit: "%" }), strength = union(share, array(share));
-type Strength = number | null | readonly (number | null)[];
+type Share = Percent & Span<0, 1>;
+type Strength = Share | null | readonly (Share | null)[];
 const strengthOf = (strength: Strength, i: number) => (strength !== null && typeof strength === "object" ? strength[i] : strength) ?? 0;
 const called = (kind: string, name: string, names: readonly string[]) => names.length > 1 ? `${kind} ${names.indexOf(name) + 1}` : kind;
 
@@ -141,58 +134,67 @@ function pane(y: number, high: number, pictures: readonly (Picture | null)[], st
   ]);
 }
 
-export default node({
-  name: "Composite", accent: "#ff9ec4",
-  description: "Lay pictures on one another",
-  tags: ["over", "merge", "blend", "layer", "layers", "stack", "add", "difference", "opacity", "fade", "overlay", "screen", "subtract", "lighten", "darken", "multiply", "soft light", "hard light", "color dodge", "color burn", "hue", "color", "luminosity", "tint", "blend mode", "picture", "crossfade", "dissolve", "transition", "background", "foreground", "on top", "collage", "blend pictures", "mix pictures", "weights", "average", "double exposure"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-    <path d="M6 5.6V2h10.2v9h-3.6"/>
-    <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>
-  </svg>`,
-  settings: ({ order, chosen }: { order?: readonly (string | null)[] | null; chosen?: string | null }) => {
-    const names = layersIn(), top = chosenOf(arranged(names, order), chosen);
-    return {
-      order: setting(array(string()), []),
-      chosen: setting(string(), ""),
-      ...each("mode", () => setting(choice(...modes), "Over")),
-      ...Object.fromEntries(names.filter(name => name !== top && !plugged(own("opacity", name))).map(name => [own("opacity", name), setting(strength, 1)])),
-    };
-  },
-  inputs: ({ order, chosen }) => {
-    const names = layersIn(), top = chosenOf(arranged(names, order), chosen);
-    return {
-      layer: () => input(optional(array(texture())), null, "A picture, or a list of pictures with the first one lowest, to lay on the layers below."),
-      background: input(texture(), null, "The lowest picture, which sets the size."),
-      ...Object.fromEntries(names.filter(name => name === top || plugged(own("opacity", name))).map(name => [own("opacity", name),
-        input(strength, 1, "How strongly the layer shows, from 0 to 1, or a number for each of its pictures.", { label: called("Opacity", name, names) })])),
-    };
-  },
-  outputs: { image: output(texture(), "All pictures in one.") },
-  execute(given) {
-    const { layer, background, order } = given, levels = given as Own<"opacity", Strength>, ways = given as Own<"mode", Mode>;
-    const layers = Object.keys(layer), plates = arranged(layers, order).toReversed().flatMap(name => {
-      const pictures = layer[name as `layer${number}`] ?? [], strength = levels[own("opacity", name)], way = modes.indexOf(ways[own("mode", name)]);
-      if (pictures.length && strength !== null && typeof strength === "object") mustMatch([called("Opacity", name, layers), called("Layer", name, layers)], strength, pictures);
-      return pictures.map((picture, i) => ({ picture, level: strengthOf(strength, i), way }));
+type Row = {
+  /** A picture, or a list of pictures with the first one lowest, to lay on the layers below. */
+  layer: Several<readonly (Picture | null)[] | null>;
+  /** The lowest picture, which sets the size. */
+  background: Picture | null;
+  /** How strongly the layer shows, from 0 to 1, or a number for each of its pictures. */
+  opacity: Several<Strength>;
+};
+
+type Result = {
+  /** All pictures in one. */
+  image: Picture | null;
+};
+
+export default class Composite {
+  static meta = {
+    name: "Composite", accent: "#ff9ec4",
+    description: "Lay pictures on one another",
+    tags: ["over", "merge", "blend", "layer", "layers", "stack", "add", "difference", "opacity", "fade", "overlay", "screen", "subtract", "lighten", "darken", "multiply", "soft light", "hard light", "color dodge", "color burn", "hue", "color", "luminosity", "tint", "blend mode", "picture", "crossfade", "dissolve", "transition", "background", "foreground", "on top", "collage", "blend pictures", "mix pictures", "weights", "average", "double exposure"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M6 5.6V2h10.2v9h-3.6"/>
+      <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>
+    </svg>`,
+  };
+  static [internal] = { beside: { opacity: "layer" } };
+  order: readonly string[] = Object.freeze([]);
+  chosen = "";
+  modes: Record<string, Mode> = Object.freeze({});
+  opacity: Strength[] = [1];
+
+  execute(rows: readonly Row[]): Result[] {
+    const layers = rowKeys("layer"), stack = arranged(layers, this.order).toReversed();
+    return rows.map(({ layer, background, opacity }) => {
+      const plates = stack.flatMap(name => {
+        const slot = layers.indexOf(name), pictures = layer[slot] ?? [], strength = opacity[slot], way = modes.indexOf(this.modes[name] ?? "Over");
+        if (pictures.length && strength !== null && typeof strength === "object") mustMatch([called("Opacity", name, layers), called("Layer", name, layers)], strength, pictures);
+        return pictures.map((picture, i) => ({ picture, level: strengthOf(strength, i), way }));
+      });
+      foreseePass(() => (plates.length > most ? [most, plates.length % most || most] : [plates.length || 1]).map(code));
+      const lowest = background ?? plates.find(({ picture }) => picture)?.picture;
+      if (!lowest) return { image: null };
+      let image = background;
+      for (let at = 0; at < plates.length; at += most) {
+        const part = plates.slice(at, at + most);
+        if (image && !part.some(({ picture, level }) => picture && level)) continue;
+        image = pass(code(part.length), {
+          size: [lowest.width, lowest.height], background: image, layers: part.map(({ level, way }) => [level, way]),
+          ...Object.fromEntries(part.map(({ picture, level }, i) => [names[i], level ? picture : null])),
+        })?.image ?? null;
+      }
+      return { image };
     });
-    foreseePass(() => (plates.length > most ? [most, plates.length % most || most] : [plates.length || 1]).map(code));
-    const lowest = background ?? plates.find(({ picture }) => picture)?.picture;
-    if (!lowest) return { image: null };
-    let image = background;
-    for (let at = 0; at < plates.length; at += most) {
-      const part = plates.slice(at, at + most);
-      if (image && !part.some(({ picture, level }) => picture && level)) continue;
-      image = pass(code(part.length), {
-        size: [lowest.width, lowest.height], background: image, layers: part.map(({ level, way }) => [level, way]),
-        ...Object.fromEntries(part.map(({ picture, level }, i) => [names[i], level ? picture : null])),
-      })?.image ?? null;
-    }
-    return { image };
-  },
-  display(given, { image }) {
-    const { layer, background, order, chosen } = given, levels = given as Own<"opacity", Strength>, ways = given as Own<"mode", Mode>;
-    const layers = layersIn(), stack = arranged(layers, order), held = chosenOf(stack, chosen), wired = (name: string) => plugged(own("opacity", name));
-    const empty = !Object.keys(layer).length, highOf = (name: string) => name === held || wired(name) ? 2 * pitch : pitch;
+  }
+
+  display({ layer, background, opacity }: Row) {
+    const { outputs, index } = all<Composite>(), image = outputs[index]?.image;
+    const { order, chosen } = this, empty = !layer.length;
+    const layers = empty ? ["layer0"] : rowKeys("layer"), strengths = rowKeys("opacity");
+    const port = (name: string) => "opacity" + layers.indexOf(name);
+    const stack = arranged(layers, order), held = chosenOf(stack, chosen), wired = (name: string) => plugged(strengths[layers.indexOf(name)]);
+    const highOf = (name: string) => name === held || wired(name) ? 2 * pitch : pitch;
     const total = stack.reduce((sum, name) => sum + highOf(name), 0), tall = max(least, 2 * inset + total + (empty ? 1 : 2) * pitch), floor = tall - inset - pitch;
     const tops = Object.fromEntries(stack.map((name, i) => [name, floor - stack.slice(i).reduce((sum, name) => sum + highOf(name), 0)]));
     const at = (y: number) => stack.findLast(name => tops[name] <= y) ?? stack[0];
@@ -203,16 +205,16 @@ export default node({
       return others.toSpliced(place, 0, name);
     };
     const panes = stack.toReversed().map(name => {
-      const high = highOf(name), strength = levels[own("opacity", name)], level = strength !== null && typeof strength === "object" ? max(0, ...strength.map(one => one ?? 0)) : strength ?? 0, mode = ways[own("mode", name)];
-      return pane(travel("y:" + name, tops[name]), high, layer[name as `layer${number}`] ?? [], strength, (p, front) => {
+      const high = highOf(name), strength = opacity[layers.indexOf(name)], level = strength !== null && typeof strength === "object" ? max(0, ...strength.map(one => one ?? 0)) : strength ?? 0, mode = this.modes[name] ?? "Over";
+      return pane(travel("y:" + name, tops[name]), high, layer[layers.indexOf(name)] ?? [], strength, (p, front) => {
         if (high > pitch) {
-          p.show(strength, inset, front, long, 28, { type: own("opacity", name) });
+          p.show(strength, inset, front, long, 28, { type: port(name) });
           if (name !== held && mode !== "Over") p.show(mode, inset + 8, front - 18, long - 18, 15, { size: 11, align: "end", color: "#dcebe7" });
         } else {
           p.rect(inset, front, long, 13, { fill: glass.edge, radius: 2 });
           if (level) p.rect(inset, front, long * level, 13, { fill: glass.lit, radius: 2 });
           if (mode !== "Over") p.show(mode, inset + 9, front, long - 18, 13, { size: 11, align: level > 0.5 ? "start" : "end", color: "#101a1a" });
-          const onDrag: Sets = { chosen: ({ held }: Pull) => held ? undefined : name, [own("opacity", name)]: ({ dx }: Pull) => moved(level, dx, 1 / long, { min: 0, max: 1 }) };
+          const onDrag: Sets = { chosen: ({ held }: Pull) => held ? undefined : name, [port(name)]: ({ dx }: Pull) => moved(level, dx, 1 / long, { min: 0, max: 1 }) };
           p.rect(inset + max(0, min(long - 8, long * level - 4)), front - 2, 8, 17, { fill: "handle", radius: 2.5, cursor: "ew-resize", onDrag });
           p.rect(inset, front - 2, long, 18, { cursor: "ew-resize", onDrag });
         }
@@ -235,14 +237,18 @@ export default node({
     ]).ports({ input: "background", at: (floor + pitch / 2) / tall });
     if (!empty) rack.ports({ input: "layer", at: (tops[stack[0]] - pitch / 2) / tall });
     for (const name of stack) {
-      rack.ports({ input: empty ? "layer" : name, at: (tops[name] + pitch / 2) / tall });
-      if (highOf(name) > pitch) rack.ports({ input: own("opacity", name), at: (tops[name] + 1.5 * pitch) / tall });
+      rack.ports({ input: empty ? "layer" : "layer" + layers.indexOf(name), at: (tops[name] + pitch / 2) / tall });
+      if (highOf(name) > pitch) rack.ports({ input: port(name), label: called("Opacity", name, layers), at: (tops[name] + 1.5 * pitch) / tall });
+      else rack.hide(port(name));
     }
     const high = min(214, tall - 180), monitor = canvas(right, high, p => {
       p.rect(0, 0, right, high, "glass");
       p.show(image, 5, 5, right - 10, high - 24);
       if (image) p.show(extent(image), 8, high - 18, right - 16, 15, { color: "quiet", align: "end", size: 12 });
     }).ports({ output: "image" });
-    return plate(row(rack, column(monitor, field(own("mode", held), { label: "" })).width(right)).style({ align_items: "FlexStart" }));
-  },
-});
+    const blend = canvas(right, 166, p => p.show(this.modes[held] ?? "Over", 0, 0, right, 166, {
+      type: choice(...modes), id: "modes", onPress: ({ value }) => ({ modes: { ...this.modes, [held]: value } }),
+    })).fontFamily("Adwaita Sans");
+    return plate(row(rack, column(monitor, blend).width(right)).style({ align_items: "FlexStart" }));
+  }
+}

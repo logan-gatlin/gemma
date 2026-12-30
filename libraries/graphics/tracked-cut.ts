@@ -1,4 +1,5 @@
-import { texture, type Size } from "@gemma/core";
+import type { Size } from "@gemma/core";
+import { texture } from "@gemma/core/internal.ts";
 import { fromRecord } from "./pass.ts";
 import { foreseePass, shaded } from "./shading.ts";
 import type { Spot } from "./tracked-find.ts";

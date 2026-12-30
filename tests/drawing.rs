@@ -1,4 +1,5 @@
 use crate::common::{close, graph, library_node, wire, wired};
+use crate::fixture::Fixture;
 use crate::hand::{Hand, controls};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -31,14 +32,14 @@ async fn library(code: &str) -> Value {
         const filled = (path, fill = black) => ({{ layers: [{{ path, fill }}] }});
         const pixel = (bytes, width, x, y) => Array.from(bytes.slice(4 * (y * width + x), 4 * (y * width + x) + 4));
         const covered = (drawing, options) => d.pixels([drawing], options).reduce((sum, n, i) => i % 4 === 3 ? sum + n / 255 : sum, 0);
-        export default {{
-            outputs: {{ result: any() }},
-            execute: () => ({{ result: (() => {{ {code} }})() }}),
+        export default class {{
+            static test = 'out result:unknown';
+            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
         }};"#
     );
-    engine.register("probe", source).await.unwrap();
+    engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
 }
 
 #[tokio::test]
@@ -55,7 +56,7 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
             back: d.contourOf(d.segments(drop), true),
             open: d.contourOf(d.segments(arch)).knots,
             box: d.bounds(single(arch)),
-            nothing: [d.bounds(d.path && { contours: [] }), d.bounds(d.polyline([])), d.bounds(d.polyline([[5, 5]]))],
+            nothing: [d.bounds({ contours: [] }), d.bounds(d.polyline([])), d.bounds(d.polyline([[5, 5]]))],
             halves: [d.pointAt(left, 0.5), d.pointAt(right, 0.5)],
             curve: [at(0.15), at(0.65)],
             straight: d.pointAt(d.segments(d.corners([[0, 0], [90, 30]]))[0], 1 / 3),
@@ -80,7 +81,6 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
     assert_eq!(result["turned"], json!([10, 120, -100, 0, -7, 7]));
 
     let mut engine = Engine::new().unwrap();
-    let index = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/index.ts");
     for (i, (contours, valid)) in [
         ("[]", true),
         ("[{ closed: true, knots: [] }]", true),
@@ -96,11 +96,10 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
     .enumerate()
     {
         let source = format!(
-            r#"import {{ path }} from {index:?};
-            export default {{ outputs: {{ path: path() }}, execute: () => ({{ path: {{ contours: {contours} }} }}) }};"#
+            r#"export default class {{ static test = 'out path:@graphics/shape.path'; execute() {{ return [{{ path: {{ contours: {contours} }} }}]; }} }};"#
         );
         let kind = i.to_string();
-        engine.register(&kind, source).await.unwrap();
+        engine.fixture(&kind, source).unwrap();
         let result = engine.execute(&kind, &Values::new(), &Values::new());
         assert_eq!(result.is_ok(), valid, "{contours}: {result:?}");
     }
@@ -864,11 +863,13 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
         ),
     ] {
         let source = format!(
-            r#"import {{ drawing, rectangle }} from {index:?};
-            export default {{ outputs: {{ drawing: drawing(), none: drawing() }},
-                execute: () => ({{ drawing: {{ layers: [{{ path: {shape}, fill: {color} }}] }}, none: null }}) }};"#
+            r#"import {{ rectangle }} from {index:?};
+            export default class {{
+                static test = 'out drawing:@graphics/paint.drawing none:@graphics/paint.drawing';
+                execute() {{ return [{{ drawing: {{ layers: [{{ path: {shape}, fill: {color} }}] }}, none: null }}]; }}
+            }};"#
         );
-        engine.register(kind, source).await.unwrap();
+        engine.fixture(kind, source).unwrap();
     }
     let graph = |config: Value, wires: &[(&str, &str)]| -> Graph {
         let wires = wires
@@ -878,7 +879,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
         let nodes = json!({
             "back":{"kind":"back"},
             "front":{"kind":"front"},
-            "cel":{"kind":"cel","settings":config}
+            "cel":{"kind":"cel","values":config}
         });
         wired(nodes, wires)
     };
@@ -904,7 +905,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     live.update(&graph(odd, &both)).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(
-        live.results()["cel"]["image"]["texture"],
+        live.results()["cel"]["image"][0]["texture"],
         json!({"width":100,"height":1})
     );
 }
@@ -950,20 +951,18 @@ impl Board {
         let mut engine =
             Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
         for kind in kinds {
-            let source = match *kind {
-                "paint" => format!(
-                    "import paint from {:?};
-                    import {{ path, polyline }} from '@gemma/graphics';
-                    const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
-                    export default {{
-                        ...paint, settings: {{ ...paint.settings, open: setting(boolean(), false) }},
-                        inputs: given => ({{ ...paint.inputs(given), path: input(path(), polyline(given.open ? box.slice(0, 2) : box, !given.open)) }}),
-                    }};",
-                    crate::common::node_file("paint"),
-                ),
-                kind => library_node(kind),
-            };
-            engine.register(kind, source).await.unwrap();
+            if *kind == "paint" {
+                crate::common::with_defaults(&mut engine, kind, json!({"path":null}));
+            } else if matches!(*kind, "point" | "points") {
+                let (ty, value) = if *kind == "point" {
+                    ("vector2", "[0, 0]")
+                } else {
+                    ("vector2[]", "[]")
+                };
+                engine.fixture(kind, format!("export default class {{ static test = 'fields value:{ty}; in value; out value:{ty}'; value = {value}; execute(rows) {{ return rows; }} }}")).unwrap();
+            } else {
+                engine.fixture(kind, library_node(kind)).unwrap();
+            }
         }
         let hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
         Self { hand, middle }
@@ -993,14 +992,6 @@ impl Board {
     }
 }
 
-fn pair(times: Option<usize>) -> Value {
-    let pair = json!({"type":"vector","length":2,"items":{"type":"number"}});
-    times.map_or(
-        pair.clone(),
-        |length| json!({"type":"array","length":length,"items":pair}),
-    )
-}
-
 const STILL: [f64; 2] = [0., 0.];
 
 #[tokio::test]
@@ -1009,11 +1000,12 @@ async fn quick_presses_on_the_scale_of_a_board_all_count() {
     let mut hand = Board::new(&["shape"], graph, STILL).await;
     let face = hand.face();
     let keys = controls(&face["card"]["face"]["children"][0], "press");
-    let press = |index: usize| {
-        hand.act(keys[index].0, json!({"gesture":"press","begin":true}));
-        hand.setting("square").clone()
-    };
-    assert_eq!([0, 0, 0, 1].map(press), [200, 500, 1000, 500]);
+    for index in [0, 0, 0, 1] {
+        let edit = hand.act(keys[index].0, json!({"gesture":"press","begin":true}));
+        assert_eq!(edit, json!({}));
+    }
+    let face = hand.face().to_string();
+    assert!(face.contains(r#""text":"−1k""#), "{face}");
 }
 
 #[tokio::test]
@@ -1028,39 +1020,40 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     assert!(!hand.face().to_string().contains(r#""1k""#));
     hand.set(json!({"position":[1500, 0]}));
     assert!(hand.face().to_string().contains(r#""1k""#));
-    hand.set(json!({"position":[0, 0], "square":100}));
+    hand.set(json!({"position":[0, 0]}));
     let sized = hand.pin(0, [50., -25.]);
     assert_eq!(sized, json!({"width":500, "height":350}));
     let shut = hand.pin(0, [-900., 0.]);
     assert_eq!(shut, json!({"width":0}));
 
-    let line = json!({"shape":"Line","position":[0,0],"width":400,"height":300});
+    let line = json!({"shape":"Line"});
     let ends = |hand: &Board| {
-        let knots = hand.output("path")["contours"][0]["knots"].clone();
+        let knots = hand.output("path")[0]["contours"][0]["knots"].clone();
         json!([0, 1].map(|i| [knots[i][0].clone(), knots[i][1].clone()]))
     };
-    hand.set(line.clone());
+    let graph = json!({"nodes":{"n":{"kind":"shape","values":line}}});
+    let mut hand = Board::new(&["shape"], graph, STILL).await;
     hand.pin(0, [-52., -23.]);
     assert_eq!(ends(&hand), json!([[-250, -175], [200, 150]]));
     hand.pin(0, [503., 0.]);
     assert_eq!(ends(&hand), json!([[255, -175], [200, 150]]));
-    hand.set(line.clone());
+    hand.set(json!({"position":[0,0],"width":400,"height":300}));
     hand.pin(1, [0., 7.7]);
     assert_eq!(ends(&hand), json!([[-200, -150], [200, 160]]));
 
     let graph = json!({"nodes":{
-        "n":{"kind":"shape","inputs":{"width":"k.value"},"settings":line},
-        "k":{"kind":"fixed","settings":{"value":600}}
+        "n":{"kind":"shape","inputs":{"width":"k.value"},"values":line},
+        "k":{"kind":"fixed","values":{"value":600}}
     }});
     let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
     hand.pin(1, [80., 40.]);
     assert_eq!(ends(&hand), json!([[-300, -150], [300, 190]]));
 
     let graph = json!({"nodes":{
-        "n":{"kind":"shape","inputs":{"position":"k.value"},"settings":line},
-        "k":{"kind":"fixed","settings":{"value":[10,10],"shape":pair(None)}}
+        "n":{"kind":"shape","inputs":{"position":"k.value"},"values":line},
+        "k":{"kind":"point","values":{"value":[10,10]}}
     }});
-    let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
+    let mut hand = Board::new(&["shape", "point"], graph, STILL).await;
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
     hand.pin(1, [40., 0.]);
     assert_eq!(ends(&hand), json!([[-230, -140], [250, 160]]));
@@ -1072,18 +1065,17 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     let mut hand = Board::new(&["path"], graph, [154., 99.]).await;
     let start = json!([[-300, -100], [-100, 100], [100, -100], [300, 100]]);
     let knot = |hand: &Board, i: usize| -> [f64; 6] {
-        serde_json::from_value(hand.output("path")["contours"][0]["knots"][i].clone()).unwrap()
+        serde_json::from_value(hand.output("path")[0]["contours"][0]["knots"][i].clone()).unwrap()
     };
 
     let press = hand.draw([-295., -110.], STILL);
-    assert_eq!(press, json!({"selected":0}));
+    assert_eq!(press, json!({}));
     let drag = hand.draw([-295., -110.], [52., 23.]);
     assert_eq!(
         drag,
         json!({"points":[[-250,-75],[-100,100],[100,-100],[300,100]]})
     );
     let grown = hand.draw([-600., 300.], [20., -40.]);
-    assert_eq!(*hand.setting("selected"), 0);
     assert_eq!(
         grown["points"],
         json!([
@@ -1094,19 +1086,18 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
             [300, 100]
         ])
     );
-    hand.set(json!({"points":start,"bends":[],"selected":3}));
+    hand.set(json!({"points":start,"bends":[]}));
+    hand.draw([300., 100.], STILL);
     let grown = hand.draw([600., 0.], STILL);
-    assert_eq!(grown["selected"], 4);
     assert_eq!(grown["points"][4], json!([600, 0]));
     assert_eq!(grown["bends"], json!([null, null, null, null, null]));
 
-    hand.set(json!({"points":start,"bends":[],"handles":[],"selected":3}));
+    hand.set(json!({"points":start,"bends":[],"handles":[]}));
     let added = hand.draw(STILL, STILL);
-    assert_eq!(added["selected"], 2);
     close(&added["points"][2], &json!([0, 0]), 0.1);
     assert_eq!(added["points"].as_array().unwrap().len(), 5);
     let corners = json!(["Sharp", "Sharp", "Sharp", "Sharp"]);
-    hand.set(json!({"points":start,"bends":corners,"handles":[],"selected":3}));
+    hand.set(json!({"points":start,"bends":corners,"handles":[]}));
     let added = hand.draw([-200., 6.], STILL);
     close(&added["points"][1], &json!([-197, 3]), 0.1);
     assert_eq!(added["bends"][1], "Sharp");
@@ -1114,12 +1105,12 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!(grown["bends"].as_array().unwrap().len(), 6);
     assert_eq!(grown["bends"][2], "Sharp");
     let arch = json!({"points":[[-300,0],[300,0]],"bends":["Free","Smooth"],
-        "handles":[[0,0,100,300],[-200,150,0,0]],"selected":0});
+        "handles":[[0,0,100,300],[-200,150,0,0]]});
     hand.set(arch.clone());
-    let before = hand.output("path").clone();
+    let before = hand.output("path")[0].clone();
     let added = hand.draw([-60., 168.], STILL);
     assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
-    let after = hand.output("path");
+    let after = &hand.output("path")[0];
     let drift = library(&format!(
         "const [a, b] = [{before}, {after}].map(path => d.ruler(path.contours[0]));
         return Array.from({{ length: 101 }}, (_, i) => {{
@@ -1130,7 +1121,8 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     .await;
     close(&drift, &json!(0), 0.1);
 
-    hand.set(json!({"points":start,"bends":[],"handles":[],"selected":1}));
+    hand.set(json!({"points":start,"bends":[],"handles":[]}));
+    hand.draw([-100., 100.], STILL);
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
     let bent = hand.draw([x + ox, y + oy], [30., 60.]);
     assert_eq!(bent["bends"], json!([null, "Smooth"]));
@@ -1148,13 +1140,14 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!([nox, noy], [ox, oy]);
 
     let square = json!([[-200, -200], [200, -200], [200, 200], [-200, 200]]);
-    hand.set(json!({"points":square,"bends":corners,"handles":[],"selected":1,"ends":"Closed"}));
+    hand.set(json!({"points":square,"bends":corners,"handles":[],"ends":"Closed"}));
     let added = hand.draw([-400., 0.], STILL);
-    assert_eq!(added["selected"], 4);
     assert_eq!(added["points"][4], json!([-400, 0]));
-    hand.set(json!({"bends":["Sharp","Auto","Free","Sharp","Auto"],"handles":[null,null,[1,2,3,4]],"selected":1}));
+    hand.set(
+        json!({"bends":["Sharp","Auto","Free","Sharp","Auto"],"handles":[null,null,[1,2,3,4]]}),
+    );
+    hand.draw([200., -200.], STILL);
     let removed = hand.press(2, 1).unwrap();
-    assert_eq!(removed["selected"], 0);
     assert_eq!(removed["bends"], json!(["Sharp", "Free", "Sharp", "Auto"]));
     assert_eq!(removed["handles"], json!([null, [1, 2, 3, 4], null, null]));
     for left in (0..4).rev() {
@@ -1162,14 +1155,15 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         assert_eq!(removed["points"].as_array().unwrap().len(), left);
     }
     assert!(hand.press(2, 1).is_none());
-    assert_eq!(*hand.output("path"), json!({"contours":[]}));
+    assert_eq!(hand.output("path")[0], json!({"contours":[]}));
     let first = hand.draw([100., 50.], STILL);
     assert_eq!(first["points"], json!([[100, 50]]));
 
-    hand.set(json!({"points":start,"bends":["Free"],"selected":2}));
+    hand.set(json!({"points":start,"bends":["Free"]}));
+    hand.draw([100., -100.], STILL);
     let one = hand.press(1, 0).unwrap();
     assert_eq!(one, json!({"bends":["Free", null, "Sharp"]}));
-    assert_eq!(hand.press(2, 0).unwrap(), json!({"selected":null}));
+    assert_eq!(hand.press(2, 0).unwrap(), json!({}));
     let all = hand.press(1, 0).unwrap();
     assert_eq!(all, json!({"bend":"Sharp","bends":[],"handles":[]}));
     assert_eq!(hand.press(2, 1).unwrap()["points"], json!([]));
@@ -1182,17 +1176,17 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
         "n":{
             "kind":"path",
             "inputs":{"points":"list.value"},
-            "settings":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}
+            "values":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]]}
         },
-        "list":{"kind":"fixed","settings":{"value":points,"shape":pair(Some(3))}}
+        "list":{"kind":"points","values":{"value":points}}
     }});
-    let mut hand = Board::new(&["path", "fixed"], graph, [154., 99.]).await;
-    let knots = hand.output("path")["contours"][0]["knots"].clone();
+    let mut hand = Board::new(&["path", "points"], graph, [154., 99.]).await;
+    let knots = hand.output("path")[0]["contours"][0]["knots"].clone();
     assert_eq!(knots.as_array().unwrap().len(), 3);
     assert_eq!(knots[1], json!([0, 200, -80, 0, 0, 120]));
 
     let chosen = hand.draw([5., 195.], [60., 60.]);
-    assert_eq!(chosen, json!({"selected":1}));
+    assert_eq!(chosen, json!({}));
     assert_eq!(hand.draw([0., -300.], STILL), json!({}));
     assert!(hand.press(2, 1).is_none());
     let bent = hand.draw([0., 320.], [50., 0.]);
@@ -1206,19 +1200,19 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
     for kind in ["paint", "fixed"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
+        engine.fixture(kind, library_node(kind)).unwrap();
     }
-    let square = "import { path, polyline } from '@gemma/graphics';
-        export default { outputs: { path: path() }, execute: () => ({ path: polyline([[0, 0], [9, 0], [9, 9]], true) }) };";
-    engine.register("square", square).await.unwrap();
+    let square = "import { polyline } from '@gemma/graphics';
+        export default class { static test = 'out path:@graphics/shape.path'; execute() { return [{ path: polyline([[0, 0], [9, 0], [9, 9]], true) }]; } }";
+    engine.fixture("square", square).unwrap();
     let fills = json!({"fill0":[1, 0, 0, 1],"fill16":[0, 0, 1, 1]});
     let graph = json!({"nodes":{
-        "n":{"kind":"paint","inputs":{"path":"square.path"},"settings":fills},
+        "n":{"kind":"paint","inputs":{"path":"square.path"},"values":fills},
         "square":{"kind":"square"},
-        "list":{"kind":"fixed","settings":{"value":[0, 0.5, 1]}}
+        "list":{"kind":"fixed","values":{"value":[0, 0.5, 1]}}
     }});
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
-    let fill = hand.output("drawing")["layers"][0]["fill"].clone();
+    let fill = hand.output("drawing")[0]["layers"][0]["fill"].clone();
     assert_eq!(fill["stops"], json!([[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]]));
 
     hand.wire(&[["list", "value", "n", "stops"]]);
@@ -1227,13 +1221,16 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
 
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
-    let graph = json!({"nodes":{"n":{"kind":"paint","settings":{
-        "fill0":[1, 0, 0, 1],"fill1":[0, 1, 0, 1],"fill2":[0, 0, 1, 1]
+    let path = json!({"contours":[{"closed":true,"knots":[
+        [-200,-150,0,0,0,0],[200,-150,0,0,0,0],[200,150,0,0,0,0],[-200,150,0,0,0,0]
+    ]}]});
+    let graph = json!({"nodes":{"n":{"kind":"paint","values":{
+        "path":path,"fill0":[1, 0, 0, 1],"fill1":[0, 1, 0, 1],"fill2":[0, 0, 1, 1]
     }}}});
     let kinds = ["paint"];
     let sheet = [132., 77.];
     let mut hand = Board::new(&kinds, graph.clone(), sheet).await;
-    let fill = |hand: &Board| hand.output("drawing")["layers"][0]["fill"].clone();
+    let fill = |hand: &Board| hand.output("drawing")[0]["layers"][0]["fill"].clone();
     assert_eq!(
         fill(&hand),
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
@@ -1262,19 +1259,23 @@ async fn a_gradient_is_set_on_the_picture() {
     let apart = hand.pin(2, [100., 75.]);
     assert_eq!(apart, json!({"linear":[0, 0, 0.5, 0.5]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "handles":{"fill1":1}}));
-    hand.set(json!({"gradient":"Radial"}));
+    let mut radial = graph.clone();
+    radial["nodes"]["n"]["values"]["gradient"] = json!("Radial");
+    let mut hand = Board::new(&kinds, radial, sheet).await;
     let round = hand.pin(0, [-60., 30.]);
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
-    flat["nodes"]["n"]["settings"] = json!({"fill0":[1, 0, 0, 1]});
+    flat["nodes"]["n"]["values"] = json!({"path":path,"fill0":[1, 0, 0, 1]});
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
     assert!(hand.grips("drag").is_empty());
-    flat["nodes"]["n"]["settings"]["open"] = json!(true);
+    let contour = &mut flat["nodes"]["n"]["values"]["path"]["contours"][0];
+    contour["closed"] = json!(false);
+    contour["knots"].as_array_mut().unwrap().truncate(2);
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);
-    let stroke = &hand.output("drawing")["layers"][0]["stroke"];
+    let stroke = &hand.output("drawing")[0]["layers"][0]["stroke"];
     assert_eq!(
         *stroke,
         json!({"paint":[0,0,0,1],"width":8,"offset":0,"dash":[],"cap":"Flat","join":"Sharp"})
@@ -1305,7 +1306,7 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
         ("ruler", include_str!("fixtures/ruler.js")),
         ("moon", include_str!("fixtures/moon.js")),
     ] {
-        engine.register_at(kind, source, None).unwrap();
+        engine.fixture(kind, source).unwrap();
         nodes[kind]["kind"] = kind.into();
     }
     let graph = graph(nodes);
@@ -1313,10 +1314,10 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
     live.refresh(&["wave".into(), "ruler".into(), "moon".into()])
         .unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    let knots = &live.results()["wave"]["path"]["contours"][0]["knots"];
+    let knots = &live.results()["wave"]["path"][0]["contours"][0]["knots"];
     assert_eq!(knots.as_array().unwrap().len(), 9);
     close(
-        &live.results()["ruler"]["result"],
+        &live.results()["ruler"]["result"][0],
         &json!([[[-150, -200], [30, 40]], [30, 40], [-0.8, 0.6]]),
         1e-9,
     );
@@ -1330,21 +1331,21 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
 fn a_node_of_another_library_shows_a_path_on_the_board() {
     let (_folder, mut engine) = project();
     let source = r##"
-        import { setting, number } from "@gemma/core";
+        import { all } from "@gemma/core";
         import { plate } from "@gemma/ui";
-        import { ellipse, path } from "@gemma/graphics";
+        import { ellipse } from "@gemma/graphics";
         import { plot, outline, view } from "@gemma/graphics/board.ts";
-        export default {
-            settings: { square: setting(number(), 50) },
-            outputs: { path: path() },
-            execute: () => ({ path: ellipse({ width: 100, height: 100 }) }),
-            display({ square }, { path }) {
-                const size = { width: 212, height: 110, square };
+        export default class {
+            static test = 'out path:@graphics/shape.path';
+            execute() { return [{ path: ellipse({ width: 100, height: 100 }) }]; }
+            display() {
+                const { outputs, index } = all(), path = outputs[index]?.path;
+                const size = { width: 212, height: 110, square: 50 };
                 const face = plot({ ...size, lines: p => outline(p, path, view(size), size, "#6db8ff") });
                 return plate(face.ports({ output: "path" }));
-            },
+            }
         };"##;
-    engine.register_at("disc", source, None).unwrap();
+    engine.fixture("disc", source).unwrap();
     let graph = json!({"nodes":{"disc":{"kind":"disc"}}});
     let mut live = engine
         .live(&serde_json::from_value(graph).unwrap())

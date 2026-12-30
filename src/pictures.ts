@@ -6,7 +6,7 @@ import type { About, Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes,
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
-type Order = "tick" | "calm" | "held" | "still" | "export";
+type Order = "tick" | "preview" | "calm" | "held" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
 type Shrunk = Omit<Sight, "handle" | "room">;
 interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
@@ -54,11 +54,12 @@ export default (memory: number) => (api: Surroundings) => {
   const trouble = (passing: Exclude<Passes, true>) => ({ message: troubles[passing], passing });
   const words = (bytes: Uint8Array) => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
-  const hurries = () => patience === "tick", crowds = () => desks.values().some(desk => desk.waiting);
+  const order = () => watch.node?.waiting && patience !== "export" ? "still" : patience === "preview" ? "tick" : patience;
+  const hurries = () => order() === "tick", crowds = () => desks.values().some(desk => desk.waiting);
   function wait(cells: Int32Array, cell: number, old: number, builds = () => false) {
     const hurried = hurries();
     const building = () => stuck &&= hurried && builds();
-    const start = wall(), rested = patience === "tick" && watch.node ? watch.rested - watch.node.rested : 0;
+    const start = wall(), rested = hurried && watch.node ? watch.rested - watch.node.rested : 0;
     let waits = false;
     const stands = (ms: number) => {
       for (const end = wall() + ms; ;) {
@@ -90,7 +91,7 @@ export default (memory: number) => (api: Surroundings) => {
     try {
       if (late(SOON)) {
         const starved = watch.starving();
-        for (let ms = Math.max(0, patiences[patience] - SOON - rested); late(ms);)
+        for (let ms = Math.max(0, patiences[order()] - SOON - rested); late(ms);)
           if ((ms = starved()) < TRIFLE) throw trouble("late");
       }
     } finally {
@@ -141,11 +142,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   class Seen {
-    readonly view: Sight | null;
+    readonly view: () => Sight | null;
     readonly error: string | null;
     readonly failed: boolean;
     readonly unread: boolean;
-    constructor(view: Sight | null, error: string | null, failed: boolean, unread: boolean) {
+    constructor(view: () => Sight | null, error: string | null, failed: boolean, unread: boolean) {
       this.view = view;
       this.error = error;
       this.failed = failed;
@@ -207,7 +208,7 @@ export default (memory: number) => (api: Surroundings) => {
 
   function carriersOf(plan: Plan) {
     let ids = carriers.get(plan);
-    if (!ids) carriers.set(plan, ids = plan.values().filter(step => step.def.whole || isCarrier(step, true)).map(({ id }) => id).toArray());
+    if (!ids) carriers.set(plan, ids = plan.values().filter(step => isCarrier(step, true)).map(({ id }) => id).toArray());
     return ids;
   }
 
@@ -302,6 +303,23 @@ export default (memory: number) => (api: Surroundings) => {
     return known;
   }
 
+  function fields(node: object, add: Visit) {
+    const seen = new Set<object>();
+    function visit(value: unknown) {
+      if (!value || typeof value !== "object" || seen.has(value)) return;
+      seen.add(value);
+      if (buffers.has(value) || far(value)) return add(value);
+      if (lists.isPacked(value) || lists.isTable(value)) return lists.far(value).forEach(add);
+      if (ArrayBuffer.isView(value) || weights.has(value)) return;
+      if (value instanceof Map || value instanceof Set || Array.isArray(value)) {
+        for (const child of value.values()) visit(child);
+      } else {
+        for (const key of Object.keys(value)) visit(Object.getOwnPropertyDescriptor(value, key)?.value);
+      }
+    }
+    for (const key of Reflect.ownKeys(node)) visit(Object.getOwnPropertyDescriptor(node, key)?.value);
+  }
+
   function living(sims: readonly Sim[], extra: unknown) {
     const alive = new Set<object>();
     function add(handle: object) {
@@ -317,7 +335,8 @@ export default (memory: number) => (api: Surroundings) => {
       else weigh(late.origin ?? null, add);
     }
     for (const { plan, state } of sims) {
-      const carriers = carriersOf(plan), ids = [...carriers, ...plan.values().filter(({ id, media }) => media.stores && !carriers.includes(id)).map(({ id }) => id)], { samples, observed, previews, late, next } = state;
+      for (const { def } of plan.values()) if (def.local?.memory) fields(def.local.node, add);
+      const ids = carriersOf(plan), { samples, observed, previews, late, next } = state;
       for (const known of new Set([samples, observed, previews])) if (known) for (const id of ids) {
         const sample = known.get(id);
         if (sample) handlesOf(sample).forEach(add);
@@ -512,7 +531,8 @@ export default (memory: number) => (api: Surroundings) => {
     const open = unmadeOf(given);
     if (!wait && open?.from && !open.samples && !open.from.desk.free) return undefined;
     const handle = real(given), data = buffers.get(handle), shape = shapeOf(handle), size = fit(shape, room);
-    if (isLate(data) && !data.samples && data.remote) {
+    const preview = wait && watch.node?.display && watch.node.step.def.background && !cards.has(given);
+    if (!preview && isLate(data) && !data.samples && data.remote) {
       const { format } = shape, to = { format: holdsNumbers(format) ? format : "bgra8" as const, place: (size: number) => sheet.take(size) };
       const ticket = data.glance(...size, wait, carded ? to : undefined);
       return ticket && { ticket, place: ticket.place };
@@ -655,22 +675,31 @@ export default (memory: number) => (api: Surroundings) => {
 
   const want = (handle: object, pixels = false) => asked.set(handle, pixels || !!asked.get(handle));
 
-  function viewOf(handle: Picture, pixels = false): Sight | null {
+  const failures = new WeakMap<Step, Map<string, string>>();
+  const waitForView = () => !watch.node?.display || patience !== "preview";
+  function viewOf(handle: Picture, pixels = false, room = ROOM): Sight | null {
     if (!isPicture(handle)) fail("glance", "expected a picture");
     const seen = seenOf(handle);
     if (seen?.unread) {
       want(handle, pixels);
       return null;
     }
-    const view = seen ? seen.view : look(handle, ROOM, true);
+    const view = seen ? seen.view() : look(handle, room, waitForView());
     if (view === undefined) throw trouble("late");
+    if (watch.node?.display && view?.passing && view.error) {
+      const { step, id } = watch.node, by = view.by ?? id;
+      let errors = failures.get(step);
+      if (!errors) failures.set(step, errors = new Map());
+      errors.set(by, view.error);
+      if (by !== id) return null;
+    }
     const error = seen ? seen.error : view?.error;
     if (error) throw new Retold(error);
     return view as Sight | null;
   }
 
-  function glance(handle: Picture) {
-    const view = viewOf(handle, true);
+  function glance(handle: Picture, room = ROOM) {
+    const view = viewOf(handle, true, room);
     if (!view) return null;
     const { width, height, format: own } = view, samples = view.data as Pixels | null | undefined, { format } = shapeOf(handle), kind = formats[format].channels === 4 ? "rgba8" : format;
     if (!samples) {
@@ -683,12 +712,12 @@ export default (memory: number) => (api: Surroundings) => {
 
   function comes(handle: Picture) {
     const seen = seenOf(handle);
-    return !!seen && !seen.view && !seen.error && !seen.unread;
+    return !!seen && !seen.view() && !seen.error && !seen.unread;
   }
 
   function faultOf(handle: Picture) {
     const seen = seenOf(handle);
-    if (!seen) return look(handle, ROOM, true)?.error ?? null;
+    if (!seen) return look(handle, ROOM, waitForView())?.error ?? null;
     if (seen.unread) want(handle);
     if (seen.error && !seen.failed) throw new Retold(seen.error);
     return seen.error ?? null;
@@ -730,11 +759,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, failures, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (order() === "tick" || order() === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return order() === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;
-    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, failedIn,
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, failedIn,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       if (rows.delete(id)) sweepDue = true;
       wishes.delete(id);

@@ -4,7 +4,7 @@
     "bulge": {
       "kind": "shader",
       "inputs": { "image": "checkerboard.image" },
-      "settings": {
+      "values": {
         "source": "name Bulge;\ninput image: texture, \"The texture to bulge.\";\ninput strength: f32 = 0.6, -1 to 1 %, \"How far it swells, from -1 for inward to 1 for outward.\";\ninput radius: f32 = 350, 1 to 2000 px, \"How far from the center it works, in pixels.\";\ninput center: vec2f, \"Where the middle of the bulge lies.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let far = length(p) / max(radius, 1);\n  if (far >= 1) { return look(image, at); }\n  let rim = (1 - far * far) * (1 - far * far);\n  return look(image, toPixel(center + p * (1 - 0.75 * strength * rim)));\n}",
         "strength": 1,
         "radius": 310
@@ -12,7 +12,7 @@
     },
     "checkerboard": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Checkerboard;\ninput firstColor: color = #ffffff, \"The color of the first squares.\";\ninput secondColor: color = #1d2228, \"The color of the squares in between.\";\ninput square: f32 = 120, 1 to 1000 px, \"How large each square is, in pixels.\";\ninput position: vec2f, \"How far the pattern is moved.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let width = max(square, 1);\n  let p = (fromMiddle(at) - position) / width;\n  let side = clamp((abs(fract(p / 2) - 0.5) - 0.25) * 4 * width, vec2f(-1), vec2f(1));\n  return mix(secondColor, firstColor, 0.5 + 0.5 * side.x * side.y);\n}",
         "firstColor": [1, 0.337, 0.22, 1],
         "secondColor": [0.976, 0.925, 0.851, 1],

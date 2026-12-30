@@ -10,16 +10,16 @@ const under = (x: number) => {
   return first + clamp(Math.floor((x + 1.5 - places[first]) / pitch), 0, perBeat - 1);
 };
 
-function sweep(pads: readonly (boolean | null)[]) {
+function sweep(pads: readonly boolean[]) {
   let low = steps, high = -1;
   return ({ from, x }: Pull) => {
     const first = under(from.x), now = under(x);
     low = Math.min(low, first, now), high = Math.max(high, first, now);
-    return places.map((_, i) => i < low || i > high ? !!pads[i] : !pads[first]);
+    return { pads: places.map((_, i) => i < low || i > high ? pads[i] : !pads[first]) };
   };
 }
 
-export function row(pads: readonly (boolean | null)[], step: number | null, on: boolean) {
+export function row(pads: readonly boolean[], step: number | null, on: boolean) {
   return canvas(width, height, p => {
     const flash = places.map((_, i) => travel(`flash${i}`, on && i === step ? 1 : 0, on && i === step ? 0 : 240));
     places.forEach((x, i) => {
@@ -37,5 +37,5 @@ export function row(pads: readonly (boolean | null)[], step: number | null, on: 
       p.rect(x + 0.8, y + 0.8, wide - 1.6, tall - 4.4, { radius: 5, fill: [gp.blend(body, "#ffffff", 0.24), body] });
       p.rect(x + 3.4, y + 3.4, wide - 6.8, tall - 10, { radius: 3.8, fill: [gp.blend(body, "#000000", 0.12), gp.blend(body, "#ffffff", 0.14)] });
     });
-  }).cursor("pointer").onDrag({ pads: sweep(pads) }).ports({ input: "position", output: "on", at: (top + tall / 2) / height });
+  }).cursor("pointer").onDrag(sweep(pads)).ports({ input: "position", output: "on", at: (top + tall / 2) / height });
 }

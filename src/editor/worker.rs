@@ -1,4 +1,3 @@
-mod ahead;
 mod file;
 mod lend;
 mod pack;
@@ -110,6 +109,17 @@ impl Snapshot {
         }
     }
 
+    fn size_outputs(&mut self, displays: &BTreeMap<String, Arc<Display>>) {
+        for (id, display) in displays {
+            if let Some(card) = &display.card
+                && !card.ports.outlets.is_empty()
+                && let Some(spec) = self.interfaces.get_mut(id)
+            {
+                card.ports.size_outputs(Arc::make_mut(spec));
+            }
+        }
+    }
+
     fn places(graph: &Graph) -> HashMap<String, usize> {
         (graph.nodes.iter().enumerate())
             .map(|(i, node)| (node.id.clone(), i))
@@ -204,6 +214,7 @@ pub enum Edit {
     Fit(Box<Fit>),
     Plug(Box<Edit>, Vec<WireSource>),
     Reset(Vec<String>),
+    ResetArgument(Target),
     Revert(String),
     Trash(String),
     Publish(Destination, String),
@@ -301,7 +312,7 @@ impl Edit {
                 Goal::Apply(_) => "apply variant",
                 Goal::Swap(..) => "replace node",
             },
-            Self::Reset(_) => "reset",
+            Self::Reset(_) | Self::ResetArgument(_) => "reset",
             Self::Delete(_) => "delete",
             Self::Connect(..) => "connect",
             Self::Disconnect(_) => "disconnect",
@@ -531,7 +542,6 @@ pub struct Edited {
 }
 
 pub enum Reply {
-    Ahead(ahead::Face),
     Disk(u64, workspace::Event),
     Opened(u64, Result<Arrival, String>),
     Kinds(Box<Kinds>),
@@ -582,20 +592,26 @@ struct Painter {
     displays: Displays,
 }
 
+fn screen(doc: &Document, rate: Option<f64>) -> gemma::PreviewView {
+    gemma::PreviewView {
+        rate,
+        motion: super::motion::enabled(),
+        windows: doc.windows.shown(),
+        held: doc.held.clone(),
+        popup: serde_json::json!(doc.popup),
+        faces: doc.faces.clone(),
+    }
+}
+
 fn preview(
     doc: &mut Document,
     visible: Arc<[String]>,
     inspect: Option<Connection>,
     layout: bool,
     ticket: gemma::PreviewTicket,
+    rate: Option<f64>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
-    let view = gemma::PreviewView {
-        motion: super::motion::enabled(),
-        windows: doc.windows.shown(),
-        held: doc.held.clone(),
-        popup: serde_json::json!(doc.popup),
-        faces: doc.faces.clone(),
-    };
+    let view = screen(doc, rate);
     let pending = doc
         .live
         .prepare_changes(visible, inspect.as_ref(), layout, view, ticket);
@@ -656,7 +672,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, ids.into(), None, true, Default::default())
+    preview(doc, ids.into(), None, true, Default::default(), None)
 }
 
 fn evaluate(
@@ -673,7 +689,9 @@ fn evaluate(
     };
     let checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } | Edit::Revert(id) => vec![id.clone()],
-        Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
+        Edit::Publish(Destination::Text(target), _) | Edit::ResetArgument(target) => {
+            vec![target.node.clone()]
+        }
         Edit::Reset(ids) => ids.clone(),
         Edit::Fit(fit) => fit.applied().into_iter().map(str::to_owned).collect(),
         _ => vec![],
@@ -763,6 +781,17 @@ fn evaluate(
             done.map_err(Refusal::from)
         }
         Edit::Reset(ids) => doc.reset(&ids),
+        Edit::ResetArgument(target) => doc
+            .change(
+                &target.node,
+                gemma::Deed {
+                    free: vec![target.key],
+                    values: Values::new(),
+                    play: None,
+                },
+                None,
+            )
+            .map(|changed| edited.checked = changed),
         Edit::Delete(ids) => doc.delete(&ids),
         Edit::Connect(wire, end) => doc.join(wire, end),
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
@@ -771,8 +800,8 @@ fn evaluate(
             .map(|()| edited.shut = Some(Box::new(socket))),
         Edit::OpenInput(group) => doc.open_input(group),
         Edit::RemoveInput(input) => doc.remove_input(&input),
-        Edit::Group(ids, p, closed, paper) => doc
-            .group(&ids, &closed, paper)
+        Edit::Group(ids, p, plugs, paper) => doc
+            .group(&ids, &plugs, paper)
             .map(|id| edited.added = Some((id, p))),
         Edit::Paper(id, paper) => doc.repaper(&id, paper),
         Edit::Independent(id) => doc.independent(&id),
@@ -1195,12 +1224,20 @@ impl Restart {
         let (mut doc, mut catalog) = Catalog::open(self.files)?;
         for (key, entry) in &catalog.entries {
             if let Some(rejected) = &entry.rejected
-                && self
-                    .catalog
+                && self.catalog.entries.values().any(|old| {
+                    old.stem == *key && !old.rejected.as_ref().is_some_and(|r| r.placeholder)
+                })
+            {
+                let files = &catalog.sources;
+                let type_error = files.checked().signature(&files.path(key)).is_err();
+                let working = catalog
                     .entries
                     .values()
-                    .any(|old| old.stem == *key && old.rejected.is_none())
-            {
+                    .any(|entry| entry.rejected.is_none() && !files.ships(&entry.stem));
+                if !files.changed_engine(&self.catalog.sources) && (type_error || working) {
+                    replies.unbounded_send(Reply::ReloadAgain(Checks::staged(catalog)))?;
+                    return Ok(());
+                }
                 return Err(rejected.trace.to_string().into());
             }
         }
@@ -1210,6 +1247,14 @@ impl Restart {
             doc.live.reset()?;
             doc.live.play_to(Duration::ZERO)?;
             layouts(&mut doc, None)(&mut Painter::default())?;
+        }
+        if !catalog.sources.current()
+            || !paths
+                .read_again(&catalog.sources)?
+                .runs_like(&catalog.sources)
+        {
+            replies.unbounded_send(Reply::ReloadStatus(None))?;
+            return Ok(());
         }
         doc.next_id = self.next_id;
         doc.windows = self.windows;
@@ -1733,7 +1778,7 @@ fn serve(
             continue;
         } else if let Job::Hold(node) = job {
             if node.is_none() {
-                doc.live.let_go();
+                doc.live.release_card(doc.held.as_deref());
             }
             doc.held = node;
             continue;
@@ -1788,22 +1833,33 @@ fn serve(
         } else if let Job::Frame(request, ticket) = job {
             notified = false;
             structural_layout = false;
+            doc.faces = request.faces;
+            let rate = (clock.status.runs() && !clock.held && clock.progress.next.is_some())
+                .then_some(clock.status.rate);
             if clock.ferry.busy()
                 && let Some(fleet) = &clock.fleet
             {
+                let screen = screen(&doc, rate);
                 fleet.look(
                     &mut doc.live,
                     request.view,
                     &request.visible,
                     request.inspect.as_ref(),
                     &request.picks,
+                    &screen,
                 );
             }
             doc.live.pick(request.picks);
             doc.live.show_channels(request.channels);
             doc.live.leave(request.later);
-            doc.faces = request.faces;
-            let pending = preview(&mut doc, request.visible, request.inspect, false, ticket);
+            let pending = preview(
+                &mut doc,
+                request.visible,
+                request.inspect,
+                false,
+                ticket,
+                rate,
+            );
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
                 let frame = pending(painter).map(|previews| (previews, status));
@@ -1875,7 +1931,20 @@ fn serve(
         } else if let Job::Reload(checks) = job {
             match paths.read_again(&catalog.sources) {
                 Err(error) => Reply::ReloadStatus(Some(error)),
-                Ok(files) if !checks.anew && files.runs_like(&catalog.sources) => {
+                Ok(files) if !files.current() => Reply::ReloadStatus(None),
+                Ok(files)
+                    if !checks.held.is_empty()
+                        && (checks.anew || files.needs_restart(&catalog.sources)) =>
+                {
+                    Reply::ReloadStatus(None)
+                }
+                Ok(files)
+                    if !checks.anew
+                        && files.runs_like(&catalog.sources)
+                        && !catalog.entries.values().any(|entry| {
+                            !entry.listed && files.nodes.contains_key(&entry.stem)
+                        }) =>
+                {
                     files.fits();
                     catalog.sources = files;
                     let graph = doc.graph.clone();
@@ -1888,7 +1957,10 @@ fn serve(
                         None => Reply::ReloadStatus(None),
                     }
                 }
-                Ok(files) if checks.anew || files.needs_restart(&catalog.sources) => {
+                Ok(files)
+                    if checks.anew
+                        || files.needs_restart(&catalog.sources) && !checks.covers(&files) =>
+                {
                     let restart = Restart {
                         owner: clock.owner,
                         catalog: catalog.clone(),
@@ -2257,6 +2329,7 @@ pub struct Worker {
     pub later: Vec<String>,
     pub pace: Pace,
     dirty: Option<Checks>,
+    reload_after_drag: Option<bool>,
     installing: bool,
     moved: VecDeque<(PathBuf, PathBuf, bool)>,
     fell: Option<(Instant, String)>,
@@ -2287,15 +2360,13 @@ pub struct Worker {
     pub worn: Vec<Snapshot>,
     pub previews: Previews,
     pub asked: Vec<gemma::Load>,
-    lead: ahead::Lead,
 }
 
 impl Worker {
-    pub fn title<'a>(&'a self, snapshot: &'a Snapshot, node: &'a Node) -> &'a str {
+    pub fn title<'a>(&'a self, node: &'a Node) -> &'a str {
         let kind = self.library.get(&node.kind);
         let name = kind.map_or(&*node.kind, |kind| &kind.metadata.name);
-        let spec = snapshot.interfaces.get(&node.id);
-        spec.map_or(name, |spec| spec.title(name))
+        node.name.as_deref().unwrap_or(name)
     }
 
     pub fn named(&self) -> Named {
@@ -2453,6 +2524,7 @@ impl Worker {
                 later: vec![],
                 pace: Pace::default(),
                 dirty: None,
+                reload_after_drag: None,
                 installing: false,
                 moved: VecDeque::new(),
                 fell: None,
@@ -2483,7 +2555,6 @@ impl Worker {
                 worn: vec![],
                 previews: Previews::default(),
                 asked: vec![],
-                lead: ahead::Lead::default(),
             },
             turn,
         )
@@ -2512,6 +2583,9 @@ impl Worker {
             let snapshot = Snapshot::sketch(graph, &kinds)?;
             self.previews.displays = kinds.faces(&snapshot.graph);
             self.replace_snapshot(snapshot);
+            if let Some(cards) = &kinds.cards {
+                self.snapshot.size_outputs(&cards.displays);
+            }
             Some(layout)
         });
         self.snapshot.project = kinds.project;
@@ -2524,6 +2598,10 @@ impl Worker {
 
     pub fn sketched(&self) -> bool {
         self.sketched
+    }
+
+    pub fn placeholders(&self) -> bool {
+        self.sketched && self.cards.is_none()
     }
 
     pub fn load_scene(&mut self, workspace: String) {
@@ -2622,8 +2700,21 @@ impl Worker {
             && !self.stale_preview
     }
 
-    pub fn shows_edits(&self, id: &str) -> bool {
-        self.confirmed(id) || self.runs_ahead(id)
+    pub(super) fn confirmed(&self, id: &str) -> bool {
+        let without = |nodes: &Option<HashSet<String>>| {
+            nodes.as_ref().is_some_and(|nodes| !nodes.contains(id))
+        };
+        let painting = self.state == State::Rendering || self.stale_preview;
+        without(&self.touched)
+            && (!painting || without(&self.painting))
+            && (self.state != State::Validating || self.making.as_deref() != Some(id))
+            && !self.pending.iter().any(|(_, edit)| {
+                matches!(edit, Edit::Set { id: node, .. } | Edit::Action { id: node, .. } if node == id)
+            })
+    }
+
+    fn stop(&mut self) {
+        self.state = State::Stopped;
     }
 
     pub fn settled(&self) -> bool {
@@ -2737,12 +2828,6 @@ impl Worker {
     }
 
     fn enqueue(&mut self, edit: Edit, drag: bool) {
-        if !matches!(
-            edit,
-            Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) | Edit::Transport(_)
-        ) {
-            self.lead.leave();
-        }
         let at = Instant::now();
         if self.pending.is_empty() {
             self.idle_frame = None;
@@ -2921,7 +3006,11 @@ impl Worker {
         if self.stopped() {
             return false;
         }
-        if ahead::moves(&event)
+        let moves = |event: &Value| {
+            event["gesture"] == "drag" && event["begin"] == false && event["held"] != false
+        };
+        if !name.starts_with("$gemma.hand ")
+            && moves(&event)
             && let Some((
                 stamp,
                 Edit::Action {
@@ -2933,12 +3022,14 @@ impl Worker {
             )) = self.pending.back_mut()
             && node == id
             && last == name
-            && ahead::moves(unsent)
+            && unsent["binding"] == event["binding"]
+            && unsent["path"] == event["path"]
+            && unsent["data"] == event["data"]
+            && moves(unsent)
         {
             stamp.at = Instant::now();
             *unsent = event.clone();
             self.deeds += 1;
-            self.lead_action(id, name, &event);
             return true;
         }
         if self.pending.len() >= MAX_PENDING && event["held"] != false {
@@ -2948,7 +3039,6 @@ impl Worker {
             return false;
         }
         let drag = event["gesture"] == "drag";
-        self.lead_action(id, name, &event);
         self.enqueue(
             Edit::Action {
                 id: id.into(),
@@ -2987,10 +3077,6 @@ impl Worker {
         self.begin_step();
     }
 
-    pub(super) fn confirmed_setting(&self, card: &str) -> bool {
-        self.confirmed(card)
-    }
-
     pub fn begin_drag(&mut self, id: &str) {
         self.unfinished.entry(id.to_owned()).or_default();
     }
@@ -3002,6 +3088,7 @@ impl Worker {
     pub fn end_drags(&mut self, held: Option<&str>) -> bool {
         let mut changed = false;
         let dragging = self.dragged_edit();
+        let previous = self.unfinished.len();
         self.unfinished.retain(|id, before| {
             let pending = dragging && self.making.as_ref() == Some(id)
                 || self.pending.iter().any(|(stamp, edit)| {
@@ -3015,7 +3102,16 @@ impl Worker {
             changed |= before.changed(&self.snapshot);
             false
         });
+        if previous != self.unfinished.len() {
+            self.resume_reload();
+        }
         changed
+    }
+
+    fn resume_reload(&mut self) {
+        if let Some(anew) = self.reload_after_drag.take() {
+            self.dirty.get_or_insert_with(Checks::new).anew |= anew;
+        }
     }
 
     pub(super) fn restore_field(&mut self, id: &str, key: &str, value: Value) {
@@ -3080,7 +3176,6 @@ impl Worker {
             Arc::make_mut(spec).write(values.clone());
             *last = values.clone();
             self.deeds += 1;
-            self.lead_settings(id, &values, true);
             return;
         }
         if self.pending.len() >= MAX_PENDING {
@@ -3090,7 +3185,6 @@ impl Worker {
             return;
         }
         Arc::make_mut(spec).write(values.clone());
-        self.lead_settings(id, &values, scrub.is_some());
         self.enqueue(
             Edit::Set {
                 id: id.into(),
@@ -3216,12 +3310,7 @@ impl Worker {
         }
         self.popup.clone_from(&popup);
         self.idle_frame = None;
-        if !self.send(Job::Unfold(popup.clone())) {
-            return;
-        }
-        if let Some(Target { node, .. }) = popup {
-            self.lead_settings(&node, &gemma::Values::default(), true);
-        }
+        self.send(Job::Unfold(popup));
     }
 
     pub fn request_view(
@@ -3358,7 +3447,11 @@ impl Worker {
                     .collect()
             });
             Job::Edit(at, edit, start.cloned(), draw)
-        } else if let Some(checks) = self.dirty.take() {
+        } else if let Some(mut checks) = self.dirty.take() {
+            checks.held = self.unfinished.keys().cloned().collect();
+            if !checks.held.is_empty() {
+                *self.reload_after_drag.get_or_insert(false) |= checks.anew;
+            }
             self.state = State::Reloading;
             Job::Reload(checks)
         } else if self.gives_way() {
@@ -3538,10 +3631,6 @@ impl Worker {
             }
             return Ok(());
         }
-        if let Reply::Ahead(face) = reply {
-            self.receive_ahead(face);
-            return Ok(());
-        }
         if let Reply::Disk(number, event) = reply {
             self.receive_event(number, event);
             return Ok(());
@@ -3607,6 +3696,11 @@ impl Worker {
             self.state = State::Idle;
             self.editing = false;
         }
+        let mut result = Ok(());
+        let size_outputs = matches!(
+            reply,
+            Reply::Ready { .. } | Reply::Edited(_) | Reply::Ui { .. }
+        );
         match reply {
             Reply::Canvas(_) => {
                 self.workspace_error = None;
@@ -3625,7 +3719,6 @@ impl Worker {
                 displays,
                 files,
             } => {
-                self.lead.end(&mut self.previews.displays);
                 if !self.send(Job::CommitUi(library.clone(), port_cap.clone(), files)) {
                     return Err("Worker stopped".into());
                 }
@@ -3635,8 +3728,7 @@ impl Worker {
                 self.idle_frame = None;
             }
             Reply::Transport(status, _) => self.status = status,
-            Reply::Ahead(_)
-            | Reply::Disk(..)
+            Reply::Disk(..)
             | Reply::Opened(..)
             | Reply::Kinds(_)
             | Reply::SourcesChanged(_)
@@ -3707,11 +3799,6 @@ impl Worker {
                 {
                     *ongoing = start;
                 }
-                if reloading || replacement.is_some() {
-                    self.lead.reload(&mut self.previews.displays);
-                } else if !setting || error.is_some() {
-                    self.lead.end(&mut self.previews.displays);
-                }
                 if let Some((result, modified)) = package.map(|done| *done) {
                     if modified && result.is_ok() {
                         self.dirty.get_or_insert_with(Checks::new);
@@ -3721,6 +3808,7 @@ impl Worker {
                 let restored = layout.is_some();
                 if let Some((_, controls)) = layout {
                     self.unfinished.clear();
+                    self.resume_reload();
                     self.setting = None;
                     self.previews = *controls;
                     self.workspace_error = None;
@@ -3803,7 +3891,7 @@ impl Worker {
                     self.owe_faces(touched);
                 }
                 if !interrupted && let Some(error) = error {
-                    return Err(error);
+                    result = Err(error);
                 }
             }
             Reply::Layout { result, sampled } => {
@@ -3819,9 +3907,7 @@ impl Worker {
                     self.painting = Some(HashSet::new());
                     if let Some(at) = self.unseen.take() {
                         self.lag = at.elapsed();
-                        self.lead.painted = Some(at);
                     }
-                    self.keep_ahead(&mut layout.displays);
                     if !layout.transitioning {
                         self.moving.clear();
                     }
@@ -3833,6 +3919,7 @@ impl Worker {
                     layout
                         .errors
                         .retain(|id, _| self.snapshot.interfaces.contains_key(id));
+                    self.snapshot.size_outputs(&layout.displays);
                     let mut displays = std::mem::take(&mut self.previews.displays);
                     displays.extend(std::mem::take(&mut layout.displays));
                     layout.displays = displays;
@@ -3847,15 +3934,12 @@ impl Worker {
             }
             Reply::Frame(result) => {
                 if self.pending.is_empty() && !interrupted {
-                    let Some((mut previews, status)) = self.unless_fallen(result) else {
+                    let Some((previews, status)) = self.unless_fallen(result) else {
                         return Ok(());
                     };
                     self.refresh.arrive();
                     let looked = previews.looked;
                     self.pace.arrive(looked, previews.took, Instant::now());
-                    if self.keep_ahead(&mut previews.displays) {
-                        previews.basis.defer();
-                    }
                     self.previews.basis.update(previews.basis);
                     let wake = previews.shows_clock && !status.active;
                     if !previews.transitioning {
@@ -3869,6 +3953,7 @@ impl Worker {
                     self.previews.channels = previews.channels;
                     self.previews.sample = previews.sample;
                     self.previews.flowing = previews.flowing;
+                    self.snapshot.size_outputs(&previews.displays);
                     self.previews.displays.extend(previews.displays);
                     self.previews.errors = previews.errors;
                 }
@@ -3882,7 +3967,10 @@ impl Worker {
                 self.workspace_error = Some(file::Problem::Broken(error));
             }
         }
-        Ok(())
+        if size_outputs {
+            self.snapshot.size_outputs(&self.previews.displays);
+        }
+        result
     }
 }
 
@@ -3898,6 +3986,7 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::Fixture;
     use crate::{
         editor::clipboard::Aim,
         patience::{self, pause, poll, soon},
@@ -3956,15 +4045,10 @@ mod tests {
     }
 
     async fn next_from_graph(
-        worker: &mut Worker,
+        _worker: &mut Worker,
         events: &mut asynchronous::UnboundedReceiver<Reply>,
     ) -> Reply {
-        loop {
-            match next(events).await {
-                reply @ Reply::Ahead(_) => worker.receive(reply).unwrap(),
-                reply => return reply,
-            }
-        }
+        next(events).await
     }
 
     fn readout(worker: &Worker, node: &str) -> String {
@@ -4032,7 +4116,7 @@ mod tests {
         let color = folder.path().join("nodes/color.js");
         let source = std::fs::read_to_string(&color)
             .unwrap()
-            .replace("input(number(), 30)", "input(choice(30, 120), 30)");
+            .replace("hue:number", r#"hue:{"type":"choice","union":[{"type":"literal","literal":30},{"type":"literal","literal":120}]}"#);
         std::fs::write(&color, source).unwrap();
         {
             let (mut worker, mut events) = Worker::start_at(paths.clone());
@@ -4041,7 +4125,7 @@ mod tests {
             assert_eq!(worker.snapshot.graph.nodes.len(), 3);
             assert!(worker.library["color"].rejected.is_none());
         }
-        let saved = r#"{"nodes":{"green":{"kind":"color","settings":{"hue":120}}}}"#;
+        let saved = r#"{"nodes":{"green":{"kind":"color","values":{"hue":120}}}}"#;
         std::fs::write(folder.path().join("workspace.json"), saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -4055,7 +4139,7 @@ mod tests {
         let (_folder, other) = Paths::fixture();
         let scene = |value: u32| {
             let node = serde_json::json!({"kind":"@gemma/basics#number",
-                "settings":{"value":value}});
+                "values":{"value":value}});
             serde_json::json!({"project":other.root, "nodes":{"n":node}}).to_string()
         };
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -4091,13 +4175,45 @@ mod tests {
         assert!(worker.library[kind].rejected.is_some());
         fs::write(
             folder.path().join("nodes/new-source.js"),
-            r#"export default {name:"New source",outputs:{v:number()},execute:()=>({v:5})}"#,
+            "export default class { static test = 'out v:number'; execute() { return [{ v: 5 }]; } }",
         )
         .unwrap();
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &["late".into()]).await;
         assert!(worker.snapshot.interfaces["late"].outputs.contains_key("v"));
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+
+    #[test]
+    fn the_opening_sketch_keeps_both_ends_of_a_wire_hidden_by_default() {
+        use crate::editor::catalog::NodeKind;
+        let (folder, paths) = Paths::bare();
+        let saved = r#"{"nodes":{"a":{"kind":"rack","inputs":{"feedback":"a.row0"}}}}"#;
+        std::fs::write(folder.path().join("workspace.json"), saved).unwrap();
+        let (mut worker, _events) = Worker::start_at(paths);
+        let mut rack = NodeKind::unread("rack", None);
+        rack.interface = serde_json::from_value(serde_json::json!({
+            "config": {}, "inputs": {"feedback":{"type":"any"}}, "outputs": {},
+            "outputGroups": {"row":{"shape":{"type":"any"},"members":[]}}
+        }))
+        .unwrap();
+        rack.display = Arc::new(
+            serde_json::from_value(serde_json::json!({
+                "card":{"root":{},"ports":{"hidden":[["feedback"],[]],"outlets":{"row":0}}}
+            }))
+            .unwrap(),
+        );
+        let layout = worker.sketch(Kinds {
+            library: Library::from([("rack".into(), Arc::new(rack))]),
+            port_cap: worker.snapshot.port_cap.clone(),
+            project: worker.snapshot.project.clone(),
+            cards: None,
+        });
+        assert!(layout.is_some());
+        assert!(worker.placeholders());
+        let card = worker.previews.displays["a"].card.as_ref().unwrap();
+        assert!(card.ports.hidden[0].is_empty());
+        assert!(worker.snapshot.interfaces["a"].outputs.contains_key("row0"));
     }
 
     #[tokio::test]
@@ -4122,6 +4238,7 @@ mod tests {
             cards: Some(cards.into()),
         });
         assert!(layout.is_some());
+        assert!(!again.placeholders());
         assert_eq!(again.snapshot.graph, file.graph);
     }
 
@@ -4130,7 +4247,7 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
         let saved = r#"{"nodes":{
-            "a":{"kind":"number","settings":{"value":4,"gone":1}},
+            "a":{"kind":"number","values":{"value":4,"gone":1}},
             "b":{"kind":"math","inputs":{"a":"a.gone"}}
         }}"#;
         std::fs::write(&file, saved).unwrap();
@@ -4153,18 +4270,18 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         fs::write(
             folder.path().join("nodes/marker.js"),
-            r#"export default {
-              settings: { value: setting(number(), 0) },
-              outputs: { actual: number() },
-              execute: ({ value }) => ({ actual: value }),
-              display: ({value}, {actual}) => gp.text(value).child(gp.text(actual))
+            r#"export default class {
+              value = 0;
+              static test = 'fields value:number; in value; out actual:number';
+              execute(rows) { return rows.map(({ value }) => ({ actual: value })); }
+              display() { return gp.text(this.value).child(gp.text(all().outputs[0]?.actual ?? null)); }
             }"#,
         )
         .unwrap();
         let file = folder.path().join("workspace.json");
         let write = |x, value| {
             let workspace = serde_json::json!({
-                "nodes":{"n":{"kind":"marker","at":[x,0],"settings":{"value":value}}}
+                "nodes":{"n":{"kind":"marker","at":[x,0],"values":{"value":value}}}
             });
             fs::write(&file, workspace.to_string()).unwrap();
         };
@@ -4253,7 +4370,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), bad);
         }
         let swap = folder.path().join("atomic-save");
-        let fixed = r#"{"nodes":{"number-20":{"kind":"number","settings":{"value":77}}}}"#;
+        let fixed = r#"{"nodes":{"number-20":{"kind":"number","values":{"value":77}}}}"#;
         fs::write(&swap, fixed).unwrap();
         fs::rename(swap, &file).unwrap();
         worker.receive(next(&mut events).await).unwrap();
@@ -4363,22 +4480,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_nodes_come_with_the_faces_of_their_own_settings() {
+    async fn new_nodes_come_with_the_faces_of_their_own_values() {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("nodes/marker.js"),
-            r#"export default {
-              settings: { value: setting(number(), 0) },
-              outputs: { actual: number() },
-              execute: ({ value }) => ({ actual: value }),
-              display: ({value}) => gp.text(value)
+            r#"export default class {
+              value = 0;
+              static test = 'fields value:number; in value';
+              display() { return gp.text(this.value); }
             }"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &[]).await;
-        let clip = r#"{"nodes":{"m":{"kind":"marker","settings":{"value":7}}}}"#;
+        let clip = r#"{"nodes":{"m":{"kind":"marker","values":{"value":7}}}}"#;
         let paste = Paste {
             name: "duplicate",
             clip: Workspace::parse(clip.as_bytes()).unwrap(),
@@ -4443,40 +4559,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_node_does_not_wait_for_a_slow_face() {
-        let (folder, paths) = Paths::fixture();
-        let hold = folder.path().join("hold");
-        std::fs::write(
-            folder.path().join("nodes/slow.js"),
-            r#"
-            import {existsSync} from "node:fs";
-            export default {
-                outputs:{value:number()},
-                execute:() => ({value:1}),
-                display() {
-                    const held = existsSync("hold");
-                    while (existsSync("hold")) Bun.sleepSync(2);
-                    return gp.text(held ? "late" : "early");
-                }
-            }
-        "#,
-        )
-        .unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        drain(&mut worker, &mut events, &[]).await;
-        std::fs::write(&hold, "").unwrap();
-        worker.queue(Edit::Add("slow".into(), Pos::default()));
-        worker.request(vec![], None);
-        until_edited(&mut worker, &mut events).await;
-        let text = |worker: &Worker| readout(worker, "slow-4");
-        assert_eq!(text(&worker), "early");
-        std::fs::remove_file(hold).unwrap();
-        drain(&mut worker, &mut events, &["slow-4".into()]).await;
-        assert!(["early", "late"].contains(&text(&worker).as_str()));
-    }
-
-    #[tokio::test]
     async fn starting_at_empty_inputs_creates_two_branches_from_one_output() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4510,7 +4592,12 @@ mod tests {
             let (folder, paths) = Paths::fixture();
             for (name, value) in [("quiet", "null"), ("ear", "read('sound:')")] {
                 let source = format!(
-                    "import {{read}} from '@gemma/core'; export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>gp.div()}}"
+                    "import {{ read }} from '@gemma/core';
+                    export default class {{
+                        static test = 'out s:sound';
+                        execute() {{ return [{{ s: {value} }}]; }}
+                        display() {{ return gp.div(); }}
+                    }}"
                 );
                 std::fs::write(folder.path().join(format!("nodes/{name}.js")), source).unwrap();
             }
@@ -4531,7 +4618,12 @@ mod tests {
     async fn a_socket_is_heard_where_nothing_moves() {
         let line = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let source = format!(
-            "import {{read}} from '@gemma/core'; export default {{outputs:{{on:boolean()}},execute:()=>({{on:read('ws://{}')!==null}}),display:()=>gp.div()}}",
+            "import {{ read }} from '@gemma/core';
+            export default class {{
+                static test = 'out on:boolean';
+                execute() {{ return [{{ on: read('ws://{}') !== null }}]; }}
+                display() {{ return gp.div(); }}
+            }}",
             line.local_addr().unwrap()
         );
         let (folder, paths) = Paths::fixture();
@@ -4655,7 +4747,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_save_keeps_the_starting_settings_until_the_last_grip_is_released() {
+    async fn a_save_keeps_the_starting_values_until_the_last_grip_is_released() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -4750,18 +4842,25 @@ mod tests {
         for (name, source) in [
             (
                 "tap",
-                r#"export default {
-                    settings: { pressed: setting(boolean(), false) }, outputs: { on: boolean() },
-                    execute: ({ pressed }) => ({ on: pressed }),
-                    display: (_, outputs) => gp.text(Number(outputs.on)),
+                r#"export default class {
+                    pressed = false;
+                    static test = 'fields pressed:boolean; in pressed; out on:boolean';
+                    execute(rows) { return rows.map(({ pressed }) => ({ on: pressed })); }
+                    display() { return gp.text(Number(all().outputs[0]?.on ?? false)); }
                 }"#,
             ),
             (
                 "count",
-                r#"export default {
-                    inputs: { on: boolean() }, outputs: { n: number() },
-                    execute: ({ on }, { on: before, n = 0 }) => ({ n: n + (on && !before ? 1 : 0) }),
-                    display: (_, {n}) => gp.text(n),
+                r#"export default class {
+                    static test = 'in on:boolean; out n:number';
+                    before = false;
+                    n = 0;
+                    execute([{ on }]) {
+                        if (on && !this.before) this.n++;
+                        this.before = on;
+                        return [{ n: this.n }];
+                    }
+                    display() { return gp.text(this.n); }
                 }"#,
             ),
         ] {
@@ -4916,14 +5015,15 @@ mod tests {
             folder.path().join("nodes/timers.js"),
             r#"
           import {writeFileSync} from "node:fs";
-          export default {
-            name:"Timers", outputs:{ticks:number()},
-            execute(_, last) { performance.now();
-              const ticks = (last.ticks ?? 0) + 1;
-              if (ticks === 5) writeFileSync("fifth", "");
-              return {ticks};
-            },
-            display: (_, {ticks}) => gp.text(ticks)
+          export default class {
+            static test = 'out ticks:number';
+            ticks = 0;
+            execute() {
+              performance.now();
+              if (++this.ticks === 5) writeFileSync("fifth", "");
+              return [{ ticks: this.ticks }];
+            }
+            display() { return gp.text(this.ticks); }
           }
         "#,
         )
@@ -4948,10 +5048,11 @@ mod tests {
     #[tokio::test]
     async fn a_project_out_of_sight_stands_still_and_goes_on_from_there() {
         let (folder, paths) = Paths::fixture();
-        let source = r#"export default {
-            outputs:{ticks:number()},
-            execute:(_, last) => (performance.now(), ({ticks:(last.ticks ?? 0) + 1})),
-            display: (_, {ticks}) => gp.text(ticks),
+        let source = r#"export default class {
+            static test = 'out ticks:number';
+            ticks = 0;
+            execute() { performance.now(); return [{ ticks: ++this.ticks }]; }
+            display() { return gp.text(all().outputs[0]?.ticks ?? null); }
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4983,7 +5084,13 @@ mod tests {
         worker.wake();
         patience::arrives(&asleep);
         patience::until(|| worker.walked() > before);
-        drain(&mut worker, &mut events, &ids).await;
+        soon(async {
+            while reading(&worker, "timers-4") == seen {
+                worker.request(ids.to_vec(), None);
+                worker.receive(next(&mut events).await).unwrap();
+            }
+        })
+        .await;
         assert!(reading(&worker, "timers-4") > seen);
     }
 
@@ -5011,9 +5118,9 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("nodes/dial.js"),
-            r#"export default {
-              name:"Dial", inputs: { off:boolean() },
-              display:({off}) => gp.text(off ? "off" : String(performance.now())),
+            r#"export default class {
+              static test = 'in off:boolean';
+              display({ off }) { return gp.text(off ? "off" : String(performance.now())); }
             }"#,
         )
         .unwrap();
@@ -5082,10 +5189,11 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("nodes/knob.js"),
-            r#"import {read} from "@gemma/core"; export default {
-              settings: { control: setting(string(), "KeyA") }, outputs: { value: number() },
-              execute: ({ control }) => ({ value: Number(!!read("key:")?.includes(control)) }),
-              display: (_, outputs) => gp.text(String(outputs.value)),
+            r#"import {read} from "@gemma/core"; export default class {
+              control = "KeyA";
+              static test = 'fields control:string; in control; out value:number';
+              execute(rows) { return rows.map(({ control }) => ({ value: Number(!!read("key:")?.includes(control)) })); }
+              display() { return gp.text(String(all().outputs[0]?.value ?? null)); }
             }"#,
         )
         .unwrap();
@@ -5138,22 +5246,24 @@ mod tests {
         fs::write(
             folder.path().join("nodes/dig.js"),
             r#"import { existsSync } from "node:fs";
-            export default {
-              settings: { depth: setting(number(), 1) }, outputs: { depth: number() },
-              async execute({ depth }) {
-                while (!existsSync("done" + depth)) Bun.sleepSync(1);
-                return { depth: depth };
-              },
-              display: (_, {depth}) => gp.text(String(depth)),
+            export default class {
+              depth = 1;
+              static test = 'fields depth:number; in depth; out depth:number';
+              async execute([{ depth }]) {
+                while (!existsSync("done" + depth)) await Bun.sleep(1);
+                return [{ depth }];
+              }
+              display() { return gp.text(String(all().outputs[0]?.depth ?? null)); }
             }"#,
         )
         .unwrap();
         fs::write(
             folder.path().join("nodes/echo.js"),
-            r#"export default {
-              settings: { value: setting(number(), 0) }, outputs: { value: number() },
-              execute: ({ value }) => ({ value: value }),
-              display: config => gp.text(String(config.value)),
+            r#"export default class {
+              value = 0;
+              static test = 'fields value:number; in value; out value:number';
+              execute(rows) { return rows; }
+              display() { return gp.text(String(this.value)); }
             }"#,
         )
         .unwrap();
@@ -5188,64 +5298,6 @@ mod tests {
             }
         }
         assert!(worker.previews.errors.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_blocked_display_cannot_hold_the_clock_or_controls() {
-        let (folder, paths) = Paths::fixture();
-        let moving = folder.path().join("moving");
-        let release = folder.path().join("release");
-        std::fs::write(
-            folder.path().join("nodes/busy.js"),
-            r#"
-            import {existsSync, writeFileSync} from "node:fs";
-            let ticks = 0;
-            export default {
-                name:"Busy", outputs:{seconds:number()},
-                execute() {
-                    if (existsSync("drawing") && ++ticks === 5) writeFileSync("moving", "");
-                    return {seconds:performance.now() / 1000};
-                },
-                display(_,outputs) {
-                    const seconds = outputs.seconds;
-                    if (seconds !== null && !existsSync("release")) {
-                        writeFileSync("drawing", "started");
-                        while (!existsSync("release")) Bun.sleepSync(2);
-                    }
-                    return gp.text(seconds);
-                }
-            }
-        "#,
-        )
-        .unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        if let Some(rejection) = &worker.library["busy"].rejected {
-            panic!("{}", rejection.trace);
-        }
-        worker.queue(Edit::Add("busy".into(), Pos::default()));
-        worker.request(vec![], None);
-        until_edited(&mut worker, &mut events).await;
-        worker.request(vec!["busy-4".into()], None);
-        written(&moving);
-        worker.queue(Edit::Transport(Command::Pause));
-        let reply = soon(async {
-            loop {
-                let reply = next(&mut events).await;
-                if matches!(reply, Reply::Transport(..)) {
-                    break reply;
-                }
-                assert!(!matches!(reply, Reply::Layout { .. }));
-                worker.receive(reply).unwrap();
-            }
-        })
-        .await;
-        std::fs::write(release, "").unwrap();
-        worker.receive(reply).unwrap();
-        assert!(!worker.status.running);
-        drain(&mut worker, &mut events, &["busy-4".into()]).await;
-        let off = reading(&worker, "busy-4") - worker.status.position;
-        assert!(off.abs() < 1e-9, "{off}");
     }
 
     #[tokio::test]
@@ -5293,11 +5345,10 @@ mod tests {
             gemma::Engine::for_editor(include_str!("../prelude.ts"), Duration::from_secs(2))
                 .unwrap();
         engine
-            .register("gain", include_str!("../../tests/fixtures/gain.js"))
-            .await
+            .fixture("gain", include_str!("../../tests/fixtures/gain.js"))
             .unwrap();
         let graph = serde_json::from_value(
-            serde_json::json!({"nodes":{"n":{"kind":"gain","settings":{"gain":1.5}}}}),
+            serde_json::json!({"nodes":{"n":{"kind":"gain","values":{"gain":1.5}}}}),
         )
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
@@ -5333,19 +5384,22 @@ mod tests {
             root.join("nodes/meter.js"),
             r#"
             import { words } from "@gemma/ui";
-            let executions = 0;
-            export default {
-                settings: { count: setting(number({ min:0, step: 1 }), 0) },
-                outputs:{value:number()}, execute:()=>({value:++executions}),
-                display: ({count}, {value}) => gp.text(words(count)).child(gp.text(value))
-                    .onPress({count: count + 1}).onRightPress({count: "many"}),
+            export default class {
+                count = 0;
+                executions = 0;
+                static test = 'fields count:number(0,,1); in count; out value:number';
+                execute() { return [{ value: ++this.executions }]; }
+                display({ count }) {
+                    return gp.text(words(count)).child(gp.text(all().outputs[0]?.value ?? null))
+                        .onPress(() => ({ count: this.count + 1 })).onRightPress({ count: "many" });
+                }
             }
         "#,
         )
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"nodes":{"n":{"kind":"meter","settings":{"count":1}}}}"#,
+            r#"{"nodes":{"n":{"kind":"meter","values":{"count":1}}}}"#,
         )
         .unwrap();
         let ids = ["n".to_owned()];
@@ -5474,10 +5528,7 @@ mod tests {
         fs::write(&engine, patched).unwrap();
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
-        let lit = source.replace(
-            r##"accent: "#ff927d","##,
-            "execute: () => ({color:[globalThis.patched ? 1 : 0,1,1,1]}),",
-        );
+        let lit = source.replace("[...color, 1]", "[globalThis.patched ? 1 : 0, 1, 1, 1]");
         fs::write(&color, lit).unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             mixed(worker).unwrap()[0] == 255
@@ -5501,14 +5552,15 @@ mod tests {
         assert_eq!(mixed(&worker).unwrap()[0], 153);
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
-        let green = source.replace(
-            r##"accent: "#ff927d","##,
-            "execute: () => ({color:[0,1,0,1]}),",
-        );
+        let green = source.replace("[...color, 1]", "[0,1,0,1]");
         assert_ne!(green, source);
         let new = library.join("new.js");
-        fs::write(&new, "export default {name:'Found'}").unwrap();
-        fs::write(&color, "export default {").unwrap();
+        fs::write(
+            &new,
+            "export default class { static meta = { name: 'Found' }; }",
+        )
+        .unwrap();
+        fs::write(&color, "export default class {").unwrap();
         worker.receive(next(&mut events).await).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Reloading);
@@ -5539,7 +5591,7 @@ mod tests {
         assert_eq!(mixed(&worker).unwrap()[0], 153);
         fs::write(library.join("invalid.js"), [0xff, 0xfe]).unwrap();
         fs::create_dir(library.join("mixer")).unwrap();
-        fs::write(library.join("mixer/repeat.js"), "export default {}").unwrap();
+        fs::write(library.join("mixer/repeat.js"), "export default class {}").unwrap();
         fs::write(root.join("temp"), &green).unwrap();
         fs::rename(root.join("temp"), &color).unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
@@ -5561,7 +5613,11 @@ mod tests {
         let added = worker.snapshot.graph.nodes.last().unwrap().id.clone();
 
         fs::write(&color, green.replace("[0,1,0,1]", "[0,0,1,1]")).unwrap();
-        fs::write(&new, "export default {name:'Renamed'}").unwrap();
+        fs::write(
+            &new,
+            "export default class { static meta = { name: 'Renamed' }; }",
+        )
+        .unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             named(worker, "Renamed") && mixed(worker).unwrap()[2] == 255
         })
@@ -5581,7 +5637,11 @@ mod tests {
         let node = worker.snapshot.graph.nodes.last().unwrap();
         assert!(!worker.library[&node.kind].listed);
         assert_eq!(node.id, added);
-        fs::write(&new, "export default {name:'Restored'}").unwrap();
+        fs::write(
+            &new,
+            "export default class { static meta = { name: 'Restored' }; }",
+        )
+        .unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             named(worker, "Restored")
         })
@@ -5591,7 +5651,7 @@ mod tests {
 
         worker.queue(Edit::Publish(
             Destination::New,
-            "export default {name:'Inside'}".into(),
+            "export default class { static meta = { name: 'Inside' }; }".into(),
         ));
         drain(&mut worker, &mut events, &ids).await;
         let kind = worker
@@ -5601,7 +5661,11 @@ mod tests {
             .unwrap()
             .0
             .clone();
-        fs::write(&new, "export default {name:'Changed'}").unwrap();
+        fs::write(
+            &new,
+            "export default class { static meta = { name: 'Changed' }; }",
+        )
+        .unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             named(worker, "Changed")
         })
@@ -5609,7 +5673,7 @@ mod tests {
         assert_eq!(worker.library[&kind].metadata.name, "Inside");
         assert_eq!(
             fs::read_to_string(library.join("inside.ts")).unwrap(),
-            "export default {name:'Inside'}"
+            "export default class { static meta = { name: 'Inside' }; }"
         );
     }
 
@@ -5629,20 +5693,20 @@ mod tests {
     #[tokio::test]
     async fn a_running_editor_takes_new_scripts_and_keeps_its_own_when_they_need_a_newer_program() {
         use std::fs;
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().real().unwrap();
-        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (_folder, paths) = Paths::bare();
+        let root = paths.root;
         copy_program(&root);
-        let copy = crate::editor::packages::copy_package;
-        for name in [
-            "basics", "core", "graphics", "math", "motion", "scene", "ui",
-        ] {
-            let place = Path::new("libraries").join(name);
-            copy(&here.join(&place), &root.join(place)).unwrap();
+        let basics = root.join("libraries/basics");
+        fs::create_dir_all(&basics).unwrap();
+        fs::write(
+            basics.join("package.json"),
+            r#"{"name":"@gemma/basics","version":"0.1.0","gemma":{"nodes":{"number":"./number.ts","filter":"./filter.ts"}}}"#,
+        ).unwrap();
+        let sample = "export default class {}";
+        for kind in ["filter", "number"] {
+            fs::write(basics.join(format!("{kind}.ts")), sample).unwrap();
         }
-        let project = r#"{"workspaces":["libraries/*"]}"#;
-        fs::write(root.join("package.json"), project).unwrap();
-        let graph = r#"{"nodes":{"m":{"kind":"@gemma/math#math"}}}"#;
+        let graph = r#"{"nodes":{"m":{"kind":"@gemma/basics#filter"}}}"#;
         fs::write(root.join("workspace.json"), graph).unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root: root.clone() });
         worker.receive(next(&mut events).await).unwrap();
@@ -5658,7 +5722,6 @@ mod tests {
         let bun = root.join("src/bun.ts");
         let start = fs::read_to_string(&bun).unwrap();
         let wired = format!("import \"./fresh.ts\";\n{start}");
-        fs::create_dir(root.join("nodes")).unwrap();
         for (path, text) in [
             ("src/fresh.ts", "globalThis.fresh = 1"),
             ("src/bun.ts", &*wired),
@@ -5668,7 +5731,7 @@ mod tests {
             ),
             (
                 "nodes/fresh.js",
-                r#"import { words } from "@gemma/ui"; export default {name: "Fresh", display: () => gp.text(words(1))}"#,
+                r#"import { readout, words } from "@gemma/ui"; export default class { static meta = { name: "Fresh" }; display() { return readout(words(1)); } }"#,
             ),
         ] {
             fs::write(root.join(path), text).unwrap();
@@ -5712,7 +5775,7 @@ mod tests {
         );
 
         fs::write(&nodes, format!("{source}\n")).unwrap();
-        fs::copy(here.join("libraries/basics/filter.ts"), &filter).unwrap();
+        fs::write(filter, sample).unwrap();
         until(&mut worker, &mut events, &[], |worker| {
             !worker.snapshot.outdated
         })
@@ -5757,7 +5820,7 @@ mod tests {
         worker.queue(Edit::Publish(
             color,
             r#"import {writeFileSync} from "node:fs";
-            export default { inputs() { writeFileSync("stuck", ""); while (true) Bun.sleepSync(1); } }"#
+            export default class { static test = ''; constructor() { writeFileSync("stuck", ""); while (true) Bun.sleepSync(1); } }"#
                 .into(),
         ));
         worker.request(vec![], None);
@@ -5769,7 +5832,7 @@ mod tests {
         assert_eq!(worker.snapshot.graph.nodes[0].kind, "color");
         worker.queue(Edit::Publish(
             Destination::New,
-            "export default { name: 'Valid' }".into(),
+            "export default class { static meta = { name: 'Valid' }; }".into(),
         ));
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
@@ -5798,7 +5861,7 @@ mod tests {
         let add = |name| {
             Edit::Publish(
                 Destination::New,
-                format!("export default {{ name: '{name}' }}"),
+                format!("export default class {{ static meta = {{ name: '{name}' }}; }}"),
             )
         };
         worker.queue(add("Abandoned"));
@@ -5915,9 +5978,11 @@ mod tests {
         std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
             root.join("nodes/fader.js"),
-            r#"export default {
-                settings: { x: setting(number(), 0), at: setting(array(number()), [0, 0, 0]) }, outputs: { x: number() },
-                execute: ({ x }) => ({ x: x }),
+            r#"export default class {
+                x = 0;
+                at = [0, 0, 0];
+                static test = 'fields x:number at:number[]; in x at; out x:number';
+                execute(rows) { return rows.map(({ x }) => ({ x })); }
             }"#,
         )
         .unwrap();
@@ -5936,6 +6001,32 @@ mod tests {
     fn pull(node: &str, worker: &mut Worker, dx: usize) {
         let event = serde_json::json!({"gesture":"drag","begin":dx == 0,"binding":"x","pixels":dx,"rules":{"step":1}});
         assert!(worker.action(node, EDIT_ACTION, event));
+    }
+
+    #[tokio::test]
+    async fn a_reload_waits_for_the_held_card_only() {
+        let (folder, mut worker, mut events) = fader().await;
+        let ids = ["n".into(), "m".into()];
+        worker.begin_drag("n");
+        pull("n", &mut worker, 0);
+        pull("n", &mut worker, 4);
+        drain(&mut worker, &mut events, &ids).await;
+        let path = folder.path().join("nodes/fader.js");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, source.replace("x = 0", "x = 23")).unwrap();
+        reload(&mut worker, &mut events, &ids).await;
+        assert_eq!(worker.snapshot.interfaces["m"].config["x"], 23);
+        let kind = |worker: &Worker, id| worker.snapshot.node(id).unwrap().kind.clone();
+        assert_ne!(kind(&worker, "n"), kind(&worker, "m"));
+        pull("n", &mut worker, 7);
+        let release = serde_json::json!({"gesture":"drag","begin":false,"held":false,"binding":"x","pixels":7,"rules":{"step":1}});
+        assert!(worker.action("n", EDIT_ACTION, release));
+        assert!(!worker.end_drags(None));
+        drain(&mut worker, &mut events, &ids).await;
+        assert!(worker.end_drags(None));
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(kind(&worker, "n"), kind(&worker, "m"));
+        assert_eq!(worker.snapshot.interfaces["n"].config["x"], 7);
     }
 
     #[tokio::test]
@@ -5987,7 +6078,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dragged_setting_keeps_the_latest_position_of_each_press() {
+    async fn a_dragged_input_keeps_the_latest_position_of_each_press() {
         let (_folder, mut worker, mut events) = fader().await;
         let depth = |z: usize| serde_json::json!([0, 0, z]);
         for end in [MAX_PENDING * 2, 7] {
@@ -6070,16 +6161,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_setting_paints_its_node_and_those_behind_it_before_the_rest() {
+    async fn an_input_edit_paints_its_node_and_those_behind_it_before_the_rest() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
             root.join("nodes/gain.js"),
-            r#"export default {
-                settings: { k: setting(number(), 2) }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
-                execute: ({ x, k }) => ({ x: x * k }),
-                display: ({k}, {x}) => gp.text(k).edit("k").child(gp.text(x)),
+            r#"export default class {
+                k = 2;
+                x = 1;
+                static test = 'fields k:number x:number; in k x; out x:number';
+                execute(rows) { return rows.map(({ x, k }) => ({ x: x * k })); }
+                display({ k }) { return gp.text(k).edit("k").child(gp.text(all().outputs[0]?.x ?? null)); }
             }"#,
         )
         .unwrap();
@@ -6166,19 +6259,20 @@ mod tests {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
-        let source = r#"export default {
-            settings: { bad: setting(boolean(), false) }, outputs: { tick: number() },
-            execute({ bad }) {
+        let source = r#"export default class {
+            bad = false;
+            static test = 'fields bad:boolean; in bad; out tick:number';
+            execute([{ bad }]) {
                 if (bad) throw Error("bad");
-                return { tick: performance.now() };
-            },
-            display: (_, {tick}) => gp.text(tick),
+                return [{ tick: performance.now() }];
+            }
+            display() { return gp.text(all().outputs[0]?.tick ?? null); }
         }"#;
         std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
         let workspace = r#"{"nodes":{
             "a":{"kind":"ticks"},
             "b":{"kind":"ticks"},
-            "c":{"kind":"ticks","settings":{"bad":true}}
+            "c":{"kind":"ticks","values":{"bad":true}}
         }}"#;
         std::fs::write(root.join("workspace.json"), workspace).unwrap();
         let ids = ["a", "b", "c"].map(str::to_owned);
@@ -6289,7 +6383,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pull_shows_its_way_and_sends_only_the_newest_move() {
+    async fn a_custom_drag_receives_every_move_in_order() {
         use serde_json::json;
         use std::fs;
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -6297,13 +6391,17 @@ mod tests {
         fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
             root.join("nodes/rail.js"),
-            r#"let runs = 0;
-        export default {
-          settings: { at: setting(number(), 0), from: setting(number(), 0), runs: setting(number(), 0) },
-          display: ({at}) => gp.text("at " + at).onDrag({
-            at: ({x}) => x, from: ({from}) => from.x, runs: () => ++runs,
-          }),
-        }"#,
+            r#"export default class {
+                at = 0;
+                from = 0;
+                moves = [];
+                static test = 'fields at:number from:number moves:number[]; in at from moves';
+                display({ at }) {
+                    return gp.text("at " + at).onDrag({
+                        at: ({ x }) => x, from: ({ from }) => from.x, moves: ({ x }) => [...this.moves, x],
+                    });
+                }
+            }"#,
         )
         .unwrap();
         fs::write(
@@ -6328,22 +6426,15 @@ mod tests {
         let pull = name.clone();
         worker.action("n", &pull, event(0.25, true));
         assert!(worker.state == State::Validating);
-        for step in 1..=50 {
-            worker.action("n", &pull, event(0.25 + f64::from(step) / 100., false));
+        for x in [0.625, 0.5] {
+            worker.action("n", &pull, event(x, false));
         }
-        assert_eq!(worker.pending.len(), 1);
-        worker.action("n", &pull, event(0.5, true));
-        worker.action("n", &pull, event(0.625, false));
-        worker.action("n", &pull, event(0.75, false));
-        assert_eq!(worker.pending.len(), 3);
-
         worker.request_view(ids.clone(), None, Some("n".into()));
         let edited = next_from_graph(&mut worker, &mut events).await;
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Rendering);
         worker.action("n", &pull, event(0.875, false));
-        assert_eq!(worker.pending.len(), 3);
         let drawn = next_from_graph(&mut worker, &mut events).await;
         assert!(matches!(drawn, Reply::Layout { .. }));
         assert!(!worker.obsolete(&drawn));
@@ -6351,8 +6442,8 @@ mod tests {
 
         drain(&mut worker, &mut events, &ids).await;
         let config = config(&worker);
-        assert_eq!(config["runs"], 4);
-        assert_eq!(config["from"], 0.5);
+        assert_eq!(config["moves"], json!([0.25, 0.625, 0.5, 0.875]));
+        assert_eq!(config["from"], 0.25);
         assert_eq!(config["at"], 0.875);
 
         let display = &worker.previews.displays["n"];
@@ -6367,7 +6458,10 @@ mod tests {
         assert!(worker.state == State::Rendering);
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(readout(&worker, "n"), "at 0.25");
-        assert_eq!(worker.snapshot.interfaces["n"].config["runs"], 5);
+        assert_eq!(
+            worker.snapshot.interfaces["n"].config["moves"],
+            json!([0.25, 0.625, 0.5, 0.875, 0.25])
+        );
     }
 
     #[tokio::test]
@@ -6381,16 +6475,18 @@ mod tests {
         fs::write(
             root.join("nodes/roster.js"),
             r#"import { canvas } from "@gemma/ui";
-        export default {
-          settings: { all: setting(any(), { a: 10, b: "Birch", c: 30, d: "Dill" }) },
-          outputs: { turn: number() },
-          execute: (_, last) => (delta(), { turn: (last.turn ?? 0) + 1 }),
-          display({ all }, { turn }) {
+        export default class {
+          all = { a: 10, b: "Birch", c: 30, d: "Dill" };
+          static test = 'fields all:unknown; in all; out turn:number';
+          turn = 0;
+          execute() { delta(); return [{ turn: ++this.turn }]; }
+          display({ all: values }) {
+            const turn = all().outputs[0]?.turn;
             const names = turn % 2 ? ["a", "b", "c", "d"] : ["c", "d", "a", "b"];
-            return canvas(100, 160, p => names.forEach((name, i) => p.show(all[name], 0, 40 * i, 100, 40, {
-              type: i % 2 ? string() : number(), onPress: { all: ({ value }) => ({ ...all, [name]: value }) },
+            return canvas(100, 160, p => names.forEach((name, i) => p.show(values[name], 0, 40 * i, 100, 40, {
+              type: { type: i % 2 ? "string" : "number" }, onPress: { all: ({ value }) => ({ ...values, [name]: value }) },
             })));
-          },
+          }
         }"#,
         )
         .unwrap();
@@ -6418,15 +6514,16 @@ mod tests {
             });
             all
         };
-        while fields(&worker)[1].1 != "Birch" {
+        if fields(&worker)[1].1 != "Birch" {
             worker.queue(Edit::Transport(Command::Step));
             drain(&mut worker, &mut events, &ids).await;
         }
+        assert_eq!(fields(&worker)[1].1, "Birch");
         let [(number, _), (word, text), ..] = &fields(&worker)[..] else {
             panic!()
         };
         let mut entry = Entry::new(Input::Field(word.clone()), text.clone());
-        entry.begun = worker.offers("n");
+        entry.begun = worker.confirmed("n");
         for _ in 0..3 {
             worker.queue(Edit::Transport(Command::Step));
             drain(&mut worker, &mut events, &ids).await;
@@ -6527,7 +6624,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_setting_says_why_and_leaves_the_card_usable() {
+    async fn a_refused_edit_keeps_the_outputs_drawn_on_the_card() {
+        let (folder, paths) = Paths::bare();
+        std::fs::write(
+            folder.path().join("nodes/parts.ts"),
+            r#"import type { Several } from "@gemma/core";
+            export default class Parts {
+              amount = 1;
+              execute(): { part: Several<number> }[] { return [{ part: [this.amount] }]; }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("workspace.json"),
+            r#"{"nodes":{"p":{"kind":"parts"}}}"#,
+        )
+        .unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        drain(&mut worker, &mut events, &["p".into()]).await;
+        assert!(
+            worker.snapshot.interfaces["p"]
+                .outputs
+                .contains_key("part0")
+        );
+        worker.set_field("p", "amount", "red".into());
+        worker.request(vec![], None);
+        refused(&mut worker, &mut events).await;
+        assert!(
+            worker.snapshot.interfaces["p"]
+                .outputs
+                .contains_key("part0")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_value_says_why_and_leaves_the_card_usable() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -6544,7 +6676,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_setting_rolls_back_and_other_edits_still_apply() {
+    async fn invalid_input_rolls_back_and_other_edits_still_apply() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -6579,10 +6711,11 @@ mod tests {
         fs::write(root.join("package.json"), project).unwrap();
         fs::write(
             library.join("runs.js"),
-            r#"let runs = 0;
-            export default {
-                outputs:{value:number()}, execute:()=>({value:++runs}),
-                display: (_, {value}) => gp.text(value),
+            r#"export default class {
+                runs = 0;
+                static test = 'out value:number';
+                execute() { return [{ value: ++this.runs }]; }
+                display() { return gp.text(all().outputs[0]?.value ?? null); }
             }"#,
         )
         .unwrap();
@@ -6651,10 +6784,20 @@ mod tests {
         let helper = library.join("helper.ts");
         fs::write(&helper, "export const n: number=3;").unwrap();
         for name in ["a", "b"] {
-            fs::write(library.join(format!("{name}.ts")),r#"
-               import {n} from "./helper.ts";
-               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display: (_, {value}) => gp.text(value)};
-            "#).unwrap();
+            fs::write(
+                library.join(format!("{name}.ts")),
+                r#"
+               import { n } from "./helper.ts";
+               if (n === 11 && import.meta.path.includes("a.ts")) throw Error("Only A is broken");
+               export default class {
+                   static meta = { name: "Number " + n };
+                   static test = 'out value:number';
+                   execute() { return [{ value: n }]; }
+                   display() { return gp.text(all().outputs[0]?.value ?? null); }
+               }
+            "#,
+            )
+            .unwrap();
         }
         fs::write(
             paths.root.join("workspace.json"),
@@ -6670,8 +6813,9 @@ mod tests {
         worker.queue(Edit::Transport(Command::Rate(0.5)));
         drain(&mut worker, &mut events, &ids).await;
         for (source, expected, failed) in [
-            ("export const renamed=1;", 3, true),
-            ("export const n:number=7;", 7, false),
+            ("export const renamed=1;", [3, 3], true),
+            ("export const n:number=11;", [3, 11], false),
+            ("export const n:number=7;", [7, 7], false),
         ] {
             fs::write(&helper, source).unwrap();
             worker.receive(next(&mut events).await).unwrap();
@@ -6684,9 +6828,15 @@ mod tests {
             );
             assert!(!worker.status.running);
             assert_eq!(worker.status.rate, 0.5);
-            for id in &ids {
+            for (id, expected) in ids.iter().zip(expected) {
                 assert_eq!(
-                    worker.library[&format!("test#{id}")].metadata.name,
+                    worker
+                        .library
+                        .values()
+                        .find(|entry| entry.stem == format!("test#{id}") && entry.listed)
+                        .unwrap()
+                        .metadata
+                        .name,
                     format!("Number {expected}")
                 );
                 assert_eq!(reading(&worker, id), f64::from(expected));

@@ -1,5 +1,5 @@
 import type { Config } from "../../../src/types.ts";
-import type { Angles, Canvas, CardInfo, Display, Field, Held, Layout, Part, Picture, Port, Print, Ref, Sign } from "./engine/view.js";
+import type { Angles, Canvas, CardInfo, Display, Field, Held, Layout, Part, Picture, Plugs, Port, Print, Ref, Sign } from "./engine/view.js";
 
 type Attribute = string | number | boolean | null | undefined | Print | Part | Held;
 type Attributes = Record<string, Attribute>;
@@ -7,7 +7,7 @@ type Child = Tag | string | number;
 export type Content = Child | false | null | undefined | Content[];
 export interface Tag { tag: string; attrs: Attributes; children: Child[] }
 interface Draw {
-  id?: string; layout: Layout; display?: Display; facts?: CardInfo; wires?: Angles; inside?: Angles;
+  id?: string; plugs?: Plugs; layout: Layout; display?: Display; facts?: CardInfo; wires?: Angles; inside?: Angles;
   fault?: string; stale?: boolean; sign?: Sign; held?: { config?: Config };
 }
 interface Options {
@@ -181,13 +181,15 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills }: Optio
 
   return card;
 
-  function card({ id = "", layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }: Draw) {
+  function card({ id = "", plugs, layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }: Draw) {
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });
     const jack = (input: boolean) => (port: Port) => {
       const name = (input ? ">" : "<") + port.name, joined = wires[name], through = inside[name];
       if (port.hidden && !joined && !through) return null;
-      return el("span", { class: "jack", "data-port": port.name, "data-toward": port.toward, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : input ? port.unused && !joined ? "closed" : port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px${port.bare || port.hidden ? ";background:none;box-shadow:none" : ""}`, $held: held },
-        port.unused && !joined && cap && plate.drawing(cap, [28, 28]),
+      const key = (input ? "" : ">") + port.name;
+      const closed = !joined && (port.unused || plugs?.closed?.includes(key));
+      return el("span", { class: "jack", "data-port": port.name, "data-toward": port.toward, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : closed ? "closed" : input ? port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px${port.bare || port.hidden ? ";background:none;box-shadow:none" : ""}`, $held: held },
+        closed && cap && plate.drawing(cap, [28, 28]),
         port.spare && !joined && el("svg", { viewBox: "0 0 20 20" }, el("path", { d: "M6.5 10h7M10 6.5v7", stroke: "#a1a9b9", "stroke-width": 1.6, "stroke-linecap": "round" })),
         joined && plug(input, joined), through && plug(!input, through));
     };

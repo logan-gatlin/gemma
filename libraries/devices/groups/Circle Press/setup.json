@@ -19,8 +19,8 @@
           "outputs": { "Distance": "press-inner-root.result" },
           "ends": [[-480, 220], [1760, 120]],
           "nodes": {
-            "press-inner-back": { "kind": "@gemma/math#math", "at": [0, 480], "settings": {"op": "Negate"}, "inputs": {"a": "in.B"} },
-            "press-inner-apart": { "kind": "@gemma/math#math", "at": [440, 0], "settings": {"op": "Add"}, "inputs": {"a": "in.A", "b": "press-inner-back.result"} },
+            "press-inner-back": { "kind": "@gemma/math#math", "at": [0, 480], "values": { "op": "Negate" }, "inputs": {"a": "in.B"} },
+            "press-inner-apart": { "kind": "@gemma/math#math", "at": [440, 0], "values": { "op": "Add" }, "inputs": {"a": "in.A", "b": "press-inner-back.result"} },
             "press-inner-square": {
               "name": "Dot Product",
               "at": [880, 0],
@@ -28,21 +28,21 @@
               "outputs": { "Product": "press-inner-inner-sum.value" },
               "ends": [[-480, 220], [1320, 120]],
               "nodes": {
-                "press-inner-inner-second": { "kind": "@gemma/math#math", "at": [0, 480], "settings": {"op": "Multiply", "b": 1}, "inputs": {"a": "in.B"} },
-                "press-inner-inner-product": { "kind": "@gemma/math#math", "at": [440, 0], "settings": {"op": "Multiply"}, "inputs": {"a": "in.A", "b": "press-inner-inner-second.result"} },
-                "press-inner-inner-sum": { "kind": "@gemma/basics#total", "at": [880, 0], "settings": { "axis": "Vector" }, "inputs": { "list": "press-inner-inner-product.result" } }
+                "press-inner-inner-second": { "kind": "@gemma/math#math", "at": [0, 480], "values": { "op": "Multiply", "b": 1 }, "inputs": {"a": "in.B"} },
+                "press-inner-inner-product": { "kind": "@gemma/math#math", "at": [440, 0], "values": { "op": "Multiply" }, "inputs": {"a": "in.A", "b": "press-inner-inner-second.result"} },
+                "press-inner-inner-sum": { "kind": "@gemma/basics#total", "at": [880, 0], "values": { "axis": "Vector" }, "inputs": { "list": "press-inner-inner-product.result" } }
               }
             },
-            "press-inner-root": { "kind": "@gemma/math#math", "at": [1320, 0], "settings": {"op": "Root"}, "inputs": {"a": "press-inner-square.Product"} }
+            "press-inner-root": { "kind": "@gemma/math#math", "at": [1320, 0], "values": { "op": "Root" }, "inputs": {"a": "press-inner-square.Product"} }
           }
         },
-        "press-inside": { "kind": "@gemma/math#compare", "at": [920, 0], "settings": {"op": "≤", "b": 150}, "inputs": {"a": "press-distance.Distance", "b": "in.Radius"} },
+        "press-inside": { "kind": "@gemma/math#compare", "at": [920, 0], "values": {"op": "≤", "b": 150}, "inputs": {"a": "press-distance.Distance", "b": "in.Radius"} },
         "press-start": { "kind": "@gemma/signals#sample", "at": [1380, 0], "inputs": {"value": "press-inside.result", "trigger": "press-pointer.pressed"} },
-        "press-known": { "kind": "@gemma/signals#switch", "at": [1840, 0], "settings": {"case1": false}, "inputs": {"case0": "press-start.stored"} },
-        "press-held": { "kind": "@gemma/signals#switch", "at": [2300, 0], "settings": {"case0": false}, "inputs": {"index": "press-pointer.pressed", "case1": "press-known.selected"} }
+        "press-known": { "kind": "@gemma/signals#switch", "at": [1840, 0], "values": {"case1": false}, "inputs": {"case0": "press-start.stored"} },
+        "press-held": { "kind": "@gemma/signals#switch", "at": [2300, 0], "values": {"case0": false}, "inputs": {"index": "press-pointer.pressed", "case1": "press-known.selected"} }
       }
     },
-    "center": { "kind": "@gemma/basics#list", "at": [-460, 0], "settings": {"kind": "Vector", "in0": 0, "in1": 0} },
-    "radius": { "kind": "@gemma/basics#number", "at": [-460, 378], "settings": {"value": 150} }
+    "center": { "kind": "@gemma/basics#vector", "at": [-460, 0], "values": { "in0": 0, "in1": 0 } },
+    "radius": { "kind": "@gemma/basics#number", "at": [-460, 378], "values": {"value": 150} }
   }
 }

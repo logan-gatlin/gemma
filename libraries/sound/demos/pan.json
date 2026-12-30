@@ -5,40 +5,39 @@
     "head": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "left": "total.value", "right": "total-2.value" },
-      "settings": {
+      "values": {
         "source": "name Head;\ninput left: f32;\ninput right: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = cream;\n  let q = p - vec2f(510, 370);\n  for (var i = 0; i < 4; i++) {\n    let r = 190 + 64 * f32(i);\n    let loud = select(right, left, q.x < 0);\n    if (f32(i) < 4.4 * loud - 0.2 && abs(q.y) < 0.62 * abs(q.x)) { c = over(c, coral, abs(length(q - vec2f(sign(q.x) * 40, 0)) - r) - 15); }\n  }\n  c = over(c, navy, max(ring(q, vec2f(0, -30), 172, 34), q.y + 10));\n  c = over(c, yellow, max(length(q / vec2f(0.86, 1.05)) - 140, -9e3));\n  c = over(c, navy, min(box(q, vec2f(-190, -70), vec2f(-112, 80), 34), box(q, vec2f(112, -70), vec2f(190, 80), 34)));\n  c = over(c, navy, min(ball(q, vec2f(-44, -16), 12), ball(q, vec2f(44, -16), 12)));\n  c = over(c, navy, max(ring(q, vec2f(0, 28), 52, 13), 50 - q.y));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "total": {
       "kind": "@gemma/basics#total",
       "inputs": { "list": "waveform.left" },
-      "settings": { "way": "Max" }
+      "values": { "way": "Max" }
     },
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "pan.sound" },
-      "settings": { "window": 0.03, "count": 60 }
+      "values": { "window": 0.03, "count": 60 }
     },
     "pan": { "kind": "pan", "inputs": { "pan": "trig.result", "sound": "tone.sound" } },
-    "tone": { "kind": "tone", "settings": { "frequency": 110, "wave": "Sine" } },
+    "tone": { "kind": "tone", "values": { "wave": "Sine", "frequency": 110 } },
     "trig": {
       "kind": "@gemma/math#trig",
       "inputs": { "angle": "math.result" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 180 } },
     "total-2": {
       "kind": "@gemma/basics#total",
       "inputs": { "list": "waveform.right" },
-      "settings": { "way": "Max" }
+      "values": { "way": "Max" }
     }
   }
 }

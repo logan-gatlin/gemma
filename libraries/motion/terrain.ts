@@ -1,6 +1,6 @@
-import { gp, type Numbers, typeOf } from "@gemma/core";
+import { gp, type Numbers } from "@gemma/core";
 import { canvas, moved } from "@gemma/ui";
-import { filled } from "@gemma/core/internal.ts";
+import { filled, typeOf } from "@gemma/core/internal.ts";
 import { positionOf } from "./elements.ts";
 import { perlin } from "./perlin.ts";
 

@@ -1,6 +1,6 @@
-import { array, number, struct, transforms, vector, type Mesh, type Numbers, type Transform, type ValueOf, type Vector2, type Vector4 } from "@gemma/core";
+import { transforms, type Mesh, type Numbers, type Transform, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, memo, vectors } from "@gemma/core/internal.ts";
-import { bounds, dash, drawing, layersOf, outline } from "@gemma/graphics";
+import { bounds, dash, layersOf, outline } from "@gemma/graphics";
 import { chain, mapped, repaint, still, type Drawing, type Paint } from "@gemma/graphics/drawing.ts";
 import { area, beside, crop, cut, flipped, line, off, type Line } from "./clipping.ts";
 import { surfacePoints } from "./surface.ts";
@@ -18,12 +18,11 @@ interface Cell { readonly face: number; readonly points: readonly Vector2[]; rea
 type Plan = ReturnType<typeof plan>;
 type Shape = readonly Vector2[];
 interface Patch { readonly cell: number; readonly map: Matrix; readonly eye: Vector2; readonly rays: readonly Line[]; readonly away: number; readonly home?: boolean; readonly entry?: number }
-export type Pieces = ValueOf<typeof Pieces>;
+export interface DrawingPiece { readonly face: number; readonly size: Vector2; readonly drawing: Drawing }
+export type Pieces = readonly DrawingPiece[];
 export interface Cut { readonly face: number; readonly order: number; readonly fill: Paint; readonly contours: readonly Contour[]; readonly map: Matrix }
 interface Gathered { readonly order: number; readonly whole: Matrix; readonly layer: { readonly path: { readonly contours: Contour[] }; readonly fill: Paint } }
 const { abs, floor, hypot, log2, max, min } = Math, { cross, minus, mix, plus, times, unit } = vectors;
-
-export const Pieces = array(struct({ face: number(), size: vector(2), drawing: drawing() }, "drawing piece"));
 
 export const along = ([a, b, c, d]: Numbers, [x, y]: Numbers): Vector2 => [a * x + c * y, b * x + d * y];
 export const at = (map: Matrix, point: Vector2) => plus(along(map, point), [map[4], map[5]]);

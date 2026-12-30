@@ -3,8 +3,8 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "dither.image", "before": "balls.image" },
-      "settings": {
+      "inputs": { "after": "dither.image", "image": "balls.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -12,16 +12,15 @@
     },
     "balls": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Balls;\n\nfn lit(c: vec3f, p: vec2f, at: vec2f, r: f32, color: vec3f) -> vec3f {\n  let q = (p - at) / r;\n  let far = dot(q, q);\n  if (far > 1.1) { return c; }\n  let n = vec3f(q.x, -q.y, sqrt(max(1 - far, 0)));\n  let light = saturate(dot(n, normalize(vec3f(-0.6, 0.7, 0.55))));\n  var shade = mix(color * 0.12, color, smoothstep(0, 0.75, light));\n  shade = mix(shade, white, smoothstep(0.86, 1, light));\n  return mix(c, shade, edge(length(p - at) - r));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(peach, cream, saturate(p.y / 430));\n  c = mix(c, mix(pale, white, saturate((p.y - 430) / 300)), edge(430 - p.y));\n  let shadow = array<vec3f, 3>(vec3f(390, 590, 250), vec3f(830, 610, 170), vec3f(660, 520, 120));\n  for (var i = 0; i < 3; i++) { c = mix(c, deep, 0.75 * smoothstep(1, 0.3, length((p - shadow[i].xy) / vec2f(1, 0.2)) / shadow[i].z)); }\n  c = lit(c, p, vec2f(630, 400), 116, yellow);\n  c = lit(c, p, vec2f(330, 330), 250, coral);\n  c = lit(c, p, vec2f(790, 470), 136, blue);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "dither": {
       "kind": "shader",
       "inputs": { "image": "balls.image" },
-      "settings": {
+      "values": {
         "source": "name Dither;\ninput image: texture, \"The texture to draw with few colors.\";\ninput pixel: f32 = 4, 1 to 40 px, \"How large each dot is, in pixels.\";\ninput steps: i32 = 3, 1 to 16, \"How many steps there are from dark to bright.\";\ninput strength: f32 = 1, 0 to 1 %, \"How much the steps are mixed with a dot pattern, from 0 to 1.\";\n\nfn bayer(cell: vec2i) -> f32 {\n  var sum = 0;\n  var p = cell;\n  for (var i = 0; i < 3; i++) {\n    let x = p.x & 1;\n    let y = p.y & 1;\n    sum = 4 * sum + 2 * (x ^ y) + y;\n    p = p / 2;\n  }\n  return (f32(sum) + 0.5) / 64;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = floor(at / max(pixel, 1));\n  let c = toScreen(look(image, (cell + 0.5) * max(pixel, 1)));\n  let many = f32(max(steps, 1));\n  let limit = mix(0.5, bayer(vec2i(cell) & vec2i(7)), strength);\n  let few = floor(saturate(c.rgb / max(c.a, 1e-5)) * many + limit) / many;\n  return toLight(vec4f(few * c.a, c.a));\n}",
         "pixel": 9,
         "steps": 1

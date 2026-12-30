@@ -1,4 +1,5 @@
-import { mesh, transforms, vector, type Bounds, type Mesh, type Vector3 } from "@gemma/core";
+import { transforms, type Bounds, type Mesh, type Vector3 } from "@gemma/core";
+import { mesh, vector } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { numbersOf } from "./moved.ts";
 import type { Listed } from "./places.ts";

@@ -1,8 +1,8 @@
-import { input, node, number, output, sound, typeOf } from "@gemma/core";
+import { type Sound, type Range, type Unit, type Seconds } from "@gemma/core";
 import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
 import { incoming, settle, type Source } from "./samples.ts";
 import { canvas, field, moved, plate, row, steady, type Look } from "@gemma/ui";
-import { period, soundSpan, clamp } from "@gemma/core/internal.ts";
+import { controlDrag, period, soundSpan, clamp, plugged } from "@gemma/core/internal.ts";
 import { rough, seconds, viewOf } from "./timeline.ts";
 
 const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
@@ -31,9 +31,7 @@ function rays(size: number, decay: number, side: number, left: number, top: numb
 function hall(size: number | null, decay: number | null, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", range = plan.most - plan.least;
   return canvas(plan.width, height, p => {
-    const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: {
-      size: ({ dx }) => dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : size,
-    } } satisfies Look;
+    const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: controlDrag("size", ({ dx }) => ({ size: dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : size })) } satisfies Look;
     p.rect(0, 0, plan.width, height, { fill: "glass", ...grip });
     if (size === null) return void p.show(null, 0, 0, plan.width, height);
     const side = plan.least + range * from, x = (plan.width - side) / 2, y = plan.middle - side / 2;
@@ -48,9 +46,7 @@ function hall(size: number | null, decay: number | null, sounding: boolean) {
 
 function tail(decay: number | null, sounding: boolean) {
   const { width, rim, top, foot } = fade, view = steady(viewOf(decay ?? 0, 4));
-  const grip = { cursor: "ew-resize", onDrag: {
-    decay: ({ dx }) => decay === null ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }),
-  } } satisfies Look;
+  const grip = { cursor: "ew-resize", onDrag: controlDrag("decay", ({ dx }) => ({ decay: decay === null ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }) })) } satisfies Look;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
@@ -59,7 +55,7 @@ function tail(decay: number | null, sounding: boolean) {
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
     p.path(bars, { stroke: sounding ? "cable" : "quiet", width: 1.7 });
-    p.path([[rim, top], [rim + end, foot]], { stroke: typeOf("decay") ? "cable" : "hand", width: 1.2 });
+    p.path([[rim, top], [rim + end, foot]], { stroke: plugged("decay") ? "cable" : "hand", width: 1.2 });
     p.circle(rim + end, foot - 2, 7, { fill: "handle", color: "hand", ...grip });
   });
 }
@@ -94,7 +90,7 @@ function scatter(heard: Float32Array) {
   }
 }
 
-interface Room extends Source {
+interface Hall extends Source {
   size: Ramp;
   decay: Ramp;
   from: Float64Array;
@@ -112,7 +108,7 @@ interface Room extends Source {
   quiet: number;
 }
 
-function room(rate: number, size: number, decay: number, count: number, last?: Room) {
+function room(rate: number, size: number, decay: number, count: number, last?: Hall) {
   const { frames, wait } = glide(rate, period(), count, soundSpan(rate).live), from = last?.from ?? lengths(size, rate);
   const first = last?.phase ? lines - last.phase : 0;
   const delay = Math.ceil(Math.max(0, wait - first) / lines) * lines;
@@ -120,13 +116,13 @@ function room(rate: number, size: number, decay: number, count: number, last?: R
   return {
     rate, size: ramp(last?.size, size, frames, delay), decay: ramp(last?.decay, decay, frames, delay),
     from, to: last?.to ?? from, goals: last?.goals ?? from, start: last?.start ?? 1, end: last?.end ?? 1,
-    before: last?.before ?? after, after, held: last?.held.slice() ?? new Float32Array(lines),
-    lap: last?.lap ?? from[lines - 1], history: last?.history.slice() ?? pages(Math.ceil(from[lines - 1] / page)),
+    before: last?.before ?? after, after, held: last?.held ?? new Float32Array(lines),
+    lap: last?.lap ?? from[lines - 1], history: last?.history ?? pages(Math.ceil(from[lines - 1] / page)),
     at: last?.at ?? 0, phase: last?.phase ?? 0, quiet: last?.quiet ?? 0,
   };
 }
 
-function turn(hall: Room, rate: number) {
+function turn(hall: Hall, rate: number) {
   const moving = hall.size.left, fading = hall.decay.left;
   if (moving || fading) {
     for (let i = 0; i < lines; i++) {
@@ -161,7 +157,7 @@ function turn(hall: Room, rate: number) {
   }
 }
 
-function reflect(hall: Room, rate: number, dry: Float32Array) {
+function reflect(hall: Hall, rate: number, dry: Float32Array) {
   const samples = stereo(dry.length / 2), heard = new Float32Array(lines);
   for (let j = 0; j < dry.length; j += 2) {
     if (!hall.phase) turn(hall, rate);
@@ -186,7 +182,6 @@ function reflect(hall: Room, rate: number, dry: Float32Array) {
     scatter(heard);
     const level = between(before.level, after.level, t);
     const index = Math.floor(at / page), offset = at % page * lines;
-    if (!j || !offset) history[index] = history[index].slice();
     for (let i = 0; i < lines; i++) history[index][offset + i] = 0.25 * heard[i] + (i & 8 ? -level : level) * dry[j + (i & 1)];
     hall.at = at + 1 === lap ? 0 : at + 1;
     hall.phase = (hall.phase + 1) % lines;
@@ -195,30 +190,55 @@ function reflect(hall: Room, rate: number, dry: Float32Array) {
   return samples;
 }
 
-export default node({
-  name: "Room", accent: "#f0a35e",
-  description: "Only the reflections of a sound in a room, from a small chamber to a cathedral",
-  tags: ["audio", "wet", "return", "reverb", "reverberation", "hall", "church", "cathedral", "chamber", "plate", "space", "ambience", "echo", "effect"],
-  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
-  </svg>`,
-  inputs: {
-    sound: input(sound(), null, "The sound to put in the room."),
-    size: input(number({ min: smallest, max: largest, unit: "m" }), 12, "How large the room is, in meters."),
-    decay: input(number({ min: briefest, max: longest, unit: "s" }), 1.5, "How long the sound lingers, in seconds."),
-  },
-  outputs: { wet: output(sound(), "Only the reflections, ready to mix with the original sound.") },
-  execute({ sound, size, decay }, { hall }: { hall?: Room }) {
-    const input = incoming(sound, hall);
-    if (!input || size === null || decay === null) return { wet: null, hall: null };
-    const { rate, samples: dry } = input.sound;
-    if (!sound && !hall) return { wet: input.sound, hall: null };
-    const state = room(rate, size, decay, dry.length / 2, hall?.rate === rate ? hall : undefined), samples = reflect(state, rate, dry);
-    const done = input.ended && state.quiet >= state.lap;
-    return { wet: { ...input.sound, samples }, hall: done ? null : { ...state, ...input.source } };
-  },
-  display: ({ sound, size, decay }) => plate(
-    row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "wet" }),
-    field("size", { step: 1 }), field("decay"),
-  ),
-});
+type Row = {
+  /** The sound to put in the room. */
+  sound: Sound | null;
+  /** How large the room is, in meters. */
+  size: Range<1, 80> & Unit<"m"> | null;
+  /** How long the sound lingers, in seconds. */
+  decay: Seconds<0.05, 60> | null;
+};
+
+type Result = {
+  /** Only the reflections, ready to mix with the original sound. */
+  wet: Sound | null;
+};
+
+export default class Room {
+  static meta = {
+    name: "Room", accent: "#f0a35e",
+    description: "Only the reflections of a sound in a room, from a small chamber to a cathedral",
+    tags: ["audio", "wet", "return", "reverb", "reverberation", "hall", "church", "cathedral", "chamber", "plate", "space", "ambience", "echo", "effect"],
+    icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
+    </svg>`,
+  };
+  private halls: (Hall | undefined)[] = [];
+  size: Range<1, 80> & Unit<"m"> = 12;
+  decay: Seconds<0.05, 60> = 1.5;
+
+  execute(given: readonly Row[]): Result[] {
+    this.halls.length = given.length;
+    return given.map(({ sound, size, decay }, index) => {
+      const hall = this.halls[index];
+      const input = incoming(sound, hall);
+      if (!input || size === null || decay === null) {
+        this.halls[index] = undefined;
+        return { wet: null };
+      }
+      const { rate, samples: dry } = input.sound;
+      if (!sound && !hall) return { wet: input.sound };
+      const state = room(rate, size, decay, dry.length / 2, hall?.rate === rate ? hall : undefined), samples = reflect(state, rate, dry);
+      const done = input.ended && state.quiet >= state.lap;
+      this.halls[index] = done ? undefined : { ...state, ...input.source };
+      return { wet: { ...input.sound, samples } };
+    });
+  }
+
+  display({ sound, size, decay }: Row) {
+    return plate(
+      row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "wet" }),
+      field("size", { step: 1 }), field("decay"),
+    );
+  }
+}

@@ -55,8 +55,9 @@ function marker(slide = true) {
   if (!slide) { void veil.offsetWidth; veil.style.transition = ""; }
 }
 const current = (line: number) => $$(STOP).findLast(one => top(one) <= line) ?? $(STOP);
+const heading = (stop: HTMLElement) => stop.matches(".chapter + .topic") ? stop.previousElementSibling as HTMLElement : stop;
 function spy(slide = true) {
-  const next = current(Math.min(innerHeight * 0.3, 260));
+  const next = heading(current(Math.min(innerHeight * 0.3, 260)));
   if (next === now) return;
   const first = !now;
   now = next;
@@ -73,7 +74,7 @@ function spot() {
 }
 function keep() {
   if (!now) return;
-  const same = read(location.hash)?.closest(STOP) === now;
+  const stop = read(location.hash)?.closest<HTMLElement>(STOP), same = stop && heading(stop) === now;
   history.replaceState(spot(), "", same ? location.href : now.id === "top" ? location.pathname : "#" + now.id);
 }
 let soon: number, frame: number | undefined;

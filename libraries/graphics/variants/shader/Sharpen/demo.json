@@ -3,26 +3,25 @@
   "nodes": {
     "halves": {
       "kind": "shader",
-      "inputs": { "after": "sharpen.image", "before": "soft.image" },
-      "settings": {
+      "inputs": { "after": "sharpen.image", "image": "soft.image" },
+      "values": {
         "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
       }
     },
-    "soft": { "kind": "blur", "inputs": { "image": "town.image" }, "settings": { "radius": 7 } },
+    "soft": { "kind": "blur", "inputs": { "image": "town.image" }, "values": { "radius": 7 } },
     "town": {
       "kind": "shader",
-      "settings": {
+      "values": {
         "source": "name Town;\ninput night: bool = false;\n\nfn chance(v: vec2f) -> f32 { return fract(sin(dot(v, vec2f(12.99, 78.23))) * 43758.55); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = select(pale, ink, night);\n  c = over(c, select(cream, cream, night), ball(p, vec2f(850, 110), 62));\n  for (var row = 0; row < 5; row++) {\n    let base = 250 + 112 * f32(row);\n    let wide = 128.0;\n    let x = p.x + 64 * f32(row % 2) + 13 * f32(row);\n    let i = floor(x / wide);\n    let id = vec2f(i, f32(row));\n    let q = vec2f(x - (i + 0.5) * wide, p.y);\n    let top = base - 78 - 50 * chance(id);\n    let tones = array<vec3f, 5>(coral, cream, yellow, blue, peach);\n    let roofs = array<vec3f, 5>(navy, coral, deep, navy, blue);\n    let kind = i32(floor(chance(id + 7) * 4.99));\n    let wall = select(tones[kind], mix(navy, tones[kind], 0.16), night);\n    let roof = select(roofs[kind], ink, night);\n    c = over(c, wall, max(abs(q.x) - 60, top - q.y));\n    c = over(c, roof, wedge(q, vec2f(0, top - 52), vec2f(72, top + 4), vec2f(-72, top + 4)));\n    for (var k = 0; k < 4; k++) {\n      let spot = vec2f(select(-26.0, 26, k % 2 == 1), top + 34 + 46 * f32(k / 2));\n      let on = chance(id * 3 + f32(k)) > 0.35;\n      let glass = select(select(navy, deep, kind == 0), select(navy, select(yellow, white, chance(id + f32(k)) > 0.7), on), night);\n      c = over(c, glass, box(q, spot - vec2f(12, 15), spot + vec2f(12, 15), 2));\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "sharpen": {
       "kind": "shader",
       "inputs": { "image": "soft.image" },
-      "settings": {
+      "values": {
         "source": "name Sharpen;\ninput image: texture, \"The picture to sharpen.\";\ninput strength: f32 = 1, 0 to 4, \"How much sharper the edges get.\";\ninput radius: f32 = 2, 0.5 to 20 px, \"How wide the details are that get sharper, in pixels.\";\ninput limit: f32 = 0.055, 0 to 0.3 %, \"The largest change in screen-encoded luminance, in percentage points.\";\ninput threshold: f32 = 0.01, 0 to 0.1 %, \"Leave differences smaller than this alone.\";\n\nfn level(c: vec4f) -> f32 {\n  return displayRGB(vec3f(max(0, brightnessOf(c)) / max(c.a, 1e-5))).r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let here = level(c);\n  if (here <= 0 || limit <= 0 || strength <= 0) { return c; }\n  var soft = 0.0;\n  var sum = 0.0;\n  for (var y = -2; y <= 2; y++) {\n    for (var x = -2; x <= 2; x++) {\n      let d = vec2f(f32(x), f32(y)) / 2;\n      let sample = look(image, at + d * radius);\n      let part = exp(-2 * dot(d, d)) * sample.a;\n      soft += part * level(sample);\n      sum += part;\n    }\n  }\n  let edge = here - soft / max(sum, 1e-5);\n  if (abs(edge) <= threshold) { return c; }\n  let detail = sign(edge) * (abs(edge) - threshold) * strength;\n  let adjusted = max(0, here + limit * tanh(detail / limit));\n  let gain = linearRGB(vec3f(adjusted)).r * c.a / max(brightnessOf(c), 1e-7);\n  let room = max(1, c.a / max(max(c.r, c.g), max(c.b, 1e-7)));\n  return vec4f(c.rgb * min(gain, room), c.a);\n}",
         "strength": 4,
         "radius": 7

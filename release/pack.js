@@ -14,7 +14,7 @@ const read = path => readFileSync(path, "utf8").trim();
 rmSync(whole, { recursive: true, force: true });
 rmSync(out, { recursive: true, force: true });
 const { modules, types, graphics, names } = await stage(work, program, system);
-mkdirSync(licenses);
+mkdirSync(licenses, { recursive: true });
 mkdirSync(out, { recursive: true });
 mkdirSync(programs, { recursive: true });
 for (const file of ["gemma", "gemma-engine", "gemma-film", "gemma-live", "gemma-start"]) cpSync(`${built}/${file}${exe}`, `${programs}/${file}${exe}`);
@@ -98,7 +98,7 @@ if (mac) {
   const stamp = new Date(date * 1000).toISOString().replace(/[-T]|:(?=..:)/g, "").replace(":", ".").slice(0, 15), zip = `${process.cwd()}/${out}/${archive.replace(".tar.xz", ".zip")}`;
   const told = await $`grep -rlF ${process.cwd()} ${whole}`.nothrow().text();
   if (told) throw new Error(`These files name the folder of the build:\n${told}`);
-  const parts = [`${modules}/webgpu/dist/${graphics}/dawn.node`, ...readdirSync(libraries).map(file => `${libraries}/${file}`), ...["gemma-film", "gemma-live", "gemma-start", "ffmpeg"].map(file => `${programs}/${file}`)];
+  const parts = [`${program}/checker/tsc`, `${modules}/webgpu/dist/${graphics}/dawn.node`, ...readdirSync(libraries).map(file => `${libraries}/${file}`), ...["gemma-film", "gemma-live", "gemma-start", "ffmpeg"].map(file => `${programs}/${file}`)];
   await $`codesign --force --sign - ${parts}`;
   await $`codesign --force --sign - ${whole}/Gemma.app`;
   await $`codesign --verify --deep --strict ${whole}/Gemma.app`;

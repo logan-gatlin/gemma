@@ -1,5 +1,5 @@
-import { any, array, input, node, number, output, typeOf, type Kind } from "@gemma/core";
-import { atMost, clamp, itemOf, lengthOf } from "@gemma/core/internal.ts";
+import { type Kind, type Range, type Step } from "@gemma/core";
+import { atMost, clamp, itemOf, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chip, chipWidth, example } from "./lists.ts";
 
@@ -8,32 +8,47 @@ const bounds = { min: 0, max: 0xffffffff };
 const countOf = (copies: number) => clamp(Math.floor(copies), bounds.min, bounds.max);
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
-function outputLength(size: number | undefined, copies: number) {
-  if (copies === 1 || size === undefined) return size;
-  return size * copies <= maxItems ? size * copies : undefined;
-}
+type Row<T> = {
+  /** The list whose items are repeated. */
+  list: readonly (T | null)[] | null;
+  /** How many times each item appears. */
+  count: Range<0, 4294967295> & Step<1> | null;
+};
 
-export default node({
-  name: "Repeat",
-  inputs: {
-    list: input(array(any()), null, "The list whose items are repeated."),
-    count: input(number({ ...bounds, step: 1 }), 2, "How many times each item appears."),
-  },
-  outputs: ({ count }) => ({
-    repeated: output(array(itemOf(typeOf("list")), typeOf("count") ? undefined : outputLength(lengthOf(typeOf("list")), countOf(count))), "The list with every item repeated."),
-  }),
-  execute({ list, count: given }) {
-    if (list === null || given === null) return null;
-    const copies = countOf(given);
-    if (copies === 1) return { repeated: list };
-    atMost(list.length * copies, maxItems, "items");
-    const repeated = new Array(list.length * copies);
-    for (let i = 0; i < list.length; ++i)
-      repeated.fill(list[i], i * copies, (i + 1) * copies);
-    return { repeated };
-  },
-  display({ list, count }, { error }) {
-    const type = typeOf<Kind>("list"), kind = itemOf(type), preview = !type && list === null;
+type Result<T> = {
+  /** The list with every item repeated. */
+  repeated: readonly (T | null)[] | null;
+};
+
+export default class Repeat<T> {
+  static meta = {
+    name: "Repeat",
+    description: "Repeat each item of a list",
+    tags: ["array", "vector", "copy", "duplicate", "samples"],
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7">
+      <path d="M6.85 6.85H3q-1.15 0-1.15 1.15v7q0 1.15 1.15 1.15h7q1.15 0 1.15-1.15v-3.85"/>
+      <rect x="6.85" y="1.85" width="9.3" height="9.3" rx="1.15"/>
+    </svg>`,
+    accent: "#55d9c1",
+  };
+  count: Range<0, 4294967295> & Step<1> = 2;
+
+  execute(given: readonly Row<T>[]): Result<T>[] {
+    return given.map(({ list, count }) => {
+      if (list === null || count === null) return { repeated: null };
+      const copies = countOf(count);
+      if (copies === 1) return { repeated: list };
+      atMost(list.length * copies, maxItems, "items");
+      const repeated = new Array<T | null>(list.length * copies);
+      for (let i = 0; i < list.length; ++i)
+        repeated.fill(list[i], i * copies, (i + 1) * copies);
+      return { repeated };
+    });
+  }
+
+  display({ list, count }: Row<T>) {
+    const error = list && count !== null && list.length * countOf(count) > maxItems;
+    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && list === null;
     const values = preview ? example : list, opacity = preview ? 0.48 : 1;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, error ? height : 2 * rows.list, "glass");
@@ -69,13 +84,5 @@ export default node({
       if (more && copies) p.show("…", slit - 23, rows.tape - 10, 16, 20, { size: 13 });
     }).ports({ input: "list", at: rows.list / height }).ports({ output: "repeated", at: rows.tape / height });
     return plate(panel, field("count"));
-  },
-
-  description: "Repeat each item of a list",
-  tags: ["array", "vector", "copy", "duplicate", "samples"],
-  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7">
-    <path d="M6.85 6.85H3q-1.15 0-1.15 1.15v7q0 1.15 1.15 1.15h7q1.15 0 1.15-1.15v-3.85"/>
-    <rect x="6.85" y="1.85" width="9.3" height="9.3" rx="1.15"/>
-  </svg>`,
-  accent: "#55d9c1",
-});
+  }
+}

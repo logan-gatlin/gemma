@@ -1,4 +1,6 @@
-use crate::{Engine, Error, Graph, bun_command, words::misread};
+#[cfg(not(target_family = "wasm"))]
+use crate::{Engine, Error, Graph};
+use crate::{bun_command, words::misread};
 use gemma_shared::Real as _;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -624,7 +626,10 @@ impl Project {
         let trouble = self.trouble().map(|trouble| format!(". {trouble}"));
         format!("Missing node {kind}{}", trouble.unwrap_or_default())
     }
+}
 
+#[cfg(not(target_family = "wasm"))]
+impl Project {
     pub fn engine(&self, graph: &Graph) -> Result<Engine, Error> {
         let mut engine = Engine::in_project(&self.root, crate::embedded_prelude(), None)?;
         for node in &graph.nodes {
@@ -644,6 +649,22 @@ impl Project {
         let path = (self.nodes.get(kind)).ok_or_else(|| Error::Runtime(self.absent(kind)))?;
         let source = fs::read_to_string(path)
             .map_err(|e| Error::Runtime(format!("{}: {e}", path.display())))?;
-        engine.register_at(kind, &source, Some(path))
+        let shipped = self
+            .libraries
+            .as_ref()
+            .is_some_and(|dir| path.starts_with(dir));
+        let signature = if shipped {
+            None
+        } else {
+            let checker = crate::checker::Checker::for_project(&self.root);
+            let analysis = checker.check(
+                &self.root,
+                std::iter::once((path.as_path(), source.as_str())),
+                None,
+            );
+            analysis.verify().map_err(Error::Runtime)?;
+            analysis.signature(path).map_err(Error::Runtime)?
+        };
+        engine.register_signed_at(kind, &source, Some(path), signature.as_deref())
     }
 }

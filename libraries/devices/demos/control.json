@@ -4,12 +4,11 @@
     "panel": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "value": "control.value" },
-      "settings": {
+      "values": {
         "source": "name Panel;\ninput value: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = yellow;\n  c = over(c, navy, pill(p, vec2f(800, 340), vec2f(1040, 340), 13));\n  c = over(c, navy, box(p, vec2f(50, 60), vec2f(840, 620), 50));\n  for (var i = 0; i < 3; i++) {\n    let hub = vec2f(180 + 265 * f32(i), 210);\n    let on = i == 1;\n    let part = select(select(0.25, 0.6, i == 2), value, on);\n    let a = (part - 0.5) * 4.7;\n    let q = p - hub;\n    let turn = atan2(q.x, -q.y);\n    let far = max(abs(length(q) - 106) - 8, (abs(turn) - 2.35) * 100);\n    c = over(c, deep, far);\n    if (turn < a) { c = over(c, select(blue, yellow, on), far); }\n    c = over(c, select(blue, coral, on), length(q) - 82);\n    c = over(c, white, pill(q, 30 * vec2f(sin(a), -cos(a)), 64 * vec2f(sin(a), -cos(a)), 9));\n  }\n  for (var i = 0; i < 4; i++) {\n    let x = 150 + 196 * f32(i);\n    let y = 440 + 100 * fract(0.37 * f32(i) + 0.3);\n    c = over(c, deep, pill(p, vec2f(x, 400), vec2f(x, 570), 9));\n    c = over(c, pale, box(p, vec2f(x - 44, y - 20), vec2f(x + 44, y + 20), 10));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
-    "control": { "kind": "control", "settings": { "value": 0.72 } }
+    "control": { "kind": "control", "values": { "value": 0.72 } }
   }
 }

@@ -1,5 +1,5 @@
-import { array, color, boolean, choice, mesh, number, rgba, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { clamp, memo, spaces, literal } from "@gemma/core/internal.ts";
+import { rgba, transforms, type Gappy, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, boolean, choice, clamp, color, literal, memo, mesh, number, optional, points, spaces, string, struct, texture, transform, union, vector } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { boundedColor } from "@gemma/graphics/stops.ts";
 import { namedDots } from "./dots.ts";
@@ -13,14 +13,13 @@ export type Force = Gappy<ValueOf<typeof forceShape>>;
 export type Lines = ValueOf<typeof linesShape>;
 export type Material = Gappy<ValueOf<typeof materialShape>>;
 export type Thing = Gappy<ValueOf<typeof objectShape>>;
-type Things = Gappy<ValueOf<typeof thingsShape>>;
+export type Things = Gappy<ValueOf<typeof thingsShape>>;
 export type Item = Gappy<ValueOf<typeof things>> extends readonly (infer Each)[] ? Each : never;
 export type Scene = Gappy<ValueOf<typeof sceneShape>>;
 const lightShape = struct({
   color: color(), intensity: number(), toward: optional(vector(3)),
   position: optional(vector(3)), cone: number(), size: number(), shadows: boolean(), detail: number(), corners: boolean(), image: optional(texture()),
 }, "light");
-export const light = () => lightShape;
 export const lights = {
   from({ color = rgba(1, 1, 1), intensity = 1, cone = 360, size = 0, shadows = false, detail = 1, corners = true, ...rest }: Partial<Light> = {}): Light {
     return { ...rest, color: boundedColor(color), intensity, cone, size, shadows, detail, corners };
@@ -51,7 +50,6 @@ export const materialShape = struct({
   roughness: union(number(), texture()), metal: union(number(), texture()),
   normalMap: optional(texture()), heightMap: optional(texture()), height: number(), repeat: optional(vector(2)),
 }, "material");
-export const material = () => materialShape;
 type Look = Omit<Partial<Material>, "repeat"> & { readonly repeat?: number | Vector2 };
 export const materials = {
   from({ tint = rgba(1, 1, 1), alpha = "Cutout", roughness = 1, metal = 0, height = 10, repeat, ...rest }: Look = {}): Material {
@@ -59,17 +57,16 @@ export const materials = {
   },
 };
 export const objectShape = struct({
-  geometry: union(geometry, points(named, "place"), linesShape), placement, material: optional(material()),
+  geometry: union(geometry, points(named, "place"), linesShape), placement, material: optional(materialShape),
 }, "object");
 
-export const object = () => objectShape;
 export const objects = {
   from<T extends { readonly geometry: unknown; readonly placement?: Transform }>(given: T): Omit<T, "placement"> & { readonly placement: Transform } {
     const { placement = spaces.identity(3), ...rest } = given;
     return { ...rest, placement };
   },
 };
-const things = array(union(object(), geometry, linesShape));
+const things = array(union(objectShape, geometry, linesShape));
 export const thingsShape = union(things, spots);
 export const sceneShape = struct({ camera: cameraShape, objects: array(union(objectShape, geometry, linesShape, literal(null))), depthMap: texture(), objectMap: texture() }, "scene");
 

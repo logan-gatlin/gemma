@@ -6,32 +6,32 @@
     "cloud": {
       "kind": "point-cloud",
       "at": [-1500, 0],
-      "settings": { "file": "files/small garden.ply" }
+      "values": { "file": "files/small garden.ply" }
     },
-    "toggle": { "kind": "@gemma/basics#toggle", "at": [-2380, 620], "settings": { "on": true } },
+    "toggle": { "kind": "@gemma/basics#toggle", "at": [-2380, 620], "values": { "on": true } },
     "progress": {
       "kind": "@gemma/motion#progress",
       "at": [-1940, 620],
       "inputs": { "start": "toggle.on" },
-      "settings": { "duration": 4 }
+      "values": { "duration": 4 }
     },
     "reach": {
       "kind": "@gemma/math#math",
       "at": [-1500, 620],
       "inputs": { "a": "progress.progress" },
-      "settings": { "op": "Multiply", "b": 750 }
+      "values": { "op": "Multiply", "b": 750 }
     },
     "falloff": {
       "kind": "@gemma/motion#falloff",
       "at": [-960, 300],
       "inputs": { "place": "cloud.places", "reach": "reach.result" },
-      "settings": { "shape": "Circle", "mode": "Edge", "position": [0, -180, 0], "fadeWidth": 130 }
+      "values": { "shape": "Circle", "mode": "Edge", "position": [0, -180, 0], "fadeWidth": 130 }
     },
     "pose": {
       "kind": "pose",
       "at": [-400, 0],
       "inputs": { "items": "cloud.places", "strength": "falloff.weight" },
-      "settings": { "move": [0, 70, 0], "scale": [1.6, 1.6, 1.6] }
+      "values": { "move": [0, 70, 0], "scale": [1.6, 1.6, 1.6] }
     }
   }
 }

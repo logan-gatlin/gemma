@@ -9,54 +9,53 @@
         "high": "high.value",
         "low": "low.value"
       },
-      "settings": {
+      "values": {
         "source": "name Cut;\ninput before: array<f32>;\ninput after: array<f32>;\ninput low: f32;\ninput high: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let place = saturate(p.x / 1020) * f32(beforeCount - 1);\n  let i = min(i32(place), beforeCount - 2);\n  let raw = 340 - mix(before[i], before[i + 1], fract(place));\n  let kept = 340 - mix(after[i], after[i + 1], fract(place));\n  let slope = length(vec2f(1, (before[i + 1] - before[i]) * f32(beforeCount - 1) / 1020));\n  var c = cream;\n  c = over(c, vec3f(1, 0.72, 0.6), (raw - p.y) / slope);\n  c = over(c, blue, (kept - p.y) / slope);\n  c = over(c, coral, abs(p.y - 340 + high) - 7);\n  c = over(c, coral, abs(p.y - 340 + low) - 7);\n  c = over(c, navy, max(340 - low + 7 - p.y, 0) - 0.5 * f32(p.y > 340 - low + 7));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "wave": {
       "kind": "math",
       "inputs": { "a": "math.result", "b": "math-2.result" },
-      "settings": { "op": "Add" }
+      "values": { "op": "Add" }
     },
     "math": {
       "kind": "math",
       "inputs": { "a": "trig.result", "b": "b.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig": {
       "kind": "trig",
       "inputs": { "angle": "number-series.numbers" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "number-series": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": -40, "to": 680, "count": 81 }
+      "values": { "from": -40, "to": 680, "count": 81 }
     },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 190 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 190 } },
     "math-2": {
       "kind": "math",
       "inputs": { "a": "trig-2.result", "b": "b-2.value" },
-      "settings": { "op": "Multiply" }
+      "values": { "op": "Multiply" }
     },
     "trig-2": {
       "kind": "trig",
       "inputs": { "angle": "number-series-2.numbers" },
-      "settings": { "op": "Sin" }
+      "values": { "op": "Sin" }
     },
     "number-series-2": {
       "kind": "@gemma/basics#number-series",
-      "settings": { "from": 0, "to": 1700, "count": 81 }
+      "values": { "from": 0, "to": 1700, "count": 81 }
     },
-    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
+    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 60 } },
     "clamp": {
       "kind": "clamp",
       "inputs": { "max": "max.value", "min": "min.value", "value": "wave.result" }
     },
-    "min": { "kind": "@gemma/basics#number", "settings": { "value": -120 } },
-    "max": { "kind": "@gemma/basics#number", "settings": { "value": 110 } },
-    "low": { "kind": "@gemma/basics#number", "settings": { "value": -120 } },
-    "high": { "kind": "@gemma/basics#number", "settings": { "value": 110 } }
+    "min": { "kind": "@gemma/basics#number", "values": { "value": -120 } },
+    "max": { "kind": "@gemma/basics#number", "values": { "value": 110 } },
+    "low": { "kind": "@gemma/basics#number", "values": { "value": -120 } },
+    "high": { "kind": "@gemma/basics#number", "values": { "value": 110 } }
   }
 }

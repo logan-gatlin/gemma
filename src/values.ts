@@ -1,15 +1,15 @@
-import { distinct, kindsOf, literal, memo, meshOf, oneOf, plural, shades } from "../libraries/core/internal.ts";
+import { any, array, boolean, number, points, sound, string, struct, texture, vector, distinct, kindsOf, literal, memo, meshOf, oneOf, plural, sentence, shades } from "../libraries/core/internal.ts";
 import type { Kind, Literal, Shape, Table, Word } from "../libraries/core/index.ts";
-import type { About, Buffers, Columnar, Config, Draft, Layout, List, Memory, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
+import type { Declarations } from "./signatures.ts";
+import type { About, Buffers, Columnar, Config, Layout, List, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
 
 type Extra = "refuse" | "keep" | "input";
-interface Past { readonly memory: Memory; readonly brought: Results }
-interface Above { readonly value: object; readonly above: Above | null; functions?: boolean }
-type Keep = boolean | Step["media"];
+type Place = "port" | "field" | "layers";
+interface Above { readonly value: object; readonly above: Above | null }
 
 export default (api: Shared) => {
   "use strict";
-  const { clocks, core: { any, array, boolean, number, points, sound, string, struct, texture, vector }, lists, explain, Retold, Refused, make, isSound, fromRecord, locate, weaver } = api;
+  const { lists, explain, Retold, Refused, make, isSound, fromRecord, locate, weaver } = api;
   const { LONG, own, owned, dictionary } = lists;
 
   function fail(path: string, message: string): never {
@@ -100,17 +100,12 @@ export default (api: Shared) => {
     toJSON() { return String(this.number ?? Bun.hash(this.bytes)); }
   }
 
-  const closures = new WeakSet<object>(), settled = new WeakSet<object>();
-  function snapshot<T>(value: T, path: string, lasts?: Keep, previous?: unknown, above?: Above | null): T;
-  function snapshot(value: unknown, path: string, lasts: Keep = false, previous?: unknown, above: Above | null = null): unknown {
+  const settled = new WeakSet<object>();
+  function snapshot<T>(value: T, path: string, lasts?: boolean, previous?: unknown, above?: Above | null): T;
+  function snapshot(value: unknown, path: string, lasts = false, previous?: unknown, above: Above | null = null): unknown {
     if (isScalar(value)) return value === 0 ? 0 : value;
     if (value === undefined) fail(path, "has no value");
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
-    if (typeof lasts === "object" && (typeof value === "function" || closures.has(value as object))) {
-      lasts.makes = true;
-      for (let up = above; up && !up.functions; up = up.above) up.functions = true;
-      return value;
-    }
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
     if (value instanceof Print || settled.has(value) || lists.isTable(value) || lasts && (owned.has(value) || bulk(value))) return value;
@@ -151,10 +146,6 @@ export default (api: Shared) => {
         next[key] = part;
       }
       copy = next ?? old!;
-    }
-    if (here.functions) {
-      closures.add(copy);
-      return Object.freeze(copy);
     }
     return lasts ? own(copy) : copy;
   }
@@ -264,12 +255,6 @@ export default (api: Shared) => {
     return new Refused(words[0].toUpperCase() + words.slice(1) + way);
   };
 
-  function sentence(name: string): string {
-    const words = (name === "in" ? "input" : name === "out" ? "output" : null) ??
-      name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\s-]+/g, " ").trim().toLowerCase();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-  }
-
   const images = new WeakMap<object, object>(), meshes = new WeakMap<object, Map<string, object>>();
   function mediaMatches(spec: Kind, given: unknown, path: string, exact: boolean) {
     let value = given;
@@ -309,7 +294,7 @@ export default (api: Shared) => {
     plain(given, path);
     const value = lists.sourceOf(given) ? mediaMatches(texture(), given, path, false) as Results : given;
     const checked = dictionary();
-    let same = owned.has(value) && Object.getPrototypeOf(value) === null;
+    let same = owned.has(value) && Object.getPrototypeOf(value) === null, nested = false;
     for (const name in fields) {
       const spec = fields[name], item = Object.hasOwn(value, name) ? value[name] : undefined;
       if (item === undefined) {
@@ -321,16 +306,25 @@ export default (api: Shared) => {
         const short = item.findIndex(stop => Array.isArray(stop) && stop.length === 4);
         if (short >= 0) fail(`${at}[${short}]`, colorHint);
       }
-      const fit = name === "layers" && (kind.word ?? kind.type) === "drawing" ? checkedList(field, item, at, extra, true) : checkedField(field, item, at, extra);
+      const fit = name === "layers" && (kind.word ?? kind.type) === "drawing" ? checkedList(field, item, at, extra, "layers") : checkedField(field, item, at, extra);
       checked[name] = fit;
+      nested ||= lists.isPacked(fit) || lists.isNested(fit);
       same &&= Object.is(fit, item);
     }
     for (const name of Object.keys(value)) if (!Object.hasOwn(fields, name)) {
-      if (extra === "refuse") fail(path, "unexpected " + name);
-      if (!same) checked[name] = snapshot(value[name], path + "." + name, true);
+      const index = (kind as Kind & { index?: Kind }).index;
+      if (index) {
+        checked[name] = checkedField(index, value[name], path + "." + name, extra);
+        same &&= Object.is(checked[name], value[name]);
+      } else {
+        if (extra === "refuse") fail(path, "unexpected " + name);
+        if (!same) checked[name] = snapshot(value[name], path + "." + name, true);
+      }
     }
     if (extra === "refuse" && Object.hasOwn(value, "data") && !Object.hasOwn(fields, "data")) fail(path, "unexpected data");
-    return same ? value : own(checked);
+    const made = same ? value : own(checked);
+    if (nested) lists.nested(made);
+    return made;
   }
 
   const loosely = (value: Literal) => value === null ? literal(null) : typeof value === "boolean" ? boolean() : typeof value === "string" ? string() : number();
@@ -378,6 +372,14 @@ export default (api: Shared) => {
 
   const single: readonly string[] = ["number", "string", "boolean", "sound", "any"];
   const types = new Map<string, Kind>(), known = new WeakMap<object, Kind>();
+  function listItem(spec: Kind): Kind {
+    if (spec.union?.length === 2) {
+      const [a, b] = spec.union;
+      const item = a.literal === null ? b : b.literal === null ? a : undefined;
+      if (item) return common({ ...item, nullable: true } as Kind);
+    }
+    return common(spec);
+  }
   function common(spec: Kind): Kind {
     if ((spec.type as string) === "one") return any();
     if (spec.type === "address") return string();
@@ -386,7 +388,7 @@ export default (api: Shared) => {
     if (!type) {
       const { fields, items, optional, union } = spec;
       type = Object.freeze({
-        ...spec, ...fields && { fields: mapRecord(fields, "fields", common) }, ...items && { items: common(items) }, ...optional && { optional: common(optional) },
+        ...spec, ...fields && { fields: mapRecord(fields, "fields", common) }, ...items && { items: listItem(items) }, ...optional && { optional: common(optional) },
         ...union && { union: union.map(common) },
       });
       if (types.size >= 1000) types.clear();
@@ -396,7 +398,7 @@ export default (api: Shared) => {
   }
 
   const named = memo((kind: Kind) => lists.freezeTree(naming(kind)));
-  function naming({ word, spread, ...kind }: Kind & { readonly word?: Word; readonly spread?: readonly [Kind, number] }): Kind {
+  function naming({ word, spread, nullable, ...kind }: Kind & { readonly word?: Word; readonly spread?: readonly [Kind, number]; readonly nullable?: boolean }): Kind {
     if (spread) {
       let [source, depth] = spread;
       while (depth--) source = oneOf(distinct(kindsOf(source).map(list => list.items!)));
@@ -411,9 +413,10 @@ export default (api: Shared) => {
     };
   }
 
-  function checkedValue(spec: Kind, value: unknown, path: string, extra: Extra = "keep"): unknown {
+  function checkedValue(spec: Kind, value: unknown, path: string, extra: Extra = "keep", place: Place = "port"): unknown {
+    if (value === null && (spec as Kind & { nullable?: boolean }).nullable) return null;
     if (value === 0) value = 0;
-    if (matches(spec, value) || extra !== "refuse" && known.get(value as object) === spec) return value;
+    if (matches(spec, value) || extra !== "refuse" && (place === "port" || !spec.items) && known.get(value as object) === spec) return value;
     if (spec.type === "sound") {
       if (!isSound(value)) fail(path, "expected a sound with interleaved left and right samples in a Float32Array and a positive whole rate");
       return passed(spec, snapshot(value, path, true));
@@ -429,22 +432,26 @@ export default (api: Shared) => {
       if (value !== spec.literal) fail(path, "expected literal " + JSON.stringify(spec.literal));
       return value;
     }
-    if (spec.union) return choice(spec, value, path, extra).made;
+    if (spec.union) return choice(spec, value, path, extra, place).made;
     if (spec.fields) return passed(spec, checkedRecord(spec, spec.fields, value, path, extra));
     const given = inColumns(spec, value, path);
-    if (!lists.isTable(given)) return checkedList(spec, given, path, extra);
-    const list = lists.tableOf(given), stays = spec.type === "points", checked = checkedList(spec, stays ? list : lists.open(list), path, extra) as List;
-    return !stays ? checked : checked === list ? given : lists.table(checked);
+    if (!lists.isTable(given)) return checkedList(spec, given, path, extra, place);
+    const list = lists.tableOf(given), checked = checkedList(spec, list, path, extra, place) as List;
+    if (spec.type === "points") return checked === list ? given : lists.table(checked);
+    return checked;
   }
 
-  function checkedField(spec: Kind, item: unknown, path: string, extra: Extra) {
-    const value = checkedValue(spec, item, path, extra);
+  function checkedField(spec: Kind, item: unknown, path: string, extra: Extra, place: Place = "field") {
+    const value = checkedValue(spec, item, path, extra, place);
     return tabled(spec) && !lists.isTable(value) ? hand(spec, value) : value;
   }
 
   const isColor = (kind: Kind) => kind.type === "color" || kind.type === "vector" && kind.name === "color";
   const colorHint = "a color needs four numbers, red, green, blue and alpha. Use 1 for opaque.";
-  function checkedList(spec: Kind, given: unknown, path: string, extra: Extra, skipGaps = false) {
+  function allowsNull(kind: Kind & { readonly nullable?: boolean }): boolean {
+    return kind.type === "any" || kind.literal === null || !!kind.nullable || !!kind.union?.some(allowsNull);
+  }
+  function checkedList(spec: Kind, given: unknown, path: string, extra: Extra, place: Place) {
     const value = lists.isColumn(given) ? Array.from(given) : given;
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const { length }: { readonly length: number } = value, { items = any() } = spec;
@@ -455,13 +462,13 @@ export default (api: Shared) => {
     }
     if (spec.length !== undefined && length !== spec.length)
       fail(path, `expected length ${spec.length}, got ${length}`);
-    const gaps = spec.type !== "vector" && spec.type !== "color";
+    const gaps = spec.type === "points" || spec.type === "array" && (place !== "field" || allowsNull(items));
     if (lists.isPacked(value)) {
       if (!gaps && value.holed) fail(path, "expected numbers without gaps");
       const strict = value.rows || valued(items), made = strict && relaid(spec, value);
       if (made) return passed(spec, made);
       if (!value.rows && !(value.far && counted(items))) {
-        const samples = value.kinds(), checked = samples.map(([i, item]) => checkedValue(items, item, `${path}[${i}]`, extra));
+        const samples = value.kinds(), checked = samples.map(([i, item]) => checkedValue(items, item, `${path}[${i}]`, extra, place));
         if (!strict && !bulk(checked[0])) {
           if (extra !== "input" && !colored(items) || checked.every((item, i) => sameValue(item, samples[i][1]))) return value;
           const widened = lists.opaque(value, checked[0]);
@@ -474,10 +481,10 @@ export default (api: Shared) => {
     let same = owned.has(list);
     for (let i = 0; i < length; i++) {
       const item = list[i];
-      if (item === null && skipGaps) { same = false; continue; }
+      if (item === null && place === "layers") { same = false; continue; }
       if (item === undefined && !Object.hasOwn(list, i)) fail(`${path}[${i}]`, "missing array item");
       const checked = item === 0 && items.type === "number" ? 0 : matches(items, item) || gaps && item === null ? item
-        : checkedField(items, item, `${path}[${i}]`, extra);
+        : checkedField(items, item, `${path}[${i}]`, extra, place);
       same &&= Object.is(checked, item);
       copy.push(checked);
     }
@@ -486,7 +493,7 @@ export default (api: Shared) => {
 
   const bytes = (value: NodeJS.TypedArray) => own(value instanceof Uint8Array ? new Uint8Array(value) : value.slice());
   function readOnce(value: unknown, seen?: Map<object, object>): unknown {
-    if (!value || typeof value !== "object" || owned.has(value) || bulk(value) || closures.has(value)) return value;
+    if (!value || typeof value !== "object" || owned.has(value) || bulk(value)) return value;
     const prior = seen?.get(value);
     if (prior) return prior;
     if (lists.isTyped(value)) {
@@ -525,15 +532,27 @@ export default (api: Shared) => {
     return copy;
   }
 
-  function choice({ union = [] }: Kind, value: unknown, path: string, extra: Extra = "keep"): { readonly member: Kind; readonly made: unknown } {
+  function alternatives(members: readonly Kind[], value: unknown) {
+    if ((Array.isArray(value) || lists.isPacked(value)) && (value.length === 3 || value.length === 4) && members.some(isColor)) {
+      const plain = members.filter(member => !isColor(member));
+      if (plain.length) return [plain, members.filter(isColor)];
+    }
+    if (lists.isTable(value) || Array.isArray(value) && lists.supplied(value) || lists.isPacked(value) && !value.layout.bare) {
+      const columns = members.filter(member => member.type === "points");
+      if (columns.length && columns.length < members.length) return [columns, members.filter(member => member.type !== "points")];
+    }
+    return [members];
+  }
+
+  function choice({ union = [] }: Kind, value: unknown, path: string, extra: Extra = "keep", place: Place = "port"): { readonly member: Kind; readonly made: unknown } {
     const sure = union.find(member => matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value);
     if (sure) return { member: sure, made: value };
     const given = value !== null && typeof value === "object" && !bulk(value) ? value : null;
     const near = given ? union.filter(member => alike(member, given)) : [];
-    if (near.length === 1) return { member: near[0], made: checkedValue(near[0], value, path, extra) };
+    if (near.length === 1) return { member: near[0], made: checkedValue(near[0], value, path, extra, place) };
     const failures = new Map<Kind, string>();
-    for (const way of new Set<Extra>(["refuse", extra])) for (const member of near.length ? near : union) try {
-      return { member, made: checkedValue(member, value, path, way) };
+    for (const group of alternatives(near.length ? near : union, value)) for (const way of new Set<Extra>(["refuse", extra])) for (const member of group) try {
+      return { member, made: checkedValue(member, value, path, way, place) };
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       failures.set(member, error.message.replace(path + ": ", ""));
@@ -557,7 +576,22 @@ export default (api: Shared) => {
   }
   const valued = having(kind => kind.literal != null), counted = having(kind => typeof kind.literal === "number"), colored = having(isColor);
 
-  const { rowsOf, rowsLike } = make.rows({ core: api.core, weaver, dictionary, whole: bulk, list: (x): x is readonly unknown[] => Array.isArray(x) && !lists.extraOf(x), isRecord: lists.isRecord, sameValue });
+  function cableLimits(wanted: Kind, given?: Kind): Kind {
+    if (!given || !colored(wanted) || !colored(given)) return wanted;
+    if (wanted.union) {
+      if (isColor(given)) return wanted.union.find(isColor) ?? wanted;
+      return { ...wanted, union: wanted.union.map(member => cableLimits(member, given)) };
+    }
+    if (wanted.items && given.items) return { ...wanted, items: cableLimits(wanted.items, given.items) };
+    if (wanted.optional) return { ...wanted, optional: cableLimits(wanted.optional, given.optional ?? given) };
+    if (wanted.fields && given.fields) {
+      const fields = Object.entries(wanted.fields).map(([key, kind]) => [key, cableLimits(kind, given.fields![key])]);
+      return { ...wanted, fields: Object.fromEntries(fields) };
+    }
+    return wanted;
+  }
+
+  const { rowsOf, rowsLike } = make.rows({ weaver, dictionary, whole: bulk, list: (x): x is readonly unknown[] => Array.isArray(x) && !lists.extraOf(x), isRecord: lists.isRecord, sameValue });
   function* rowsIn(spec: Kind, list: readonly unknown[]): Generator<Layout | null> {
     if (spec.type === "any") yield* [rowsLike(list), rowsOf(spec)];
     for (const part of spec.union ?? (spec.optional ? [spec.optional] : [])) yield* rowsIn(part, list);
@@ -583,7 +617,7 @@ export default (api: Shared) => {
   const tables = memo(() => new WeakMap<object, Columnar | null>());
 
   function tableFor(spec: Kind, value: object) {
-    for (const member of spec.union ?? [spec]) try {
+    for (const group of alternatives(spec.union ?? [spec], value)) for (const member of group) try {
       if (member.type !== "points") {
         checkedValue(member, value, "", "keep");
         return null;
@@ -609,6 +643,10 @@ export default (api: Shared) => {
   const roomOf = (spec: Kind) => Math.max(1, widthOf(spec));
 
   function hand(spec: Kind, value: unknown) {
+    if (lists.isTable(value)) {
+      if (spec.type === "points") return value;
+      if (spec.type === "array" || spec.type === "any" || spec.union?.some(kind => kind.type === "array")) value = lists.tableOf(value);
+    }
     if (value === null || typeof value !== "object" || !tabled(spec)) return lists.open(value);
     const cache = tables(spec);
     let made = cache.get(value);
@@ -621,16 +659,15 @@ export default (api: Shared) => {
 
   const memberOf = (key: string) => (name: string) => name.startsWith(key) && /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) && Number(name.slice(key.length)) <= 0xffffffff;
 
-  function bundler(names: Table<readonly string[]>) {
+  function bundler(names: Table<readonly string[]>, wants: Table<Kind>, inputs: Declarations) {
     const groups = Object.entries(names), owned = new Set(groups.flatMap(([, members]) => members));
     if (!groups.length) return (values: Results) => values;
-    return (values: Results, last?: Results | null) => {
+    return (values: Results) => {
       const whole = dictionary();
       if (owned.size < Object.keys(values).length) for (const name in values) if (!owned.has(name)) whole[name] = values[name];
       for (const [key, members] of groups) {
-        const now = dictionary(), old = atKey(last, key) as Results | undefined;
-        for (const name of members) now[name] = values[name];
-        whole[key] = old && members.length === Object.keys(old).length && members.every(name => old[name] === now[name]) ? old : Object.freeze(now);
+        const optional = inputs[key].optional;
+        whole[key] = Object.freeze(members.map(name => hand(wants[name], optional ? values[name] : values[name] ?? null)));
       }
       return whole;
     };
@@ -641,37 +678,14 @@ export default (api: Shared) => {
     return value;
   }
 
-  function checkedOutputs(outputs: Table<Kind>, answer: unknown, old?: Memory | null, draft?: Draft, media?: Step["media"]): Results {
-    const columns = draft?.columns;
-    if (answer === undefined) {
-      if (media && Object.keys(outputs).length) {
-        media.remembers = true;
-        if (old && draft && !draft.outer) draft.retention = "held";
-      }
-      if (!columns) return old?.outputs ?? emptyOutputs(outputs);
-    } else if (answer === null) {
-      if (!columns) return emptyOutputs(outputs);
-    } else {
-      if (typeof answer !== "object" || Array.isArray(answer)) fail("answer", `expected names with values, such as { ${Object.keys(outputs)[0] ?? "name"}: … }`);
-      if (!draft) plain(answer, "answer");
-    }
-    const given = answer as Results | null | undefined, value: Record<string, unknown> = columns ?? dictionary();
-    let retained = false, fresh = false;
-    for (const name in outputs) {
-      const item = given === null ? null : atKey(given, name);
-      if (item === undefined && media) media.remembers = true;
-      if (media?.remembers && old && draft && !draft.outer && given !== null && (item === undefined || item === draft.recalled)) retained = true;
-      else fresh = true;
-      const checked = fitting(outputs[name], item, name, old);
-      if (columns) columns[name][draft.at!] = checked;
-      else value[name] = checked;
-    }
-    if (retained) draft!.retention = fresh ? "mixed" : "held";
+  function checkedOutputs(outputs: Table<Kind>, answer: Results): Results {
+    const value = dictionary();
+    for (const name in outputs) value[name] = fitting(outputs[name], answer[name], name);
     return value;
   }
 
-  function fitting(spec: Kind, given: unknown, name: string, old: Memory | null | undefined, extra: Extra = "keep"): unknown {
-    if (given === undefined) return atKey(old?.outputs, name) ?? null;
+  function fitting(spec: Kind, given: unknown, name: string, extra: Extra = "keep"): unknown {
+    if (given === undefined) return null;
     if (given === null || matches(spec, given)) return given === 0 ? 0 : given;
     const kind = spec.optional ?? spec, path = "outputs." + name;
     const value = lists.stored(given) ?? given;
@@ -689,7 +703,7 @@ export default (api: Shared) => {
   }
 
   function received(spec: Kind, value: unknown, name: string) {
-    return colored(spec) ? fitting(spec, value, name, null, "input") : value;
+    return colored(spec) ? fitting(spec, value, name, "input") : value;
   }
 
   function shapeIn(value: unknown, exact = false): Kind {
@@ -700,7 +714,14 @@ export default (api: Shared) => {
     return array(kinds.every(kind => sameValue(kind, items)) ? items : any(), value.length);
   }
 
-  const inWords = (kind: Kind) => "\ue000" + JSON.stringify({ one: kind }) + "\ue001";
+  function inWords(kind: Kind) {
+    if (!kind.name && kind.type === "vector" && kind.length) return kind.length + (kind.length === 1 ? " number" : " numbers");
+    if (!kind.name && kind.type === "struct" && kind.fields) {
+      const names = Object.keys(kind.fields);
+      if (names.length === 1) return names[0];
+    }
+    return "\ue000" + JSON.stringify({ one: kind }) + "\ue001";
+  }
   function misfit(label: string, spec: Kind, value: unknown): string {
     const wrong = (type: Kind, item: unknown) => {
       try { return checkedValue(type, item, label) === undefined; } catch { return true; }
@@ -759,6 +780,38 @@ export default (api: Shared) => {
     return unsure.has(name) && value != null && typeof value !== "object" ? borne(wants[name], value) ?? value : value;
   }
 
+  function spreadValues(kind: Kind, values: unknown) {
+    if (!Array.isArray(values) && !lists.isPacked(values)) return values;
+    const acceptsList = kindsOf(kind).some(type => type.items || type.type === "any");
+    function parts(value: unknown) {
+      const list = lists.isTable(value) ? lists.tableOf(value) : value;
+      if (!Array.isArray(list) && !lists.isPacked(list)) return;
+      if (acceptsList) try {
+        fitted(kind, value, "");
+        return;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+      return list;
+    }
+    function rows(column: List): List {
+      let joined: unknown[] | undefined;
+      for (let i = 0; i < column.length; i++) {
+        const row = lists.at(column, i), list = parts(row);
+        if (!list) {
+          joined?.push(row);
+          continue;
+        }
+        const items = rows(list);
+        if (column.length === 1) return items;
+        joined ??= Array.from({ length: i }, (_, j) => lists.at(column, j));
+        for (let j = 0; j < items.length; j++) joined.push(lists.at(items, j));
+      }
+      return joined ? lists.gather(joined) : column;
+    }
+    return rows(values);
+  }
+
   function spreads(spec: Kind, value: unknown, name: string): boolean {
     if (!Array.isArray(value) && !lists.isPacked(value)) return false;
     const [item] = Array.from({ length: Math.min(value.length, 100) }, (_, i) => lists.at(value, i)).filter(item => item !== null);
@@ -766,21 +819,33 @@ export default (api: Shared) => {
     try { return fitted(spec, item, name) !== undefined; } catch { return spreads(spec, item, name); }
   }
 
-  function admit(step: Step, name: string, value: unknown) {
+  const scalar = memo((kind: Kind) => kindsOf(kind).every(({ type }) =>
+    type === "number" || type === "string" || type === "boolean" || type === "literal"));
+
+  function admit(step: Step, name: string, value: unknown, quiet = false) {
     if (value === null || !step.unsure.has(name)) return value;
+    const spec = step.wants[name], kind = step.slots[name].port ?? step.slots[name].kind;
+    if (quiet && scalar(spec)) {
+      const made = typeof value === "object" ? undefined : borne(spec, value);
+      return made === undefined ? null : limited(kind, made);
+    }
     const seen = typeof value === "object" ? step.seen[name] ??= new WeakMap() : null;
     let result = seen?.get(value as object);
     if (!result) {
       try {
-        result = { value: limited(step.slots[name].kind, fitted(step.wants[name], value, name)) };
+        result = { value: limited(kind, fitted(spec, value, name)) };
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        const way = spreads(step.wants[name], value, name) ? " A Pick in between gives it one at a time." : "";
-        result = { error: sentenceOf(step.labels[name], step.wants[name], value, way) };
+        if (quiet) return null;
+        const way = spreads(spec, value, name) ? " A Pick in between gives it one at a time." : "";
+        result = { error: sentenceOf(step.labels[name], spec, value, way) };
       }
       seen?.set(value as object, result);
     }
-    if (result.error) throw result.error;
+    if (result.error) {
+      if (quiet) return null;
+      throw result.error;
+    }
     return result.value;
   }
 
@@ -824,10 +889,19 @@ export default (api: Shared) => {
       const hold = holdOf(kind);
       return hold ? [[name, hold] as const] : [];
     });
-    return !parts.length ? null : once(value => {
+    const index = (kind as Kind & { index?: Kind }).index;
+    const other = index && holdOf(index);
+    return !parts.length && !other ? null : once(value => {
       if (typeof value !== "object" || Array.isArray(value) || bulk(value)) return value;
-      const old = value as Table<unknown>, now = parts.filter(([name]) => Object.hasOwn(old, name)).map(([name, hold]) => [name, hold(old[name])] as const).filter(([name, now]) => !Object.is(now, old[name]));
-      return now.length ? own(Object.assign(dictionary(old), Object.fromEntries(now))) : value;
+      const old = value as Table<unknown>;
+      let now: Record<string, unknown> | undefined;
+      const apply = (name: string, hold: Hold) => {
+        const next = hold(old[name]);
+        if (!Object.is(next, old[name])) (now ??= dictionary(old))[name] = next;
+      };
+      for (const [name, hold] of parts) if (Object.hasOwn(old, name)) apply(name, hold);
+      if (other) for (const name of Object.keys(old)) if (!Object.hasOwn(fields, name)) apply(name, other);
+      return now ? own(now) : value;
     });
   }
   function once(hold: Hold): Hold {
@@ -841,7 +915,7 @@ export default (api: Shared) => {
   }
   function heldEach(value: unknown, hold: Hold) {
     if (!Array.isArray(value) && !lists.isPacked(value)) return value;
-    const list = lists.open(value) as readonly unknown[], now = list.map(item => hold(item));
+    const list = Array.isArray(value) ? value : lists.open(value) as readonly unknown[], now = list.map(item => hold(item));
     return now.every((item, i) => Object.is(item, list[i])) ? value : lists.named(lists.gather(now), lists.extraOf(value));
   }
   function heldApart(items: Kind, list: Packed) {
@@ -872,7 +946,6 @@ export default (api: Shared) => {
     #round = 0;
     #last = 0;
     #count = 0;
-    row?: { read: Record<string, Uint8Array>; count: number; index: number; timed?: Uint8Array };
     constructor(names: Iterable<string>, heard?: (name: string) => void) {
       for (const name of names) this.marks[name] = -1;
       this.#size = this.names.length;
@@ -887,7 +960,6 @@ export default (api: Shared) => {
       this.#count = 0;
     }
     end(counts: boolean) {
-      this.row = undefined;
       if (counts) this.#last = this.#round;
       else this.#count = this.read.length;
     }
@@ -903,16 +975,6 @@ export default (api: Shared) => {
     }
     current(name: string) { return this.marks[name] === this.#last; }
     note(name: string, earlier = false) {
-      const row = this.row;
-      if (row) {
-        const seen = row.read[name];
-        if (seen) {
-          if (!earlier || !seen[row.index]) seen[row.index] = earlier ? 2 : 1;
-          return;
-        }
-        if (this.marks[name] === undefined) return;
-        (row.read[name] = new Uint8Array(row.count))[row.index] = earlier ? 2 : 1;
-      }
       if (this.#mark(name, earlier)) this.heard?.(name);
     }
     take(names: Iterable<string>) {
@@ -922,78 +984,9 @@ export default (api: Shared) => {
     }
     all() {
       for (const name of this.names) this.note(name);
-      const row = this.row;
-      if (row) (row.read[""] ??= new Uint8Array(row.count))[row.index] = 1;
     }
     idle(name: string) { return this.marks[name] < this.#last; }
     fits(was: Config, now: Config) { return Object.keys({ ...was, ...now }).every(name => this.idle(name) || sameValue(was[name], now[name])); }
-  }
-
-  const spoiled = () => fail("inputs", "a node must not change what it gets. Change a copy, such as [...list]");
-
-  const nobody = {};
-  class Handed<T extends object = Results> {
-    readonly #view: Results = new Proxy({}, this);
-    #current?: T;
-    readonly #note: (name: string, target: T, value?: unknown) => void;
-    readonly #give: (value: object, name: string) => unknown;
-    constructor(note: (name: string, target: T, value?: unknown) => void = () => {}, give: (value: object, name: string) => unknown = value => value) {
-      this.#note = note;
-      this.#give = give;
-    }
-    open(value: T) {
-      this.#current = value;
-      return this.#view;
-    }
-    close() { this.#current = undefined; }
-    get current() {
-      clocks.available();
-      return this.#current ?? clocks.closed();
-    }
-    find(target: T, name: string): unknown { return atKey(target as Results, name); }
-    names(target: T) { return Object.keys(target); }
-    get(_: object, name: string | symbol) {
-      const target = this.current;
-      if (typeof name === "symbol") return undefined;
-      const value = this.find(target, name);
-      this.#note(name, target, value);
-      return value !== null && typeof value === "object" ? this.#give(value, name) : value;
-    }
-    has(_: object, name: string | symbol) {
-      const target = this.current;
-      return typeof name === "string" && this.names(target).includes(name);
-    }
-    ownKeys() {
-      const target = this.current, names = this.names(target);
-      for (const name of names) this.#note(name, target);
-      return names;
-    }
-    getOwnPropertyDescriptor(_: object, name: string | symbol) {
-      const target = this.current;
-      return typeof name === "string" && this.names(target).includes(name) ? { value: this.get(target, name), enumerable: true, configurable: true } : undefined;
-    }
-    getPrototypeOf() { return Object.getPrototypeOf(this.current); }
-    isExtensible() { return !!this.current; }
-    set() { return spoiled(); }
-    defineProperty() { return spoiled(); }
-    deleteProperty() { return spoiled(); }
-    preventExtensions() { return spoiled(); }
-    setPrototypeOf() { return spoiled(); }
-  }
-  class Recalled extends Handed<Past> {
-    readonly #open: (inputs: Results) => Results;
-    readonly #outputs: Table<Kind>;
-    constructor(outputs: Table<Kind>, note: (name: string, target: Past, value?: unknown) => void, give: (value: object, name: string) => unknown, open: (inputs: Results) => Results) {
-      super(note, give);
-      this.#open = open;
-      this.#outputs = outputs;
-    }
-    override find({ memory }: Past, name: string) {
-      if (Object.hasOwn(this.#outputs, name)) return atKey(memory.outputs, name);
-      const state = memory.state;
-      return state && Object.hasOwn(state, name) ? (state as Results)[name] : atKey(this.#open(memory.inputs), name);
-    }
-    override names({ memory: { state, outputs, inputs } }: Past) { return [...new Set([this.#open(inputs), outputs, state ?? nobody].flatMap(Object.keys))]; }
   }
 
   const portsOf = ({ wants }: { readonly wants: Table<Kind> }, inputs: Results): Results => Object.fromEntries(Object.entries(inputs).filter(([name]) => Object.hasOwn(wants, name)));
@@ -1009,8 +1002,8 @@ export default (api: Shared) => {
   }
 
   return {
-    atKey, limited, supplied, colored, Reading, Handed, Recalled, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
-    answerOf, readOnce, closures, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
-    checkedOutputs, received, admit, arriving, kept, sameValue, bulk, wireValue, summary, mediaIn,
+    atKey, limited, supplied, colored, cableLimits, Reading, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
+    answerOf, readOnce, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
+    checkedOutputs, received, admit, arriving, spreadValues, kept, sameValue, bulk, wireValue, summary, mediaIn,
   };
 };

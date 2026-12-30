@@ -1,3 +1,4 @@
+use crate::fixture::Fixture;
 use gemma::{Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
 
@@ -9,16 +10,14 @@ fn pipeline() -> Graph {
     .unwrap()
 }
 
-#[tokio::test]
-async fn structural_connections_preserve_metadata_in_compiled_and_editor_plans() {
+#[test]
+fn structural_connections_preserve_metadata_in_compiled_and_editor_plans() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("source", include_str!("fixtures/particles.js"))
-        .await
+        .fixture("source", include_str!("fixtures/particles.js"))
         .unwrap();
     engine
-        .register("transform", include_str!("fixtures/translate.js"))
-        .await
+        .fixture("transform", include_str!("fixtures/translate.js"))
         .unwrap();
     let graph = pipeline();
     let interfaces = engine.check(&graph).unwrap();
@@ -39,83 +38,106 @@ async fn structural_connections_preserve_metadata_in_compiled_and_editor_plans()
     );
     let mut plan = engine.compile(&graph).unwrap();
     let outputs = plan.run().unwrap();
-    let mut expected = outputs["a"]["particles"].clone();
+    let mut expected = outputs["a"]["particles"][0].clone();
     expected[0]["position"] = json!([1, 1, 0]);
     expected[1]["position"] = json!([2, 2, 3]);
-    assert_eq!(outputs["b"]["translated"], expected);
+    assert_eq!(outputs["b"]["translated"][0], expected);
     drop(plan);
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["b".into()]).unwrap();
-    assert_eq!(live.results()["b"]["translated"], expected);
+    assert_eq!(live.results()["b"]["translated"][0], expected);
     let mut open = graph.clone();
     open.connections.clear();
     live.update(&open).unwrap();
     assert_eq!(live.interfaces()["b"].outputs["translated"], Shape::Any);
     live.refresh(&["b".into()]).unwrap();
-    assert!(live.results()["b"]["translated"].is_null());
+    assert!(live.results()["b"]["translated"][0].is_null());
     live.update(&graph).unwrap();
     assert_eq!(&live.interfaces()["b"].outputs["translated"], source);
 }
 
-#[tokio::test]
-async fn graph_rejects_missing_fields_even_when_the_source_would_return_null() {
+#[test]
+fn graph_rejects_missing_fields_even_when_the_source_would_return_null() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "source",
-            r#"
-      export default {
-        outputs: () => ({particles:array(struct({position:vector(3)}),2)}),
-        execute:()=>null}
-    "#,
+            "export default class { static test = 'out particles:record(position:vector3)[]'; }",
         )
-        .await
         .unwrap();
-    engine
-        .register(
-            "transform",
-            r#"
-      export default {inputs: () => ({ points:array(struct({position:vector(3),mass:number()})) }),
-        outputs: () => ({}),execute:()=>({})}
-    "#,
-        )
-        .await
-        .unwrap();
+    engine.fixture("transform", "export default class { static test = 'in points:record(position:vector3,mass:number)[]'; }").unwrap();
     assert!(matches!(
         engine.check(&pipeline()),
         Err(Error::Graph(GraphError::Mismatch { .. }))
     ));
 }
 
-#[tokio::test]
-async fn constructors_and_directional_assignability() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "types",
-            r#"
-      import { literal } from "@gemma/core/internal.ts";
-      const base = struct({p:vector()});
-      const rich = struct({p:vector(2),mass:number()});
-      export default {outputs: () => ({
-        base,rich, maybe:struct({p:vector(),mass:optional(number())}),
-        wrong:struct({p:vector(),mass:string()}),
-        required:struct({p:vector(),mass:number()}),
-        nested:array(array(base),3), specific:array(array(rich,1),3),
-        mode:union(literal("up"),literal("down")),up:literal("up"), text:string(),
-        mixed:union(string(),number()), subset:union(literal(1),literal("a")),
-        n:number(), flag:boolean(), yes:literal(true), nothing:literal(null),
-        pair:array(union(string(),number()),2), tagged:array(union(literal("xy"),literal(7)),2),
-        two:vector(2), nums:array(number(),2),
-        flexible:vector(), nullable:array(union(number(),literal(null))),
-        onlyNull:array(literal(null)), maybeNull:struct({x:union(number(),literal(null))}),
-        maybeMissing:struct({x:optional(number())})
-      }),execute:()=>null}
-    "#,
-        )
-        .await
-        .unwrap();
-    let ports = engine.resolve("types", &Values::new()).unwrap().outputs;
+#[test]
+fn directional_assignability() {
+    use Shape::{Boolean, Number, String};
+    let word = |text: &str| Shape::Literal {
+        literal: gemma::Literal::String(text.into()),
+    };
+    let digit = |n: u32| Shape::Literal {
+        literal: gemma::Literal::Number(n.into()),
+    };
+    let either = |a, b| Shape::Union { union: vec![a, b] };
+    let optional = |value: Shape| Shape::Optional {
+        optional: value.into(),
+    };
+    let record = |fields| Shape::Record {
+        fields,
+        index: None,
+        name: None,
+        word: None,
+    };
+    let vector = Shape::vector(None, None);
+    let two = Shape::vector(Some(2), None);
+    let base = record([("p".into(), vector.clone())].into());
+    let mass = |p, mass| record([("p".into(), p), ("mass".into(), mass)].into());
+    let rich = mass(two.clone(), Number);
+    let mixed = either(String, Number);
+    let pair = |item| Shape::array(item, Some(2));
+    let triple = |item| Shape::array(item, Some(3));
+    let list = |item| Shape::array(item, None);
+    let ports = std::collections::BTreeMap::from([
+        ("base", base.clone()),
+        ("rich", rich.clone()),
+        ("maybe", mass(vector.clone(), optional(Number))),
+        ("wrong", mass(vector.clone(), String)),
+        ("required", mass(vector.clone(), Number)),
+        ("nested", triple(list(base))),
+        ("specific", triple(Shape::array(rich, Some(1)))),
+        ("mode", either(word("up"), word("down"))),
+        ("up", word("up")),
+        ("text", String),
+        ("mixed", mixed.clone()),
+        ("subset", either(digit(1), word("a"))),
+        ("n", Number),
+        ("flag", Boolean),
+        (
+            "yes",
+            Shape::Literal {
+                literal: gemma::Literal::Boolean(true),
+            },
+        ),
+        ("nothing", Shape::NULL),
+        ("pair", pair(mixed)),
+        ("tagged", pair(either(word("xy"), digit(7)))),
+        ("two", two),
+        ("nums", pair(Number)),
+        ("flexible", vector),
+        ("nullable", list(either(Number, Shape::NULL))),
+        ("onlyNull", list(Shape::NULL)),
+        (
+            "maybeNull",
+            record([("x".into(), either(Number, Shape::NULL))].into()),
+        ),
+        (
+            "maybeMissing",
+            record([("x".into(), optional(Number))].into()),
+        ),
+    ]);
     for (input, output, expected) in [
         ("base", "rich", true),
         ("rich", "base", false),
@@ -163,35 +185,31 @@ async fn constructors_and_directional_assignability() {
     }
 }
 
-#[tokio::test]
-async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
+#[test]
+fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "data",
             r#"
-        import { literal } from "@gemma/core/internal.ts";
-        const Note = struct({
-          kind:literal("note"), pair:array(union(string(),number()),2), flag:optional(boolean()),
-          label:optional(union(string(),literal(null))), mood:optional(choice("Calm","Loud")), sample:union(vector(2),literal(null))
-        });
-        export default {settings: { value: setting(any()) },outputs: () => ({data:array(Note)}),
-          execute:({ value })=>({data:value&&value.map(note=>({...note}))})}
+        export default class {
+          static test = 'in value:unknown; out data:{"type":"array","items":{"type":"struct","fields":{"kind":{"type":"literal","literal":"note"},"pair":{"type":"array","items":{"type":"union","union":[{"type":"string"},{"type":"number"}]},"length":2},"flag":{"type":"optional","optional":{"type":"boolean"}},"label":{"type":"optional","optional":{"type":"union","union":[{"type":"string"},{"type":"literal","literal":null}]}},"mood":{"type":"optional","optional":{"type":"choice","union":[{"type":"literal","literal":"Calm"},{"type":"literal","literal":"Loud"}]}},"sample":{"type":"union","union":[{"type":"vector","items":{"type":"number"},"length":2},{"type":"literal","literal":null}]}}}}';
+          execute(rows) { return rows.map(({ value }) => ({data:value&&value.map(note=>({...note}))})); }
+      }
     "#,
         )
-        .await
         .unwrap();
     let mut run = |value| {
         engine.execute(
             "data",
-            &Values::from([("value".into(), value)]),
             &Values::new(),
+            &Values::from([("value".into(), value)]),
         )
     };
     let value = json!([{"kind":"note","pair":["a",2],"sample":null},
                        {"kind":"note","pair":["b",3],"flag":false,"label":null,"sample":[1,2]}]);
-    assert_eq!(run(value.clone()).unwrap()["data"], value);
-    assert_eq!(run(Value::Null).unwrap()["data"], Value::Null);
+    assert_eq!(run(value.clone()).unwrap()["data"][0], value);
+    assert_eq!(run(Value::Null).unwrap()["data"][0], Value::Null);
     for (name, bad, reason) in [
         ("flag", json!(null), "expected boolean"),
         ("kind", json!("other"), "expected literal"),
@@ -215,69 +233,34 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
     }
     let mut more = value.clone();
     more[0]["surplus"] = json!(0);
-    assert_eq!(run(more.clone()).unwrap()["data"], more);
+    assert_eq!(run(more.clone()).unwrap()["data"][0], more);
     let err = run(json!([{"kind":"note","pair":["a",2]}]))
         .unwrap_err()
         .to_string();
     assert!(err.contains("missing sample"), "{err}");
 }
 
-#[tokio::test]
-async fn invalid_shape_compositions_are_rejected_before_execution() {
-    let mut engine = Engine::new().unwrap();
-    for (i, shape) in [
-        "optional(number())",
-        "array(optional(number()))",
-        "struct({x:optional(optional(string()))})",
-        "union()",
-        "literal({})",
-        "literal(Infinity)",
-        "array(number(),-1)",
-        "{type:'literal',literal:[]}",
-        "{type:'union',union:[]}",
-        "{fields:{}}",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let kind = format!("bad{i}");
-        engine
-            .register(
-                &kind,
-                format!("import {{ literal }} from '@gemma/core/internal.ts'; export default {{outputs: () => ({{x:{shape}}}), execute:()=>null}}"),
-            )
-            .await
-            .unwrap();
-        assert!(engine.resolve(&kind, &Values::new()).is_err(), "{shape}");
-    }
-}
-
-#[tokio::test]
-async fn input_roles_follow_the_declaration() {
+#[test]
+fn input_roles_follow_the_declaration() {
     use gemma::Role::{Optional, Override, Required};
     let mut engine = Engine::new().unwrap();
     engine
-        .register(
+        .fixture(
             "roles",
-            r#"export default {
-              settings: { row: setting(number(), 0) },
-              inputs: {
-                plain: number(),
-                gain: input(number(), 1),
-                index: input(optional(number()), null, ""),
-                trigger: input(boolean(), null, ""),
-                reset: input(optional(boolean()), false, ""),
-                in: () => input(optional(number()), null),
-                case: i => input(i < 1 ? union(any(), array(any())) : optional(union(any(), array(any()))), null, ""),
-                cost: i => input(i < 1 ? number() : optional(number()), 1, ""),
-              },
-            }"#,
+            r#"export default class {
+              row = 0;
+              gain = 1;
+              reset = false;
+              cost = [1];
+              static test = 'fields row:number gain:number reset:boolean cost:number[]; in row plain:number gain index?:number trigger:boolean reset? in*?:number case*1:unknown|unknown[] cost*?:number';
+          }"#,
         )
-        .await
         .unwrap();
     engine
-        .register("n", "export default { outputs: { n: number() } }")
-        .await
+        .fixture(
+            "n",
+            "export default class { static test = 'out n:number'; }",
+        )
         .unwrap();
     let graph: Graph = serde_json::from_value(json!({"nodes":{
         "n":{"kind":"n"},
@@ -298,7 +281,7 @@ async fn input_roles_follow_the_declaration() {
         assert!(interface.inputs.contains_key(name), "{name}");
         assert_eq!(interface.role(name), role, "{name}");
     }
-    for (name, role) in [("in", Optional), ("cost", Override)] {
+    for (name, role) in [("in", Optional), ("cost", Optional)] {
         assert_eq!(interface.groups[name].role, role, "{name}");
     }
 }

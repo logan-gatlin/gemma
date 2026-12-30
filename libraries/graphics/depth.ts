@@ -1,5 +1,5 @@
-import { texture, type Numbers, type Picture, type Size, type Vector2 } from "@gemma/core";
-import { again, exporting, soon, ticking } from "@gemma/core/internal.ts";
+import type { Numbers, Picture, Size, Vector2 } from "@gemma/core";
+import { again, exporting, soon, texture, ticking } from "@gemma/core/internal.ts";
 import { columnOf } from "./internal.ts";
 import { flatten, type Image } from "./matte-pixels.ts";
 import { ready, told, type About, type Fetched } from "./model-card.ts";

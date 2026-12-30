@@ -64,31 +64,31 @@ impl Cue {
     }
 
     pub fn ends(self, doc: &mut Document, catalog: &Catalog) -> Result<gemma::Interface, String> {
-        if !self.alone {
-            return Ok(self.make(doc, catalog, false)?.whole().ends);
-        }
-        let mut nodes = self.clip.graph.nodes.into_iter();
-        let node = nodes.find(|node| node.id == self.main);
-        let node = node.ok_or("This setup has no node.")?;
-        let foreseen = doc.live.preview_node(&node, Default::default());
-        foreseen.map_err(|e| e.to_string())
+        let alone = self.alone;
+        let cast = self.cast(doc, catalog)?;
+        Ok(if alone {
+            cast.interface(true).clone()
+        } else {
+            cast.whole().ends
+        })
     }
 
     pub fn cast(self, doc: &mut Document, catalog: &Catalog) -> Result<Cast, String> {
-        self.make(doc, catalog, true)
-    }
-
-    fn make(self, doc: &mut Document, catalog: &Catalog, shown: bool) -> Result<Cast, String> {
         let Self { mut clip, main, .. } = self;
         clip.layout.complete(&clip.graph);
         let places = clip.layout.places();
         let mut positions = Tracked::<HashMap<_, _>>::default();
         positions.extend(places.into_iter().map(|(id, at)| (held(&id), at)));
         set_apart(&mut clip.graph);
-        let rehearsed = doc.live.rehearse(&clip.graph, shown);
-        let (nodes, displays) = rehearsed.map_err(|e| e.to_string())?;
+        let rehearsed = doc.live.rehearse(&clip.graph, true);
+        let (mut nodes, displays) = rehearsed.map_err(|e| e.to_string())?;
         let displays = displays.into_iter().map(|(id, display)| {
             let display = Display::deserialize(display).map_err(|e| e.to_string())?;
+            if let Some(card) = &display.card
+                && let Some(spec) = nodes.get_mut(&id)
+            {
+                card.ports.offer(Arc::make_mut(spec));
+            }
             Ok((id, Arc::new(display)))
         });
         let previews = Previews::of(displays.collect::<Result<_, String>>()?);

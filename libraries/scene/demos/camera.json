@@ -3,8 +3,8 @@
   "nodes": {
     "panels": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "one": "over.image", "three": "over-3.image", "two": "over-2.image" },
-      "settings": {
+      "inputs": { "image": "over.image", "three": "over-3.image", "two": "over-2.image" },
+      "values": {
         "source": "name Panels;\ninput one: texture;\ninput two: texture;\ninput three: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let third = size.x / 3;\n  let i = i32(at.x / third);\n  let place = vec2f(at.x - (f32(i) + 0.5) * third + 0.5 * size.x, at.y);\n  let c = array<vec4f, 3>(look(one, place), look(two, place), look(three, place))[clamp(i, 0, 2)];\n  let far = min(abs(at.x - third), abs(at.x - 2 * third));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - far + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
         "size": [1020, 680],
         "resize": true
@@ -13,7 +13,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -22,15 +22,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": {
+      "values": {
         "hue": 210.67092651757187,
         "saturation": 0.356492027334852,
         "brightness": 0.878
@@ -43,9 +42,9 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [0, 60, 900], "target": [0, 115, 0] }
+      "values": { "position": [0, 60, 900], "target": [0, 115, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 42, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 42, "size": [1020, 680] } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": {
@@ -65,13 +64,13 @@
     },
     "mesh": {
       "kind": "mesh",
-      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+      "values": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
     },
     "transform-3d": {
       "kind": "transform-3d",
-      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+      "values": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
     },
-    "material": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706, 1] } },
+    "material": { "kind": "material", "values": { "tint": [0.247, 0.447, 0.706, 1] } },
     "object-2": {
       "kind": "object",
       "inputs": {
@@ -82,13 +81,13 @@
     },
     "mesh-2": {
       "kind": "mesh",
-      "settings": { "shape": "Box", "width": 170, "height": 170, "depth": 170, "divisions": 1 }
+      "values": { "shape": "Box", "width": 170, "height": 170, "depth": 170, "divisions": 1 }
     },
     "transform-3d-2": {
       "kind": "transform-3d",
-      "settings": { "position": [-120, 85, 40], "rotation": [0, 24, 0] }
+      "values": { "position": [-120, 85, 40], "rotation": [0, 24, 0] }
     },
-    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18, 1] } },
+    "material-2": { "kind": "material", "values": { "tint": [1, 0.773, 0.18, 1] } },
     "object-3": {
       "kind": "object",
       "inputs": {
@@ -100,17 +99,17 @@
     "deform": {
       "kind": "deform",
       "inputs": { "mesh": "mesh-3.mesh", "tall": "tall.value" },
-      "settings": {
+      "values": {
         "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
       }
     },
-    "tall": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
+    "tall": { "kind": "@gemma/basics#number", "values": { "value": 300 } },
     "mesh-3": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
+      "values": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300, "divisions": 64 }
     },
-    "transform-3d-3": { "kind": "transform-3d", "settings": { "position": [70, 150, -90] } },
-    "material-3": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851, 1] } },
+    "transform-3d-3": { "kind": "transform-3d", "values": { "position": [70, 150, -90] } },
+    "material-3": { "kind": "material", "values": { "tint": [0.976, 0.925, 0.851, 1] } },
     "object-4": {
       "kind": "object",
       "inputs": {
@@ -121,17 +120,17 @@
     },
     "mesh-4": {
       "kind": "mesh",
-      "settings": { "shape": "Sphere", "width": 150, "height": 150, "depth": 150, "divisions": 48 }
+      "values": { "shape": "Sphere", "width": 150, "height": 150, "depth": 150, "divisions": 48 }
     },
-    "transform-3d-4": { "kind": "transform-3d", "settings": { "position": [95, 75, 120] } },
-    "material-4": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22, 1] } },
+    "transform-3d-4": { "kind": "transform-3d", "values": { "position": [95, 75, 120] } },
+    "material-4": { "kind": "material", "values": { "tint": [1, 0.337, 0.22, 1] } },
     "list-2": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.0,
         "rotation": -35,
         "tilt": 48,
@@ -141,12 +140,12 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.35, "color": [0.8, 0.88, 1, 1] }
     },
     "over-2": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render-2.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -159,13 +158,13 @@
     "camera-2": {
       "kind": "camera",
       "inputs": { "lens": "lens-2.lens" },
-      "settings": { "position": [560, 520, 760], "target": [0, 95, 0] }
+      "values": { "position": [560, 520, 760], "target": [0, 95, 0] }
     },
-    "lens-2": { "kind": "lens", "settings": { "viewAngle": 40, "size": [1020, 680] } },
+    "lens-2": { "kind": "lens", "values": { "viewAngle": 40, "size": [1020, 680] } },
     "over-3": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render-3.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -178,8 +177,8 @@
     "camera-3": {
       "kind": "camera",
       "inputs": { "lens": "lens-3.lens" },
-      "settings": { "position": [0, 1100, 1], "target": [0, 0, 20] }
+      "values": { "position": [0, 1100, 1], "target": [0, 0, 20] }
     },
-    "lens-3": { "kind": "lens", "settings": { "viewAngle": 38, "size": [1020, 680] } }
+    "lens-3": { "kind": "lens", "values": { "viewAngle": 38, "size": [1020, 680] } }
   }
 }

@@ -3,7 +3,7 @@ use super::{
     palette::{CREAM, CREASE, INK, MIST, ORANGE, SKY, YELLOW},
     *,
 };
-use gemma::{InputRead, InputSource, Retention, TraceCapture, TracedOutput, TracedRun};
+use gemma::{InputRead, InputSource, TraceCapture, TracedOutput, TracedRun};
 use indexmap::IndexSet;
 
 struct Stop {
@@ -361,12 +361,6 @@ impl Trace {
                     Some(Place::Node(_)) if run.is_some_and(|run| run.remote) => {
                         value = format!("Remote   ·   {value}");
                     }
-                    Some(Place::Node(_))
-                        if run.is_some_and(|run| run.retention == Some(Retention::Held)) =>
-                    {
-                        value = format!("Held   ·   {value}");
-                        warning = true;
-                    }
                     Some(Place::Node(node)) if node.kind == gemma::RECEIVER => {
                         let channel = spec
                             .and_then(|spec| spec.tuned().find(|(_, send, _)| !*send))
@@ -405,9 +399,6 @@ impl Trace {
                         }
                     }
                     Some(Place::Node(_)) => {
-                        if run.is_some_and(|run| run.retention == Some(Retention::Mixed)) {
-                            value = format!("Uses previous   ·   {value}");
-                        }
                         if let Some(spec) = spec {
                             let route = run.and_then(|run| run.route.as_deref());
                             let mut inputs = vec![];

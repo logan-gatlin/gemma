@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(doc.graph.connections[..2], before.connections[..]);
         assert_eq!(
             sampled(&mut doc, "mix-5", "mixed"),
-            json!([1, 0.35, 0.25, 1])
+            json!([[1, 0.35, 0.25, 1]])
         );
 
         let (clip, feeds) = cut(&doc, &["mix-3"], true);
@@ -376,10 +376,7 @@ mod tests {
         doc.connect(output.clone(), port(&counter, "trigger"))
             .unwrap();
         doc.disconnect(&output, true).unwrap();
-        assert_eq!(
-            doc.live.interfaces()[&hold].outputs["value"],
-            Shape::Boolean
-        );
+        assert_eq!(doc.live.interfaces()[&hold].outputs["value"], Shape::Any);
         let (clip, _) = cut(&doc, &[&hold, &counter], false);
         let ids = doc.paste(clip.clone(), None, vec![]).unwrap();
         let wire = format!("{}.value > {}.trigger", ids[&hold], ids[&counter]);

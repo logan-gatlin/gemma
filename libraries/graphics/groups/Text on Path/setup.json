@@ -26,28 +26,26 @@
           "kind": "text-layout",
           "at": [0, 0],
           "inputs": { "text": "in.Text", "size": "in.Size" },
-          "settings": { "text": "Over the hills and far away", "align": "Left", "size": 60 }
+          "values": { "text": "Over the hills and far away", "align": "Left", "size": 60 }
         },
         "across": {
           "kind": "@gemma/data#pick",
           "at": [780, 520],
           "inputs": { "data": "letters.textPieces" },
-          "settings": {
-            "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }]
-          }
+          "values": { "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }] }
         },
         "shifted": {
           "kind": "@gemma/math#math",
           "at": [1310, 520],
-          "inputs": { "a": "across.x", "b": "in.Shift" },
-          "settings": { "op": "Add", "b": 0 }
+          "inputs": { "a": "across.value0", "b": "in.Shift" },
+          "values": { "op": "Add", "b": 0 }
         },
         "whole": { "kind": "point-on-path", "at": [1310, 980], "inputs": { "path": "in.Path" } },
         "share": {
           "kind": "@gemma/math#math",
           "at": [1760, 520],
           "inputs": { "a": "shifted.result", "b": "whole.length" },
-          "settings": { "op": "Divide" }
+          "values": { "op": "Divide" }
         },
         "spots": {
           "kind": "point-on-path",
@@ -65,7 +63,7 @@
     "path": {
       "kind": "path",
       "at": [-560, 0],
-      "settings": { "points": [[-460, -90], [-170, 90], [170, -90], [460, 90]] }
+      "values": { "points": [[-460, -90], [-170, 90], [170, -90], [460, 90]] }
     }
   }
 }

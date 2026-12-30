@@ -118,7 +118,7 @@ impl CardLayout {
         spare: Option<Spare<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
-        let legends = legends(spec, spare, width);
+        let legends = legends(spec, spare, HashMap::new(), width);
         let ports = PortLayout::new(0., feet(&legends));
         Self {
             bounds: Bounds::default(),
@@ -152,6 +152,7 @@ impl CardLayout {
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
         let mut card = Self::rails(spec, spare, width);
+        title.clone_into(&mut card.title);
         if window.is_none() {
             let input = !card.ports.inputs.is_empty();
             let count = card.legends.len();

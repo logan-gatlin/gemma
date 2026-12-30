@@ -15,10 +15,10 @@
         "bars": {
           "kind": "@gemma/math#math",
           "at": [1000, 0],
-          "settings": { "op": "Divide", "b": 4 },
+          "values": { "op": "Divide", "b": 4 },
           "inputs": { "a": "beats.total", "b": "in.Beats" }
         },
-        "whole": { "kind": "@gemma/math#math", "at": [1500, 0], "settings": { "op": "Floor" }, "inputs": { "a": "bars.result" } },
+        "whole": { "kind": "@gemma/math#math", "at": [1500, 0], "values": { "op": "Floor" }, "inputs": { "a": "bars.result" } },
         "turn": { "kind": "@gemma/signals#changed", "at": [2050, 0], "inputs": { "value": "whole.result" } },
         "next": {
           "name": "Next Picture",
@@ -29,11 +29,11 @@
           "nodes": {
             "count": { "kind": "@gemma/signals#counter", "at": [0, 0], "inputs": { "trigger": "in.Trigger" } },
             "gaps": { "kind": "@gemma/math#equals", "at": [0, 480], "inputs": { "a": "in.Pictures" } },
-            "slots": { "kind": "@gemma/basics#total", "at": [480, 480], "settings": { "way": "Count" }, "inputs": { "list": "gaps.result" } },
-            "length": { "kind": "@gemma/math#math", "at": [960, 480], "settings": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
-            "round": { "kind": "@gemma/math#math", "at": [1440, 0], "settings": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "length.result" } },
+            "slots": { "kind": "@gemma/basics#total", "at": [480, 480], "values": { "way": "Count" }, "inputs": { "list": "gaps.result" } },
+            "length": { "kind": "@gemma/math#math", "at": [960, 480], "values": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
+            "round": { "kind": "@gemma/math#math", "at": [1440, 0], "values": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "length.result" } },
             "scene": { "kind": "@gemma/basics#item", "at": [1920, 480], "inputs": { "list": "slots.soFar", "index": "round.result" } },
-            "index": { "kind": "@gemma/math#math", "at": [2400, 480], "settings": { "op": "Subtract", "b": 1 }, "inputs": { "a": "scene.item" } },
+            "index": { "kind": "@gemma/math#math", "at": [2400, 480], "values": { "op": "Subtract", "b": 1 }, "inputs": { "a": "scene.item" } },
             "pick": { "kind": "@gemma/basics#item", "at": [2880, 0], "inputs": { "list": "in.Pictures", "index": "index.result" } }
           }
         }
@@ -48,17 +48,17 @@
     "picture-1": {
       "kind": "@gemma/graphics#gradient",
       "at": [-1000, -580],
-      "settings": { "color0": [1, 0.337, 0.22, 1], "color1": [1, 0.773, 0.18, 1], "rotation": 90 }
+      "values": { "color0": [1, 0.337, 0.22, 1], "color1": [1, 0.773, 0.18, 1], "rotation": 90 }
     },
     "picture-2": {
       "kind": "@gemma/graphics#gradient",
       "at": [-1000, 120],
-      "settings": { "color0": [0.067, 0.161, 0.282, 1], "color1": [0.247, 0.447, 0.706, 1], "rotation": 90 }
+      "values": { "color0": [0.067, 0.161, 0.282, 1], "color1": [0.247, 0.447, 0.706, 1], "rotation": 90 }
     },
     "picture-3": {
       "kind": "@gemma/graphics#gradient",
       "at": [-1000, 820],
-      "settings": { "color0": [0.976, 0.925, 0.851, 1], "color1": [0.984, 0.6, 0.5, 1], "rotation": 90 }
+      "values": { "color0": [0.976, 0.925, 0.851, 1], "color1": [0.984, 0.6, 0.5, 1], "rotation": 90 }
     }
   }
 }

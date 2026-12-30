@@ -1984,6 +1984,7 @@ impl Fleet {
         ids: &[String],
         inspect: Option<&gemma::Connection>,
         picks: &[usize],
+        screen: &gemma::PreviewView,
     ) {
         let mut cards = gemma::RemoteCards::default();
         let yard = lock(&self.0.yard);
@@ -1996,7 +1997,7 @@ impl Fleet {
                 continue;
             }
             let claim = line.port.wants();
-            let visible = ids
+            let visible: Vec<_> = ids
                 .iter()
                 .filter(|id| yard.visible.contains(*id) && claim.nodes.contains(*id))
                 .cloned()
@@ -2005,8 +2006,15 @@ impl Fleet {
                 .filter(|wire| claim.nodes.contains(&wire.from.node))
                 .cloned();
             let inside = yard.inside.intersection(&claim.nodes).cloned().collect();
+            let peer = Arc::downgrade(line);
+            cards.gestures(&visible, move |request| {
+                peer.upgrade()
+                    .ok_or("The other computer disconnected.")?
+                    .lens
+                    .gesture(request)
+            });
             line.lens
-                .look(live, visible, inside, wire, picks, &mut cards);
+                .look(visible, inside, wire, picks, screen, &mut cards);
         }
         live.borrow_cards(cards);
     }

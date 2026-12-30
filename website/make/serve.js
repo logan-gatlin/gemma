@@ -113,6 +113,7 @@ const { url } = Bun.serve({
     const tag = `"${file.lastModified.toString(36)}-${file.size.toString(36)}"`;
     Object.assign(headers, { "Accept-Ranges": "bytes", "Content-Type": file.type, ETag: tag });
     if (/\.woff2$/.test(path)) headers["Cache-Control"] = "private, max-age=86400";
+    if (path.endsWith(".json")) delete headers["X-Content-Type-Options"];
     if (request.headers.get("If-None-Match")?.replaceAll("W/", "") === tag) return new Response(null, { status: 304, headers });
     const [, first, last] = request.headers.get("Range")?.match(/^bytes=(\d+)-(\d*)$/) ?? [];
     if (first === undefined) return new Response(file, { headers });

@@ -5,7 +5,7 @@
     "over": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "image": "render.image", "under": "plain.image" },
-      "settings": {
+      "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
         "resize": true
@@ -14,15 +14,14 @@
     "plain": {
       "kind": "@gemma/graphics#shader",
       "inputs": { "tint": "tint.color" },
-      "settings": {
+      "values": {
         "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     },
     "tint": {
       "kind": "@gemma/graphics#color",
-      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+      "values": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
     },
     "render": {
       "kind": "render",
@@ -35,29 +34,29 @@
     "camera": {
       "kind": "camera",
       "inputs": { "lens": "lens.lens" },
-      "settings": { "position": [340, 160, 360], "target": [0, 110, 0] }
+      "values": { "position": [340, 160, 360], "target": [0, 110, 0] }
     },
-    "lens": { "kind": "lens", "settings": { "viewAngle": 32, "size": [1020, 680] } },
+    "lens": { "kind": "lens", "values": { "viewAngle": 32, "size": [1020, 680] } },
     "animation": {
       "kind": "animation",
       "inputs": { "objects": "model.objects", "time": "math.result" },
-      "settings": { "animation": "Walk", "loop": true }
+      "values": { "animation": "Walk", "loop": true }
     },
-    "model": { "kind": "model", "settings": { "file": "tests/models/figure.glb" } },
+    "model": { "kind": "model", "values": { "file": "tests/models/figure.glb" } },
     "math": {
       "kind": "@gemma/math#math",
       "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "settings": { "op": "Mod" }
+      "values": { "op": "Mod" }
     },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "b": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
     "list": {
       "kind": "@gemma/basics#list",
       "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
     },
     "sun": {
       "kind": "sun",
-      "settings": {
+      "values": {
         "intensity": 1.05,
         "rotation": -10,
         "tilt": 45,
@@ -67,7 +66,7 @@
     },
     "ambient-light": {
       "kind": "ambient-light",
-      "settings": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
+      "values": { "intensity": 0.4, "color": [0.8, 0.88, 1, 1] }
     }
   }
 }

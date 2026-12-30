@@ -3,10 +3,9 @@
   "nodes": {
     "microphone": {
       "kind": "@gemma/graphics#shader",
-      "settings": {
+      "values": {
         "source": "name Microphone;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = yellow;\n  let q = p - vec2f(510, 260);\n  let side = abs(q.x);\n  if (side > 0 && abs(q.y) < 0.8 * side) { for (var i = 0; i < 3; i++) { c = over(c, white, ring(q, vec2f(0), 230 + 80 * f32(i), 26)); } }\n  c = over(c, navy, max(ring(q, vec2f(0, 40), 160, 28), 40 - q.y));\n  c = over(c, navy, min(box(p, vec2f(496, 450), vec2f(524, 600), 0), pill(p, vec2f(420, 606), vec2f(600, 606), 18)));\n  c = over(c, coral, pill(q, vec2f(0, -90), vec2f(0, 50), 108));\n  let grid = min(abs(fract(q.y / 44) - 0.5) * 44, 1e3) - 5;\n  c = over(c, navy, max(max(grid, pill(q, vec2f(0, -90), vec2f(0, 50), 108)), q.y - 20));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
-        "size": [1020, 680],
-        "resize": true
+        "size": [1020, 680]
       }
     }
   }

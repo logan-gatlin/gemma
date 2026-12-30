@@ -848,12 +848,21 @@ mod tests {
     #[test]
     fn paired_delimiters_and_indentation_put_the_caret_inside_a_block() {
         let mut b = Buffer::new("", Language::JavaScript);
-        type_keys(&mut b, "export default {\nname: \"A\",");
-        assert_eq!(b.text.to_string(), "export default {\n  name: \"A\",\n}");
-        assert_eq!(b.selection.head, "export default {\n  name: \"A\",".len());
+        type_keys(&mut b, "export default class {\ntitle = \"A\";");
+        assert_eq!(
+            b.text.to_string(),
+            "export default class {\n  title = \"A\";\n}"
+        );
+        assert_eq!(
+            b.selection.head,
+            "export default class {\n  title = \"A\";".len()
+        );
         b.newline();
         b.delete(false, false);
-        assert_eq!(b.text.to_string(), "export default {\n  name: \"A\",\n\n}");
+        assert_eq!(
+            b.text.to_string(),
+            "export default class {\n  title = \"A\";\n\n}"
+        );
         b.type_text("[");
         b.delete(false, false);
         assert!(!b.text.to_string().contains(']'));
@@ -870,14 +879,14 @@ mod tests {
         let mut b = Buffer::new("", Language::JavaScript);
         type_keys(
             &mut b,
-            r#"export default {
-settings: { title: setting(string(), "Scene") },
+            r#"export default class {
+static meta = { name: "Scene" };
 };"#,
         );
         assert_eq!(
             b.text.to_string(),
-            r#"export default {
-  settings: { title: setting(string(), "Scene") },
+            r#"export default class {
+  static meta = { name: "Scene" };
 };"#
         );
         assert_eq!(b.selection.head, b.text.len());
